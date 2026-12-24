@@ -496,7 +496,24 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     );
     let cap_a = browser_read(app.clone(), ws.clone(), t1.id.clone(), ReadScope::Page)?.unwrap();
     let cap_b = browser_read(app.clone(), ws.clone(), t2.id.clone(), ReadScope::Page)?.unwrap();
+    // A hidden page cannot be asked anything, so it notes its own rest and wake.
+    eval(
+        &w1,
+        "window.seen = []; document.addEventListener('visibilitychange', () => window.seen.push(document.visibilityState)); true",
+    );
     browser_hide(app.clone(), t1.id.clone())?;
+    let cap_hidden = browser_read(app.clone(), ws.clone(), t1.id.clone(), ReadScope::Page)?.unwrap();
+    thread::sleep(Duration::from_millis(300));
+    browser_show(app.clone(), t1.id.clone(), left_bounds)?;
+    let rested = wait(
+        &w1,
+        "window.seen.join() === 'hidden,visible,hidden,visible'",
+    );
+    browser_hide(app.clone(), t1.id.clone())?;
+    put(
+        "tab_not_on_screen_is_read_and_rests_again",
+        rested && cap_hidden.blocks == cap_a.blocks && cap_hidden.source.title == "Harbour notes",
+    );
     browser_set_bounds(app.clone(), t2.id.clone(), bounds)?;
     put(
         "two_tabs_not_mixed",

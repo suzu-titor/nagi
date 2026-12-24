@@ -34,6 +34,9 @@ pub(super) enum Action {
     Forward,
     Stop,
     Resume,
+    /// Lets a hidden page answer. Its window stays hidden, so nothing is drawn.
+    Peek,
+    EndPeek,
 }
 fn set_memory_low(core: &ICoreWebView2, low: bool) {
     // Older WebView2 runtimes without ICoreWebView2_19 simply keep normal level.
@@ -47,7 +50,7 @@ fn set_memory_low(core: &ICoreWebView2, low: bool) {
     }
 }
 pub(super) fn action(w: &Webview, action: Action) -> Result<()> {
-    dispatch(w, move |_, core| unsafe {
+    dispatch(w, move |controller, core| unsafe {
         match action {
             Action::Back => core.GoBack(),
             Action::Forward => core.GoForward(),
@@ -56,6 +59,12 @@ pub(super) fn action(w: &Webview, action: Action) -> Result<()> {
                 set_memory_low(&core, false);
                 core.cast::<ICoreWebView2_3>()?.Resume()
             }
+            Action::Peek => {
+                set_memory_low(&core, false);
+                controller.SetIsVisible(true)?;
+                core.cast::<ICoreWebView2_3>()?.Resume()
+            }
+            Action::EndPeek => controller.SetIsVisible(false),
         }
     })
 }
