@@ -64,10 +64,10 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
   const form = createUniqueId();
   const openNow = () => props.asking.pages.find((p) => p.id === session.openNoteId);
   const caret = () => editorLink()?.hasCaret(openNow()?.id ?? "") ?? false;
+  const usual = () =>
+    openNow() ? "here" : `in:${session.openNotebookId ?? notebooks[0]?.id ?? NEW_BOOK}`;
   /** "here", "in:" and a notebook, or "end:" and a page. */
-  const [place, setPlace] = createSignal(
-    openNow() ? "here" : `in:${session.openNotebookId ?? notebooks[0]?.id ?? NEW_BOOK}`,
-  );
+  const [place, setPlace] = createSignal(usual());
   const [query, setQuery] = createSignal("");
   const [bookTitle, setBookTitle] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -81,6 +81,23 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
       .filter((p) => (p.id !== openNow()?.id || query().trim()) && fits(nameOf(p)))
       .slice(0, SHOWN_PAGES),
   );
+  const showsHere = () => !!openNow() && !query().trim();
+  /** Nothing goes to a place that is not on screen. */
+  const listed = createMemo(
+    () =>
+      (place() === "here" && showsHere()) ||
+      place() === `in:${NEW_BOOK}` ||
+      books().some((b) => place() === `in:${b.id}`) ||
+      ends().some((p) => place() === `end:${p.id}`),
+  );
+  /** A search chooses the first thing it finds, so Enter saves there. */
+  const find = (words: string) => {
+    setQuery(words);
+    const [book] = books();
+    const [end] = ends();
+    if (!words.trim()) setPlace(usual());
+    else setPlace(book ? `in:${book.id}` : end ? `end:${end.id}` : "");
+  };
   const bookOf = (note: Note) => notebooks.find((b) => b.id === note.notebookId);
 
   const add = async (note: Note, at: "cursor" | "end"): Promise<Note> => {
@@ -99,6 +116,7 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
       } as const;
       into = (await createNotebook(workspaceId, cover)).id;
       // Trying again must not make a second one.
+      find("");
       setPlace(`in:${into}`);
     }
     return createPage({
@@ -109,7 +127,7 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
     });
   };
   const save = async () => {
-    if (busy()) return;
+    if (busy() || !listed()) return;
     setBusy(true);
     setError(null);
     try {
@@ -170,7 +188,7 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
           <Button kind="quiet" onClick={() => props.asking.done(false)}>
             Cancel
           </Button>
-          <Button kind="primary" type="submit" form={form} disabled={busy()}>
+          <Button kind="primary" type="submit" form={form} disabled={busy() || !listed()}>
             Save to notebook
           </Button>
         </>
@@ -191,16 +209,16 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
           aria-label="Find a page or notebook"
           placeholder="Find a page or notebook"
           value={query()}
-          onInput={(e) => setQuery(e.currentTarget.value)}
+          onInput={(e) => find(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key !== "ArrowDown") return;
             e.preventDefault();
             const rows = [...list.querySelectorAll<HTMLInputElement>("input[type=radio]")];
-            (query() ? rows[0] : (rows.find((r) => r.checked) ?? rows[0]))?.focus();
+            (rows.find((r) => r.checked) ?? rows[0])?.focus();
           }}
         />
         <div ref={list} class="nb-places">
-          <Show when={openNow() && !query().trim() && openNow()}>
+          <Show when={showsHere() && openNow()}>
             {(note) => (
               <fieldset>
                 <legend>The open page</legend>
