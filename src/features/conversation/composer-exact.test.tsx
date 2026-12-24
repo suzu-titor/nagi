@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentProvider, ThreadContent, Workspace } from "../../lib/contracts";
+import { draft, page, run } from "./fixtures";
+
+const core = vi.hoisted(() => ({
+  calls: [] as [string, Record<string, unknown>][],
+  threads: new Map<string, unknown>(),
+}));
+vi.mock("../../lib/ipc", async (original) => ({
+  ...(await original<typeof import("../../lib/ipc")>()),
+  on: async () => () => {},
+  call: async (name: string, args: Record<string, unknown>) => {
+    core.calls.push([name, structuredClone(args)]);
+    if (name === "thread_open") return structuredClone(core.threads.get(args.threadId as string));
+    if (name === "thread_list") return [];
+    if (name === "run_rules") return "Nagi's rules.";
+    return null;
+  },
+}));
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+const { setWorkspace } = await import("../../lib/app-state");
+const state = await import("./state");
+const { Composer } = await import("./Composer");
+
+const thread = { id: "a", workspaceId: "w1", title: "A", temporary: false };
+const open = async (patch: Partial<ThreadContent> = {}) => {
+  core.threads.set("a", { thread, draft: draft(), runs: [], helpers: [], ...patch });
+  await state.openThread("a");
+};
+const provider = (id: AgentProvider["id"], patch: Partial<AgentProvider> = {}): AgentProvider => ({
+  id,
+  name: id === "claude" ? "Claude Code" : "Codex",
+  available: true,
+  version: "1",
+  reason: null,
+  readingReason: null,
+  helpersReason: null,
+  models: [],
+  ...patch,
+});
+const surface = { compact: false, pageId: null, onOpenUrl: () => {}, onTrust: vi.fn() };
+const sent = (name: string) => core.calls.filter(([n]) => n === name).map(([, args]) => args);
+const show = () => render(() => <Composer {...surface} />);
+
+beforeEach(async () => {
+  core.threads.clear();
+  surface.onTrust.mockReset();
+  setWorkspace({ id: "w1", name: "Tides", path: "C:/t", trusted: true } as Workspace);
+  state.setProviders([provider("claude"), provider("codex")]);
+  await state.newThread();
+  core.calls.length = 0;
+});
+afterEach(cleanup);
+
+describe("what will be sent", () => {
+  it("shows the same text Send would use, including a page that goes along", async () => {
+    await open({
+      draft: draft({ text: "Summarize this page", attachments: [page("S1", ["The sill dries."])] }),
+    });
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Show exactly what will be sent" }));
+    await screen.findByText("Nagi's rules.");
+    const shown = document.querySelector(".cv-detail pre:last-of-type")?.textContent ?? "";
+    expect(shown).toBe(state.turn().prompt);
+    expect(shown).toContain("Summarize this page");
+    expect(shown).toContain("[S1.p1] The sill dries.");
+    fireEvent.click(screen.getByRole("button", { name: "Leave out Page S1" }));
+    expect(state.turn().prompt).not.toContain("The sill dries.");
+    expect(document.body.textContent).not.toContain("[S1.p1] The sill dries.");
+  });
+
+  it("does not ask Codex for Nagi's own instructions", async () => {
+    await open({ draft: draft({ text: "Why?", provider: "codex" }) });
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Show exactly what will be sent" }));
+    expect(screen.getByText("Why?")).toBeTruthy();
+    expect(sent("run_rules")).toEqual([]);
+    expect(screen.queryByText("Nagi's rules.")).toBeNull();
+  });
+});
+
+describe("stopping a reply", () => {
+  it("does not take Stop from the rest of a double click, then stops that run", async () => {
+    await open({ runs: [run("r1", { threadId: "a", state: "running" })] });
+    show();
+    const stop = () => screen.getByRole("button", { name: "Stop" }) as HTMLButtonElement;
+    expect(stop().disabled).toBe(true);
+    fireEvent.click(stop());
+    expect(sent("agent_cancel")).toEqual([]);
+    await waitFor(() => expect(stop().disabled).toBe(false));
+    fireEvent.click(stop());
+    expect(sent("agent_cancel")).toEqual([{ runId: "r1" }]);
+  });
+});
+
+describe("building", () => {
+  it("asks to trust the project before a change can be sent", async () => {
+    setWorkspace({ id: "w1", name: "Tides", path: "C:/t", trusted: false } as Workspace);
+    await open({ draft: draft({ mode: "build", text: "Add a button" }) });
+    show();
+    expect(screen.getByText(/Trust the project first/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Review and trust…" }));
+    expect(surface.onTrust).toHaveBeenCalledOnce();
+    expect(sent("agent_start")).toEqual([]);
+  });
+
+  it("turns helpers off when the provider cannot hand work over", async () => {
+    state.setProviders([provider("claude", { helpersReason: "Helpers are not ready." })]);
+    await open({ draft: draft({ mode: "build", text: "Add a button", helpers: true }) });
+    show();
+    const box = screen.getByRole("checkbox", {
+      name: "Can hand work to helpers",
+    }) as HTMLInputElement;
+    expect(box.disabled).toBe(true);
+    expect(box.checked).toBe(false);
+  });
+});
