@@ -7,6 +7,7 @@ import { asParagraphs } from "./passage";
 export interface EditorLink {
   /** Puts text into a page that has been open here. False when it has not. */
   insert(note: Note, text: string, sources: PageSource[], at: "cursor" | "end"): boolean;
+  /** Whether the person has put the cursor somewhere in this page. */
   hasCaret(noteId: string): boolean;
   /** Forgets undo history, for example when the project changes. */
   clear(): void;

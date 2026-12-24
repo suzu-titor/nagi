@@ -16,6 +16,8 @@ export interface Asked extends Span {
   original: string;
   /** The passage is still there, word for word. */
   found: boolean;
+  /** False while its place is only a guess, as after a restart. */
+  known: boolean;
   /** Its reply is on screen. Others keep their place without showing. */
   shown: boolean;
 }
@@ -27,19 +29,25 @@ export const placeAsk = StateEffect.define<{ id: string; original: string } & Sp
 /** Everything that should be on screen. Places that are not known yet are looked for. */
 export const showAsks = StateEffect.define<{ id: string; original: string }[]>();
 
-const follow = ({ from, to }: Span, change: ChangeDesc): Span => {
+const follow = (asked: Span & { original: string }, change: ChangeDesc): Span => {
+  const { from, to, original } = asked;
+  if (!original) {
+    const at = change.mapPos(from, -1);
+    return { from: at, to: at };
+  }
   // Typing right before or after the passage stays outside it.
-  const a = change.mapPos(from, from === to ? -1 : 1);
-  const b = change.mapPos(to, -1);
-  return { from: Math.min(a, b), to: Math.max(a, b) };
+  const [start, end] = [change.mapPos(from, 1), change.mapPos(to, -1)];
+  if (start < end) return { from: start, to: end };
+  // All of it was taken out. What an undo puts there may be the passage again.
+  return { from: change.mapPos(from, -1), to: change.mapPos(to, 1) };
 };
 
 function look(text: string, asked: Asked): Asked {
   if (!asked.original) return asked.found ? asked : { ...asked, found: true };
-  const span = findPassage(text, asked.original, asked);
+  const span = findPassage(text, asked.original, asked.known ? asked : null);
   if (!span) return asked.found ? { ...asked, found: false } : asked;
   if (asked.found && span.from === asked.from && span.to === asked.to) return asked;
-  return { ...asked, ...span, found: true };
+  return { ...asked, ...span, found: true, known: true };
 }
 
 function update(all: readonly Asked[], tr: Transaction): readonly Asked[] {
@@ -52,15 +60,17 @@ function update(all: readonly Asked[], tr: Transaction): readonly Asked[] {
     if (e.is(placeAsk)) {
       // The list of asks may have arrived first, with only a guess at the place.
       const others = next.filter((a) => a.id !== e.value.id);
-      next = [...others, { ...e.value, found: true, shown: true }];
+      next = [...others, { ...e.value, found: true, known: true, shown: true }];
     } else if (e.is(showAsks)) {
       const text = tr.newDoc.toString();
       const known = next.map((a) => ({ ...a, shown: e.value.some((v) => v.id === a.id) }));
       const fresh = e.value
         .filter((v) => !known.some((a) => a.id === v.id))
         .map(({ id, original }) => {
-          const span = findPassage(text, original, null) ?? { from: text.length, to: text.length };
-          return { id, original, ...span, found: span.to > span.from || !original, shown: true };
+          const span = findPassage(text, original, null);
+          const known = span !== null || !original;
+          const end = { from: text.length, to: text.length };
+          return { id, original, ...(span ?? end), found: known, known, shown: true };
         });
       next = [...known, ...fresh];
     }

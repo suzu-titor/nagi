@@ -3,7 +3,8 @@ import { type EditorState, type Extension, StateEffect, StateField } from "@code
 import { EditorView, showTooltip, type Tooltip } from "@codemirror/view";
 import { createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { paragraphEnd, type Span, trimmed } from "../passage";
+import { recipient } from "../asks";
+import { paragraphAround, type Span, trimmed } from "../passage";
 import type { Action } from "../requests";
 import { hostOf } from "./state";
 
@@ -110,7 +111,8 @@ function Bar(props: { view: EditorView; span: Span; asking: boolean }) {
 }
 
 const setBar = StateEffect.define<{ span: Span; asking: boolean } | null>();
-const pointer = StateEffect.define<boolean>();
+/** The mouse went down in the text, or up again. */
+export const pointer = StateEffect.define<boolean>();
 
 const tooltip = (span: Span, asking: boolean): Tooltip => ({
   pos: span.from,
@@ -173,15 +175,9 @@ export function askHere(view: EditorView): boolean {
   let span = selected(view.state);
   if (span.from === span.to) {
     const text = view.state.doc.toString();
-    let line = view.state.doc.lineAt(view.state.selection.main.head);
-    if (line.text.trim()) {
-      const to = paragraphEnd(text, line.to);
-      while (line.number > 1) {
-        const above = view.state.doc.line(line.number - 1);
-        if (paragraphEnd(text, above.from) !== to || !above.text.trim()) break;
-        line = above;
-      }
-      span = trimmed(text, { from: line.from, to });
+    const around = trimmed(text, paragraphAround(text, span.from));
+    if (around.to > around.from) {
+      span = around;
       view.dispatch({ selection: { anchor: span.from, head: span.to } });
     }
   }
