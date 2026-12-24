@@ -56,6 +56,7 @@ export function NotebookDialog(props: {
           <label class="nb-form-title">
             Title
             <input
+              class="ui-field"
               type="text"
               autofocus
               autocomplete="off"
