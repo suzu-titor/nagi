@@ -12,7 +12,7 @@ vi.mock("../conversation", () => ({ sourceId: () => "abcd1234" }));
 
 import { session, setSession, setWorkspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { keepSelection, keptNote, passageToMarkdown, titleFromPassage } from "./keep-selection";
+import { keepSelection, passageToMarkdown, titleFromPassage } from "./keep-selection";
 
 const capture = (text: string): SelectionCapture => ({
   tabId: "t1",
@@ -37,7 +37,13 @@ describe("keepSelection", () => {
     expect(note.body).toBe("> Hello 👋\n> 漢字とかな\n> cafe\u0301 line[^abcd1234]\n");
     expect(note.sources).toEqual([{ ...capture("").source, id: "abcd1234", excerpt: text }]);
     expect(session.openNoteId).toBe(note.id);
-    expect(keptNote()?.id).toBe(note.id);
+  });
+
+  it("leaves the page open that someone is writing in", async () => {
+    setSession({ openNotebookId: "b1", openNoteId: "mine" });
+    const note = await keepSelection(capture("Kept"));
+    expect(note.notebookId).toBe("b1");
+    expect([session.openNotebookId, session.openNoteId]).toEqual(["b1", "mine"]);
   });
 
   it("keeps at most 2,000 characters of a long passage as the excerpt", async () => {
