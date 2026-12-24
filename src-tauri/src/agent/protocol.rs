@@ -69,6 +69,67 @@ fn str_at<'a>(v: &'a Value, path: &str) -> &'a str {
     v.pointer(path).and_then(Value::as_str).unwrap_or("")
 }
 
+#[derive(Debug, PartialEq)]
+pub enum AskCheck {
+    /// Init line arrived with both `tools` and `mcp_servers` present and empty.
+    InitClean,
+    /// Init line left tools enabled or a `tool_use` appeared.
+    UnsafeTools,
+    /// Any other line.
+    Other,
+}
+
+/// Inspects a raw JSON line from Claude Code during an `ask` run.
+pub fn check_claude_ask(line: &str) -> AskCheck {
+    let Ok(v) = serde_json::from_str::<Value>(line) else {
+        return AskCheck::Other;
+    };
+    match str_at(&v, "/type") {
+        "system" if str_at(&v, "/subtype") == "init" => {
+            let tools_empty = v
+                .get("tools")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty);
+            let mcp_empty = v
+                .get("mcp_servers")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty);
+            if tools_empty && mcp_empty {
+                AskCheck::InitClean
+            } else {
+                AskCheck::UnsafeTools
+            }
+        }
+        "stream_event" => {
+            let ev = str_at(&v, "/event/type");
+            if (ev == "content_block_start"
+                && str_at(&v, "/event/content_block/type").ends_with("tool_use"))
+                || (ev == "content_block_delta"
+                    && str_at(&v, "/event/delta/type") == "input_json_delta")
+            {
+                AskCheck::UnsafeTools
+            } else {
+                AskCheck::Other
+            }
+        }
+        "assistant" => {
+            let has_tool = v
+                .pointer("/message/content")
+                .and_then(Value::as_array)
+                .is_some_and(|arr| {
+                    arr.iter()
+                        .any(|b| str_at(b, "/type").ends_with("tool_use"))
+                });
+            if has_tool {
+                AskCheck::UnsafeTools
+            } else {
+                AskCheck::Other
+            }
+        }
+        _ => AskCheck::Other,
+    }
+}
+
 /// One readable line about a tool call. Unknown tools show their raw input so
 /// that an approval never hides what is being asked for.
 pub fn describe(name: &str, input: &Value) -> String {
@@ -76,6 +137,8 @@ pub fn describe(name: &str, input: &Value) -> String {
         "Bash" | "PowerShell" => "/command",
         "Read" | "Edit" | "Write" | "MultiEdit" => "/file_path",
         "Glob" | "Grep" => "/pattern",
+        "mcp__nagi__delegate" => "/title",
+        "mcp__nagi__take_changes" => "/task_id",
         _ => "",
     };
     let main = if key.is_empty() {

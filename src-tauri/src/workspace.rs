@@ -12,11 +12,11 @@ use tauri::{AppHandle, State};
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
     pub id: String,
-    name: String,
-    path: Option<String>,
-    trusted: bool,
-    created_at: i64,
-    last_opened_at: i64,
+    pub name: String,
+    pub path: Option<String>,
+    pub trusted: bool,
+    pub created_at: i64,
+    pub last_opened_at: i64,
 }
 fn row(r: &Row) -> rusqlite::Result<Workspace> {
     Ok(Workspace {
@@ -71,11 +71,44 @@ pub fn workspace_set_trusted(
     id: String,
     trusted: bool,
 ) -> Result<Workspace> {
-    Ok(store.conn().query_row(
+    let conn = store.conn();
+    let path: Option<Option<String>> = conn
+        .query_row("SELECT path FROM workspaces WHERE id=?", [&id], |r| r.get(0))
+        .optional()?;
+    let path = path.ok_or_else(|| AppError::NotFound("That workspace no longer exists.".into()))?;
+    if trusted && path.is_none() {
+        return Err(AppError::Invalid(
+            "This workspace has no project folder.".into(),
+        ));
+    }
+    Ok(conn.query_row(
         "UPDATE workspaces SET trusted=? WHERE id=? RETURNING *",
         params![trusted, id],
         row,
     )?)
+}
+pub fn browsing(store: &Store) -> Result<Workspace> {
+    let conn = store.conn();
+    if let Some(existing) = conn
+        .query_row(
+            "SELECT * FROM workspaces WHERE path IS NULL LIMIT 1",
+            [],
+            row,
+        )
+        .optional()?
+    {
+        return Ok(existing);
+    }
+    let now = now_ms();
+    Ok(conn.query_row(
+        "INSERT INTO workspaces VALUES(?1,'Browsing',NULL,0,?2,?2) RETURNING *",
+        params![new_id(), now],
+        row,
+    )?)
+}
+#[tauri::command(async)]
+pub fn workspace_browsing(store: State<'_, Store>) -> Result<Workspace> {
+    browsing(&store)
 }
 #[tauri::command(async)]
 pub fn workspace_forget(
@@ -172,8 +205,9 @@ fn sample(store: &Store) -> Result<Workspace> {
 fn strings(v: &Value, names: &[&str]) -> bool {
     names.iter().all(|k| v[*k].is_string())
 }
-fn source(v: &Value) -> bool {
-    strings(v, &["url", "title"]) && v["capturedAt"].is_i64()
+fn optional_nullable_string(v: &Value, key: &str) -> bool {
+    v.get(key)
+        .is_none_or(|s| s.is_null() || s.is_string())
 }
 fn valid_session(v: &Value) -> bool {
     v["version"] == 1
@@ -187,23 +221,18 @@ fn valid_session(v: &Value) -> bool {
         ]
         .iter()
         .all(|k| v.get(*k).is_some_and(|s| s.is_null() || s.is_string()))
+        && optional_nullable_string(v, "threadId")
+        && optional_nullable_string(v, "openNotebookId")
+        && v.get("buildTool").is_none_or(|b| {
+            b.is_null()
+                || matches!(
+                    b.as_str(),
+                    Some("browser" | "files" | "editor" | "changes" | "terminal" | "preview")
+                )
+        })
         && v["openFiles"]
             .as_array()
             .is_some_and(|a| a.iter().all(Value::is_string))
-        && v["composer"]["text"].is_string()
-        && v["composer"]["attachments"].as_array().is_some_and(|a| {
-            a.iter().all(|item| {
-                strings(item, &["id", "title", "content"])
-                    && match item["kind"].as_str() {
-                        Some("file") => item["path"].is_string(),
-                        Some("selection") => source(&item["source"]),
-                        Some("note") => {
-                            item.get("source").is_some_and(|s| s.is_null() || source(s))
-                        }
-                        _ => false,
-                    }
-            })
-        })
         && v["drafts"]
             .as_object()
             .is_some_and(|a| a.values().all(|d| strings(d, &["text", "baseHash"])))
@@ -299,6 +328,9 @@ fn load(store: &Store, id: Option<&str>) -> Result<Option<Value>> {
     tx.commit()?;
     Ok(None)
 }
+pub fn load_session(store: &Store, workspace_id: &str) -> Result<Option<Value>> {
+    load(store, Some(workspace_id))
+}
 #[tauri::command(async)]
 pub fn session_load(store: State<'_, Store>, workspace_id: String) -> Result<Option<Value>> {
     load(&store, Some(&workspace_id))
@@ -380,5 +412,39 @@ mod tests {
         let status = crate::git::status(Path::new(&w.path.unwrap())).unwrap();
         assert!(status.repository && status.files.is_empty());
         assert_ne!(sample(&s).unwrap().id, w.id);
+    }
+    #[test]
+    fn accepts_old_and_new_session_shapes_and_browsing_workspace() {
+        let s = Store::in_memory().unwrap();
+        let b = browsing(&s).unwrap();
+        assert_eq!(b.name, "Browsing");
+        assert!(b.path.is_none() && !b.trusted);
+        assert_eq!(browsing(&s).unwrap().id, b.id);
+        let panels = json!({
+            "browse": { "rail": 220, "railOpen": true, "right": 380, "rightPanel": "review", "bottom": 240, "bottomOpen": false, "split": 0.5 },
+            "research": { "rail": 220, "railOpen": true, "right": 380, "rightPanel": "notebook", "bottom": 240, "bottomOpen": false, "split": 0.5 },
+            "build": { "rail": 220, "railOpen": true, "right": 380, "rightPanel": "agent", "bottom": 240, "bottomOpen": false, "split": 0.5 }
+        });
+        let old_session = json!({
+            "version": 1, "layout": "build", "activeTabId": null, "splitTabId": null,
+            "openNoteId": null, "openFiles": [], "activeFile": null, "previewUrl": null,
+            "buildView": { "main": "browser", "side": "preview" },
+            "composer": { "text": "old", "attachments": [] },
+            "drafts": {}, "panels": panels
+        });
+        let new_session = json!({
+            "version": 1, "layout": "research", "activeTabId": null, "splitTabId": null,
+            "threadId": "t1", "openNotebookId": "nb1", "openNoteId": null,
+            "openFiles": [], "activeFile": null, "previewUrl": null,
+            "buildTool": "changes", "drafts": {}, "panels": panels
+        });
+        let bad_tool = json!({
+            "version": 1, "layout": "build", "activeTabId": null, "splitTabId": null,
+            "openNoteId": null, "openFiles": [], "activeFile": null, "previewUrl": null,
+            "buildTool": "unknown", "drafts": {}, "panels": panels
+        });
+        assert!(valid_session(&old_session));
+        assert!(valid_session(&new_session));
+        assert!(!valid_session(&bad_tool));
     }
 }
