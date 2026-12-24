@@ -642,10 +642,10 @@ fn patch_of(copy: &Sandbox, paths: &[&str]) -> Result<Vec<u8>> {
 
 fn apply<'a>(into: impl Into<Checkout<'a>>, patch: &[u8], check: bool) -> Result<Output> {
     let mut c = command(into);
-    c.args(["apply", "--whitespace=nowarn"]);
+    // Verbose, so that Git names each file before what it says about it.
+    c.args(["apply", "--whitespace=nowarn", "--verbose"]);
     if check {
-        // Verbose, so that Git names each file before what it says about it.
-        c.args(["--check", "--verbose"]);
+        c.arg("--check");
     }
     c.arg("-");
     fed(c, patch)
@@ -789,9 +789,75 @@ pub fn check_fits(root: &Path, copy: &Sandbox, paths: &[String]) -> Result<Vec<&
         .collect())
 }
 
+/// Files as they were just before a change to them. Git checks every file before
+/// it writes the first, but a full disk or a program that holds a file open can
+/// still stop it half way.
+struct Before<'a> {
+    root: &'a Path,
+    aside: PathBuf,
+    files: Vec<(&'a str, bool)>,
+}
+
+impl<'a> Before<'a> {
+    fn keep(root: &'a Path, aside: PathBuf, paths: &[&'a str]) -> Result<Self> {
+        let files = paths.iter().map(|p| (*p, root.join(p).is_file()));
+        let before = Self {
+            root,
+            aside,
+            files: files.collect(),
+        };
+        let kept = before.files.iter().filter(|(_, there)| *there);
+        let kept = kept
+            .map(|(path, _)| copy_file(&root.join(path), &before.aside.join(path)))
+            .collect::<std::io::Result<()>>();
+        if let Err(e) = kept {
+            before.forget();
+            return Err(e.into());
+        }
+        Ok(before)
+    }
+
+    /// False if a file could not be put back. Then the kept ones stay.
+    fn put_back(self) -> bool {
+        let done = self.files.iter().fold(true, |done, (path, there)| {
+            let (now, kept) = (self.root.join(path), self.aside.join(path));
+            let back = if !there {
+                !now.is_file() || std::fs::remove_file(&now).is_ok()
+            } else {
+                same_file(&now, &kept) || copy_file(&kept, &now).is_ok()
+            };
+            done && back
+        });
+        if done {
+            self.forget();
+        }
+        done
+    }
+
+    fn forget(&self) {
+        let _ = std::fs::remove_dir_all(&self.aside);
+    }
+}
+
+fn copy_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::copy(from, to).map(drop)
+}
+
+fn no_longer_fits(said: &str) -> AppError {
+    let mut names: Vec<&str> = blamed(said).into_iter().collect();
+    names.sort_unstable();
+    AppError::Invalid(format!(
+        "Your files changed in the same place, so nothing was applied. {}",
+        names.join(", ")
+    ))
+}
+
 /// Puts the chosen files into a checkout. It is all or nothing: if any part no
-/// longer fits, nothing changes. Files that already read as proposed are left
-/// alone, so doing this again after an interruption is safe.
+/// longer fits or cannot be written, nothing changes. Files that already read as
+/// proposed are left alone, so doing this again after an interruption is safe.
 pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String]) -> Result<()> {
     let into = into.into();
     if paths.is_empty() {
@@ -801,7 +867,7 @@ pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String
     for p in paths {
         resolve(&root, p)?;
     }
-    let patch = {
+    let (patch, open) = {
         let lock = sandbox_lock(&copy.root);
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let proposed = proposal_files_locked(copy)?;
@@ -813,18 +879,51 @@ pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String
             .filter(|p| !same_file(&root.join(p), &copy.root.join(p)))
             .map(String::as_str)
             .collect();
-        patch_of(copy, &open)?
+        (patch_of(copy, &open)?, open)
     };
     if patch.is_empty() {
         return Ok(());
     }
-    let out = apply(into, &patch, false)?;
-    if out.status.success() {
+    let checked = apply(into, &patch, true)?;
+    if !checked.status.success() {
+        return Err(no_longer_fits(&String::from_utf8_lossy(&checked.stderr)));
+    }
+    let aside = copy
+        .root
+        .with_extension(format!("{}.before", crate::store::new_id()));
+    let before = Before::keep(&root, aside.clone(), &open)?;
+    let (ended, said) = match apply(into, &patch, false) {
+        Ok(o) => (
+            o.status.code(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        ),
+        Err(e) => (None, e.to_string()),
+    };
+    if ended == Some(0) {
+        before.forget();
         return Ok(());
     }
-    Err(AppError::Invalid(format!(
-        "Your files changed in the same place, so nothing was applied. {}",
-        String::from_utf8_lossy(&out.stderr).trim()
+    // The person may have saved a file since the check. Then Git wrote nothing,
+    // and what is there now is theirs.
+    let writing = ["unable to ", "failed to write", "closing file"];
+    if ended.is_some() && !writing.iter().any(|w| said.contains(w)) {
+        before.forget();
+        return Err(no_longer_fits(&said));
+    }
+    let undone = if before.put_back() {
+        "Nothing was applied.".into()
+    } else {
+        format!(
+            "Not everything could be undone. Your files as they were are in {}.",
+            plain(&aside).display()
+        )
+    };
+    let file = said
+        .split_once("unable to write file '")
+        .and_then(|(_, rest)| rest.split_once("' mode"))
+        .map_or("A file", |(name, _)| name);
+    Err(AppError::Unavailable(format!(
+        "{file} could not be written. {undone} Check that no other program uses it and that the disk is not full."
     )))
 }
 
@@ -1195,5 +1294,42 @@ mod tests {
             };
             assert_eq!(fit, expected, "{path}");
         }
+    }
+
+    /// An editor, a dev server or a virus scanner may hold a file open.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_cannot_be_written_leaves_every_file_as_it_was() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let r = repo();
+        let mine = "one\ntwo\nthree\nfour\nfive\nsix\nmine\n";
+        fs::write(r.root.join("a.txt"), mine.replace("mine\n", "")).unwrap();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        fs::write(r.root.join("a.txt"), mine).unwrap();
+        fs::write(s.root.join("a.txt"), "ONE\ntwo\nthree\nfour\nfive\nsix\n").unwrap();
+        fs::write(s.root.join("b.txt"), "agent\n").unwrap();
+        fs::write(s.root.join("new.txt"), "agent\n").unwrap();
+        let paths = ["a.txt", "b.txt", "new.txt"].map(String::from);
+
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1) // Others may read it, but not write or delete it.
+            .open(r.root.join("b.txt"))
+            .unwrap();
+        let e = accept(&r.root, &s, &paths).unwrap_err().to_string();
+        assert!(e.starts_with("b.txt could not be written. Nothing"), "{e}");
+        assert_eq!(text(r.root.join("a.txt")), mine);
+        assert_eq!(text(r.root.join("b.txt")), "b\n");
+        assert!(!r.root.join("new.txt").exists());
+
+        drop(held);
+        accept(&r.root, &s, &paths).unwrap();
+        assert!(text(r.root.join("a.txt")).starts_with("ONE\n"));
+        assert!(text(r.root.join("a.txt")).ends_with("mine\n"));
+        assert_eq!(text(r.root.join("b.txt")), "agent\n");
+        assert_eq!(text(r.root.join("new.txt")), "agent\n");
+        // Nothing is left lying around next to the copy.
+        let beside = fs::read_dir(r.copy.parent().unwrap()).unwrap().count();
+        assert_eq!(beside, 2);
     }
 }
