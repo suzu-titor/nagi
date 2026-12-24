@@ -1,27 +1,48 @@
-//! Concurrency pools, per-thread reservation, queuing, cancellation, and
-//! approval tracking across simultaneous runs.
+//! Which runs are live, which wait for a free place, and the one numbered line
+//! of events about each of them.
+//!
+//! Two rules hold everywhere. What a person must be able to rely on later is
+//! saved before it is acted on or told. And an event gets its number, changes
+//! the live run and is handed to the one sender under the same lock, so a
+//! freshly loaded run and the events after it always fit together.
+//!
+//! Lock order: a review decision, then the database, then the scheduler.
+use super::{
+    approval::Question,
+    process::Tree,
+    protocol::{self, Item},
+};
 use crate::{
-    agent::{
-        approval,
-        protocol::{self, Item},
-        state_event,
-    },
     error::{AppError, Result},
     git::Sandbox,
+    preview::Previews,
     store::{new_id, now_ms, Store},
-    terminal::kill_tree,
 };
 use rusqlite::params;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
     sync::{mpsc, Arc, Condvar, Mutex, MutexGuard},
+    time::Duration,
 };
 
-pub type Emit = Arc<dyn Fn(Value) + Send + Sync>;
-pub type ThreadChangedEmit = Arc<dyn Fn(&str, &str) + Send + Sync>;
-pub type PendingStart = Box<dyn FnOnce() + Send>;
+/// More than anyone reads, and little enough to save and show.
+const MAX_TRANSCRIPT: usize = 4 * 1024 * 1024;
+const MAX_ITEMS: usize = 20_000;
+const MAX_TOOL_NAME: usize = 200;
 
+/// What the interface is told.
+pub enum Out {
+    Event(Value),
+    Changed {
+        workspace_id: String,
+        thread_id: String,
+    },
+}
+/// Does a run's work, from making its copy to its end.
+pub type Starter = Box<dyn FnOnce() + Send>;
+
+/// Counted separately, so a lead that waits for helpers can never block them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
     Build = 0,
@@ -32,8 +53,7 @@ pub enum Lane {
 impl Lane {
     pub const fn limit(self) -> usize {
         match self {
-            Self::Build => 2,
-            Self::Helper => 2,
+            Self::Build | Self::Helper => 2,
             Self::Ask => 3,
         }
     }
@@ -56,245 +76,371 @@ impl LiveState {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct LiveSnapshot {
+/// A run as it is right now, and the last event that is part of it.
+pub struct LiveView {
     pub state: &'static str,
     pub transcript: Vec<Item>,
     pub seq: u64,
 }
 
-pub struct LiveRun {
-    pub id: String,
-    pub thread_id: String,
-    pub workspace_id: String,
-    pub parent_run_id: Option<String>,
-    pub parent_thread_id: Option<String>,
-    pub lane: Lane,
-    pub state: LiveState,
-    pub pid: Option<u32>,
-    pub cancelled: bool,
-    pub questions: HashMap<String, mpsc::Sender<bool>>,
-    pub transcript: Vec<Item>,
-    pub seq: u64,
-    pub helper_count: usize,
-    pub continued_from: Option<String>,
-    pub sandbox: Option<Sandbox>,
-    pub emit: Emit,
-    pub on_thread_changed: ThreadChangedEmit,
-}
-
-#[derive(Default)]
-struct Scheduler {
-    runs: HashMap<String, LiveRun>,
-    queues: [VecDeque<String>; 3],
-    active: [usize; 3],
-    pending: HashMap<String, PendingStart>,
-}
-
-struct AgentsInner {
-    sched: Mutex<Scheduler>,
-    cvar: Condvar,
-    accept_lock: Mutex<()>,
-}
-
+/// Who a new run belongs to.
 #[derive(Clone)]
-pub struct Agents(Arc<AgentsInner>);
-
-impl Default for Agents {
-    fn default() -> Self {
-        Self(Arc::new(AgentsInner {
-            sched: Mutex::new(Scheduler::default()),
-            cvar: Condvar::new(),
-            accept_lock: Mutex::new(()),
-        }))
-    }
-}
-
-pub struct ReserveArgs {
+pub struct Reservation {
     pub run_id: String,
     pub thread_id: String,
     pub workspace_id: String,
     pub parent_run_id: Option<String>,
     pub parent_thread_id: Option<String>,
     pub lane: Lane,
-    pub continued_from: Option<String>,
-    pub sandbox: Option<Sandbox>,
-    pub emit: Emit,
-    pub on_thread_changed: ThreadChangedEmit,
 }
 
-struct CancelledQueued {
-    run_id: String,
-    thread_id: String,
-    workspace_id: String,
-    parent_thread_id: Option<String>,
-    continued_from: Option<String>,
-    emit: Emit,
-    on_thread_changed: ThreadChangedEmit,
+pub struct LiveRun {
+    pub about: Reservation,
+    state: LiveState,
+    /// Stopped by the person, or because its lead was.
+    cancelled: bool,
+    /// Its end is being written down. Nothing else may happen to it.
+    ending: bool,
+    /// Tells that its row exists and that it may be started.
+    starter: Option<Starter>,
+    process: Option<Arc<Tree>>,
+    /// The way to answer each open question. None while an answer is being saved.
+    questions: HashMap<String, Option<mpsc::Sender<bool>>>,
+    transcript: Vec<Item>,
+    size: usize,
+    seq: u64,
+    helpers_started: usize,
+    sandbox: Option<Sandbox>,
 }
 
-struct ExpiredApproval {
-    run_id: String,
-    thread_id: String,
-    request_id: String,
-    emit: Emit,
+impl LiveRun {
+    fn open(&self) -> bool {
+        !self.cancelled && !self.ending
+    }
+}
+
+struct Scheduler {
+    runs: HashMap<String, LiveRun>,
+    queues: [VecDeque<String>; 3],
+    active: [usize; 3],
+    /// Nagi is closing. Nothing starts and nothing more is saved.
+    closing: bool,
+    out: mpsc::Sender<Out>,
+}
+
+impl Scheduler {
+    /// Numbers an event and hands it out. The caller has changed the run to match.
+    fn tell(&mut self, run_id: &str, mut event: Value) {
+        let Some(live) = self.runs.get_mut(run_id) else {
+            return;
+        };
+        live.seq += 1;
+        event["runId"] = json!(run_id);
+        event["threadId"] = json!(live.about.thread_id);
+        event["at"] = json!(now_ms());
+        event["seq"] = json!(live.seq);
+        let _ = self.out.send(Out::Event(event));
+    }
+
+    fn tell_state(&mut self, run_id: &str, state: LiveState) {
+        self.tell(
+            run_id,
+            json!({ "kind": "state", "state": state.as_str(), "message": null }),
+        );
+    }
+
+    fn tell_answer(&mut self, run_id: &str, request_id: &str, answer: &str) {
+        self.tell(
+            run_id,
+            json!({ "kind": "answered", "requestId": request_id, "answer": answer }),
+        );
+    }
+
+    /// The conversation that shows this run as a helper has news.
+    fn tell_lead(&self, about: &Reservation) {
+        if let Some(thread_id) = &about.parent_thread_id {
+            let _ = self.out.send(Out::Changed {
+                workspace_id: about.workspace_id.clone(),
+                thread_id: thread_id.clone(),
+            });
+        }
+    }
+
+    fn tell_both(&self, about: &Reservation) {
+        let _ = self.out.send(Out::Changed {
+            workspace_id: about.workspace_id.clone(),
+            thread_id: about.thread_id.clone(),
+        });
+        self.tell_lead(about);
+    }
+
+    /// Gives free places to the runs that have waited longest.
+    fn promote(&mut self, lane: Lane) -> Vec<Starter> {
+        let mut starters = Vec::new();
+        while !self.closing && self.active[lane as usize] < lane.limit() {
+            let Some(id) = self.queues[lane as usize].pop_front() else {
+                break;
+            };
+            let Some(live) = self.runs.get_mut(&id) else {
+                continue;
+            };
+            live.state = LiveState::Running;
+            self.active[lane as usize] += 1;
+            // Without one its row is still being saved, and `launch` starts it.
+            if let Some(starter) = live.starter.take() {
+                self.tell_state(&id, LiveState::Running);
+                starters.push(starter);
+            }
+        }
+        starters
+    }
+
+    fn remove(&mut self, run_id: &str) -> Option<LiveRun> {
+        let live = self.runs.remove(run_id)?;
+        let lane = live.about.lane as usize;
+        if live.state == LiveState::Queued {
+            self.queues[lane].retain(|id| id != run_id);
+        } else {
+            self.active[lane] -= 1;
+        }
+        Some(live)
+    }
+}
+
+struct Inner {
+    sched: Mutex<Scheduler>,
+    /// Signalled whenever a run leaves or is stopped.
+    moved: Condvar,
+    deciding: Mutex<()>,
+    previews: Previews,
+}
+
+#[derive(Clone)]
+pub struct Agents(Arc<Inner>);
+
+/// How a run ended.
+pub struct End {
+    pub state: &'static str,
+    pub message: Option<String>,
+    pub review: &'static str,
+    /// False if its process never ran. Changes it was to carry on with go back.
+    pub ran: bool,
+}
+
+/// Why a run stops being live.
+pub struct Sealed {
+    pub cancelled: bool,
+    pub closing: bool,
+}
+
+fn start_all(starters: Vec<Starter>) {
+    for starter in starters {
+        std::thread::spawn(starter);
+    }
+}
+
+/// A full disk or a busy database often clears up within a moment.
+fn patiently<T>(mut save: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut last = save();
+    for wait in [100, 400, 1000] {
+        if last.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(wait));
+        last = save();
+    }
+    last
+}
+
+fn save_end(store: &Store, run_id: &str, transcript: &str, seq: u64, end: &End) -> Result<()> {
+    let mut conn = store.conn();
+    let tx = conn.transaction()?;
+    let now = now_ms();
+    tx.execute(
+        "UPDATE approvals SET answer = 'expired', answered_at = ?2
+         WHERE run_id = ?1 AND answer IS NULL",
+        params![run_id, now],
+    )?;
+    tx.execute(
+        "UPDATE agent_runs
+         SET state = ?2, message = ?3, review = ?4, transcript = ?5, seq = ?6, ended_at = ?7
+         WHERE id = ?1",
+        params![
+            run_id,
+            end.state,
+            end.message,
+            end.review,
+            transcript,
+            seq as i64,
+            now
+        ],
+    )?;
+    if !end.ran {
+        tx.execute(
+            "UPDATE agent_runs SET sandbox = '', base = '', started_at = NULL WHERE id = ?1",
+            [run_id],
+        )?;
+        tx.execute(
+            "UPDATE agent_runs SET review = 'open'
+             WHERE review = 'continued'
+               AND id = (SELECT continued_from FROM agent_runs WHERE id = ?1)",
+            [run_id],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 impl Agents {
+    /// `sink` is called from one thread, with one thing at a time and in order.
+    pub fn new(previews: Previews, sink: impl Fn(Out) + Send + 'static) -> Self {
+        let (out, waiting) = mpsc::channel();
+        std::thread::spawn(move || waiting.into_iter().for_each(sink));
+        Self(Arc::new(Inner {
+            sched: Mutex::new(Scheduler {
+                runs: HashMap::new(),
+                queues: Default::default(),
+                active: [0; 3],
+                closing: false,
+                out,
+            }),
+            moved: Condvar::new(),
+            deciding: Mutex::new(()),
+            previews,
+        }))
+    }
+
     fn lock(&self) -> MutexGuard<'_, Scheduler> {
         self.0.sched.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn accept_guard(&self) -> MutexGuard<'_, ()> {
-        self.0.accept_lock.lock().unwrap_or_else(|e| e.into_inner())
+    /// Held by whoever decides what becomes of undecided changes.
+    pub fn deciding(&self) -> MutexGuard<'_, ()> {
+        self.0.deciding.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Reserves the thread and either claims a running slot or enters the queue.
-    /// Returns `Ok(true)` if a running slot was claimed immediately, or `Ok(false)` if queued.
-    pub fn reserve(&self, args: ReserveArgs, max_helpers: usize) -> Result<bool> {
+    pub fn previews(&self) -> &Previews {
+        &self.0.previews
+    }
+
+    /// Tells the interface to load a conversation again.
+    pub fn changed(&self, workspace_id: &str, thread_id: &str) {
+        let _ = self.lock().out.send(Out::Changed {
+            workspace_id: workspace_id.into(),
+            thread_id: thread_id.into(),
+        });
+    }
+
+    /// Takes the thread for one run, and a free place or the end of the line.
+    /// True if it may start now. Its row must be saved before `launch`.
+    pub fn reserve(&self, about: Reservation, max_helpers: usize) -> Result<bool> {
         let mut s = self.lock();
-        if s.runs.values().any(|r| r.thread_id == args.thread_id) {
+        if s.closing {
+            return Err(AppError::Unavailable("Nagi is closing.".into()));
+        }
+        if s.runs
+            .values()
+            .any(|r| r.about.thread_id == about.thread_id)
+        {
             return Err(AppError::Invalid(
-                "This conversation already has an active run.".into(),
+                "This conversation is still working on something. Wait for it, or stop it first."
+                    .into(),
             ));
         }
-        if let Some(parent_id) = args.parent_run_id.as_deref() {
-            let Some(lead) = s.runs.get_mut(parent_id) else {
-                return Err(AppError::Invalid("The lead run has already finished.".into()));
-            };
-            if lead.cancelled {
-                return Err(AppError::Invalid("The lead run was cancelled.".into()));
-            }
-            if lead.helper_count >= max_helpers {
+        if let Some(lead) = about.parent_run_id.as_deref() {
+            let lead = s
+                .runs
+                .get_mut(lead)
+                .filter(|l| l.open())
+                .ok_or_else(|| AppError::Invalid("The lead run is stopping.".into()))?;
+            if lead.helpers_started >= max_helpers {
                 return Err(AppError::Invalid(format!(
                     "You can start at most {max_helpers} helpers in one run."
                 )));
             }
-            lead.helper_count += 1;
+            lead.helpers_started += 1;
         }
-        let idx = args.lane as usize;
-        let start_now = s.active[idx] < args.lane.limit();
-        let state = if start_now {
-            s.active[idx] += 1;
-            LiveState::Running
+        let lane = about.lane;
+        let now = s.active[lane as usize] < lane.limit();
+        if now {
+            s.active[lane as usize] += 1;
         } else {
-            s.queues[idx].push_back(args.run_id.clone());
-            LiveState::Queued
-        };
+            s.queues[lane as usize].push_back(about.run_id.clone());
+        }
         s.runs.insert(
-            args.run_id.clone(),
+            about.run_id.clone(),
             LiveRun {
-                id: args.run_id,
-                thread_id: args.thread_id,
-                workspace_id: args.workspace_id,
-                parent_run_id: args.parent_run_id,
-                parent_thread_id: args.parent_thread_id,
-                lane: args.lane,
-                state,
-                pid: None,
+                about,
+                state: if now {
+                    LiveState::Running
+                } else {
+                    LiveState::Queued
+                },
                 cancelled: false,
+                ending: false,
+                starter: None,
+                process: None,
                 questions: HashMap::new(),
                 transcript: Vec::new(),
+                size: 0,
                 seq: 0,
-                helper_count: 0,
-                continued_from: args.continued_from,
-                sandbox: args.sandbox,
-                emit: args.emit,
-                on_thread_changed: args.on_thread_changed,
+                helpers_started: 0,
+                sandbox: None,
             },
         );
-        Ok(start_now)
+        Ok(now)
     }
 
-    /// Registers the starter closure for a queued run. Returns `false` if the run
-    /// was already cancelled before registration.
-    pub fn set_pending(&self, run_id: &str, starter: PendingStart) -> bool {
-        let mut run_now = None;
-        let present = {
+    /// The run's row is saved. Tells what it is doing, and starts it now or when
+    /// its turn comes. A run that was stopped meanwhile ends through `starter`.
+    pub fn launch(&self, run_id: &str, starter: Starter) {
+        let mut now = None;
+        {
             let mut s = self.lock();
-            if let Some(live) = s.runs.get(run_id) {
-                match live.state {
-                    LiveState::Queued => {
-                        s.pending.insert(run_id.into(), starter);
-                    }
-                    LiveState::Running | LiveState::Waiting => {
-                        // Promoted in the brief window between reserve and set_pending.
-                        run_now = Some(starter);
-                    }
-                }
-                true
-            } else {
-                false
-            }
-        };
-        if let Some(starter) = run_now {
-            std::thread::spawn(starter);
-        }
-        present
-    }
-
-    /// Releases a reservation when setup fails before the worker thread starts.
-    pub fn abort_reservation(&self, run_id: &str) {
-        let next = {
-            let mut s = self.lock();
-            let Some(live) = s.runs.remove(run_id) else {
+            let Some(live) = s.runs.get_mut(run_id) else {
                 return;
             };
-            if let Some(parent_id) = live.parent_run_id.as_deref() {
-                if let Some(lead) = s.runs.get_mut(parent_id) {
-                    lead.helper_count = lead.helper_count.saturating_sub(1);
-                }
-            }
-            let idx = live.lane as usize;
-            if live.state == LiveState::Queued {
-                s.queues[idx].retain(|id| id != run_id);
-                s.pending.remove(run_id);
-                self.0.cvar.notify_all();
-                None
+            let (state, about) = (live.state, live.about.clone());
+            if live.cancelled {
+                now = Some(starter);
             } else {
-                s.active[idx] = s.active[idx].saturating_sub(1);
-                let promoted = Self::promote_locked(&mut s, live.lane);
-                self.0.cvar.notify_all();
-                promoted
+                if state == LiveState::Queued {
+                    live.starter = Some(starter);
+                } else {
+                    now = Some(starter);
+                }
+                s.tell_state(run_id, state);
             }
-        };
-        if let Some(starter) = next {
-            std::thread::spawn(starter);
+            s.tell_both(&about);
         }
+        start_all(now.into_iter().collect());
     }
 
-    fn promote_locked(s: &mut Scheduler, lane: Lane) -> Option<PendingStart> {
-        let idx = lane as usize;
-        while s.active[idx] < lane.limit() {
-            let next_id = s.queues[idx].pop_front()?;
-            if let Some(next_live) = s.runs.get_mut(&next_id) {
-                next_live.state = LiveState::Running;
-                s.active[idx] += 1;
-                return s.pending.remove(&next_id);
-            }
-        }
-        None
-    }
-
-    /// Completes a running/waiting run, frees its lane slot, wakes waiters, and
-    /// spawns the next queued run in that lane if one is waiting.
-    pub fn complete_run(&self, run_id: &str) {
-        let next = {
+    /// Gives up a reservation whose row could not be saved. Nobody heard of it.
+    pub fn abort(&self, run_id: &str) {
+        let starters = {
             let mut s = self.lock();
-            let Some(live) = s.runs.remove(run_id) else {
+            let Some(live) = s.remove(run_id) else {
                 return;
             };
-            let idx = live.lane as usize;
-            if live.state != LiveState::Queued {
-                s.active[idx] = s.active[idx].saturating_sub(1);
+            if let Some(lead) = live
+                .about
+                .parent_run_id
+                .as_ref()
+                .and_then(|id| s.runs.get_mut(id))
+            {
+                lead.helpers_started -= 1;
             }
-            let promoted = Self::promote_locked(&mut s, live.lane);
-            self.0.cvar.notify_all();
-            promoted
+            self.0.moved.notify_all();
+            s.promote(live.about.lane)
         };
-        if let Some(starter) = next {
-            std::thread::spawn(starter);
-        }
+        start_all(starters);
+    }
+
+    /// True once a run must not start or go on.
+    pub fn stopping(&self, run_id: &str) -> bool {
+        let s = self.lock();
+        s.closing || s.runs.get(run_id).is_none_or(|l| !l.open())
     }
 
     pub fn set_sandbox(&self, run_id: &str, sandbox: Sandbox) {
@@ -303,383 +449,394 @@ impl Agents {
         }
     }
 
-    pub fn set_workspace(&self, run_id: &str, workspace_id: String) {
-        if let Some(live) = self.lock().runs.get_mut(run_id) {
-            live.workspace_id = workspace_id;
+    /// The copy a run is working in. None once it is ending.
+    pub fn sandbox_of(&self, run_id: &str) -> Option<Sandbox> {
+        let s = self.lock();
+        let live = s.runs.get(run_id).filter(|l| l.open())?;
+        live.sandbox.clone()
+    }
+
+    /// Remembers how to stop a run. False if it was stopped in the meantime.
+    pub fn attach(&self, run_id: &str, process: Arc<Tree>) -> bool {
+        let mut s = self.lock();
+        let closing = s.closing;
+        match s.runs.get_mut(run_id) {
+            Some(live) => {
+                live.process = Some(process);
+                live.open() && !closing
+            }
+            None => false,
         }
     }
 
-    pub fn sandbox_of(&self, run_id: &str) -> Option<Sandbox> {
-        self.lock().runs.get(run_id).and_then(|l| l.sandbox.clone())
+    /// Adds what the agent said or did. False if it has said too much.
+    pub fn push(&self, run_id: &str, item: Item) -> bool {
+        let mut s = self.lock();
+        let Some(live) = s.runs.get_mut(run_id).filter(|l| l.open()) else {
+            return true;
+        };
+        let size = match &item {
+            Item::Text { text } => text.len(),
+            Item::Tool { name, detail } => name.len() + detail.len(),
+        };
+        if live.size + size > MAX_TRANSCRIPT || live.transcript.len() >= MAX_ITEMS {
+            return false;
+        }
+        live.size += size;
+        let event = json!(item);
+        protocol::push(&mut live.transcript, item);
+        s.tell(run_id, event);
+        true
     }
 
-    pub fn is_cancelled(&self, run_id: &str) -> bool {
-        self.lock()
+    /// Keeps most of a reply if Nagi is cut off. Returns how large it is by now.
+    pub fn save_transcript(&self, store: &Store, run_id: &str) -> usize {
+        let Some((text, size)) = self
+            .lock()
             .runs
             .get(run_id)
-            .is_none_or(|l| l.cancelled)
+            .map(|l| (json!(l.transcript).to_string(), l.size))
+        else {
+            return 0;
+        };
+        let _ = store.conn().execute(
+            "UPDATE agent_runs SET transcript = ?2 WHERE id = ?1",
+            params![run_id, text],
+        );
+        size
     }
 
-    pub fn set_pid_or_cancelled(&self, run_id: &str, pid: u32) -> bool {
-        match self.lock().runs.get_mut(run_id) {
-            Some(live) => {
-                live.pid = Some(pid);
-                live.cancelled
-            }
-            None => true,
-        }
-    }
-
-    pub fn clear_pid(&self, run_id: &str) {
-        if let Some(live) = self.lock().runs.get_mut(run_id) {
-            live.pid = None;
-        }
-    }
-
-    pub fn push_item(&self, run_id: &str, item: Item) -> Option<u64> {
-        let mut s = self.lock();
-        let live = s.runs.get_mut(run_id)?;
-        protocol::push(&mut live.transcript, item);
-        live.seq += 1;
-        Some(live.seq)
+    /// True if any live run matches.
+    pub fn any(&self, test: impl Fn(&str, &Reservation) -> bool) -> bool {
+        self.lock().runs.iter().any(|(id, l)| test(id, &l.about))
     }
 
     pub fn is_active(&self, run_id: &str) -> bool {
         self.lock().runs.contains_key(run_id)
     }
 
-    pub fn has_active_in_threads(&self, thread_ids: &[String]) -> bool {
-        self.lock()
-            .runs
-            .values()
-            .any(|l| thread_ids.contains(&l.thread_id))
+    pub fn state_of(&self, run_id: &str) -> Option<&'static str> {
+        self.lock().runs.get(run_id).map(|l| l.state.as_str())
     }
 
-    pub fn has_active_in_workspace(&self, workspace_id: &str) -> bool {
-        self.lock()
-            .runs
-            .values()
-            .any(|l| l.workspace_id == workspace_id)
+    pub fn view(&self, run_id: &str) -> Option<LiveView> {
+        self.lock().runs.get(run_id).map(|l| LiveView {
+            state: l.state.as_str(),
+            transcript: l.transcript.clone(),
+            seq: l.seq,
+        })
     }
 
-    pub fn has_active_helpers(&self, lead_run_id: &str) -> bool {
-        self.lock()
-            .runs
-            .values()
-            .any(|l| l.parent_run_id.as_deref() == Some(lead_run_id))
+    /// For each conversation: whether something in it waits for the person, and
+    /// how many of its helpers are busy.
+    pub fn activity(&self) -> HashMap<String, (bool, usize)> {
+        let mut out: HashMap<String, (bool, usize)> = HashMap::new();
+        for live in self.lock().runs.values() {
+            let parent = live.about.parent_thread_id.as_ref();
+            let (asks, helpers) = out
+                .entry(parent.unwrap_or(&live.about.thread_id).clone())
+                .or_default();
+            *asks |= !live.questions.is_empty();
+            *helpers += usize::from(parent.is_some());
+        }
+        out
     }
 
-    pub fn live_snapshot(&self) -> HashMap<String, LiveSnapshot> {
-        self.lock()
-            .runs
-            .iter()
-            .map(|(id, l)| {
-                (
-                    id.clone(),
-                    LiveSnapshot {
-                        state: l.state.as_str(),
-                        transcript: l.transcript.clone(),
-                        seq: l.seq,
-                    },
-                )
-            })
-            .collect()
-    }
-
-    /// Blocks until every target helper run has finished (left the active/queued
-    /// map) or the lead run is cancelled. Returns `false` if the lead was cancelled.
-    pub fn wait_for_helpers(&self, lead_run_id: &str, task_ids: &[String]) -> bool {
-        let s = self.lock();
+    /// Blocks until none of these runs is live. False if the lead stopped first.
+    pub fn wait_for(&self, lead: &str, runs: &[String]) -> bool {
+        let gone = |s: &Scheduler| s.closing || s.runs.get(lead).is_none_or(|l| !l.open());
         let s = self
             .0
-            .cvar
-            .wait_while(s, |sched| {
-                let lead_cancelled = sched
-                    .runs
-                    .get(lead_run_id)
-                    .is_none_or(|l| l.cancelled);
-                if lead_cancelled {
-                    return false;
-                }
-                task_ids.iter().any(|tid| sched.runs.contains_key(tid))
+            .moved
+            .wait_while(self.lock(), |s| {
+                !gone(s) && runs.iter().any(|id| s.runs.contains_key(id))
             })
             .unwrap_or_else(|e| e.into_inner());
-        s.runs
-            .get(lead_run_id)
-            .is_some_and(|l| !l.cancelled)
+        !gone(&s)
     }
 
-    /// Cancels `run_id`, plus any active or queued helpers whose `parent_run_id`
-    /// is `run_id` (even if the lead itself has already ended). Race-free with
-    /// starting and finishing.
-    pub fn cancel(&self, store: Option<&Store>, run_id: &str) {
-        let mut pids = Vec::new();
-        let mut queued = Vec::new();
-        let mut expired = Vec::new();
-        {
-            let mut s = self.lock();
-            let mut targets = Vec::new();
-            if s.runs.contains_key(run_id) {
-                targets.push(run_id.to_string());
-            }
-            for (id, live) in &s.runs {
-                if live.parent_run_id.as_deref() == Some(run_id) {
-                    targets.push(id.clone());
-                }
-            }
-            if targets.is_empty() {
-                return;
-            }
-            for target_id in targets {
-                let is_queued = s
-                    .runs
-                    .get(&target_id)
-                    .is_some_and(|l| l.state == LiveState::Queued);
-                if is_queued {
-                    if let Some(live) = s.runs.remove(&target_id) {
-                        s.queues[live.lane as usize].retain(|id| id != &target_id);
-                        s.pending.remove(&target_id);
-                        queued.push(CancelledQueued {
-                            run_id: live.id,
-                            thread_id: live.thread_id,
-                            workspace_id: live.workspace_id,
-                            parent_thread_id: live.parent_thread_id,
-                            continued_from: live.continued_from,
-                            emit: live.emit,
-                            on_thread_changed: live.on_thread_changed,
-                        });
-                    }
-                } else if let Some(live) = s.runs.get_mut(&target_id) {
-                    live.cancelled = true;
-                    let emit = live.emit.clone();
-                    let thread_id = live.thread_id.clone();
-                    for (req_id, _tx) in live.questions.drain() {
-                        // Dropping `_tx` immediately unblocks the waiting approval with `false`.
-                        expired.push(ExpiredApproval {
-                            run_id: target_id.clone(),
-                            thread_id: thread_id.clone(),
-                            request_id: req_id,
-                            emit: emit.clone(),
-                        });
-                    }
-                    if let Some(pid) = live.pid {
-                        pids.push(pid);
-                    }
-                }
-            }
-        }
-        let now = now_ms();
-        // Update queued rows in SQLite BEFORE waking waiters so `wait_for_helpers`
-        // never observes a cancelled helper still labelled `queued`.
-        for q in &queued {
-            if let Some(store) = store {
-                let _ = store.conn().execute(
-                    "UPDATE agent_runs SET state = 'cancelled', review = 'none', sandbox = '', base = '', ended_at = ?2 WHERE id = ?1",
-                    params![q.run_id, now],
-                );
-                if let Some(old_id) = q.continued_from.as_deref() {
-                    let _ = store.conn().execute(
-                        "UPDATE agent_runs SET review = 'open' WHERE id = ?1 AND review = 'continued'",
-                        [old_id],
-                    );
-                }
-            }
-        }
-        for item in &expired {
-            if let Some(store) = store {
-                let _ = store.conn().execute(
-                    "UPDATE approvals SET answer = 'expired', answered_at = ?2 WHERE id = ?1 AND answer IS NULL",
-                    params![item.request_id, now],
-                );
-            }
-        }
-        // Wake blocked `wait_for_helpers` callers now that DB rows reflect cancellation.
-        {
-            let _s = self.lock();
-            self.0.cvar.notify_all();
-        }
-        for pid in pids {
-            kill_tree(pid);
-        }
-        for item in expired {
-            (item.emit)(answered_event(
-                &item.run_id,
-                &item.thread_id,
-                &item.request_id,
-                "expired",
-            ));
-        }
-        for q in queued {
-            let mut ev = state_event(&q.run_id, &q.thread_id, "cancelled", None);
-            ev["review"] = json!("none");
-            (q.emit)(ev);
-            (q.on_thread_changed)(&q.workspace_id, &q.thread_id);
-            if let Some(pt) = q.parent_thread_id.as_deref() {
-                (q.on_thread_changed)(&q.workspace_id, pt);
-            }
-        }
+    /* Stopping ----------------------------------------------------------- */
+
+    /// Stops a run and the helpers it started, also if it has already ended.
+    pub fn cancel(&self, store: &Store, run_id: &str) {
+        self.stop(store, |id, about| {
+            id == run_id || about.parent_run_id.as_deref() == Some(run_id)
+        });
     }
 
-    pub fn cancel_all(&self) {
-        let ids: Vec<_> = self.lock().runs.keys().cloned().collect();
-        for id in ids {
-            self.cancel(None, &id);
-        }
+    pub fn cancel_helpers(&self, store: &Store, lead: &str) {
+        self.stop(store, |_, about| {
+            about.parent_run_id.as_deref() == Some(lead)
+        });
     }
 
-    /// Answers a waiting approval question. Both `run_id` and `request_id` must match.
-    pub fn respond(
-        &self,
-        store: Option<&Store>,
-        run_id: &str,
-        request_id: &str,
-        allow: bool,
-    ) -> Result<()> {
-        let found = {
-            let mut s = self.lock();
-            let Some(live) = s.runs.get_mut(run_id) else {
-                return Err(AppError::NotFound("That question is no longer open.".into()));
-            };
-            let Some(tx) = live.questions.remove(request_id) else {
-                return Err(AppError::NotFound("That question is no longer open.".into()));
-            };
-            if live.questions.is_empty() && !live.cancelled {
-                live.state = LiveState::Running;
-            }
-            (tx, live.thread_id.clone(), live.emit.clone())
-        };
-        let (tx, thread_id, emit) = found;
-        let answer = if allow { "allowed" } else { "refused" };
-        if let Some(store) = store {
-            let _ = store.conn().execute(
-                "UPDATE approvals SET answer = ?2, answered_at = ?3 WHERE id = ?1 AND answer IS NULL",
-                params![request_id, answer, now_ms()],
-            );
-        }
-        emit(answered_event(run_id, &thread_id, request_id, answer));
-        tx.send(allow)
-            .map_err(|_| AppError::NotFound("That question is no longer open.".into()))
-    }
-
-    /// Records a new approval question, emits events, and blocks until answered or cancelled.
-    pub fn ask(
-        &self,
-        store: Option<&Store>,
-        run_id: &str,
-        thread_id: &str,
-        q: approval::Question,
-        emit: &Emit,
-    ) -> bool {
-        let request_id = new_id();
-        let asked_at = now_ms();
-        let detail = protocol::describe(&q.name, &q.input);
-        let name = q.name;
-        let (tx, rx) = mpsc::channel();
-        {
-            let mut s = self.lock();
-            match s.runs.get_mut(run_id) {
-                Some(live) if !live.cancelled => {
-                    live.state = LiveState::Waiting;
-                    live.questions.insert(request_id.clone(), tx);
-                }
-                _ => return false,
-            }
-        }
-        if let Some(store) = store {
-            let _ = store.conn().execute(
-                "INSERT INTO approvals (id, run_id, name, detail, asked_at, answer, answered_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL)",
-                params![request_id, run_id, name, detail, asked_at],
-            );
-            // Re-check after saving: if the run was cancelled meanwhile, expire the
-            // row right away and do not emit an out-of-order `approval` or `waiting`.
-            let still_open = self.lock().runs.get(run_id).is_some_and(|l| {
-                !l.cancelled && l.questions.contains_key(&request_id)
-            });
-            if !still_open {
-                let _ = store.conn().execute(
-                    "UPDATE approvals SET answer = 'expired', answered_at = ?2 WHERE id = ?1 AND answer IS NULL",
-                    params![request_id, now_ms()],
-                );
-                return false;
-            }
-        }
-        emit(json!({
-            "runId": run_id,
-            "threadId": thread_id,
-            "at": asked_at,
-            "kind": "approval",
-            "requestId": request_id,
-            "name": name,
-            "detail": detail,
-        }));
-        emit(state_event(run_id, thread_id, "waiting", None));
-        let allow = rx.recv().unwrap_or(false);
-        let resumed = self
+    fn stop(&self, store: &Store, wanted: impl Fn(&str, &Reservation) -> bool) {
+        // From here on none of them starts a helper, asks or adds to its reply.
+        let ids: Vec<String> = self
             .lock()
             .runs
-            .get(run_id)
-            .is_some_and(|l| l.questions.is_empty() && !l.cancelled);
-        if resumed {
-            emit(state_event(run_id, thread_id, "running", None));
+            .iter_mut()
+            .filter(|(id, l)| l.open() && wanted(id, &l.about))
+            .map(|(id, l)| {
+                l.cancelled = true;
+                id.clone()
+            })
+            .collect();
+        if ids.is_empty() {
+            return;
         }
-        allow
-    }
-
-    /// Marks any unanswered approvals for `run_id` as `'expired'` and emits `answered`.
-    pub fn expire_open_approvals(
-        &self,
-        store: &Store,
-        run_id: &str,
-        thread_id: &str,
-        emit: &Emit,
-    ) {
-        let mut req_ids: Vec<String> = Vec::new();
+        // Stopping matters more than remembering it, so a failure changes nothing.
+        let _ = save_stop(store, &ids);
+        let (mut processes, mut starters) = (Vec::new(), Vec::new());
         {
-            if let Some(live) = self.lock().runs.get_mut(run_id) {
-                for (req_id, _tx) in live.questions.drain() {
-                    req_ids.push(req_id);
+            let mut s = self.lock();
+            for id in &ids {
+                let Some(live) = s.runs.get_mut(id).filter(|l| !l.ending) else {
+                    continue;
+                };
+                processes.extend(live.process.clone());
+                starters.extend(live.starter.take());
+                // Letting go of the way to answer is a refusal.
+                let open: Vec<_> = live.questions.drain().map(|(id, _)| id).collect();
+                let about = live.about.clone();
+                for request in &open {
+                    s.tell_answer(id, request, "expired");
+                }
+                if !open.is_empty() {
+                    s.tell_lead(&about);
                 }
             }
+            self.0.moved.notify_all();
         }
-        let now = now_ms();
-        let db_open: Vec<String> = {
-            let conn = store.conn();
-            let mut q = match conn
-                .prepare("SELECT id FROM approvals WHERE run_id = ?1 AND answer IS NULL")
-            {
-                Ok(q) => q,
-                Err(_) => return,
-            };
-            let list: Vec<String> = q
-                .query_map([run_id], |r| r.get::<_, String>(0))
-                .ok()
-                .map(|rows| rows.filter_map(|r| r.ok()).collect())
-                .unwrap_or_default();
-            let _ = conn.execute(
-                "UPDATE approvals SET answer = 'expired', answered_at = ?2 WHERE run_id = ?1 AND answer IS NULL",
-                params![run_id, now],
-            );
-            list
-        };
-        for id in db_open {
-            if !req_ids.contains(&id) {
-                req_ids.push(id);
+        std::thread::scope(|scope| {
+            for process in &processes {
+                scope.spawn(|| process.kill());
             }
+        });
+        // These never got a place. Their own starter tidies up and ends them.
+        starters.into_iter().for_each(|end| end());
+    }
+
+    /// Nagi is closing: ends every process and starts nothing. The rows stay as
+    /// they are, and the next start says what became of them.
+    pub fn close(&self, store: &Store) {
+        let (runs, processes): (Vec<_>, Vec<_>) = {
+            let mut s = self.lock();
+            s.closing = true;
+            self.0.moved.notify_all();
+            s.runs
+                .iter_mut()
+                .map(|(id, l)| {
+                    l.questions.values_mut().for_each(|q| *q = None);
+                    (id.clone(), l.process.clone())
+                })
+                .unzip()
+        };
+        std::thread::scope(|scope| {
+            for process in processes.iter().flatten() {
+                scope.spawn(|| process.kill());
+            }
+        });
+        for id in runs {
+            self.save_transcript(store, &id);
         }
-        for req_id in req_ids {
-            emit(answered_event(run_id, thread_id, &req_id, "expired"));
+    }
+
+    /* Ending -------------------------------------------------------------- */
+
+    /// The run's work is over. Nothing can happen to it now but its end.
+    pub fn seal(&self, run_id: &str) -> Sealed {
+        let mut s = self.lock();
+        let closing = s.closing;
+        let cancelled = s.runs.get_mut(run_id).is_none_or(|live| {
+            live.ending = true;
+            live.process = None;
+            live.questions.values_mut().for_each(|q| *q = None);
+            live.cancelled
+        });
+        self.0.moved.notify_all();
+        Sealed { cancelled, closing }
+    }
+
+    /// Saves how a sealed run ended, then sends its last event and passes its
+    /// place on. This is the only way a run ends.
+    pub fn finish(&self, store: &Store, run_id: &str, mut end: End) {
+        let Some((transcript, seq)) = self.lock().runs.get(run_id).map(|l| {
+            let last = l.seq + l.questions.len() as u64 + 1;
+            (json!(l.transcript).to_string(), last)
+        }) else {
+            return;
+        };
+        let saved = patiently(|| save_end(store, run_id, &transcript, seq, &end));
+        if let Err(e) = saved {
+            end.state = "failed";
+            end.message = Some(format!("Nagi could not save how this ended. {e}"));
+        }
+        let starters = {
+            let mut s = self.lock();
+            let open: Vec<_> = match s.runs.get_mut(run_id) {
+                Some(live) => live.questions.drain().map(|(id, _)| id).collect(),
+                None => return,
+            };
+            for request in open {
+                s.tell_answer(run_id, &request, "expired");
+            }
+            s.tell(
+                run_id,
+                json!({
+                    "kind": "state",
+                    "state": end.state,
+                    "message": end.message,
+                    "review": end.review,
+                }),
+            );
+            let Some(live) = s.remove(run_id) else {
+                return;
+            };
+            s.tell_both(&live.about);
+            self.0.moved.notify_all();
+            s.promote(live.about.lane)
+        };
+        start_all(starters);
+    }
+
+    /* Questions ------------------------------------------------------------ */
+
+    /// Asks the person and blocks until they answer. Anything else is a refusal.
+    pub fn ask(&self, store: &Store, run_id: &str, question: Question) -> bool {
+        if self.stopping(run_id) {
+            return false;
+        }
+        let request = new_id();
+        let name: String = question.name.chars().take(MAX_TOOL_NAME).collect();
+        let detail = protocol::describe(&name, &question.input);
+        let saved = store.conn().execute(
+            "INSERT INTO approvals (id, run_id, name, detail, asked_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![request, run_id, name, detail, now_ms()],
+        );
+        if saved.is_err() {
+            return false;
+        }
+        let (tell, answer) = mpsc::channel();
+        if !self.open_question(run_id, &request, tell, &name, &detail) {
+            expire(store, &request);
+            return false;
+        }
+        answer.recv().unwrap_or(false)
+    }
+
+    fn open_question(
+        &self,
+        run_id: &str,
+        request: &str,
+        tell: mpsc::Sender<bool>,
+        name: &str,
+        detail: &str,
+    ) -> bool {
+        let mut s = self.lock();
+        if s.closing {
+            return false;
+        }
+        let Some(live) = s.runs.get_mut(run_id).filter(|l| l.open()) else {
+            return false;
+        };
+        live.questions.insert(request.into(), Some(tell));
+        let before = std::mem::replace(&mut live.state, LiveState::Waiting);
+        let about = live.about.clone();
+        s.tell(
+            run_id,
+            json!({ "kind": "approval", "requestId": request, "name": name, "detail": detail }),
+        );
+        if before != LiveState::Waiting {
+            s.tell_state(run_id, LiveState::Waiting);
+        }
+        s.tell_lead(&about);
+        true
+    }
+
+    /// Passes on the person's answer. It is saved before the agent may act on
+    /// it, so an allowed action is never on record as unanswered. If it cannot
+    /// be saved, the question stays open.
+    pub fn respond(&self, store: &Store, run_id: &str, request: &str, allow: bool) -> Result<()> {
+        let gone = || AppError::NotFound("That question is no longer open.".into());
+        let tell = {
+            let mut s = self.lock();
+            let live = s
+                .runs
+                .get_mut(run_id)
+                .filter(|l| l.open())
+                .ok_or_else(gone)?;
+            // Taking it means that a second answer finds nothing to answer.
+            live.questions
+                .get_mut(request)
+                .and_then(Option::take)
+                .ok_or_else(gone)?
+        };
+        let answer = if allow { "allowed" } else { "refused" };
+        let saved = store.conn().execute(
+            "UPDATE approvals SET answer = ?3, answered_at = ?4
+             WHERE id = ?1 AND run_id = ?2 AND answer IS NULL",
+            params![request, run_id, answer, now_ms()],
+        );
+        let mut s = self.lock();
+        let live = s.runs.get_mut(run_id).filter(|l| l.open());
+        let (live, changed) = match (live, saved) {
+            (Some(live), Ok(changed)) => (live, changed),
+            (Some(live), Err(e)) => {
+                live.questions.insert(request.into(), Some(tell));
+                return Err(e.into());
+            }
+            (None, _) => {
+                // Stopped while the answer was being saved, so it was never used.
+                drop(s);
+                expire(store, request);
+                return Err(gone());
+            }
+        };
+        live.questions.remove(request);
+        let quiet = live.questions.is_empty();
+        if quiet {
+            live.state = LiveState::Running;
+        }
+        let about = live.about.clone();
+        let answer = if changed == 1 { answer } else { "expired" };
+        s.tell_answer(run_id, request, answer);
+        if quiet {
+            s.tell_state(run_id, LiveState::Running);
+        }
+        s.tell_lead(&about);
+        drop(s);
+        if changed == 1 {
+            let _ = tell.send(allow);
+            Ok(())
+        } else {
+            Err(gone())
         }
     }
 }
 
-pub fn answered_event(run_id: &str, thread_id: &str, request_id: &str, answer: &str) -> Value {
-    json!({
-        "runId": run_id,
-        "threadId": thread_id,
-        "at": now_ms(),
-        "kind": "answered",
-        "requestId": request_id,
-        "answer": answer,
-    })
+fn save_stop(store: &Store, ids: &[String]) -> Result<()> {
+    let mut conn = store.conn();
+    let tx = conn.transaction()?;
+    let now = now_ms();
+    for id in ids {
+        tx.execute(
+            "UPDATE agent_runs SET cancel_requested_at = ?2 WHERE id = ?1 AND ended_at IS NULL",
+            params![id, now],
+        )?;
+        tx.execute(
+            "UPDATE approvals SET answer = 'expired', answered_at = ?2
+             WHERE run_id = ?1 AND answer IS NULL",
+            params![id, now],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn expire(store: &Store, request: &str) {
+    let _ = store.conn().execute(
+        "UPDATE approvals SET answer = 'expired', answered_at = ?2 WHERE id = ?1",
+        params![request, now_ms()],
+    );
 }
