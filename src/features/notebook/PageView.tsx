@@ -11,7 +11,7 @@ import {
   stopReveal,
 } from "../conversation";
 import { isSafeOpenUrl, MarkdownText } from "../markdown";
-import { adoptRuns, openAsks, startAsk } from "./asks";
+import { adoptRuns, meetProviders, openAsks, recipient, startAsk } from "./asks";
 import { Contents, dragPage } from "./Contents";
 import { lookup, numbered } from "./cite";
 import { MiniCover } from "./library";
@@ -200,6 +200,7 @@ function Sheet(
       },
     ),
   );
+  meetProviders();
   // Replies wait here even while the page is only being read.
   createEffect(() => adoptRuns(props.note.id));
 
@@ -272,8 +273,19 @@ function Sheet(
           onSelect: () => (reading() ? write() : setReading(true)),
         },
         "separator",
-        { label: "Summarize this page", icon: "file", onSelect: () => whole("summary") },
-        { label: "Draft a brief", icon: "review", onSelect: () => whole("brief") },
+        // These send the page at once, so it says to whom.
+        {
+          label: "Summarize this page",
+          icon: "file",
+          hint: recipient() ?? undefined,
+          onSelect: () => whole("summary"),
+        },
+        {
+          label: "Draft a brief",
+          icon: "review",
+          hint: recipient() ?? undefined,
+          onSelect: () => whole("brief"),
+        },
         {
           label: "Build from this",
           icon: "build",

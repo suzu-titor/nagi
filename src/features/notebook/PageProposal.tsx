@@ -4,7 +4,7 @@ import { call } from "../../lib/ipc";
 import { Button } from "../../ui";
 import { isActive, replyText, runById } from "../conversation";
 import { MarkdownText } from "../markdown";
-import { askAgain, asks, replyForPage } from "./asks";
+import { askAgain, asks, providerName, recipient, replyForPage } from "./asks";
 import { citedIn, lookup, numbered } from "./cite";
 import { nameOf, tell } from "./pages";
 import { REPLY_TITLES } from "./requests";
@@ -47,6 +47,11 @@ export function PageProposal(props: {
     if (action === "ask") return run()?.text ?? ask()?.request?.text ?? "Reply";
     return action && action !== "compare" ? REPLY_TITLES[action] : "Reply";
   };
+  /** Who wrote it, or who is being asked. */
+  const who = () => {
+    const provider = run()?.provider;
+    return provider ? providerName(provider) : recipient();
+  };
   const original = () => ask()?.original ?? "";
   const empty = () => done() && !reply().body;
   const usable = () => done() && !empty();
@@ -84,6 +89,7 @@ export function PageProposal(props: {
     <section class="nb-proposal" aria-label={title()} aria-busy={writing()}>
       <header>
         <b>{title()}</b>
+        <Show when={who()}>{(name) => <span class="nb-from">{name()}</span>}</Show>
         <Show when={original()}>
           <button
             type="button"

@@ -14,7 +14,7 @@ import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { flushAll } from "../../lib/flush";
 import { call } from "../../lib/ipc";
 import { conversation, openThread } from "../conversation";
-import { receive, setConversation } from "../conversation/state";
+import { receive, setConversation, setProviders } from "../conversation/state";
 import { replyForPage, resetAsks } from "./asks";
 import { liveEditor } from "./editor/PageEditor";
 import { Notebook } from "./Notebook";
@@ -265,6 +265,20 @@ describe("asking Nagi in a page", () => {
     native.failing.clear();
     fireEvent.click(await button("Try again"));
     await waitFor(() => expect(native.runs[0]?.text).toBe("Is that true everywhere?"));
+  });
+
+  it("says who a question goes to, before and after it is sent", async () => {
+    setProviders(null);
+    const { native } = await open();
+    await waitFor(() => expect(native.called("agent_providers")).toHaveLength(1));
+    select(PASSAGE);
+    const bar = await screen.findByRole("toolbar", { name: "Selected text" });
+    const said = bar.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(said)?.textContent).toBe("Goes to Claude Code");
+    fireEvent.click(await button("Rewrite"));
+    const reply = await screen.findByRole("region", { name: "Rewritten passage" });
+    expect(reply.querySelector("header")?.textContent).toContain("Claude Code");
+    expect(native.called("ask_start")[0]?.provider).toBe("claude");
   });
 
   it("prepares a build from a brief without starting anything", async () => {

@@ -8,6 +8,7 @@ import type {
   PageSource,
 } from "../../lib/contracts";
 import { askNow, noteToAttachment, runById, runs, setOutcome, toNote } from "../conversation";
+import { canUse, draft, loadProviders, providers } from "../conversation/state";
 import { CITE, citedIn, fitted } from "./cite";
 import { nameOf, tell } from "./pages";
 import { type Action, REQUESTS } from "./requests";
@@ -27,6 +28,19 @@ export interface PageAsk {
   settled: boolean;
   /** Kept so a question that could not be sent does not have to be typed again. */
   request: Parameters<typeof askNow>[0] | null;
+}
+
+/** The name of who gets a question from a page, as `askNow` chooses it. Null when it is not known. */
+export function recipient(): string | null {
+  const chosen = draft().provider;
+  const using = providers()?.find((p) => (chosen ? p.id === chosen : canUse(p, "ask")));
+  return using?.name ?? null;
+}
+export const providerName = (id: AgentRun["provider"]) =>
+  providers()?.find((p) => p.id === id)?.name ?? null;
+/** Finds out who can answer, so it can be said before anything is sent. */
+export function meetProviders(): void {
+  if (!providers()) void loadProviders().catch(() => {});
 }
 
 const [asks, setAsks] = createStore<PageAsk[]>([]);

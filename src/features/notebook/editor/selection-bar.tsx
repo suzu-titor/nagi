@@ -1,7 +1,7 @@
 /** A small bar by the selected text. It is there only while something is selected. */
 import { type EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, showTooltip, type Tooltip } from "@codemirror/view";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, createUniqueId, For, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { recipient } from "../asks";
 import { paragraphAround, type Span, trimmed } from "../passage";
@@ -32,12 +32,14 @@ function Bar(props: { view: EditorView; span: Span; asking: boolean }) {
   };
   let field: HTMLInputElement | undefined;
   let root!: HTMLDivElement;
+  const to = createUniqueId();
   return (
     <div
       ref={root}
       class="nb-bar"
       role="toolbar"
       aria-label={whole() ? "Ask about this page" : "Selected text"}
+      aria-describedby={recipient() ? to : undefined}
       data-asking={asking() ? "" : undefined}
       onKeyDown={(e) => {
         if (e.key === "Escape") leave();
@@ -105,6 +107,13 @@ function Bar(props: { view: EditorView; span: Span; asking: boolean }) {
         >
           Build from this
         </button>
+      </Show>
+      <Show when={recipient()}>
+        {(name) => (
+          <span id={to} class="nb-bar-to">
+            Goes to {name()}
+          </span>
+        )}
       </Show>
     </div>
   );

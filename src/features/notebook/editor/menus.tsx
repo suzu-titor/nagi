@@ -12,6 +12,7 @@ import type { Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { render } from "solid-js/web";
 import { Icon, type IconName } from "../../../ui";
+import { recipient } from "../asks";
 import { pageLink, sourceTitle } from "../cite";
 import { nameOf } from "../pages";
 import type { Action } from "../requests";
@@ -122,6 +123,8 @@ function actions(context: CompletionContext): CompletionResult | null {
   const ask = (label: string, icon: IconName, action: Action): Item => ({
     label,
     icon,
+    // Asking opens a field first, and that says it. The others send the page at once.
+    detail: action === "ask" ? undefined : (recipient() ?? undefined),
     section: ASK,
     apply: (view, _, from, to) => {
       put(view, from, to, "");

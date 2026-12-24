@@ -286,6 +286,13 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+/* Who wrote it, beside its title. */
+.nb-from {
+  flex: 1;
+  margin-left: -6px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
 .nb-quiet {
   flex: none;
   color: var(--ink-2);
@@ -533,6 +540,15 @@ li[data-showing] blockquote span {
 .nb-bar button:focus-visible {
   outline: 2px solid var(--float-focus);
   outline-offset: -2px;
+}
+/* Who gets it, before it is sent. */
+.nb-bar-to {
+  align-self: center;
+  margin-left: auto;
+  padding: 0 10px;
+  color: var(--float-ink-2);
+  font-size: var(--text-s);
+  white-space: nowrap;
 }
 .nb-bar[data-asking] {
   width: min(520px, calc(100cqi - 16px));
