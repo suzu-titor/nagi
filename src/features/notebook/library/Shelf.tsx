@@ -1,15 +1,12 @@
 import { createSignal, For, Show } from "solid-js";
 import type { Notebook } from "../../../lib/contracts";
-import { Icon, IconButton, type MenuItem, openMenu } from "../../../ui";
+import { IconButton, type MenuItem, openMenu } from "../../../ui";
 import { nameOf } from "../pages";
 import { Cover } from "./Cover";
 import { count, day } from "./dates";
 import { MiniCover } from "./MiniCover";
 
 export type View = "covers" | "list";
-
-/** The tile that starts a new notebook, among the books. */
-const NEW = "new";
 
 /** Where an arrow key goes from place `at` in a grid of `total`, `columns` wide. */
 function step(key: string, at: number, total: number, columns: number): number | null | undefined {
@@ -36,13 +33,11 @@ export function Shelf(props: {
   onEdit: (book: Notebook) => void;
   onDelete: (book: Notebook, at: number) => void;
   onExport: (book: Notebook) => void;
-  onNew: () => void;
 }) {
   let list!: HTMLUListElement;
   const [active, setActive] = createSignal("");
   const current = () => {
     const chosen = active();
-    if (chosen === NEW && props.view === "covers") return NEW;
     return props.books.some((b) => b.id === chosen) ? chosen : props.books[0]?.id;
   };
   const tab = (id: string) => (current() === id ? 0 : -1);
@@ -157,20 +152,6 @@ export function Shelf(props: {
           </li>
         )}
       </For>
-      <Show when={props.view === "covers"}>
-        <li data-book={NEW}>
-          <button
-            type="button"
-            class="lib-new"
-            data-open
-            tabIndex={tab(NEW)}
-            onClick={() => props.onNew()}
-          >
-            <Icon name="plus" />
-            New notebook
-          </button>
-        </li>
-      </Show>
     </ul>
   );
 }

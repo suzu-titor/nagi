@@ -137,7 +137,7 @@ export function Library(props: {
                 ]}
                 onChange={choose}
               />
-              <Button kind="primary" icon="plus" onClick={() => setEditing("new")}>
+              <Button icon="plus" onClick={() => setEditing("new")}>
                 New notebook
               </Button>
             </Show>
@@ -167,7 +167,6 @@ export function Library(props: {
                   onEdit={setEditing}
                   onDelete={(book, at) => void remove(book, at)}
                   onExport={(book) => void exportPages(book.workspaceId, book.id)}
-                  onNew={() => setEditing("new")}
                 />
               }
             >
