@@ -56,12 +56,19 @@ export function tell(cause: unknown, fallback: string): void {
 
 /* Loading -------------------------------------------------------------- */
 
+const [loadedProject, setLoadedProject] = createSignal<string | null>(null);
+
+/** The project whose notebooks are loaded. */
+export { loadedProject };
+
 let bookLoads = 0;
 export async function loadNotebooks(workspaceId: string): Promise<void> {
   bookLoads += 1;
   const mine = bookLoads;
   const list = await call("notebook_list", { workspaceId });
-  if (mine === bookLoads) setNotebooks(reconcile(list, { key: "id" }));
+  if (mine !== bookLoads) return;
+  setNotebooks(reconcile(list, { key: "id" }));
+  setLoadedProject(workspaceId);
 }
 
 let pageLoads = 0;
@@ -81,9 +88,15 @@ export function clearPages(): void {
   setLoadedNotebook(null);
 }
 
-export function clearNotebooks(): void {
+/** Leaves the previous project. True when there was one to leave. */
+export function leaveProject(next: string): boolean {
+  const from = loadedProject();
+  if (from === null || from === next) return false;
   bookLoads += 1;
   setNotebooks(reconcile([]));
+  setLoadedProject(null);
+  clearPages();
+  return true;
 }
 
 /** Shows a page, a notebook, or the library when both are null. */
@@ -117,6 +130,10 @@ export async function createPage(request: {
 }): Promise<Note> {
   const note = await call("note_create", { body: "", sources: [], ...request });
   if (note.notebookId === loadedNotebook()) setPages(pages.length, note);
+  else if (note.notebookId === session.openNotebookId) {
+    // A list that is on its way may have left before this page existed.
+    await loadPages(note.workspaceId, note.notebookId).catch(() => {});
+  }
   void loadNotebooks(note.workspaceId).catch(() => {});
   return note;
 }

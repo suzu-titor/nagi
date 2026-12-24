@@ -1,0 +1,121 @@
+/** Follows the passages that replies are about while the text around them changes. */
+import {
+  type ChangeDesc,
+  type EditorState,
+  type Extension,
+  StateEffect,
+  StateField,
+  type Transaction,
+} from "@codemirror/state";
+import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { findPassage, paragraphEnd, type Span } from "../passage";
+import { hostOf } from "./state";
+
+export interface Asked extends Span {
+  id: string;
+  original: string;
+  /** The passage is still there, word for word. */
+  found: boolean;
+  /** Its reply is on screen. Others keep their place without showing. */
+  shown: boolean;
+}
+
+/** The place of a passage that is being asked about right now. */
+export const placeAsk = StateEffect.define<{ id: string; original: string } & Span>({
+  map: (v, change) => ({ ...v, ...follow(v, change) }),
+});
+/** Everything that should be on screen. Places that are not known yet are looked for. */
+export const showAsks = StateEffect.define<{ id: string; original: string }[]>();
+
+const follow = ({ from, to }: Span, change: ChangeDesc): Span => {
+  // Typing right before or after the passage stays outside it.
+  const a = change.mapPos(from, from === to ? -1 : 1);
+  const b = change.mapPos(to, -1);
+  return { from: Math.min(a, b), to: Math.max(a, b) };
+};
+
+function look(text: string, asked: Asked): Asked {
+  if (!asked.original) return asked.found ? asked : { ...asked, found: true };
+  const span = findPassage(text, asked.original, asked);
+  if (!span) return asked.found ? { ...asked, found: false } : asked;
+  if (asked.found && span.from === asked.from && span.to === asked.to) return asked;
+  return { ...asked, ...span, found: true };
+}
+
+function update(all: readonly Asked[], tr: Transaction): readonly Asked[] {
+  let next = all;
+  if (tr.docChanged && all.length > 0) {
+    const text = tr.newDoc.toString();
+    next = all.map((a) => look(text, { ...a, ...follow(a, tr.changes) }));
+  }
+  for (const e of tr.effects) {
+    if (e.is(placeAsk)) next = [...next, { ...e.value, found: true, shown: true }];
+    else if (e.is(showAsks)) {
+      const text = tr.newDoc.toString();
+      const known = next.map((a) => ({ ...a, shown: e.value.some((v) => v.id === a.id) }));
+      const fresh = e.value
+        .filter((v) => !known.some((a) => a.id === v.id))
+        .map(({ id, original }) => {
+          const span = findPassage(text, original, null) ?? { from: text.length, to: text.length };
+          return { id, original, ...span, found: span.to > span.from || !original, shown: true };
+        });
+      next = [...known, ...fresh];
+    }
+  }
+  return next;
+}
+
+class Proposal extends WidgetType {
+  constructor(readonly id: string) {
+    super();
+  }
+  override eq(o: Proposal): boolean {
+    return o.id === this.id;
+  }
+  override toDOM(view: EditorView): HTMLElement {
+    const el = document.createElement("div");
+    el.className = "nb-proposal-place";
+    const stop = hostOf(view)?.proposal(this.id, el, view);
+    // The reply grows while it is written, and the editor has to know its height.
+    const sizes = new ResizeObserver(() => view.requestMeasure());
+    sizes.observe(el);
+    cleanups.set(el, () => {
+      sizes.disconnect();
+      stop?.();
+    });
+    return el;
+  }
+  override destroy(el: HTMLElement): void {
+    cleanups.get(el)?.();
+    cleanups.delete(el);
+  }
+  override ignoreEvent(): boolean {
+    return true;
+  }
+}
+const cleanups = new WeakMap<HTMLElement, () => void>();
+
+const passage = Decoration.mark({ class: "nb-asked" });
+
+export const askedField = StateField.define<readonly Asked[]>({
+  create: () => [],
+  update,
+  provide: (field) => [
+    EditorView.decorations.compute([field, "doc"], (state) => {
+      const text = state.doc.toString();
+      const out = state.field(field).flatMap((a) => {
+        if (!a.shown) return [];
+        const end = state.doc.lineAt(paragraphEnd(text, a.to)).to;
+        const block = Decoration.widget({ widget: new Proposal(a.id), block: true, side: 1 });
+        const mark = a.found && a.to > a.from ? [passage.range(a.from, a.to)] : [];
+        return [...mark, block.range(end)];
+      });
+      return Decoration.set(out, true);
+    }),
+  ],
+});
+
+export const askedAt = (state: EditorState, id: string) =>
+  state.field(askedField).find((a) => a.id === id);
+
+export const asked: Extension = askedField;
