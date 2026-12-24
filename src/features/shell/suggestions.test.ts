@@ -21,6 +21,9 @@ describe("matchScore", () => {
     expect(matchScore("tide", "https://ocean.example.org/tides", "Tide charts")).toBe(1);
     expect(matchScore("hart", "https://ocean.example.org/tides", "Tide charts")).toBe(2);
     expect(matchScore("zzz", "https://ocean.example.org/tides", "Tide charts")).toBeNull();
+    // The scheme is in every address, so it is not a match by itself.
+    expect(matchScore("h", "https://ocean.example.org/", "Tide")).toBeNull();
+    expect(matchScore("https://oce", "https://ocean.example.org/", "Tide")).toBe(2);
   });
 });
 

@@ -66,10 +66,13 @@ export function matchScore(query: string, url: string, title: string): number | 
   if (!q) return null;
   const host = hostOf(url);
   if (host.startsWith(q) || host.replace(/:\d+$/, "").startsWith(q)) return 0;
-  const words = [...wordsOf(title), ...wordsOf(host), ...wordsOf(url)];
+  // Every address starts with http, so the scheme says nothing about a match.
+  const place = url.replace(/^https?:\/\/(www\.)?/i, "");
+  const words = [...wordsOf(title), ...wordsOf(place)];
   if (words.some((word) => word.startsWith(q))) return 1;
-  const hay = `${title} ${host} ${url}`.toLowerCase();
-  if (hay.includes(q)) return 2;
+  // A pasted full address still matches; "http" alone does not.
+  const typed = q.replace(/^https?:\/\/(www\.)?/, "");
+  if (typed && `${title} ${place}`.toLowerCase().includes(typed)) return 2;
   return null;
 }
 

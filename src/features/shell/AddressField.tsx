@@ -38,7 +38,6 @@ function SuggestionList(props: {
   anchor: HTMLElement;
   items: Suggestion[];
   active: number;
-  onHighlight: (index: number) => void;
   onChoose: (item: Suggestion) => void;
 }) {
   holdOverlay();
@@ -91,7 +90,6 @@ function SuggestionList(props: {
               role="option"
               tabIndex={-1}
               aria-selected={i() === props.active}
-              onPointerMove={() => props.onHighlight(i())}
               onClick={() => props.onChoose(item)}
             >
               <Icon name={KIND_ICON[item.kind]} />
@@ -290,7 +288,6 @@ export function AddressField(props: {
           anchor={field}
           items={matches()}
           active={highlight()}
-          onHighlight={setHighlight}
           onChoose={choose}
         />
       </Show>

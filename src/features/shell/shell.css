@@ -229,6 +229,8 @@
 .sh-suggest-row .ui-icon {
   color: var(--float-ink-2);
 }
+/* Hovering only tints. Enter opens what the arrow keys chose, never what the pointer rests on. */
+.sh-suggest-row:hover,
 .sh-suggest-row[aria-selected="true"] {
   background: var(--float-hover);
 }
