@@ -66,7 +66,7 @@ impl Store {
             });
         }
         let conn = Connection::open(path)?;
-        let version: usize = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let version = conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? as usize;
         if existing && version < MIGRATIONS.len() && notice.is_none() {
             let temp = path.with_added_extension(new_id());
             conn.backup("main", &temp, None::<fn(rusqlite::backup::Progress)>)?;
