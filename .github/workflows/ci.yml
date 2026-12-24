@@ -49,8 +49,22 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: pnpm build
       # Drives the built app with a simulated agent, so no account is involved.
-      - run: pnpm test:desktop
+      # The installed copy is what people run, so that is what is tested.
+      - name: Install, test, uninstall
         timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $setup = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
+          $folder = "$env:LOCALAPPDATA\nagi"
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $env:NAGI_EXE = "$folder\nagi.exe"
+          if (-not (Test-Path $env:NAGI_EXE)) { throw "The installer did not put nagi.exe in place." }
+          pnpm test:desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Start-Process "$folder\uninstall.exe" -ArgumentList '/S' -Wait
+          $until = (Get-Date).AddSeconds(30)
+          while ((Test-Path $env:NAGI_EXE) -and (Get-Date) -lt $until) { Start-Sleep 1 }
+          if (Test-Path $env:NAGI_EXE) { throw "Uninstalling left nagi.exe behind." }
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
