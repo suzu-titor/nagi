@@ -465,8 +465,9 @@ export interface Commands {
   browser_capture_selection: [{ id: string }, SelectionCapture | null];
   /**
    * Reads the selection or the page's visible text, once. Null when nothing is
-   * selected. Fails with "page_changed" if the tab moved on meanwhile, and
-   * "unreadable" for PDFs and pages without text.
+   * selected. Also reads an open tab that is not on screen. Fails with
+   * "page_changed" if the tab moved on meanwhile, "unreadable" for PDFs and pages
+   * without text, and "unavailable" for a tab that is not loaded.
    */
   browser_read: [
     { workspaceId: string; id: string; scope: "page" | "selection" },
@@ -475,8 +476,11 @@ export interface Commands {
   /** Finds a captured passage in an open tab of this project, scrolls to it and marks it. */
   browser_reveal: [
     { workspaceId: string; tabId: string | null; url: string; text: string },
-    /** "changed": the page is open but no longer has this text. */
-    { status: "shown" | "changed" | "not_open"; tabId: string | null },
+    /**
+     * "changed": the page is open but no longer has this text. "hidden": it is
+     * open in a tab that is not on screen, so show that tab and ask again.
+     */
+    { status: "shown" | "changed" | "hidden" | "not_open"; tabId: string | null },
   ];
 
   notebook_list: [{ workspaceId: string }, Notebook[]];
