@@ -46,9 +46,12 @@ export function createPageActions(shell: {
 }) {
   const [choosing, setChoosing] = createSignal(false);
 
-  /** The page on screen, or null on a new tab and in Build without its Browser tool. */
+  /** The page on screen, or null on a new tab and in Build without Browser or a live Preview. */
   const tabId = () => {
-    if (session.layout === "build" && session.buildTool !== "browser") return null;
+    if (session.layout === "build") {
+      if (session.buildTool === "preview") return previewTabId();
+      if (session.buildTool !== "browser") return null;
+    }
     const tab = tabs.find((t) => t.id === focusedTabId());
     return tab && urlOf(tab) !== NEW_TAB ? tab.id : null;
   };

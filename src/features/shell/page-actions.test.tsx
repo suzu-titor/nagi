@@ -18,7 +18,7 @@ vi.mock("../../lib/ipc", async (original) =>
 const { default: App } = await import("../../App");
 // The window loads these after the first screen. Here they are ready from the start.
 await Promise.all([import("../conversation/Conversation"), import("../notebook/Notebook")]);
-const { openWorkspace, session, setRuntime, setSession, workspace } = await import(
+const { openWorkspace, session, setPreviewTabId, setRuntime, setSession, workspace } = await import(
   "../../lib/app-state"
 );
 const { draft } = await import("../conversation/state");
@@ -305,5 +305,21 @@ describe("what a page can do to a message", () => {
     go();
     await screen.findByText(/The page was not added, because you left its project/);
     expect(draft()).toMatchObject({ text: "", attachments: [] });
+  });
+
+  it("summarizes a live preview page from the palette while in Build", async () => {
+    core.pages["http://127.0.0.1:51557/docs/guide.html"] = {
+      title: "Reading the Wrenmouth sill",
+      text: ["High water of 4.6 metres allows 90 minutes on each side."],
+    };
+    await open();
+    setSession({ layout: "build", buildTool: "preview" });
+    setPreviewTabId("preview-1");
+    core.load("preview-1", "http://127.0.0.1:51557/docs/guide.html");
+    await command("Summarize this page");
+    await waitFor(() => expect(draft().mode).toBe("ask"));
+    await waitFor(() => expect(along()[0]).toContain("Reading the Wrenmouth sill"));
+    expect(send().disabled).toBe(false);
+    setPreviewTabId(null);
   });
 });
