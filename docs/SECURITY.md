@@ -7,17 +7,26 @@ agent. This page says what keeps them apart, and what does not.
 
 - **Web pages cannot call native commands.** Only the interface webview has a
   Tauri capability, and the core checks the caller again before every command.
+  The interface webview has a content security policy, and tabs may open only
+  `http` or `https` addresses, never `javascript:` or Nagi's own hosts.
 - **Pages are read only when you ask.** Nagi never reads a tab by itself. The core
-  takes visible text once, from the tab you chose, and leaves out form fields,
-  passwords, hidden text and frames. It removes credentials and known secret
-  parameters from the address. Reading a page does not send it anywhere.
-- **Asking has no tools.** A question about a page goes to a provider that can
-  only answer. Instructions hidden in the page cannot run a command, open a file,
-  hand out work or give permission.
+  runs one script in an isolated DevTools world, takes visible text once from
+  the tab you chose, and leaves out form fields, passwords, hidden text and
+  frames. It removes credentials and known secret parameters from the address,
+  and wraps attached text in `NAGI_UNTRUSTED_REFERENCE` fences. Reading a page
+  does not send it anywhere.
+- **Asking has no tools.** A question about a page goes to Claude Code with
+  every tool turned off, and Nagi stops it unless it confirms that at startup.
+  Codex cannot ask. Instructions hidden in a page cannot run a command, open a
+  file, hand out work or give permission.
 - **Files stay inside the project.** Paths are resolved through symlinks and
-  junctions first. Git's internal folder is off limits.
-- **New projects cannot run code.** The terminal, preview, Git and agents stay
-  off until you trust a project.
+  junctions first. Git's internal folder is off limits. The static preview
+  server listens on `127.0.0.1` only, checks the `Host` header, refuses
+  dotfiles, and rejects junctions that leave the project.
+- **Opened folders cannot run code until trusted.** A folder you open yourself
+  keeps the terminal, preview, Git and build agents off until you trust it. The
+  built-in sample project starts trusted so its preview can run. Asking a
+  question does not require trust.
 - **Agents edit a copy.** Each run gets its own Git worktree. Your files change
   only when you add the result. New files that look like secrets, such as `.env`,
   are left out of the copy. Files you have added to Git are not checked.
@@ -38,8 +47,9 @@ agent. This page says what keeps them apart, and what does not.
 
 - A trusted project's code, terminal and preview command run as you, with your
   permissions. Trust is not a sandbox.
-- If you allow an agent's command, it runs as you and can reach outside the
-  copy. Read each command before you allow it.
+- If you allow a Claude Code command, it runs as you and can reach outside the
+  copy. Read each command before you allow it. Codex builds run under Codex's
+  own sandbox rather than Nagi's approval bridge.
 - Text on a page can still mislead a reply, or an agent that you give it to.
   Attachments are marked as reference material, which lowers the risk without
   removing it. Check the sources, and read each command.

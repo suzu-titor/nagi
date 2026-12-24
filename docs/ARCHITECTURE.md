@@ -18,16 +18,18 @@ native WebView2 surface, positioned beside the interface by the core.
 
 Each area has one owner at a time. Shared files change through integration.
 
-| Area                            | Interface                                    | Native core                                         |
-| ------------------------------- | -------------------------------------------- | --------------------------------------------------- |
-| Shell, greeting, new tab, brand | `src/features/shell`, `src/styles`, `assets` | none                                                |
-| Browser and storage             | `src/features/browser`                       | `browser*`, `store/`, `workspace.rs`, `migrations/` |
-| Conversation                    | `src/features/conversation`, `markdown`      | `agent/`                                            |
-| Notebook                        | `src/features/notebook`                      | `notes/`                                            |
-| Build tools                     | `src/features/build`                         | `files`, `git`, `terminal`, `preview`               |
-| Integration                     | `src/lib`, `src/App.tsx`, manifests, CI      | `lib.rs`, `error.rs`                                |
+| Area                            | Interface                                              | Native core                                         |
+| ------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
+| Shell, greeting, new tab, brand | `src/features/shell`, `src/styles`, `src/ui`, `assets` | none                                                |
+| Browser and storage             | `src/features/browser`                                 | `browser*`, `store/`, `workspace.rs`, `migrations/` |
+| Conversation                    | `src/features/conversation`, `src/features/markdown`   | `agent/`                                            |
+| Notebook                        | `src/features/notebook`                                | `notes/`                                            |
+| Build tools                     | `src/features/build`                                   | `files`, `git`, `terminal`, `preview`, `job.rs`     |
+| Integration                     | `src/lib`, `src/App.tsx`, manifests, CI                | `lib.rs`, `error.rs`, `main.rs`                     |
 
 `src/lib/contracts.ts` lists every command and event that crosses the boundary.
+Interface colour, typography, corner radii and motion come from
+`src/styles/tokens.css`, `src/styles/base.css` and `src/styles/motion.css`.
 
 ## One conversation, three places
 
@@ -35,8 +37,9 @@ A conversation (a thread) belongs to a project and is the same one beside a web
 page, in the notebook and in Build. It is a list of runs. A run is one message
 and its reply, in one of two modes:
 
-- **Ask** answers from what you attach. The provider gets no tools at all: it
-  cannot read files, run commands or open pages.
+- **Ask** (Claude Code only) answers from what you attach. The provider gets no
+  tools at all: it cannot read files, run commands or open pages, and Nagi stops
+  it unless it confirms that at startup.
 - **Build** changes a separate copy of the project.
 
 Every run starts a fresh provider process. The interface builds the whole
@@ -67,8 +70,10 @@ passage, its address and the date are kept with the page.
 1. The core makes a Git worktree outside the project and starts your own
    installed agent there. It holds the last commit, your uncommitted edits and
    new files, except those that look like secrets.
-2. When the agent wants to do something it has not been allowed to do, it asks
+2. When Claude Code wants to do something it has not been allowed to do, it asks
    through a small local bridge and waits for your answer. No answer means no.
+   Codex builds run under Codex's own workspace-write sandbox and do not use
+   that bridge.
 3. The result is a diff. You can preview the copy, add all or some of its files,
    or discard it. Adding checks first whether each file still fits. It never
    touches your index or stashes.
@@ -95,12 +100,21 @@ same scroll position when you return. A page playing media is not suspended. A p
 with typed text, embedded frames, back and forward history or a project preview
 is suspended but never closed.
 
+## Notebooks
+
+Each project has its own notebooks, shown as a library of covers or as a list,
+and each notebook holds ordered Markdown pages. Every query is scoped to its
+project. Keeping a passage from a web page or choosing **Save to notebook** on a
+reply creates or appends to a page and stores its cited sources as `[^id]`
+records alongside the text.
+
 ## Storage
 
 Projects, tabs, notebooks and conversations live in one SQLite database in your
-Windows profile. Writes made while you browse go through a background queue, so
-the interface does not wait for the disk. A damaged database is set aside, never
-deleted, and Nagi starts with a new one.
+Windows profile (schema version 6, append-only migrations `0001` through `0006`
+in `src-tauri/migrations/`). Writes made while you browse go through a
+background queue, so the interface does not wait for the disk. A damaged
+database is set aside, never deleted, and Nagi starts with a new one.
 
 Set `NAGI_DATA_DIR` to run against a different folder. Tests and
 `scripts/measure.ps1` always do.

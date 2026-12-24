@@ -26,35 +26,38 @@ See [the architecture notes](docs/ARCHITECTURE.md) for how it fits together, and
 ## Try it with a sample
 
 With Git installed, choose **Try a sample project** on the first screen. It is a
-tide timetable for an invented harbour, with one small feature left to add.
+tide timetable for an invented harbour, with one small feature left to add. The
+sample is created trusted so its preview can start; folders you open yourself
+stay untrusted until you allow them.
 
-1. Switch to **Build** and set the main view to **Preview**. Leave the preview
-   command empty and choose **Start preview**.
-2. Follow **Read the harbour guide** at the foot of the page. Highlight the
-   section under "Crossing the sill", right-click and choose **Keep in
-   Notebook**.
-3. Open **Notebook** and drag the note to the drop area that appears. Ask for the
-   sill crossing times to be added, then choose **Send**. This needs Claude Code
-   or Codex installed and signed in.
-4. Read the proposed changes and add them. The preview reloads with the result.
+1. Switch to **Build**, open **Preview**, leave the preview command empty and
+   choose **Start preview**.
+2. Follow **Read the harbour guide** at the foot of the page. Press **Ctrl+K**,
+   choose **Summarize this page**, check what will be sent, and choose **Send**.
+   This needs Claude Code installed and signed in.
+3. Choose **Save to notebook** under the reply to keep it with its sources. Then
+   choose **Build from this**, ask for the sill crossing times to be added, and
+   choose **Send**.
+4. Answer any permission requests, read the proposed changes, and add them to
+   your project. The preview reloads with the result.
 
 To make a copy in a folder of your own, run
 `node scripts/sample.mjs <new folder>` and open it with **Open folder**.
 
 ## Speed and memory
 
-One release build, measured on 24 December 2026 with `scripts/measure.ps1` on an
-Intel i7-13620H with 16 GB of memory, Windows 11 and WebView2 159, while the
-machine was in light use.
+Two runs of one release build, measured on 25 December 2026 with
+`scripts/measure.ps1 -Long` on an Intel i7-13620H with 16 GB of memory, Windows
+11 and WebView2 159, while the machine was quiet.
 
-| What                                                      | Result         |
-| --------------------------------------------------------- | -------------- |
-| First start, new data folder (median of 5)                | 332 ms         |
-| Later starts (median of 5)                                | 299 ms         |
-| Processor use at rest, 10 tabs (5 seconds)                | 0.33% of total |
-| Memory, 1 tab                                             | 241 MB         |
-| Memory, 10 tabs                                           | 499 MB         |
-| Memory, 10 tabs, once the 9 hidden ones had been released | 328 MB         |
+| What                                                      | Result (two runs)      |
+| --------------------------------------------------------- | ---------------------- |
+| First start, new data folder (median of 5, range 281–408) | 291 ms / 296 ms        |
+| Later starts (median of 5, range 263–295)                 | 271 ms / 273 ms        |
+| Processor use at rest, 10 tabs (15 seconds)               | 0.25% / 0.14% of total |
+| Memory, 1 tab                                             | 249 MB / 246 MB        |
+| Memory, 10 tabs                                           | 507 MB / 511 MB        |
+| Memory, 10 tabs, once the 9 hidden ones had been released | 327 MB / 327 MB        |
 
 Memory is the private working set of Nagi and every WebView2 process it starts.
 The tabs were small local test pages, so real sites will use more. The sleep
@@ -67,13 +70,15 @@ the first start after a reboot will be slower.
 - An agent's copy leaves out ignored files (including installed dependencies),
   submodule contents, and new files that are locked, over 5 MB or look like
   secrets, such as `.env` or `credentials.json`.
-- Claude Code is tested with a real account. Codex support has not been tested
-  against the real service.
+- Asking questions and delegating to helpers need Claude Code, which is tested
+  with a real account. Codex can only run builds, does not use Nagi's approval
+  bridge, and has not been tested against the real service.
 - A sleeping tab with back and forward history, typed text or embedded frames
   keeps its memory.
 - Preview addresses change between runs, so a note kept from a preview cannot
   reopen its source after a restart.
-- Notes and sessions are stored unencrypted in your Windows profile.
+- Notes, conversations and sessions are stored unencrypted in your Windows
+  profile.
 - There is no automatic update.
 
 ## Licences

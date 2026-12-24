@@ -10,9 +10,9 @@ pnpm format
 pnpm check
 ```
 
-`pnpm check` runs lint, types, interface tests, Clippy and the Rust tests, and
-checks that the third-party notices are current. After you change a dependency
-or add bundled material, run `pnpm notices` and commit the result.
+`pnpm check` runs lint, types, interface tests, Clippy, rustfmt, and the Rust
+tests, and checks that the third-party notices are current. After you change a
+dependency or add bundled material, run `pnpm notices` and commit the result.
 
 ## Desktop tests
 
@@ -21,10 +21,10 @@ pnpm build
 pnpm test:desktop
 ```
 
-These drive the built app on Windows, with no agent account. One test follows a
-whole sitting from a web page to an accepted change; the other covers what goes
-wrong. They use disposable folders, keep their windows off-screen and leave
-screenshots and logs in `tests/desktop/output`. Set `NAGI_EXE` to test another
+These drive the built app on Windows across eight suites (journey, reading,
+delegation, review, restart, upgrade, keyboard, and failures), with no agent
+account. They use disposable folders, keep their windows off-screen, and leave
+screenshots and logs in `.local/desktop`. Set `NAGI_EXE` to test another
 build. The agent in these tests is a simulation
 (`tests/desktop/simulated-claude-cli`), so they do not prove that a real
 provider works.
