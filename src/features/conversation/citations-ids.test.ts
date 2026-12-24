@@ -33,4 +33,14 @@ describe("ids a reply may cite", () => {
     expect(sources[0]).toMatchObject({ excerpt: "Fourth.", url: "https://s1.example.com/" });
     expect(body).toBe(`Low water[^${sources[0]?.id}].`);
   });
+
+  it("leaves citation-like text inside inline or fenced code untouched", () => {
+    const reply = "Use `[S1.p4]` or `[^abc123]` as examples [S1.p4].\n\n```\n[S2.p1]\n```";
+    expect(citedIds(reply)).toEqual(["S1.p4"]);
+    const { body, sources } = toNote(reply, sent);
+    expect(sources).toHaveLength(1);
+    expect(body).toBe(
+      `Use \`[S1.p4]\` or \`[^abc123]\` as examples[^${sources[0]?.id}].\n\n\`\`\`\n[S2.p1]\n\`\`\``,
+    );
+  });
 });

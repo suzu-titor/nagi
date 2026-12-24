@@ -22,14 +22,19 @@ export interface Citation {
 const READ = /\[(S\d+\.p\d+(?:\s*[,;]\s*S\d+\.p\d+)*)\]/;
 const KEPT = /\[\^([a-z0-9]{6,12})\]/;
 const ANY = new RegExp(`${READ.source}|${KEPT.source}`, "g");
+const CODE =
+  /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[`~]*[ \t]*$|$(?![\s\S]))|(`+)(?!`)[^\n]*?[^`\n]\2(?!`)/gm;
 const MAX_EXCERPT = 2_000;
+
+/** Blanks out fenced and inline code, where brackets mean literal text. */
+const withoutCode = (text: string) => text.replace(CODE, (code) => code.replace(/[^\n]/g, " "));
 
 const idsIn = (read: string | undefined, kept: string | undefined) =>
   read ? read.split(/\s*[,;]\s*/) : [kept as string];
 
 /** Every id the text cites, in order, once each. */
 export const citedIds = (text: string): string[] => [
-  ...new Set([...text.matchAll(ANY)].flatMap((m) => idsIn(m[1], m[2]))),
+  ...new Set([...withoutCode(text).matchAll(ANY)].flatMap((m) => idsIn(m[1], m[2]))),
 ];
 
 /** Looks an id up in what was actually sent. Null when it was never sent. */
@@ -95,12 +100,22 @@ export function toNote(
     });
   }
   // The space before a marker goes too, so nothing is left hanging before a full stop.
+  // Code spans and fenced blocks stay untouched.
   const body = text.replace(
-    new RegExp(` *(?:${ANY.source})`, "g"),
-    (_, read: string | undefined, kept: string | undefined) =>
-      idsIn(read, kept)
+    new RegExp(`(${CODE.source})| *(?:${ANY.source})`, "gm"),
+    (
+      match,
+      code: string | undefined,
+      _fence: string | undefined,
+      _ticks: string | undefined,
+      read: string | undefined,
+      kept: string | undefined,
+    ) => {
+      if (code !== undefined) return match;
+      return idsIn(read, kept)
         .flatMap((id) => (sources.has(id) ? [`[^${sources.get(id)?.id}]`] : []))
-        .join(""),
+        .join("");
+    },
   );
   return { body: body.trim(), sources: [...sources.values()] };
 }
