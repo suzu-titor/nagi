@@ -196,9 +196,88 @@ pub struct Sandbox {
     pub base: String,
 }
 
-/// Creates a detached worktree holding HEAD plus uncommitted edits to tracked
-/// files. The user's checkout, index and stash list are left untouched.
-/// Untracked files are not copied.
+const MAX_NEW_FILES: usize = 2_000;
+const MAX_NEW_FILE: u64 = 5 * 1024 * 1024;
+
+/// Names that usually hold a password or a key.
+fn looks_secret(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    let example = [".example", ".sample", ".template"]
+        .iter()
+        .any(|end| name.ends_with(end));
+    let env = name == ".env" || name.starts_with(".env.") || name.ends_with(".env");
+    (env && !example)
+        || [".pem", ".key", ".pfx", ".p12", ".kdbx", ".ppk"]
+            .iter()
+            .any(|end| name.ends_with(end))
+        || ["id_rsa", "id_ed25519", "id_ecdsa", ".npmrc", ".netrc"].contains(&name.as_str())
+}
+
+/// Files Git does not track or ignore yet. A very long list means a folder that
+/// should have been ignored, so none of it is taken.
+fn new_files(root: &Path) -> Result<Vec<String>> {
+    let raw = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let files: Vec<String> = String::from_utf8_lossy(&raw)
+        .split('\0')
+        .filter(|p| !p.is_empty() && !p.ends_with('/') && !looks_secret(p))
+        .filter(|p| {
+            std::fs::symlink_metadata(root.join(p))
+                .is_ok_and(|m| m.is_file() && m.len() <= MAX_NEW_FILE)
+        })
+        .map(Into::into)
+        .collect();
+    Ok(if files.len() > MAX_NEW_FILES {
+        Vec::new()
+    } else {
+        files
+    })
+}
+
+/// Adds new files on top of `base` through a throwaway index, so the user's own
+/// index never changes.
+fn with_new_files(root: &Path, base: &str, index: &Path) -> Result<String> {
+    let files = new_files(root)?;
+    if files.is_empty() {
+        return Ok(base.into());
+    }
+    let run = |args: &[&str], input: &[u8]| -> Result<String> {
+        let mut child = command(root)
+            .args(["-c", "user.name=nagi"])
+            .args(["-c", "user.email=nagi@localhost.invalid"])
+            .args(["-c", "commit.gpgSign=false"])
+            .args(args)
+            .env("GIT_INDEX_FILE", plain(index))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(missing)?;
+        // Dropping stdin here closes it. A write error shows up as Git's own.
+        let _ = child.stdin.take().map(|mut pipe| pipe.write_all(input));
+        let out = checked(child.wait_with_output()?)?;
+        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    };
+    let made = (|| {
+        run(&["read-tree", base], b"")?;
+        run(
+            &[
+                "--literal-pathspecs",
+                "add",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ],
+            files.join("\0").as_bytes(),
+        )?;
+        let tree = run(&["write-tree"], b"")?;
+        run(&["commit-tree", &tree, "-p", base, "-m", "nagi"], b"")
+    })();
+    let _ = std::fs::remove_file(index);
+    made
+}
+
+/// Creates a detached worktree holding HEAD, uncommitted edits and new files.
+/// The user's checkout, index and stash list are left untouched. New files that
+/// look like secrets are not copied.
 pub fn create_sandbox(root: &Path, at: &Path) -> Result<Sandbox> {
     let head = git_line(root, &["rev-parse", "--verify", "HEAD"]).map_err(|_| {
         AppError::Unavailable("Make a first Git commit so changes can be reviewed.".into())
@@ -221,6 +300,7 @@ pub fn create_sandbox(root: &Path, at: &Path) -> Result<Sandbox> {
         .map_err(missing)?;
     let dirty = String::from_utf8_lossy(&checked(dirty)?).trim().to_string();
     let base = if dirty.is_empty() { head } else { dirty };
+    let base = with_new_files(root, &base, &at.with_extension("index"))?;
     let target = plain(at);
     let target = target.to_string_lossy();
     git(
@@ -441,6 +521,48 @@ mod tests {
         discard(&r.root, &s).unwrap();
         assert!(!r.copy.exists());
         assert_eq!(git_line(&r.root, &["stash", "list"]).unwrap(), "");
+    }
+
+    #[test]
+    fn the_copy_has_new_files_but_not_secrets() {
+        let r = repo();
+        fs::create_dir(r.root.join("src")).unwrap();
+        for (name, body) in [
+            ("src/naïve new.txt", "draft\n"),
+            ("--flag", "dash\n"),
+            ("staged.txt", "staged\n"),
+            (".env", "TOKEN=x\n"),
+            (".env.example", "TOKEN=\n"),
+            ("deploy.pem", "x\n"),
+            (".gitignore", "ignored.txt\n"),
+            ("ignored.txt", "x\n"),
+        ] {
+            fs::write(r.root.join(name), body).unwrap();
+        }
+        git(&r.root, &["add", "staged.txt"]).unwrap();
+        let before = git(&r.root, &["status", "--porcelain", "-z"]).unwrap();
+
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        for name in ["src/naïve new.txt", "--flag", "staged.txt", ".env.example"] {
+            assert!(s.root.join(name).exists(), "{name}");
+        }
+        for name in [".env", "deploy.pem", "ignored.txt"] {
+            assert!(!s.root.join(name).exists(), "{name}");
+        }
+        assert!(!r.copy.with_extension("index").exists());
+        assert_eq!(
+            git(&r.root, &["status", "--porcelain", "-z"]).unwrap(),
+            before
+        );
+
+        // Files that were already there are not part of what the agent proposes.
+        assert!(proposal(&s).unwrap().0.is_empty());
+        fs::write(s.root.join("src/naïve new.txt"), "finished\n").unwrap();
+        assert_eq!(proposal(&s).unwrap().0.len(), 1);
+        accept(&r.root, &s, &["src/naïve new.txt".into()]).unwrap();
+        assert_eq!(text(r.root.join("src/naïve new.txt")), "finished\n");
+        discard(&r.root, &s).unwrap();
+        assert_eq!(text(r.root.join("staged.txt")), "staged\n");
     }
 
     #[test]
