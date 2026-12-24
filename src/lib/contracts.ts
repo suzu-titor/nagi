@@ -180,6 +180,23 @@ export type AgentEvent = { runId: string; at: number } & (
   | { kind: "approval"; requestId: string; name: string; detail: string }
 );
 
+export type AgentItem =
+  { kind: "text"; text: string } | { kind: "tool"; name: string; detail: string };
+
+/** One request and its answer. Saved, and never run again after a restart. */
+export interface AgentRun {
+  id: string;
+  workspaceId: string;
+  provider: AgentProvider["id"];
+  prompt: string;
+  state: AgentRunState;
+  message: string | null;
+  transcript: AgentItem[];
+  /** "open" means changes are waiting for a decision. */
+  review: "open" | "none" | "accepted" | "rejected";
+  startedAt: number;
+}
+
 export interface AgentProposal {
   runId: string;
   files: GitFile[];
@@ -266,11 +283,12 @@ export interface Commands {
     {
       workspaceId: string;
       provider: AgentProvider["id"];
+      /** Exactly the text the person was shown, from `buildPrompt`. */
       prompt: string;
-      attachments: ContextAttachment[];
     },
     string,
   ];
+  agent_runs: [{ workspaceId: string }, AgentRun[]];
   agent_cancel: [{ runId: string }, null];
   agent_respond: [{ runId: string; requestId: string; allow: boolean }, null];
   agent_proposal: [{ runId: string }, AgentProposal];
