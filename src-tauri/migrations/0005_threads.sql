@@ -121,6 +121,7 @@ SELECT
             )
             FROM json_each(s.state, '$.composer.attachments') AS a
             WHERE json_type(s.state, '$.composer.attachments') = 'array'
+              AND a.type = 'object'
           ),
           '[]'
         )),

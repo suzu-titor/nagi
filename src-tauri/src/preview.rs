@@ -326,8 +326,8 @@ pub fn preview_start(
     workspace_id: String,
     command: Option<String>,
 ) -> Result<String> {
-    require_trusted(&store, &workspace_id)?;
     let root = project_root(&store, &workspace_id)?;
+    require_trusted(&store, &workspace_id)?;
     previews.stop(&workspace_id);
     let Some(line) = command.filter(|c| !c.trim().is_empty()) else {
         let (running, url) = serve(&root)?;

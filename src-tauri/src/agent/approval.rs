@@ -358,12 +358,30 @@ fn answer(
 /// Each call runs on its own thread and writes to stdout are serialized, so a
 /// blocking `wait_for_helpers` never blocks an approval or another tool call.
 pub fn run_bridge() {
-    let address = Arc::new(std::env::var(ADDRESS).unwrap_or_default());
-    let token = Arc::new(std::env::var(TOKEN).unwrap_or_default());
+    let address = std::env::var(ADDRESS).unwrap_or_default();
+    let token = std::env::var(TOKEN).unwrap_or_default();
     let helpers = std::env::var(HELPERS).ok().as_deref() == Some("1");
-    let out = Arc::new(Mutex::new(std::io::stdout()));
+    run_bridge_io(
+        std::io::stdin().lock(),
+        std::io::stdout(),
+        address,
+        token,
+        helpers,
+    );
+}
+
+pub(crate) fn run_bridge_io<R: BufRead, W: Write + Send + 'static>(
+    reader: R,
+    writer: W,
+    address: String,
+    token: String,
+    helpers: bool,
+) {
+    let address = Arc::new(address);
+    let token = Arc::new(token);
+    let out = Arc::new(Mutex::new(writer));
     let mut handles = Vec::new();
-    for line in std::io::stdin().lock().lines().map_while(|l| l.ok()) {
+    for line in reader.lines().map_while(|l| l.ok()) {
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -372,11 +390,13 @@ pub fn run_bridge() {
         }
         let (address, token, out) = (address.clone(), token.clone(), out.clone());
         handles.push(std::thread::spawn(move || {
-            let ask = |name: &str, input: &Value| relay(&address, &token, name, input).unwrap_or(false);
+            let ask = |name: &str, input: &Value| {
+                relay(&address, &token, name, input).unwrap_or(false)
+            };
             let helper = |kind: &str, input: &Value| relay_helper(&address, &token, kind, input);
             if let Some(reply) = answer(&message, helpers, &ask, &helper) {
-                let mut writer = out.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = writeln!(writer, "{reply}").and_then(|_| writer.flush());
+                let mut w = out.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = writeln!(w, "{reply}").and_then(|_| w.flush());
             }
         }));
     }
@@ -442,18 +462,90 @@ mod tests {
     fn listener_without_helpers_refuses_delegation_even_with_valid_token() {
         let l = Listener::start(|_| true).unwrap();
         let address = l.address.to_string();
-        let res = relay_helper(
-            &address,
-            &l.token,
-            "delegate",
-            &json!({ "title": "sub", "task": "do work" }),
-        );
-        assert!(res.is_err());
+        for (kind, input) in [
+            ("delegate", json!({ "title": "sub", "task": "do work" })),
+            ("wait_for_helpers", json!({ "task_ids": [] })),
+            ("take_changes", json!({ "task_id": "x" })),
+        ] {
+            let res = relay_helper(&address, &l.token, kind, &input);
+            assert!(res.is_err(), "{kind} should be refused without helpers");
+        }
         let list = tool_list(false);
         assert_eq!(list["tools"].as_array().unwrap().len(), 1);
         let list_with = tool_list(true);
         assert_eq!(list_with["tools"].as_array().unwrap().len(), 4);
         l.stop();
+    }
+
+    #[test]
+    fn run_bridge_io_answers_concurrent_calls_without_blocking() {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let rx = Arc::new(Mutex::new(rx));
+        let tx = Arc::new(Mutex::new(tx));
+        let helper_rx = rx.clone();
+        let handler: HelperHandler = Arc::new(move |call| match call {
+            HelperCall::WaitForHelpers { .. } => {
+                let _ = helper_rx
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5));
+                Ok("waited".into())
+            }
+            _ => Err("unexpected".into()),
+        });
+        let ask_tx = tx.clone();
+        let l = Listener::start_with_helpers(
+            move |_| {
+                let _ = ask_tx.lock().unwrap().send(());
+                true
+            },
+            Some(handler),
+        )
+        .unwrap();
+
+        // Send wait_for_helpers (id 1) BEFORE approve (id 2) over one bridge stream.
+        // Call 1 blocks until call 2 runs, proving run_bridge handles calls concurrently.
+        let req1 = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "wait_for_helpers", "arguments": {} }
+        });
+        let req2 = json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "approve", "arguments": { "tool_name": "Bash", "input": { "command": "ok" } } }
+        });
+        let input = format!("{req1}\n{req2}\n");
+        let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+        struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+        impl Write for SharedBuf {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        run_bridge_io(
+            std::io::Cursor::new(input),
+            SharedBuf(buf.clone()),
+            l.address.to_string(),
+            l.token.clone(),
+            true,
+        );
+        l.stop();
+        let output = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
+        let replies: Vec<Value> = output
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(replies.len(), 2);
+        assert!(replies.iter().any(|r| r["id"] == 1
+            && r["result"]["content"][0]["text"] == "waited"));
+        assert!(replies.iter().any(|r| r["id"] == 2
+            && r["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("\"allow\"")));
     }
 
     #[test]

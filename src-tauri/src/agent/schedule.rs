@@ -303,6 +303,12 @@ impl Agents {
         }
     }
 
+    pub fn set_workspace(&self, run_id: &str, workspace_id: String) {
+        if let Some(live) = self.lock().runs.get_mut(run_id) {
+            live.workspace_id = workspace_id;
+        }
+    }
+
     pub fn sandbox_of(&self, run_id: &str) -> Option<Sandbox> {
         self.lock().runs.get(run_id).and_then(|l| l.sandbox.clone())
     }
@@ -321,6 +327,12 @@ impl Agents {
                 live.cancelled
             }
             None => true,
+        }
+    }
+
+    pub fn clear_pid(&self, run_id: &str) {
+        if let Some(live) = self.lock().runs.get_mut(run_id) {
+            live.pid = None;
         }
     }
 
@@ -398,21 +410,25 @@ impl Agents {
     }
 
     /// Cancels `run_id`, plus any active or queued helpers whose `parent_run_id`
-    /// is `run_id`. Race-free with starting and finishing.
+    /// is `run_id` (even if the lead itself has already ended). Race-free with
+    /// starting and finishing.
     pub fn cancel(&self, store: Option<&Store>, run_id: &str) {
         let mut pids = Vec::new();
         let mut queued = Vec::new();
         let mut expired = Vec::new();
         {
             let mut s = self.lock();
-            if !s.runs.contains_key(run_id) {
-                return;
+            let mut targets = Vec::new();
+            if s.runs.contains_key(run_id) {
+                targets.push(run_id.to_string());
             }
-            let mut targets = vec![run_id.to_string()];
             for (id, live) in &s.runs {
                 if live.parent_run_id.as_deref() == Some(run_id) {
                     targets.push(id.clone());
                 }
+            }
+            if targets.is_empty() {
+                return;
             }
             for target_id in targets {
                 let is_queued = s
@@ -451,27 +467,11 @@ impl Agents {
                     }
                 }
             }
-            self.0.cvar.notify_all();
-        }
-        for pid in pids {
-            kill_tree(pid);
         }
         let now = now_ms();
-        for item in expired {
-            if let Some(store) = store {
-                let _ = store.conn().execute(
-                    "UPDATE approvals SET answer = 'expired', answered_at = ?2 WHERE id = ?1 AND answer IS NULL",
-                    params![item.request_id, now],
-                );
-            }
-            (item.emit)(answered_event(
-                &item.run_id,
-                &item.thread_id,
-                &item.request_id,
-                "expired",
-            ));
-        }
-        for q in queued {
+        // Update queued rows in SQLite BEFORE waking waiters so `wait_for_helpers`
+        // never observes a cancelled helper still labelled `queued`.
+        for q in &queued {
             if let Some(store) = store {
                 let _ = store.conn().execute(
                     "UPDATE agent_runs SET state = 'cancelled', review = 'none', sandbox = '', base = '', ended_at = ?2 WHERE id = ?1",
@@ -484,6 +484,32 @@ impl Agents {
                     );
                 }
             }
+        }
+        for item in &expired {
+            if let Some(store) = store {
+                let _ = store.conn().execute(
+                    "UPDATE approvals SET answer = 'expired', answered_at = ?2 WHERE id = ?1 AND answer IS NULL",
+                    params![item.request_id, now],
+                );
+            }
+        }
+        // Wake blocked `wait_for_helpers` callers now that DB rows reflect cancellation.
+        {
+            let _s = self.lock();
+            self.0.cvar.notify_all();
+        }
+        for pid in pids {
+            kill_tree(pid);
+        }
+        for item in expired {
+            (item.emit)(answered_event(
+                &item.run_id,
+                &item.thread_id,
+                &item.request_id,
+                "expired",
+            ));
+        }
+        for q in queued {
             let mut ev = state_event(&q.run_id, &q.thread_id, "cancelled", None);
             ev["review"] = json!("none");
             (q.emit)(ev);
@@ -565,6 +591,18 @@ impl Agents {
                  VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL)",
                 params![request_id, run_id, name, detail, asked_at],
             );
+            // Re-check after saving: if the run was cancelled meanwhile, expire the
+            // row right away and do not emit an out-of-order `approval` or `waiting`.
+            let still_open = self.lock().runs.get(run_id).is_some_and(|l| {
+                !l.cancelled && l.questions.contains_key(&request_id)
+            });
+            if !still_open {
+                let _ = store.conn().execute(
+                    "UPDATE approvals SET answer = 'expired', answered_at = ?2 WHERE id = ?1 AND answer IS NULL",
+                    params![request_id, now_ms()],
+                );
+                return false;
+            }
         }
         emit(json!({
             "runId": run_id,

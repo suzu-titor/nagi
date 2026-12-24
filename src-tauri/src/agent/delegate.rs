@@ -22,17 +22,12 @@ use std::{
 
 pub const MAX_HELPERS_PER_LEAD: usize = 6;
 pub const MAX_HELPER_DIFF_CHARS: usize = 60_000;
+pub const MAX_HELPER_REPORT_CHARS: usize = 8_000;
 
-pub const LEAD_HELPERS_PROMPT: &str = "\
-You have helper tools (mcp__nagi__delegate, mcp__nagi__wait_for_helpers, mcp__nagi__take_changes) for independent subtasks. \
-Use helpers only when a task splits cleanly into parallel pieces. \
-Each helper runs in its own separate copy of the project and does not see your conversation, so state everything it needs in the task. \
-Wait for your helpers, pull in any changes you want with take_changes, and give a single clear summary at the end.";
+/// Single-line prompt without parentheses so Windows `.cmd` installs pass it cleanly.
+pub const LEAD_HELPERS_PROMPT: &str = "You have helper tools mcp__nagi__delegate, mcp__nagi__wait_for_helpers, and mcp__nagi__take_changes for independent subtasks. Use helpers only when a task splits cleanly into parallel pieces. Each helper runs in its own separate copy of the project and does not see your conversation, so state everything it needs in the task. Wait for your helpers, pull in any changes you want with take_changes, and give a single clear summary at the end.";
 
-pub const HELPER_PREAMBLE: &str = "\
-You are a helper working on one focused task in your own copy of the project. \
-Work only on the task below. You cannot delegate work to other helpers. \
-When you finish, write a short report of what you changed and checked.";
+pub const HELPER_PREAMBLE: &str = "You are a helper working on one focused task in your own copy of the project. Work only on the task below. You cannot delegate work to other helpers. When you finish, write a short report of what you changed and checked.";
 
 pub fn clip_helper_diff(diff: &str) -> String {
     let mut chars = diff.chars();
@@ -44,17 +39,30 @@ pub fn clip_helper_diff(diff: &str) -> String {
     }
 }
 
+pub fn clip_helper_report(report: &str) -> String {
+    let trimmed = report.trim();
+    let mut chars = trimmed.chars();
+    let head: String = chars.by_ref().take(MAX_HELPER_REPORT_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{head}\n[Report truncated at 8,000 characters.]\n")
+    } else {
+        head
+    }
+}
+
 /// Builds the helper's full prompt and context attachments. When the lead shared
-/// its current edits, records them both in the prompt and as a `file` attachment.
+/// its current edits, puts a clipped diff in the prompt and keeps the fuller
+/// diff in the `file` attachment.
 pub fn build_helper_prompt(task: &str, shared_diff: &str) -> (String, Vec<ContextAttachment>) {
     if shared_diff.trim().is_empty() {
         let prompt = format!("{HELPER_PREAMBLE}\n\nTask:\n{task}");
         return (prompt, Vec::new());
     }
+    let prompt_diff = clip_helper_diff(shared_diff);
     let prompt = format!(
         "{HELPER_PREAMBLE}\n\n\
          Your copy already starts with these changes from the lead:\n\n\
-         ```diff\n{shared_diff}\n```\n\n\
+         ```diff\n{prompt_diff}\n```\n\n\
          Task:\n{task}"
     );
     let context = vec![ContextAttachment::File {
@@ -107,6 +115,9 @@ fn handle_delegate(
     if task.len() > MAX_PROMPT {
         return Err("That helper task is too large.".into());
     }
+    ctx.store
+        .with(|s| crate::files::require_trusted(s, &ctx.workspace_id))
+        .map_err(|e| e.to_string())?;
     let lead_sandbox = ctx
         .agents
         .sandbox_of(&ctx.lead_run_id)
@@ -206,11 +217,20 @@ fn handle_wait(ctx: &LeadContext, requested: &[String]) -> std::result::Result<S
     if !ctx.agents.wait_for_helpers(&ctx.lead_run_id, &targets) {
         return Err("Cancelled.".into());
     }
+    struct HelperWaitRow {
+        state: String,
+        message: Option<String>,
+        transcript: String,
+        sandbox: String,
+        base: String,
+        review: String,
+        title: String,
+    }
     let mut results = Vec::new();
     for tid in targets {
         let row = ctx
             .store
-            .with(|s| -> Result<Option<(String, Option<String>, String, String, String, String, String)>> {
+            .with(|s| -> Result<Option<HelperWaitRow>> {
                 Ok(s.conn()
                     .query_row(
                         "SELECT r.state, r.message, r.transcript, r.sandbox, r.base, r.review, t.title
@@ -219,31 +239,42 @@ fn handle_wait(ctx: &LeadContext, requested: &[String]) -> std::result::Result<S
                          WHERE r.id = ?1",
                         [&tid],
                         |r| {
-                            Ok((
-                                r.get(0)?,
-                                r.get(1)?,
-                                r.get(2)?,
-                                r.get(3)?,
-                                r.get(4)?,
-                                r.get(5)?,
-                                r.get(6)?,
-                            ))
+                            Ok(HelperWaitRow {
+                                state: r.get(0)?,
+                                message: r.get(1)?,
+                                transcript: r.get(2)?,
+                                sandbox: r.get(3)?,
+                                base: r.get(4)?,
+                                review: r.get(5)?,
+                                title: r.get(6)?,
+                            })
                         },
                     )
                     .optional()?)
             })
             .map_err(|e| e.to_string())?;
-        let Some((state, message, transcript_raw, sandbox_path, base, review, title)) = row else {
+        let Some(HelperWaitRow {
+            state,
+            message,
+            transcript: transcript_raw,
+            sandbox: sandbox_path,
+            base,
+            review,
+            title,
+        }) = row
+        else {
             continue;
         };
         let items: Vec<Item> = serde_json::from_str(&transcript_raw).unwrap_or_default();
-        let report: String = items
+        // Return only the helper's final text block, clipped so lead context stays bounded.
+        let report = items
             .into_iter()
-            .filter_map(|i| match i {
-                Item::Text { text } => Some(text),
-                Item::Tool { .. } => None,
+            .rev()
+            .find_map(|i| match i {
+                Item::Text { text } if !text.trim().is_empty() => Some(clip_helper_report(&text)),
+                _ => None,
             })
-            .collect();
+            .unwrap_or_default();
         let (files, diff) = if review == "open" && !sandbox_path.is_empty() {
             let sb = Sandbox {
                 root: PathBuf::from(&sandbox_path),
@@ -273,6 +304,8 @@ fn handle_take_changes(ctx: &LeadContext, task_id: &str) -> std::result::Result<
     if task_id.trim().is_empty() {
         return Err("Provide a helper task_id.".into());
     }
+    // Serialize with other take_changes, accept, reject, and continue calls.
+    let _guard = ctx.agents.accept_guard();
     let lead_sandbox = ctx
         .agents
         .sandbox_of(&ctx.lead_run_id)
@@ -280,19 +313,38 @@ fn handle_take_changes(ctx: &LeadContext, task_id: &str) -> std::result::Result<
     if ctx.agents.is_active(task_id) {
         return Err("Wait for that helper to finish before taking its changes.".into());
     }
+    struct HelperTakeRow {
+        sandbox: String,
+        base: String,
+        review: String,
+        parent_run_id: Option<String>,
+    }
     let row = ctx
         .store
-        .with(|s| -> Result<Option<(String, String, String, Option<String>)>> {
+        .with(|s| -> Result<Option<HelperTakeRow>> {
             Ok(s.conn()
                 .query_row(
                     "SELECT sandbox, base, review, parent_run_id FROM agent_runs WHERE id = ?1",
                     [task_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    |r| {
+                        Ok(HelperTakeRow {
+                            sandbox: r.get(0)?,
+                            base: r.get(1)?,
+                            review: r.get(2)?,
+                            parent_run_id: r.get(3)?,
+                        })
+                    },
                 )
                 .optional()?)
         })
         .map_err(|e| e.to_string())?;
-    let Some((sandbox_path, base, review, parent_run_id)) = row else {
+    let Some(HelperTakeRow {
+        sandbox: sandbox_path,
+        base,
+        review,
+        parent_run_id,
+    }) = row
+    else {
         return Err("That helper task does not exist.".into());
     };
     if parent_run_id.as_deref() != Some(ctx.lead_run_id.as_str()) {
@@ -316,15 +368,18 @@ fn handle_take_changes(ctx: &LeadContext, task_id: &str) -> std::result::Result<
     // Canonicalize lead sandbox root so `files::resolve` matches paths on Windows.
     let lead_root = std::fs::canonicalize(&lead_sandbox.root).map_err(|e| e.to_string())?;
     git::accept(&lead_root, &helper_sandbox, &paths).map_err(|e| e.to_string())?;
-    ctx.store
-        .with(|s| -> Result<()> {
-            s.conn().execute(
-                "UPDATE agent_runs SET review = 'merged' WHERE id = ?1",
+    let updated = ctx
+        .store
+        .with(|s| -> Result<usize> {
+            Ok(s.conn().execute(
+                "UPDATE agent_runs SET review = 'merged' WHERE id = ?1 AND review = 'open'",
                 params![task_id],
-            )?;
-            Ok(())
+            )?)
         })
         .map_err(|e| e.to_string())?;
+    if updated == 0 {
+        return Err("That helper's changes were already handled.".into());
+    }
     let _ = git::discard(&ctx.project_root, &helper_sandbox);
     (ctx.on_thread_changed)(&ctx.workspace_id, &ctx.lead_thread_id);
     Ok(json!({ "merged": paths }).to_string())

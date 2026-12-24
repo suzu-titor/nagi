@@ -103,7 +103,7 @@ pub fn check_claude_ask(line: &str) -> AskCheck {
         "stream_event" => {
             let ev = str_at(&v, "/event/type");
             if (ev == "content_block_start"
-                && str_at(&v, "/event/content_block/type") == "tool_use")
+                && str_at(&v, "/event/content_block/type").ends_with("tool_use"))
                 || (ev == "content_block_delta"
                     && str_at(&v, "/event/delta/type") == "input_json_delta")
             {
@@ -116,7 +116,10 @@ pub fn check_claude_ask(line: &str) -> AskCheck {
             let has_tool = v
                 .pointer("/message/content")
                 .and_then(Value::as_array)
-                .is_some_and(|arr| arr.iter().any(|b| str_at(b, "/type") == "tool_use"));
+                .is_some_and(|arr| {
+                    arr.iter()
+                        .any(|b| str_at(b, "/type").ends_with("tool_use"))
+                });
             if has_tool {
                 AskCheck::UnsafeTools
             } else {

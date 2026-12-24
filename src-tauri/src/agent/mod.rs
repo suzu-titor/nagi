@@ -233,17 +233,36 @@ fn finish_run_db(
 }
 
 /// Runs that were active or queued when Nagi last closed are marked interrupted.
-/// Unanswered approvals expire. Temporary threads are deleted. Open reviews stay
-/// reviewable. Nothing is started again.
+/// Queued continuations hand their review back to the earlier run. Unanswered
+/// approvals expire. Temporary threads are deleted. Open reviews stay reviewable.
+/// Orphaned temp files and unreferenced working copies under `runs/` are cleaned.
 pub fn recover(store: &Store) -> Result<()> {
     let now = now_ms();
-    {
-        let conn = store.conn();
-        conn.execute(
+    let keep_sandboxes: HashSet<PathBuf> = {
+        let mut conn = store.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
             "UPDATE approvals SET answer = 'expired', answered_at = ?1 WHERE answer IS NULL",
             [now],
         )?;
-        conn.execute(
+        // Hand back any open review whose continuation never left the queue.
+        tx.execute(
+            "UPDATE agent_runs
+             SET review = 'open'
+             WHERE review = 'continued'
+               AND id IN (
+                 SELECT continued_from FROM agent_runs
+                 WHERE state = 'queued' AND continued_from IS NOT NULL
+               )",
+            [],
+        )?;
+        tx.execute(
+            "UPDATE agent_runs
+             SET sandbox = '', base = ''
+             WHERE state = 'queued' AND continued_from IS NOT NULL",
+            [],
+        )?;
+        tx.execute(
             "UPDATE agent_runs
              SET state = 'interrupted',
                  message = 'Nagi closed while this was running.',
@@ -251,18 +270,39 @@ pub fn recover(store: &Store) -> Result<()> {
              WHERE state IN ('queued', 'running', 'waiting')",
             [now],
         )?;
-        conn.execute("DELETE FROM threads WHERE temporary = 1", [])?;
-    }
-    // Clean up temporary files left by runs that ended with Nagi.
-    for file in std::fs::read_dir(store.1.join("runs"))
+        tx.execute("DELETE FROM threads WHERE temporary = 1", [])?;
+        let kept = {
+            let mut q = tx.prepare(
+                "SELECT sandbox FROM agent_runs WHERE review = 'open' AND sandbox != ''",
+            )?;
+            let rows = q.query_map([], |r| r.get::<_, String>(0))?;
+            rows.filter_map(|r| r.ok())
+                .map(PathBuf::from)
+                .collect::<HashSet<_>>()
+        };
+        tx.commit()?;
+        kept
+    };
+    let runs_dir = store.1.join("runs");
+    // Clean up temporary files and any unreferenced worktree folders left behind.
+    for entry in std::fs::read_dir(&runs_dir)
         .into_iter()
         .flatten()
         .flatten()
     {
-        let path = file.path();
+        let path = entry.path();
         let name = path.to_string_lossy();
         if name.ends_with(".mcp.json") || name.ends_with(".index") {
             let _ = std::fs::remove_file(&path);
+        } else if path.is_dir() {
+            let file_name = path.file_name().map(PathBuf::from);
+            let referenced = keep_sandboxes.contains(&path)
+                || file_name
+                    .as_ref()
+                    .is_some_and(|n| keep_sandboxes.contains(n));
+            if !referenced {
+                let _ = std::fs::remove_dir_all(&path);
+            }
         }
     }
     let ask_dir = store.1.join("ask");
@@ -496,8 +536,9 @@ fn pump_build(
         Err(e) => return DriveOutcome::SpawnFailed(e.to_string()),
     };
     crate::job::tie(&child);
-    if agents.set_pid_or_cancelled(&job.id, child.id()) {
-        kill_tree(child.id());
+    let pid = child.id();
+    if agents.set_pid_or_cancelled(&job.id, pid) {
+        kill_tree(pid);
     }
     let mut stdin = child.stdin.take().expect("stdin is piped");
     let prompt = job.prompt.clone();
@@ -528,7 +569,10 @@ fn pump_build(
         {
             Ok(n) => n,
             Err(e) => {
+                kill_tree(pid);
+                let _ = child.kill();
                 let _ = child.wait();
+                agents.clear_pid(&job.id);
                 return DriveOutcome::Ran(Some(e.to_string()));
             }
         };
@@ -559,8 +603,14 @@ fn pump_build(
         }
     }
     let status = match child.wait() {
-        Ok(s) => s,
-        Err(e) => return DriveOutcome::Ran(Some(e.to_string())),
+        Ok(s) => {
+            agents.clear_pid(&job.id);
+            s
+        }
+        Err(e) => {
+            agents.clear_pid(&job.id);
+            return DriveOutcome::Ran(Some(e.to_string()));
+        }
     };
     let said = errors.join().unwrap_or_default();
     DriveOutcome::Ran(match finished {
@@ -598,6 +648,8 @@ fn run_build_worker(
     if agents.is_cancelled(&id) {
         if let Some(cid) = req.continue_run_id.as_deref() {
             restore_continued(cid);
+        } else if let Some(sb) = &initial_sandbox {
+            let _ = git::discard(&req.project_root, sb);
         }
         let _ = store.with(|s| {
             s.conn().execute(
@@ -611,6 +663,27 @@ fn run_build_worker(
         emit(ev);
         notify_threads();
         return;
+    }
+    if started_from_queue {
+        if let Err(e) = store.with(|s| require_trusted(s, &req.workspace_id)) {
+            let msg = e.to_string();
+            if let Some(cid) = req.continue_run_id.as_deref() {
+                restore_continued(cid);
+            }
+            let _ = store.with(|s| {
+                let _ = s.conn().execute(
+                    "UPDATE agent_runs SET sandbox = '', base = '' WHERE id = ?1",
+                    [&id],
+                );
+                finish_run_db(s, &id, "failed", Some(&msg), &[], "none")
+            });
+            agents.complete_run(&id);
+            let mut ev = state_event(&id, &req.thread_id, "failed", Some(&msg));
+            ev["review"] = json!("none");
+            emit(ev);
+            notify_threads();
+            return;
+        }
     }
     let sandbox = match initial_sandbox {
         Some(sb) => {
@@ -739,23 +812,52 @@ pub(crate) fn start_build_internal(
             "That is too much to send. Remove some context.".into(),
         ));
     }
+    if req.provider == Provider::Codex && req.helpers {
+        return Err(AppError::Invalid(
+            "Helpers are only available with Claude Code.".into(),
+        ));
+    }
     ask::validate_model(req.provider, req.model.as_deref())?;
+    // Serialize continuation claims with accept, reject, and take_changes.
+    let _accept_guard = req.continue_run_id.as_ref().map(|_| agents.accept_guard());
     let continued_sandbox = if let Some(cid) = req.continue_run_id.as_deref() {
         if agents.is_active(cid) {
             return Err(AppError::Invalid(
                 "Wait for that run to finish before continuing it.".into(),
             ));
         }
-        let row = store.with(|s| -> Result<Option<(String, String, String, String, String)>> {
+        struct ContinueRow {
+            thread_id: String,
+            mode: String,
+            review: String,
+            sandbox: String,
+            base: String,
+        }
+        let row = store.with(|s| -> Result<Option<ContinueRow>> {
             Ok(s.conn()
                 .query_row(
                     "SELECT thread_id, mode, review, sandbox, base FROM agent_runs WHERE id = ?1",
                     [cid],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                    |r| {
+                        Ok(ContinueRow {
+                            thread_id: r.get(0)?,
+                            mode: r.get(1)?,
+                            review: r.get(2)?,
+                            sandbox: r.get(3)?,
+                            base: r.get(4)?,
+                        })
+                    },
                 )
                 .optional()?)
         })?;
-        let Some((cthread, cmode, creview, csandbox, cbase)) = row else {
+        let Some(ContinueRow {
+            thread_id: cthread,
+            mode: cmode,
+            review: creview,
+            sandbox: csandbox,
+            base: cbase,
+        }) = row
+        else {
             return Err(AppError::NotFound("That run no longer exists.".into()));
         };
         if cthread != req.thread_id {
@@ -828,7 +930,19 @@ pub(crate) fn start_build_internal(
             if req.parent_thread_id.is_none() {
                 threads::maybe_auto_title(s, &req.thread_id, &req.text)?;
             }
-            let conn = s.conn();
+            let mut conn = s.conn();
+            let tx = conn.transaction()?;
+            if let Some(cid) = req.continue_run_id.as_deref() {
+                let claimed = tx.execute(
+                    "UPDATE agent_runs SET review = 'continued' WHERE id = ?1 AND review = 'open'",
+                    [cid],
+                )?;
+                if claimed == 0 {
+                    return Err(AppError::Invalid(
+                        "Those changes were already handled.".into(),
+                    ));
+                }
+            }
             let (state_str, review_str, sb_path, sb_base) = match (&sandbox, start_now) {
                 (Some(sb), true) => (
                     "running",
@@ -844,7 +958,7 @@ pub(crate) fn start_build_internal(
                 ),
                 (None, _) => ("queued", "none", String::new(), String::new()),
             };
-            conn.execute(
+            tx.execute(
                 "INSERT INTO agent_runs
                  (id, thread_id, workspace_id, mode, provider, model, text, prompt, context, target,
                   parent_run_id, state, review, sandbox, base, started_at, continued_from)
@@ -867,12 +981,7 @@ pub(crate) fn start_build_internal(
                     req.continue_run_id,
                 ],
             )?;
-            if let Some(cid) = req.continue_run_id.as_deref() {
-                conn.execute(
-                    "UPDATE agent_runs SET review = 'continued' WHERE id = ?1",
-                    [cid],
-                )?;
-            }
+            tx.commit()?;
             Ok(())
         });
         if let Err(e) = saved {
@@ -893,6 +1002,7 @@ pub(crate) fn start_build_internal(
             return Err(e);
         }
     };
+    drop(_accept_guard);
 
     (req.on_thread_changed)(&req.workspace_id, &req.thread_id);
     if start_now {
@@ -901,10 +1011,14 @@ pub(crate) fn start_build_internal(
             run_build_worker(store, agents, id_clone, req, sandbox, false);
         });
     } else {
-        (req.emit)(state_event(&id, &req.thread_id, "queued", None));
         let id_clone = id.clone();
         let store_for_cancel = store.clone();
         let continue_id = req.continue_run_id.clone();
+        let thread_id = req.thread_id.clone();
+        let workspace_id = req.workspace_id.clone();
+        let parent_thread_id = req.parent_thread_id.clone();
+        let emit_copy = req.emit.clone();
+        let changed_copy = req.on_thread_changed.clone();
         let agents_clone = agents.clone();
         let registered = agents.set_pending(
             &id,
@@ -912,8 +1026,10 @@ pub(crate) fn start_build_internal(
                 run_build_worker(store, agents_clone, id_clone, req, sandbox, true);
             }),
         );
-        if !registered {
-            let _ = store_for_cancel.with(|s| {
+        if registered {
+            emit_copy(state_event(&id, &thread_id, "queued", None));
+        } else {
+            store_for_cancel.with(|s| {
                 let _ = s.conn().execute(
                     "UPDATE agent_runs SET state = 'cancelled', review = 'none', sandbox = '', base = '', ended_at = ?2 WHERE id = ?1",
                     params![id, now_ms()],
@@ -925,6 +1041,13 @@ pub(crate) fn start_build_internal(
                     );
                 }
             });
+            let mut ev = state_event(&id, &thread_id, "cancelled", None);
+            ev["review"] = json!("none");
+            emit_copy(ev);
+            changed_copy(&workspace_id, &thread_id);
+            if let Some(pt) = parent_thread_id.as_deref() {
+                changed_copy(&workspace_id, pt);
+            }
         }
     }
     Ok(id)
@@ -1003,7 +1126,7 @@ pub(crate) fn start_ask_internal(
     store: StoreRef,
     agents: Agents,
     provider: Provider,
-    req: AskRequest,
+    mut req: AskRequest,
 ) -> Result<String> {
     if provider == Provider::Codex {
         return Err(AppError::Unavailable(ask::CODEX_READING_REASON.into()));
@@ -1042,7 +1165,10 @@ pub(crate) fn start_ask_internal(
         .as_ref()
         .map(serde_json::to_string)
         .transpose()?;
-    let saved = store.with(|s| -> Result<()> {
+    // Re-read the thread's current workspace AFTER reserving the thread so a
+    // concurrent `thread_move` cannot leave the run under the old workspace.
+    let saved = store.with(|s| -> Result<String> {
+        let current_ws = threads::get_thread(s, &req.thread_id)?.workspace_id;
         threads::maybe_auto_title(s, &req.thread_id, &req.text)?;
         s.conn().execute(
             "INSERT INTO agent_runs
@@ -1052,7 +1178,7 @@ pub(crate) fn start_ask_internal(
             params![
                 id,
                 req.thread_id,
-                req.workspace_id,
+                current_ws,
                 req.model,
                 req.text,
                 req.prompt,
@@ -1062,11 +1188,17 @@ pub(crate) fn start_ask_internal(
                 now_ms(),
             ],
         )?;
-        Ok(())
+        Ok(current_ws)
     });
-    if let Err(e) = saved {
-        agents.abort_reservation(&id);
-        return Err(e);
+    match saved {
+        Ok(current_ws) => {
+            req.workspace_id = current_ws.clone();
+            agents.set_workspace(&id, current_ws);
+        }
+        Err(e) => {
+            agents.abort_reservation(&id);
+            return Err(e);
+        }
     }
     (req.on_thread_changed)(&req.workspace_id, &req.thread_id);
     if start_now {
@@ -1075,9 +1207,12 @@ pub(crate) fn start_ask_internal(
             run_ask_worker(store, agents, id_clone, req, false);
         });
     } else {
-        (req.emit)(state_event(&id, &req.thread_id, "queued", None));
         let id_clone = id.clone();
         let store_for_cancel = store.clone();
+        let thread_id = req.thread_id.clone();
+        let workspace_id = req.workspace_id.clone();
+        let emit_copy = req.emit.clone();
+        let changed_copy = req.on_thread_changed.clone();
         let agents_clone = agents.clone();
         let registered = agents.set_pending(
             &id,
@@ -1085,8 +1220,14 @@ pub(crate) fn start_ask_internal(
                 run_ask_worker(store, agents_clone, id_clone, req, true);
             }),
         );
-        if !registered {
+        if registered {
+            emit_copy(state_event(&id, &thread_id, "queued", None));
+        } else {
             let _ = store_for_cancel.with(|s| finish_run_db(s, &id, "cancelled", None, &[], "none"));
+            let mut ev = state_event(&id, &thread_id, "cancelled", None);
+            ev["review"] = json!("none");
+            emit_copy(ev);
+            changed_copy(&workspace_id, &thread_id);
         }
     }
     Ok(id)
@@ -1100,7 +1241,8 @@ pub(crate) fn proposal_internal(
     let (workspace_id, _, _, sandbox) = open_review(store, agents, run_id)?;
     let root = project_root(store, &workspace_id)?;
     let (raw_files, diff) = git::proposal(&sandbox)?;
-    // Gather other open, non-active runs in this workspace to report `alsoIn`.
+    // Gather other open, non-active runs in this workspace to report `alsoIn`,
+    // reading their changed paths without touching their index locks.
     let others: Vec<(String, Sandbox)> = {
         let conn = store.conn();
         let mut q = conn.prepare(
@@ -1125,13 +1267,14 @@ pub(crate) fn proposal_internal(
         if agents.is_active(&oid) {
             continue;
         }
-        if let Ok(ofiles) = git::proposal_files(&osb) {
-            other_paths.push((oid, ofiles.into_iter().map(|f| f.path).collect()));
+        if let Ok(paths) = git::changed_paths_readonly(&osb) {
+            other_paths.push((oid, paths));
         }
     }
+    let all_paths: Vec<String> = raw_files.iter().map(|f| f.path.clone()).collect();
+    let fits = git::check_fits(&root, &sandbox, &all_paths)?;
     let mut files = Vec::with_capacity(raw_files.len());
-    for file in raw_files {
-        let fit = git::check_fit(&root, &sandbox, &file.path)?;
+    for (file, fit) in raw_files.into_iter().zip(fits) {
         let also_in: Vec<String> = other_paths
             .iter()
             .filter(|(_, set)| set.contains(&file.path))
@@ -1167,10 +1310,15 @@ pub(crate) fn accept_internal(
     let root = project_root(store, &workspace_id)?;
     git::accept(&root, &sandbox, paths)?;
     // Recorded before cleanup: the edits have landed even if removal fails.
-    store.conn().execute(
-        "UPDATE agent_runs SET review = 'accepted', accepted_paths = ?2 WHERE id = ?1",
+    let updated = store.conn().execute(
+        "UPDATE agent_runs SET review = 'accepted', accepted_paths = ?2 WHERE id = ?1 AND review = 'open'",
         params![run_id, serde_json::to_string(paths)?],
     )?;
+    if updated == 0 {
+        return Err(AppError::Invalid(
+            "These changes were already handled.".into(),
+        ));
+    }
     let _ = git::discard(&root, &sandbox);
     Ok((workspace_id, thread_id, parent_thread_id))
 }
@@ -1180,13 +1328,27 @@ pub(crate) fn reject_internal(
     agents: &Agents,
     run_id: &str,
 ) -> Result<(String, String, Option<String>)> {
+    let _guard = agents.accept_guard();
     let (workspace_id, thread_id, parent_thread_id, sandbox) = open_review(store, agents, run_id)?;
-    let root = project_root(store, &workspace_id)?;
-    git::discard(&root, &sandbox)?;
-    store.conn().execute(
-        "UPDATE agent_runs SET review = 'rejected' WHERE id = ?1",
+    let updated = store.conn().execute(
+        "UPDATE agent_runs SET review = 'rejected' WHERE id = ?1 AND review = 'open'",
         [run_id],
     )?;
+    if updated == 0 {
+        return Err(AppError::Invalid(
+            "These changes were already handled.".into(),
+        ));
+    }
+    // If the project folder was moved or the worktree was already pruned, still
+    // remove Nagi's own folder under `runs/` and keep the review closed.
+    let root = project_root(store, &workspace_id).ok();
+    let discarded = root
+        .as_ref()
+        .is_some_and(|root| git::discard(root, &sandbox).is_ok());
+    let ours = store.1.join("runs");
+    if !discarded && sandbox.root.parent() == Some(&ours) {
+        let _ = std::fs::remove_dir_all(&sandbox.root);
+    }
     Ok((workspace_id, thread_id, parent_thread_id))
 }
 
@@ -1454,17 +1616,19 @@ pub fn agent_start(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[tauri::command(async)]
-pub fn agent_delegate(
-    app: AppHandle,
-    store: State<'_, Store>,
-    agents: State<'_, Agents>,
+pub(crate) fn delegate_internal(
+    store: StoreRef,
+    agents: Agents,
     thread_id: String,
     title: String,
     task: String,
-    provider: String,
+    provider: Provider,
     model: Option<String>,
     share_run_id: Option<String>,
+    program: PathBuf,
+    own_exe: PathBuf,
+    emit: Emit,
+    on_thread_changed: ThreadChangedEmit,
 ) -> Result<Thread> {
     let task = task.trim();
     if task.is_empty() {
@@ -1475,48 +1639,40 @@ pub fn agent_delegate(
             "That helper task is too large.".into(),
         ));
     }
-    let provider =
-        Provider::from_id(&provider).ok_or_else(|| AppError::Invalid("Unknown agent.".into()))?;
     ask::validate_model(provider, model.as_deref())?;
-    let parent = threads::get_thread(&store, &thread_id)?;
-    if parent.parent_thread_id.is_some() {
-        return Err(AppError::Invalid(
-            "Helpers cannot start other helpers.".into(),
-        ));
-    }
-    let root = project_root(&store, &parent.workspace_id)?;
-    require_trusted(&store, &parent.workspace_id)?;
-    let program = locate(provider)
-        .ok_or_else(|| AppError::Unavailable(format!("{} is not installed.", provider.name())))?;
-    let own_exe = std::env::current_exe()?;
-    let (fixed_base_commit, shared_diff) = match share_run_id.as_deref() {
-        Some(sid) => {
-            let (commit, diff) =
-                delegate::snapshot_shared_run(&store, &agents, &parent.workspace_id, sid)?;
-            (Some(commit), diff)
+    let (parent, root, fixed_base_commit, shared_diff) = store.with(|s| -> Result<_> {
+        let parent = threads::get_thread(s, &thread_id)?;
+        if parent.parent_thread_id.is_some() {
+            return Err(AppError::Invalid(
+                "Helpers cannot start other helpers.".into(),
+            ));
         }
-        None => {
-            git::verify_repo(&root)?;
-            (None, String::new())
-        }
-    };
+        let root = project_root(s, &parent.workspace_id)?;
+        require_trusted(s, &parent.workspace_id)?;
+        let (commit, diff) = match share_run_id.as_deref() {
+            Some(sid) => {
+                let (c, d) = delegate::snapshot_shared_run(s, &agents, &parent.workspace_id, sid)?;
+                (Some(c), d)
+            }
+            None => {
+                git::verify_repo(&root)?;
+                (None, String::new())
+            }
+        };
+        Ok((parent, root, commit, diff))
+    })?;
     let clean_title = if title.trim().is_empty() {
         threads::auto_title(task).unwrap_or_else(|| "Helper task".into())
     } else {
         title.trim().to_string()
     };
-    let helper_thread = threads::create_helper_thread(
-        &store,
-        &parent.workspace_id,
-        &parent.id,
-        None,
-        &clean_title,
-    )?;
+    let helper_thread = store.with(|s| {
+        threads::create_helper_thread(s, &parent.workspace_id, &parent.id, None, &clean_title)
+    })?;
     let (prompt, context) = delegate::build_helper_prompt(task, &shared_diff);
-    let (emit, on_thread_changed) = app_emit(&app);
     let started = start_build_internal(
-        StoreRef::App(app.clone()),
-        agents.inner().clone(),
+        store.clone(),
+        agents,
         BuildRequest {
             thread_id: helper_thread.id.clone(),
             workspace_id: parent.workspace_id.clone(),
@@ -1535,17 +1691,54 @@ pub fn agent_delegate(
             own_exe,
             project_root: root,
             emit,
-            on_thread_changed,
+            on_thread_changed: on_thread_changed.clone(),
         },
     );
     if let Err(e) = started {
-        let _ = store
-            .conn()
-            .execute("DELETE FROM threads WHERE id = ?1", [&helper_thread.id]);
+        let _ = store.with(|s| {
+            s.conn()
+                .execute("DELETE FROM threads WHERE id = ?1", [&helper_thread.id])
+        });
         return Err(e);
     }
-    emit_thread_changed(&app, &parent.workspace_id, &parent.id);
+    on_thread_changed(&parent.workspace_id, &parent.id);
     Ok(helper_thread)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command(async)]
+pub fn agent_delegate(
+    app: AppHandle,
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+    thread_id: String,
+    title: String,
+    task: String,
+    provider: String,
+    model: Option<String>,
+    share_run_id: Option<String>,
+) -> Result<Thread> {
+    let provider =
+        Provider::from_id(&provider).ok_or_else(|| AppError::Invalid("Unknown agent.".into()))?;
+    let _ = &store;
+    let program = locate(provider)
+        .ok_or_else(|| AppError::Unavailable(format!("{} is not installed.", provider.name())))?;
+    let own_exe = std::env::current_exe()?;
+    let (emit, on_thread_changed) = app_emit(&app);
+    delegate_internal(
+        StoreRef::App(app),
+        agents.inner().clone(),
+        thread_id,
+        title,
+        task,
+        provider,
+        model,
+        share_run_id,
+        program,
+        own_exe,
+        emit,
+        on_thread_changed,
+    )
 }
 
 #[tauri::command(async)]
