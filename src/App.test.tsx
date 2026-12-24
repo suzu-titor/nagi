@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** What happens to unsaved writing when the window closes, and to a kept passage. */
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, configure, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { reconcile } from "solid-js/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -15,6 +15,9 @@ vi.mock("./lib/ipc", async (original) => ({
   call: vi.fn(),
   on: vi.fn(),
 }));
+
+// The whole suite runs at once, and a slow computer needs longer than a second.
+configure({ asyncUtilTimeout: 5_000 });
 
 let commands: string[] = [];
 let diskFull = false;

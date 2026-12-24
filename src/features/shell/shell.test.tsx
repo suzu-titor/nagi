@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
 /** The whole shell: what starts by itself, where the keyboard goes and what lists say. */
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import {
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library";
 import { createEffect, createRoot, on } from "solid-js";
 import { reconcile } from "solid-js/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   openWorkspace,
+  previewTabId,
   setSession,
   setTabs,
   setWorkspace,
@@ -19,20 +28,23 @@ import type {
   ThreadSummary,
   Workspace,
 } from "../../lib/contracts";
-import { call } from "../../lib/ipc";
+import { call, on as listen } from "../../lib/ipc";
 import { defaultSession } from "../../lib/session";
 import { MenuHost } from "../../ui";
 import { endPreview, previewFrom, previewRun, ReviewPane } from "../build";
 import { setCommand, startPreview, status } from "../build/preview-state";
 import { projectChanged } from "../build/review-state";
 import {
+  attachConversationEvents,
   draft,
   newThread,
   openThread,
+  runs,
   setConversation,
   showWorkspace,
   takeFocus,
 } from "../conversation/state";
+import { setTrusted } from "./data";
 import { Shell } from "./Shell";
 import { keepReason, threadWord } from "./threads";
 import type { ShellActions, ShellPanes } from "./types";
@@ -48,6 +60,9 @@ vi.mock("../../lib/ipc", () => {
   }
   return { AppError, call: vi.fn(), on: vi.fn(async () => () => {}) };
 });
+
+// The whole suite runs at once, and a slow computer needs longer than a second.
+configure({ asyncUtilTimeout: 5_000 });
 
 type Args = Record<string, unknown> & { id: string; threadId: string; workspaceId: string };
 const calls: { command: string; args: Args }[] = [];
@@ -192,6 +207,41 @@ describe("previewing proposed changes", () => {
     expect(previewRun()).toBeNull();
     expect(status()).toBe("idle");
     expect(named("preview_start")).toEqual([]);
+  });
+});
+
+describe("no longer trusting a project", () => {
+  it("takes the preview away, and the open build shows as stopped", async () => {
+    const heard: Record<string, (payload: unknown) => void> = {};
+    vi.mocked(listen).mockImplementation((async (event: string, hear: (p: unknown) => void) => {
+      heard[event] = hear;
+      return () => {};
+    }) as typeof listen);
+    const stop = await attachConversationEvents();
+    answer = {
+      thread_open: () => content([run({ state: "running" })]),
+      preview_start: () => "http://127.0.0.1/r1",
+      tab_create: () => ({ id: "preview-tab" }),
+      // The core stops the project's builds and says so before it answers.
+      workspace_set_trusted: () => {
+        heard["agent:event"]?.({
+          ...{ runId: "r1", threadId: "t1", at: 2, seq: 2, kind: "state" },
+          ...{ state: "cancelled", message: null },
+        });
+        return { ...project("w1"), trusted: false };
+      },
+    };
+    await open(1440, "build");
+    await openThread("t1");
+    await previewFrom("r1");
+    expect(previewTabId()).toBe("preview-tab");
+    await setTrusted(project("w1"), false);
+    expect(previewTabId()).toBeNull();
+    expect(previewRun()).toBeNull();
+    expect(status()).toBe("idle");
+    expect(named("tab_close")).toContainEqual({ id: "preview-tab" });
+    expect(runs()[0]?.state).toBe("cancelled");
+    stop();
   });
 });
 
