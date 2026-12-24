@@ -1,31 +1,271 @@
+/* biome-ignore-all lint/complexity/noImportantStyles: a copy on its way out and a gliding selection must beat whatever styles the element already has */
 /*
  * How things move. Durations are named by what moves, so the whole app keeps one
  * rhythm. Movement uses transform and opacity, starts at once, can be interrupted,
- * and never holds up what the person does next.
+ * and never holds up what the person does next. Leaving, gliding and closing up
+ * are in ui/motion.ts, which reads these same values.
+ *
+ * Shadows, blur and corners are never animated: each frame would be painted anew.
+ * Loops that show work in progress stay beside what they belong to.
  */
 :root {
   --t-press: 90ms;
   --t-hover: 120ms;
   --t-focus: 160ms;
   --t-pop: 190ms;
+  --t-pop-out: 120ms;
   --t-tab: 210ms;
   --t-side: 260ms;
+  --t-side-out: 190ms;
   --t-space: 300ms;
+  --t-book: 340ms;
+  /* What is left of any of them when movement is turned off. */
+  --t-fade: 100ms;
   /* Older names for the two most used. */
   --quick: var(--t-hover);
   --slow: var(--t-pop);
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  /* A hair past the mark and back, for things that are pushed along. */
+  --ease-spring: cubic-bezier(0.3, 1.2, 0.4, 1);
+  --rise: 6px;
+  --grow-from: 0.96;
+  --press-scale: 0.97;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --t-press: 0ms;
-    --t-hover: 0ms;
-    --t-focus: 0ms;
-    --t-pop: 0ms;
+    --t-hover: 80ms;
+    --t-focus: 80ms;
+    --t-pop: 100ms;
+    --t-pop-out: 80ms;
     --t-tab: 0ms;
     --t-side: 0ms;
+    --t-side-out: 0ms;
     --t-space: 0ms;
+    --t-book: 0ms;
+    --rise: 0px;
+    --grow-from: 1;
+    --press-scale: 1;
   }
+}
+
+/* Entrances */
+
+@keyframes ui-pop-in {
+  from {
+    opacity: 0;
+    scale: var(--grow-from);
+  }
+}
+@keyframes ui-rise-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--rise);
+  }
+}
+@keyframes ui-drop-in {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--rise) * -1);
+    scale: var(--grow-from);
+  }
+}
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Menus grow from where they were asked for. The component sets the origin. */
+.ui-menu {
+  animation: ui-pop-in var(--t-pop) var(--ease-out);
+}
+.sh-suggest {
+  transform-origin: top center;
+  animation: ui-pop-in var(--t-pop) var(--ease-out);
+}
+.ui-dialog[open] {
+  animation: ui-pop-in var(--t-pop) var(--ease-out);
+}
+.ui-dialog::backdrop,
+.ui-palette::backdrop {
+  animation: ui-fade-in var(--t-pop) var(--ease);
+}
+.ui-palette[open] {
+  transform-origin: 50% 0;
+  animation: ui-drop-in var(--t-pop) var(--ease-out);
+}
+.ui-toast {
+  animation: ui-drop-in var(--t-pop) var(--ease-spring);
+}
+
+/* Content that opens in place, only ever in answer to something. */
+:is(.cv-helper-body, .cv-handover, .cv-detail, .cv-asks, .cv-behind, .sh-gate) {
+  animation: ui-rise-in var(--t-tab) var(--ease-out);
+}
+.cv-work[open] > :not(summary) {
+  animation: ui-fade-in var(--t-tab) var(--ease);
+}
+/* A reply that is being worked on: what arrives next is shown arriving. */
+.cv-run[data-live]
+  :is(
+    .cv-mine,
+    .cv-state,
+    .cv-helpers,
+    .cv-helper,
+    .cv-proposal,
+    .cv-answered,
+    .cv-after,
+    .cv-sources
+  ),
+.cv-run[data-live] .cv-work li:last-child {
+  animation: ui-rise-in var(--t-tab) var(--ease-out);
+}
+.cv-glyph > * {
+  animation: ui-fade-in var(--t-tab) var(--ease);
+}
+
+/* A copy on its way out keeps still while ui/motion.ts moves it. */
+[data-leaving],
+[data-leaving] *,
+[data-leaving]::backdrop {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* The selected look on its way to the new choice. See `glide`. */
+.ui-glide {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+[data-glide] > * {
+  position: relative;
+  z-index: 1;
+  transition-property: color, opacity, scale !important;
+}
+[data-glide] > [data-glide-to],
+[data-glide] > :has(> [data-glide-to]) {
+  isolation: isolate;
+  z-index: 0;
+}
+[data-glide-to] {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Hover, focus and press */
+
+:is(.ui-button, .ui-toast-action, .bw-new, .bw-menu, .browser-pane button) {
+  transition:
+    background var(--t-hover) var(--ease),
+    color var(--t-hover) var(--ease),
+    opacity var(--t-hover) var(--ease),
+    scale var(--t-press) var(--ease);
+}
+:is(.ui-icon-button, .ui-segmented button, .bw-tools button) {
+  transition:
+    background var(--t-hover) var(--ease),
+    color var(--t-hover) var(--ease),
+    opacity var(--t-hover) var(--ease),
+    scale var(--t-press) var(--ease);
+}
+:is(
+  .ui-button,
+  .ui-icon-button,
+  .ui-toast-action,
+  .bw-new,
+  .bw-menu,
+  .browser-pane button
+):active:enabled,
+:is(.ui-segmented, .bw-tools) button:active:enabled {
+  scale: var(--press-scale);
+}
+.sh-address {
+  transition:
+    background var(--t-hover) var(--ease),
+    outline-color var(--t-focus) var(--ease);
+}
+:is(.lib-search, .ui-select, .cv-composer) {
+  transition:
+    background var(--t-focus) var(--ease),
+    border-color var(--t-focus) var(--ease);
+}
+.cv-link {
+  transition: color var(--t-hover) var(--ease);
+}
+:is(.cv-work summary, .cv-helper > button, .nb-sources-toggle, .diff summary) > :is(.ui-icon, svg) {
+  transition:
+    rotate var(--t-tab) var(--ease-out),
+    transform var(--t-tab) var(--ease-out);
+}
+.ui-splitter::after {
+  transition: background var(--t-hover) var(--ease);
+}
+
+/* Switches */
+.ui-switch {
+  transition: background var(--t-focus) var(--ease);
+}
+.ui-switch::after {
+  transition: transform var(--t-tab) var(--ease-spring);
+}
+
+/* Rows */
+.sb-row {
+  transition: background var(--t-hover) var(--ease);
+}
+.sb-row > .ui-icon-button {
+  transition:
+    background var(--t-hover) var(--ease),
+    color var(--t-hover) var(--ease),
+    opacity var(--t-hover) var(--ease),
+    scale var(--t-press) var(--ease);
+}
+.sb-list[data-dragging] .sb-row {
+  transition: transform var(--t-hover) var(--ease);
+}
+.sb-list[data-dragging] .sb-row[data-lifted] {
+  transition: none;
+}
+
+/* Books lift towards the hand. */
+.book {
+  transition:
+    transform var(--t-tab) var(--ease-out),
+    scale var(--t-press) var(--ease);
+}
+.lib-open:active .book {
+  scale: var(--press-scale);
+}
+
+/* Light and dark change as one. Clicks go through while they do. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--t-tab);
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: var(--t-fade);
+  }
+}
+
+/*
+ * A panel starts outside the window as it slides in. Clipping, unlike hiding,
+ * cannot be scrolled, so focusing something in it moves nothing else.
+ */
+.sh {
+  overflow: clip;
 }

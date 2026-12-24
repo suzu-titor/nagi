@@ -1,7 +1,7 @@
 import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { type Command, CommandPalette, modalOpen } from "../../ui";
+import { type Command, CommandPalette, modalOpen, play } from "../../ui";
 import { previewFrom, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
@@ -27,6 +27,26 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       return props.actions;
     },
     onSettings: () => props.onSettings(),
+  });
+
+  /** Browse and Research share a frame. Build has its own, which settles into place. */
+  const arrive = () => {
+    const layout = root.querySelector(".sh-layout:not([hidden])");
+    if (!layout) return;
+    play(layout, [{ opacity: 0.3 }, { opacity: 1 }], "--t-space");
+    const rail = layout.querySelector(".sb");
+    if (rail) play(rail, [{ translate: "-12px 0" }, { translate: "0 0" }], "--t-space");
+    // A part holding a native page only fades: moving it would move the page.
+    for (const part of layout.querySelectorAll(".sh-center, .bw-surfaces")) {
+      if (part.querySelector(".browser-pane")) continue;
+      play(part, [{ translate: "0 8px" }, { translate: "0 0" }], "--t-space");
+    }
+  };
+  const building = createMemo(() => shell.building());
+  createEffect(on(building, arrive, { defer: true }));
+  onMount(() => {
+    // Opening a project eases in. The first screen of a launch is just there.
+    if (performance.now() > 3000) arrive();
   });
 
   // Trusting a project replaces its record, so watch which project it is.

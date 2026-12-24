@@ -2,7 +2,16 @@ import { createSignal, For, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { ThreadSummary } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { Button, Dialog, IconButton, type MenuItem, openMenu, showToast } from "../../ui";
+import {
+  Button,
+  Dialog,
+  IconButton,
+  type MenuItem,
+  openMenu,
+  showToast,
+  useGlide,
+  useListMotion,
+} from "../../ui";
 import { conversation, newThread, openThread, refreshList, threadId } from "../conversation";
 import { attempt } from "./data";
 import { askMove } from "./move";
@@ -57,6 +66,9 @@ export function ThreadList(props: { label: string }) {
   let list!: HTMLUListElement;
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [deleting, setDeleting] = createSignal<ThreadSummary | null>(null);
+
+  useGlide(() => list, threadId, ".sb-row[data-current]");
+  useListMotion(() => list);
 
   const word = (t: ThreadSummary) => threadWord(t, conversation.open);
   const listed = () => conversation.list.some((t) => t.id === threadId());

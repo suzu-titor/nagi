@@ -23,6 +23,8 @@ export function RunView(props: {
   const [sent, setSent] = createSignal(false);
   const [handing, setHanding] = createSignal(false);
   const active = () => isActive(props.run.state);
+  /** Set when it was still going as it came on screen, so what arrives is shown arriving. */
+  const live = isActive(props.run.state);
   const reply = () => replyText(props.run);
   /** The exact text, fetched only when someone wants to see it. */
   const [prompt] = createResource(
@@ -60,7 +62,7 @@ export function RunView(props: {
   };
 
   return (
-    <article class="cv-run" data-mode={props.run.mode}>
+    <article class="cv-run" data-mode={props.run.mode} data-live={live ? "" : undefined}>
       <div class="cv-mine">
         <p>{props.run.text}</p>
         <Show when={about().length > 0 || props.run.earlier.length > 0}>

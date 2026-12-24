@@ -132,9 +132,6 @@
 .cv-work summary:hover {
   color: var(--ink);
 }
-.cv-work summary > .ui-icon {
-  transition: rotate var(--quick) var(--ease);
-}
 .cv-work[open] > summary > .ui-icon {
   rotate: 90deg;
 }
@@ -261,7 +258,6 @@
   text-decoration: underline;
   text-decoration-color: transparent;
   text-underline-offset: 3px;
-  transition: color var(--quick) var(--ease);
 }
 .cv-link:hover {
   color: var(--ink);

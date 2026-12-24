@@ -225,7 +225,6 @@
   corner-shape: var(--curve);
   overflow: hidden;
   background: color-mix(in srgb, var(--current) 64%, var(--chrome));
-  transition: background var(--quick) var(--ease);
 }
 .sh-address:hover,
 .sh-address[data-editing] {
@@ -279,7 +278,6 @@
   box-shadow: var(--float-edge), var(--float-shadow);
   -webkit-backdrop-filter: var(--float-blur);
   backdrop-filter: var(--float-blur);
-  animation: ui-appear var(--quick) var(--ease);
 }
 .sh-suggest-row {
   display: flex;
@@ -538,14 +536,10 @@
 .sb-row:is(:hover, :focus-within):has(> .ui-icon-button) .sb-row-main {
   padding-right: 32px;
 }
-.sb-list[data-dragging] .sb-row {
-  transition: transform var(--quick) var(--ease);
-}
 .sb-list[data-dragging] .sb-row[data-lifted] {
   z-index: 1;
   background: var(--raised);
   box-shadow: var(--lift), var(--float-shadow-small);
-  transition: none;
 }
 .sb-pin {
   color: var(--ink-3);

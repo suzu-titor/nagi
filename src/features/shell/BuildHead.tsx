@@ -1,6 +1,6 @@
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
-import { Button, Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../../ui";
 import { conversation, threadId } from "../conversation";
 import type { ShellController } from "./controller";
 import { LAYOUTS } from "./layouts";
@@ -20,6 +20,11 @@ interface GitSummary {
 function ToolBar(props: { changed: number }) {
   let root!: HTMLDivElement;
   const [at, setAt] = createSignal(0);
+  useGlide(
+    () => root,
+    () => session.buildTool,
+    '[aria-pressed="true"]',
+  );
   const focusable = () => {
     const open = TOOLS.findIndex((t) => t.value === session.buildTool);
     return open >= 0 ? open : at();

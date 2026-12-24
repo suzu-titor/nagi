@@ -8,6 +8,7 @@ import {
   type MenuItem,
   modalOpen,
   openMenu,
+  panelMotion,
   type Segment,
   Segmented,
   Splitter,
@@ -100,6 +101,16 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     const { rail, right } = columns();
     return size().width - rail - right - (rail ? GUTTER : 0) - (right ? GUTTER : 0);
   };
+  let aside!: HTMLElement;
+  const slides = () => props.shown && !narrow();
+  panelMotion({
+    open: () => !!showRail(),
+    active: slides,
+    el: () => body?.querySelector<HTMLElement>(":scope > .sb"),
+    edge: "left",
+  });
+  panelMotion({ open: () => !!rightPanel(), active: slides, el: () => aside, edge: "right" });
+
   const splitOn = () => session.splitTabId !== null;
   const showSplit = () => splitOn() && !narrow() && canSplit(documentWidth());
   const split = () => fitSplit(documentWidth(), panels().split);
@@ -438,6 +449,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
           />
         </Show>
         <aside
+          ref={aside}
           id={props.shown ? "nagi-panel" : undefined}
           class="sh-right"
           hidden={!rightPanel()}
