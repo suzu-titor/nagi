@@ -32,13 +32,32 @@ export function siteLetter(url: string, title: string): string {
   return (/[\p{L}\p{N}]/u.exec(from)?.[0] ?? "·").toUpperCase();
 }
 
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\]|.*\.localhost)$/;
+
 /** Plain http is only fine on this computer. */
 export function isInsecure(url: string): boolean {
   try {
     const { protocol, hostname } = new URL(url);
-    return (
-      protocol === "http:" && !/^(localhost|127\.0\.0\.1|\[::1\]|.*\.localhost)$/.test(hostname)
-    );
+    return protocol === "http:" && !LOOPBACK.test(hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** True for a page served over https. */
+export function isHttps(url: string): boolean {
+  try {
+    return new URL(url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** Plain http on this computer, such as a local preview. */
+export function isLoopbackHttp(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "http:" && LOOPBACK.test(hostname);
   } catch {
     return false;
   }

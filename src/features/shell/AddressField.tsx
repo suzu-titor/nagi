@@ -1,7 +1,110 @@
-import { createEffect, createSignal, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
+import { Portal } from "solid-js/web";
+import { runtime, settings, tabs, workspace } from "../../lib/app-state";
 import type { Tab, TabRuntime } from "../../lib/contracts";
-import { Icon, IconButton } from "../../ui";
-import { isInsecure, NEW_TAB, siteName } from "./sites";
+import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
+import { keptNote } from "../notebook/keep-selection";
+import { bookmarks } from "./data";
+import { isHttps, isInsecure, isLoopbackHttp, NEW_TAB, siteName } from "./sites";
+import { rankSuggestions, type Suggestion, type SuggestionKind } from "./suggestions";
+
+const KIND_LABEL: Record<SuggestionKind, string> = {
+  tab: "Open tab",
+  bookmark: "Bookmark",
+  pinned: "Pinned",
+  shortcut: "Shortcut",
+  note: "From a note",
+};
+
+const KIND_ICON: Record<SuggestionKind, IconName> = {
+  tab: "browse",
+  bookmark: "star",
+  pinned: "pin",
+  shortcut: "browse",
+  note: "notebook",
+};
+
+function SuggestionList(props: {
+  id: string;
+  anchor: HTMLElement;
+  items: Suggestion[];
+  active: number;
+  onHighlight: (index: number) => void;
+  onChoose: (item: Suggestion) => void;
+}) {
+  holdOverlay();
+  let root!: HTMLDivElement;
+  const [spot, setSpot] = createSignal<{ x: number; y: number; width: number } | null>(null);
+
+  const place = () => {
+    const box = props.anchor.getBoundingClientRect();
+    const width = Math.min(Math.max(box.width, 240), innerWidth - 16);
+    const height = root?.offsetHeight ?? 0;
+    setSpot({
+      x: Math.max(8, Math.min(box.left, innerWidth - width - 8)),
+      y: Math.max(8, Math.min(box.bottom + 6, innerHeight - height - 8)),
+      width,
+    });
+  };
+
+  onMount(() => {
+    place();
+    addEventListener("resize", place);
+    onCleanup(() => removeEventListener("resize", place));
+  });
+  createEffect(() => {
+    props.items;
+    props.active;
+    queueMicrotask(place);
+  });
+
+  return (
+    <Portal>
+      <div
+        ref={root}
+        id={props.id}
+        class="sh-suggest"
+        role="listbox"
+        aria-label="Suggestions"
+        style={{
+          left: `${spot()?.x ?? 0}px`,
+          top: `${spot()?.y ?? 0}px`,
+          width: `${spot()?.width ?? 0}px`,
+        }}
+        onMouseDown={(e) => e.preventDefault()}
+      >
+        <For each={props.items}>
+          {(item, i) => (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the address field owns the keyboard
+            <div
+              id={`${props.id}-${i()}`}
+              class="sh-suggest-row"
+              role="option"
+              tabIndex={-1}
+              aria-selected={i() === props.active}
+              onPointerMove={() => props.onHighlight(i())}
+              onClick={() => props.onChoose(item)}
+            >
+              <Icon name={KIND_ICON[item.kind]} />
+              <span class="sh-suggest-label">{item.title}</span>
+              <span class="sh-suggest-detail">{siteName(item.url) || item.url}</span>
+              <span class="sh-suggest-kind">{KIND_LABEL[item.kind]}</span>
+            </div>
+          )}
+        </For>
+      </div>
+    </Portal>
+  );
+}
 
 /** Shows just the site until you use it, then the whole address. */
 export function AddressField(props: {
@@ -9,13 +112,51 @@ export function AddressField(props: {
   runtime: TabRuntime | undefined;
   bookmarked: boolean;
   onSubmit: (text: string) => void;
+  onSelectTab: (id: string) => void;
   onToggleBookmark: () => void;
 }) {
+  let field!: HTMLDivElement;
   let input!: HTMLInputElement;
+  const listId = createUniqueId();
   const [editing, setEditing] = createSignal(false);
+  const [typed, setTyped] = createSignal(false);
+  const [query, setQuery] = createSignal("");
+  const [highlight, setHighlight] = createSignal(-1);
   const url = () => props.runtime?.url ?? props.tab?.url ?? "";
   const isPage = () => url() !== "" && url() !== NEW_TAB;
   const full = () => (isPage() ? url() : "");
+
+  const matches = createMemo(() => {
+    if (!typed()) return [];
+    const note = keptNote();
+    return rankSuggestions(query(), {
+      tabs: tabs.map((tab) => ({
+        id: tab.id,
+        url: runtime[tab.id]?.url ?? tab.url,
+        title: runtime[tab.id]?.title || tab.title,
+      })),
+      bookmarks: bookmarks(),
+      pinned: settings()?.pinnedSites,
+      shortcuts: settings()?.shortcuts,
+      notes:
+        note?.source?.url && note.workspaceId === workspace()?.id
+          ? [{ url: note.source.url, title: note.source.title || note.title }]
+          : [],
+    });
+  });
+  const open = () => editing() && typed() && matches().length > 0;
+
+  const closeList = () => {
+    setTyped(false);
+    setHighlight(-1);
+  };
+
+  const choose = (item: Suggestion) => {
+    closeList();
+    input.blur();
+    if (item.kind === "tab" && item.tabId) props.onSelectTab(item.tabId);
+    else props.onSubmit(item.url);
+  };
 
   // Follow the page, but never replace what someone is typing.
   createEffect(() => {
@@ -27,20 +168,43 @@ export function AddressField(props: {
     if (id !== before && editing()) {
       input.value = full();
       input.select();
+      setQuery(full());
+      closeList();
     }
     return id;
+  });
+  createEffect(() => {
+    if (highlight() >= matches().length) setHighlight(-1);
   });
 
   return (
     <div
+      ref={field}
       class="sh-address"
       data-editing={editing() ? "" : undefined}
       data-loading={props.runtime?.loading ? "" : undefined}
     >
       <span class="sh-address-lead">
         <Show when={isPage() && !editing()} fallback={<Icon name="search" size={14} />}>
-          <Show when={isInsecure(url())} fallback={<Icon name="lock" size={14} />}>
-            <span class="sh-insecure">Not secure</span>
+          <Show
+            when={isHttps(url())}
+            fallback={
+              <Show
+                when={isLoopbackHttp(url())}
+                fallback={
+                  <Show when={isInsecure(url())} fallback={<Icon name="search" size={14} />}>
+                    <span class="sh-insecure">Not secure</span>
+                  </Show>
+                }
+              >
+                <span class="sh-local" title="On this computer">
+                  <Icon name="computer" size={14} />
+                  <span class="ui-hidden">On this computer</span>
+                </span>
+              </Show>
+            }
+          >
+            <Icon name="lock" size={14} />
           </Show>
         </Show>
       </span>
@@ -48,7 +212,12 @@ export function AddressField(props: {
         ref={input}
         id="nagi-address"
         type="text"
+        role="combobox"
         aria-label="Address or search"
+        aria-autocomplete="list"
+        aria-expanded={open()}
+        aria-controls={open() ? listId : undefined}
+        aria-activedescendant={open() && highlight() >= 0 ? `${listId}-${highlight()}` : undefined}
         placeholder="Search or enter an address"
         spellcheck={false}
         autocomplete="off"
@@ -57,8 +226,18 @@ export function AddressField(props: {
           setEditing(true);
           input.value = full();
           input.select();
+          setQuery(full());
+          closeList();
         }}
-        onBlur={() => setEditing(false)}
+        onBlur={() => {
+          setEditing(false);
+          closeList();
+        }}
+        onInput={(e) => {
+          setQuery(e.currentTarget.value);
+          setTyped(true);
+          setHighlight(-1);
+        }}
         // The first click selects everything instead of placing the caret.
         onMouseDown={(e) => {
           if (document.activeElement !== input) {
@@ -68,15 +247,31 @@ export function AddressField(props: {
         }}
         onKeyDown={(e) => {
           if (e.isComposing) return;
-          if (e.key === "Enter" && input.value.trim()) {
+          if (e.key === "ArrowDown" && open()) {
+            e.preventDefault();
+            setHighlight((i) => (i + 1) % matches().length);
+          } else if (e.key === "ArrowUp" && open()) {
+            e.preventDefault();
+            setHighlight((i) => (i <= 0 ? matches().length - 1 : i - 1));
+          } else if (e.key === "Enter" && input.value.trim()) {
+            const picked = highlight() >= 0 ? matches()[highlight()] : undefined;
+            if (picked) {
+              e.preventDefault();
+              choose(picked);
+              return;
+            }
             const text = input.value.trim();
             input.blur();
             props.onSubmit(text);
           } else if (e.key === "Escape") {
-            if (input.value === full()) input.blur();
+            if (open()) {
+              e.preventDefault();
+              closeList();
+            } else if (input.value === full()) input.blur();
             else {
               input.value = full();
               input.select();
+              setQuery(full());
             }
           }
         }}
@@ -87,6 +282,16 @@ export function AddressField(props: {
           filled={props.bookmarked}
           label={props.bookmarked ? "Remove bookmark" : "Bookmark this page"}
           onClick={() => props.onToggleBookmark()}
+        />
+      </Show>
+      <Show when={open()}>
+        <SuggestionList
+          id={listId}
+          anchor={field}
+          items={matches()}
+          active={highlight()}
+          onHighlight={setHighlight}
+          onChoose={choose}
         />
       </Show>
     </div>

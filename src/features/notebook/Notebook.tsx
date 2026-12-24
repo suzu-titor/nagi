@@ -3,6 +3,7 @@ import { createEffect, createSignal, For, lazy, on, onCleanup, Show, untrack } f
 import type { ContextAttachment, Note } from "../../lib/contracts";
 import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
+import { when } from "../shell/sites";
 import {
   hasAttachmentDrag,
   noteToAttachment,
@@ -339,7 +340,7 @@ export function Notebook(props: {
                       >
                         <span class="note-item-title">{note.title.trim() || "Untitled"}</span>
                         <span class="note-item-meta">
-                          {note.source?.title || note.source?.url || "No source"}
+                          {note.source?.title || note.source?.url || when(note.updatedAt)}
                         </span>
                       </button>
                     </li>
