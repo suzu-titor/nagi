@@ -12,7 +12,8 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 import { setSession, setWorkspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { liveEditor } from "./editor/PageEditor";
-import { Notebook, SaveToNotebook, saveToNotebook } from "./index";
+import { SaveToNotebook, saveToNotebook } from "./index";
+import { Notebook } from "./Notebook";
 
 prepareDom();
 const REPLY = { title: "Two tides", body: "Two a day.[^cccccc]", sources: [source("cccccc")] };

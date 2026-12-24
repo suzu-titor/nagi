@@ -282,6 +282,7 @@ export function fillWindow(width: number): void {
   HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
     this.open = false;
   };
+  window.requestIdleCallback ??= (run) => setTimeout(run, 0, { didTimeout: false }) as never;
   Element.prototype.scrollIntoView ??= () => {};
   Element.prototype.scrollTo ??= () => {};
 }

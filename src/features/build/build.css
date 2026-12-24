@@ -1,5 +1,4 @@
 :root {
-  --selection: rgb(20 99 230 / 0.2);
   --code-keyword: #7a3e9d;
   --code-string: #2f6b3a;
   --code-number: #9a4b00;
@@ -7,7 +6,6 @@
   --code-name: #1f4f9c;
 }
 :root[data-theme="dark"] {
-  --selection: rgb(110 163 255 / 0.28);
   --code-keyword: #cf9ee8;
   --code-string: #93cf9d;
   --code-number: #eab07a;

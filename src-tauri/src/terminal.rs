@@ -201,8 +201,8 @@ pub fn terminal_open(
     cols: u16,
     rows: u16,
 ) -> Result<String> {
-    require_trusted(&store, &workspace_id)?;
     let root = project_root(&store, &workspace_id)?;
+    require_trusted(&store, &workspace_id)?;
     let exits = app.clone();
     terminals.open(
         &root,

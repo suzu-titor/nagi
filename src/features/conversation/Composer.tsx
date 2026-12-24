@@ -477,7 +477,7 @@ export function Composer(props: {
         </Show>
         <Show when={leftOut().length > 0}>
           <span>
-            {leftOut().length} left out{" "}
+            {leftOut().length} left out.{" "}
             <button type="button" class="cv-link" onClick={putBack}>
               Put back
             </button>

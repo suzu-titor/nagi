@@ -3,6 +3,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  lazy,
   onCleanup,
   onMount,
   Show,
@@ -27,13 +28,8 @@ import {
   refreshOpenFiles,
   TerminalPane,
 } from "./features/build";
-import {
-  attachConversationEvents,
-  Conversation,
-  onRevealPage,
-  showWorkspace,
-} from "./features/conversation";
-import { keepSelection, Notebook, SaveToNotebook, saveToNotebook } from "./features/notebook";
+import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
+import { keepSelection, SaveToNotebook, saveToNotebook } from "./features/notebook";
 import {
   attempt,
   bookmarks,
@@ -69,6 +65,14 @@ import type { SelectionCapture } from "./lib/contracts";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
 import { MenuHost, showToast, ToastHost } from "./ui";
+
+/** Not needed for the first screen, so they load right after it. */
+const Conversation = lazy(async () => ({
+  default: (await import("./features/conversation/Conversation")).Conversation,
+}));
+const Notebook = lazy(async () => ({
+  default: (await import("./features/notebook/Notebook")).Notebook,
+}));
 
 const keep = async (capture: SelectionCapture | null) => {
   if (!capture) {
@@ -200,7 +204,13 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
       }
     });
     setReady(true);
-    requestAnimationFrame(() => void call("app_ready").catch(() => {}));
+    requestAnimationFrame(() => {
+      void call("app_ready").catch(() => {});
+      requestIdleCallback(() => {
+        void Conversation.preload();
+        void Notebook.preload();
+      });
+    });
   });
   const panes = () => ({ ...realPanes, ...props.panes });
   return (
