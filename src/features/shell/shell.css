@@ -101,10 +101,13 @@
   flex: 1;
   min-height: 0;
 }
-.sh-center > .sh-keep {
+/* The terminal keeps the height it was dragged to. */
+.sh-center > .sh-keep,
+.sh-center > .sh-keep > .sh-bottom {
   flex: none;
 }
-.sh[data-narrow] .sh-center > .sh-keep {
+.sh[data-narrow] .sh-center > .sh-keep,
+.sh[data-narrow] .sh-center > .sh-keep > .sh-bottom {
   flex: 1;
 }
 .sh-bottom {

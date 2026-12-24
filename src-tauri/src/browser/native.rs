@@ -44,6 +44,20 @@ pub(super) fn action(w: &Webview, action: Action) -> Result<()> {
         }
     })
 }
+fn scheme(core: &ICoreWebView2, dark: bool) -> Com {
+    unsafe {
+        core.cast::<ICoreWebView2_13>()?
+            .Profile()?
+            .SetPreferredColorScheme(if dark {
+                COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK
+            } else {
+                COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT
+            })
+    }
+}
+pub(super) fn set_dark(w: &Webview, dark: bool) -> Result<()> {
+    dispatch(w, move |_, core| scheme(&core, dark))
+}
 pub(super) fn snapshot(w: &Webview) -> Result<Option<String>> {
     let (tx, rx) = mpsc::channel();
     dispatch(w, move |_, core| unsafe {
@@ -111,6 +125,8 @@ fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String> {
         (true, true, false, 9) => "ctrl+shift+tab".into(),
         (false, false, false, 0x74) => "f5".into(),
         (false, false, false, 0x75) => "f6".into(),
+        (false, true, false, 0x75) => "shift+f6".into(),
+        (true, false, false, 0xdc) => "ctrl+\\".into(),
         (false, false, true, 0x25) => "alt+left".into(),
         (false, false, true, 0x27) => "alt+right".into(),
         _ => return None,
@@ -142,8 +158,10 @@ fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
     }
 }
 pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
+    let dark = app.state::<Browser>().dark.load(Ordering::Relaxed);
     dispatch(w, move |controller, core| unsafe {
         let mut token = 0;
+        scheme(&core, dark)?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         core.add_PermissionRequested(

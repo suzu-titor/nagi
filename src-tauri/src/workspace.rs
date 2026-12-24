@@ -89,29 +89,50 @@ pub fn workspace_forget(app: AppHandle, store: State<'_, Store>, id: String) -> 
 pub fn workspace_create_sample(store: State<'_, Store>) -> Result<Workspace> {
     sample(&store)
 }
+/// The project `scripts/sample.mjs` also makes.
+const SAMPLE: [(&str, &str); 5] = [
+    (
+        "index.html",
+        include_str!("../../scripts/sample/index.html"),
+    ),
+    (
+        "styles.css",
+        include_str!("../../scripts/sample/styles.css"),
+    ),
+    ("app.js", include_str!("../../scripts/sample/app.js")),
+    ("README.md", include_str!("../../scripts/sample/README.md")),
+    (
+        "docs/guide.html",
+        include_str!("../../scripts/sample/docs/guide.html"),
+    ),
+];
 fn sample(store: &Store) -> Result<Workspace> {
-    let base = store.1.join("samples").join(new_id());
+    let base = store.1.join("samples");
     fs::create_dir_all(&base)?;
-    let dir = base.join("Reading list");
-    fs::create_dir(&dir)?;
-    fs::write(
-        dir.join("index.html"),
-        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Reading list</title><link rel="stylesheet" href="style.css">
-<main><h1>Weekend reading</h1><p>Tick a story when you finish it.</p>
-<label><input type="checkbox">The winter ferry</label>
-<label><input type="checkbox">Cloud atlas of the coast</label>
-<label><input type="checkbox">Night trains</label>
-<p id="progress" aria-live="polite"></p></main><script src="app.js"></script></html>"#,
-    )?;
-    fs::write(dir.join("style.css"),"body { background: #f4f1e9; color: #20362f; font: 18px system-ui; }\nmain { max-width: 28rem; margin: 12vh auto; padding: 2rem; }\nlabel { display: block; padding: 1rem 0; border-bottom: 1px solid #bac8bd; }\ninput { accent-color: #235845; }\n")?;
-    fs::write(dir.join("app.js"),"function update() {\n  const count = document.querySelectorAll('input:checked').length;\n  document.querySelector('#progress').textContent = count + ' of 3 finished';\n}\ndocument.addEventListener('change', update);\nupdate();\n")?;
-    fs::write(dir.join("README.md"),"# Weekend reading\n\nOpen index.html in a static preview. No dependencies are needed.\n\nTry asking the agent to add a button that clears the checkboxes and resets the count.\n")?;
+    // An earlier sample may hold someone's changes, so it is never reused.
+    let dir = (1..)
+        .map(|n| match n {
+            1 => base.join("Harbour tides"),
+            n => base.join(format!("Harbour tides {n}")),
+        })
+        .find(|d| !d.exists())
+        .expect("a free name");
+    fs::create_dir_all(dir.join("docs"))?;
+    for (name, text) in SAMPLE {
+        fs::write(dir.join(name), text)?;
+    }
     for args in [
         &["init", "-q", "-b", "main"][..],
         &["config", "--local", "user.name", "Nagi sample"],
         &["config", "--local", "user.email", "sample@nagi.invalid"],
+        &["config", "--local", "core.autocrlf", "false"],
         &["add", "."],
-        &["commit", "--no-gpg-sign", "-qm", "Add reading list"],
+        &[
+            "commit",
+            "--no-gpg-sign",
+            "-qm",
+            "Add the harbour timetable",
+        ],
     ] {
         let mut c = Command::new("git");
         #[cfg(windows)]
@@ -350,5 +371,6 @@ mod tests {
         assert!(w.trusted);
         let status = crate::git::status(Path::new(&w.path.unwrap())).unwrap();
         assert!(status.repository && status.files.is_empty());
+        assert_ne!(sample(&s).unwrap().id, w.id);
     }
 }

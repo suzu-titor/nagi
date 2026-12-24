@@ -36,6 +36,7 @@ import {
   closeWorkspace,
   flushSession,
   openWorkspace,
+  previewTabId,
   runtime,
   saveSession,
   session,
@@ -58,7 +59,7 @@ const keep = async (capture: SelectionCapture | null) => {
     return;
   }
   // The project may have changed while the page was being read.
-  if (!tabs.some((t) => t.id === capture.tabId)) return;
+  if (capture.tabId !== previewTabId() && !tabs.some((t) => t.id === capture.tabId)) return;
   await keepSelection(capture);
   showToast(
     capture.truncated ? "Kept the first 20,000 characters in Notebook" : "Kept in Notebook",
@@ -111,11 +112,11 @@ const actions: ShellActions = {
   },
   keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
   openWorkspace: async (target) => {
-    await stopPreview();
+    await Promise.all([flushAll(), stopPreview()]);
     await openWorkspace(target);
   },
   closeWorkspace: async () => {
-    await stopPreview();
+    await Promise.all([flushAll(), stopPreview()]);
     await closeWorkspace();
     setWorkspaces(await call("workspace_list"));
   },
@@ -126,7 +127,18 @@ const realPanes: ShellPanes = {
   preview: () => <PreviewPane browser={BrowserPane} />,
   notebook: () => (
     <Show when={workspace()?.id}>
-      {(id) => <Notebook workspaceId={id()} onOpenUrl={openUrl} onAttach={attach} />}
+      {(id) => (
+        <Notebook
+          workspaceId={id()}
+          openNoteId={session.openNoteId}
+          onOpenNote={(noteId) => {
+            setSession("openNoteId", noteId);
+            saveSession();
+          }}
+          onOpenUrl={openUrl}
+          onAttach={attach}
+        />
+      )}
     </Show>
   ),
   agent: () => <AgentPane onOpenUrl={openUrl} />,

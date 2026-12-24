@@ -10,6 +10,7 @@ describe("normalizeSession", () => {
     s.composer = {
       text: "rename it",
       attachments: [{ kind: "note", id: "n", title: "T", content: "ü\nline", source: null }],
+      detachedRunId: "r1",
     };
     expect(normalizeSession(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });

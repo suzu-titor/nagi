@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import type { SessionState, Settings, Tab, TabRuntime, Workspace } from "./contracts";
 import { call } from "./ipc";
@@ -53,24 +53,42 @@ export function flushSession(): Promise<unknown> {
   return writing;
 }
 
-export async function openWorkspace(target: Workspace): Promise<void> {
-  if (workspace()) {
-    await flushSession();
-    await call("browser_hide_all");
-  }
-  const [touched, saved, savedTabs] = await Promise.all([
-    call("workspace_touch", { id: target.id }),
-    call("session_load", { workspaceId: target.id }),
-    call("tab_list", { workspaceId: target.id }),
-  ]);
-  setTabs(reconcile(savedTabs));
-  setRuntime(reconcile({}));
-  setSession(reconcile(normalizeSession(saved)));
-  setWorkspace(touched);
+let latest = 0;
+let switching: Promise<unknown> = Promise.resolve();
+
+/** Runs one project change at a time, and skips any that a later one replaced. */
+function change(work: () => Promise<void>): Promise<void> {
+  latest += 1;
+  const turn = latest;
+  const done = switching.then(() => (turn === latest ? work() : undefined));
+  switching = done.catch(() => {});
+  return done;
 }
 
-export async function closeWorkspace(): Promise<void> {
-  await flushSession();
-  await call("browser_hide_all");
-  setWorkspace(null);
+export function openWorkspace(target: Workspace): Promise<void> {
+  return change(async () => {
+    if (workspace()) {
+      await flushSession();
+      await call("browser_hide_all");
+    }
+    const touched = await call("workspace_touch", { id: target.id });
+    const [saved, savedTabs] = await Promise.all([
+      call("session_load", { workspaceId: target.id }),
+      call("tab_list", { workspaceId: target.id }),
+    ]);
+    batch(() => {
+      setTabs(reconcile(savedTabs));
+      setRuntime(reconcile({}));
+      setSession(reconcile(normalizeSession(saved)));
+      setWorkspace(touched);
+    });
+  });
+}
+
+export function closeWorkspace(): Promise<void> {
+  return change(async () => {
+    await flushSession();
+    await call("browser_hide_all");
+    setWorkspace(null);
+  });
 }

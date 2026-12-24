@@ -3,10 +3,9 @@
   flex-direction: column;
   gap: calc(var(--space) * 2);
   min-height: 0;
-  padding: calc(var(--space) * 2);
+  padding: 0 0 calc(var(--space) * 2);
   background: var(--surface);
   color: var(--ink);
-  border-top: 1px solid var(--line);
 }
 
 .context-tray.dropping {
@@ -23,7 +22,6 @@
   gap: calc(var(--space) * 2);
 }
 
-.tray-bar h2,
 .tray-title,
 .tray-picker-bar p {
   margin: 0;
@@ -35,12 +33,20 @@
   display: flex;
   flex-direction: column;
   gap: var(--space);
-  overflow: auto;
 }
 
 .tray-item {
-  padding: calc(var(--space) * 2) 0;
-  border-bottom: 1px solid var(--line);
+  padding: var(--space) calc(var(--space) * 1.5) calc(var(--space) * 1.5) calc(var(--space) * 2.5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--raised);
+}
+
+.tray-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .tray-meta {

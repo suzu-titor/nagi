@@ -13,7 +13,7 @@ import { produce, unwrap } from "solid-js/store";
 import { saveSession, session, setSession, workspace } from "../../lib/app-state";
 import type { AgentProvider, AgentRun, ContextAttachment } from "../../lib/contracts";
 import { AppError, call, on } from "../../lib/ipc";
-import { buildPrompt, ContextTray } from "../notebook";
+import { buildPrompt, ContextTray, exchangeAttachment, MarkdownText } from "../notebook";
 import { agent, answered, isActive, receive, showRuns } from "./agent-state";
 import { DiffView } from "./DiffView";
 import { refreshOpenFiles } from "./editor-state";
@@ -113,11 +113,20 @@ function Proposal(props: { run: AgentRun; onHandled: () => void }) {
   );
 }
 
-function Run(props: { run: AgentRun; onHandled: () => void }) {
+function Run(props: { run: AgentRun; onHandled: () => void; onOpenUrl: (url: string) => void }) {
   const questions = () => props.run.questions;
+  const [error, setError] = createSignal<string | null>(null);
   const answer = async (requestId: string, allow: boolean) => {
-    // An expired question is already refused, so it can leave the screen too.
-    await call("agent_respond", { runId: props.run.id, requestId, allow }).catch(() => {});
+    setError(null);
+    try {
+      await call("agent_respond", { runId: props.run.id, requestId, allow });
+    } catch (e) {
+      // A question that is gone was already refused. Anything else can be tried again.
+      if (!(e instanceof AppError && e.code === "not_found")) {
+        setError(message(e));
+        return;
+      }
+    }
     answered(props.run.id, requestId);
   };
   return (
@@ -129,7 +138,7 @@ function Run(props: { run: AgentRun; onHandled: () => void }) {
       <For each={props.run.transcript}>
         {(item) =>
           item.kind === "text" ? (
-            <p class="build-said">{item.text}</p>
+            <MarkdownText class="build-said" source={item.text} onOpenUrl={props.onOpenUrl} />
           ) : (
             <p class="build-tool" title={item.detail}>
               <strong>{item.name}</strong> <code>{item.detail}</code>
@@ -144,6 +153,9 @@ function Run(props: { run: AgentRun; onHandled: () => void }) {
               The agent wants to use <strong>{q.name}</strong>:
             </p>
             <pre>{q.detail}</pre>
+            <Show when={error()}>
+              <p role="alert">Your answer didn't reach the agent. {error()}</p>
+            </Show>
             <div class="build-actions">
               <button
                 type="button"
@@ -186,11 +198,14 @@ export function AgentPane(props: { onOpenUrl: (url: string) => void }) {
   const [sending, setSending] = createSignal(false);
   let scroller!: HTMLDivElement;
 
+  let loads = 0;
   const load = async () => {
     const id = workspace()?.id;
     if (!id) return;
+    loads += 1;
+    const turn = loads;
     const runs = await call("agent_runs", { workspaceId: id });
-    if (workspace()?.id === id) showRuns(runs);
+    if (turn === loads && workspace()?.id === id) showRuns(runs);
   };
   const reload = () => void load().catch((e) => setError(message(e)));
 
@@ -198,8 +213,7 @@ export function AgentPane(props: { onOpenUrl: (url: string) => void }) {
   let gone = false;
   onMount(async () => {
     const off = await on("agent:event", (e) => {
-      const known = agent.runs.some((r) => r.id === e.runId);
-      if (known) receive(e);
+      receive(e);
       // The saved run knows whether there is anything to review.
       if (e.kind === "state" && !isActive(e.state)) reload();
     });
@@ -234,14 +248,30 @@ export function AgentPane(props: { onOpenUrl: (url: string) => void }) {
   const selected = () => usable().find((p) => p.id === provider()) ?? usable()[0];
   const active = () => agent.runs.find((r) => isActive(r.state));
 
+  /** The last finished run goes along with the next request unless it is removed. */
+  const exchange = createMemo(() => {
+    const last = agent.runs.at(-1);
+    if (!last || isActive(last.state) || last.id === session.composer.detachedRunId) return;
+    return exchangeAttachment(last);
+  });
+  const attached = createMemo(() => {
+    const last = exchange();
+    return last ? [last, ...session.composer.attachments] : session.composer.attachments;
+  });
+
   const setText = (text: string) => {
     setSession("composer", "text", text);
     saveSession();
   };
   const setAttachments = (attachments: ContextAttachment[]) => {
+    const last = exchange();
     setSession(
       produce((s) => {
-        s.composer.attachments = attachments;
+        // The last exchange is worked out afresh each time, so only its removal is saved.
+        if (last && !attachments.some((a) => a.kind === "exchange")) {
+          s.composer.detachedRunId = last.id;
+        }
+        s.composer.attachments = attachments.filter((a) => a.kind !== "exchange");
       }),
     );
     saveSession();
@@ -255,11 +285,12 @@ export function AgentPane(props: { onOpenUrl: (url: string) => void }) {
     setSending(true);
     setError(null);
     try {
-      const prompt = buildPrompt(text, unwrap(session.composer.attachments));
+      const prompt = buildPrompt(text, unwrap(attached()));
       await call("agent_start", { workspaceId: id, provider: using.id, prompt });
       if (workspace()?.id !== id) return;
       setText("");
-      setAttachments([]);
+      setSession("composer", "attachments", []);
+      saveSession();
       await load();
     } catch (e) {
       // What was typed stays in the box, so nothing needs to be written again.
@@ -283,7 +314,9 @@ export function AgentPane(props: { onOpenUrl: (url: string) => void }) {
             <p>The agent works in a separate copy of the project. You decide what to keep.</p>
           </div>
         </Show>
-        <For each={agent.runs}>{(run) => <Run run={run} onHandled={handled} />}</For>
+        <For each={agent.runs}>
+          {(run) => <Run run={run} onHandled={handled} onOpenUrl={props.onOpenUrl} />}
+        </For>
       </div>
       <div class="build-composer">
         <Show when={!providers.loading && usable().length === 0}>
@@ -307,7 +340,7 @@ export function AgentPane(props: { onOpenUrl: (url: string) => void }) {
             <ContextTray
               workspaceId={id()}
               text={session.composer.text}
-              attachments={session.composer.attachments}
+              attachments={attached()}
               onAttachmentsChange={setAttachments}
               onOpenUrl={props.onOpenUrl}
             />

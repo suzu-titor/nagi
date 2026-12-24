@@ -9,12 +9,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    sync::{mpsc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Mutex, MutexGuard,
+    },
     time::{Duration, Instant},
 };
 pub use tabs::*;
 use tauri::{
-    webview::{NewWindowResponse, WebviewBuilder},
+    webview::{NewWindowResponse, ScrollBarStyle, WebviewBuilder},
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, State, Webview, WebviewUrl,
 };
 use url::Url;
@@ -106,6 +109,7 @@ impl Runtime {
 pub struct Browser {
     active: Mutex<Option<String>>,
     pages: Mutex<HashMap<String, Runtime>>,
+    dark: AtomicBool,
 }
 impl Browser {
     fn gate(&self) -> MutexGuard<'_, Option<String>> {
@@ -113,6 +117,18 @@ impl Browser {
     }
     fn pages(&self) -> MutexGuard<'_, HashMap<String, Runtime>> {
         self.pages.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+/// Tells pages which theme Nagi uses, as sites with their own dark style expect.
+pub fn set_dark(app: &AppHandle, dark: bool) {
+    app.state::<Browser>().dark.store(dark, Ordering::Relaxed);
+    // Every page shares one profile, so telling any one of them is enough.
+    let page = app
+        .webviews()
+        .into_values()
+        .find(|w| w.label().starts_with("tab-"));
+    if let Some(w) = page {
+        let _ = native::set_dark(&w, dark);
     }
 }
 fn update(app: &AppHandle, id: &str, f: impl FnOnce(&mut Runtime)) {
@@ -259,6 +275,7 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     )
     .data_directory(app.state::<Store>().1.join("pages"))
     .focused(false)
+    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .on_navigation(|u| web_url(u.as_str()).is_ok())
     .on_new_window(|_, _| NewWindowResponse::Deny)
     .initialization_script(PAGE_INIT)

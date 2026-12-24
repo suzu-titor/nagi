@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, Show, untrack } from "solid-js";
 import type { ContextAttachment, Note } from "../../lib/contracts";
 import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
@@ -22,12 +22,16 @@ import {
 } from "./icons";
 import { keptNote } from "./keep-selection";
 import { MarkdownEditor } from "./MarkdownEditor";
-import { isSafeOpenUrl, renderMarkdown } from "./markdown";
+import { MarkdownText } from "./MarkdownText";
+import { isSafeOpenUrl } from "./markdown";
 import "./notebook.css";
 
 export function Notebook(props: {
   workspaceId: string;
   onOpenUrl: (url: string) => void;
+  /** The note to show, remembered between visits. */
+  openNoteId?: string | null;
+  onOpenNote?: (id: string | null) => void;
   /** Adds a note to the request being written for the assistant. */
   onAttach?: (attachment: ContextAttachment) => void;
 }) {
@@ -77,6 +81,12 @@ export function Notebook(props: {
     await selectNote(next);
   }
 
+  /** Selects because someone asked, so it is remembered. */
+  async function openNote(note: Note): Promise<void> {
+    await selectNote(note);
+    props.onOpenNote?.(note.id);
+  }
+
   async function selectNote(note: Note | null): Promise<void> {
     if (!note) {
       await autosave.load(null);
@@ -108,6 +118,7 @@ export function Notebook(props: {
         source: null,
       });
       setQuery("");
+      props.onOpenNote?.(note.id);
       await refresh(note.id);
     } catch (cause) {
       setError(cause instanceof AppError ? cause.message : "The note could not be created.");
@@ -172,17 +183,6 @@ export function Notebook(props: {
     if (isSafeOpenUrl(url)) props.onOpenUrl(url);
   }
 
-  function onPreviewActivate(event: MouseEvent | KeyboardEvent): void {
-    if (event instanceof KeyboardEvent && event.key !== "Enter" && event.key !== " ") return;
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const link = target.closest("a");
-    if (!link) return;
-    event.preventDefault();
-    const href = link.getAttribute("href");
-    if (href) openSource(href);
-  }
-
   createEffect(() => {
     const workspaceId = props.workspaceId;
     setLoading(true);
@@ -193,7 +193,7 @@ export function Notebook(props: {
         await autosave.flush();
         activeWorkspace = workspaceId;
         if (props.workspaceId !== workspaceId) return;
-        await refresh(null);
+        await refresh(untrack(() => props.openNoteId));
       } catch (cause) {
         setError(cause instanceof AppError ? cause.message : "Notes could not be loaded.");
       } finally {
@@ -201,6 +201,18 @@ export function Notebook(props: {
       }
     })();
   });
+
+  // Another part of the app, such as the greeting, may ask for a note.
+  createEffect(
+    on(
+      () => props.openNoteId,
+      (id) => {
+        const note = id !== selectedId() && notes().find((n) => n.id === id);
+        if (note) void selectNote(note);
+      },
+      { defer: true },
+    ),
+  );
 
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   function onSearch(value: string): void {
@@ -221,6 +233,7 @@ export function Notebook(props: {
       keptNote,
       (note) => {
         if (note?.workspaceId === activeWorkspace && !query()) {
+          props.onOpenNote?.(note.id);
           void refresh(note.id).catch(() => setError("Notes could not be loaded."));
         }
       },
@@ -318,7 +331,7 @@ export function Notebook(props: {
                           setDragging(false);
                           setOver(false);
                         }}
-                        onClick={() => void selectNote(note)}
+                        onClick={() => void openNote(note)}
                       >
                         <span class="note-item-title">{note.title.trim() || "Untitled"}</span>
                         <span class="note-item-meta">
@@ -407,12 +420,7 @@ export function Notebook(props: {
                     />
                   }
                 >
-                  <article
-                    class="note-preview"
-                    innerHTML={renderMarkdown(body())}
-                    onClick={onPreviewActivate}
-                    onKeyDown={onPreviewActivate}
-                  />
+                  <MarkdownText class="note-preview" source={body()} onOpenUrl={props.onOpenUrl} />
                 </Show>
                 <p class="note-status" aria-live="polite">
                   {statusText()}

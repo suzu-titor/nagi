@@ -56,6 +56,7 @@ export function ContextTray(props: {
   }
 
   function sourceLabel(attachment: ContextAttachment): string {
+    if (attachment.kind === "exchange") return "Last request and reply";
     if (attachment.kind === "file") return attachment.path;
     if (attachment.source) return attachment.source.title.trim() || attachment.source.url;
     return "No source";
@@ -74,22 +75,7 @@ export function ContextTray(props: {
       onDragLeave={() => setDropActive(false)}
       onDrop={onDrop}
     >
-      <header class="tray-bar">
-        <h2>Attached context</h2>
-        <button type="button" class="text-btn" onClick={() => void openPicker()}>
-          <IconAttach />
-          Attach note
-        </button>
-      </header>
-
-      <Show
-        when={props.attachments.length > 0}
-        fallback={
-          <p class="empty">
-            Drag a note here, or use Attach note. You can read the exact text before sending.
-          </p>
-        }
-      >
+      <Show when={props.attachments.length > 0}>
         <ul class="tray-list">
           <For each={props.attachments}>
             {(attachment) => {
@@ -101,7 +87,7 @@ export function ContextTray(props: {
                       <p class="tray-title">{attachment.title.trim() || "Untitled"}</p>
                       <p class="tray-meta">
                         <Show
-                          when={attachment.kind !== "file" && attachment.source}
+                          when={"source" in attachment && attachment.source}
                           fallback={<span>{sourceLabel(attachment)}</span>}
                         >
                           {(source) => (
@@ -144,14 +130,25 @@ export function ContextTray(props: {
         </ul>
       </Show>
 
-      <button
-        type="button"
-        class="text-btn"
-        aria-expanded={showPrompt()}
-        onClick={() => setShowPrompt((value) => !value)}
-      >
-        {showPrompt() ? "Hide what will be sent" : "Show exactly what will be sent"}
-      </button>
+      <div class="tray-bar">
+        <button
+          type="button"
+          class="text-btn"
+          title="You can also drag a note here"
+          onClick={() => void openPicker()}
+        >
+          <IconAttach />
+          Attach note
+        </button>
+        <button
+          type="button"
+          class="text-btn"
+          aria-expanded={showPrompt()}
+          onClick={() => setShowPrompt((value) => !value)}
+        >
+          {showPrompt() ? "Hide what will be sent" : "Show exactly what will be sent"}
+        </button>
+      </div>
       <Show when={showPrompt()}>
         <pre class="tray-prompt">{buildPrompt(props.text, props.attachments)}</pre>
       </Show>

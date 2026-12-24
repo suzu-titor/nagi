@@ -40,7 +40,7 @@ export function defaultSession(): SessionState {
     openFiles: [],
     activeFile: null,
     previewUrl: null,
-    composer: { text: "", attachments: [] },
+    composer: { text: "", attachments: [], detachedRunId: null },
     drafts: {},
     buildView: { main: "browser", side: null },
     panels: structuredClone(panels),
@@ -71,6 +71,7 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
     composer: {
       text: saved.composer?.text ?? "",
       attachments: saved.composer?.attachments ?? [],
+      detachedRunId: saved.composer?.detachedRunId ?? null,
     },
     drafts: saved.drafts ?? {},
     openFiles: saved.openFiles ?? [],

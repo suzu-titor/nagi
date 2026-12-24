@@ -40,6 +40,10 @@ struct Live {
     pid: Option<u32>,
     cancelled: bool,
     questions: HashMap<String, (mpsc::Sender<bool>, Question)>,
+    transcript: Vec<Item>,
+    /// How many items have been announced. Lets the interface join a run that
+    /// is under way without missing or repeating any.
+    seq: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -74,6 +78,8 @@ pub struct AgentRun {
     pub message: Option<String>,
     pub transcript: Vec<Item>,
     pub questions: Vec<Question>,
+    /// The last announced item that `transcript` already includes.
+    pub seq: u64,
     /// "open", "none", "accepted" or "rejected".
     pub review: String,
     pub started_at: i64,
@@ -359,6 +365,11 @@ impl Agents {
                         let mut event = serde_json::to_value(&item)?;
                         event["runId"] = json!(job.id);
                         event["at"] = json!(now_ms());
+                        if let Some(live) = self.lock().get_mut(&job.id) {
+                            protocol::push(&mut live.transcript, item.clone());
+                            live.seq += 1;
+                            event["seq"] = json!(live.seq);
+                        }
                         emit(event);
                         protocol::push(items, item);
                         if saved.elapsed() > MAX_TRANSCRIPT_SAVE_GAP {
@@ -436,6 +447,7 @@ fn runs(store: &Store, workspace_id: &str) -> Result<Vec<AgentRun>> {
             message: r.get(5)?,
             transcript: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default(),
             questions: vec![],
+            seq: 0,
             review: r.get(7)?,
             started_at: r.get(8)?,
         })
@@ -557,7 +569,7 @@ pub fn agent_start(
         let folder = store.1.join("runs");
         std::fs::create_dir_all(&folder)?;
         let sandbox = git::create_sandbox(&root, &folder.join(&id))?;
-        store.conn().execute(
+        let saved = store.conn().execute(
             "INSERT INTO agent_runs
              (id, workspace_id, provider, prompt, state, review, sandbox, base, started_at)
              VALUES (?1, ?2, ?3, ?4, 'running', 'open', ?5, ?6, ?7)",
@@ -570,7 +582,11 @@ pub fn agent_start(
                 sandbox.base,
                 now_ms()
             ],
-        )?;
+        );
+        if let Err(e) = saved {
+            let _ = git::discard(&root, &sandbox);
+            return Err(e.into());
+        }
         Ok::<_, AppError>(sandbox)
     })();
     let sandbox = match prepared {
@@ -608,7 +624,9 @@ pub fn agent_start(
         }
         let _ = finish(&store, &job.id, state, message.as_deref(), &items, review);
         agents.lock().remove(&job.id);
-        emit(state_event(&job.id, state, message.as_deref()));
+        let mut ended = state_event(&job.id, state, message.as_deref());
+        ended["review"] = json!(review);
+        emit(ended);
     });
     Ok(id)
 }
@@ -619,11 +637,22 @@ pub fn agent_runs(
     agents: State<'_, Agents>,
     workspace_id: String,
 ) -> Result<Vec<AgentRun>> {
+    // Taken before the saved runs, so a run that finishes meanwhile is read as finished.
+    let live = agents
+        .lock()
+        .iter()
+        .find(|(_, l)| l.workspace_id == workspace_id)
+        .map(|(id, l)| {
+            let questions: Vec<_> = l.questions.values().map(|(_, q)| q.clone()).collect();
+            (id.clone(), questions, l.transcript.clone(), l.seq)
+        });
     let mut all = runs(&store, &workspace_id)?;
-    let live = agents.lock();
-    for run in &mut all {
-        if let Some(l) = live.get(&run.id) {
-            run.questions = l.questions.values().map(|(_, q)| q.clone()).collect();
+    if let Some((id, questions, transcript, seq)) = live {
+        if let Some(run) = all.iter_mut().find(|r| r.id == id && r.state == "running") {
+            if !questions.is_empty() {
+                run.state = "waiting".into();
+            }
+            (run.questions, run.transcript, run.seq) = (questions, transcript, seq);
         }
     }
     Ok(all)

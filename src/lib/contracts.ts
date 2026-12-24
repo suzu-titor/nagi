@@ -42,7 +42,12 @@ export interface SessionState {
   activeFile: string | null;
   previewUrl: string | null;
   /** Unsent composer text and attachments. Never sent automatically. */
-  composer: { text: string; attachments: ContextAttachment[] };
+  composer: {
+    text: string;
+    attachments: ContextAttachment[];
+    /** The run whose exchange was taken off the next request. */
+    detachedRunId: string | null;
+  };
   /** Unsaved editor buffers keyed by project-relative path. */
   drafts: Record<string, { text: string; baseHash: string }>;
   /** Build's document area. `side` is the second half when split. */
@@ -111,7 +116,9 @@ export interface SelectionCapture {
 export type ContextAttachment =
   | { kind: "note"; id: string; title: string; content: string; source: NoteSource | null }
   | { kind: "file"; id: string; title: string; path: string; content: string }
-  | { kind: "selection"; id: string; title: string; content: string; source: NoteSource };
+  | { kind: "selection"; id: string; title: string; content: string; source: NoteSource }
+  /** The previous request and reply. `id` is the run. */
+  | { kind: "exchange"; id: string; title: string; content: string };
 
 export interface Bookmark {
   id: string;
@@ -177,10 +184,20 @@ export interface AgentProvider {
 
 export type AgentRunState = "running" | "waiting" | "done" | "failed" | "cancelled";
 
-export type AgentEvent = { runId: string; at: number } & (
-  | { kind: "state"; state: AgentRunState; message: string | null }
-  | { kind: "text"; text: string }
-  | { kind: "tool"; name: string; detail: string }
+export type AgentEvent = {
+  runId: string;
+  at: number;
+} & /** `review` comes with the last event, once the changes are known. */
+(
+  | {
+      kind: "state";
+      state: AgentRunState;
+      message: string | null;
+      review?: AgentRun["review"];
+    }
+  /** `seq` counts text and tool items from 1. */
+  | { kind: "text"; seq: number; text: string }
+  | { kind: "tool"; seq: number; name: string; detail: string }
   | { kind: "approval"; requestId: string; name: string; detail: string }
 );
 
@@ -204,6 +221,8 @@ export interface AgentRun {
   transcript: AgentItem[];
   /** Permission requests still waiting for an answer. */
   questions: AgentQuestion[];
+  /** The last item `transcript` already includes, while the run is active. */
+  seq: number;
   /** "open" means changes are waiting for a decision. */
   review: "open" | "none" | "accepted" | "rejected";
   startedAt: number;
@@ -223,6 +242,8 @@ export interface AppErrorShape {
 /** Command name -> [arguments, result]. */
 export interface Commands {
   app_ready: [undefined, null];
+  /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
+  app_appearance: [{ dark: boolean; bar: number; ink: number }, null];
   /** Closes Nagi. Call only after everything is saved. */
   app_quit: [undefined, null];
   workspace_list: [undefined, Workspace[]];

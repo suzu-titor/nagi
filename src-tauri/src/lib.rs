@@ -19,8 +19,10 @@ use std::{
 };
 use store::Store;
 use tauri::{
-    ipc::Invoke, webview::WebviewBuilder, window::WindowBuilder, AppHandle, Emitter,
-    LogicalPosition, LogicalSize, Manager, WebviewUrl, WindowEvent, Wry,
+    ipc::Invoke,
+    webview::{ScrollBarStyle, WebviewBuilder},
+    window::WindowBuilder,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WindowEvent, Wry,
 };
 
 pub const MAIN_WINDOW: &str = "main";
@@ -54,6 +56,22 @@ fn app_ready() {
     }
 }
 
+/// Matches the title bar and pages to the interface. Colours are 0xRRGGBB.
+#[tauri::command(async)]
+fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
+    browser::set_dark(&app, dark);
+    #[cfg(windows)]
+    if let Some(Ok(hwnd)) = app.get_window(MAIN_WINDOW).map(|w| w.hwnd()) {
+        use windows::Win32::{Foundation::HWND, Graphics::Dwm::*};
+        for (what, rgb) in [(DWMWA_CAPTION_COLOR, bar), (DWMWA_TEXT_COLOR, ink)] {
+            let bgr = (rgb & 0xff) << 16 | rgb & 0xff00 | rgb >> 16 & 0xff;
+            // Windows 10 has no such setting and keeps its own colours.
+            let _ =
+                unsafe { DwmSetWindowAttribute(HWND(hwnd.0), what, (&raw const bgr).cast(), 4) };
+        }
+    }
+}
+
 /// Called by the interface once everything is saved.
 #[tauri::command]
 fn app_quit(app: AppHandle) {
@@ -81,6 +99,7 @@ pub fn run() {
         .invoke_handler(guarded(tauri::generate_handler![
             app_ready,
             app_quit,
+            app_appearance,
             store::storage_recovery,
             workspace::workspace_list,
             workspace::workspace_open_folder,
@@ -177,6 +196,7 @@ pub fn run() {
             window.add_child(
                 WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
                     .data_directory(data.join("ui"))
+                    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
                     // Tauri's own file-drop handler swallows HTML drag and drop.
                     .disable_drag_drop_handler()
                     .auto_resize(),

@@ -9,6 +9,7 @@ export {
 export { createNoteAutosave } from "./autosave";
 export { ContextTray } from "./ContextTray";
 export { keepSelection, passageToMarkdown, titleFromPassage } from "./keep-selection";
+export { MarkdownText } from "./MarkdownText";
 export { renderMarkdown } from "./markdown";
 export { Notebook } from "./Notebook";
-export { buildPrompt } from "./prompt";
+export { buildPrompt, exchangeAttachment } from "./prompt";

@@ -45,7 +45,8 @@
   --float-blur: blur(14px);
 
   /* The greeting's sky, from the top down, easing into the page at a soft horizon. */
-  --sky: linear-gradient(#3b8ceb, #74b3ef 42%, #bfdcf2 74%, #e6edef 90%, var(--page));
+  --sky-top: #3b8ceb;
+  --sky: linear-gradient(var(--sky-top), #74b3ef 42%, #bfdcf2 74%, #e6edef 90%, var(--page));
   --page: #f6f4ee;
   /* Near-black, for contrast against the deepest blue. */
   --page-ink: #141413;
@@ -97,7 +98,8 @@
   --float-shadow: 0 20px 56px rgb(0 0 0 / 0.46), 0 4px 16px rgb(0 0 0 / 0.26);
   --float-shadow-small: 0 6px 18px rgb(0 0 0 / 0.3);
 
-  --sky: linear-gradient(#0f1c42, #26345f 42%, #4b4a66 74%, #4a4349 90%, var(--page));
+  --sky-top: #0f1c42;
+  --sky: linear-gradient(var(--sky-top), #26345f 42%, #4b4a66 74%, #4a4349 90%, var(--page));
   --page: #252322;
   --page-ink: #f0efeb;
   --page-field: rgb(255 255 255 / 0.12);

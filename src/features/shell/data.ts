@@ -154,5 +154,15 @@ export function useAppearance(): void {
     const choice = settings()?.theme ?? "system";
     root.dataset.theme = choice === "system" ? (system().dark ? "dark" : "light") : choice;
     root.toggleAttribute("data-solid", settings()?.reduceTransparency || system().solid);
+    // The title bar continues whatever is at the top of the window.
+    const sky = (settings()?.greeting ?? "sky") === "sky";
+    const [bar, ink] = workspace()
+      ? ["--chrome", "--ink"]
+      : [sky ? "--sky-top" : "--page", "--page-ink"];
+    const style = getComputedStyle(root);
+    const colour = (name: string) =>
+      Number.parseInt(style.getPropertyValue(name).trim().slice(1), 16);
+    const dark = root.dataset.theme === "dark";
+    void call("app_appearance", { dark, bar: colour(bar), ink: colour(ink) }).catch(() => {});
   });
 }
