@@ -233,16 +233,22 @@ export function AgentPane(props: { onOpenUrl: (url: string) => void }) {
       },
     ),
   );
-  // Follow new output unless the person has scrolled up to read.
+  // Follow new output unless the person has scrolled up to read. Opening the
+  // conversation or starting a run always goes to its end.
+  let following = true;
+  let shownRun: string | undefined;
   createEffect(() => {
     const last = agent.runs.at(-1);
     const item = last?.transcript.at(-1);
     void (item?.kind === "text" ? item.text.length : last?.transcript.length);
     void last?.state;
-    if (!scroller) return;
-    const near = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
-    if (near) requestAnimationFrame(() => scroller.scrollTo({ top: scroller.scrollHeight }));
+    if (last?.id !== shownRun) following = true;
+    shownRun = last?.id;
+    if (following) requestAnimationFrame(() => scroller?.scrollTo({ top: scroller.scrollHeight }));
   });
+  const onScroll = () => {
+    following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+  };
 
   const usable = () => (providers.latest ?? []).filter((p) => p.available);
   const selected = () => usable().find((p) => p.id === provider()) ?? usable()[0];
@@ -307,7 +313,13 @@ export function AgentPane(props: { onOpenUrl: (url: string) => void }) {
 
   return (
     <section class="build-fill" aria-label="Agent">
-      <div ref={scroller} class="build-scroll" role="log" aria-label="Conversation">
+      <div
+        ref={scroller}
+        class="build-scroll"
+        role="log"
+        aria-label="Conversation"
+        onScroll={onScroll}
+      >
         <Show when={agent.runs.length === 0}>
           <div class="build-empty">
             <h2>Ask for a change</h2>
