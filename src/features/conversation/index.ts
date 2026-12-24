@@ -1,6 +1,7 @@
 /**
  * The conversation. One per project is open at a time, and every surface shows
- * the same one. Other areas use only what is exported here.
+ * the same one. Other areas use only what is exported here, except that App
+ * loads the component itself, so the first screen does not wait for it.
  */
 export {
   hasAttachmentDrag,
@@ -8,7 +9,7 @@ export {
   readDroppedAttachment,
   writeAttachmentDrag,
 } from "./attachments";
-export { Conversation, type ConversationProps } from "./Conversation";
+export type { ConversationProps } from "./Conversation";
 export { sourceId, toNote } from "./citations";
 export { readPage, readSelection } from "./read";
 export { onRevealPage, type RevealResult, reveal, stopReveal } from "./reveal";

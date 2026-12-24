@@ -1,3 +1,3 @@
+/** App loads the Notebook component itself, so the first screen does not wait for it. */
 export { keepSelection, keptNote, passageToMarkdown, titleFromPassage } from "./keep-selection";
-export { Notebook } from "./Notebook";
 export { SaveToNotebook, saveToNotebook } from "./SaveToNotebook";
