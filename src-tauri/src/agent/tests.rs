@@ -56,6 +56,7 @@ fn setup_repo_and_store() -> (tempfile::TempDir, Arc<Store>, PathBuf, String) {
     git_cmd(&repo_dir, &["init", "-q", "-b", "main"]);
     git_cmd(&repo_dir, &["config", "user.name", "Test"]);
     git_cmd(&repo_dir, &["config", "user.email", "test@example.invalid"]);
+    git_cmd(&repo_dir, &["config", "core.autocrlf", "false"]);
     fs::write(
         repo_dir.join("a.txt"),
         "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\n",
@@ -163,7 +164,8 @@ fn migrates_populated_schema_4_database_without_data_loss() {
                         "title": "main.rs",
                         "path": "src/main.rs",
                         "content": "fn main() {}"
-                    }
+                    },
+                    "damaged-scalar-element"
                 ]
             },
             "drafts": {},
@@ -468,10 +470,12 @@ fn ask_works_without_folder_uses_empty_dir_and_no_bridge() {
         "ask_ok.cmd",
         &format!(
             "setlocal\r\n\
-             echo CWD=%CD%>\"{0}\"\r\n\
-             echo ADDR=%NAGI_APPROVAL_ADDRESS%>>\"{0}\"\r\n\
-             echo TOKEN=%NAGI_APPROVAL_TOKEN%>>\"{0}\"\r\n\
-             for /f %%c in ('dir /b /a ^| find /c /v \"\"') do echo COUNT=%%c>>\"{0}\"\r\n\
+             >\"{0}\" echo CWD=%CD%\r\n\
+             >>\"{0}\" echo ADDR=%NAGI_APPROVAL_ADDRESS%\r\n\
+             >>\"{0}\" echo TOKEN=%NAGI_APPROVAL_TOKEN%\r\n\
+             set CNT=0\r\n\
+             for %%f in (*) do set /a CNT+=1\r\n\
+             >>\"{0}\" echo COUNT=%CNT%\r\n\
              echo {{\"type\":\"system\",\"subtype\":\"init\",\"tools\":[],\"mcp_servers\":[]}}\r\n\
              echo {{\"type\":\"stream_event\",\"event\":{{\"type\":\"content_block_delta\",\"delta\":{{\"type\":\"text_delta\",\"text\":\"Answer [S1.p1].\"}}}}}}\r\n\
              echo {{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\"}}",
@@ -547,6 +551,10 @@ fn ask_refuses_cli_that_reports_tools_or_emits_tool_use_or_skips_init() {
         (
             "tool_use_after_init.cmd",
             "echo {\"type\":\"system\",\"subtype\":\"init\",\"tools\":[],\"mcp_servers\":[]}\r\necho {\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"dir\"}}]}}\r\nping -n 30 127.0.0.1 >nul",
+        ),
+        (
+            "server_tool_use_after_init.cmd",
+            "echo {\"type\":\"system\",\"subtype\":\"init\",\"tools\":[],\"mcp_servers\":[]}\r\necho {\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"server_tool_use\",\"name\":\"web_search\",\"input\":{}}]}}\r\nping -n 30 127.0.0.1 >nul",
         ),
     ];
 
@@ -846,11 +854,11 @@ fn delegation_include_my_changes_take_changes_and_helper_cannot_delegate() {
         &format!(
             "setlocal\r\n\
              if \"%NAGI_APPROVAL_HELPERS%\"==\"1\" goto lead\r\n\
-             echo %NAGI_APPROVAL_ADDRESS%>\"{helper_env}\"\r\n\
-             echo %NAGI_APPROVAL_TOKEN%>>\"{helper_env}\"\r\n\
-             echo %NAGI_APPROVAL_HELPERS%>>\"{helper_env}\"\r\n\
-             echo %CD%>>\"{helper_env}\"\r\n\
-             echo helper-work>helper.txt\r\n\
+             >\"{helper_env}\" echo %NAGI_APPROVAL_ADDRESS%\r\n\
+             >>\"{helper_env}\" echo %NAGI_APPROVAL_TOKEN%\r\n\
+             >>\"{helper_env}\" echo HELPERS=%NAGI_APPROVAL_HELPERS%\r\n\
+             >>\"{helper_env}\" echo %CD%\r\n\
+             >helper.txt echo helper-work\r\n\
              :hwait\r\n\
              if exist \"{helper_finish}\" goto hdone\r\n\
              ping -n 1 127.0.0.1 >nul\r\n\
@@ -860,11 +868,11 @@ fn delegation_include_my_changes_take_changes_and_helper_cannot_delegate() {
              echo {{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\"}}\r\n\
              exit /b 0\r\n\
              :lead\r\n\
-             echo %NAGI_APPROVAL_ADDRESS%>\"{lead_env}\"\r\n\
-             echo %NAGI_APPROVAL_TOKEN%>>\"{lead_env}\"\r\n\
-             echo %CD%>>\"{lead_env}\"\r\n\
-             echo lead-work>lead.txt\r\n\
-             echo ready>\"{lead_ready}\"\r\n\
+             >\"{lead_env}\" echo %NAGI_APPROVAL_ADDRESS%\r\n\
+             >>\"{lead_env}\" echo %NAGI_APPROVAL_TOKEN%\r\n\
+             >>\"{lead_env}\" echo %CD%\r\n\
+             >lead.txt echo lead-work\r\n\
+             >\"{lead_ready}\" echo ready\r\n\
              :lwait\r\n\
              if exist \"{lead_finish}\" goto ldone\r\n\
              ping -n 1 127.0.0.1 >nul\r\n\
@@ -941,15 +949,18 @@ fn delegation_include_my_changes_take_changes_and_helper_cannot_delegate() {
 
     // Helper sees lead.txt already in its copy because of include_my_changes!
     assert_eq!(fs::read_to_string(h_cwd.join("lead.txt")).unwrap().trim(), "lead-work");
-    // Helper bridge flag is 0 AND helper's listener refuses delegation even with its valid token!
-    assert_eq!(h_helpers_flag, "0");
-    assert!(approval::relay_helper(
-        h_addr,
-        h_tok,
-        "delegate",
-        &json!({ "title": "sneaky", "task": "nested" })
-    )
-    .is_err());
+    // Helper bridge flag is 0 AND helper's listener refuses all three helper tools even with its valid token!
+    assert_eq!(h_helpers_flag, "HELPERS=0");
+    for (kind, payload) in [
+        ("delegate", json!({ "title": "sneaky", "task": "nested" })),
+        ("wait_for_helpers", json!({ "task_ids": [] })),
+        ("take_changes", json!({ "task_id": &task_id })),
+    ] {
+        assert!(
+            approval::relay_helper(h_addr, h_tok, kind, &payload).is_err(),
+            "helper must not be allowed to call {kind}"
+        );
+    }
 
     // Let helper finish, then wait_for_helpers from the lead.
     fs::write(&helper_finish, "go").unwrap();
@@ -1024,9 +1035,9 @@ fn cancelling_one_helper_lets_others_continue_and_cancelling_lead_stops_all() {
              echo {{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\"}}\r\n\
              exit /b 0\r\n\
              :lead\r\n\
-             echo %NAGI_APPROVAL_ADDRESS%>\"{lead_env}\"\r\n\
-             echo %NAGI_APPROVAL_TOKEN%>>\"{lead_env}\"\r\n\
-             echo ready>\"{lead_ready}\"\r\n\
+             >\"{lead_env}\" echo %NAGI_APPROVAL_ADDRESS%\r\n\
+             >>\"{lead_env}\" echo %NAGI_APPROVAL_TOKEN%\r\n\
+             >\"{lead_ready}\" echo ready\r\n\
              ping -n 60 127.0.0.1 >nul",
             h2_go = h2_go.display(),
             lead_env = lead_env.display(),
@@ -1661,21 +1672,865 @@ fn max_helpers_per_lead_is_enforced_and_multiple_questions_in_one_run_work() {
             .count()
             == 2
     });
-    let reqs: Vec<String> = events
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|e| e["kind"] == "approval")
-        .map(|e| e["requestId"].as_str().unwrap().into())
-        .collect();
-    agents.respond(None, "lead", &reqs[0], true).unwrap();
+    let req_for = |detail: &str| -> String {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|e| e["kind"] == "approval" && e["detail"] == detail)
+            .unwrap()["requestId"]
+            .as_str()
+            .unwrap()
+            .into()
+    };
+    let req_one = req_for("one");
+    let req_two = req_for("two");
+    agents.respond(None, "lead", &req_one, true).unwrap();
     // Still waiting for the second question!
     assert_eq!(agents.live_snapshot()["lead"].state, "waiting");
-    agents.respond(None, "lead", &reqs[1], false).unwrap();
+    agents.respond(None, "lead", &req_two, false).unwrap();
     assert!(q1.join().unwrap());
     assert!(!q2.join().unwrap());
     assert_eq!(agents.live_snapshot()["lead"].state, "running");
 
     agents.cancel(None, "lead");
     agents.complete_run("lead");
+}
+
+// ---------------------------------------------------------------------------
+// Regression tests for concurrency, recovery, delegation, trust and ask safety
+// ---------------------------------------------------------------------------
+
+#[test]
+fn restart_hands_back_queued_continuation_to_earlier_run() {
+    let (_dir, store, root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let t = threads::create_thread(&store, &ws_id).unwrap();
+    let runs_dir = store.1.join("runs");
+    fs::create_dir_all(&runs_dir).unwrap();
+    let sb = git::create_sandbox(&root, &runs_dir.join("orig")).unwrap();
+    fs::write(sb.root.join("keep.txt"), "keep\n").unwrap();
+    let orphan = runs_dir.join("orphaned_dir");
+    fs::create_dir_all(&orphan).unwrap();
+
+    store
+        .conn()
+        .execute(
+            "INSERT INTO agent_runs (id, thread_id, workspace_id, mode, provider, text, prompt, state, review, sandbox, base, started_at)
+             VALUES ('orig', ?1, ?2, 'build', 'claude', 'a', 'a', 'done', 'continued', ?3, ?4, 1)",
+            params![t.id, ws_id, sb.root.to_string_lossy(), sb.base],
+        )
+        .unwrap();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO agent_runs (id, thread_id, workspace_id, mode, provider, text, prompt, state, review, sandbox, base, started_at, continued_from)
+             VALUES ('queued-cont', ?1, ?2, 'build', 'claude', 'b', 'b', 'queued', 'none', ?3, ?4, 2, 'orig')",
+            params![t.id, ws_id, sb.root.to_string_lossy(), sb.base],
+        )
+        .unwrap();
+
+    recover(&store).unwrap();
+    assert_eq!(run_state(&store, "orig").2, "open");
+    assert_eq!(run_state(&store, "queued-cont").0, "interrupted");
+    assert_eq!(run_state(&store, "queued-cont").2, "none");
+    let cleared_sb: String = store
+        .conn()
+        .query_row("SELECT sandbox FROM agent_runs WHERE id = 'queued-cont'", [], |r| r.get(0))
+        .unwrap();
+    assert!(cleared_sb.is_empty());
+    // Orphaned directory cleaned up, while `orig`'s restored open worktree survived!
+    assert!(!orphan.exists());
+    assert!(sb.root.exists());
+    let prop = proposal_internal(&store, &agents, "orig").unwrap();
+    assert_eq!(prop.files.len(), 1);
+    assert_eq!(prop.files[0].path, "keep.txt");
+}
+
+#[test]
+fn two_take_changes_calls_at_once_are_serialized_without_losing_work() {
+    let (_dir, store, root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let lead_t = threads::create_thread(&store, &ws_id).unwrap();
+    let h1_t = threads::create_helper_thread(&store, &ws_id, &lead_t.id, Some("lead"), "H1").unwrap();
+    let h2_t = threads::create_helper_thread(&store, &ws_id, &lead_t.id, Some("lead"), "H2").unwrap();
+
+    let runs_dir = store.1.join("runs");
+    fs::create_dir_all(&runs_dir).unwrap();
+    let lead_sb = git::create_sandbox(&root, &runs_dir.join("lead")).unwrap();
+    let h1_sb = git::create_sandbox_from_commit(&root, &runs_dir.join("h1"), &lead_sb.base).unwrap();
+    let h2_sb = git::create_sandbox_from_commit(&root, &runs_dir.join("h2"), &lead_sb.base).unwrap();
+
+    // h1 edits line1 of a.txt, h2 edits line8 of a.txt (non-overlapping edits to the SAME file!).
+    fs::write(
+        h1_sb.root.join("a.txt"),
+        "H1_LINE1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\n",
+    )
+    .unwrap();
+    fs::write(
+        h2_sb.root.join("a.txt"),
+        "line1\nline2\nline3\nline4\nline5\nline6\nline7\nH2_LINE8\n",
+    )
+    .unwrap();
+
+    for (rid, tid, parent, sb) in [
+        ("lead", &lead_t.id, None, &lead_sb),
+        ("h1", &h1_t.id, Some("lead"), &h1_sb),
+        ("h2", &h2_t.id, Some("lead"), &h2_sb),
+    ] {
+        store
+            .conn()
+            .execute(
+                "INSERT INTO agent_runs (id, thread_id, workspace_id, mode, provider, text, prompt, parent_run_id, state, review, sandbox, base, started_at)
+                 VALUES (?1, ?2, ?3, 'build', 'claude', 't', 't', ?4, 'done', 'open', ?5, ?6, 1)",
+                params![rid, tid, ws_id, parent, sb.root.to_string_lossy(), sb.base],
+            )
+            .unwrap();
+    }
+
+    let (emit, changed) = silent_emit();
+    agents
+        .reserve(
+            ReserveArgs {
+                run_id: "lead".into(),
+                thread_id: lead_t.id.clone(),
+                workspace_id: ws_id.clone(),
+                parent_run_id: None,
+                parent_thread_id: None,
+                lane: Lane::Build,
+                continued_from: None,
+                sandbox: Some(lead_sb.clone()),
+                emit: emit.clone(),
+                on_thread_changed: changed.clone(),
+            },
+            6,
+        )
+        .unwrap();
+
+    let handler = delegate::make_helper_handler(delegate::LeadContext {
+        store: StoreRef::Direct(store.clone()),
+        agents: agents.clone(),
+        lead_run_id: "lead".into(),
+        lead_thread_id: lead_t.id,
+        workspace_id: ws_id,
+        project_root: root.clone(),
+        provider: Provider::Claude,
+        model: None,
+        program: PathBuf::new(),
+        own_exe: PathBuf::new(),
+        emit,
+        on_thread_changed: changed,
+    });
+
+    // Fire both take_changes calls at the same instant, plus a duplicate of h1.
+    let (h_a, h_b, h_dup) = (handler.clone(), handler.clone(), handler.clone());
+    let t_a = std::thread::spawn(move || {
+        h_a(approval::HelperCall::TakeChanges {
+            task_id: "h1".into(),
+        })
+    });
+    let t_b = std::thread::spawn(move || {
+        h_b(approval::HelperCall::TakeChanges {
+            task_id: "h2".into(),
+        })
+    });
+    let t_dup = std::thread::spawn(move || {
+        h_dup(approval::HelperCall::TakeChanges {
+            task_id: "h1".into(),
+        })
+    });
+    let res_a = t_a.join().unwrap();
+    let res_b = t_b.join().unwrap();
+    let res_dup = t_dup.join().unwrap();
+
+    assert!(res_b.is_ok(), "h2 take_changes failed: {res_b:?}");
+    // Exactly one of h1 / dup succeeded and the other saw "already handled".
+    assert_ne!(res_a.is_ok(), res_dup.is_ok(), "res_a={res_a:?} res_dup={res_dup:?}");
+    let dup_err = res_a.err().or(res_dup.err()).unwrap();
+    assert!(dup_err.contains("already handled"), "got {dup_err}");
+
+    // BOTH edits landed in the lead's copy (neither overwrote the other)!
+    assert_eq!(
+        fs::read_to_string(lead_sb.root.join("a.txt")).unwrap(),
+        "H1_LINE1\nline2\nline3\nline4\nline5\nline6\nline7\nH2_LINE8\n"
+    );
+    assert_eq!(run_state(&store, "h1").2, "merged");
+    assert_eq!(run_state(&store, "h2").2, "merged");
+
+    agents.complete_run("lead");
+    let _ = git::discard(&root, &lead_sb);
+}
+
+#[test]
+fn accept_reject_and_continue_are_serialized() {
+    let (_dir, store, root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let t = threads::create_thread(&store, &ws_id).unwrap();
+    let runs_dir = store.1.join("runs");
+    fs::create_dir_all(&runs_dir).unwrap();
+    let sb = git::create_sandbox(&root, &runs_dir.join("r1")).unwrap();
+    fs::write(sb.root.join("race.txt"), "winner\n").unwrap();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO agent_runs (id, thread_id, workspace_id, mode, provider, text, prompt, state, review, sandbox, base, started_at)
+             VALUES ('r1', ?1, ?2, 'build', 'claude', 'x', 'x', 'done', 'open', ?3, ?4, 1)",
+            params![t.id, ws_id, sb.root.to_string_lossy(), sb.base],
+        )
+        .unwrap();
+
+    let (s1, a1) = (store.clone(), agents.clone());
+    let (s2, a2) = (store.clone(), agents.clone());
+    let th_acc = std::thread::spawn(move || accept_internal(&s1, &a1, "r1", &["race.txt".into()]));
+    let th_rej = std::thread::spawn(move || reject_internal(&s2, &a2, "r1"));
+    let acc = th_acc.join().unwrap();
+    let rej = th_rej.join().unwrap();
+    assert_ne!(acc.is_ok(), rej.is_ok(), "exactly one of accept/reject must win");
+    if acc.is_ok() {
+        assert_eq!(run_state(&store, "r1").2, "accepted");
+        assert!(root.join("race.txt").exists());
+    } else {
+        assert_eq!(run_state(&store, "r1").2, "rejected");
+        assert!(!root.join("race.txt").exists());
+    }
+}
+
+#[test]
+fn cancel_during_setup_discards_worktree_without_leaking() {
+    let (_dir, store, root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let t = threads::create_thread(&store, &ws_id).unwrap();
+    let runs_dir = store.1.join("runs");
+    fs::create_dir_all(&runs_dir).unwrap();
+    let sb = git::create_sandbox(&root, &runs_dir.join("cancelled-setup")).unwrap();
+    let (emit, changed) = silent_emit();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO agent_runs (id, thread_id, workspace_id, mode, provider, text, prompt, state, review, sandbox, base, started_at)
+             VALUES ('cancelled-setup', ?1, ?2, 'build', 'codex', 'x', 'x', 'running', 'open', ?3, ?4, 1)",
+            params![t.id, ws_id, sb.root.to_string_lossy(), sb.base],
+        )
+        .unwrap();
+    agents
+        .reserve(
+            ReserveArgs {
+                run_id: "cancelled-setup".into(),
+                thread_id: t.id.clone(),
+                workspace_id: ws_id.clone(),
+                parent_run_id: None,
+                parent_thread_id: None,
+                lane: Lane::Build,
+                continued_from: None,
+                sandbox: Some(sb.clone()),
+                emit: emit.clone(),
+                on_thread_changed: changed.clone(),
+            },
+            6,
+        )
+        .unwrap();
+    // Cancel BEFORE worker runs -> simulates Stop during setup.
+    agents.cancel(Some(&store), "cancelled-setup");
+    run_build_worker(
+        StoreRef::Direct(store.clone()),
+        agents.clone(),
+        "cancelled-setup".into(),
+        BuildRequest {
+            thread_id: t.id,
+            workspace_id: ws_id,
+            parent_thread_id: None,
+            parent_run_id: None,
+            lane: Lane::Build,
+            provider: Provider::Codex,
+            model: None,
+            text: "x".into(),
+            prompt: "x".into(),
+            context: vec![],
+            continue_run_id: None,
+            fixed_base_commit: None,
+            helpers: false,
+            program: PathBuf::new(),
+            own_exe: PathBuf::new(),
+            project_root: root.clone(),
+            emit,
+            on_thread_changed: changed,
+        },
+        Some(sb.clone()),
+        false,
+    );
+    assert!(!sb.root.exists(), "cancelled worktree was leaked on disk");
+    let wt_list = String::from_utf8_lossy(&git_cmd(&root, &["worktree", "list"])).into_owned();
+    assert!(!wt_list.contains("cancelled-setup"), "worktree still registered: {wt_list}");
+    assert_eq!(run_state(&store, "cancelled-setup").0, "cancelled");
+    assert_eq!(run_state(&store, "cancelled-setup").2, "none");
+}
+
+#[cfg(windows)]
+#[test]
+fn queued_build_refuses_to_start_after_trust_is_withdrawn() {
+    let (dir, store, root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let t1 = threads::create_thread(&store, &ws_id).unwrap();
+    let t2 = threads::create_thread(&store, &ws_id).unwrap();
+    let t3 = threads::create_thread(&store, &ws_id).unwrap();
+
+    // Existing open review on t3 so we also test continuation hand-back on trust withdrawal!
+    let runs_dir = store.1.join("runs");
+    fs::create_dir_all(&runs_dir).unwrap();
+    let orig_sb = git::create_sandbox(&root, &runs_dir.join("orig-trust")).unwrap();
+    fs::write(orig_sb.root.join("keep.txt"), "keep\n").unwrap();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO agent_runs (id, thread_id, workspace_id, mode, provider, text, prompt, state, review, sandbox, base, started_at)
+             VALUES ('orig-trust', ?1, ?2, 'build', 'codex', 'o', 'o', 'done', 'open', ?3, ?4, 1)",
+            params![t3.id, ws_id, orig_sb.root.to_string_lossy(), orig_sb.base],
+        )
+        .unwrap();
+
+    let gate = dir.path().join("trust_gate.flag");
+    let ran_flag = dir.path().join("should_not_run.flag");
+    let wait_cli = fake_cmd(
+        dir.path(),
+        "trust_wait.cmd",
+        &format!(
+            ":w\r\nif exist \"{}\" goto d\r\nping -n 1 127.0.0.1 >nul\r\ngoto w\r\n:d\r\necho {{\"type\":\"turn.completed\"}}",
+            gate.display()
+        ),
+    );
+    let queued_cli = fake_cmd(
+        dir.path(),
+        "trust_queued.cmd",
+        &format!("echo ran>\"{}\"\r\necho {{\"type\":\"turn.completed\"}}", ran_flag.display()),
+    );
+
+    let start = |tid: &str, prog: PathBuf, cont: Option<String>| {
+        let (emit, changed) = silent_emit();
+        start_build_internal(
+            StoreRef::Direct(store.clone()),
+            agents.clone(),
+            BuildRequest {
+                thread_id: tid.into(),
+                workspace_id: ws_id.clone(),
+                parent_thread_id: None,
+                parent_run_id: None,
+                lane: Lane::Build,
+                provider: Provider::Codex,
+                model: None,
+                text: "w".into(),
+                prompt: "w".into(),
+                context: vec![],
+                continue_run_id: cont,
+                fixed_base_commit: None,
+                helpers: false,
+                program: prog,
+                own_exe: PathBuf::new(),
+                project_root: root.clone(),
+                emit,
+                on_thread_changed: changed,
+            },
+        )
+        .unwrap()
+    };
+
+    let r1 = start(&t1.id, wait_cli.clone(), None);
+    let r2 = start(&t2.id, wait_cli, None);
+    let r3 = start(&t3.id, queued_cli, Some("orig-trust".into()));
+    assert_eq!(run_state(&store, &r3).0, "queued");
+    assert_eq!(run_state(&store, "orig-trust").2, "continued");
+
+    // Withdraw trust while r3 is queued!
+    store
+        .conn()
+        .execute("UPDATE workspaces SET trusted = 0 WHERE id = ?1", [&ws_id])
+        .unwrap();
+    fs::write(&gate, "go").unwrap();
+    wait_until(Duration::from_secs(20), || {
+        !agents.is_active(&r1) && !agents.is_active(&r2) && !agents.is_active(&r3)
+    });
+
+    assert!(!ran_flag.exists(), "queued build ran after trust was withdrawn!");
+    let (state, msg, review) = run_state(&store, &r3);
+    assert_eq!(state, "failed");
+    assert_eq!(msg.as_deref(), Some("Allow this project to run code first."));
+    assert_eq!(review, "none");
+    // Continuation was handed back cleanly!
+    assert_eq!(run_state(&store, "orig-trust").2, "open");
+    let _ = git::discard(&root, &orig_sb);
+}
+
+#[test]
+fn proposals_opened_side_by_side_succeed_without_index_lock_errors() {
+    let (_dir, store, root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let t1 = threads::create_thread(&store, &ws_id).unwrap();
+    let t2 = threads::create_thread(&store, &ws_id).unwrap();
+    let runs_dir = store.1.join("runs");
+    fs::create_dir_all(&runs_dir).unwrap();
+    let sb1 = git::create_sandbox(&root, &runs_dir.join("p1")).unwrap();
+    let sb2 = git::create_sandbox(&root, &runs_dir.join("p2")).unwrap();
+    fs::write(sb1.root.join("shared.txt"), "from 1\n").unwrap();
+    fs::write(sb2.root.join("shared.txt"), "from 2\n").unwrap();
+    for (rid, tid, sb) in [("p1", &t1.id, &sb1), ("p2", &t2.id, &sb2)] {
+        store
+            .conn()
+            .execute(
+                "INSERT INTO agent_runs (id, thread_id, workspace_id, mode, provider, text, prompt, state, review, sandbox, base, started_at)
+                 VALUES (?1, ?2, ?3, 'build', 'claude', 'x', 'x', 'done', 'open', ?4, ?5, 1)",
+                params![rid, tid, ws_id, sb.root.to_string_lossy(), sb.base],
+            )
+            .unwrap();
+    }
+
+    let handles: Vec<_> = (0..6)
+        .map(|i| {
+            let (s, a) = (store.clone(), agents.clone());
+            let target = if i % 2 == 0 { "p1" } else { "p2" };
+            let other = if i % 2 == 0 { "p2" } else { "p1" };
+            std::thread::spawn(move || {
+                let prop = proposal_internal(&s, &a, target).unwrap();
+                assert_eq!(prop.files.len(), 1);
+                assert_eq!(prop.files[0].path, "shared.txt");
+                assert_eq!(prop.files[0].also_in, vec![other]);
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+    let _ = git::discard(&root, &sb1);
+    let _ = git::discard(&root, &sb2);
+}
+
+#[test]
+fn wait_for_helpers_returns_only_clipped_final_report_and_prompt_clips_huge_shared_diff() {
+    let (_dir, store, root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let lead_t = threads::create_thread(&store, &ws_id).unwrap();
+    let helper_t = threads::create_helper_thread(&store, &ws_id, &lead_t.id, Some("lead"), "Sub").unwrap();
+    let long_final = "R".repeat(10_000);
+    let transcript = serde_json::to_string(&vec![
+        Item::Text {
+            text: "First I will inspect the repository.".into(),
+        },
+        Item::Tool {
+            name: "Read".into(),
+            detail: "a.txt".into(),
+        },
+        Item::Text {
+            text: long_final.clone(),
+        },
+    ])
+    .unwrap();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO agent_runs (id, thread_id, workspace_id, mode, provider, text, prompt, parent_run_id, state, transcript, review, sandbox, base, started_at)
+             VALUES ('h-rep', ?1, ?2, 'build', 'claude', 't', 't', 'lead', 'done', ?3, 'none', '', '', 1)",
+            params![helper_t.id, ws_id, transcript],
+        )
+        .unwrap();
+
+    let (emit, changed) = silent_emit();
+    agents
+        .reserve(
+            ReserveArgs {
+                run_id: "lead".into(),
+                thread_id: lead_t.id.clone(),
+                workspace_id: ws_id.clone(),
+                parent_run_id: None,
+                parent_thread_id: None,
+                lane: Lane::Build,
+                continued_from: None,
+                sandbox: None,
+                emit: emit.clone(),
+                on_thread_changed: changed.clone(),
+            },
+            6,
+        )
+        .unwrap();
+    let handler = delegate::make_helper_handler(delegate::LeadContext {
+        store: StoreRef::Direct(store.clone()),
+        agents: agents.clone(),
+        lead_run_id: "lead".into(),
+        lead_thread_id: lead_t.id,
+        workspace_id: ws_id,
+        project_root: root,
+        provider: Provider::Claude,
+        model: None,
+        program: PathBuf::new(),
+        own_exe: PathBuf::new(),
+        emit,
+        on_thread_changed: changed,
+    });
+    let reply = handler(approval::HelperCall::WaitForHelpers {
+        task_ids: vec!["h-rep".into()],
+    })
+    .unwrap();
+    let arr: Value = serde_json::from_str(&reply).unwrap();
+    let report = arr[0]["report"].as_str().unwrap();
+    assert!(!report.contains("First I will inspect"));
+    assert!(report.starts_with(&"R".repeat(100)));
+    assert!(report.contains("Report truncated at 8,000 characters"));
+    agents.complete_run("lead");
+
+    // Huge shared diff (> 1 MB) stays under MAX_PROMPT in prompt while full diff stays in attachment.
+    let huge_diff = "D".repeat(1_200_000);
+    let (prompt, ctx) = delegate::build_helper_prompt("do task", &huge_diff);
+    assert!(prompt.len() < MAX_PROMPT);
+    assert!(prompt.contains("Diff truncated at 60,000 characters"));
+    match &ctx[0] {
+        ContextAttachment::File { title, content, .. } => {
+            assert_eq!(title, "Changes from the lead");
+            assert_eq!(content.len(), huge_diff.len());
+        }
+        other => panic!("expected file attachment, got {other:?}"),
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn ask_passes_all_rules_and_model_to_cmd_install_and_accepts_empty_target_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let store = Arc::new(Store::open(&data.join("nagi.db")).unwrap());
+    let agents = Agents::default();
+    let browsing = workspace::browsing(&store).unwrap();
+    let thread = threads::create_thread(&store, &browsing.id).unwrap();
+
+    let recorded_args = dir.path().join("recorded_args.txt");
+    let cli = fake_cmd(
+        dir.path(),
+        "record_ask.cmd",
+        &format!(
+            ">\"{}\" echo %*\r\n\
+             echo {{\"type\":\"system\",\"subtype\":\"init\",\"tools\":[],\"mcp_servers\":[]}}\r\n\
+             echo {{\"type\":\"stream_event\",\"event\":{{\"type\":\"content_block_delta\",\"delta\":{{\"type\":\"text_delta\",\"text\":\"Summary.\"}}}}}}\r\n\
+             echo {{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\"}}",
+            recorded_args.display()
+        ),
+    );
+    let (emit, changed) = silent_emit();
+    let run_id = start_ask_internal(
+        StoreRef::Direct(store.clone()),
+        agents.clone(),
+        Provider::Claude,
+        AskRequest {
+            thread_id: thread.id.clone(),
+            workspace_id: browsing.id.clone(),
+            model: Some("haiku".into()),
+            text: "Summarize the page".into(),
+            prompt: "Summarize the page".into(),
+            context: vec![],
+            // Whole-page asks from the notebook send an empty `target.original`.
+            target: Some(NoteTarget {
+                note_id: "note-page".into(),
+                original: String::new(),
+                action: "summary".into(),
+                outcome: "open".into(),
+            }),
+            program: cli,
+            emit,
+            on_thread_changed: changed,
+        },
+    )
+    .unwrap();
+    wait_until(Duration::from_secs(15), || !agents.is_active(&run_id));
+    assert_eq!(run_state(&store, &run_id).0, "done");
+    let args = fs::read_to_string(&recorded_args).unwrap();
+    assert!(args.contains("--tools"), "args: {args}");
+    assert!(args.contains("--model haiku"), "args: {args}");
+    assert!(args.contains("NAGI_UNTRUSTED_REFERENCE"), "args: {args}");
+    assert!(args.contains("[S1.p4]"), "args: {args}");
+    assert!(args.contains("Do not use headings for short answers."), "args: {args}");
+}
+
+#[cfg(windows)]
+#[test]
+fn ended_lead_can_still_cancel_its_helpers() {
+    let (_dir, store, _root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let lead_t = threads::create_thread(&store, &ws_id).unwrap();
+    let h_t = threads::create_helper_thread(&store, &ws_id, &lead_t.id, Some("lead-done"), "H").unwrap();
+    let (emit, changed) = silent_emit();
+    agents
+        .reserve(
+            ReserveArgs {
+                run_id: "lead-done".into(),
+                thread_id: lead_t.id.clone(),
+                workspace_id: ws_id.clone(),
+                parent_run_id: None,
+                parent_thread_id: None,
+                lane: Lane::Build,
+                continued_from: None,
+                sandbox: None,
+                emit: emit.clone(),
+                on_thread_changed: changed.clone(),
+            },
+            6,
+        )
+        .unwrap();
+    agents
+        .reserve(
+            ReserveArgs {
+                run_id: "h-orphan".into(),
+                thread_id: h_t.id,
+                workspace_id: ws_id,
+                parent_run_id: Some("lead-done".into()),
+                parent_thread_id: Some(lead_t.id),
+                lane: Lane::Helper,
+                continued_from: None,
+                sandbox: None,
+                emit,
+                on_thread_changed: changed,
+            },
+            6,
+        )
+        .unwrap();
+    // Lead finishes while its helper is still live.
+    agents.complete_run("lead-done");
+    assert!(!agents.is_active("lead-done"));
+    assert!(agents.is_active("h-orphan"));
+
+    // Stopping the ended lead still cancels its remaining helper!
+    agents.cancel(Some(&store), "lead-done");
+    assert!(agents.is_cancelled("h-orphan"));
+    agents.complete_run("h-orphan");
+}
+
+#[cfg(windows)]
+#[test]
+fn awkward_path_reports_conflict_and_reject_closes_review_when_folder_is_gone() {
+    let (_dir, store, root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let t = threads::create_thread(&store, &ws_id).unwrap();
+    let runs_dir = store.1.join("runs");
+    fs::create_dir_all(&runs_dir).unwrap();
+    let sb = git::create_sandbox(&root, &runs_dir.join("awkward")).unwrap();
+    // Create a junction inside the project leaving the project so `files::resolve` refuses `escape/bad.txt`,
+    // while in the sandbox `escape/bad.txt` is an ordinary file that Git tracks cleanly.
+    let outside = root.parent().unwrap().join("outside-link");
+    fs::create_dir_all(&outside).unwrap();
+    assert!(Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(plain(&root.join("escape")))
+        .arg(plain(&outside))
+        .output()
+        .unwrap()
+        .status
+        .success());
+    fs::write(sb.root.join("ok.txt"), "good\n").unwrap();
+    fs::create_dir_all(sb.root.join("escape")).unwrap();
+    fs::write(sb.root.join("escape/bad.txt"), "bad\n").unwrap();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO agent_runs (id, thread_id, workspace_id, mode, provider, text, prompt, state, review, sandbox, base, started_at)
+             VALUES ('awkward', ?1, ?2, 'build', 'claude', 'x', 'x', 'done', 'open', ?3, ?4, 1)",
+            params![t.id, ws_id, sb.root.to_string_lossy(), sb.base],
+        )
+        .unwrap();
+
+    // Proposal still opens: ok.txt is clean, escape/bad.txt is marked conflict instead of failing.
+    let prop = proposal_internal(&store, &agents, "awkward").unwrap();
+    let by_path: HashMap<_, _> = prop.files.iter().map(|f| (f.path.as_str(), f.fit)).collect();
+    assert_eq!(by_path["ok.txt"], "clean");
+    assert_eq!(by_path["escape/bad.txt"], "conflict");
+
+    // Simulate moved/deleted project folder: reject still closes review and cleans Nagi's copy!
+    store
+        .conn()
+        .execute(
+            "UPDATE workspaces SET path = ?2 WHERE id = ?1",
+            params![ws_id, root.parent().unwrap().join("missing-folder").to_string_lossy()],
+        )
+        .unwrap();
+    reject_internal(&store, &agents, "awkward").unwrap();
+    assert_eq!(run_state(&store, "awkward").2, "rejected");
+    assert!(!sb.root.exists());
+    threads::delete_thread(&store, &agents, &t.id).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn manual_agent_delegate_supports_share_run_id_and_codex_refuses_helpers() {
+    let (dir, store, root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let parent = threads::create_thread(&store, &ws_id).unwrap();
+    let (emit, changed) = silent_emit();
+
+    // Codex with helpers = true is refused plainly.
+    let codex_err = start_build_internal(
+        StoreRef::Direct(store.clone()),
+        agents.clone(),
+        BuildRequest {
+            thread_id: parent.id.clone(),
+            workspace_id: ws_id.clone(),
+            parent_thread_id: None,
+            parent_run_id: None,
+            lane: Lane::Build,
+            provider: Provider::Codex,
+            model: None,
+            text: "hi".into(),
+            prompt: "hi".into(),
+            context: vec![],
+            continue_run_id: None,
+            fixed_base_commit: None,
+            helpers: true,
+            program: PathBuf::new(),
+            own_exe: PathBuf::new(),
+            project_root: root.clone(),
+            emit: emit.clone(),
+            on_thread_changed: changed.clone(),
+        },
+    )
+    .unwrap_err();
+    assert!(codex_err.to_string().contains("Claude Code"));
+
+    // Create an open review with a new file `shared_from_lead.txt`.
+    let runs_dir = store.1.join("runs");
+    fs::create_dir_all(&runs_dir).unwrap();
+    let open_sb = git::create_sandbox(&root, &runs_dir.join("open-share")).unwrap();
+    fs::write(open_sb.root.join("shared_from_lead.txt"), "from-open\n").unwrap();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO agent_runs (id, thread_id, workspace_id, mode, provider, text, prompt, state, review, sandbox, base, started_at)
+             VALUES ('open-share', ?1, ?2, 'build', 'codex', 'o', 'o', 'done', 'open', ?3, ?4, 1)",
+            params![parent.id, ws_id, open_sb.root.to_string_lossy(), open_sb.base],
+        )
+        .unwrap();
+
+    // Helper script checks that shared_from_lead.txt exists and creates its own file.
+    let seen = dir.path().join("seen_shared.txt");
+    let cli = fake_cmd(
+        dir.path(),
+        "manual_helper.cmd",
+        &format!(
+            "if exist shared_from_lead.txt echo YES>\"{}\"\r\n\
+             echo own>manual_helper.txt\r\n\
+             echo {{\"type\":\"turn.completed\"}}",
+            seen.display()
+        ),
+    );
+    let helper_thread = delegate_internal(
+        StoreRef::Direct(store.clone()),
+        agents.clone(),
+        parent.id.clone(),
+        "Manual subtask".into(),
+        "Add manual_helper.txt".into(),
+        Provider::Codex,
+        None,
+        Some("open-share".into()),
+        cli,
+        PathBuf::new(),
+        emit,
+        changed,
+    )
+    .unwrap();
+    assert_eq!(helper_thread.parent_thread_id.as_deref(), Some(parent.id.as_str()));
+    assert!(helper_thread.parent_run_id.is_none());
+
+    let helper_run_id: String = store
+        .conn()
+        .query_row(
+            "SELECT id FROM agent_runs WHERE thread_id = ?1",
+            [&helper_thread.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    wait_until(Duration::from_secs(15), || !agents.is_active(&helper_run_id));
+    assert_eq!(fs::read_to_string(&seen).unwrap().trim(), "YES");
+    let prop = proposal_internal(&store, &agents, &helper_run_id).unwrap();
+    // Helper's proposal has ONLY manual_helper.txt, NOT shared_from_lead.txt!
+    assert_eq!(prop.files.len(), 1);
+    assert_eq!(prop.files[0].path, "manual_helper.txt");
+    let _ = reject_internal(&store, &agents, &helper_run_id);
+    let _ = reject_internal(&store, &agents, "open-share");
+}
+
+#[cfg(windows)]
+#[test]
+fn ask_lane_runs_three_concurrently_queues_fourth_and_move_refused_while_running() {
+    let (dir, store, _root, ws_id) = setup_repo_and_store();
+    let agents = Agents::default();
+    let browsing = workspace::browsing(&store).unwrap();
+    let threads_list: Vec<_> = (0..4)
+        .map(|_| threads::create_thread(&store, &browsing.id).unwrap())
+        .collect();
+
+    let gate = dir.path().join("ask_gate.flag");
+    let started_dir = dir.path().join("ask_started");
+    fs::create_dir_all(&started_dir).unwrap();
+    let make_cli = |n: usize| {
+        fake_cmd(
+            dir.path(),
+            &format!("ask_pool_{n}.cmd"),
+            &format!(
+                "echo go>\"{}\"\r\n\
+                 echo {{\"type\":\"system\",\"subtype\":\"init\",\"tools\":[],\"mcp_servers\":[]}}\r\n\
+                 :loop\r\n\
+                 if exist \"{}\" goto done\r\n\
+                 ping -n 1 127.0.0.1 >nul\r\n\
+                 goto loop\r\n\
+                 :done\r\n\
+                 echo {{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\"}}",
+                started_dir.join(format!("a{n}")).display(),
+                gate.display()
+            ),
+        )
+    };
+    let start_ask = |i: usize| {
+        let (emit, changed) = silent_emit();
+        start_ask_internal(
+            StoreRef::Direct(store.clone()),
+            agents.clone(),
+            Provider::Claude,
+            AskRequest {
+                thread_id: threads_list[i].id.clone(),
+                workspace_id: browsing.id.clone(),
+                model: None,
+                text: format!("q{i}"),
+                prompt: format!("q{i}"),
+                context: vec![],
+                target: None,
+                program: make_cli(i),
+                emit,
+                on_thread_changed: changed,
+            },
+        )
+        .unwrap()
+    };
+
+    let r0 = start_ask(0);
+    let r1 = start_ask(1);
+    let r2 = start_ask(2);
+    wait_until(Duration::from_secs(15), || {
+        started_dir.join("a0").exists()
+            && started_dir.join("a1").exists()
+            && started_dir.join("a2").exists()
+    });
+    // thread_move refused while an ask run is active!
+    assert!(threads::move_thread(&store, &agents, &threads_list[0].id, &ws_id).is_err());
+
+    // 4th ask run queues until one of the first 3 finishes.
+    let r3 = start_ask(3);
+    assert_eq!(run_state(&store, &r3).0, "queued");
+    assert!(!started_dir.join("a3").exists());
+
+    fs::write(&gate, "go").unwrap();
+    wait_until(Duration::from_secs(20), || {
+        !agents.is_active(&r0)
+            && !agents.is_active(&r1)
+            && !agents.is_active(&r2)
+            && !agents.is_active(&r3)
+    });
+    assert!(started_dir.join("a3").exists());
+    assert_eq!(run_state(&store, &r3).0, "done");
+
+    // Now that it finished, thread_move succeeds!
+    let (_, moved) = threads::move_thread(&store, &agents, &threads_list[0].id, &ws_id).unwrap();
+    assert_eq!(moved.workspace_id, ws_id);
+    assert!(!moved.temporary);
 }
