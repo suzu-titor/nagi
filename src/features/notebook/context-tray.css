@@ -119,6 +119,7 @@
   white-space: pre-wrap;
   margin: var(--space) 0 0;
   font-family: var(--font-code);
+  font-variant-ligatures: none;
   font-size: var(--text-s);
   background: var(--raised);
   border: 1px solid var(--line);

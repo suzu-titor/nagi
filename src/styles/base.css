@@ -50,8 +50,10 @@ ul {
 ul {
   list-style: none;
 }
+/* Code shows the characters that are there: no joined arrows or equals signs. */
 code {
   font-family: var(--font-code);
+  font-variant-ligatures: none;
 }
 ::placeholder {
   color: var(--ink-3);

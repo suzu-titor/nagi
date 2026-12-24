@@ -208,6 +208,7 @@
 .tray-exact,
 .tray-prompt {
   font-family: var(--font-code);
+  font-variant-ligatures: none;
   font-size: var(--text-s);
 }
 

@@ -106,6 +106,7 @@
 }
 .build-head input {
   flex: 1;
+  text-overflow: ellipsis;
   min-width: 80px;
   height: var(--control);
   padding: 0 8px;
@@ -118,6 +119,7 @@
   overflow: hidden;
   color: var(--ink-2);
   font: var(--text-s) var(--font-code);
+  font-variant-ligatures: none;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -210,6 +212,7 @@
 }
 .build-code .cm-scroller {
   font-family: var(--font-code);
+  font-variant-ligatures: none;
   line-height: 1.55;
 }
 .build-code .cm-gutters {
@@ -249,6 +252,7 @@
   flex: 1;
   min-width: 0;
   font: 550 var(--text-s) var(--font-code);
+  font-variant-ligatures: none;
   overflow-wrap: anywhere;
 }
 .build-count {
@@ -276,12 +280,14 @@
   min-width: 100%;
   border-collapse: collapse;
   font: var(--text-s) / 1.6 var(--font-code);
+  font-variant-ligatures: none;
 }
 .build-hunk {
   margin: 0;
   padding: 4px 12px;
   color: var(--ink-3);
   font: var(--text-s) var(--font-code);
+  font-variant-ligatures: none;
   text-align: left;
 }
 .build-diff td {
@@ -321,6 +327,7 @@
   border-radius: var(--radius-s);
   background: var(--chrome);
   font: var(--text-s) / 1.5 var(--font-code);
+  font-variant-ligatures: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -346,6 +353,7 @@
 }
 .build-tool code {
   font-family: var(--font-code);
+  font-variant-ligatures: none;
 }
 .build-state {
   margin: 8px 0 0;
@@ -378,7 +386,8 @@
 /* The decision stays in view however long the changes are. */
 .build-proposal > .build-actions {
   position: sticky;
-  bottom: 0;
+  /* Slightly past the edge, so no sliver shows below at fractional scaling. */
+  bottom: -2px;
   margin: 0;
   padding: 10px 16px;
   border-top: 1px solid var(--line);
@@ -400,6 +409,8 @@
 /* Attachments scroll, so the request and Send always stay in view. */
 .build-composer .context-tray {
   flex: 0 1 auto;
+  margin-bottom: 8px;
+  padding-bottom: 0;
   overflow: auto;
   /* Room for the scrollbar beside the text instead of over it. */
   margin-right: -12px;
