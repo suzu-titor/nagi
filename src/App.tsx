@@ -1,6 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  type Component,
   createEffect,
   createMemo,
   createSignal,
@@ -9,7 +8,6 @@ import {
   Show,
   on as track,
 } from "solid-js";
-import { Dynamic } from "solid-js/web";
 import {
   attachBrowserEvents,
   BrowserPane,
@@ -21,22 +19,21 @@ import {
 } from "./features/browser";
 import {
   EditorPane,
+  endPreview,
   FilesPane,
   PreviewPane,
   projectChanged,
   ReviewPane,
   refreshOpenFiles,
-  stopPreview,
   TerminalPane,
 } from "./features/build";
 import {
-  addContext,
   attachConversationEvents,
   Conversation,
   onRevealPage,
   showWorkspace,
 } from "./features/conversation";
-import * as notebook from "./features/notebook";
+import { keepSelection, Notebook, SaveToNotebook, saveToNotebook } from "./features/notebook";
 import {
   attempt,
   bookmarks,
@@ -50,7 +47,6 @@ import {
   type ShellPanes,
   showNotebook,
   showPage,
-  showPanel,
   useAppearance,
 } from "./features/shell";
 import {
@@ -59,8 +55,6 @@ import {
   openWorkspace,
   previewTabId,
   runtime,
-  saveSession,
-  session,
   setSession,
   setSettings,
   setTabs,
@@ -69,26 +63,10 @@ import {
   tabs,
   workspace,
 } from "./lib/app-state";
-import type { PageSource, SelectionCapture } from "./lib/contracts";
+import type { SelectionCapture } from "./lib/contracts";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
 import { MenuHost, showToast, ToastHost } from "./ui";
-
-/** Saving replies to a notebook, when the notebook offers it. */
-const saving = notebook as unknown as {
-  saveToNotebook?: (request: {
-    title: string;
-    body: string;
-    sources: PageSource[];
-  }) => Promise<boolean>;
-  SaveToNotebook?: Component<{ onShow?: () => void }>;
-};
-
-const saveToNotebook = async (request: { title: string; body: string; sources: PageSource[] }) => {
-  if (saving.saveToNotebook) return saving.saveToNotebook(request);
-  showToast("Saving to a notebook isn't available yet.");
-  return false;
-};
 
 const keep = async (capture: SelectionCapture | null) => {
   if (!capture) {
@@ -97,7 +75,7 @@ const keep = async (capture: SelectionCapture | null) => {
   }
   // The project may have changed while the page was being read.
   if (capture.tabId !== previewTabId() && !tabs.some((t) => t.id === capture.tabId)) return;
-  await notebook.keepSelection(capture);
+  await keepSelection(capture);
   showToast(
     capture.truncated ? "Kept the first 20,000 characters in Notebook" : "Kept in Notebook",
     { action: { label: "Show", run: showNotebook } },
@@ -131,46 +109,18 @@ const actions: ShellActions = {
   },
   keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
   openWorkspace: async (target) => {
-    await Promise.all([flushAll(), stopPreview()]);
+    await Promise.all([flushAll(), endPreview()]);
     await openWorkspace(target);
   },
   closeWorkspace: async () => {
-    await Promise.all([flushAll(), stopPreview()]);
+    await Promise.all([flushAll(), endPreview()]);
     await closeWorkspace();
     setWorkspaces(await call("workspace_list"));
   },
 };
 
 function NotebookPane(props: NotebookPaneProps) {
-  return (
-    <Show when={workspace()?.id}>
-      {(id) => {
-        // Spread, so the notebook takes the props it knows about.
-        const wiring = {
-          get workspaceId() {
-            return id();
-          },
-          get full() {
-            return props.full;
-          },
-          onFull: (full: boolean) => props.onFull(full),
-          onOpenUrl: (url: string) => props.onOpenUrl(url),
-          onBuild: () => props.onBuild(),
-          get openNoteId() {
-            return session.openNoteId;
-          },
-          onOpenNote: (noteId: string | null) => {
-            setSession("openNoteId", noteId);
-            saveSession();
-          },
-          onAttach: (attachment: Parameters<typeof addContext>[0]) => {
-            if (addContext(attachment)) showPanel("agent");
-          },
-        };
-        return <notebook.Notebook {...wiring} />;
-      }}
-    </Show>
-  );
+  return <Show when={workspace()?.id}>{(id) => <Notebook {...props} workspaceId={id()} />}</Show>;
 }
 
 function ConversationPane(props: ConversationPaneProps) {
@@ -260,8 +210,8 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
           <Shell panes={panes()} actions={actions} onSettings={() => setSettingsOpen(true)} />
         </Show>
         <SettingsDialog open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
-        <Show when={workspace() && saving.SaveToNotebook}>
-          <Dynamic component={saving.SaveToNotebook} onShow={showNotebook} />
+        <Show when={workspace()}>
+          <SaveToNotebook onShow={showNotebook} />
         </Show>
       </Show>
       <MenuHost />

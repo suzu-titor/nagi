@@ -1,26 +1,30 @@
 import { workspace } from "../../lib/app-state";
 import { AppError, call } from "../../lib/ipc";
-import { addCapture, focusComposer, setNotice } from "./state";
+import { addCapture, currentPlace, focusComposer, setNotice } from "./state";
 
 /** Reads a tab because the person asked to, and adds what was read to the message. */
 export async function readPage(tabId: string, scope: "page" | "selection"): Promise<boolean> {
   const workspaceId = workspace()?.id;
   if (!workspaceId) return false;
+  const here = currentPlace();
+  /** The person may have gone to another conversation or project while the page was read. */
+  const gone = () => workspace()?.id !== workspaceId || currentPlace() !== here;
   setNotice(null);
   try {
     const capture = await call("browser_read", { workspaceId, id: tabId, scope });
-    // The project may have changed while the page was being read.
-    if (workspace()?.id !== workspaceId) return false;
+    if (gone()) return false;
     if (!capture) {
-      setNotice("Nothing is selected on the page. Select a passage, or add the whole page.");
+      setNotice("Nothing is selected on the page. Select a passage, or add the whole page.", true);
       return false;
     }
     return addCapture(capture);
   } catch (e) {
-    setNotice(e instanceof AppError ? e.message : "The page could not be read. Try again.");
+    if (!gone()) {
+      setNotice(e instanceof AppError ? e.message : "The page could not be read. Try again.", true);
+    }
     return false;
   } finally {
-    focusComposer();
+    if (!gone()) focusComposer();
   }
 }
 
@@ -28,9 +32,11 @@ export async function readPage(tabId: string, scope: "page" | "selection"): Prom
 export async function readSelection(tabId: string): Promise<boolean> {
   const workspaceId = workspace()?.id;
   if (!workspaceId) return false;
+  const here = currentPlace();
   try {
     const capture = await call("browser_read", { workspaceId, id: tabId, scope: "selection" });
-    return !!capture && workspace()?.id === workspaceId && addCapture(capture);
+    if (!capture || workspace()?.id !== workspaceId || currentPlace() !== here) return false;
+    return addCapture(capture);
   } catch {
     return false;
   }

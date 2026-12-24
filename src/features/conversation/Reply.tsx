@@ -1,21 +1,21 @@
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, Show } from "solid-js";
 import type { AgentRun, ApprovalAnswer } from "../../lib/contracts";
 import { Icon } from "../../ui";
 import { MarkdownText } from "../markdown";
 import { siteName, when } from "../shell/sites";
 import { type Citation, runCitations } from "./citations";
-import { reveal } from "./reveal";
+import { reveal, stopReveal } from "./reveal";
 import { parts, type Tool, workSummary } from "./steps";
 import { isActive, replyText } from "./turn";
 
 function Work(props: { steps: Tool[]; live: boolean }) {
-  const last = () => props.steps.at(-1) as Tool;
+  const last = () => props.steps.at(-1);
   return (
     <details class="cv-work">
       <summary>
         <Icon name="right" size={12} />
         <Show when={props.live} fallback={workSummary(props.steps)}>
-          <span>{last().name}</span> <code>{last().detail}</code>
+          <span>{last()?.name}</span> <code>{last()?.detail}</code>
         </Show>
       </summary>
       <ol>
@@ -51,7 +51,7 @@ function Sources(props: {
 }) {
   const pages = createMemo(() => {
     const by = new Map<string, Citation[]>();
-    for (const c of props.found) by.set(c.source.id, [...(by.get(c.source.id) ?? []), c]);
+    for (const c of props.found) by.set(c.page, [...(by.get(c.page) ?? []), c]);
     return [...by.values()];
   });
   const [wanted, setWanted] = createSignal(false);
@@ -65,13 +65,13 @@ function Sources(props: {
       <Show when={shown()}>
         <For each={pages()}>
           {(list) => {
-            const page = (list[0] as Citation).source;
+            const page = list[0] as Citation;
             return (
               <div>
                 <h4>
                   <span>{page.title}</span>
-                  <small>{siteName(page.source.url)}</small>
-                  <small>Read {when(page.source.capturedAt)}</small>
+                  <small>{siteName(page.url)}</small>
+                  <small>Read {when(page.capturedAt)}</small>
                 </h4>
                 <ol>
                   <For each={list}>
@@ -88,7 +88,7 @@ function Sources(props: {
                           <span class="md-cite" data-open={props.open === c.id ? "" : undefined}>
                             {c.number}
                           </span>
-                          <q>{c.block.text}</q>
+                          <q>{c.text || c.url}</q>
                         </button>
                       </li>
                     )}
@@ -109,16 +109,25 @@ export function Reply(props: { run: AgentRun; onOpenUrl: (url: string) => void }
   const [open, setOpen] = createSignal<string | null>(null);
   const [problem, setProblem] = createSignal<keyof typeof PROBLEM | null>(null);
   const shownParts = createMemo(() => parts(props.run.transcript));
+  const textOf = (at: number) => {
+    const part = shownParts()[at];
+    return part?.kind === "text" ? part.text : "";
+  };
+  const stepsOf = (at: number) => {
+    const part = shownParts()[at];
+    return part?.kind === "work" ? part.steps : [];
+  };
   const lookup = (id: string) => {
     const c = cited().found.find((x) => x.id === id);
-    return c
-      ? { number: c.number, label: `${c.source.title}: ${c.block.text.slice(0, 160)}` }
-      : null;
+    return c ? { number: c.number, label: `${c.title}: ${c.text.slice(0, 160)}` } : null;
   };
   let text!: HTMLDivElement;
   // Marks the numbers in the text whose passage is on show.
   createEffect(() => {
     const id = open();
+    // The text is drawn again when it changes, and its markers with it.
+    shownParts();
+    cited();
     for (const mark of text.querySelectorAll<HTMLElement>("a.md-cite")) {
       const on = id !== null && mark.getAttribute("href") === `nagi:cite/${id}`;
       mark.toggleAttribute("data-open", on);
@@ -128,10 +137,13 @@ export function Reply(props: { run: AgentRun; onOpenUrl: (url: string) => void }
   const go = async (c: Citation) => {
     setOpen(c.id);
     setProblem(null);
-    const { source } = c.source;
-    const result = await reveal({ url: source.url, text: c.block.text, tabId: c.source.tabId });
+    if (!c.text) {
+      props.onOpenUrl(c.url);
+      return;
+    }
+    const result = await reveal({ url: c.url, text: c.text, tabId: c.tabId });
     if (open() !== c.id) return;
-    if (result !== "shown") setProblem(result);
+    if (result === "changed" || result === "failed") setProblem(result);
   };
   const goTo = (id: string) => {
     const c = cited().found.find((x) => x.id === id);
@@ -143,38 +155,37 @@ export function Reply(props: { run: AgentRun; onOpenUrl: (url: string) => void }
     <div
       class="cv-reply"
       ref={text}
+      aria-busy={isActive(props.run.state)}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !open()) return;
         e.stopPropagation();
+        stopReveal();
         setOpen(null);
         setProblem(null);
       }}
     >
-      <For each={shownParts()}>
+      {/* By position, so what is already on screen stays when more arrives. */}
+      <Index each={shownParts()}>
         {(part, i) => (
-          <Switch>
-            <Match when={part.kind === "text" && part}>
-              {(p) => (
-                <MarkdownText
-                  class="cv-text"
-                  source={p().text}
-                  onOpenUrl={props.onOpenUrl}
-                  cite={lookup}
-                  onCite={goTo}
-                />
-              )}
-            </Match>
-            <Match when={part.kind === "work" && part}>
-              {(p) => (
-                <Work
-                  steps={p().steps}
-                  live={isActive(props.run.state) && i() === shownParts().length - 1}
-                />
-              )}
-            </Match>
-          </Switch>
+          <Show
+            when={part().kind === "text"}
+            fallback={
+              <Work
+                steps={stepsOf(i)}
+                live={isActive(props.run.state) && i === shownParts().length - 1}
+              />
+            }
+          >
+            <MarkdownText
+              class="cv-text"
+              source={textOf(i)}
+              onOpenUrl={props.onOpenUrl}
+              cite={lookup}
+              onCite={goTo}
+            />
+          </Show>
         )}
-      </For>
+      </Index>
       <For each={answered()}>
         {(q) => (
           <p class="cv-answered">

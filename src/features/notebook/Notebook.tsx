@@ -24,6 +24,8 @@ export function Notebook(props: {
   /** Covers the page instead of sitting beside it. */
   full: boolean;
   onFull: (full: boolean) => void;
+  /** Hides the notebook, where there is something behind it. */
+  onClose?: () => void;
   onOpenUrl: (url: string) => void;
   /** Goes to Build, where an unsent request is ready. */
   onBuild: () => void;
@@ -111,6 +113,7 @@ export function Notebook(props: {
             <Library
               workspaceId={props.workspaceId}
               compact={!props.full}
+              onClose={props.onClose}
               onOpen={(notebookId, noteId) => openPage(notebookId, noteId ?? null)}
             />
           }
@@ -122,6 +125,7 @@ export function Notebook(props: {
                 noteId={session.openNoteId}
                 full={props.full}
                 onFull={props.onFull}
+                onClose={props.onClose}
                 onOpenUrl={props.onOpenUrl}
                 onBuild={props.onBuild}
               />

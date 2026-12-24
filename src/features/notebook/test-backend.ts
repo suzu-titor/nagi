@@ -111,6 +111,7 @@ export function backend(books: Notebook[], notes: Note[]) {
         version: "1",
         reason: null,
         readingReason: null,
+        helpersReason: null,
         models: [],
       },
     ],

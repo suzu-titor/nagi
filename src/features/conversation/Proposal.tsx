@@ -22,7 +22,9 @@ export function Proposal(props: {
   const [skipped, setSkipped] = createSignal<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const all = () => proposal.latest?.files ?? [];
+  // Reading a failed resource throws, which would hide the message below.
+  const shown = () => (proposal.error ? undefined : proposal.latest);
+  const all = () => shown()?.files ?? [];
   const chosen = createMemo(
     () =>
       new Set(
@@ -81,7 +83,7 @@ export function Proposal(props: {
           </button>
         </p>
       </Show>
-      <Show when={!proposal.error && proposal.latest}>
+      <Show when={shown()}>
         {(p) => <DiffView diff={p().diff} chosen={chosen()} onChoose={choose} note={note} closed />}
       </Show>
       <p class="cv-hint">
@@ -97,7 +99,7 @@ export function Proposal(props: {
       <div class="cv-actions" data-decide>
         <Button
           kind="primary"
-          disabled={busy() || chosen().size === 0 || conflicts().length > 0}
+          disabled={busy() || !shown() || chosen().size === 0 || conflicts().length > 0}
           onClick={() =>
             void handle(() => call("agent_accept", { runId: props.run.id, paths: [...chosen()] }))
           }

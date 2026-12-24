@@ -1,11 +1,13 @@
 import { saveSession, session, setSession, tabs } from "../../lib/app-state";
 import type { Layout } from "../../lib/contracts";
-import { setPreviewingProposal } from "../build";
+import { previewFrom } from "../build";
+import { suitMode } from "../conversation";
 import type { ShellActions } from "./types";
 import { openTool, setFocusedSide, setNarrowPane, showTalk, uncoverPage } from "./view";
 
 export function goToLayout(layout: Layout): void {
   setSession("layout", layout);
+  suitMode();
   setNarrowPane("document");
   saveSession();
 }
@@ -43,9 +45,9 @@ export function goToBuild(focusComposer: () => void): void {
   focusComposer();
 }
 
-/** Opens Build's preview from proposed changes. The preview says what it shows. */
-export function previewProposal(): void {
+/** Shows a run's proposed files in Build's preview. The preview says what it shows. */
+export function previewProposal(runId: string): void {
   if (session.layout !== "build") goToLayout("build");
   openTool("preview");
-  setPreviewingProposal(true);
+  void previewFrom(runId);
 }

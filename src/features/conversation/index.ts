@@ -11,7 +11,7 @@ export {
 export { Conversation, type ConversationProps } from "./Conversation";
 export { sourceId, toNote } from "./citations";
 export { readPage, readSelection } from "./read";
-export { onRevealPage, type RevealResult, reveal } from "./reveal";
+export { onRevealPage, type RevealResult, reveal, stopReveal } from "./reveal";
 export {
   activeRun,
   addCapture,
@@ -29,6 +29,7 @@ export {
   runs,
   setOutcome,
   showWorkspace,
+  suitMode,
   threadId,
 } from "./state";
 export { isActive, replyText } from "./turn";

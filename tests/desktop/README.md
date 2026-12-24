@@ -1,0 +1,32 @@
+# Desktop tests
+
+These drive the built app through WebView2's debugging port, on a disposable
+data folder, with no internet and no real assistant.
+
+Build once with `pnpm build` (or set `NAGI_EXE`), then run one part:
+
+    node --test --test-reporter=spec tests/desktop/reading.mjs
+
+All parts, two at a time (use 1 when memory is short):
+
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,reading,delegation,review,restart,upgrade,keyboard,failures}.mjs
+
+Pictures and logs go to `.local/desktop/<part>`.
+
+| File             | What it proves                                                                                                                 | Simulated CLI     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| `journey.mjs`    | Article to summary, follow-up, note, Build draft, two concurrent helpers, partial accept, return and restart                   | yes               |
+| `reading.mjs`    | Asking without Git or trust, citations, changed pages, unknown ids, two tabs, navigation during a read, separate conversations | yes               |
+| `delegation.mjs` | Simultaneous permission questions, one cancelled helper                                                                        | yes               |
+| `review.mjs`     | Stale and overlapping changes, the project left alone                                                                          | yes               |
+| `restart.mjs`    | A CLI that reports tools, noise, crashes, sign-out, a killed app                                                               | yes               |
+| `upgrade.mjs`    | A copy of an old database keeps notes and runs (`NAGI_OLD_DB`, default `.local/fixtures/cycle1.db`)                            | no runs           |
+| `keyboard.mjs`   | Keyboard-only use and accessible names at two widths                                                                           | yes               |
+| `failures.mjs`   | Offline, refused addresses, no assistant installed, damaged database                                                           | no runs           |
+| `check-cli.mjs`  | The simulated CLI itself. Needs no app                                                                                         | it is the subject |
+
+Selectors for the window around the conversation are in `ui.mjs`.
+
+The simulated CLI (`simulated-claude-cli/`) is not Claude Code. It shows that
+Nagi handles what it is sent, not that a real provider behaves this way. Words
+in a request choose its path; the list is at the top of the file.

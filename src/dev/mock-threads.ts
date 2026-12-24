@@ -110,6 +110,7 @@ const tool = (name: string, detail: string): AgentItem => ({ kind: "tool", name,
 export function threadHandlers(workspaces: string[], readingTab: string): Handlers {
   const [tide, lantern] = workspaces;
   const threads: { thread: Thread; draft: ThreadDraft; runs: AgentRun[] }[] = [];
+  const prompts = new Map<string, string>();
 
   const add = (
     workspaceId: string,
@@ -134,6 +135,7 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
   const run = (
     entry: (typeof threads)[number],
     patch: Partial<AgentRun> & Pick<AgentRun, "text">,
+    prompt?: string,
   ): AgentRun => {
     const made: AgentRun = {
       id: id("run"),
@@ -142,8 +144,8 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
       mode: "ask",
       provider: "claude",
       model: null,
-      prompt: patch.text,
       context: [],
+      earlier: [],
       target: null,
       state: "done",
       message: null,
@@ -151,12 +153,15 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
       approvals: [],
       seq: 0,
       review: "none",
+      reported: true,
       acceptedPaths: [],
+      queuedAt: entry.thread.updatedAt,
       startedAt: entry.thread.updatedAt,
       endedAt: entry.thread.updatedAt + 9_000,
       ...patch,
     };
     made.seq = made.transcript.length;
+    prompts.set(made.id, prompt ?? made.text);
     entry.runs.push(made);
     return made;
   };
@@ -252,22 +257,30 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
     threads.flatMap((t) => t.runs).find((r) => r.id === runId) ?? missing();
   const active = (r: AgentRun) =>
     r.state === "queued" || r.state === "running" || r.state === "waiting";
-  const openReview = (threadId: string) =>
+  /** A conversation's runs and its helpers'. */
+  const family = (threadId: string) =>
     threads
       .filter((t) => t.thread.id === threadId || t.thread.parentThreadId === threadId)
-      .some((t) => t.runs.some((r) => r.review === "open"));
+      .flatMap((t) => t.runs);
+  const openReview = (threadId: string) => family(threadId).some((r) => r.review === "open");
   const changed = (threadId: string) =>
     void emit("thread:changed", { workspaceId: entryOf(threadId).thread.workspaceId, threadId });
 
+  /** Every event of a run has the next number. */
+  const tell = (r: AgentRun, e: Record<string, unknown>) => {
+    r.seq += 1;
+    void emit("agent:event", {
+      runId: r.id,
+      threadId: r.threadId,
+      at: Date.now(),
+      seq: r.seq,
+      ...e,
+    } as unknown as AgentEvent);
+  };
+
   /** Plays a written reply back a few words at a time. */
   const play = (r: AgentRun, reply: string, review: AgentRun["review"] = "none") => {
-    const send = (e: Record<string, unknown>) =>
-      void emit("agent:event", {
-        runId: r.id,
-        threadId: r.threadId,
-        at: Date.now(),
-        ...e,
-      } as unknown as AgentEvent);
+    const send = (e: Record<string, unknown>) => tell(r, e);
     const words = reply.split(/(?<= )/);
     const step = () => {
       if (!active(r)) return;
@@ -276,8 +289,7 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
         const last = r.transcript.at(-1);
         if (last?.kind === "text") last.text += part;
         else r.transcript.push(text(part));
-        r.seq += 1;
-        send({ kind: "text", seq: r.seq, text: part });
+        send({ kind: "text", text: part });
         setTimeout(step, 60);
         return;
       }
@@ -291,7 +303,9 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
     }, 400);
   };
   const begin = (
-    args: Pick<AgentRun, "threadId" | "provider" | "model" | "text" | "prompt" | "context">,
+    args: Pick<AgentRun, "threadId" | "provider" | "model" | "text" | "context" | "earlier"> & {
+      prompt: string;
+    },
     patch: Partial<AgentRun>,
   ) => {
     const entry = entryOf(args.threadId);
@@ -300,14 +314,14 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
     }
     if (entry.runs.length === 0) entry.thread.title = args.text.slice(0, 60);
     entry.thread.updatedAt = Date.now();
-    const { threadId: _, ...rest } = args;
-    return run(entry, {
-      ...rest,
-      ...patch,
+    const { threadId: _, prompt, ...rest } = args;
+    const fresh = {
       state: "queued",
-      startedAt: Date.now(),
+      queuedAt: Date.now(),
+      startedAt: null,
       endedAt: null,
-    });
+    } as const;
+    return run(entry, { ...rest, ...patch, ...fresh }, prompt);
   };
 
   return {
@@ -319,6 +333,9 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
           ...t.thread,
           state: t.runs.at(-1)?.state ?? null,
           reviewOpen: openReview(t.thread.id),
+          needsAnswer: family(t.thread.id).some((r) => r.approvals.some((q) => !q.answer)),
+          helpersActive: family(t.thread.id).filter((r) => r.threadId !== t.thread.id && active(r))
+            .length,
         })),
     thread_create: ({ workspaceId }) => {
       const made = add(workspaceId, "New conversation", 0).thread;
@@ -350,6 +367,7 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
         version: "mock",
         reason: null,
         readingReason: null,
+        helpersReason: null,
         models: [
           { id: "opus", name: "Opus" },
           { id: "sonnet", name: "Sonnet" },
@@ -364,11 +382,17 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
         reason: null,
         readingReason:
           "Codex can't turn off its tools, so Nagi uses it only for building. Choose Claude Code to ask questions.",
+        helpersReason: "Codex can't hand work to helpers from Nagi yet.",
         models: [],
       },
     ],
-    ask_rules: () =>
-      "Answer from the attached sources and cite them. You have no tools. (Mock text.)",
+    run_rules: ({ mode, helpers }) => {
+      if (mode === "ask") {
+        return "Answer from the attached sources and cite them. You have no tools. (Mock text.)";
+      }
+      return helpers ? "You can hand tasks to up to two helpers at a time. (Mock text.)" : "";
+    },
+    run_prompt: ({ runId }) => prompts.get(runId) ?? missing(),
     ask_start: ({ target, ...args }) => {
       const r = begin(args, { mode: "ask", target });
       const label = args.context.find((c) => c.kind === "page" || c.kind === "selection");
@@ -402,28 +426,14 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
     agent_cancel: ({ runId }) => {
       const r = runOf(runId);
       Object.assign(r, { state: "cancelled", endedAt: Date.now() });
-      void emit("agent:event", {
-        runId,
-        threadId: r.threadId,
-        at: Date.now(),
-        kind: "state",
-        state: "cancelled",
-        message: null,
-      });
+      tell(r, { kind: "state", state: "cancelled", message: null });
       return null;
     },
     agent_respond: ({ runId, requestId, allow }) => {
       const r = runOf(runId);
       const asked = r.approvals.find((q) => q.requestId === requestId) ?? missing();
       asked.answer = allow ? "allowed" : "refused";
-      void emit("agent:event", {
-        runId,
-        threadId: r.threadId,
-        at: Date.now(),
-        kind: "answered",
-        requestId,
-        answer: asked.answer,
-      });
+      tell(r, { kind: "answered", requestId, answer: asked.answer });
       play(r, "Ran the test. It passes, and it fails on the old bound.", "open");
       return null;
     },

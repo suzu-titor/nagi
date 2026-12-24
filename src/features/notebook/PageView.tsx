@@ -10,7 +10,7 @@ import {
 } from "solid-js";
 import type { ContextAttachment, Note, Notebook, PageSource } from "../../lib/contracts";
 import { Button, Icon, IconButton, type MenuItem, openMenu, showToast } from "../../ui";
-import { noteToAttachment, prepareBuild, reveal } from "../conversation";
+import { noteToAttachment, prepareBuild, reveal, stopReveal } from "../conversation";
 import { isSafeOpenUrl, MarkdownText } from "../markdown";
 import { adoptRuns, openAsks, startAsk } from "./asks";
 import { Contents, dragPage } from "./Contents";
@@ -34,6 +34,7 @@ export interface PageViewProps {
   noteId: string | null;
   full: boolean;
   onFull: (full: boolean) => void;
+  onClose?: () => void;
   onOpenUrl: (url: string) => void;
   onBuild: () => void;
 }
@@ -105,6 +106,17 @@ export function PageView(props: PageViewProps) {
           />
         </svg>
       </button>
+      <Show when={props.onClose}>
+        {(close) => (
+          <IconButton
+            icon="close"
+            size={14}
+            label="Hide notebook"
+            class="nb-close"
+            onClick={() => close()()}
+          />
+        )}
+      </Show>
     </header>
   );
 
@@ -197,7 +209,7 @@ function Sheet(
     const known = props.note.sources.some((s) => s.id === id);
     setShowing({ id, result: "opening" });
     const result = await reveal({ url, text: excerpt });
-    if (showing()?.id !== id) return;
+    if (result === "stopped" || showing()?.id !== id) return;
     setShowing({ id, result });
     if (known || result === "shown") return;
     showToast(
@@ -209,6 +221,7 @@ function Sheet(
   };
   const clear = () => {
     if (!showing()) return false;
+    stopReveal();
     mark(null);
     setShowing(null);
     return true;

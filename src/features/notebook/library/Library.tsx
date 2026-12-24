@@ -39,6 +39,8 @@ export function Library(props: {
   workspaceId: string;
   /** The pane is beside a page. The layout follows its width, so nothing here needs it. */
   compact: boolean;
+  /** Hides the notebook, where there is something behind it. */
+  onClose?: () => void;
   onOpen: (notebookId: string, noteId?: string) => void;
 }) {
   let root!: HTMLElement;

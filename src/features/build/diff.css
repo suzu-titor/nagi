@@ -1,6 +1,26 @@
 /* A file per row, each opening in place. */
-.diff details {
+.diff-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border-bottom: 1px solid var(--line);
+}
+.diff[data-choose] .diff-file {
+  grid-template-columns: 24px minmax(0, 1fr);
+}
+.diff-file > input {
+  position: sticky;
+  top: 10px;
+  align-self: start;
+  justify-self: start;
+  margin: 10px 0 0;
+}
+.diff-more {
+  min-height: 28px;
+  margin: 0 0 8px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .diff summary {
   position: sticky;

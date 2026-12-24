@@ -67,10 +67,17 @@ export function adoptRuns(noteId: string): void {
   }
 }
 
+/** A short name for a piece of text, so two passages of one page stay apart. */
+const nameFor = (text: string) => {
+  let hash = 5381;
+  for (let i = 0; i < text.length; i += 1) hash = (hash * 33 + text.charCodeAt(i)) >>> 0;
+  return hash.toString(36);
+};
+
 /** Part of a page, with only the sources that part cites. */
-export const partOf = (note: Note, content: string, part = "part"): ContextAttachment => ({
+export const partOf = (note: Note, content: string): ContextAttachment => ({
   kind: "note",
-  id: `${note.id}:${part}`,
+  id: `${note.id}:${nameFor(content)}`,
   title: nameOf(note),
   content,
   sources: citedIn(content, unwrap(note).sources),
@@ -145,12 +152,11 @@ export function replyForPage(
   have: readonly PageSource[],
 ): { body: string; sources: PageSource[] } {
   const made = toNote(text, context);
-  const offered = context.flatMap((c) => (c.kind === "note" ? c.sources : []));
   const added: PageSource[] = [];
   const same = (a: PageSource) => (b: PageSource) => a.url === b.url && a.excerpt === b.excerpt;
   const body = made.body.replace(CITE, (marker, id: string) => {
     if (have.some((s) => s.id === id) || added.some((s) => s.id === id)) return marker;
-    const source = [...made.sources, ...offered].find((s) => s.id === id);
+    const source = made.sources.find((s) => s.id === id);
     if (!source) return "";
     // The same passage keeps one number however often it is cited.
     const twin = source.excerpt ? [...have, ...added].find(same(source)) : undefined;

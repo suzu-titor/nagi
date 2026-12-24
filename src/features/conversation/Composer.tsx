@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onMount, Show } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { tabs, workspace } from "../../lib/app-state";
 import type { AgentProvider, ContextAttachment, Note } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
@@ -9,21 +9,30 @@ import { readPage } from "./read";
 import {
   activeRun,
   addContext,
+  carryOn,
   chosenProvider,
   composerFocus,
   continuedRun,
   draft,
+  leftOut,
   loadProviders,
   newRecipient,
   notice,
   patchDraft,
   providers,
+  putBack,
   removeContext,
+  runs,
   send,
   sending,
   setNotice,
+  share,
+  takeFocus,
   turn,
+  undecidedRun,
+  unready,
 } from "./state";
+import { contextKey, isActive } from "./turn";
 
 const MODES = [
   { value: "ask", label: "Ask" },
@@ -46,14 +55,9 @@ function PasteBox(props: { onDone: () => void }) {
   const add = () => {
     const content = text().trim();
     if (!content) return;
-    addContext({
-      kind: "note",
-      id: crypto.randomUUID(),
-      title: "Pasted text",
-      content,
-      sources: [],
-    });
-    props.onDone();
+    const item = { kind: "note", id: crypto.randomUUID(), title: "Pasted text" } as const;
+    // Without room for it, the text stays here and the reason shows above.
+    if (addContext({ ...item, content, sources: [] })) props.onDone();
   };
   return (
     <div class="cv-paste">
@@ -89,19 +93,21 @@ export function Composer(props: {
   onOpenUrl: (url: string) => void;
   onTrust: () => void;
 }) {
+  let root!: HTMLElement;
   let box!: HTMLTextAreaElement;
   const [over, setOver] = createSignal(false);
   const [exact, setExact] = createSignal(false);
   const [pasting, setPasting] = createSignal(false);
   const [picking, setPicking] = createSignal<Command[] | null>(null);
-  const [shared, setShared] = createSignal<string | null>(null);
+  /** Stop takes Send's place, so the second half of a double click must not press it. */
+  const [canStop, setCanStop] = createSignal(false);
 
   onMount(() => {
     if (!providers()) void loadProviders().catch((e) => setNotice(message(e)));
   });
   createEffect(
-    on(composerFocus, (n) => {
-      if (n > 0) requestAnimationFrame(() => box.focus());
+    on(composerFocus, () => {
+      if (takeFocus()) requestAnimationFrame(() => box.focus());
     }),
   );
   const grow = () => {
@@ -118,9 +124,20 @@ export function Composer(props: {
     ),
   );
 
+  createEffect(
+    on(
+      () => activeRun()?.id,
+      (id) => {
+        setCanStop(false);
+        if (!id) return;
+        const wait = setTimeout(() => setCanStop(true), 500);
+        onCleanup(() => clearTimeout(wait));
+      },
+    ),
+  );
+
   const building = () => draft().mode === "build";
   const using = chosenProvider;
-  const recipient = () => (newRecipient()?.id === shared() ? undefined : newRecipient());
   /** Why Send is off, when the reason is not simply an empty box. */
   const blocked = (): { text: string; action?: { label: string; run: () => void } } | null => {
     const all = providers();
@@ -138,7 +155,7 @@ export function Composer(props: {
     const p = using();
     if (!p) {
       return {
-        text: `No assistant is ready. ${all.flatMap((x) => (x.reason ? [x.reason] : [])).join(" ")}`,
+        text: unready(draft().mode),
         action: { label: "Check again", run: () => void loadProviders().catch(() => {}) },
       };
     }
@@ -147,10 +164,24 @@ export function Composer(props: {
     return turn().problem ? { text: turn().problem as string } : null;
   };
   const ready = () =>
-    !!using() && !blocked() && !recipient() && draft().text.trim() !== "" && !sending();
+    !!using() && !blocked() && !newRecipient() && draft().text.trim() !== "" && !sending();
 
   const submit = () => {
-    if (ready() && !activeRun()) void send().then(() => box.focus());
+    if (!ready() || activeRun()) return;
+    void send().then(() => {
+      // The person may already be writing somewhere else.
+      const at = document.activeElement;
+      if (!at || at === document.body || root.contains(at)) box.focus();
+    });
+  };
+
+  /** Everything from before, not only what fits now: the rest would move up. */
+  const leaveEarlier = () => {
+    const done = runs().filter((r) => !isActive(r.state));
+    removeContext(
+      ...done.flatMap((r) => [r.id, ...r.context.map(contextKey)]),
+      ...turn().reports.map(contextKey),
+    );
   };
 
   const chooseNote = async () => {
@@ -221,7 +252,7 @@ export function Composer(props: {
   const choose = (e: MouseEvent & { currentTarget: HTMLElement }) =>
     openMenu(
       e.currentTarget,
-      "Assistant",
+      "Provider",
       (providers() ?? []).flatMap((p) => {
         const why = p.reason ?? (building() ? null : p.readingReason);
         const pick = (model: string | null) => () => patchDraft({ provider: p.id, model });
@@ -248,6 +279,7 @@ export function Composer(props: {
 
   return (
     <section
+      ref={root}
       class="cv-composer"
       aria-label="Write a message"
       data-over={over() ? "" : undefined}
@@ -258,6 +290,7 @@ export function Composer(props: {
       }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => {
+        if (!hasAttachmentDrag(e)) return;
         e.preventDefault();
         setOver(false);
         const dropped: ContextAttachment | null = readDroppedAttachment(e);
@@ -265,12 +298,14 @@ export function Composer(props: {
       }}
     >
       <Show when={notice()}>
-        {(text) => (
+        {(said) => (
           <p class="cv-notice" role="alert">
-            {text()}
-            <button type="button" class="cv-link" onClick={() => setPasting(true)}>
-              Paste text instead
-            </button>
+            {said().text}
+            <Show when={said().paste}>
+              <button type="button" class="cv-link" onClick={() => setPasting(true)}>
+                Paste text instead
+              </button>
+            </Show>
           </p>
         )}
       </Show>
@@ -288,25 +323,23 @@ export function Composer(props: {
           </p>
         )}
       </Show>
-      <Show when={recipient()}>
-        {(p) => (
+      <Show when={newRecipient()}>
+        {(next) => (
           <div class="cv-notice" role="alert">
             <span>
-              {p().name} has not seen this conversation. Sending shares{" "}
-              {turn().earlier.length + turn().carried.length} earlier items with it.
+              {next().provider.name} has not seen all of this conversation. Sending shares{" "}
+              {next().keys.length === 1 ? "1 earlier item" : `${next().keys.length} earlier items`}{" "}
+              with it.
             </span>
-            <button type="button" class="cv-link" onClick={() => setShared(p().id)}>
-              Share with {p().name}
-            </button>
             <button
               type="button"
               class="cv-link"
-              onClick={() => {
-                for (const run of turn().earlier) removeContext(run.id);
-                for (const item of turn().carried) removeContext(`${item.kind}:${item.id}`);
-              }}
+              onClick={() => share(next().provider.id, next().keys)}
             >
-              Leave them out
+              Share with {next().provider.name}
+            </button>
+            <button type="button" class="cv-link" onClick={leaveEarlier}>
+              Leave earlier messages out
             </button>
           </div>
         )}
@@ -315,7 +348,6 @@ export function Composer(props: {
         <PasteBox
           onDone={() => {
             setPasting(false);
-            setNotice(null);
             box.focus();
           }}
         />
@@ -336,7 +368,13 @@ export function Composer(props: {
           }}
         />
         <div class="cv-bar">
-          <button type="button" class="cv-add" aria-haspopup="menu" onClick={add}>
+          <button
+            type="button"
+            class="cv-add"
+            aria-label="Add to this message"
+            aria-haspopup="menu"
+            onClick={add}
+          >
             <Icon name="plus" />
             <span class="cv-wide">Add</span>
           </button>
@@ -355,7 +393,7 @@ export function Composer(props: {
             onClick={choose}
           >
             <span>
-              {using() ? destination(using() as AgentProvider, draft().model) : "Assistant"}
+              {using() ? destination(using() as AgentProvider, draft().model) : "Provider"}
             </span>
             <Icon name="down" size={12} />
           </button>
@@ -369,6 +407,7 @@ export function Composer(props: {
           >
             {(run) => (
               <Button
+                disabled={!canStop()}
                 onClick={() => void call("agent_cancel", { runId: run().id }).catch(() => {})}
               >
                 Stop
@@ -379,18 +418,39 @@ export function Composer(props: {
       </div>
       <div class="cv-terms">
         <Show when={building()}>
-          <label>
+          <label title={using()?.helpersReason ?? undefined}>
             <input
               type="checkbox"
-              checked={draft().helpers}
+              disabled={!!using()?.helpersReason}
+              checked={draft().helpers && !using()?.helpersReason}
               onChange={(e) => patchDraft({ helpers: e.currentTarget.checked })}
             />
             Can hand work to helpers
           </label>
+          <Show
+            when={undecidedRun()}
+            fallback={
+              <span>
+                Works in a separate copy. Commands you allow still run with your own rights.
+              </span>
+            }
+          >
+            <span>
+              {continuedRun()
+                ? "Carries on from the changes that wait for your decision."
+                : "Starts from the project, without the changes that wait for your decision."}{" "}
+              <button type="button" class="cv-link" onClick={() => carryOn(!continuedRun())}>
+                {continuedRun() ? "Start from the project instead" : "Carry on from them instead"}
+              </button>
+            </span>
+          </Show>
+        </Show>
+        <Show when={leftOut().length > 0}>
           <span>
-            {continuedRun()
-              ? "Carries on from the changes that wait for your decision."
-              : "Works in a separate copy. Commands you allow still run with your own rights."}
+            {leftOut().length} left out{" "}
+            <button type="button" class="cv-link" onClick={putBack}>
+              Put back
+            </button>
           </span>
         </Show>
         <Show when={draft().text.trim() || turn().context.length + turn().earlier.length > 0}>

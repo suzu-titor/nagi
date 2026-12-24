@@ -213,6 +213,9 @@ const handlers: Handlers = {
     sessions.set(workspaceId, state);
     return null;
   },
+  app_ready: () => null,
+  app_appearance: () => null,
+  storage_recovery: () => null,
   settings_load: () => settings,
   settings_save: (args) => {
     settings = args.settings;

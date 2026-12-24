@@ -1,4 +1,4 @@
-import { createEffect, createMemo, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { runtime, saveSession, session, setSession, tabs } from "../../lib/app-state";
 import type { RightPanel } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
@@ -47,6 +47,8 @@ import {
 import { isBrowsing } from "./workspaces";
 
 const DEFAULTS = defaultSession().panels;
+/** From this width the tabs and a side panel fit beside a page. */
+const BOTH_SIDES = 1100;
 const PANEL_NAMES = { notebook: "Notebook", agent: "Ask Nagi" } as const;
 
 /** Browse and Research: the toolbar, tabs, the page and whatever sits beside it. */
@@ -63,7 +65,25 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     const open = narrowPane();
     return open === "notebook" || open === "agent" ? open : null;
   });
-  const showRail = () => props.shown && (narrow() ? narrowPane() === "tabs" : panels().railOpen);
+  /**
+   * A small window has room for the page and one side. The tabs step aside while
+   * a panel is open, and come back with it closed or when asked for.
+   */
+  const tight = () => !narrow() && !!rightPanel() && size().width < BOTH_SIDES;
+  const [railAnyway, setRailAnyway] = createSignal(false);
+  createEffect(() => {
+    if (!tight()) setRailAnyway(false);
+  });
+  const railOpen = () => panels().railOpen && (!tight() || railAnyway());
+  const showRail = () => props.shown && (narrow() ? narrowPane() === "tabs" : railOpen());
+  props.shell.rail.isOpen = railOpen;
+  props.shell.rail.toggle = () => {
+    if (tight() && panels().railOpen) setRailAnyway((v) => !v);
+    else {
+      patchPanels({ railOpen: !panels().railOpen });
+      setRailAnyway(true);
+    }
+  };
   /** The notebook covers the page, which stays exactly as it was underneath. */
   const covered = () => !narrow() && rightPanel() === "notebook" && session.notebookFull;
   const showDocument = () =>
@@ -72,11 +92,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     (!narrow() || narrowPane() === "document" || narrowPane() === "tool");
 
   const columns = createMemo(() =>
-    fitColumns(
-      size().width,
-      panels().railOpen ? panels().rail : 0,
-      rightPanel() ? panels().right : 0,
-    ),
+    fitColumns(size().width, railOpen() ? panels().rail : 0, rightPanel() ? panels().right : 0),
   );
   const documentWidth = () => {
     if (narrow()) return size().width;
@@ -272,10 +288,10 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             <Show when={!narrow()}>
               <IconButton
                 icon="rail"
-                label={panels().railOpen ? "Hide sidebar" : "Show sidebar"}
-                aria-expanded={panels().railOpen}
+                label={railOpen() ? "Hide sidebar" : "Show sidebar"}
+                aria-expanded={railOpen()}
                 aria-controls="nagi-rail"
-                onClick={props.shell.toggleRail}
+                onClick={() => props.shell.toggleRail()}
               />
             </Show>
             <IconButton
@@ -419,12 +435,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
           style={narrow() || covered() ? undefined : { width: `${columns().right}px` }}
           onKeyDown={onPanelKey}
         >
-          <Show when={rightPanel() === "notebook" && !narrow() && !covered()}>
-            <header class="sh-panel-bar">
-              <h2>Notebook</h2>
-              <IconButton icon="close" size={14} label="Hide panel" onClick={closePanel} />
-            </header>
-          </Show>
           <Show when={rightPanel() === "agent"}>
             <header class="sh-panel-bar" data-talk>
               <h2 title={conversationTitle()}>{conversationTitle()}</h2>
@@ -448,6 +458,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                   setSession("notebookFull", full);
                   saveSession();
                 }}
+                onClose={narrow() || covered() ? undefined : closePanel}
                 onOpenUrl={openUrl}
                 onBuild={props.shell.continueInBuild}
               />
