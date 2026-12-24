@@ -36,8 +36,19 @@ const MAX_SHARED_DIFF: usize = 60_000;
 const MAX_TASK: usize = MAX_PROMPT / 2;
 const MAX_NAMED_FILES: usize = 50;
 
-/// One line without parentheses, so it survives a `.cmd` installation.
-pub const LEAD_PROMPT: &str = "You have helper tools mcp__nagi__delegate, mcp__nagi__wait_for_helpers, mcp__nagi__read_helper and mcp__nagi__take_changes for independent subtasks. Use helpers only when a task splits cleanly into parallel pieces. Each helper runs in its own separate copy of the project and does not see your conversation, so state everything it needs in the task. Wait for your helpers before you finish. Long reports and diffs are cut to fit one reply, and read_helper returns the rest. Pull in any changes you want with take_changes, and give a single clear summary at the end.";
+/// What every build is told. One line without parentheses or quotes, so it
+/// survives a `.cmd` installation.
+macro_rules! build_prompt {
+    () => {
+        "You work in a separate copy of the project. Nothing reaches the project itself until the person has looked at your changes, so leave them uncommitted. Read, Glob, Grep, Edit and Write need no permission, so read and change files with them. The person has to read and approve every other command before it runs. Run only commands the work needs, such as its tests, keep each one short, and never write or edit files with a command. If a command is refused, do not look for another way to do the same thing. Go on without it, and say so at the end."
+    };
+}
+pub const BUILD_PROMPT: &str = build_prompt!();
+pub const LEAD_PROMPT: &str = concat!(
+    build_prompt!(),
+    " ",
+    "You have helper tools mcp__nagi__delegate, mcp__nagi__wait_for_helpers, mcp__nagi__read_helper and mcp__nagi__take_changes for independent subtasks. Use helpers only when a task splits cleanly into parallel pieces. Each helper runs in its own separate copy of the project and does not see your conversation, so state everything it needs in the task. Wait for your helpers before you finish. Long reports and diffs are cut to fit one reply, and read_helper returns the rest. Pull in any changes you want with take_changes, and give a single clear summary at the end."
+);
 
 const HELPER_PROMPT: &str = "You are a helper working on one focused task in your own copy of the project. Work only on the task below. You cannot delegate work to other helpers. When you finish, write a short report of what you changed and checked.";
 

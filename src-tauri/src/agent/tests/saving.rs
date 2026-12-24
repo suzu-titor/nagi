@@ -274,8 +274,10 @@ fn the_rules_that_are_shown_are_the_rules_that_are_sent() {
         let args = claude_build_args(Path::new("x"), None, helpers);
         sent(args, "--append-system-prompt")
     };
-    assert_eq!(build(true).as_deref(), Some(shown("build", true)));
-    assert_eq!((build(false), shown("build", false)), (None, ""));
+    for helpers in [true, false] {
+        assert_eq!(build(helpers).as_deref(), Some(shown("build", helpers)));
+    }
+    assert!(shown("build", true).starts_with(shown("build", false)));
     assert!(run_rules("other".into(), false).is_err());
 }
 

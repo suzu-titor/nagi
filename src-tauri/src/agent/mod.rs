@@ -113,6 +113,14 @@ pub(crate) fn quiet(program: &Path) -> Command {
     c
 }
 
+fn build_rules(helpers: bool) -> &'static str {
+    if helpers {
+        delegate::LEAD_PROMPT
+    } else {
+        delegate::BUILD_PROMPT
+    }
+}
+
 pub(crate) fn claude_build_args(
     mcp_config: &Path,
     model: Option<&str>,
@@ -157,9 +165,9 @@ pub(crate) fn claude_build_args(
             .join(",")
             .into(),
         );
-        args.push("--append-system-prompt".into());
-        args.push(delegate::LEAD_PROMPT.into());
     }
+    args.push("--append-system-prompt".into());
+    args.push(build_rules(helpers).into());
     args
 }
 
@@ -288,8 +296,7 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
 pub fn run_rules(mode: String, helpers: bool) -> Result<&'static str> {
     match mode.as_str() {
         "ask" => Ok(ask::ASK_RULES),
-        "build" if helpers => Ok(delegate::LEAD_PROMPT),
-        "build" => Ok(""),
+        "build" => Ok(build_rules(helpers)),
         _ => Err(AppError::Invalid("Choose ask or build mode.".into())),
     }
 }
