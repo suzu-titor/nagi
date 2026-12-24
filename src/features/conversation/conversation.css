@@ -620,6 +620,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 24px;
   color: var(--ink-2);
 }
 .cv-check {
