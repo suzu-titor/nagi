@@ -1,0 +1,91 @@
+# Acts on the main window of one process, so no other window is ever touched.
+#   back   size it and move it off-screen without activating it
+#   shot   save a picture of the window, including its web pages
+#   close  ask it to close, as the close button does
+param(
+  [Parameter(Mandatory)][int]$ProcessId,
+  [Parameter(Mandatory)][ValidateSet('back', 'shot', 'close')][string]$Do,
+  [string]$Out
+)
+$ErrorActionPreference = 'Stop'
+Add-Type -ReferencedAssemblies System.Drawing @'
+using System;
+using System.Drawing;
+using System.Text;
+using System.Runtime.InteropServices;
+
+public static class NagiTestWindow {
+  delegate bool Visit(IntPtr window, IntPtr data);
+  struct Rect { public int Left, Top, Right, Bottom; }
+
+  [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr data);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int length);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
+  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+  [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr context, uint flags);
+
+  public static IntPtr Find(uint process) {
+    SetProcessDpiAwarenessContext(new IntPtr(-4));
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((window, data) => {
+      uint owner;
+      GetWindowThreadProcessId(window, out owner);
+      var title = new StringBuilder(64);
+      if (owner != process || !IsWindowVisible(window)) return true;
+      GetWindowTextW(window, title, title.Capacity);
+      if (title.ToString() != "nagi") return true;
+      found = window;
+      return false;
+    }, IntPtr.Zero);
+    return found;
+  }
+
+  // 1280 by 800 at any display scale, even on a smaller screen such as CI's.
+  public static void Back(IntPtr window) {
+    if (IsIconic(window)) ShowWindow(window, 4);
+    double scale = GetDpiForWindow(window) / 96.0;
+    // Behind everything, not activated, and not clamped to the screen's size.
+    SetWindowPos(window, new IntPtr(1), -6000, 100, (int)(1280 * scale), (int)(800 * scale), 0x0010 | 0x0400);
+  }
+
+  public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+
+  public static void Save(IntPtr window, string file) {
+    Rect r;
+    GetWindowRect(window, out r);
+    using (var bitmap = new Bitmap(r.Right - r.Left, r.Bottom - r.Top)) {
+      using (var graphics = Graphics.FromImage(bitmap)) {
+        var context = graphics.GetHdc();
+        PrintWindow(window, context, 2);
+        graphics.ReleaseHdc(context);
+      }
+      bitmap.Save(file);
+    }
+  }
+}
+'@
+
+# The window appears a moment after the process starts.
+$deadline = (Get-Date).AddSeconds(30)
+do {
+  $window = [NagiTestWindow]::Find($ProcessId)
+  if ($window -ne [IntPtr]::Zero) { break }
+  Start-Sleep -Milliseconds 15
+} while ((Get-Date) -lt $deadline)
+if ($window -eq [IntPtr]::Zero) {
+  [Console]::Error.WriteLine("No Nagi window belongs to process $ProcessId.")
+  exit 1
+}
+
+switch ($Do) {
+  'back' { [NagiTestWindow]::Back($window) }
+  'shot' { [NagiTestWindow]::Save($window, $Out) }
+  'close' { [NagiTestWindow]::Close($window) }
+}
