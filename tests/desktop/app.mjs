@@ -11,6 +11,22 @@ const windowScript = join(import.meta.dirname, "window.ps1");
 
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
+const LOCAL = ["127.0.0.1", "localhost", "tauri.localhost", "ipc.localhost"];
+/**
+ * What WebView2 is started with. No address outside this computer resolves, so
+ * the tests never depend on the internet or reach it.
+ *
+ * WebView2 ignores these from the environment when the app runs as
+ * administrator. CI does, so it sets the same value as a policy.
+ */
+export const BROWSER_ARGUMENTS = [
+  "--remote-debugging-port=0",
+  // Without these an off-screen window stops drawing and running.
+  "--disable-features=CalculateNativeWinOcclusion",
+  "--disable-backgrounding-occluded-windows",
+  `--host-resolver-rules="${["MAP * ~NOTFOUND", ...LOCAL.map((host) => `EXCLUDE ${host}`)].join(" , ")}"`,
+].join(" ");
+
 /** Tries until `work` returns something truthy, and says what was awaited. */
 export async function until(work, what, ms = 15_000) {
   const end = Date.now() + ms;
@@ -80,8 +96,8 @@ async function connect(folder) {
   const file = join(folder, "EBWebView", "DevToolsActivePort");
   const port = await until(
     () => existsSync(file) && readFileSync(file, "utf8").split("\n")[0],
-    "the debugging port",
-    60_000,
+    "the debugging port, which stays closed when the app runs as administrator",
+    30_000,
   );
   return until(
     () => chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 10_000 }),
@@ -107,9 +123,8 @@ function released(data) {
  * @param options.output  folder for logs and screenshots
  * @param options.path    PATH the app sees
  * @param options.env     further variables, inherited by the app's children
- * @param options.offline make every address outside this computer unresolvable
  */
-export async function launch({ data, output, path, env = {}, offline = false }) {
+export async function launch({ data, output, path, env = {} }) {
   // Lets whoever shares this computer hold launches back, for example while
   // performance is being measured.
   const hold = process.env.NAGI_TEST_HOLD;
@@ -124,23 +139,12 @@ export async function launch({ data, output, path, env = {}, offline = false }) 
     rmSync(join(data, profile, "EBWebView", "DevToolsActivePort"), { force: true });
   }
 
-  const browserArgs = [
-    "--remote-debugging-port=0",
-    // Without these an off-screen window stops drawing and running.
-    "--disable-features=CalculateNativeWinOcclusion",
-    "--disable-backgrounding-occluded-windows",
-  ];
-  if (offline) {
-    const local = ["127.0.0.1", "localhost", "tauri.localhost", "ipc.localhost"];
-    const rules = ["MAP * ~NOTFOUND", ...local.map((host) => `EXCLUDE ${host}`)].join(" , ");
-    browserArgs.push(`--host-resolver-rules="${rules}"`);
-  }
   const log = openSync(join(output, "app.log"), "a");
   const child = spawn(exe, [], {
     env: environment(path, {
       ...env,
       NAGI_DATA_DIR: data,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: browserArgs.join(" "),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: BROWSER_ARGUMENTS,
     }),
     stdio: ["ignore", log, log],
   });

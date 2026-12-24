@@ -64,13 +64,12 @@ export function suite(name) {
      * Starts the app, ending one that is still running. `agent` puts the
      * simulated CLI on PATH; without it no agent is installed at all.
      */
-    async start({ agent = true, offline = false } = {}) {
+    async start({ agent = true } = {}) {
       await app?.kill();
       app = null;
       app = await launch({
         data,
         output,
-        offline,
         path: agent ? `${simulatedCli}${delimiter}${bare}` : bare,
         env: {
           SIMULATED_AGENT_NODE: process.execPath,
@@ -126,7 +125,7 @@ export function steps(t, run, { inOrder = false } = {}) {
   let broken = false;
   return async (name, work) => {
     let passed = false;
-    const skip = inOrder && broken ? "an earlier step failed" : false;
+    const skip = broken ? "an earlier step failed" : false;
     await t.test(name, { skip, timeout: 90_000 }, async () => {
       try {
         await work();
@@ -136,7 +135,8 @@ export function steps(t, run, { inOrder = false } = {}) {
         throw error;
       }
     });
-    if (!passed) broken = true;
+    // With no app running, it never started, and nothing after this can pass.
+    if (!passed && (inOrder || !run.app)) broken = true;
   };
 }
 

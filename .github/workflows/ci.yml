@@ -56,6 +56,12 @@ jobs:
         run: |
           $setup = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
           $folder = "$env:LOCALAPPDATA\nagi"
+          # This runner is an administrator, and there WebView2 takes test
+          # settings from policy only. The machine is thrown away afterwards.
+          $settings = node -e "import('./tests/desktop/app.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name nagi.exe -Value $settings -Force | Out-Null
           Start-Process $setup -ArgumentList '/S' -Wait
           $env:NAGI_EXE = "$folder\nagi.exe"
           if (-not (Test-Path $env:NAGI_EXE)) { throw "The installer did not put nagi.exe in place." }

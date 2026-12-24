@@ -34,10 +34,10 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
   const button = (name) => ui().getByRole("button", { name, exact: true });
   const request = () => ui().getByLabel("What should change?");
   /** The app, with the sample project open. Restarted only when needed. */
-  const inProject = async ({ agent = true, offline = false } = {}) => {
-    const wanted = `${agent} ${offline}`;
+  const inProject = async ({ agent = true } = {}) => {
+    const wanted = String(agent);
     if (!run.app || mode !== wanted) {
-      await run.start({ agent, offline });
+      await run.start({ agent });
       mode = wanted;
     }
     if (await ui().locator(".gr").isVisible()) {
@@ -86,13 +86,13 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
   };
 
   await scenario("starts offline and opens a project", async () => {
-    const project = await inProject({ agent: false, offline: true });
+    const project = await inProject({ agent: false });
     assert.equal(project.name, "Harbour tides");
   });
 
   await scenario("an unreachable site says so, and the tab recovers", async () => {
-    await inProject({ agent: false, offline: true });
-    // A real, reserved site: it fails only because the app is offline.
+    await inProject({ agent: false });
+    // A real, reserved site: it fails only because these tests are offline.
     await ui().locator("#nagi-address").fill("https://example.com/");
     await ui().keyboard.press("Enter");
     const alert = ui().locator(".browser-pane [role=alert]");
@@ -106,7 +106,7 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
   });
 
   await scenario("a file address is refused", async () => {
-    await inProject({ agent: false, offline: true });
+    await inProject({ agent: false });
     const file = join(run.root, "private.txt");
     writeFileSync(file, "Synthetic private text.");
     await ui().locator("#nagi-address").fill(pathToFileURL(file).href);
@@ -118,7 +118,7 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
   });
 
   await scenario("with no agent installed, Send is off and typing still works", async () => {
-    await inProject({ agent: false, offline: true });
+    await inProject({ agent: false });
     await assistant();
     const notice = ui().getByText("No agent is ready.");
     await notice.waitFor();
@@ -129,7 +129,7 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
   });
 
   await scenario("typed text survives the app being killed", async () => {
-    const project = await inProject({ agent: false, offline: true });
+    const project = await inProject({ agent: false });
     const workspaceId = project.id;
     const note = { workspaceId, title: "Before", body: "one", source: null };
     const { id } = await run.app.invoke("note_create", note);
