@@ -1,0 +1,34 @@
+import type { Note, PageSource } from "../../lib/contracts";
+import { editPage, withLatest } from "./pages";
+import { asParagraphs } from "./passage";
+
+/** What the editor offers once it has loaded. The rest of Nagi must not pull it in. */
+export interface EditorLink {
+  /** Puts text into a page that has been open here. False when it has not. */
+  insert(note: Note, text: string, sources: PageSource[], at: "cursor" | "end"): boolean;
+  hasCaret(noteId: string): boolean;
+  /** Forgets undo history, for example when the project changes. */
+  clear(): void;
+}
+
+let link: EditorLink | null = null;
+export const setEditorLink = (next: EditorLink) => {
+  link = next;
+};
+export const editorLink = () => link;
+
+/** Adds text to any page, through the editor when that has the page so it can be undone. */
+export function addToPage(
+  note: Note,
+  text: string,
+  sources: PageSource[],
+  at: "cursor" | "end",
+): void {
+  if (link?.insert(note, text, sources, at)) return;
+  const { body } = withLatest(note);
+  editPage(
+    note,
+    { body: `${body.trimEnd()}${asParagraphs(body.trimEnd(), body.trimEnd().length, text)}` },
+    sources,
+  );
+}

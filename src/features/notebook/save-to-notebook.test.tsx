@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { describe, expect, it, vi } from "vitest";
+import { backend, notebook, page, prepareDom, project, source } from "./test-backend";
+
+vi.mock("../../lib/ipc", async (original) => ({
+  ...(await original<typeof import("../../lib/ipc")>()),
+  call: vi.fn(),
+}));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+
+import { setSession, setWorkspace } from "../../lib/app-state";
+import { call } from "../../lib/ipc";
+import { liveEditor } from "./editor/PageEditor";
+import { Notebook, SaveToNotebook, saveToNotebook } from "./index";
+
+prepareDom();
+const REPLY = { title: "Two tides", body: "Two a day.[^cccccc]", sources: [source("cccccc")] };
+let count = 0;
+
+function setup(options: { mounted?: boolean; open?: boolean } = {}) {
+  count += 1;
+  const [b, n, m] = [`b${count}`, `n${count}`, `m${count}`];
+  const native = backend(
+    [notebook(b, "w1", "Tides")],
+    [page(n, "First.\n\nLast.", { notebookId: b }), page(m, "Elsewhere.", { notebookId: b })],
+  );
+  vi.mocked(call).mockImplementation(native.call as unknown as typeof call);
+  setWorkspace(project("w1"));
+  setSession(
+    options.open === false
+      ? { openNotebookId: null, openNoteId: null }
+      : { openNotebookId: b, openNoteId: n },
+  );
+  render(() => (
+    <>
+      {options.mounted !== false && (
+        <Notebook
+          workspaceId="w1"
+          full={true}
+          onFull={() => {}}
+          onOpenUrl={() => {}}
+          onBuild={() => {}}
+        />
+      )}
+      <SaveToNotebook />
+    </>
+  ));
+  return { native, b, n, m };
+}
+const save = async () =>
+  fireEvent.click(await screen.findByRole("button", { name: "Save to notebook" }));
+
+describe("saving to a notebook", () => {
+  it("offers the cursor of the open page first, and puts text and source there", async () => {
+    const { native, n } = setup();
+    await screen.findByRole("textbox", { name: "Page text" });
+    liveEditor()?.dispatch({ selection: { anchor: 6 } });
+    const saved = saveToNotebook(REPLY);
+    const first = await screen.findByRole("radio", { name: `At the cursor in “${n}”` });
+    expect((first as HTMLInputElement).checked).toBe(true);
+    await save();
+    expect(await saved).toBe(true);
+    expect(native.note(n)).toMatchObject({
+      body: "First.\n\nTwo a day.[^cccccc]\n\nLast.",
+      sources: [source("cccccc")],
+    });
+    expect(liveEditor()?.state.doc.toString()).toBe(native.note(n).body);
+  });
+
+  it("adds to the end of another page without opening it", async () => {
+    const { native, m } = setup();
+    await screen.findByRole("textbox", { name: "Page text" });
+    const saved = saveToNotebook(REPLY);
+    fireEvent.click(await screen.findByRole("radio", { name: new RegExp(`^${m}`) }));
+    await save();
+    expect(await saved).toBe(true);
+    expect(native.note(m).body).toBe("Elsewhere.\n\nTwo a day.[^cccccc]");
+  });
+
+  it("makes a notebook on the way, once, even when the page fails the first time", async () => {
+    const { native } = setup({ mounted: false, open: false });
+    const saved = saveToNotebook(REPLY);
+    fireEvent.click(await screen.findByRole("radio", { name: "New notebook" }));
+    fireEvent.input(await screen.findByRole("textbox", { name: "Notebook title" }), {
+      target: { value: "Moon" },
+    });
+    native.failing.add("note_create");
+    await save();
+    expect(await screen.findByText("The disk is full.")).toBeTruthy();
+    native.failing.clear();
+    await save();
+    expect(await saved).toBe(true);
+    expect(native.called("notebook_create")).toHaveLength(1);
+    expect(native.books.at(-1)?.title).toBe("Moon");
+    expect(native.notes.at(-1)).toMatchObject({ title: "Two tides", body: REPLY.body });
+  });
+
+  it("saves nothing when cancelled", async () => {
+    const { native } = setup({ mounted: false });
+    const saved = saveToNotebook(REPLY);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(await saved).toBe(false);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(native.called("note_create")).toEqual([]);
+    expect(native.called("note_update")).toEqual([]);
+  });
+});
