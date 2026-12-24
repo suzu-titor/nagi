@@ -45,9 +45,40 @@ pub struct GitStatus {
     pub files: Vec<GitFile>,
 }
 
-fn command(dir: &Path) -> Command {
+/// Where a Git command runs. A copy names its own Git folder: an agent can
+/// rewrite the `.git` file in its copy, and with it choose programs that Git
+/// would start without anyone being asked.
+#[derive(Clone, Copy)]
+pub struct Checkout<'a> {
+    root: &'a Path,
+    git_dir: Option<&'a Path>,
+}
+impl<'a> From<&'a Path> for Checkout<'a> {
+    fn from(root: &'a Path) -> Self {
+        Self {
+            root,
+            git_dir: None,
+        }
+    }
+}
+impl<'a> From<&'a PathBuf> for Checkout<'a> {
+    fn from(root: &'a PathBuf) -> Self {
+        root.as_path().into()
+    }
+}
+impl<'a> From<&'a Sandbox> for Checkout<'a> {
+    fn from(copy: &'a Sandbox) -> Self {
+        Self {
+            root: &copy.root,
+            git_dir: Some(&copy.git_dir),
+        }
+    }
+}
+
+fn command<'a>(at: impl Into<Checkout<'a>>) -> Command {
+    let at = at.into();
     let mut c = Command::new("git");
-    c.current_dir(plain(dir))
+    c.current_dir(plain(at.root))
         .args([
             "-c",
             "core.fsmonitor=false",
@@ -62,13 +93,26 @@ fn command(dir: &Path) -> Command {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C");
-    for inherited in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+    for inherited in [
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+    ] {
         c.env_remove(inherited);
+    }
+    if let Some(dir) = at.git_dir {
+        c.env("GIT_DIR", plain(dir))
+            .env("GIT_WORK_TREE", plain(at.root));
     }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        // CREATE_NO_WINDOW and ABOVE_NORMAL_PRIORITY_CLASS. In a power saving
+        // mode, Windows gives programs without a window its slowest cores, and
+        // someone is waiting for each of these short commands.
+        c.creation_flags(0x0800_0000 | 0x8000);
     }
     c
 }
@@ -91,12 +135,29 @@ fn checked(out: Output) -> Result<Vec<u8>> {
     }
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    checked(command(dir).args(args).output().map_err(missing)?)
+fn git<'a>(at: impl Into<Checkout<'a>>, args: &[&str]) -> Result<Vec<u8>> {
+    checked(command(at).args(args).output().map_err(missing)?)
 }
 
-fn git_line(dir: &Path, args: &[&str]) -> Result<String> {
-    Ok(String::from_utf8_lossy(&git(dir, args)?).trim().to_string())
+fn git_line<'a>(at: impl Into<Checkout<'a>>, args: &[&str]) -> Result<String> {
+    Ok(String::from_utf8_lossy(&git(at, args)?).trim().to_string())
+}
+
+/// Runs Git with something on its standard input.
+fn fed(mut command: Command, input: &[u8]) -> Result<Output> {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(missing)?;
+    let pipe = child.stdin.take();
+    Ok(std::thread::scope(|s| {
+        // Git may answer before it has read everything, so both sides must move.
+        // A write error shows up as Git's own.
+        s.spawn(move || pipe.map(|mut p| p.write_all(input)));
+        child.wait_with_output()
+    })?)
 }
 
 fn parse_status(raw: &[u8]) -> Vec<GitFile> {
@@ -206,10 +267,47 @@ pub fn diff(root: &Path, path: Option<&str>) -> Result<String> {
 }
 
 /// A private copy of the project for one agent run.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Sandbox {
-    pub root: std::path::PathBuf,
+    pub root: PathBuf,
     pub base: String,
+    /// The copy's own Git folder, worked out from the project. Never read from the copy.
+    git_dir: PathBuf,
+    /// New files of the project that the copy does not have.
+    pub left_out: Vec<String>,
+}
+
+impl Sandbox {
+    /// An existing copy of `project`. The name of its folder is a run id, which
+    /// is also what Git calls it.
+    pub fn at(project: &Path, root: PathBuf, base: String) -> Self {
+        let name = root.file_name().unwrap_or_default();
+        Self {
+            git_dir: common_dir(project).join("worktrees").join(name),
+            root,
+            base,
+            left_out: Vec::new(),
+        }
+    }
+
+    pub fn without(self, left_out: Vec<String>) -> Self {
+        Self { left_out, ..self }
+    }
+}
+
+/// The Git folder shared by a project and its copies.
+fn common_dir(project: &Path) -> PathBuf {
+    let project = plain(project);
+    let dot = project.join(".git");
+    // A file here means that the project is itself a linked copy or a submodule.
+    let Ok(link) = std::fs::read_to_string(&dot) else {
+        return dot;
+    };
+    let dir = project.join(link.trim().trim_start_matches("gitdir:").trim());
+    match std::fs::read_to_string(dir.join("commondir")) {
+        Ok(common) => dir.join(common.trim()),
+        Err(_) => dir,
+    }
 }
 
 const MAX_NEW_FILES: usize = 2_000;
@@ -249,11 +347,11 @@ fn looks_secret(path: &str) -> bool {
         .contains(&name.as_str())
 }
 
-/// Files Git neither tracks nor ignores yet. Leaves out likely secrets, large
-/// files, files another program has locked, and anything reached through a link
-/// that leaves the project.
-fn new_files(root: &Path) -> Result<Vec<String>> {
-    let raw = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+/// Files Git neither tracks nor ignores yet, and those of them that stay out of
+/// a copy: likely secrets, large files, files another program has locked, and
+/// anything reached through a link that leaves the project.
+fn new_files(at: Checkout) -> Result<(Vec<String>, Vec<String>)> {
+    let raw = git(at, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     let text = String::from_utf8_lossy(&raw);
     let listed: Vec<&str> = text.split('\0').filter(|p| !p.is_empty()).collect();
     if listed.len() > MAX_NEW_FILES {
@@ -262,45 +360,41 @@ fn new_files(root: &Path) -> Result<Vec<String>> {
             listed.len()
         )));
     }
+    let goes_along = |p: &str| {
+        let path = at.root.join(p);
+        !p.ends_with('/')
+            && !looks_secret(p)
+            && resolve(at.root, p).is_ok()
+            && std::fs::symlink_metadata(&path)
+                .is_ok_and(|m| m.is_file() && m.len() <= MAX_NEW_FILE)
+            && std::fs::File::open(&path).is_ok()
+    };
     Ok(listed
         .into_iter()
-        .filter(|p| !p.ends_with('/') && !looks_secret(p) && resolve(root, p).is_ok())
-        .filter(|p| {
-            let path = root.join(p);
-            std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= MAX_NEW_FILE)
-                && std::fs::File::open(&path).is_ok()
-        })
-        .map(Into::into)
-        .collect())
+        .map(String::from)
+        .partition(|p| goes_along(p)))
 }
 
-/// Saves the project as it is now in a commit that no branch points to. Works
+/// Saves a checkout as it is now in a commit that no branch points to. Works
 /// in a copy of the index, so the user's own staging never changes, and it also
-/// works in the middle of a merge.
-fn snapshot(root: &Path, head: &str, index: &Path) -> Result<String> {
-    // `files::resolve` inside `new_files` requires a canonical root on Windows.
-    let canonical = std::fs::canonicalize(root)?;
-    let root = canonical.as_path();
-    let files = new_files(root)?;
+/// works in the middle of a merge. Also returns the new files it left out.
+fn snapshot(at: Checkout, head: &str, index: &Path) -> Result<(String, Vec<String>)> {
+    // `files::resolve` needs the real spelling of the folder.
+    let root = std::fs::canonicalize(at.root)?;
+    let at = Checkout { root: &root, ..at };
+    let (files, left_out) = new_files(at)?;
     let run = |args: &[&str], input: &[u8]| -> Result<String> {
-        let mut child = command(root)
-            .args(["-c", "user.name=nagi"])
+        let mut c = command(at);
+        c.args(["-c", "user.name=nagi"])
             .args(["-c", "user.email=nagi@localhost.invalid"])
             .args(["-c", "commit.gpgSign=false"])
             .args(args)
-            .env("GIT_INDEX_FILE", plain(index))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(missing)?;
-        // Dropping stdin here closes it. A write error shows up as Git's own.
-        let _ = child.stdin.take().map(|mut pipe| pipe.write_all(input));
-        let out = checked(child.wait_with_output()?)?;
+            .env("GIT_INDEX_FILE", plain(index));
+        let out = checked(fed(c, input)?)?;
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     };
     let made = (|| {
-        let current = root.join(git_line(root, &["rev-parse", "--git-path", "index"])?);
+        let current = root.join(git_line(at, &["rev-parse", "--git-path", "index"])?);
         if current.exists() {
             std::fs::copy(current, index)?;
         } else {
@@ -308,24 +402,16 @@ fn snapshot(root: &Path, head: &str, index: &Path) -> Result<String> {
         }
         run(&["add", "--update"], b"")?;
         if !files.is_empty() {
-            run(
-                &[
-                    "--literal-pathspecs",
-                    "add",
-                    "--pathspec-from-file=-",
-                    "--pathspec-file-nul",
-                ],
-                files.join("\0").as_bytes(),
-            )?;
+            run(&ADD, files.join("\0").as_bytes())?;
         }
         let tree = run(&["write-tree"], b"")?;
-        if tree == git_line(root, &["rev-parse", &format!("{head}^{{tree}}")])? {
+        if tree == git_line(at, &["rev-parse", &format!("{head}^{{tree}}")])? {
             return Ok(head.into());
         }
         run(&["commit-tree", &tree, "-p", head, "-m", "nagi"], b"")
     })();
     let _ = std::fs::remove_file(index);
-    made
+    Ok((made?, left_out))
 }
 
 /// Checks that `root` is the top folder of a Git repository with at least one commit.
@@ -342,6 +428,12 @@ pub fn verify_repo(root: &Path) -> Result<String> {
     Ok(head)
 }
 
+/// The project as it is now, saved as a commit to start copies from.
+pub fn snapshot_project(root: &Path, index: &Path) -> Result<(String, Vec<String>)> {
+    let head = verify_repo(root)?;
+    snapshot(root.into(), &head, index)
+}
+
 /// Creates a detached worktree at `at` starting from an existing commit.
 pub fn create_sandbox_from_commit(root: &Path, at: &Path, base: &str) -> Result<Sandbox> {
     let target = plain(at);
@@ -352,302 +444,309 @@ pub fn create_sandbox_from_commit(root: &Path, at: &Path, base: &str) -> Result<
             "worktree", "add", "--detach", "--quiet", "--", &target, base,
         ],
     )?;
-    Ok(Sandbox {
-        root: at.to_path_buf(),
-        base: base.into(),
-    })
+    let copy = Sandbox::at(root, at.to_path_buf(), base.into());
+    if !copy.git_dir.is_dir() {
+        let _ = discard(root, &copy);
+        return Err(AppError::Internal(
+            "Git kept the copy's details in an unexpected place.".into(),
+        ));
+    }
+    Ok(copy)
 }
 
 /// Creates a detached worktree holding HEAD, uncommitted edits and new files.
 /// The user's checkout, index and stash list are left untouched. New files that
 /// look like secrets are not copied.
 pub fn create_sandbox(root: &Path, at: &Path) -> Result<Sandbox> {
-    let head = verify_repo(root)?;
-    let base = snapshot(root, &head, &at.with_extension("index"))?;
-    create_sandbox_from_commit(root, at, &base)
+    let (base, left_out) = snapshot_project(root, &at.with_extension("index"))?;
+    let copy = create_sandbox_from_commit(root, at, &base)?;
+    Ok(copy.without(left_out))
 }
 
-/// Commits a sandbox's current edits on top of its base without moving any
-/// branch or touching the project's index. Returns `(commit, diff)`.
-pub fn snapshot_sandbox(sandbox: &Sandbox, index: &Path) -> Result<(String, String)> {
-    let lock = sandbox_lock(&sandbox.root);
+/// Shows changes without running a driver the repository names, and without
+/// looking inside nested repositories, which have settings of their own.
+const DIFF: [&str; 6] = [
+    "--literal-pathspecs",
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-renames",
+    "--ignore-submodules=dirty",
+];
+
+fn diff_args<'a>(more: &[&'a str]) -> Vec<&'a str> {
+    DIFF.iter().chain(more).copied().collect()
+}
+
+/// What sharing a copy hands over: a commit to start from, what changed, and
+/// the new files that stayed out of it.
+pub struct Shared {
+    pub commit: String,
+    pub diff: String,
+    pub left_out: Vec<String>,
+}
+
+/// Commits a copy's current edits on top of its base without moving any
+/// branch or touching the project's index.
+pub fn snapshot_sandbox(copy: &Sandbox, index: &Path) -> Result<Shared> {
+    let lock = sandbox_lock(&copy.root);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let root = std::fs::canonicalize(&sandbox.root)?;
-    let commit = snapshot(&root, &sandbox.base, index)?;
-    if commit == sandbox.base {
-        return Ok((commit, String::new()));
-    }
-    let patch = git(
-        &root,
-        &[
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "--no-color",
-            &sandbox.base,
-            &commit,
-            "--",
-        ],
-    )?;
-    Ok((commit, clip(patch)))
+    let (commit, left_out) = snapshot(copy.into(), &copy.base, index)?;
+    let diff = if commit == copy.base {
+        String::new()
+    } else {
+        clip(git(
+            copy,
+            &diff_args(&["--no-color", &copy.base, &commit, "--"]),
+        )?)
+    };
+    Ok(Shared {
+        commit,
+        diff,
+        left_out,
+    })
 }
 
-/// Lists changed paths in a sandbox WITHOUT writing to its Git index (`index.lock`).
+fn names(raw: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(raw)
+        .split('\0')
+        .filter(|s| !s.is_empty())
+        .map(Into::into)
+        .collect()
+}
+
+/// Lists changed paths in a copy WITHOUT writing to its Git index (`index.lock`).
 /// Suitable for reading sibling proposals' paths concurrently (`alsoIn`).
-pub fn changed_paths_readonly(sandbox: &Sandbox) -> Result<HashSet<String>> {
-    let mut paths = HashSet::new();
-    let tracked = git(
-        &sandbox.root,
-        &[
-            "diff",
-            "--no-ext-diff",
-            "--no-renames",
-            "--name-only",
-            "-z",
-            &sandbox.base,
-            "--",
-        ],
-    )?;
-    for p in String::from_utf8_lossy(&tracked)
-        .split('\0')
-        .filter(|s| !s.is_empty())
-    {
-        paths.insert(p.to_string());
-    }
-    let untracked = git(
-        &sandbox.root,
-        &["ls-files", "--others", "--exclude-standard", "-z"],
-    )?;
-    for p in String::from_utf8_lossy(&untracked)
-        .split('\0')
-        .filter(|s| !s.is_empty())
-    {
-        paths.insert(p.to_string());
-    }
-    Ok(paths)
+pub fn changed_paths_readonly(copy: &Sandbox) -> Result<HashSet<String>> {
+    let tracked = git(copy, &diff_args(&["--name-only", "-z", &copy.base, "--"]))?;
+    Ok(names(&tracked).into_iter().chain(added(copy)?).collect())
 }
 
-fn proposal_files_locked(sandbox: &Sandbox) -> Result<Vec<GitFile>> {
-    git(&sandbox.root, &["add", "--all", "--intent-to-add"])?;
-    let raw = git(
-        &sandbox.root,
-        &[
-            "diff",
-            "--no-ext-diff",
-            "--no-renames",
-            "--name-status",
-            "-z",
-            &sandbox.base,
-            "--",
-        ],
-    )?;
-    let text = String::from_utf8_lossy(&raw);
-    let mut parts = text.split('\0').filter(|p| !p.is_empty());
+/// Files the agent added. A repository it made inside the copy is not one of
+/// them: Git cannot show what is in there, and refuses one without a commit.
+fn added(copy: &Sandbox) -> Result<Vec<String>> {
+    let raw = git(copy, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    Ok(names(&raw)
+        .into_iter()
+        .filter(|p| !p.ends_with('/'))
+        .collect())
+}
+
+/// Arguments for `git add` with its paths on standard input.
+const ADD: [&str; 4] = [
+    "--literal-pathspecs",
+    "add",
+    "--pathspec-from-file=-",
+    "--pathspec-file-nul",
+];
+
+fn proposal_files_locked(copy: &Sandbox) -> Result<Vec<GitFile>> {
+    let new = added(copy)?;
+    if !new.is_empty() {
+        let mut c = command(copy);
+        c.args(ADD).arg("--intent-to-add");
+        checked(fed(c, new.join("\0").as_bytes())?)?;
+    }
+    let raw = git(copy, &diff_args(&["--name-status", "-z", &copy.base, "--"]))?;
+    let mut parts = names(&raw).into_iter();
     let mut files = Vec::new();
     while let (Some(status), Some(path)) = (parts.next(), parts.next()) {
         files.push(GitFile {
-            path: path.into(),
+            path,
             status: format!("{status} "),
         });
     }
     Ok(files)
 }
 
-/// Changed files in a sandbox, without producing the full diff text.
-pub fn proposal_files(sandbox: &Sandbox) -> Result<Vec<GitFile>> {
-    let lock = sandbox_lock(&sandbox.root);
+/// Changed files in a copy, without producing the full diff text.
+pub fn proposal_files(copy: &Sandbox) -> Result<Vec<GitFile>> {
+    let lock = sandbox_lock(&copy.root);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    proposal_files_locked(sandbox)
+    proposal_files_locked(copy)
 }
 
-/// Everything the agent changed, including new files.
-pub fn proposal(sandbox: &Sandbox) -> Result<(Vec<GitFile>, String)> {
-    let lock = sandbox_lock(&sandbox.root);
+/// Everything the agent changed, including new files. With `only`, the text is
+/// about that file alone.
+pub fn proposal(copy: &Sandbox, only: Option<&str>) -> Result<(Vec<GitFile>, String)> {
+    let lock = sandbox_lock(&copy.root);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let files = proposal_files_locked(sandbox)?;
-    let patch = git(
-        &sandbox.root,
-        &[
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "--no-color",
-            &sandbox.base,
-            "--",
-        ],
-    )?;
-    Ok((files, clip(patch)))
+    let files = proposal_files_locked(copy)?;
+    let mut args = diff_args(&["--no-color", &copy.base, "--"]);
+    args.extend(only);
+    Ok((files, clip(git(copy, &args)?)))
 }
 
-fn patch_applies(root: &Path, patch: &[u8]) -> Result<bool> {
-    if patch.is_empty() {
-        return Ok(true);
+/// Windows allows about 32,000 characters on one command line.
+const MAX_PATHS: usize = 20_000;
+
+/// One patch with these files' changes. The caller holds the copy's lock.
+fn patch_of(copy: &Sandbox, paths: &[&str]) -> Result<Vec<u8>> {
+    let mut patch = Vec::new();
+    let mut rest = paths;
+    while !rest.is_empty() {
+        let mut room = MAX_PATHS;
+        let fits = rest
+            .iter()
+            .take_while(|p| {
+                let left = room.checked_sub(p.len() + 3);
+                room = left.unwrap_or(0);
+                left.is_some()
+            })
+            .count();
+        let (now, later) = rest.split_at(fits.max(1));
+        let mut args = diff_args(&["--binary", "--full-index", &copy.base, "--"]);
+        args.extend(now);
+        patch.extend(git(copy, &args)?);
+        rest = later;
     }
-    let mut child = command(root)
-        .args(["apply", "--check", "--whitespace=nowarn", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(missing)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(patch)?;
-    }
-    Ok(child.wait()?.success())
+    Ok(patch)
 }
 
-fn base_oids(root: &Path, base: &str) -> Result<HashMap<String, String>> {
+fn apply<'a>(into: impl Into<Checkout<'a>>, patch: &[u8], check: bool) -> Result<Output> {
+    let mut c = command(into);
+    c.args(["apply", "--whitespace=nowarn"]);
+    if check {
+        c.arg("--check");
+    }
+    c.arg("-");
+    fed(c, patch)
+}
+
+/// Both sides already have the same file, or both have none.
+fn same_file(a: &Path, b: &Path) -> bool {
+    let size = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.is_file(), m.len()));
+    match (size(a), size(b)) {
+        (None, None) => true,
+        (Some((true, x)), Some((true, y))) if x == y => {
+            matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y)
+        }
+        _ => false,
+    }
+}
+
+/// The files whose patch no longer applies. Patches of different files do not
+/// depend on each other, so halving finds the few that fail quickly.
+fn misfits(root: &Path, copy: &Sandbox, paths: &[&str], out: &mut HashSet<String>) {
+    if paths.is_empty()
+        || patch_of(copy, paths)
+            .and_then(|patch| apply(root, &patch, true))
+            .is_ok_and(|o| o.status.success())
+    {
+        return;
+    }
+    if let [one] = paths {
+        out.insert((*one).into());
+        return;
+    }
+    let (a, b) = paths.split_at(paths.len() / 2);
+    misfits(root, copy, a, out);
+    misfits(root, copy, b, out);
+}
+
+/// The files that differ from the version in `base`. Compares what Git would
+/// store as well as the plain bytes, so line endings alone are not a change.
+fn edited_since(root: &Path, base: &str, paths: &[&str]) -> Result<HashSet<String>> {
     let raw = git(root, &["ls-tree", "-r", "-z", base])?;
-    let text = String::from_utf8_lossy(&raw);
-    let mut map = HashMap::new();
-    for entry in text.split('\0').filter(|s| !s.is_empty()) {
-        if let Some((meta, path)) = entry.split_once('\t') {
-            if let Some(oid) = meta.split_whitespace().nth(2) {
-                map.insert(path.to_string(), oid.to_string());
-            }
+    let known: HashMap<String, String> = names(&raw)
+        .into_iter()
+        .filter_map(|entry| {
+            let (about, path) = entry.split_once('\t')?;
+            Some((path.into(), about.split_whitespace().nth(2)?.into()))
+        })
+        .collect();
+    let (here, gone): (Vec<&str>, Vec<&str>) = paths.iter().partition(|p| root.join(p).is_file());
+    let mut edited: HashSet<String> = gone
+        .into_iter()
+        .filter(|p| known.contains_key(*p) || root.join(p).exists())
+        .map(Into::into)
+        .collect();
+    if here.is_empty() {
+        return Ok(edited);
+    }
+    let hashes = |filters: &[&str]| -> Result<Vec<String>> {
+        let mut c = command(root);
+        c.args(["hash-object", "--stdin-paths"]).args(filters);
+        let out = checked(fed(c, here.join("\n").as_bytes())?)?;
+        Ok(String::from_utf8_lossy(&out)
+            .lines()
+            .map(Into::into)
+            .collect())
+    };
+    let (stored, plain) = (hashes(&[])?, hashes(&["--no-filters"])?);
+    for (n, path) in here.iter().enumerate() {
+        let before = known.get(*path);
+        if before.is_none() || (stored.get(n) != before && plain.get(n) != before) {
+            edited.insert((*path).into());
         }
     }
-    Ok(map)
-}
-
-fn file_changed_on_disk(root: &Path, disk_path: &Path, path: &str, base_oid: Option<&str>) -> bool {
-    match base_oid {
-        Some(oid) => {
-            if !disk_path.is_file() {
-                return true;
-            }
-            let Ok(base_bytes) = git(root, &["cat-file", "blob", oid]) else {
-                return true;
-            };
-            let Ok(disk_bytes) = std::fs::read(disk_path) else {
-                return true;
-            };
-            if disk_bytes == base_bytes {
-                return false;
-            }
-            // Account for repos with line-ending filters without touching the index or objects.
-            git_line(root, &["hash-object", "--", path]).ok().as_deref() != Some(oid)
-        }
-        None => disk_path.exists(),
-    }
+    Ok(edited)
 }
 
 /// Checks per-file fit (`"clean"`, `"changed"`, `"conflict"`) for all proposed
 /// paths without modifying the project's working tree, index or stash.
 /// Awkward or unresolvable paths report `"conflict"` instead of hiding the proposal.
-pub fn check_fits(root: &Path, sandbox: &Sandbox, paths: &[String]) -> Result<Vec<&'static str>> {
-    if paths.is_empty() {
-        return Ok(Vec::new());
-    }
-    let oids = base_oids(root, &sandbox.base).unwrap_or_default();
-    let resolved: Vec<Option<PathBuf>> = paths.iter().map(|p| resolve(root, p).ok()).collect();
-    let valid_paths: Vec<&str> = paths
-        .iter()
-        .zip(resolved.iter())
-        .filter_map(|(p, r)| r.as_ref().map(|_| p.as_str()))
-        .collect();
-    let lock = sandbox_lock(&sandbox.root);
+pub fn check_fits(root: &Path, copy: &Sandbox, paths: &[String]) -> Result<Vec<&'static str>> {
+    let lock = sandbox_lock(&copy.root);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let batch_clean = if valid_paths.is_empty() {
-        false
-    } else {
-        let mut args = vec![
-            "--literal-pathspecs",
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "--binary",
-            "--full-index",
-            &sandbox.base,
-            "--",
-        ];
-        args.extend(valid_paths.iter().copied());
-        git(&sandbox.root, &args)
-            .and_then(|patch| patch_applies(root, &patch))
-            .unwrap_or(false)
-    };
-    let mut out = Vec::with_capacity(paths.len());
-    for (path, disk) in paths.iter().zip(resolved.iter()) {
-        let Some(disk_path) = disk else {
-            out.push("conflict");
-            continue;
-        };
-        let fits = if batch_clean {
-            true
-        } else {
-            git(
-                &sandbox.root,
-                &[
-                    "--literal-pathspecs",
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--no-renames",
-                    "--binary",
-                    "--full-index",
-                    &sandbox.base,
-                    "--",
-                    path,
-                ],
-            )
-            .and_then(|patch| patch_applies(root, &patch))
-            .unwrap_or(false)
-        };
-        if !fits {
-            out.push("conflict");
-        } else if file_changed_on_disk(root, disk_path, path, oids.get(path).map(String::as_str)) {
-            out.push("changed");
-        } else {
-            out.push("clean");
-        }
-    }
-    Ok(out)
+    let mut unfit: HashSet<String> = paths
+        .iter()
+        .filter(|p| resolve(root, p).is_err())
+        .cloned()
+        .collect();
+    let usable: Vec<&str> = paths
+        .iter()
+        .filter(|p| !unfit.contains(*p))
+        .map(String::as_str)
+        .collect();
+    let edited = edited_since(root, &copy.base, &usable)
+        .unwrap_or_else(|_| usable.iter().map(|p| (*p).into()).collect());
+    // A file that already reads as proposed fits: there is nothing left to do.
+    let open: Vec<&str> = usable
+        .into_iter()
+        .filter(|p| !same_file(&root.join(p), &copy.root.join(p)))
+        .collect();
+    misfits(root, copy, &open, &mut unfit);
+    Ok(paths
+        .iter()
+        .map(|p| match (unfit.contains(p), edited.contains(p)) {
+            (true, _) => "conflict",
+            (false, true) => "changed",
+            (false, false) => "clean",
+        })
+        .collect())
 }
 
-/// Applies the chosen files to the user's checkout. It is all or nothing: if
-/// any part no longer fits, nothing changes and the proposal stays available.
-pub fn accept(root: &Path, sandbox: &Sandbox, paths: &[String]) -> Result<()> {
+/// Puts the chosen files into a checkout. It is all or nothing: if any part no
+/// longer fits, nothing changes. Files that already read as proposed are left
+/// alone, so doing this again after an interruption is safe.
+pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String]) -> Result<()> {
+    let into = into.into();
     if paths.is_empty() {
         return Err(AppError::Invalid("Choose at least one file.".into()));
     }
+    let root = std::fs::canonicalize(into.root)?;
     for p in paths {
-        resolve(root, p)?;
+        resolve(&root, p)?;
     }
     let patch = {
-        let lock = sandbox_lock(&sandbox.root);
+        let lock = sandbox_lock(&copy.root);
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-        git(&sandbox.root, &["add", "--all", "--intent-to-add"])?;
-        let mut args = vec![
-            "--literal-pathspecs",
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "--binary",
-            "--full-index",
-            &sandbox.base,
-            "--",
-        ];
-        args.extend(paths.iter().map(String::as_str));
-        git(&sandbox.root, &args)?
+        let proposed = proposal_files_locked(copy)?;
+        if !paths.iter().all(|p| proposed.iter().any(|f| f.path == *p)) {
+            return Err(AppError::Invalid("Those files have no changes.".into()));
+        }
+        let open: Vec<&str> = paths
+            .iter()
+            .filter(|p| !same_file(&root.join(p), &copy.root.join(p)))
+            .map(String::as_str)
+            .collect();
+        patch_of(copy, &open)?
     };
     if patch.is_empty() {
-        return Err(AppError::Invalid("Those files have no changes.".into()));
+        return Ok(());
     }
-    let mut child = command(root)
-        .args(["apply", "--whitespace=nowarn", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(missing)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(&patch)?;
-    }
-    let out = child.wait_with_output()?;
+    let out = apply(into, &patch, false)?;
     if out.status.success() {
         return Ok(());
     }
@@ -657,9 +756,10 @@ pub fn accept(root: &Path, sandbox: &Sandbox, paths: &[String]) -> Result<()> {
     )))
 }
 
-/// Removes a sandbox. The user's checkout is not touched.
-pub fn discard(root: &Path, sandbox: &Sandbox) -> Result<()> {
-    let target = plain(&sandbox.root);
+/// Removes a copy. The user's checkout is not touched. A copy whose folder is
+/// already gone is only taken off Git's list.
+pub fn discard(root: &Path, copy: &Sandbox) -> Result<()> {
+    let target = plain(&copy.root);
     git(
         root,
         &[
@@ -671,6 +771,16 @@ pub fn discard(root: &Path, sandbox: &Sandbox) -> Result<()> {
         ],
     )?;
     Ok(())
+}
+
+/// Takes a copy whose folder is gone off Git's list. Runs no Git, because the
+/// project may no longer be trusted.
+pub fn unregister(copy: &Sandbox) {
+    let back = std::fs::read_to_string(copy.git_dir.join("gitdir")).unwrap_or_default();
+    let named = Path::new(back.trim()).parent().and_then(Path::file_name);
+    if named.is_some() && named == copy.root.file_name() && !copy.root.exists() {
+        let _ = std::fs::remove_dir_all(&copy.git_dir);
+    }
 }
 
 #[tauri::command(async)]
@@ -767,7 +877,7 @@ mod tests {
         fs::write(s.root.join("a.txt"), "one\nTWO\nthree\n").unwrap();
         fs::write(s.root.join("new.txt"), "hello\n").unwrap();
         fs::write(s.root.join("skip.txt"), "no\n").unwrap();
-        let (files, patch) = proposal(&s).unwrap();
+        let (files, patch) = proposal(&s, None).unwrap();
         assert_eq!(files.len(), 3);
         assert!(patch.contains("+TWO") && patch.contains("+hello"));
         assert!(!patch.contains("unsaved"));
@@ -823,9 +933,9 @@ mod tests {
         );
 
         // Files that were already there are not part of what the agent proposes.
-        assert!(proposal(&s).unwrap().0.is_empty());
+        assert!(proposal(&s, None).unwrap().0.is_empty());
         fs::write(s.root.join("src/naïve new.txt"), "finished\n").unwrap();
-        assert_eq!(proposal(&s).unwrap().0.len(), 1);
+        assert_eq!(proposal(&s, None).unwrap().0.len(), 1);
         accept(&r.root, &s, &["src/naïve new.txt".into()]).unwrap();
         assert_eq!(text(r.root.join("src/naïve new.txt")), "finished\n");
         discard(&r.root, &s).unwrap();

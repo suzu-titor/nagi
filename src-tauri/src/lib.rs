@@ -96,7 +96,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(browser::Browser::default())
         .manage(terminal::Terminals::default())
-        .manage(agent::Agents::default())
         .manage(preview::Previews::default())
         .invoke_handler(guarded(tauri::generate_handler![
             app_ready,
@@ -157,7 +156,8 @@ pub fn run() {
             agent::thread_delete,
             agent::thread_move,
             agent::agent_providers,
-            agent::ask_rules,
+            agent::run_rules,
+            agent::run_prompt,
             agent::ask_start,
             agent::agent_start,
             agent::agent_delegate,
@@ -192,6 +192,10 @@ pub fn run() {
             let store = Store::open(&data.join("nagi.db"))?;
             agent::recover(&store)?;
             app.manage(store);
+            app.manage(agent::Agents::new(
+                app.state::<preview::Previews>().inner().clone(),
+                agent::tell_interface(app.handle().clone()),
+            ));
 
             browser::start(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
@@ -232,7 +236,9 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<browser::Browser>().shutdown();
-                app.state::<agent::Agents>().cancel_all();
+                if let Some(agents) = app.try_state::<agent::Agents>() {
+                    agents.close(&app.state::<Store>());
+                }
                 app.state::<preview::Previews>().stop_all();
                 app.state::<terminal::Terminals>().close_all();
             }
