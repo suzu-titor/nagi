@@ -2,7 +2,7 @@ import { reconcile } from "solid-js/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tab, TabRuntime, Workspace } from "../../lib/contracts";
 
-type Found = { status: "shown" | "changed" | "not_open"; tabId: string | null };
+type Found = { status: "shown" | "changed" | "hidden" | "not_open"; tabId: string | null };
 const core = vi.hoisted(() => ({
   find: (() => ({ status: "not_open", tabId: null })) as () => unknown,
 }));
@@ -71,6 +71,31 @@ describe("going back to a passage", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(await going).toBe("shown");
     expect(open.mock.calls).toEqual([[null, "asleep"]]);
+  });
+
+  it("shows a page that was open behind another one, and believes it at once", async () => {
+    setTabs(reconcile([tab("read", URL)]));
+    setRuntime("read", page("read"));
+    core.find = () => found("hidden", "read");
+    const going = reveal(passage);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(open.mock.calls).toEqual([[null, "read"]]);
+    core.find = () => found("changed", "read");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await going).toBe("changed");
+    expect(missed.mock.calls).toEqual([["changed"]]);
+  });
+
+  it("lets a page that is still loading finish before saying it changed", async () => {
+    setTabs(reconcile([tab("read", URL)]));
+    setRuntime("read", page("read", { loading: true }));
+    core.find = () => found("changed", "read");
+    const going = reveal(passage);
+    await vi.advanceTimersByTimeAsync(1_000);
+    core.find = () => found("shown", "read");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await going).toBe("shown");
+    expect(missed).not.toHaveBeenCalled();
   });
 
   it("does not mistake the tab it was read in for the page after it moved on", async () => {

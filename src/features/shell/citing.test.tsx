@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentRun } from "../../lib/contracts";
 import { page, run } from "../conversation/fixtures";
-import { core, fillWindow, harbour, NOTICE, SILL, TIDES } from "./fake-core";
+import { core, fillWindow, harbour, layOut, NOTICE, SILL, TIDES } from "./fake-core";
 
 vi.mock("../../lib/ipc", async (original) =>
   (await import("./fake-core")).fakeIpc(original as never),
@@ -58,11 +58,16 @@ async function open(width = 1440, layout: "browse" | "build" = "browse") {
   await screen.findByText(/Waves add up/);
 }
 
-beforeEach(() => core.reset());
+beforeEach(() => {
+  core.reset();
+  layOut(() => {
+    const { rightPanel, right } = session.panels.browse;
+    return rightPanel ? right : 0;
+  });
+});
 afterEach(async () => {
   cleanup();
   await closeWorkspace();
-  vi.restoreAllMocks();
 });
 
 describe("a citation in a reply", () => {
@@ -70,9 +75,11 @@ describe("a citation in a reply", () => {
     await open();
     fireEvent.click(marker("It dries"));
     await waitFor(() => expect(session.activeTabId).toBe("sill"));
-    expect(found()).toEqual([
-      { workspaceId: "harbour", tabId: "sill", url: SILL, text: "The sill dries at low water." },
-    ]);
+    const passage = { url: SILL, text: "The sill dries at low water." };
+    // The page was behind another one, so it is asked again once it is on screen.
+    await waitFor(() => expect(found().length).toBeGreaterThan(1));
+    expect(found().at(-1)).toEqual({ workspaceId: "harbour", tabId: "sill", ...passage });
+    expect(core.shown.has("sill")).toBe(true);
     expect(screen.getByText(/Waves add up/)).toBeTruthy();
     expect(core.named("browser_navigate")).toEqual([]);
     expect(core.named("browser_reload")).toEqual([]);
@@ -161,20 +168,10 @@ describe("a citation in a reply", () => {
 });
 
 describe("where the person was on the page", () => {
-  /** jsdom has no layout, so the page gets the width that is left beside the conversation. */
-  const layOut = () =>
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
-      this: Element,
-    ) {
-      const { rightPanel, right } = session.panels.browse;
-      const taken = rightPanel ? right : 0;
-      return { x: 220, y: 48, width: 1220 - taken, height: 800 } as DOMRect;
-    });
   const about = (id: string) =>
     core.calls.filter((c) => c.command.startsWith("browser_") && c.args?.id === id);
 
   it("stays: opening, resizing and closing the conversation only gives the page a new size", async () => {
-    layOut();
     await open();
     await waitFor(() => expect(core.named("browser_show")).toMatchObject([{ id: "tides" }]));
     await waitFor(() => expect(about("tides").at(-1)?.args.bounds).toMatchObject({ width: 800 }));

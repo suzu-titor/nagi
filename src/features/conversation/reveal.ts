@@ -73,34 +73,34 @@ async function look(
   const find = () => call("browser_reveal", { workspaceId, tabId, url, text });
   let found = await find();
   if (stopped()) return "stopped";
-  if (found.status !== "not_open") {
-    await shell.open(null, found.tabId);
-    return stopped() ? "stopped" : found.status;
-  }
-  const underWay = opened?.url === url && Date.now() - opened.at < LOAD_LIMIT;
-  if (!underWay) {
+  if (found.status !== "not_open") await shell.open(null, found.tabId);
+  else if (opened?.url !== url || Date.now() - opened.at >= LOAD_LIMIT) {
     opened = { url, at: Date.now() };
     // A saved tab that has not been shown since launch is not open yet either.
     const saved = tabFor(url, tabId);
     await shell.open(saved ? null : url, saved?.id ?? null);
   }
+  // A page that was open has had its time to fill in. One in a hidden tab can
+  // only be searched once it is on screen, but then its answer is final too.
+  const patience = found.status === "not_open" ? SETTLE : 0;
   const end = Date.now() + LOAD_LIMIT;
   let settled = 0;
-  while (Date.now() < end) {
-    await pause(400);
-    if (stopped()) return "stopped";
-    found = await find();
+  for (;;) {
     if (stopped()) return "stopped";
     if (found.status === "shown") return "shown";
     const page = runtime[found.tabId ?? tabFor(url, tabId)?.id ?? ""];
     if (page?.error) return "failed";
-    if (found.status !== "changed" || !page || page.loading) settled = 0;
+    const loaded = page ? !page.loading : patience === 0;
+    if (found.status !== "changed" || !loaded) settled = 0;
     else {
       settled ||= Date.now();
-      if (Date.now() - settled >= SETTLE) return "changed";
+      if (Date.now() - settled >= patience) return "changed";
     }
+    if (Date.now() >= end) return found.status === "changed" ? "changed" : "failed";
+    await pause(patience ? 400 : 100);
+    if (stopped()) return "stopped";
+    found = await find();
   }
-  return found.status === "changed" ? "changed" : "failed";
 }
 
 /** Goes to a passage in its page, opening the page again if it was closed. */

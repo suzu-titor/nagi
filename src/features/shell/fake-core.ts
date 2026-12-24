@@ -1,7 +1,7 @@
 /**
  * A small core for tests that use the whole window: two projects, a few tabs
  * and conversations, all in memory. It answers the way the native one does, so
- * a sleeping tab can't be read and only live tabs are searched for a passage.
+ * a sleeping tab can't be read and only a page on screen is searched for a passage.
  */
 import type {
   AgentProvider,
@@ -48,6 +48,8 @@ class Core {
   selected: Record<string, string> = {};
   tabs: Tab[] = [];
   live = new Map<string, TabRuntime>();
+  /** Tabs on screen. Like the native core, only these are searched for a passage. */
+  shown = new Set<string>();
   threads: Entry[] = [];
   /** Commands that fail, with what the core says. */
   refuse: Record<string, string> = {};
@@ -60,6 +62,7 @@ class Core {
     this.calls = [];
     this.selected = {};
     this.live.clear();
+    this.shown.clear();
     this.threads = [];
     this.refuse = {};
     this.wait = null;
@@ -157,7 +160,14 @@ class Core {
         this.live.delete(args.id);
         return null;
       case "browser_show":
+        this.shown.add(args.id);
         if (!this.live.has(args.id)) queueMicrotask(() => this.load(args.id));
+        return null;
+      case "browser_hide":
+        this.shown.delete(args.id);
+        return null;
+      case "browser_hide_all":
+        this.shown.clear();
         return null;
       case "browser_read":
         await this.wait;
@@ -222,9 +232,10 @@ class Core {
     const open = this.tabs.filter(
       (t) => t.workspaceId === workspaceId && this.live.get(t.id)?.url === url,
     );
-    const shown = open.find(() => this.pages[url]?.text.some((t) => t.includes(text)));
-    if (shown) return { status: "shown", tabId: shown.id };
-    return open[0] ? { status: "changed", tabId: open[0].id } : { status: "not_open", tabId: null };
+    const at = open.find((t) => this.shown.has(t.id));
+    if (!at) return { status: open[0] ? "hidden" : "not_open", tabId: open[0]?.id ?? null };
+    const there = this.pages[url]?.text.some((t) => t.includes(text));
+    return { status: there ? "shown" : "changed", tabId: at.id };
   }
 }
 
@@ -246,6 +257,15 @@ export async function fakeIpc(original: () => Promise<typeof import("../../lib/i
       }
     },
   };
+}
+
+/**
+ * jsdom has no layout, so everything is as wide as what the conversation leaves
+ * of the window. Pages need a size to be put on screen.
+ */
+export function layOut(taken: () => number): void {
+  Element.prototype.getBoundingClientRect = () =>
+    ({ x: 220, y: 48, width: 1220 - taken(), height: 800 }) as DOMRect;
 }
 
 /** What jsdom leaves out. */
