@@ -303,8 +303,12 @@ pub(super) fn validate_capture(
     raw: Value,
     tab_id: &str,
     scope: ReadScope,
-    source: NoteSource,
+    mut source: NoteSource,
 ) -> Result<Option<PageCapture>> {
+    source.title = collapse_ws(&strip_invisible(&source.title, false))
+        .chars()
+        .take(MAX_TITLE_CHARS)
+        .collect();
     let obj = raw.as_object().ok_or_else(bad_reply)?;
     let status = obj
         .get("status")
@@ -2127,5 +2131,25 @@ mod tests {
         let pieces = reveal_pieces(&long);
         let total: usize = pieces.iter().map(|p| p.chars().count()).sum();
         assert_eq!(total, MAX_REVEAL_NEEDLE_CHARS);
+    }
+
+    #[test]
+    fn validate_capture_strips_invisible_and_bidi_chars_from_title() {
+        let raw = serde_json::json!({
+            "status": "ok",
+            "blocks": [{ "kind": "paragraph", "text": "Plain harbour notes." }],
+            "truncated": false,
+            "frames": 0,
+            "fields": 0
+        });
+        let source = NoteSource {
+            url: "https://example.invalid/tides".into(),
+            title: "Harbour\u{202E}evil\u{200B}\n\tNotes".into(),
+            captured_at: 1,
+        };
+        let capture = validate_capture(raw, "tab-1", ReadScope::Page, source)
+            .unwrap()
+            .unwrap();
+        assert_eq!(capture.source.title, "Harbourevil Notes");
     }
 }
