@@ -1,5 +1,6 @@
 import { type Component, createEffect, on, Show } from "solid-js";
 import { previewTabId, session } from "../../lib/app-state";
+import { Button } from "../../ui";
 import {
   command,
   error,
@@ -25,30 +26,30 @@ export function PreviewPane(props: { browser: Component<{ tabId: string }> }) {
           fallback={
             <>
               <input
+                class="ui-field"
                 aria-label="Preview command"
                 placeholder="Serve files, or a command such as npm run dev"
                 value={command()}
                 onInput={(e) => setCommand(e.currentTarget.value)}
                 onKeyDown={(e) => e.key === "Enter" && void startPreview()}
               />
-              <button
-                type="button"
-                class="build-primary"
+              <Button
+                kind="primary"
                 disabled={status() === "starting"}
                 onClick={() => void startPreview()}
               >
                 {status() === "starting" ? "Starting…" : "Start preview"}
-              </button>
+              </Button>
             </>
           }
         >
           <span class="build-branch">{session.previewUrl}</span>
-          <button type="button" class="build-link" onClick={reloadPreview}>
+          <Button kind="quiet" data-size="small" onClick={reloadPreview}>
             Reload
-          </button>
-          <button type="button" class="build-link" onClick={() => void stopPreview()}>
+          </Button>
+          <Button kind="quiet" data-size="small" onClick={() => void stopPreview()}>
             Stop
-          </button>
+          </Button>
         </Show>
       </header>
       <Show when={previewRun()}>

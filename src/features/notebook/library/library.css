@@ -174,25 +174,30 @@
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  background: var(--surface);
+  position: relative;
   container-type: inline-size;
 }
-/* The same row as over a page, so that closing is in one place. */
+/* In the corner where a page has it, beside the title and not in a row of its own. */
 .lib-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: flex-end;
-  min-height: 44px;
-  padding: 0 12px;
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 12px;
+}
+/* Covers scroll past below it. */
+.lib-bar .ui-icon-button {
+  background: var(--surface);
+}
+.lib-bar .ui-icon-button:hover {
+  background: color-mix(in srgb, var(--surface), var(--ink) 6%);
+}
+.lib-bar .ui-icon-button:active {
+  background: color-mix(in srgb, var(--surface), var(--ink) 12%);
 }
 .lib-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-}
-.lib-bar + .lib-scroll .lib {
-  padding-top: 4px;
 }
 .lib {
   padding: 40px 48px 64px;
@@ -209,23 +214,26 @@
   font: 500 34px / 1.15 var(--font-serif);
   letter-spacing: -0.015em;
 }
-.lib-head .ui-button {
-  height: 30px;
-}
 .lib-search {
   display: flex;
   flex: 1 1 160px;
   align-items: center;
   gap: 8px;
   max-width: 240px;
-  height: 30px;
-  padding: 0 9px;
-  border-radius: var(--radius-s);
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-field);
+  corner-shape: var(--curve);
   background: var(--field);
   color: var(--ink-3);
 }
+.lib-search:hover {
+  background: color-mix(in srgb, var(--field), var(--ink) 3%);
+}
 .lib-search:focus-within {
-  outline: 2px solid var(--focus);
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+  box-shadow: var(--halo);
 }
 .lib-search input {
   flex: 1;
@@ -307,21 +315,47 @@
   background: var(--hover);
   color: var(--ink);
 }
+.lib-new:active {
+  background: var(--press);
+}
 .lib-new .ui-icon {
   margin-top: 1px;
 }
 
 /* List */
+.lib-list,
+.lib-found {
+  margin: 0 -12px;
+}
+.lib-list li,
+.lib-found li {
+  position: relative;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+}
 .lib-list li {
   display: flex;
   align-items: center;
   gap: 4px;
+  padding: 0 12px;
 }
-.lib-list li:hover {
+:is(.lib-list, .lib-found) li:hover {
   background: var(--hover);
 }
-.lib-list li + li {
-  border-top: 1px solid var(--line);
+:is(.lib-list, .lib-found) li:active {
+  background: var(--press);
+}
+/* The line between two rows steps aside for a filled one. */
+:is(.lib-list, .lib-found) li + li::before {
+  content: "";
+  position: absolute;
+  inset: 0 12px auto;
+  height: 1px;
+  background: var(--line);
+}
+:is(.lib-list, .lib-found) li:hover::before,
+:is(.lib-list, .lib-found) li:hover + li::before {
+  background: none;
 }
 .lib-row {
   flex: 1;
@@ -347,9 +381,6 @@
 }
 
 /* Search results */
-.lib-found li + li {
-  border-top: 1px solid var(--line);
-}
 .lib-hit {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 200px);
@@ -360,11 +391,9 @@
   gap: 2px 24px;
   width: 100%;
   min-height: 60px;
-  padding: 10px 0;
+  padding: 11px 12px;
+  border-radius: inherit;
   text-align: left;
-}
-.lib-hit:hover {
-  background: var(--hover);
 }
 .lib-hit strong {
   grid-area: title;
@@ -385,9 +414,10 @@
 }
 /* Not the yellow: that one means a cited passage. */
 .lib-hit mark {
-  padding: 1px 0;
-  border-radius: 2px;
-  background: var(--press);
+  padding: 1px 2px;
+  margin: 0 -2px;
+  border-radius: 4px;
+  background: var(--selection);
   color: var(--ink);
   font-weight: 600;
 }
@@ -434,7 +464,7 @@
   color: var(--ink-2);
 }
 
-/* New or edited notebook. A dialog is graphite in both themes. */
+/* New or edited notebook */
 .nb-form {
   display: flex;
   gap: 28px;
@@ -472,11 +502,10 @@
 }
 .nb-form-title input {
   width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: var(--field);
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  background: var(--raised);
   color: var(--ink);
   font-size: var(--text-m);
   font-weight: 400;
@@ -496,8 +525,8 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24);
 }
 .nb-swatch input:checked + span {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline: 1.5px solid var(--ink);
+  outline-offset: 2.5px;
 }
 .nb-symbols {
   display: grid;
@@ -509,7 +538,8 @@
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
   color: var(--ink-2);
 }
 .nb-symbol .symbol {
@@ -520,14 +550,17 @@
 .nb-symbol:hover span {
   background: var(--hover);
 }
-.nb-symbol input:checked + span {
+.nb-symbol:active span {
   background: var(--press);
-  box-shadow: inset 0 0 0 1px var(--control-line);
+}
+.nb-symbol input:checked + span {
+  background: var(--selected);
   color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
 }
 /* The radio itself is hidden, so what stands for it shows where the keyboard is. */
 .nb-swatch input:focus-visible + span {
-  outline: 2px solid var(--ink);
+  outline: 2.5px solid var(--focus);
   outline-offset: 3px;
 }
 .nb-symbol input:focus-visible + span {
@@ -544,19 +577,18 @@
   }
 }
 
-/* Beside a page, where its header has a line under it too. */
+/* Beside a page */
 @container (width < 640px) {
   .lib-bar {
-    padding: 0 8px;
-    border-bottom: 1px solid var(--line);
-  }
-  .lib-bar + .lib-scroll .lib {
-    padding-top: 20px;
+    right: 8px;
   }
 }
 @container (width < 760px) {
   .lib {
-    padding: 28px 24px 48px;
+    padding: 24px 24px 48px;
+  }
+  .lib-bar + .lib-scroll h1 {
+    padding-right: 24px;
   }
   .lib-head h1 {
     width: 100%;
@@ -613,5 +645,27 @@
   .lib-empty {
     flex-direction: column;
     gap: 24px;
+  }
+}
+
+/* Covers are the person's own colours, so they stay. Fields and choices get edges. */
+@media (forced-colors: active) {
+  .book,
+  .nb-mini,
+  .nb-swatch span {
+    forced-color-adjust: none;
+  }
+  .nb-swatch input:checked + span {
+    outline-color: Highlight;
+  }
+  .nb-symbol input:checked + span {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .lib-search {
+    border: 1px solid;
+  }
+  .lib-search:focus-within {
+    outline: 2px solid Highlight;
   }
 }
