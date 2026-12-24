@@ -249,6 +249,8 @@ struct Runtime {
     #[serde(skip)]
     navigation: u64,
     #[serde(skip)]
+    reveal_gen: u64,
+    #[serde(skip)]
     hidden: Option<Instant>,
     #[serde(skip)]
     state_gen: u64,
@@ -278,6 +280,7 @@ impl Runtime {
             preview: t.preview,
             instance,
             navigation: 0,
+            reveal_gen: 0,
             hidden: Some(Instant::now()),
             state_gen: 0,
             suspending: None,
@@ -667,6 +670,8 @@ const PAGE_INIT: &str = r#"(() => {
       let dirty = false;
       let resizeRaf = 0;
       let restoringUntil = 0;
+      let lastResizeAt = 0;
+      let obsTimer = 0;
       const BLOCK = new Set([
         'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'PRE',
         'BLOCKQUOTE', 'TR', 'DT', 'DD', 'FIGCAPTION', 'TD', 'TH',
@@ -688,10 +693,11 @@ const PAGE_INIT: &str = r#"(() => {
         const h = innerHeight || 0;
         const w = innerWidth || 0;
         if (h < 32 || w < 32 || typeof document.elementsFromPoint !== 'function') return;
-        const y0 = Math.min(72, Math.max(16, Math.round(h * 0.12)));
+        const y0 = Math.min(72, Math.max(24, Math.round(h * 0.12)));
         const maxH = Math.min(h * 2, (document.documentElement?.scrollHeight || 0) * 0.5);
         let fallback = null;
-        for (const dy of [0, 24]) {
+        let partial = null;
+        for (const dy of [0, 28, 56]) {
           const y = Math.min(h - 4, y0 + dy);
           for (const fx of [0.5, 0.35, 0.65]) {
             const hit = document.elementsFromPoint(Math.round(w * fx), y) || [];
@@ -700,14 +706,22 @@ const PAGE_INIT: &str = r#"(() => {
               if (isFixed(el)) continue;
               const r = el.getBoundingClientRect();
               if (r.height <= 0 || r.width <= 0) continue;
-              if (BLOCK.has(el.tagName)) { anchor = hold(el, r.top); return; }
+              if (BLOCK.has(el.tagName)) {
+                if (r.top >= -4 || r.bottom >= h * 0.4) {
+                  anchor = hold(el, r.top);
+                  return;
+                }
+                if (!partial) partial = { el, top: r.top };
+                break;
+              }
               if (!fallback && r.height < maxH && (el.textContent || '').trim().length > 0) {
                 fallback = { el, top: r.top };
               }
             }
           }
         }
-        if (fallback) anchor = hold(fallback.el, fallback.top);
+        const chosen = partial || fallback;
+        if (chosen) anchor = hold(chosen.el, chosen.top);
       };
       const cancelRestore = () => {
         restoringUntil = 0;
@@ -735,6 +749,7 @@ const PAGE_INIT: &str = r#"(() => {
         const w = innerWidth;
         if (w === lastWidth) return;
         lastWidth = w;
+        lastResizeAt = performance.now();
         if (!anchor) return;
         if (resizeRaf) cancelAnimationFrame(resizeRaf);
         resizeRaf = requestAnimationFrame(() => {
@@ -753,6 +768,27 @@ const PAGE_INIT: &str = r#"(() => {
           } catch {}
         });
       }, { passive: true });
+      if (typeof ResizeObserver === 'function') {
+        const obs = new ResizeObserver(() => {
+          if (innerWidth !== lastWidth) return;
+          const now = performance.now();
+          if (now < restoringUntil || now - lastResizeAt < 250) return;
+          if (!obsTimer) {
+            obsTimer = setTimeout(() => {
+              obsTimer = 0;
+              const t = performance.now();
+              if (innerWidth === lastWidth && t >= restoringUntil && t - lastResizeAt >= 250) {
+                try { pickAnchor(); } catch {}
+              }
+            }, 150);
+          }
+        });
+        const attach = () => {
+          if (document.documentElement) obs.observe(document.documentElement);
+        };
+        if (document.documentElement) attach();
+        else addEventListener('DOMContentLoaded', attach, { once: true });
+      }
     }
   } catch {}
 })()"#;

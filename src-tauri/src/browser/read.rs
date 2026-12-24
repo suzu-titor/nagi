@@ -1,5 +1,5 @@
 //! On-demand page capture (`browser_read`) and passage reveal (`browser_reveal`).
-//! Everything returned by a page is treated as hostile and re-validated in Rust.
+//! Scripts run in an isolated DevTools world and every reply is re-validated in Rust.
 use super::*;
 use crate::{notes::NoteSource, store::new_id};
 
@@ -10,8 +10,11 @@ pub(super) const MAX_TITLE_CHARS: usize = 512;
 const MAX_REVEAL_NEEDLE_CHARS: usize = 300;
 const READ_MAX_BYTES: usize = 2 * 1024 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(4);
-const REVEAL_MAX_BYTES: usize = 4_096;
+const READ_EVAL_TIMEOUT_MS: u64 = 2_500;
+const REVEAL_MAX_BYTES: usize = 8_192;
 const REVEAL_TIMEOUT: Duration = Duration::from_secs(3);
+const REVEAL_EVAL_TIMEOUT_MS: u64 = 2_000;
+const REVEAL_TTL: Duration = Duration::from_secs(12);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -136,12 +139,58 @@ pub(super) fn pick_reveal_tab<'a>(
     candidates.iter().find(|c| matches(c)).map(|c| c.id)
 }
 
-pub(super) fn reveal_needle(text: &str) -> String {
-    let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed.chars().take(MAX_REVEAL_NEEDLE_CHARS).collect()
+/// Splits a cited block into ordered text pieces for reveal, removing list `- `
+/// markers and table ` | ` separators while capping total length at 300 chars.
+pub(super) fn reveal_pieces(text: &str) -> Vec<String> {
+    let mut pieces = Vec::new();
+    let mut budget = MAX_REVEAL_NEEDLE_CHARS;
+    for raw_line in text.lines() {
+        if budget == 0 {
+            break;
+        }
+        let trimmed = raw_line.trim();
+        let line = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+        for part in line.split(" | ") {
+            if budget == 0 {
+                break;
+            }
+            let clean = collapse_ws(&strip_invisible(part, false));
+            if clean.is_empty() {
+                continue;
+            }
+            let take: String = clean.chars().take(budget).collect();
+            let taken = take.chars().count();
+            if taken > 0 {
+                budget = budget.saturating_sub(taken);
+                pieces.push(take);
+            }
+        }
+    }
+    pieces
 }
 
-fn strip_controls(s: &str, keep_newlines: bool) -> String {
+/// Drops control characters, Unicode tag characters (U+E0000..=U+E007F),
+/// bidi overrides/isolates, and other zero-width formatting characters that
+/// cannot be seen by a reader.
+fn is_dropped_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'
+                | '\u{200E}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn strip_invisible(s: &str, keep_newlines: bool) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
@@ -154,7 +203,7 @@ fn strip_controls(s: &str, keep_newlines: bool) -> String {
             out.push(if keep_newlines { '\n' } else { ' ' });
         } else if c == '\t' {
             out.push(if keep_newlines { '\t' } else { ' ' });
-        } else if c.is_control() {
+        } else if is_dropped_char(c) {
             continue;
         } else {
             out.push(c);
@@ -170,7 +219,7 @@ fn collapse_ws(s: &str) -> String {
 fn normalize_block_text(kind: BlockKind, raw: &str) -> String {
     match kind {
         BlockKind::Code => {
-            let cleaned = strip_controls(raw, true);
+            let cleaned = strip_invisible(raw, true);
             let trimmed = cleaned.trim_matches('\n');
             if trimmed.trim().is_empty() {
                 String::new()
@@ -178,8 +227,8 @@ fn normalize_block_text(kind: BlockKind, raw: &str) -> String {
                 trimmed.to_owned()
             }
         }
-        BlockKind::Heading | BlockKind::Paragraph => collapse_ws(&strip_controls(raw, false)),
-        BlockKind::List | BlockKind::Quote | BlockKind::Table => strip_controls(raw, true)
+        BlockKind::Heading | BlockKind::Paragraph => collapse_ws(&strip_invisible(raw, false)),
+        BlockKind::List | BlockKind::Quote | BlockKind::Table => strip_invisible(raw, true)
             .split('\n')
             .map(collapse_ws)
             .filter(|line| !line.is_empty())
@@ -191,14 +240,12 @@ fn normalize_block_text(kind: BlockKind, raw: &str) -> String {
 /// Splits `s` so the returned head has at most `max_chars` Unicode scalars,
 /// preferring a clean break near the end when `s` exceeds `max_chars`.
 fn split_head(s: &str, max_chars: usize, kind: BlockKind) -> (&str, &str) {
-    let mut count = 0;
     let mut byte_end = s.len();
-    for (idx, _) in s.char_indices() {
+    for (count, (idx, _)) in s.char_indices().enumerate() {
         if count == max_chars {
             byte_end = idx;
             break;
         }
-        count += 1;
     }
     if byte_end == s.len() {
         return (s, "");
@@ -257,7 +304,10 @@ pub(super) fn validate_capture(
     source: NoteSource,
 ) -> Result<Option<PageCapture>> {
     let obj = raw.as_object().ok_or_else(bad_reply)?;
-    let status = obj.get("status").and_then(Value::as_str).ok_or_else(bad_reply)?;
+    let status = obj
+        .get("status")
+        .and_then(Value::as_str)
+        .ok_or_else(bad_reply)?;
     match status {
         "unreadable" => return Err(AppError::Unreadable),
         "empty" => {
@@ -379,16 +429,128 @@ const READ_FN: &str = r#"function(scope) {
     const MAX_BLOCKS = 1200;
     const MAX_TOTAL = 120000;
     const MAX_BLOCK = 8000;
-    const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'template', 'nav']);
+    const DEADLINE = performance.now() + 1500;
+    const SKIP_TAGS = new Set(
+      scope === 'page'
+        ? ['script', 'style', 'noscript', 'template', 'nav', 'video', 'audio', 'canvas', 'applet', 'map']
+        : ['script', 'style', 'noscript', 'template', 'video', 'audio', 'canvas', 'applet', 'map']
+    );
+    const FRAME_TAGS = new Set(['iframe', 'frame', 'object', 'embed']);
     const FORM_TAGS = new Set(['input', 'textarea', 'select', 'option', 'button']);
     const HEADING_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
     const BLOCK_TAGS = new Set([
       'p', 'div', 'section', 'article', 'main', 'header', 'footer', 'aside',
       'figure', 'figcaption', 'dl', 'dt', 'dd', 'details', 'summary', 'address',
-      'hgroup', 'search', 'hr', 'fieldset', 'legend', 'form', 'center',
+      'hgroup', 'search', 'hr', 'fieldset', 'legend', 'form', 'center', 'caption',
     ]);
 
     const isFormControl = el => FORM_TAGS.has(el.localName) || !!el.isContentEditable;
+
+    const parseRgba = s => {
+      if (!s) return null;
+      const m = s.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[\s,/]+([\d.]+))?\s*\)/);
+      if (!m) return null;
+      return [
+        parseFloat(m[1]),
+        parseFloat(m[2]),
+        parseFloat(m[3]),
+        m[4] === undefined ? 1 : parseFloat(m[4]),
+      ];
+    };
+
+    const docDark = !!(
+      window.matchMedia &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches &&
+      /\bdark\b/.test((getComputedStyle(document.documentElement).colorScheme || ''))
+    );
+
+    const isColorHidden = (el, cs) => {
+      const fg = parseRgba(cs.color);
+      if (!fg) return false;
+      if (fg[3] < 0.1) return true;
+      if (cs.textShadow && cs.textShadow !== 'none') return false;
+      let bg = null;
+      let cur = el;
+      while (cur && cur.nodeType === 1) {
+        const c = cur === el ? cs : getComputedStyle(cur);
+        if (c.backgroundImage && c.backgroundImage !== 'none') return false;
+        const p = parseRgba(c.backgroundColor);
+        if (p && p[3] >= 0.9) { bg = p; break; }
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      }
+      if (!bg) {
+        if (docDark) return false;
+        bg = [255, 255, 255, 1];
+      }
+      return Math.abs(fg[0] - bg[0]) <= 4
+        && Math.abs(fg[1] - bg[1]) <= 4
+        && Math.abs(fg[2] - bg[2]) <= 4;
+    };
+
+    const isClipPathHidden = (cp, r) => {
+      if (!cp || cp === 'none') return false;
+      const s = cp.trim();
+      const toPx = (tok, dim) => {
+        if (!tok) return NaN;
+        const v = parseFloat(tok);
+        if (Number.isNaN(v)) return NaN;
+        return tok.endsWith('%') ? (v / 100) * dim : v;
+      };
+      let m;
+      if ((m = s.match(/^inset\(([^)]+)\)/))) {
+        const vals = m[1].split(/\s+round\s+/)[0].trim().split(/\s+/);
+        if (vals.length >= 1 && vals.length <= 4) {
+          const t = toPx(vals[0], r.height);
+          const ri = toPx(vals[1] ?? vals[0], r.width);
+          const b = toPx(vals[2] ?? vals[0], r.height);
+          const l = toPx(vals[3] ?? vals[1] ?? vals[0], r.width);
+          if ([t, ri, b, l].every(x => !Number.isNaN(x))) {
+            if (r.height - t - b <= 1 || r.width - l - ri <= 1) return true;
+          }
+        }
+      } else if ((m = s.match(/^circle\(([^)]+)\)/))) {
+        const rad = toPx(m[1].trim().split(/\s+/)[0], Math.hypot(r.width, r.height) / Math.SQRT2);
+        if (!Number.isNaN(rad) && rad <= 0.5) return true;
+      } else if ((m = s.match(/^ellipse\(([^)]+)\)/))) {
+        const toks = m[1].trim().split(/\s+/);
+        const rx = toPx(toks[0], r.width);
+        const ry = toPx(toks[1] ?? toks[0], r.height);
+        if ((!Number.isNaN(rx) && rx <= 0.5) || (!Number.isNaN(ry) && ry <= 0.5)) return true;
+      } else if ((m = s.match(/^polygon\(([^)]+)\)/))) {
+        const pts = m[1].split(',').map(p => p.trim().split(/\s+/)).filter(p => p.length >= 2);
+        if (pts.length === 0) return true;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const p of pts) {
+          const x = toPx(p[0], r.width);
+          const y = toPx(p[1], r.height);
+          if (Number.isNaN(x) || Number.isNaN(y)) return false;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        if (maxX - minX <= 1 || maxY - minY <= 1) return true;
+      } else if ((m = s.match(/^rect\(([^)]+)\)/))) {
+        const toks = m[1].split(/\s+round\s+/)[0].trim().split(/[\s,]+/);
+        if (toks.length === 4) {
+          const t = toPx(toks[0], r.height);
+          const ri = toPx(toks[1], r.width);
+          const b = toPx(toks[2], r.height);
+          const l = toPx(toks[3], r.width);
+          if ([t, ri, b, l].every(x => !Number.isNaN(x)) && (b - t <= 1 || ri - l <= 1)) return true;
+        }
+      } else if ((m = s.match(/^xywh\(([^)]+)\)/))) {
+        const toks = m[1].split(/\s+round\s+/)[0].trim().split(/\s+/);
+        if (toks.length === 4) {
+          const w = toPx(toks[2], r.width);
+          const h = toPx(toks[3], r.height);
+          if ((!Number.isNaN(w) && w <= 1) || (!Number.isNaN(h) && h <= 1)) return true;
+        }
+      } else if (/^path\(\s*["']\s*["']\s*\)/.test(s)) {
+        return true;
+      }
+      return false;
+    };
 
     const isClippedHidden = (el, cs) => {
       const clip = cs.clip;
@@ -401,11 +563,9 @@ const READ_FN: &str = r#"function(scope) {
           }
         }
       }
-      const cp = cs.clipPath;
-      if (cp && cp !== 'none') {
-        if (/^inset\(\s*(?:50%|100%)/.test(cp) || /^circle\(\s*0(?:px|%)?/.test(cp)) {
-          return true;
-        }
+      const r = el.getBoundingClientRect();
+      if (cs.clipPath && cs.clipPath !== 'none' && isClipPathHidden(cs.clipPath, r)) {
+        return true;
       }
       if (cs.display !== 'inline') {
         const ov = cs.overflow;
@@ -414,9 +574,11 @@ const READ_FN: &str = r#"function(scope) {
         const clipsX = ov === 'hidden' || ov === 'clip' || ovX === 'hidden' || ovX === 'clip';
         const clipsY = ov === 'hidden' || ov === 'clip' || ovY === 'hidden' || ovY === 'clip';
         if (clipsX || clipsY) {
-          const r = el.getBoundingClientRect();
           if ((clipsX && r.width <= 1) || (clipsY && r.height <= 1)) return true;
         }
+      }
+      if (cs.transform && cs.transform !== 'none' && r.width <= 1 && r.height <= 1) {
+        return true;
       }
       return false;
     };
@@ -428,7 +590,7 @@ const READ_FN: &str = r#"function(scope) {
       if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') {
         return true;
       }
-      if (parseFloat(cs.opacity) === 0) return true;
+      if (parseFloat(cs.opacity) < 0.1) return true;
       if (cs.display !== 'contents') {
         if (typeof el.checkVisibility === 'function') {
           if (!el.checkVisibility({
@@ -440,28 +602,6 @@ const READ_FN: &str = r#"function(scope) {
           }
         }
         if (isClippedHidden(el, cs)) return true;
-      }
-      return false;
-    };
-
-    const hasExcludedAncestor = el => {
-      let cur = el;
-      while (cur && cur !== document.body && cur !== document.documentElement) {
-        if (cur.nodeType === 1) {
-          const tag = cur.localName;
-          if (SKIP_TAGS.has(tag) || tag === 'iframe' || isFormControl(cur) || isHidden(cur)) {
-            return true;
-          }
-          const parent = cur.parentElement;
-          if (parent && parent.localName === 'details' && !parent.open) {
-            let firstSummary = null;
-            for (const ch of parent.children) {
-              if (ch.localName === 'summary') { firstSummary = ch; break; }
-            }
-            if (cur !== firstSummary) return true;
-          }
-        }
-        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
       }
       return false;
     };
@@ -491,18 +631,79 @@ const READ_FN: &str = r#"function(scope) {
       return d !== 'contents' && !d.startsWith('inline') && !d.startsWith('ruby');
     };
 
+    const docBounds = () => {
+      const de = document.documentElement;
+      const b = document.body;
+      return {
+        right: Math.max(de ? de.scrollWidth : 0, b ? b.scrollWidth : 0, window.innerWidth || 0),
+        bottom: Math.max(de ? de.scrollHeight : 0, b ? b.scrollHeight : 0, window.innerHeight || 0),
+      };
+    };
+
+    const hasScrollableAncestor = (el, dir) => {
+      let cur = el;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        if (cur.nodeType === 1) {
+          const cs = getComputedStyle(cur);
+          if (dir === 'left' && cur.scrollLeft > 0) return true;
+          if (dir === 'top' && cur.scrollTop > 0) return true;
+          if (dir === 'right' && (cs.overflowX === 'auto' || cs.overflowX === 'scroll' || cs.overflowX === 'overlay') && cur.scrollWidth > cur.clientWidth + 1) return true;
+          if (dir === 'bottom' && (cs.overflowY === 'auto' || cs.overflowY === 'scroll' || cs.overflowY === 'overlay') && cur.scrollHeight > cur.clientHeight + 1) return true;
+        }
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      }
+      return false;
+    };
+
+    const bounds = docBounds();
+    const textRange = document.createRange();
+
+    const isTextDrawn = (tn, ownerEl) => {
+      const val = tn.nodeValue || '';
+      if (!val) return false;
+      if (!val.trim()) return true;
+      if (ownerEl) {
+        const cs = getComputedStyle(ownerEl);
+        if (parseFloat(cs.fontSize) < 1) return false;
+        if (parseFloat(cs.opacity) < 0.1) return false;
+        if (isColorHidden(ownerEl, cs)) return false;
+      }
+      textRange.selectNodeContents(tn);
+      const rects = textRange.getClientRects();
+      if (!rects || rects.length === 0) return false;
+      const sx = window.scrollX || 0;
+      const sy = window.scrollY || 0;
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        if (r.width <= 1 || r.height <= 1) continue;
+        const left = r.left + sx;
+        const right = r.right + sx;
+        const top = r.top + sy;
+        const bottom = r.bottom + sy;
+        if (right <= 0 && !hasScrollableAncestor(ownerEl, 'left')) continue;
+        if (bottom <= 0 && !hasScrollableAncestor(ownerEl, 'top')) continue;
+        if (left >= bounds.right && !hasScrollableAncestor(ownerEl, 'right')) continue;
+        if (top >= bounds.bottom && !hasScrollableAncestor(ownerEl, 'bottom')) continue;
+        return true;
+      }
+      return false;
+    };
+
     const collapseWs = s => s.replace(/\s+/g, ' ').trim();
 
     let ranges = null;
+    let hadNonFormSelection = false;
     if (scope === 'selection') {
       const sel = window.getSelection ? window.getSelection() : null;
+      const active = document.activeElement;
       if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+        if (active && FRAME_TAGS.has(active.localName)) {
+          return { status: 'unreadable' };
+        }
         return { status: 'empty' };
       }
-      const active = document.activeElement;
       if (active && (active.localName === 'input' || active.localName === 'textarea')) {
-        const s = sel.toString();
-        if (!s) return { status: 'empty' };
+        if (!sel.toString()) return { status: 'empty' };
       }
       ranges = [];
       for (let i = 0; i < sel.rangeCount; i++) {
@@ -510,20 +711,27 @@ const READ_FN: &str = r#"function(scope) {
         if (r.collapsed) continue;
         const anc = r.commonAncestorContainer;
         const ancEl = anc.nodeType === 1 ? anc : anc.parentElement;
+        let inForm = false;
         if (ancEl) {
           let cur = ancEl;
-          let inForm = false;
           while (cur && cur !== document.documentElement) {
             if (isFormControl(cur)) { inForm = true; break; }
             cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
           }
-          if (inForm) continue;
+        }
+        if (inForm) continue;
+        // A range selecting solely around an input/textarea/button is a form selection.
+        if (ancEl && r.startContainer === ancEl && r.endContainer === ancEl
+            && r.endOffset === r.startOffset + 1) {
+          const single = ancEl.childNodes[r.startOffset];
+          if (single && single.nodeType === 1 && isFormControl(single)) continue;
         }
         ranges.push(r);
       }
       if (ranges.length === 0) {
         return { status: 'empty' };
       }
+      hadNonFormSelection = true;
     }
 
     const intersectsSelection = node => {
@@ -548,9 +756,8 @@ const READ_FN: &str = r#"function(scope) {
     };
 
     const readTextNode = (tn, ownerEl) => {
-      if (ownerEl && parseFloat(getComputedStyle(ownerEl).fontSize) === 0) return '';
+      if (!isTextDrawn(tn, ownerEl)) return '';
       const val = tn.nodeValue || '';
-      if (!val) return '';
       if (!ranges) return val;
       const root = tn.getRootNode ? tn.getRootNode() : document;
       let out = '';
@@ -569,40 +776,63 @@ const READ_FN: &str = r#"function(scope) {
       return out;
     };
 
-    const measureText = root => {
-      let total = 0;
-      const limit = 20000;
+    let truncated = false;
+    let steps = 0;
+    const timedOut = () => {
+      if ((++steps & 63) === 0 && performance.now() >= DEADLINE) {
+        truncated = true;
+        return true;
+      }
+      return false;
+    };
+
+    // Single-pass O(N) root selection up to MAX_TOTAL characters.
+    const pickRoot = () => {
+      const candidates = document.body.querySelectorAll('main, [role="main"], article');
+      const candSet = new Set(candidates);
+      const lengths = new Map();
+      let bodyLen = 0;
       const seen = new WeakSet();
+      const stack = [];
+      const measureDeadline = Math.min(DEADLINE, performance.now() + 450);
+      let mSteps = 0;
+
       const scan = (node, owner) => {
-        if (total >= limit || !node) return;
+        if ((++mSteps & 63) === 0 && performance.now() >= measureDeadline) return;
+        if (bodyLen >= MAX_TOTAL * 2 && stack.length === 0) return;
+        if (!node) return;
         if (node.nodeType === 3) {
-          if (owner && parseFloat(getComputedStyle(owner).fontSize) === 0) return;
-          const s = (node.nodeValue || '').trim();
-          if (s) total += s.length;
+          const val = (node.nodeValue || '').trim();
+          if (!val) return;
+          if (!isTextDrawn(node, owner)) return;
+          const len = val.length;
+          bodyLen = Math.min(MAX_TOTAL * 2, bodyLen + len);
+          for (let i = 0; i < stack.length; i++) {
+            const c = stack[i];
+            const prev = lengths.get(c) || 0;
+            if (prev < MAX_TOTAL) lengths.set(c, Math.min(MAX_TOTAL, prev + len));
+          }
           return;
         }
         if (node.nodeType !== 1 || seen.has(node)) return;
         seen.add(node);
         const tag = node.localName;
-        if (SKIP_TAGS.has(tag) || tag === 'iframe' || isHidden(node) || isFormControl(node)) return;
+        if (SKIP_TAGS.has(tag) || FRAME_TAGS.has(tag) || isHidden(node) || isFormControl(node)) return;
+        const isCand = candSet.has(node);
+        if (isCand) stack.push(node);
         for (const ch of childList(node)) {
           scan(ch, node);
-          if (total >= limit) return;
+          if ((mSteps & 63) === 0 && performance.now() >= measureDeadline) break;
         }
+        if (isCand) stack.pop();
       };
-      scan(root, root);
-      return total;
-    };
 
-    const pickRoot = () => {
-      const bodyLen = measureText(document.body);
+      scan(document.body, document.body);
       if (bodyLen === 0) return null;
+
       let bestMain = null;
       let bestArticle = null;
-      const candidates = document.body.querySelectorAll('main, [role="main"], article');
-      for (const el of candidates) {
-        if (hasExcludedAncestor(el)) continue;
-        const len = measureText(el);
+      for (const [el, len] of lengths) {
         if (len === 0) continue;
         if (len < 80 && len < bodyLen * 0.5) continue;
         if (el.localName === 'article') {
@@ -626,13 +856,20 @@ const READ_FN: &str = r#"function(scope) {
 
     const blocks = [];
     let totalChars = 0;
-    let truncated = false;
     let frames = 0;
     let fields = 0;
     let inlineBuf = '';
     const visited = new WeakSet();
 
-    const full = () => truncated || blocks.length >= MAX_BLOCKS || totalChars >= MAX_TOTAL;
+    const shouldStop = () => truncated || timedOut();
+
+    const safeSlice = (str, limit) => {
+      if (str.length <= limit) return [str, ''];
+      let cut = limit;
+      const code = str.charCodeAt(cut - 1);
+      if (code >= 0xd800 && code <= 0xdbff && cut > 1) cut -= 1;
+      return [str.slice(0, cut), str.slice(cut)];
+    };
 
     const pushBlock = (kind, level, text) => {
       if (!text) return;
@@ -643,12 +880,7 @@ const READ_FN: &str = r#"function(scope) {
           return;
         }
         const limit = Math.min(MAX_BLOCK, MAX_TOTAL - totalChars);
-        let chunk = rest;
-        let next = '';
-        if (rest.length > limit) {
-          chunk = rest.slice(0, limit);
-          next = rest.slice(limit);
-        }
+        const [chunk, next] = safeSlice(rest, limit);
         const clean = kind === 'code' ? chunk.replace(/^\n+|\n+$/g, '') : chunk.trim();
         if (clean) {
           blocks.push({ kind, level: kind === 'heading' ? level : null, text: clean });
@@ -669,22 +901,35 @@ const READ_FN: &str = r#"function(scope) {
     };
 
     const collectChildrenPlain = (el, preserveWs) => {
+      const sep = preserveWs ? '\n' : ' ';
       let out = '';
+      const cap = MAX_TOTAL - totalChars + MAX_BLOCK;
       for (const ch of childList(el)) {
-        out += collectPlain(ch, preserveWs, el);
+        if (shouldStop()) break;
+        const blk = ch.nodeType === 1 && isBlockElement(ch);
+        if (blk && out && !out.endsWith(sep)) out += sep;
+        const part = collectPlain(ch, preserveWs, el);
+        if (part) {
+          out += part;
+          if (blk && !out.endsWith(sep)) out += sep;
+        }
+        if (out.length > cap) {
+          truncated = true;
+          break;
+        }
       }
       return out;
     };
 
     const collectPlain = (node, preserveWs, owner) => {
-      if (full() || !node) return '';
+      if (shouldStop() || !node) return '';
       if (node.nodeType === 3) return readTextNode(node, owner);
       if (node.nodeType !== 1 || visited.has(node)) return '';
       if (!intersectsSelection(node)) return '';
       visited.add(node);
       const tag = node.localName;
       if (SKIP_TAGS.has(tag)) return '';
-      if (tag === 'iframe') { frames++; return ''; }
+      if (FRAME_TAGS.has(tag)) { frames++; return ''; }
       if (isHidden(node)) return '';
       if (isFormControl(node)) { fields++; return ''; }
       if (tag === 'br') return preserveWs ? '\n' : ' ';
@@ -694,6 +939,7 @@ const READ_FN: &str = r#"function(scope) {
     const collectQuoteChildren = (el, lines) => {
       let buf = '';
       for (const ch of childList(el)) {
+        if (shouldStop()) break;
         if (ch.nodeType === 1 && isBlockElement(ch)) {
           const t = collapseWs(buf);
           if (t) lines.push(t);
@@ -709,14 +955,14 @@ const READ_FN: &str = r#"function(scope) {
     };
 
     const collectQuoteLines = (node, lines, owner) => {
-      if (full() || !node) return '';
+      if (shouldStop() || !node) return '';
       if (node.nodeType === 3) return readTextNode(node, owner);
       if (node.nodeType !== 1 || visited.has(node)) return '';
       if (!intersectsSelection(node)) return '';
       visited.add(node);
       const tag = node.localName;
       if (SKIP_TAGS.has(tag)) return '';
-      if (tag === 'iframe') { frames++; return ''; }
+      if (FRAME_TAGS.has(tag)) { frames++; return ''; }
       if (isHidden(node)) return '';
       if (isFormControl(node)) { fields++; return ''; }
       if (tag === 'br') return ' ';
@@ -730,16 +976,16 @@ const READ_FN: &str = r#"function(scope) {
       return buf;
     };
 
-    const collectList = (listEl, lines, depth) => {
-      if (full()) return;
+    const collectList = (listEl, lines, depth, state) => {
+      if (shouldStop()) return;
       const prefix = '  '.repeat(Math.min(depth, 4)) + '- ';
       for (const ch of childList(listEl)) {
-        if (full()) return;
+        if (shouldStop()) return;
         if (ch.nodeType !== 1 || visited.has(ch)) continue;
         if (!intersectsSelection(ch)) continue;
         const tag = ch.localName;
         if (SKIP_TAGS.has(tag)) continue;
-        if (tag === 'iframe') { visited.add(ch); frames++; continue; }
+        if (FRAME_TAGS.has(tag)) { visited.add(ch); frames++; continue; }
         if (isHidden(ch)) { visited.add(ch); continue; }
         if (isFormControl(ch)) { visited.add(ch); fields++; continue; }
         if (tag === 'li') {
@@ -747,13 +993,13 @@ const READ_FN: &str = r#"function(scope) {
           let itemBuf = '';
           const nestedLists = [];
           const walkLi = (n, owner) => {
-            if (full() || !n) return;
+            if (shouldStop() || !n) return;
             if (n.nodeType === 3) { itemBuf += readTextNode(n, owner); return; }
             if (n.nodeType !== 1 || visited.has(n)) return;
             if (!intersectsSelection(n)) return;
             const t = n.localName;
             if (SKIP_TAGS.has(t)) { visited.add(n); return; }
-            if (t === 'iframe') { visited.add(n); frames++; return; }
+            if (FRAME_TAGS.has(t)) { visited.add(n); frames++; return; }
             if (isHidden(n)) { visited.add(n); return; }
             if (isFormControl(n)) { visited.add(n); fields++; return; }
             if (t === 'ul' || t === 'ol') { nestedLists.push(n); return; }
@@ -766,38 +1012,54 @@ const READ_FN: &str = r#"function(scope) {
           };
           for (const c of childList(ch)) walkLi(c, ch);
           const itemText = collapseWs(itemBuf);
-          if (itemText) lines.push(prefix + itemText);
+          if (itemText) {
+            const line = prefix + itemText;
+            lines.push(line);
+            state.chars += line.length + 1;
+            if (totalChars + state.chars > MAX_TOTAL + MAX_BLOCK) {
+              truncated = true;
+              return;
+            }
+          }
           for (const nl of nestedLists) {
+            if (shouldStop()) return;
             visited.add(nl);
-            collectList(nl, lines, depth + 1);
+            collectList(nl, lines, depth + 1, state);
           }
         } else if (tag === 'ul' || tag === 'ol') {
           visited.add(ch);
-          collectList(ch, lines, depth + 1);
+          collectList(ch, lines, depth + 1, state);
         }
       }
     };
 
     const collectTable = tableEl => {
+      const captions = [];
       const rows = [];
+      let chars = 0;
       const walkTable = el => {
-        if (full()) return;
+        if (shouldStop()) return;
         for (const ch of childList(el)) {
-          if (full()) return;
+          if (shouldStop()) return;
           if (ch.nodeType !== 1 || visited.has(ch)) continue;
           if (!intersectsSelection(ch)) continue;
           const tag = ch.localName;
           if (SKIP_TAGS.has(tag)) { visited.add(ch); continue; }
-          if (tag === 'iframe') { visited.add(ch); frames++; continue; }
+          if (FRAME_TAGS.has(tag)) { visited.add(ch); frames++; continue; }
           if (isHidden(ch)) { visited.add(ch); continue; }
           if (isFormControl(ch)) { visited.add(ch); fields++; continue; }
-          if (tag === 'thead' || tag === 'tbody' || tag === 'tfoot') {
+          if (tag === 'caption') {
+            visited.add(ch);
+            const cap = collapseWs(collectChildrenPlain(ch, false));
+            if (cap) captions.push(cap);
+          } else if (tag === 'thead' || tag === 'tbody' || tag === 'tfoot') {
             visited.add(ch);
             walkTable(ch);
           } else if (tag === 'tr') {
             visited.add(ch);
             const cells = [];
             for (const cell of childList(ch)) {
+              if (shouldStop()) return;
               if (cell.nodeType !== 1 || visited.has(cell)) continue;
               if (!intersectsSelection(cell)) continue;
               const ct = cell.localName;
@@ -807,17 +1069,23 @@ const READ_FN: &str = r#"function(scope) {
               }
             }
             if (cells.some(c => c.length > 0)) {
-              rows.push(cells.join(' | '));
+              const row = cells.join(' | ');
+              rows.push(row);
+              chars += row.length + 1;
+              if (totalChars + chars > MAX_TOTAL + MAX_BLOCK) {
+                truncated = true;
+                return;
+              }
             }
           }
         }
       };
       walkTable(tableEl);
-      return rows.join('\n');
+      return { captions, table: rows.join('\n') };
     };
 
     const walk = (node, owner) => {
-      if (full() || !node) return;
+      if (shouldStop() || !node) return;
       if (node.nodeType === 3) {
         inlineBuf += readTextNode(node, owner);
         return;
@@ -828,7 +1096,7 @@ const READ_FN: &str = r#"function(scope) {
 
       const tag = node.localName;
       if (SKIP_TAGS.has(tag)) return;
-      if (tag === 'iframe') { frames++; return; }
+      if (FRAME_TAGS.has(tag)) { frames++; return; }
       if (isHidden(node)) return;
       if (isFormControl(node)) { fields++; return; }
       if (tag === 'br') { inlineBuf += ' '; return; }
@@ -858,14 +1126,25 @@ const READ_FN: &str = r#"function(scope) {
       if (tag === 'ul' || tag === 'ol') {
         flushInline();
         const lines = [];
-        collectList(node, lines, 0);
+        collectList(node, lines, 0, { chars: 0 });
         if (lines.length > 0) pushBlock('list', null, lines.join('\n'));
         return;
       }
       if (tag === 'table') {
+        // Layout tables containing nested tables are walked as ordinary content.
+        if (node.querySelector && node.querySelector('table')) {
+          flushInline();
+          for (const ch of childList(node)) {
+            walk(ch, node);
+            if (shouldStop()) break;
+          }
+          flushInline();
+          return;
+        }
         flushInline();
-        const text = collectTable(node);
-        if (text) pushBlock('table', null, text);
+        const { captions, table } = collectTable(node);
+        for (const cap of captions) pushBlock('paragraph', null, cap);
+        if (table) pushBlock('table', null, table);
         return;
       }
 
@@ -873,7 +1152,7 @@ const READ_FN: &str = r#"function(scope) {
       if (block) flushInline();
       for (const ch of childList(node)) {
         walk(ch, node);
-        if (full()) break;
+        if (shouldStop()) break;
       }
       if (block) flushInline();
     };
@@ -881,12 +1160,15 @@ const READ_FN: &str = r#"function(scope) {
     visited.add(root);
     for (const ch of childList(root)) {
       walk(ch, root);
-      if (full()) break;
+      if (shouldStop()) break;
     }
     flushInline();
 
     if (blocks.length === 0) {
-      return { status: scope === 'selection' ? 'empty' : 'unreadable' };
+      if (scope === 'selection') {
+        return { status: hadNonFormSelection ? 'unreadable' : 'empty' };
+      }
+      return { status: 'unreadable' };
     }
     return { status: 'ok', blocks, truncated, frames, fields };
   } catch {
@@ -894,28 +1176,95 @@ const READ_FN: &str = r#"function(scope) {
   }
 }"#;
 
-const REVEAL_FN: &str = r#"function(rawNeedle) {
+const CLEAR_HIGHLIGHT_FN: &str = r#"(() => {
   try {
-    const KEY = Symbol.for('nagi.reveal');
-    const prev = window[KEY];
-    if (prev && prev.timer) {
-      clearTimeout(prev.timer);
-      prev.timer = null;
-    }
     if (typeof CSS !== 'undefined' && CSS.highlights) {
       try { CSS.highlights.delete('nagi-passage'); } catch {}
     }
+    const isOurs = sheet => {
+      try {
+        return sheet.cssRules.length === 1
+          && sheet.cssRules[0].cssText.includes('nagi-passage');
+      } catch {
+        return false;
+      }
+    };
+    const stripRoot = root => {
+      try {
+        if (!root || !('adoptedStyleSheets' in root)) return;
+        const cur = [...root.adoptedStyleSheets];
+        const kept = cur.filter(s => !isOurs(s));
+        if (kept.length !== cur.length) root.adoptedStyleSheets = kept;
+      } catch {}
+    };
+    stripRoot(document);
+    if (document.body) {
+      const seen = new WeakSet();
+      const walk = el => {
+        if (!el || el.nodeType !== 1 || seen.has(el)) return;
+        seen.add(el);
+        if (el.shadowRoot) {
+          stripRoot(el.shadowRoot);
+          for (const ch of el.shadowRoot.children) walk(ch);
+        }
+        for (const ch of el.children) walk(ch);
+      };
+      walk(document.body);
+    }
+  } catch {}
+  return true;
+})()"#;
 
-    if (typeof rawNeedle !== 'string') return { status: 'changed' };
-    const needle = rawNeedle.replace(/\s+/g, ' ').trim();
-    if (!needle || !document.body) return { status: 'changed' };
+const REVEAL_FN: &str = r#"function(rawPieces) {
+  try {
+    const isOurs = sheet => {
+      try {
+        return sheet.cssRules.length === 1
+          && sheet.cssRules[0].cssText.includes('nagi-passage');
+      } catch {
+        return false;
+      }
+    };
+    const stripRoot = root => {
+      try {
+        if (!root || !('adoptedStyleSheets' in root)) return;
+        const cur = [...root.adoptedStyleSheets];
+        const kept = cur.filter(s => !isOurs(s));
+        if (kept.length !== cur.length) root.adoptedStyleSheets = kept;
+      } catch {}
+    };
+    const ensureSheet = root => {
+      try {
+        if (!root || !('adoptedStyleSheets' in root) || typeof CSSStyleSheet !== 'function') return;
+        for (const s of root.adoptedStyleSheets) {
+          if (isOurs(s)) return;
+        }
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('::highlight(nagi-passage) { background-color: #ffe08a; color: #1f1f1e; }');
+        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      } catch {}
+    };
 
-    const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'template', 'iframe']);
+    if (typeof CSS !== 'undefined' && CSS.highlights) {
+      try { CSS.highlights.delete('nagi-passage'); } catch {}
+    }
+    stripRoot(document);
+
+    if (!Array.isArray(rawPieces) || !document.body) return { status: 'changed' };
+    const pieces = rawPieces
+      .filter(p => typeof p === 'string')
+      .map(p => p.replace(/\s+/g, ' ').trim())
+      .filter(p => p.length > 0);
+    if (pieces.length === 0) return { status: 'changed' };
+
+    const DEADLINE = performance.now() + 1500;
+    const MAX_CHARS = 250000;
+    const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'template', 'iframe', 'frame', 'object', 'embed', 'video', 'audio', 'canvas', 'applet', 'map']);
     const FORM_TAGS = new Set(['input', 'textarea', 'select', 'option', 'button']);
     const BLOCK_TAGS = new Set([
       'p', 'div', 'section', 'article', 'main', 'header', 'footer', 'aside',
       'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'ul', 'ol', 'pre', 'blockquote',
-      'table', 'tr', 'td', 'th', 'dt', 'dd', 'figcaption', 'summary', 'details', 'br',
+      'table', 'tr', 'td', 'th', 'dt', 'dd', 'figcaption', 'summary', 'details', 'br', 'caption',
     ]);
 
     const isClippedHidden = (el, cs) => {
@@ -927,12 +1276,6 @@ const REVEAL_FN: &str = r#"function(rawNeedle) {
           if (n.length === 4 && n.every(x => !Number.isNaN(x))) {
             if (n[2] <= n[0] || n[1] <= n[3]) return true;
           }
-        }
-      }
-      const cp = cs.clipPath;
-      if (cp && cp !== 'none') {
-        if (/^inset\(\s*(?:50%|100%)/.test(cp) || /^circle\(\s*0(?:px|%)?/.test(cp)) {
-          return true;
         }
       }
       if (cs.display !== 'inline') {
@@ -956,7 +1299,7 @@ const REVEAL_FN: &str = r#"function(rawNeedle) {
       if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') {
         return true;
       }
-      if (parseFloat(cs.opacity) === 0) return true;
+      if (parseFloat(cs.opacity) < 0.1) return true;
       if (cs.display !== 'contents') {
         if (typeof el.checkVisibility === 'function') {
           if (!el.checkVisibility({
@@ -972,13 +1315,32 @@ const REVEAL_FN: &str = r#"function(rawNeedle) {
       return false;
     };
 
+    const childList = el => {
+      if (el.localName === 'details' && !el.open) {
+        for (const ch of el.children) {
+          if (ch.localName === 'summary') return [ch];
+        }
+        return [];
+      }
+      if (el.localName === 'slot' && typeof el.assignedNodes === 'function') {
+        const assigned = el.assignedNodes({ flatten: true });
+        if (assigned.length > 0) return assigned;
+      }
+      if (el.shadowRoot) return el.shadowRoot.childNodes;
+      return el.childNodes;
+    };
+
     const chars = [];
     const nodes = [];
     const offsets = [];
+    const seen = new WeakSet();
+    const shadowRoots = new Set();
     let lastWasSpace = true;
+    let steps = 0;
+    let stopped = false;
 
     const pushSpace = (node, offset) => {
-      if (!lastWasSpace) {
+      if (!lastWasSpace && chars.length < MAX_CHARS) {
         chars.push(' ');
         nodes.push(node);
         offsets.push(offset);
@@ -987,11 +1349,13 @@ const REVEAL_FN: &str = r#"function(rawNeedle) {
     };
 
     const walk = (node, owner) => {
-      if (!node) return;
+      if (stopped || !node || chars.length >= MAX_CHARS) { stopped = true; return; }
+      if ((++steps & 127) === 0 && performance.now() >= DEADLINE) { stopped = true; return; }
       if (node.nodeType === 3) {
-        if (owner && parseFloat(getComputedStyle(owner).fontSize) === 0) return;
+        if (owner && parseFloat(getComputedStyle(owner).fontSize) < 1) return;
         const s = node.nodeValue || '';
         for (let i = 0; i < s.length; i++) {
+          if (chars.length >= MAX_CHARS) { stopped = true; return; }
           const ch = s[i];
           if (/\s/.test(ch)) {
             pushSpace(node, i);
@@ -1004,75 +1368,146 @@ const REVEAL_FN: &str = r#"function(rawNeedle) {
         }
         return;
       }
-      if (node.nodeType !== 1) return;
+      if (node.nodeType !== 1 || seen.has(node)) return;
+      seen.add(node);
+      if (node.shadowRoot) {
+        shadowRoots.add(node.shadowRoot);
+        stripRoot(node.shadowRoot);
+      }
       const tag = node.localName;
       if (SKIP_TAGS.has(tag) || FORM_TAGS.has(tag) || node.isContentEditable) return;
       if (isHidden(node)) return;
       if (tag === 'br') { pushSpace(null, 0); return; }
       const isBlock = BLOCK_TAGS.has(tag);
       if (isBlock) pushSpace(null, 0);
-      if (tag === 'details' && !node.open) {
-        for (const ch of node.children) {
-          if (ch.localName === 'summary') { walk(ch, node); break; }
-        }
-      } else {
-        for (const ch of node.childNodes) walk(ch, node);
+      for (const ch of childList(node)) {
+        walk(ch, node);
+        if (stopped) return;
       }
       if (isBlock) pushSpace(null, 0);
     };
 
     walk(document.body, document.body);
     const norm = chars.join('');
-    let idx = norm.indexOf(needle);
-    if (idx === -1) {
+
+    const findMatch = (haystack, seq, maxGap) => {
+      let from = 0;
+      while (from < haystack.length) {
+        const first = haystack.indexOf(seq[0], from);
+        if (first === -1) return null;
+        let cur = first + seq[0].length;
+        let ok = true;
+        for (let i = 1; i < seq.length; i++) {
+          const next = haystack.indexOf(seq[i], cur);
+          if (next === -1 || next - cur > maxGap) {
+            ok = false;
+            break;
+          }
+          cur = next + seq[i].length;
+        }
+        if (ok) return [first, cur];
+        from = first + 1;
+      }
+      return null;
+    };
+
+    let span = findMatch(norm, pieces, 64) || findMatch(norm, pieces, 512);
+    if (!span) {
       const lowerNorm = norm.toLowerCase();
-      const lowerNeedle = needle.toLowerCase();
       if (lowerNorm.length === norm.length) {
-        idx = lowerNorm.indexOf(lowerNeedle);
+        const lowerPieces = pieces.map(p => p.toLowerCase());
+        span = findMatch(lowerNorm, lowerPieces, 64) || findMatch(lowerNorm, lowerPieces, 512);
       }
     }
-    if (idx === -1) return { status: 'changed' };
+    if (!span) return { status: 'changed' };
 
-    let start = idx;
-    const endBound = idx + needle.length;
-    while (start < endBound && !nodes[start]) start++;
-    let end = endBound - 1;
-    while (end >= start && !nodes[end]) end--;
-    if (start > end || !nodes[start] || !nodes[end]) return { status: 'changed' };
+    const [matchStart, matchEnd] = span;
+    const ranges = [];
+    const touchedRoots = new Set();
+    let segStart = -1;
+    let segEnd = -1;
+    let segRoot = null;
 
-    const range = document.createRange();
-    range.setStart(nodes[start], offsets[start]);
-    range.setEnd(nodes[end], Math.min(offsets[end] + 1, (nodes[end].nodeValue || '').length));
+    const flushSeg = () => {
+      if (segStart === -1 || segEnd < segStart) return;
+      const r = document.createRange();
+      r.setStart(nodes[segStart], offsets[segStart]);
+      r.setEnd(nodes[segEnd], Math.min(offsets[segEnd] + 1, (nodes[segEnd].nodeValue || '').length));
+      ranges.push(r);
+      touchedRoots.add(segRoot);
+      segStart = -1;
+      segEnd = -1;
+      segRoot = null;
+    };
 
-    const rect = range.getBoundingClientRect();
-    const targetTop = Math.max(0, window.scrollY + rect.top - window.innerHeight / 3);
+    for (let i = matchStart; i < matchEnd; i++) {
+      const n = nodes[i];
+      if (!n) continue;
+      const root = n.getRootNode ? n.getRootNode() : document;
+      if (segRoot && root !== segRoot) flushSeg();
+      if (segStart === -1) {
+        segStart = i;
+        segRoot = root;
+      }
+      segEnd = i;
+    }
+    flushSeg();
+
+    if (ranges.length === 0) return { status: 'changed' };
+
+    const firstRange = ranges[0];
     const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const behavior = reduced ? 'auto' : 'smooth';
+
+    let adjustedShiftY = 0;
+    let anc = firstRange.startContainer.nodeType === 1
+      ? firstRange.startContainer
+      : firstRange.startContainer.parentElement;
+    while (anc && anc !== document.body && anc !== document.documentElement) {
+      const cs = getComputedStyle(anc);
+      const oy = cs.overflowY;
+      if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && anc.scrollHeight > anc.clientHeight + 1) {
+        const rr = firstRange.getBoundingClientRect();
+        const er = anc.getBoundingClientRect();
+        const oldTop = anc.scrollTop;
+        const target = Math.max(
+          0,
+          Math.min(anc.scrollHeight - anc.clientHeight, oldTop + (rr.top - adjustedShiftY - er.top) - er.height / 3)
+        );
+        const delta = target - oldTop;
+        if (Math.abs(delta) > 1) {
+          try { anc.scrollTo({ top: target, behavior }); } catch { anc.scrollTop = target; }
+          const moved = anc.scrollTop - oldTop;
+          adjustedShiftY += (delta - moved);
+        }
+      }
+      const ox = cs.overflowX;
+      if ((ox === 'auto' || ox === 'scroll' || ox === 'overlay') && anc.scrollWidth > anc.clientWidth + 1) {
+        const rr = firstRange.getBoundingClientRect();
+        const er = anc.getBoundingClientRect();
+        if (rr.left < er.left || rr.right > er.right) {
+          const targetX = Math.max(0, anc.scrollLeft + (rr.left - er.left) - er.width / 3);
+          try { anc.scrollTo({ left: targetX, behavior }); } catch { anc.scrollLeft = targetX; }
+        }
+      }
+      anc = anc.parentElement || (anc.getRootNode && anc.getRootNode().host) || null;
+    }
+
+    const rect = firstRange.getBoundingClientRect();
+    const targetTop = Math.max(0, window.scrollY + (rect.top - adjustedShiftY) - window.innerHeight / 3);
     try {
-      window.scrollTo({ top: targetTop, behavior: reduced ? 'auto' : 'smooth' });
+      window.scrollTo({ top: targetTop, behavior });
     } catch {
       window.scrollTo(0, targetTop);
     }
 
     if (typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function') {
-      let state = window[KEY];
-      if (!state) {
-        state = { sheet: null, timer: null };
-        window[KEY] = state;
-      }
-      if (!state.sheet && typeof CSSStyleSheet === 'function' && 'adoptedStyleSheets' in document) {
-        try {
-          const sheet = new CSSStyleSheet();
-          sheet.replaceSync('::highlight(nagi-passage) { background-color: #ffe08a; color: #1f1f1e; }');
-          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-          state.sheet = sheet;
-        } catch {}
+      ensureSheet(document);
+      for (const r of touchedRoots) {
+        if (r && r !== document) ensureSheet(r);
       }
       try {
-        CSS.highlights.set('nagi-passage', new Highlight(range));
-        state.timer = setTimeout(() => {
-          try { CSS.highlights.delete('nagi-passage'); } catch {}
-          state.timer = null;
-        }, 12000);
+        CSS.highlights.set('nagi-passage', new Highlight(...ranges));
       } catch {}
     }
 
@@ -1100,8 +1535,11 @@ pub fn browser_read(
             if page.workspace_id != workspace_id {
                 return Err(missing());
             }
-            if !page.live {
+            if !page.live || page.hidden.is_some() {
                 return Err(not_live());
+            }
+            if page.error.is_some() {
+                return Err(AppError::Unreadable);
             }
             let w = view(&app, &id).map_err(|_| not_live())?;
             let instance = page.instance;
@@ -1133,10 +1571,16 @@ pub fn browser_read(
 
     let scope_json = serde_json::to_string(&scope)?;
     let js = format!("({READ_FN})({scope_json})");
-    let reply = script_with_limit(&w, &js, READ_TIMEOUT, READ_MAX_BYTES);
+    let reply = native::eval_isolated(
+        &w,
+        &js,
+        READ_TIMEOUT,
+        READ_EVAL_TIMEOUT_MS,
+        READ_MAX_BYTES,
+    );
 
     let after_live_url = w.url().ok().map(|u| u.to_string());
-    let (after, active_ws, title) = {
+    let (after, active_ws, title, has_error) = {
         let b = app.state::<Browser>();
         let gate = b.gate();
         let active_ws = gate.clone();
@@ -1152,13 +1596,17 @@ pub fn browser_read(
                     }),
                     active_ws,
                     page.title.clone(),
+                    page.error.is_some(),
                 ),
-                None => (None, active_ws, String::new()),
+                None => (None, active_ws, String::new(), false),
             },
-            None => (None, active_ws, String::new()),
+            None => (None, active_ws, String::new(), false),
         }
     };
     verify_binding(&before, after.as_ref(), active_ws.as_deref())?;
+    if has_error {
+        return Err(AppError::Unreadable);
+    }
 
     let raw = reply?;
     let clean_url =
@@ -1198,7 +1646,7 @@ pub fn browser_reveal(
         let pages = b.pages();
         pages
             .values()
-            .filter(|p| p.workspace_id == workspace_id && p.live)
+            .filter(|p| p.workspace_id == workspace_id && p.live && p.error.is_none())
             .map(|p| {
                 (
                     p.id.clone(),
@@ -1210,19 +1658,18 @@ pub fn browser_reveal(
             })
             .collect()
     };
-    // Prefer visible tabs deterministically if preferred tabId does not match.
     snapshot.sort_by(|a, b| b.4.cmp(&a.4).then_with(|| a.0.cmp(&b.0)));
 
-    let mut live_tabs: Vec<(String, String, bool, String, Webview)> = Vec::new();
-    for (id, ws, live, fallback_url, _) in snapshot {
+    let mut live_tabs: Vec<(String, String, bool, String, bool, Webview)> = Vec::new();
+    for (id, ws, live, fallback_url, visible) in snapshot {
         let Ok(w) = view(&app, &id) else { continue };
         let current_url = w.url().map(|u| u.to_string()).unwrap_or(fallback_url);
-        live_tabs.push((id, ws, live, current_url, w));
+        live_tabs.push((id, ws, live, current_url, visible, w));
     }
 
     let candidates: Vec<TabCandidate<'_>> = live_tabs
         .iter()
-        .map(|(id, ws, live, cur_url, _)| TabCandidate {
+        .map(|(id, ws, live, cur_url, _, _)| TabCandidate {
             id: id.as_str(),
             workspace_id: ws.as_str(),
             live: *live,
@@ -1235,26 +1682,89 @@ pub fn browser_reveal(
         return not_open();
     };
     let matched_id = matched_id.to_owned();
-    let Some((_, _, _, _, w)) = live_tabs.into_iter().find(|t| t.0 == matched_id) else {
+    let Some((_, _, _, _, visible, w)) = live_tabs.into_iter().find(|t| t.0 == matched_id) else {
         return not_open();
     };
-
-    let needle = reveal_needle(&text);
-    if needle.is_empty() {
+    // WebView2 defers DevTools protocol callbacks while SetIsVisible(false).
+    if !visible {
         return Ok(RevealResult {
             status: RevealStatus::Changed,
             tab_id: Some(matched_id),
         });
     }
 
-    let payload = serde_json::to_string(&needle)?
+    // Advance reveal_gen so any earlier 12 s cleanup timer becomes a no-op.
+    let token = {
+        let b = app.state::<Browser>();
+        let mut pages = b.pages();
+        pages.get_mut(&matched_id).map(|p| {
+            p.reveal_gen = p.reveal_gen.wrapping_add(1);
+            (p.instance, p.navigation, p.reveal_gen)
+        })
+    };
+
+    let pieces = reveal_pieces(&text);
+    if pieces.is_empty() {
+        let _ = native::eval_isolated(
+            &w,
+            CLEAR_HIGHLIGHT_FN,
+            REVEAL_TIMEOUT,
+            REVEAL_EVAL_TIMEOUT_MS,
+            REVEAL_MAX_BYTES,
+        );
+        return Ok(RevealResult {
+            status: RevealStatus::Changed,
+            tab_id: Some(matched_id),
+        });
+    }
+
+    let payload = serde_json::to_string(&pieces)?
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029");
     let js = format!("({REVEAL_FN})({payload})");
-    let status = match script_with_limit(&w, &js, REVEAL_TIMEOUT, REVEAL_MAX_BYTES) {
+    let status = match native::eval_isolated(
+        &w,
+        &js,
+        REVEAL_TIMEOUT,
+        REVEAL_EVAL_TIMEOUT_MS,
+        REVEAL_MAX_BYTES,
+    ) {
         Ok(v) if v.get("status").and_then(Value::as_str) == Some("shown") => RevealStatus::Shown,
         _ => RevealStatus::Changed,
     };
+
+    if status == RevealStatus::Shown {
+        if let Some((instance, navigation, reveal_gen)) = token {
+            let clear_app = app.clone();
+            let clear_id = matched_id.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(REVEAL_TTL);
+                let still_active = clear_app
+                    .state::<Browser>()
+                    .pages()
+                    .get(&clear_id)
+                    .is_some_and(|p| {
+                        p.live
+                            && p.instance == instance
+                            && p.navigation == navigation
+                            && p.reveal_gen == reveal_gen
+                    });
+                if !still_active {
+                    return;
+                }
+                if let Ok(wv) = view(&clear_app, &clear_id) {
+                    let _ = native::eval_isolated(
+                        &wv,
+                        CLEAR_HIGHLIGHT_FN,
+                        REVEAL_TIMEOUT,
+                        REVEAL_EVAL_TIMEOUT_MS,
+                        REVEAL_MAX_BYTES,
+                    );
+                }
+            });
+        }
+    }
+
     Ok(RevealResult {
         status,
         tab_id: Some(matched_id),
@@ -1301,6 +1811,33 @@ mod tests {
     }
 
     #[test]
+    fn drops_tag_characters_bidi_overrides_and_invisible_formatters() {
+        let sneaky = format!(
+            "Safe{}\u{202E}hidden\u{202C} \u{2066}iso\u{2069}\u{200B}\u{FEFF}\u{00AD}text",
+            "\u{E0001}\u{E0049}\u{E0047}\u{E004E}\u{E004F}\u{E0052}\u{E0045}\u{E007F}"
+        );
+        let reply = json!({
+            "status": "ok",
+            "blocks": [
+                {"kind": "paragraph", "text": sneaky},
+                {"kind": "code", "text": "a\u{202E}b\u{E0041}\nc"}
+            ]
+        });
+        let cap = validate_capture(reply, "t1", ReadScope::Page, sample_source())
+            .unwrap()
+            .unwrap();
+        assert_eq!(cap.blocks[0].text, "Safehidden isotext");
+        assert_eq!(cap.blocks[1].text, "ab\nc");
+        assert!(cap
+            .blocks
+            .iter()
+            .flat_map(|b| b.text.chars())
+            .all(|c| !('\u{E0000}'..='\u{E007F}').contains(&c)
+                && !('\u{202A}'..='\u{202E}').contains(&c)
+                && !('\u{2060}'..='\u{206F}').contains(&c)));
+    }
+
+    #[test]
     fn ignores_page_supplied_duplicate_ids_and_non_heading_levels() {
         let reply = json!({
             "status": "ok",
@@ -1331,7 +1868,10 @@ mod tests {
         assert!(!cap.omitted.truncated);
         assert_eq!(
             cap.characters,
-            cap.blocks.iter().map(|b| b.text.chars().count()).sum::<usize>()
+            cap.blocks
+                .iter()
+                .map(|b| b.text.chars().count())
+                .sum::<usize>()
         );
     }
 
@@ -1369,7 +1909,6 @@ mod tests {
 
     #[test]
     fn splits_huge_blocks_and_caps_total_characters() {
-        // Multi-byte UTF-8 characters split cleanly at MAX_BLOCK_CHARS and stop at MAX_TOTAL_CHARS.
         let huge = "あ".repeat(MAX_TOTAL_CHARS + 5_000);
         let cap = validate_capture(
             json!({"status": "ok", "blocks": [{"kind": "paragraph", "text": huge}]}),
@@ -1388,7 +1927,6 @@ mod tests {
             .all(|b| b.text.chars().count() <= MAX_BLOCK_CHARS));
         assert_eq!(cap.blocks.len(), MAX_TOTAL_CHARS / MAX_BLOCK_CHARS);
 
-        // A single 18,000-char block splits into 3 blocks without truncation.
         let medium = "x".repeat(18_000);
         let cap2 = validate_capture(
             json!({"status": "ok", "blocks": [{"kind": "paragraph", "text": medium}]}),
@@ -1447,12 +1985,10 @@ mod tests {
         };
         assert!(verify_binding(&base, Some(&base), Some("w1")).is_ok());
 
-        // Closed / missing tab.
         assert_eq!(
             verify_binding(&base, None, Some("w1")).unwrap_err().code(),
             "page_changed"
         );
-        // Navigation counter changed (full navigation or pushState).
         let mut nav_changed = base.clone();
         nav_changed.navigation = 8;
         assert_eq!(
@@ -1461,7 +1997,6 @@ mod tests {
                 .code(),
             "page_changed"
         );
-        // Committed URL changed (e.g. pushState before event).
         let mut url_changed = base.clone();
         url_changed.url = "https://example.invalid/b".into();
         assert_eq!(
@@ -1470,7 +2005,6 @@ mod tests {
                 .code(),
             "page_changed"
         );
-        // Tab instance replaced.
         let mut inst_changed = base.clone();
         inst_changed.instance = 4;
         assert_eq!(
@@ -1479,7 +2013,6 @@ mod tests {
                 .code(),
             "page_changed"
         );
-        // Active workspace changed.
         assert_eq!(
             verify_binding(&base, Some(&base), Some("w2"))
                 .unwrap_err()
@@ -1564,10 +2097,18 @@ mod tests {
     }
 
     #[test]
-    fn reveal_needle_collapses_whitespace_and_caps_at_300_chars() {
-        assert_eq!(reveal_needle("  hello \n\t  world  "), "hello world");
-        let long = "a ".repeat(250);
-        let needle = reveal_needle(&long);
-        assert_eq!(needle.chars().count(), MAX_REVEAL_NEEDLE_CHARS);
+    fn reveal_pieces_strips_list_and_table_markers_and_caps_at_300_chars() {
+        assert_eq!(
+            reveal_pieces("- First item\n  - Second item"),
+            vec!["First item", "Second item"]
+        );
+        assert_eq!(
+            reveal_pieces("Port | Tide\nNorth | High"),
+            vec!["Port", "Tide", "North", "High"]
+        );
+        let long = "word ".repeat(100);
+        let pieces = reveal_pieces(&long);
+        let total: usize = pieces.iter().map(|p| p.chars().count()).sum();
+        assert_eq!(total, MAX_REVEAL_NEEDLE_CHARS);
     }
 }
