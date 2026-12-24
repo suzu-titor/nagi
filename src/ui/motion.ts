@@ -319,6 +319,7 @@ export function glide(from: HTMLElement, to: HTMLElement): void {
     background: look.backgroundColor,
     "box-shadow": look.boxShadow,
     "border-radius": look.borderRadius,
+    "corner-shape": look.getPropertyValue("corner-shape"),
   });
   to.setAttribute("data-glide-to", "");
   to.append(pill);

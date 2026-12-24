@@ -5,6 +5,7 @@
  * and never holds up what the person does next. Leaving, gliding and closing up
  * are in ui/motion.ts, which reads these same values.
  *
+ * Shadows, blur and corners are never animated: each frame would be painted anew.
  * Loops that show work in progress stay beside what they belong to.
  */
 :root {
@@ -194,8 +195,7 @@
 :is(.lib-search, .ui-select, .cv-composer) {
   transition:
     background var(--t-focus) var(--ease),
-    border-color var(--t-focus) var(--ease),
-    box-shadow var(--t-focus) var(--ease);
+    border-color var(--t-focus) var(--ease);
 }
 .cv-link {
   transition: color var(--t-hover) var(--ease);
@@ -240,9 +240,6 @@
   transition:
     transform var(--t-tab) var(--ease-out),
     scale var(--t-press) var(--ease);
-}
-.book::before {
-  transition: box-shadow var(--t-tab) var(--ease);
 }
 .lib-open:active .book {
   scale: var(--press-scale);
