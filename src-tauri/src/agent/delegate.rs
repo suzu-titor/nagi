@@ -720,6 +720,12 @@ mod tests {
         assert!(m.prompt.contains("````diff\n+```\n"));
         assert!(m.prompt.ends_with("Task:\nAdd tests."));
         assert_eq!(m.text, "Add tests.");
+        let huge = "+x\n".repeat(1_000_000);
+        let m = helper_message("Add tests.", None, Start::Changes(&huge), &[]);
+        assert!(m.prompt.len() < MAX_PROMPT / 10);
+        assert!(m
+            .prompt
+            .contains("The rest of these changes is in your copy."));
         let plain = helper_message("Add tests.", None, Start::Project, &[]);
         assert!(!plain.prompt.contains("not in your copy"));
         assert!(plain.context.is_empty());
