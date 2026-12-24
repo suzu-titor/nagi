@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { citations, toNote } from "./citations";
-import { note, page } from "./fixtures";
+import { briefFrom, citations, toNote } from "./citations";
+import { note, page, run } from "./fixtures";
 
 const sent = [page("S1", ["First.", "Second."]), page("S2", ["Other page."])];
 
@@ -51,5 +51,28 @@ describe("saving a reply to the notebook", () => {
 
   it("drops ids that point nowhere", () => {
     expect(toNote("Sure [S9.p9].", sent)).toEqual({ body: "Sure.", sources: [] });
+  });
+});
+
+describe("a reply taken to Build", () => {
+  const answer = run("r1", {
+    text: "Summarize this page",
+    context: [page("S1", ["It dries."])],
+    transcript: [{ kind: "text", text: "It dries [S1.p1], maybe [S1.p9]." }],
+  });
+
+  it("keeps its words and the passages behind them, without made-up ids", () => {
+    const brief = briefFrom(answer);
+    expect(brief).toMatchObject({ kind: "note", id: "r1", title: "Summarize this page" });
+    if (brief.kind !== "note") throw new Error("A brief is a note.");
+    expect(brief.sources).toMatchObject([{ excerpt: "It dries." }]);
+    expect(brief.content).toBe(`It dries[^${brief.sources[0]?.id}], maybe.`);
+  });
+
+  it("looks an id up only in what its own message sent", () => {
+    const other = run("r2", { ...answer, id: "r2", context: [page("S1", ["It floods."])] });
+    const passage = (r: typeof answer) => citations("[S1.p1]", r.context).found[0]?.text;
+    expect(passage(answer)).toBe("It dries.");
+    expect(passage(other)).toBe("It floods.");
   });
 });
