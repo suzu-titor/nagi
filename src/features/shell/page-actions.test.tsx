@@ -1,20 +1,31 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import {
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { browsing, core, fillWindow, harbour, lights, TIDES } from "./fake-core";
+import { browsing, core, fillWindow, harbour, layOut, lights, TIDES } from "./fake-core";
 
 vi.mock("../../lib/ipc", async (original) =>
   (await import("./fake-core")).fakeIpc(original as never),
 );
 
 const { default: App } = await import("../../App");
+// The window loads these after the first screen. Here they are ready from the start.
+await Promise.all([import("../conversation/Conversation"), import("../notebook/Notebook")]);
 const { openWorkspace, session, setRuntime, setSession, workspace } = await import(
   "../../lib/app-state"
 );
 const { draft } = await import("../conversation/state");
 
 // The whole window is drawn here, which takes a while on a busy computer.
-vi.setConfig({ testTimeout: 20_000 });
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Ask a question" });
@@ -29,8 +40,10 @@ const settle = () => new Promise((done) => setTimeout(done, 60));
 
 /** `fromPage` presses the shortcut while the web page has the keyboard. */
 async function palette(fromPage = false) {
-  if (fromPage) core.emit("browser:shortcut", { tabId: "tides", combo: "ctrl+k" });
-  else fireEvent.keyDown(document.body, { key: "k", code: "KeyK", ctrlKey: true });
+  if (fromPage) {
+    core.keyboard = "tides";
+    core.emit("browser:shortcut", { tabId: "tides", combo: "ctrl+k" });
+  } else fireEvent.keyDown(document.body, { key: "k", code: "KeyK", ctrlKey: true });
   return screen.findByRole("combobox", { name: /^Search commands/ });
 }
 async function command(name: string) {
@@ -48,7 +61,10 @@ async function open(project = harbour, width = 1440) {
   for (const tab of core.tabs.filter((t) => t.workspaceId === project.id)) core.load(tab.id);
 }
 
-beforeEach(() => core.reset());
+beforeEach(() => {
+  core.reset();
+  layOut(() => 0);
+});
 afterEach(async () => {
   cleanup();
   const { closeWorkspace } = await import("../../lib/app-state");
@@ -102,7 +118,7 @@ describe("asking about the page on screen", () => {
     await command("Summarize this page");
     await waitFor(() => expect(document.activeElement).toBe(send()));
     fireEvent.keyDown(send(), { key: "Escape" });
-    expect(core.named("browser_focus").at(-1)).toEqual({ id: "tides" });
+    await waitFor(() => expect(core.keyboard).toBe("tides"));
     expect(session.panels.browse.rightPanel).toBeNull();
     expect(draft().text).toBe("Summarize this page");
   });
@@ -121,7 +137,20 @@ describe("the palette opened from a page", () => {
     await open();
     await palette(true);
     fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
-    await waitFor(() => expect(core.named("browser_focus")).toEqual([{ id: "tides" }]));
+    await waitFor(() => expect(core.keyboard).toBe("tides"));
+  });
+
+  it("leaves the keyboard with someone who has gone elsewhere meanwhile", async () => {
+    await open();
+    await palette(true);
+    await waitFor(() => expect(core.shown.has("tides")).toBe(false));
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    const address = screen.getByRole("combobox", { name: "Address or search" });
+    await Promise.resolve();
+    address.focus();
+    await new Promise((done) => setTimeout(done, 400));
+    expect(core.keyboard).toBeNull();
+    expect(document.activeElement).toBe(address);
   });
 
   it("does not, when a command was chosen", async () => {
@@ -129,7 +158,8 @@ describe("the palette opened from a page", () => {
     await palette(true);
     fireEvent.click(screen.getByRole("option", { name: "Ask about this page" }));
     await waitFor(() => expect(document.activeElement).toBe(box()));
-    expect(core.named("browser_focus")).toEqual([]);
+    await settle();
+    expect(core.keyboard).toBeNull();
   });
 });
 

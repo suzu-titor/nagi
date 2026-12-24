@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import {
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentRun } from "../../lib/contracts";
 import { page, run } from "../conversation/fixtures";
@@ -10,6 +18,8 @@ vi.mock("../../lib/ipc", async (original) =>
 );
 
 const { default: App } = await import("../../App");
+// The window loads these after the first screen. Here they are ready from the start.
+await Promise.all([import("../conversation/Conversation"), import("../notebook/Notebook")]);
 const { closeWorkspace, openWorkspace, session, setSession, tabs } = await import(
   "../../lib/app-state"
 );
@@ -17,7 +27,8 @@ const { openThread } = await import("../conversation");
 const { focusedTabId, setFocusedSide } = await import("./view");
 
 // The whole window is drawn here, which takes a while on a busy computer.
-vi.setConfig({ testTimeout: 20_000 });
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
 
 const cite = (n: number) => screen.getAllByRole("link", { name: new RegExp(`^${n}\\b|: `) });
 const marker = (reply: string) =>
@@ -164,6 +175,40 @@ describe("a citation in a reply", () => {
     expect(within(reply).queryAllByRole("link")).toEqual([]);
     expect(reply.textContent).toMatch(/source missing/);
     expect(cite(1).length).toBeGreaterThan(0);
+  });
+});
+
+describe("a citation on a notebook page", () => {
+  const keep = (url: string, excerpt: string) => {
+    const when = { createdAt: 1, updatedAt: 1 };
+    const book = { id: "book", workspaceId: "harbour", title: "Tides", pages: 1, ...when };
+    core.books = [{ ...book, color: "blue", symbol: "wave" }];
+    const source = { id: "abc123", url, title: "The harbour sill", capturedAt: 1, excerpt };
+    const note = { id: "note", workspaceId: "harbour", notebookId: "book", title: "Sills" };
+    core.notes = [{ ...note, ...when, body: "It dries.[^abc123]", sources: [source], position: 0 }];
+  };
+  const marked = "Source 1: The harbour sill";
+  const openNotebook = async () => {
+    await open();
+    setSession({ openNotebookId: "book", openNoteId: "note" });
+    setSession("panels", "browse", "rightPanel", "notebook");
+    return screen.findByRole("button", { name: marked }, { timeout: 9_000 });
+  };
+
+  it("finds the open tab with that page and shows the passage, beside the notebook", async () => {
+    keep(SILL, "The sill dries at low water.");
+    fireEvent.click(await openNotebook());
+    await waitFor(() => expect(session.activeTabId).toBe("sill"));
+    await waitFor(() => expect(core.shown.has("sill")).toBe(true));
+    expect(core.named("tab_create")).toEqual([]);
+    expect(screen.getByRole("button", { name: marked })).toBeTruthy();
+  });
+
+  it("says when the page has changed and shows what was kept", async () => {
+    keep(SILL, "The sill dried last summer.");
+    fireEvent.click(await openNotebook());
+    await screen.findByText(/This page has changed since you captured it/);
+    expect(screen.getByText("The sill dried last summer.")).toBeTruthy();
   });
 });
 

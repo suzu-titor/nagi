@@ -7,6 +7,8 @@ import type {
   AgentProvider,
   AgentRun,
   Events,
+  Note,
+  Notebook,
   Tab,
   TabRuntime,
   Thread,
@@ -50,6 +52,10 @@ class Core {
   live = new Map<string, TabRuntime>();
   /** Tabs on screen. Like the native core, only these are searched for a passage. */
   shown = new Set<string>();
+  /** The page that has the keyboard, or null while Nagi's own interface has it. */
+  keyboard: string | null = null;
+  books: Notebook[] = [];
+  notes: Note[] = [];
   threads: Entry[] = [];
   /** Commands that fail, with what the core says. */
   refuse: Record<string, string> = {};
@@ -63,6 +69,9 @@ class Core {
     this.selected = {};
     this.live.clear();
     this.shown.clear();
+    this.keyboard = null;
+    this.books = [];
+    this.notes = [];
     this.threads = [];
     this.refuse = {};
     this.wait = null;
@@ -169,6 +178,16 @@ class Core {
       case "browser_hide_all":
         this.shown.clear();
         return null;
+      case "browser_focus":
+        if (this.shown.has(args.id)) this.keyboard = args.id;
+        return null;
+      case "browser_focus_ui":
+        this.keyboard = null;
+        return null;
+      case "notebook_list":
+        return this.books.filter((b) => b.workspaceId === args.workspaceId);
+      case "note_list":
+        return this.notes.filter((n) => n.workspaceId === args.workspaceId);
       case "browser_read":
         await this.wait;
         return this.read(args.id, args.scope as "page" | "selection");
@@ -260,12 +279,15 @@ export async function fakeIpc(original: () => Promise<typeof import("../../lib/i
 }
 
 /**
- * jsdom has no layout, so everything is as wide as what the conversation leaves
- * of the window. Pages need a size to be put on screen.
+ * jsdom has no layout, and a page needs a size to be put on screen. It is as
+ * wide as what the conversation leaves of the window. Nothing else gets a size,
+ * because the notebook's editor would try to work with it.
  */
 export function layOut(taken: () => number): void {
-  Element.prototype.getBoundingClientRect = () =>
-    ({ x: 220, y: 48, width: 1220 - taken(), height: 800 }) as DOMRect;
+  Element.prototype.getBoundingClientRect = function () {
+    if (!this.classList.contains("browser-pane")) return new DOMRect();
+    return new DOMRect(220, 48, 1220 - taken(), 800);
+  };
 }
 
 /** What jsdom leaves out. */
@@ -282,7 +304,13 @@ export function fillWindow(width: number): void {
   HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
     this.open = false;
   };
-  window.requestIdleCallback ??= (run) => setTimeout(run, 0, { didTimeout: false }) as never;
+  document.hasFocus = () => core.keyboard === null;
+  const idle = { didTimeout: false, timeRemaining: () => 10 };
+  window.requestIdleCallback ??= (run) => window.setTimeout(run, 0, idle);
+  window.cancelIdleCallback ??= (id) => window.clearTimeout(id);
   Element.prototype.scrollIntoView ??= () => {};
   Element.prototype.scrollTo ??= () => {};
+  // The notebook's editor measures its text.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
 }

@@ -1,7 +1,7 @@
 import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { type Command, CommandPalette } from "../../ui";
+import { type Command, CommandPalette, modalOpen } from "../../ui";
 import { previewFrom, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
@@ -44,6 +44,19 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     if (id && runById(id)?.review !== "open") void previewFrom(null);
   });
 
+  /**
+   * Gives a page the keyboard after the palette covered it. The page comes back
+   * a moment later and can't take the keyboard before that, so this asks again
+   * until it has, or until the person has gone somewhere else.
+   */
+  const giveBack = async (id: string) => {
+    const at = document.activeElement;
+    for (const wait of [60, 120, 240, 480]) {
+      await new Promise((done) => setTimeout(done, wait));
+      if (modalOpen() || document.activeElement !== at || !document.hasFocus()) return;
+      await call("browser_focus", { id }).catch(() => {});
+    }
+  };
   /** The page that had the keyboard when the palette opened. Closing it unused gives it back. */
   let openedFrom: string | null = null;
   const closePalette = () => {
@@ -56,7 +69,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       chosen = true;
     };
     queueMicrotask(() => {
-      if (id && !chosen) void call("browser_focus", { id }).catch(() => {});
+      if (id && !chosen) void giveBack(id);
     });
   };
   let onChosen = () => {};
