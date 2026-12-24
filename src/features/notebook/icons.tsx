@@ -36,6 +36,14 @@ export function IconSearch(): JSX.Element {
   );
 }
 
+export function IconSend(): JSX.Element {
+  return (
+    <Icon title="Add to request">
+      <path d="M3 4.5h10v6H8l-3 2.5v-2.5H3zM8 5.8v3.4M6.3 7.5h3.4" />
+    </Icon>
+  );
+}
+
 export function IconTrash(): JSX.Element {
   return (
     <Icon title="Delete">

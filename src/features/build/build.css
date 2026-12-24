@@ -376,7 +376,10 @@
   margin: 12px 16px;
 }
 .build-composer {
+  display: flex;
+  flex-direction: column;
   flex: none;
+  max-height: 80%;
   padding: 10px 12px 12px;
   border-top: 1px solid var(--line);
 }
@@ -385,8 +388,14 @@
   border: 0;
   border-radius: var(--radius-s);
 }
+/* Attachments scroll, so the request and Send always stay in view. */
+.build-composer .context-tray {
+  flex: 0 1 auto;
+  overflow: auto;
+}
 .build-composer textarea {
   display: block;
+  flex: none;
   width: 100%;
   min-height: 64px;
   padding: 8px 10px;

@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { saveSession, session, setSession } from "../../lib/app-state";
 import type { DocumentView, SessionState } from "../../lib/contracts";
+import { patchPanels } from "./data";
 
 export type { DocumentView };
 export type NarrowPane = "tabs" | "document" | "notebook" | "agent" | "review" | "terminal";
@@ -28,6 +29,12 @@ export function focusedTabId(): string | null {
 export function showBuildView(view: DocumentView): void {
   setBuildView((now) => ({ main: view, side: now.side === view ? now.main : now.side }));
   setNarrowPane("document");
+}
+
+/** Opens a side panel, at any window width. */
+export function showPanel(panel: "notebook" | "agent" | "review"): void {
+  patchPanels({ rightPanel: panel });
+  setNarrowPane(panel);
 }
 
 /** Runs when a project opens. */

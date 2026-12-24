@@ -4,6 +4,7 @@ import {
   ATTACHMENT_MIME,
   noteToAttachment,
   readDroppedAttachment,
+  withAttachment,
   writeAttachmentDrag,
 } from "./attachments";
 
@@ -91,5 +92,25 @@ describe("attachments", () => {
         }),
       ),
     ).toBeNull();
+  });
+});
+
+describe("withAttachment", () => {
+  const item = (id: string, content = id): ContextAttachment => ({
+    kind: "note",
+    id,
+    title: id,
+    content,
+    source: null,
+  });
+  it("replaces an attached note with its newer text and refuses a 21st", () => {
+    expect(withAttachment([item("a"), item("b")], item("a", "new")).attachments).toEqual([
+      item("a", "new"),
+      item("b"),
+    ]);
+    const full = Array.from({ length: 20 }, (_, i) => item(String(i)));
+    const refused = withAttachment(full, item("x"));
+    expect(refused.attachments).toHaveLength(20);
+    expect(refused.problem).toMatch(/20 attachments/);
   });
 });

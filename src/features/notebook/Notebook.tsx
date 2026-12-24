@@ -1,9 +1,14 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
-import type { Note } from "../../lib/contracts";
+import type { ContextAttachment, Note } from "../../lib/contracts";
 import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
-import { noteToAttachment, writeAttachmentDrag } from "./attachments";
+import {
+  hasAttachmentDrag,
+  noteToAttachment,
+  readDroppedAttachment,
+  writeAttachmentDrag,
+} from "./attachments";
 import { type AutosaveStatus, createNoteAutosave } from "./autosave";
 import {
   IconEdit,
@@ -12,6 +17,7 @@ import {
   IconPlus,
   IconPreview,
   IconSearch,
+  IconSend,
   IconTrash,
 } from "./icons";
 import { keptNote } from "./keep-selection";
@@ -19,7 +25,12 @@ import { MarkdownEditor } from "./MarkdownEditor";
 import { isSafeOpenUrl, renderMarkdown } from "./markdown";
 import "./notebook.css";
 
-export function Notebook(props: { workspaceId: string; onOpenUrl: (url: string) => void }) {
+export function Notebook(props: {
+  workspaceId: string;
+  onOpenUrl: (url: string) => void;
+  /** Adds a note to the request being written for the assistant. */
+  onAttach?: (attachment: ContextAttachment) => void;
+}) {
   const [notes, setNotes] = createSignal<Note[]>([]);
   const [query, setQuery] = createSignal("");
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
@@ -32,7 +43,13 @@ export function Notebook(props: { workspaceId: string; onOpenUrl: (url: string) 
   const [loading, setLoading] = createSignal(true);
 
   const selected = () => notes().find((note) => note.id === selectedId()) ?? null;
+  const [dragging, setDragging] = createSignal(false);
+  const [over, setOver] = createSignal(false);
   let activeWorkspace = props.workspaceId;
+
+  /** The note as it reads now, including edits still being saved. */
+  const attachment = (note: Note) =>
+    noteToAttachment(note.id === selectedId() ? { ...note, title: title(), body: body() } : note);
 
   const autosave = createNoteAutosave({
     save: async (draft) => {
@@ -292,7 +309,15 @@ export function Notebook(props: { workspaceId: string; onOpenUrl: (url: string) 
                         class="note-item"
                         classList={{ selected: note.id === selectedId() }}
                         draggable={true}
-                        onDragStart={(event) => writeAttachmentDrag(event, noteToAttachment(note))}
+                        onDragStart={(event) => {
+                          writeAttachmentDrag(event, attachment(note));
+                          // Changing the page in this handler can cancel the drag.
+                          setTimeout(() => setDragging(true));
+                        }}
+                        onDragEnd={() => {
+                          setDragging(false);
+                          setOver(false);
+                        }}
                         onClick={() => void selectNote(note)}
                       >
                         <span class="note-item-title">{note.title.trim() || "Untitled"}</span>
@@ -337,6 +362,17 @@ export function Notebook(props: { workspaceId: string; onOpenUrl: (url: string) 
                   >
                     {preview() ? <IconEdit /> : <IconPreview />}
                   </button>
+                  <Show when={props.onAttach}>
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      aria-label="Add to assistant request"
+                      title="Add to assistant request"
+                      onClick={() => props.onAttach?.(attachment(note()))}
+                    >
+                      <IconSend />
+                    </button>
+                  </Show>
                   <button
                     type="button"
                     class="icon-btn"
@@ -386,6 +422,30 @@ export function Notebook(props: { workspaceId: string; onOpenUrl: (url: string) 
           </Show>
         </div>
       </div>
+
+      <Show when={dragging() && props.onAttach}>
+        <div
+          class="note-drop"
+          role="none"
+          classList={{ over: over() }}
+          onDragOver={(event) => {
+            if (!hasAttachmentDrag(event)) return;
+            event.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            const dropped = readDroppedAttachment(event);
+            setDragging(false);
+            setOver(false);
+            if (dropped) props.onAttach?.(dropped);
+          }}
+        >
+          <IconSend />
+          Drop here to add it to your request
+        </div>
+      </Show>
     </section>
   );
 }

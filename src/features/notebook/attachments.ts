@@ -2,6 +2,7 @@ import type { ContextAttachment, Note, NoteSource } from "../../lib/contracts";
 import {
   charCount,
   MAX_ATTACHMENT_CHARS,
+  MAX_ATTACHMENTS,
   MAX_DROP_BYTES,
   MAX_SOURCE_TITLE_CHARS,
   MAX_SOURCE_URL_CHARS,
@@ -103,6 +104,24 @@ export function readDroppedAttachment(event: DragEvent): ContextAttachment | nul
   } catch {
     return null;
   }
+}
+
+/** Adds an attachment once. Says why when there is no room for it. */
+export function withAttachment(
+  all: readonly ContextAttachment[],
+  next: ContextAttachment,
+): { attachments: ContextAttachment[]; problem?: string } {
+  const key = attachmentKey(next);
+  // Attaching again brings in the newer text.
+  const at = all.findIndex((item) => attachmentKey(item) === key);
+  if (at >= 0) return { attachments: all.map((item, i) => (i === at ? next : item)) };
+  if (all.length >= MAX_ATTACHMENTS) {
+    return {
+      attachments: [...all],
+      problem: `A request can carry ${MAX_ATTACHMENTS} attachments. Remove one first.`,
+    };
+  }
+  return { attachments: [...all, next] };
 }
 
 export function attachmentKey(attachment: ContextAttachment): string {

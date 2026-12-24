@@ -3,6 +3,7 @@ export {
   hasAttachmentDrag,
   noteToAttachment,
   readDroppedAttachment,
+  withAttachment,
   writeAttachmentDrag,
 } from "./attachments";
 export { createNoteAutosave } from "./autosave";

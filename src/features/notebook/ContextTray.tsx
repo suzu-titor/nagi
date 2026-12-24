@@ -6,9 +6,10 @@ import {
   hasAttachmentDrag,
   noteToAttachment,
   readDroppedAttachment,
+  withAttachment,
 } from "./attachments";
 import { IconAttach, IconClose } from "./icons";
-import { charCount, MAX_ATTACHMENTS } from "./limits";
+import { charCount } from "./limits";
 import { buildPrompt } from "./prompt";
 import "./context-tray.css";
 
@@ -27,10 +28,9 @@ export function ContextTray(props: {
   const [dropActive, setDropActive] = createSignal(false);
 
   function add(attachment: ContextAttachment): void {
-    const key = attachmentKey(attachment);
-    if (props.attachments.some((item) => attachmentKey(item) === key)) return;
-    if (props.attachments.length >= MAX_ATTACHMENTS) return;
-    props.onAttachmentsChange([...props.attachments, attachment]);
+    const { attachments, problem } = withAttachment(props.attachments, attachment);
+    setPickError(problem ?? null);
+    if (!problem) props.onAttachmentsChange(attachments);
   }
 
   function remove(attachment: ContextAttachment): void {

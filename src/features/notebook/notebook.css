@@ -5,6 +5,7 @@
   min-height: 0;
   background: var(--surface);
   color: var(--ink);
+  container-type: inline-size;
 }
 
 .notebook-bar,
@@ -226,4 +227,46 @@
   height: 1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
+}
+
+/* Appears only while a note is being dragged, because the assistant shares this panel. */
+.note-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--space) * 2);
+  min-height: 72px;
+  margin: calc(var(--space) * 2);
+  border: 1px dashed var(--control-line);
+  border-radius: var(--radius-m);
+  background: var(--raised);
+  color: var(--ink);
+}
+.note-drop > * {
+  pointer-events: none;
+}
+.note-drop.over {
+  border: 1px solid var(--accent);
+  outline: 1px solid var(--accent);
+}
+
+/* In a side panel the list sits above the note, so the text keeps its full width. */
+@container (width < 520px) {
+  .notebook-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: fit-content(38%) minmax(0, 1fr);
+  }
+  .note-list {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .note-item-title,
+  .note-item-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .note-item:last-child {
+    border-bottom: 0;
+  }
 }

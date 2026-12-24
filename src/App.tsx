@@ -18,18 +18,18 @@ import {
   stopPreview,
   TerminalPane,
 } from "./features/build";
-import { keepSelection, Notebook } from "./features/notebook";
+import { keepSelection, Notebook, withAttachment } from "./features/notebook";
 import {
   attempt,
   bookmarks,
   Greeting,
-  patchPanels,
   runCombo,
   SettingsDialog,
   Shell,
   type ShellActions,
   type ShellPanes,
   showBuildView,
+  showPanel,
   useAppearance,
 } from "./features/shell";
 import {
@@ -37,6 +37,9 @@ import {
   flushSession,
   openWorkspace,
   runtime,
+  saveSession,
+  session,
+  setSession,
   setSettings,
   setTabs,
   settings,
@@ -44,7 +47,7 @@ import {
   tabs,
   workspace,
 } from "./lib/app-state";
-import type { SelectionCapture } from "./lib/contracts";
+import type { ContextAttachment, SelectionCapture } from "./lib/contracts";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
 import { MenuHost, showToast, ToastHost } from "./ui";
@@ -60,9 +63,20 @@ const keep = async (capture: SelectionCapture | null) => {
   showToast(
     capture.truncated ? "Kept the first 20,000 characters in Notebook" : "Kept in Notebook",
     {
-      action: { label: "Show", run: () => patchPanels({ rightPanel: "notebook" }) },
+      action: { label: "Show", run: () => showPanel("notebook") },
     },
   );
+};
+
+const attach = (attachment: ContextAttachment) => {
+  const { attachments, problem } = withAttachment(session.composer.attachments, attachment);
+  if (problem) {
+    showToast(problem, { error: true });
+    return;
+  }
+  setSession("composer", "attachments", attachments);
+  saveSession();
+  showPanel("agent");
 };
 
 const openUrl = (url: string) => {
@@ -112,7 +126,7 @@ const realPanes: ShellPanes = {
   preview: () => <PreviewPane browser={BrowserPane} />,
   notebook: () => (
     <Show when={workspace()?.id}>
-      {(id) => <Notebook workspaceId={id()} onOpenUrl={openUrl} />}
+      {(id) => <Notebook workspaceId={id()} onOpenUrl={openUrl} onAttach={attach} />}
     </Show>
   ),
   agent: () => <AgentPane onOpenUrl={openUrl} />,

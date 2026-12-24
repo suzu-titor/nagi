@@ -62,13 +62,17 @@ fn app_quit(app: AppHandle) {
 
 pub fn run() {
     LazyLock::force(&STARTED);
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let mut builder = tauri::Builder::default();
+    // A run with its own data folder is a separate copy, such as a test.
+    if std::env::var_os("NAGI_DATA_DIR").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_window(MAIN_WINDOW) {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(browser::Browser::default())
         .manage(terminal::Terminals::default())

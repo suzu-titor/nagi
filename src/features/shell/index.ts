@@ -4,7 +4,6 @@ import "./shell.css";
 export {
   attempt,
   bookmarks,
-  patchPanels,
   refreshBookmarks,
   reorderTabs,
   saveSettings,
@@ -18,4 +17,4 @@ export { Shell } from "./Shell";
 export { runCombo } from "./shortcuts";
 export { TrustPrompt } from "./TrustPrompt";
 export type { ShellActions, ShellPanes } from "./types";
-export { focusedTabId, showBuildView } from "./view";
+export { focusedTabId, showBuildView, showPanel } from "./view";
