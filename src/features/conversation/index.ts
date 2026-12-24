@@ -8,9 +8,12 @@ export {
   readDroppedAttachment,
   writeAttachmentDrag,
 } from "./attachments";
+export { Conversation, type ConversationProps } from "./Conversation";
 export { sourceId, toNote } from "./citations";
-export { type RevealResult, reveal } from "./reveal";
+export { readPage, readSelection } from "./read";
+export { onRevealPage, type RevealResult, reveal } from "./reveal";
 export {
+  activeRun,
   addCapture,
   addContext,
   askNow,
@@ -19,6 +22,7 @@ export {
   focusComposer,
   newThread,
   openThread,
+  patchDraft,
   prepareBuild,
   refreshList,
   runById,

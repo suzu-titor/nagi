@@ -6,13 +6,15 @@
  *
  * Address options: ?state=first (no projects yet), ?theme=dark, ?greeting=plain,
  * ?clock=1, and ?open=browse|research|build to start inside a project.
+ * ?notebooks=none and ?threads=none start without either, ?asks=1 shows a helper
+ * waiting for permission, and ?tool=files|editor|changes|terminal|preview opens
+ * that tool in Build.
  */
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
   Bookmark,
   Commands,
-  Note,
   SessionState,
   Settings,
   Tab,
@@ -20,14 +22,11 @@ import type {
   Workspace,
 } from "../lib/contracts";
 import { defaultSession } from "../lib/session";
+import { notebookHandlers } from "./mock-notebook";
+import { threadHandlers } from "./mock-threads";
+import { type Handlers, HOUR, id, now, start as options } from "./mock-tools";
 
 export const MOCK_MARKER = "nagi-mock-backend";
-
-const HOUR = 3_600_000;
-const now = Date.now();
-const options = new URLSearchParams(location.search);
-let serial = 0;
-const id = (kind: string) => `mock-${kind}-${++serial}`;
 
 const project = (name: string, folder: string, ago: number, trusted = true): Workspace => ({
   id: id("project"),
@@ -48,7 +47,7 @@ let projects: Workspace[] = first
       project("Paper weights", "studio\\paper-weights", 200),
       project("Northbound", "northbound", 420),
     ];
-const [tide, lantern, recorder] = projects;
+const [tide] = projects;
 
 const tab = (
   workspaceId: string,
@@ -81,25 +80,6 @@ let tabs: Tab[] = tide
     ]
   : [];
 const closed: Tab[] = [];
-
-const note = (workspaceId: string, title: string, body: string, ago: number): Note => ({
-  id: id("note"),
-  workspaceId,
-  title,
-  body,
-  source: null,
-  createdAt: now - (ago + 5) * HOUR,
-  updatedAt: now - ago * HOUR,
-});
-const notes: Note[] =
-  tide && lantern && recorder
-    ? [
-        note(tide.id, "Rounding high water times", "Round to the nearest minute, not down.", 15),
-        note(tide.id, "Stations to test with", "One mixed, one diurnal, one with a gap.", 22),
-        note(lantern.id, "Dimmer curve", "Linear looks wrong below 20%.", 31),
-        note(recorder.id, "Wind noise samples", "Compare the two foam covers.", 80),
-      ]
-    : [];
 
 const bookmark = (
   workspaceId: string | null,
@@ -153,6 +133,7 @@ if (tide) {
   if (layout === "research" || layout === "build") session.layout = layout;
   session.activeTabId = tabs[1]?.id ?? null;
   session.activeFile = session.layout === "build" ? "src/tide.ts" : null;
+  session.buildTool = (options.get("tool") as SessionState["buildTool"]) ?? null;
   if (options.get("split") === "1") session.splitTabId = tabs[2]?.id ?? null;
   sessions.set(tide.id, session);
 }
@@ -186,9 +167,20 @@ function visit(target: Tab, url: string, delay = 500): void {
 }
 for (const t of tabs) titles.set(t.url, t.title);
 
-type Handlers = { [K in keyof Commands]?: (args: Commands[K][0]) => Commands[K][1] };
+const browsing: Workspace = {
+  id: "browsing",
+  name: "Browsing",
+  path: null,
+  trusted: false,
+  createdAt: now,
+  lastOpenedAt: now,
+};
+const known = projects.map((p) => p.id);
 
 const handlers: Handlers = {
+  ...notebookHandlers(known),
+  ...threadHandlers(known, tabs[1]?.id ?? ""),
+  workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {
     const known = projects.find((p) => p.path === path);
@@ -204,7 +196,7 @@ const handlers: Handlers = {
     return sample;
   },
   workspace_touch: ({ id }) => {
-    const target = find(projects, id);
+    const target = id === browsing.id ? browsing : find(projects, id);
     target.lastOpenedAt = Date.now();
     return { ...target };
   },
@@ -270,7 +262,6 @@ const handlers: Handlers = {
     visit(target, target.url);
     return null;
   },
-  note_list: ({ workspaceId }) => notes.filter((n) => n.workspaceId === workspaceId),
 };
 
 export function installMock(): void {

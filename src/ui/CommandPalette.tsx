@@ -43,6 +43,8 @@ export function filterCommands(commands: Command[], query: string): Command[] {
 
 interface PaletteProps {
   commands: Command[];
+  /** Names the list when it is not every command. */
+  label?: string;
   /** Offered last for whatever was typed, such as a web search. */
   fallback?: (query: string) => Command;
   onClose: () => void;
@@ -97,7 +99,7 @@ function Surface(props: PaletteProps) {
     <dialog
       ref={root}
       class="ui-palette"
-      aria-label="Commands"
+      aria-label={props.label ?? "Commands"}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -110,11 +112,11 @@ function Surface(props: PaletteProps) {
           <input
             type="text"
             role="combobox"
-            aria-label="Search commands, tabs and projects"
+            aria-label={props.label ?? "Search commands, tabs and projects"}
             aria-expanded="true"
             aria-controls={id}
             aria-activedescendant={found().length ? `${id}-${at()}` : undefined}
-            placeholder="Search commands, tabs and projects"
+            placeholder={props.label ?? "Search commands, tabs and projects"}
             spellcheck={false}
             autocomplete="off"
             onInput={(e) => {

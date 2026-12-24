@@ -1,0 +1,461 @@
+/**
+ * MOCK CONVERSATIONS. Replies are written here, by hand, and played back.
+ * Development only. Nothing here runs an assistant.
+ */
+import { emit } from "@tauri-apps/api/event";
+import type {
+  AgentEvent,
+  AgentItem,
+  AgentRun,
+  ContextAttachment,
+  PageBlock,
+  PageCapture,
+  Thread,
+  ThreadContent,
+  ThreadDraft,
+} from "../lib/contracts";
+import { type Handlers, HOUR, id, missing, now, start } from "./mock-tools";
+
+const PAGE: [PageBlock["kind"], string][] = [
+  ["heading", "How tide predictions work"],
+  [
+    "paragraph",
+    "The sea at any harbour rises and falls as a sum of simple waves. Each wave keeps its own pace, set by the moon, the sun and the turning of the earth, and each harbour gives those waves its own heights and delays.",
+  ],
+  [
+    "paragraph",
+    "To predict a tide, measure a harbour for long enough to separate the waves, then add them up again for the day you care about. Two dozen waves are enough for most ports.",
+  ],
+  ["heading", "What the tables leave out"],
+  [
+    "paragraph",
+    "Weather. A deep low can lift the water by half a metre, and a steady offshore wind can hold it down. Tables give the astronomical tide and nothing else.",
+  ],
+];
+
+export const DIFF = `diff --git a/src/tide.ts b/src/tide.ts
+index 3f1c2aa..9b02d11 100644
+--- a/src/tide.ts
++++ b/src/tide.ts
+@@ -16,7 +16,7 @@ export function turningPoints(station: Station, from: number, to: number) {
+   const points: { time: number; height: number }[] = [];
+   let before = heightAt(station, from - MINUTE);
+   let here = heightAt(station, from);
+-  for (let time = from; time < to; time += MINUTE) {
++  for (let time = from; time <= to; time += MINUTE) {
+     const next = heightAt(station, time + MINUTE);
+     if ((here - before) * (next - here) < 0) points.push({ time, height: here });
+     before = here;
+diff --git a/test/tide.test.ts b/test/tide.test.ts
+new file mode 100644
+index 0000000..4c1a7de
+--- /dev/null
++++ b/test/tide.test.ts
+@@ -0,0 +1,5 @@
++import { turningPoints } from "../src/tide";
++
++test("finds a high water at midnight", () => {
++  expect(turningPoints(midnightStation, DAY, DAY * 2)[0]?.time).toBe(DAY * 2);
++});
+`;
+
+const capture = (scope: PageCapture["scope"], tabId: string): PageCapture => {
+  const blocks = (scope === "page" ? PAGE : PAGE.slice(2, 3)).map(([kind, text], i) => ({
+    id: `p${i + 1}`,
+    kind,
+    level: kind === "heading" ? 2 : null,
+    text,
+  }));
+  return {
+    id: id("capture"),
+    tabId,
+    scope,
+    source: {
+      url: "https://ocean.example.org/tides/predictions",
+      title: "How tide predictions work",
+      capturedAt: Date.now(),
+    },
+    blocks,
+    characters: blocks.reduce((n, b) => n + b.text.length, 0),
+    omitted: { truncated: false, frames: scope === "page" ? 1 : 0, fields: 0 },
+  };
+};
+
+const asContext = (c: PageCapture, label: string): ContextAttachment => ({
+  kind: c.scope,
+  id: c.id,
+  title: c.source.title,
+  label,
+  source: c.source,
+  tabId: c.tabId,
+  blocks: c.blocks,
+  omitted: c.omitted,
+});
+
+const emptyDraft = (): ThreadDraft => ({
+  text: "",
+  attachments: [],
+  mode: "ask",
+  provider: null,
+  model: null,
+  helpers: true,
+  left: [],
+  withReading: false,
+});
+
+const text = (t: string): AgentItem => ({ kind: "text", text: t });
+const tool = (name: string, detail: string): AgentItem => ({ kind: "tool", name, detail });
+
+/** `readingTab` is the tab that the made-up article is open in. */
+export function threadHandlers(workspaces: string[], readingTab: string): Handlers {
+  const [tide, lantern] = workspaces;
+  const threads: { thread: Thread; draft: ThreadDraft; runs: AgentRun[] }[] = [];
+
+  const add = (
+    workspaceId: string,
+    title: string,
+    ago: number,
+    parent: { threadId: string; runId: string | null } | null = null,
+  ) => {
+    const thread: Thread = {
+      id: id("thread"),
+      workspaceId,
+      title,
+      temporary: false,
+      parentThreadId: parent?.threadId ?? null,
+      parentRunId: parent?.runId ?? null,
+      createdAt: now - (ago + 1) * HOUR,
+      updatedAt: now - ago * HOUR,
+    };
+    const entry = { thread, draft: emptyDraft(), runs: [] as AgentRun[] };
+    threads.push(entry);
+    return entry;
+  };
+  const run = (
+    entry: (typeof threads)[number],
+    patch: Partial<AgentRun> & Pick<AgentRun, "text">,
+  ): AgentRun => {
+    const made: AgentRun = {
+      id: id("run"),
+      threadId: entry.thread.id,
+      workspaceId: entry.thread.workspaceId,
+      mode: "ask",
+      provider: "claude",
+      model: null,
+      prompt: patch.text,
+      context: [],
+      target: null,
+      state: "done",
+      message: null,
+      transcript: [],
+      approvals: [],
+      seq: 0,
+      review: "none",
+      acceptedPaths: [],
+      startedAt: entry.thread.updatedAt,
+      endedAt: entry.thread.updatedAt + 9_000,
+      ...patch,
+    };
+    made.seq = made.transcript.length;
+    entry.runs.push(made);
+    return made;
+  };
+
+  if (tide && lantern && start.get("threads") !== "none") {
+    const main = add(tide, "How predictions work", 1);
+    const read = capture("page", readingTab);
+    run(main, {
+      text: "Summarize this page",
+      context: [asContext(read, "S1")],
+      transcript: [
+        text(
+          "A tide is a sum of simple waves, each with its own pace, and every harbour gives them its own heights and delays [S1.p2].\n\n- Measure a harbour long enough to tell the waves apart, then add them up for any day [S1.p3]\n- About two dozen waves are enough for most ports [S1.p3]\n- Weather is not in the table, and a deep low can add half a metre [S1.p5]",
+        ),
+      ],
+    });
+    const lead = run(main, {
+      mode: "build",
+      text: "Find the high water that falls on midnight. Have a helper write the test and another review the result.",
+      transcript: [
+        text(
+          "The loop stops one minute early, so a turn on the last minute is never seen. I'll fix the bound and hand over the test and the review.",
+        ),
+        tool("Read", "src/tide.ts"),
+        tool("Edit", "src/tide.ts"),
+        tool("Helper", "Write the midnight test"),
+        tool("Helper", "Review the change"),
+        text(
+          "Changed the bound in `src/tide.ts` and added a test that fails without it. The review found nothing else.",
+        ),
+      ],
+      review: "open",
+    });
+    const writer = add(tide, "Write the midnight test", 1, {
+      threadId: main.thread.id,
+      runId: lead.id,
+    });
+    const asks = start.get("asks") === "1";
+    run(writer, {
+      mode: "build",
+      text: "Write a test for a high water at exactly midnight. Change only test files.",
+      transcript: [
+        tool("Read", "src/tide.ts"),
+        tool("Write", "test/tide.test.ts"),
+        ...(asks ? [] : [text("Added one test in test/tide.test.ts. It fails on the old bound.")]),
+      ],
+      ...(asks
+        ? {
+            state: "waiting" as const,
+            endedAt: null,
+            approvals: [
+              {
+                requestId: "ask-1",
+                name: "Run a command",
+                detail: "pnpm test test/tide.test.ts",
+                answer: null,
+                askedAt: Date.now(),
+              },
+            ],
+          }
+        : { review: "merged" as const }),
+    });
+    const reviewer = add(tide, "Review the change", 1, {
+      threadId: main.thread.id,
+      runId: lead.id,
+    });
+    run(reviewer, {
+      mode: "build",
+      text: "Review the change to turningPoints. Do not edit anything.",
+      transcript: [
+        tool("Read", "src/tide.ts"),
+        text("The new bound is right. `heightAt` is called once more per day, which is fine."),
+      ],
+    });
+    run(add(tide, "Labels on the chart", 26), {
+      text: "Which label placement reads best on a narrow chart?",
+      transcript: [text("Put the time above the peak and the height below it.")],
+    });
+    run(add(tide, "Station gaps", 70), {
+      text: "What should happen when a station has a gap?",
+      state: "interrupted",
+      message: "Nagi closed before this finished.",
+      transcript: [text("Leave the gap visible")],
+    });
+    run(add(lantern, "Dimmer curve", 31), {
+      text: "Why does linear dimming look wrong?",
+      transcript: [text("Eyes answer to ratios, not to steps.")],
+    });
+  }
+
+  const entryOf = (threadId: string) => threads.find((t) => t.thread.id === threadId) ?? missing();
+  const runOf = (runId: string) =>
+    threads.flatMap((t) => t.runs).find((r) => r.id === runId) ?? missing();
+  const active = (r: AgentRun) =>
+    r.state === "queued" || r.state === "running" || r.state === "waiting";
+  const openReview = (threadId: string) =>
+    threads
+      .filter((t) => t.thread.id === threadId || t.thread.parentThreadId === threadId)
+      .some((t) => t.runs.some((r) => r.review === "open"));
+  const changed = (threadId: string) =>
+    void emit("thread:changed", { workspaceId: entryOf(threadId).thread.workspaceId, threadId });
+
+  /** Plays a written reply back a few words at a time. */
+  const play = (r: AgentRun, reply: string, review: AgentRun["review"] = "none") => {
+    const send = (e: Record<string, unknown>) =>
+      void emit("agent:event", {
+        runId: r.id,
+        threadId: r.threadId,
+        at: Date.now(),
+        ...e,
+      } as unknown as AgentEvent);
+    const words = reply.split(/(?<= )/);
+    const step = () => {
+      if (!active(r)) return;
+      const part = words.splice(0, 3).join("");
+      if (part) {
+        const last = r.transcript.at(-1);
+        if (last?.kind === "text") last.text += part;
+        else r.transcript.push(text(part));
+        r.seq += 1;
+        send({ kind: "text", seq: r.seq, text: part });
+        setTimeout(step, 60);
+        return;
+      }
+      Object.assign(r, { state: "done", review, endedAt: Date.now() });
+      send({ kind: "state", state: "done", message: null, review });
+    };
+    setTimeout(() => {
+      r.state = "running";
+      send({ kind: "state", state: "running", message: null });
+      step();
+    }, 400);
+  };
+  const begin = (
+    args: Pick<AgentRun, "threadId" | "provider" | "model" | "text" | "prompt" | "context">,
+    patch: Partial<AgentRun>,
+  ) => {
+    const entry = entryOf(args.threadId);
+    if (entry.runs.some(active)) {
+      throw { code: "invalid", message: "Wait for the current reply, or stop it first." };
+    }
+    if (entry.runs.length === 0) entry.thread.title = args.text.slice(0, 60);
+    entry.thread.updatedAt = Date.now();
+    const { threadId: _, ...rest } = args;
+    return run(entry, {
+      ...rest,
+      ...patch,
+      state: "queued",
+      startedAt: Date.now(),
+      endedAt: null,
+    });
+  };
+
+  return {
+    thread_list: ({ workspaceId }) =>
+      threads
+        .filter((t) => t.thread.workspaceId === workspaceId && !t.thread.parentThreadId)
+        .sort((a, b) => b.thread.updatedAt - a.thread.updatedAt)
+        .map((t) => ({
+          ...t.thread,
+          state: t.runs.at(-1)?.state ?? null,
+          reviewOpen: openReview(t.thread.id),
+        })),
+    thread_create: ({ workspaceId }) => {
+      const made = add(workspaceId, "New conversation", 0).thread;
+      made.temporary = workspaceId === "browsing";
+      return made;
+    },
+    thread_open: ({ threadId }): ThreadContent => ({
+      ...entryOf(threadId),
+      helpers: threads
+        .filter((t) => t.thread.parentThreadId === threadId)
+        .map(({ thread, runs }) => ({ thread, runs })),
+    }),
+    thread_rename: ({ threadId, title }) => Object.assign(entryOf(threadId).thread, { title }),
+    thread_save_draft: ({ threadId, draft }) => {
+      entryOf(threadId).draft = draft;
+      return null;
+    },
+    thread_delete: ({ threadId }) => {
+      threads.splice(threads.indexOf(entryOf(threadId)), 1);
+      return null;
+    },
+    thread_move: ({ threadId, workspaceId }) =>
+      Object.assign(entryOf(threadId).thread, { workspaceId, temporary: false }),
+    agent_providers: () => [
+      {
+        id: "claude",
+        name: "Claude Code",
+        available: true,
+        version: "mock",
+        reason: null,
+        readingReason: null,
+        models: [
+          { id: "opus", name: "Opus" },
+          { id: "sonnet", name: "Sonnet" },
+          { id: "haiku", name: "Haiku" },
+        ],
+      },
+      {
+        id: "codex",
+        name: "Codex",
+        available: true,
+        version: "mock",
+        reason: null,
+        readingReason:
+          "Codex can't turn off its tools, so Nagi uses it only for building. Choose Claude Code to ask questions.",
+        models: [],
+      },
+    ],
+    ask_rules: () =>
+      "Answer from the attached sources and cite them. You have no tools. (Mock text.)",
+    ask_start: ({ target, ...args }) => {
+      const r = begin(args, { mode: "ask", target });
+      const label = args.context.find((c) => c.kind === "page" || c.kind === "selection");
+      const cite = label && "label" in label ? ` [${label.label}.p${label.blocks.length}]` : "";
+      play(
+        r,
+        target?.action === "brief"
+          ? "**Goal**\nShow the right high water when it falls on midnight.\n\n**What should change**\nCheck the last minute of the day as well as the first.\n\n**Constraints**\nKeep the public functions as they are.\n\n**How to check it**\nA station whose tide turns at midnight lists that time."
+          : `The table only adds up the waves, so the plan should say what it leaves out${cite}. A made-up station that turns at midnight is the case most likely to go wrong, so test that one first.\n\nEverything else in the plan still holds.`,
+      );
+      changed(args.threadId);
+      return r.id;
+    },
+    agent_start: ({ continueRunId, helpers: _, ...args }) => {
+      const r = begin(args, { mode: "build" });
+      if (continueRunId) runOf(continueRunId).review = "continued";
+      r.transcript.push(tool("Read", "src/tide.ts"), tool("Edit", "src/tide.ts"));
+      r.seq = 2;
+      play(r, "Moved the bound so the last minute counts too, and added a test for it.", "open");
+      changed(args.threadId);
+      return r.id;
+    },
+    agent_delegate: ({ threadId, title, task, provider, model }) => {
+      const entry = add(entryOf(threadId).thread.workspaceId, title, 0, { threadId, runId: null });
+      const r = run(entry, { mode: "build", text: task, provider, model, state: "queued" });
+      r.endedAt = null;
+      play(r, "Looked through the change and found nothing to fix.");
+      changed(threadId);
+      return entry.thread;
+    },
+    agent_cancel: ({ runId }) => {
+      const r = runOf(runId);
+      Object.assign(r, { state: "cancelled", endedAt: Date.now() });
+      void emit("agent:event", {
+        runId,
+        threadId: r.threadId,
+        at: Date.now(),
+        kind: "state",
+        state: "cancelled",
+        message: null,
+      });
+      return null;
+    },
+    agent_respond: ({ runId, requestId, allow }) => {
+      const r = runOf(runId);
+      const asked = r.approvals.find((q) => q.requestId === requestId) ?? missing();
+      asked.answer = allow ? "allowed" : "refused";
+      void emit("agent:event", {
+        runId,
+        threadId: r.threadId,
+        at: Date.now(),
+        kind: "answered",
+        requestId,
+        answer: asked.answer,
+      });
+      play(r, "Ran the test. It passes, and it fails on the old bound.", "open");
+      return null;
+    },
+    agent_proposal: ({ runId }) => ({
+      runId,
+      diff: DIFF,
+      files: [
+        { path: "src/tide.ts", status: "M ", fit: "clean", alsoIn: [] },
+        { path: "test/tide.test.ts", status: "A ", fit: "clean", alsoIn: [] },
+      ],
+    }),
+    agent_accept: ({ runId, paths }) => {
+      const r = Object.assign(runOf(runId), { review: "accepted", acceptedPaths: paths });
+      changed(r.threadId);
+      return null;
+    },
+    agent_reject: ({ runId }) => {
+      const r = Object.assign(runOf(runId), { review: "rejected" });
+      changed(r.threadId);
+      return null;
+    },
+    run_set_outcome: ({ runId, outcome }) => {
+      const target = runOf(runId).target;
+      if (target) target.outcome = outcome;
+      return null;
+    },
+    browser_read: ({ id: tabId, scope }) => capture(scope, tabId),
+    browser_reveal: ({ tabId, text: wanted }) => ({
+      status: PAGE.some(([, t]) => t.includes(wanted.slice(0, 60))) ? "shown" : "changed",
+      tabId: tabId ?? readingTab,
+    }),
+    git_status: () => ({ repository: true, branch: "main", files: [] }),
+    git_diff: () => "",
+  };
+}
