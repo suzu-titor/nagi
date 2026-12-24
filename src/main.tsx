@@ -7,8 +7,8 @@ import { render } from "solid-js/web";
 import App from "./App";
 import type { ShellPanes } from "./features/shell";
 
-// Undefined means the real panes. The mock supplies its own.
-let panes: ShellPanes | undefined;
+// Undefined means the real panes. The mock replaces those that need the native app.
+let panes: Partial<ShellPanes> | undefined;
 
 if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
   const [{ installMock }, { mockPanes }] = await Promise.all([

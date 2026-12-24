@@ -37,7 +37,17 @@ describe("shortcuts", () => {
 
   it("covers every documented combo", () => {
     const combos = ["ctrl+l", "ctrl+t", "ctrl+w", "ctrl+shift+t", "ctrl+k", "ctrl+tab"];
-    combos.push("ctrl+shift+tab", "ctrl+r", "f5", "alt+left", "alt+right", "f6", "ctrl+\\");
+    combos.push(
+      "ctrl+shift+tab",
+      "ctrl+r",
+      "f5",
+      "alt+left",
+      "alt+right",
+      "f6",
+      "ctrl+\\",
+      "ctrl+j",
+      "ctrl+b",
+    );
     for (let n = 1; n <= 9; n++) combos.push(`ctrl+${n}`);
     for (const combo of combos) expect(shortcutFor(combo), combo).toBeDefined();
     expect(shortcutFor("ctrl+s")).toBeUndefined();

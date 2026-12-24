@@ -39,7 +39,7 @@ export function TrustPrompt(props: {
             </Show>
             <p>
               Files and tools in this project will be allowed to run on your computer. That includes
-              the terminal, the preview server, Git and your assistant, along with any scripts and
+              the terminal, the preview server, Git and coding agents, along with any scripts and
               settings the project brings with it.
             </p>
             <p>

@@ -45,28 +45,15 @@
   margin: 8px 0;
 }
 
-.build-primary,
-.build-secondary {
+.build-primary {
   height: var(--control);
   padding: 0 12px;
   border: 1px solid transparent;
   border-radius: var(--radius-s);
-  font-weight: 550;
-  white-space: nowrap;
-}
-.build-primary {
   background: var(--accent);
   color: var(--on-accent);
-}
-.build-secondary {
-  border-color: var(--line);
-  background: var(--raised);
-}
-.build-secondary:hover:enabled {
-  background: var(--hover);
-}
-.build-secondary:disabled {
-  opacity: 0.5;
+  font-weight: 550;
+  white-space: nowrap;
 }
 .build-primary:disabled {
   background: var(--press);
@@ -313,127 +300,4 @@
 }
 .build-note {
   color: var(--ink-3);
-}
-
-.build-run {
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--line);
-}
-.build-run pre {
-  max-height: 260px;
-  margin: 8px 0 0;
-  padding: 10px;
-  overflow: auto;
-  border-radius: var(--radius-s);
-  background: var(--chrome);
-  font: var(--text-s) / 1.5 var(--font-code);
-  font-variant-ligatures: none;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.build-sent {
-  margin-bottom: 10px;
-}
-.build-sent summary {
-  font-weight: 600;
-}
-.build-said {
-  margin: 8px 0;
-  max-width: 72ch;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-.build-tool {
-  margin: 4px 0;
-  overflow: hidden;
-  color: var(--ink-2);
-  font-size: var(--text-s);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.build-tool code {
-  font-family: var(--font-code);
-  font-variant-ligatures: none;
-}
-.build-state {
-  margin: 8px 0 0;
-  color: var(--ink-2);
-  font-size: var(--text-s);
-}
-.build-question {
-  margin: 10px 0;
-  padding: 12px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-m);
-}
-.build-question p {
-  margin: 0;
-}
-.build-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-}
-.build-proposal {
-  margin: 12px -16px 0;
-  border-top: 1px solid var(--line);
-}
-.build-proposal > p:not(.build-notice) {
-  margin: 12px 16px;
-}
-/* The decision stays in view however long the changes are. */
-.build-proposal > .build-actions {
-  position: sticky;
-  /* Slightly past the edge, so no sliver shows below at fractional scaling. */
-  bottom: -2px;
-  margin: 0;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-.build-composer {
-  display: flex;
-  flex-direction: column;
-  flex: none;
-  max-height: 80%;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--line);
-}
-.build-composer > .build-notice {
-  margin-bottom: 8px;
-  border: 0;
-  border-radius: var(--radius-s);
-}
-/* Attachments scroll, so the request and Send always stay in view. */
-.build-composer .context-tray {
-  flex: 0 1 auto;
-  margin-bottom: 8px;
-  padding-bottom: 0;
-  overflow: auto;
-  /* Room for the scrollbar beside the text instead of over it. */
-  margin-right: -12px;
-  padding-right: 12px;
-}
-.build-composer textarea {
-  display: block;
-  flex: none;
-  width: 100%;
-  min-height: 64px;
-  padding: 8px 10px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-s);
-  background: var(--raised);
-  resize: vertical;
-}
-.build-composer .build-actions {
-  justify-content: space-between;
-}
-.build-composer select {
-  height: var(--control);
-  padding: 0 6px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-s);
-  background: var(--raised);
 }

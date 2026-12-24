@@ -1,0 +1,5 @@
+export const LAYOUTS = [
+  { value: "browse", label: "Browse", icon: "browse" },
+  { value: "research", label: "Research", icon: "research" },
+  { value: "build", label: "Build", icon: "build" },
+] as const;

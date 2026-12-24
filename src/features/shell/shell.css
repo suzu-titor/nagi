@@ -25,6 +25,12 @@
 .sh[data-narrow] .sh-toolbar {
   grid-template-columns: auto 1fr auto;
 }
+.sh-layout {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
 .sh-body {
   flex: 1;
   display: flex;
@@ -101,21 +107,6 @@
   flex: 1;
   min-height: 0;
 }
-/* The terminal keeps the height it was dragged to. */
-.sh-center > .sh-keep,
-.sh-center > .sh-keep > .sh-bottom {
-  flex: none;
-}
-.sh[data-narrow] .sh-center > .sh-keep,
-.sh[data-narrow] .sh-center > .sh-keep > .sh-bottom {
-  flex: 1;
-}
-.sh-bottom {
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border-top: 1px solid var(--line);
-}
 .sh-right {
   flex: none;
   display: flex;
@@ -124,7 +115,8 @@
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
-.sh[data-narrow] .sh-right {
+.sh[data-narrow] .sh-right,
+.sh-right[data-full] {
   flex: 1;
 }
 .sh-panel-bar {
@@ -133,8 +125,19 @@
   padding: 4px 6px 0 14px;
 }
 .sh-panel-bar h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-m);
   font-weight: 600;
+}
+/* The conversation's own head: its name, a new one, and close. */
+.sh-panel-bar[data-talk] {
+  height: 44px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--line);
 }
 .sh-switcher {
   flex: none;
@@ -349,6 +352,19 @@
 }
 .sb-project .sb-label {
   flex: 0 1 auto;
+}
+.sb-browsing {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 8px 6px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.sb-browsing .ui-button {
+  height: 28px;
 }
 .sb-scroll {
   flex: 1;

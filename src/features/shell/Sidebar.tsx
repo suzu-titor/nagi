@@ -1,31 +1,19 @@
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
-import { runtime, session, settings, tabs, workspace, workspaces } from "../../lib/app-state";
+import { runtime, session, settings, tabs } from "../../lib/app-state";
 import type { Layout, Shortcut, Tab } from "../../lib/contracts";
 import { Icon, IconButton, type MenuItem, openMenu, Segmented } from "../../ui";
-import { attempt, pickFolder, removeSite, reorderTabs, setTrusted } from "./data";
+import { attempt, removeSite, reorderTabs } from "./data";
+import { LAYOUTS } from "./layouts";
+import { ProjectHead } from "./ProjectHead";
 import { moveTab, sortTabs, targetIndex } from "./reorder";
 import { SiteDialog, type SiteEdit, SiteMark } from "./SiteDialog";
-import { NEW_TAB, siteName } from "./sites";
+import { NEW_TAB } from "./sites";
+import { tabTitle } from "./tab-title";
 import type { ShellActions } from "./types";
 import { focusedTabId } from "./view";
 
 const ROW = 32;
 const DRAG_START = 5;
-
-export const LAYOUTS = [
-  { value: "browse", label: "Browse", icon: "browse" },
-  { value: "research", label: "Research", icon: "research" },
-  { value: "build", label: "Build", icon: "build" },
-] as const;
-
-export const tabTitle = (tab: Tab) => {
-  const live = runtime[tab.id];
-  const url = live?.url ?? tab.url;
-  if (url === NEW_TAB) return "New tab";
-  // A failed page would otherwise show the engine's own error title.
-  if (live?.error) return siteName(url);
-  return live?.title || tab.title || siteName(url);
-};
 
 function Section(props: {
   title: string;
@@ -237,64 +225,14 @@ function TabList(props: { onSelect: (id: string) => void; actions: ShellActions 
 export function Sidebar(props: {
   width: number | null;
   actions: ShellActions;
-  files: JSX.Element;
   onSelectTab: (id: string) => void;
   onNewTab: () => void;
   onOpenSite: (site: Shortcut) => void;
   onLayout: (layout: Layout) => void;
   onTrust: () => void;
+  onOpenProject: () => void;
 }) {
   const [edit, setEdit] = createSignal<SiteEdit | null>(null);
-  const others = () =>
-    workspaces()
-      .filter((w) => w.id !== workspace()?.id)
-      .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
-      .slice(0, 8);
-
-  const switcher = (e: MouseEvent & { currentTarget: HTMLElement }) => {
-    const here = workspace();
-    if (!here) return;
-    const go = (target = here) =>
-      void attempt(`Couldn't open ${target.name}`, () => props.actions.openWorkspace(target));
-    openMenu(e.currentTarget, "Projects", [
-      ...(others().length > 0
-        ? [
-            { heading: "Switch to" },
-            ...others().map((w) => ({ label: w.name, onSelect: () => go(w) })),
-            "separator" as const,
-          ]
-        : []),
-      {
-        label: "Open folder…",
-        icon: "folder",
-        onSelect: async () => {
-          const picked = await pickFolder();
-          if (picked) go(picked);
-        },
-      },
-      ...(here.path
-        ? [
-            here.trusted
-              ? {
-                  label: "Stop trusting this project",
-                  icon: "shield" as const,
-                  onSelect: () => void setTrusted(here, false),
-                }
-              : {
-                  label: "Trust this project…",
-                  icon: "shield" as const,
-                  onSelect: () => props.onTrust(),
-                },
-          ]
-        : []),
-      {
-        label: "Close project",
-        icon: "home",
-        onSelect: () =>
-          void attempt("Couldn't close the project", () => props.actions.closeWorkspace()),
-      },
-    ]);
-  };
   const siteMenu = (at: MouseEvent, site: Shortcut) =>
     openMenu(at, site.title, [
       { label: "Edit", icon: "edit", onSelect: () => setEdit({ list: "pinnedSites", site }) },
@@ -313,15 +251,16 @@ export function Sidebar(props: {
       data-region="rail"
       style={props.width === null ? undefined : { width: `${props.width}px` }}
     >
-      <button type="button" class="sb-project" aria-haspopup="menu" onClick={switcher}>
-        <span class="sb-label">{workspace()?.name}</span>
-        <Icon name="down" size={14} />
-      </button>
+      <ProjectHead
+        actions={props.actions}
+        onTrust={props.onTrust}
+        onOpenProject={props.onOpenProject}
+      />
 
       <div class="sb-scroll">
         <Section
           title="Tabs"
-          grow={session.layout !== "build"}
+          grow
           action={
             <IconButton
               icon="plus"
@@ -333,14 +272,8 @@ export function Sidebar(props: {
         >
           <TabList onSelect={props.onSelectTab} actions={props.actions} />
         </Section>
-        <Show when={session.layout === "build"}>
-          <Section title="Files" grow>
-            {props.files}
-          </Section>
-        </Show>
         <Section
           title="Pinned sites"
-          open={session.layout !== "build"}
           action={
             <IconButton
               icon="plus"

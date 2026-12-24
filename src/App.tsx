@@ -1,5 +1,15 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+  Show,
+  on as track,
+} from "solid-js";
+import { Dynamic } from "solid-js/web";
 import {
   attachBrowserEvents,
   BrowserPane,
@@ -10,25 +20,36 @@ import {
   selectTab,
 } from "./features/browser";
 import {
-  AgentPane,
   EditorPane,
   FilesPane,
   PreviewPane,
+  projectChanged,
   ReviewPane,
+  refreshOpenFiles,
   stopPreview,
   TerminalPane,
 } from "./features/build";
-import { keepSelection, Notebook, withAttachment } from "./features/notebook";
+import {
+  addContext,
+  attachConversationEvents,
+  Conversation,
+  onRevealPage,
+  showWorkspace,
+} from "./features/conversation";
+import * as notebook from "./features/notebook";
 import {
   attempt,
   bookmarks,
+  type ConversationPaneProps,
   Greeting,
+  type NotebookPaneProps,
   runCombo,
   SettingsDialog,
   Shell,
   type ShellActions,
   type ShellPanes,
-  showBuildView,
+  showNotebook,
+  showPage,
   showPanel,
   useAppearance,
 } from "./features/shell";
@@ -48,10 +69,26 @@ import {
   tabs,
   workspace,
 } from "./lib/app-state";
-import type { ContextAttachment, SelectionCapture } from "./lib/contracts";
+import type { PageSource, SelectionCapture } from "./lib/contracts";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
 import { MenuHost, showToast, ToastHost } from "./ui";
+
+/** Saving replies to a notebook, when the notebook offers it. */
+const saving = notebook as unknown as {
+  saveToNotebook?: (request: {
+    title: string;
+    body: string;
+    sources: PageSource[];
+  }) => Promise<boolean>;
+  SaveToNotebook?: Component<{ onShow?: () => void }>;
+};
+
+const saveToNotebook = async (request: { title: string; body: string; sources: PageSource[] }) => {
+  if (saving.saveToNotebook) return saving.saveToNotebook(request);
+  showToast("Saving to a notebook isn't available yet.");
+  return false;
+};
 
 const keep = async (capture: SelectionCapture | null) => {
   if (!capture) {
@@ -60,29 +97,11 @@ const keep = async (capture: SelectionCapture | null) => {
   }
   // The project may have changed while the page was being read.
   if (capture.tabId !== previewTabId() && !tabs.some((t) => t.id === capture.tabId)) return;
-  await keepSelection(capture);
+  await notebook.keepSelection(capture);
   showToast(
     capture.truncated ? "Kept the first 20,000 characters in Notebook" : "Kept in Notebook",
-    {
-      action: { label: "Show", run: () => showPanel("notebook") },
-    },
+    { action: { label: "Show", run: showNotebook } },
   );
-};
-
-const attach = (attachment: ContextAttachment) => {
-  const { attachments, problem } = withAttachment(session.composer.attachments, attachment);
-  if (problem) {
-    showToast(problem, { error: true });
-    return;
-  }
-  setSession("composer", "attachments", attachments);
-  saveSession();
-  showPanel("agent");
-};
-
-const openUrl = (url: string) => {
-  showBuildView("browser");
-  void attempt("Couldn't open that page", () => newTab(url));
 };
 
 const actions: ShellActions = {
@@ -122,33 +141,61 @@ const actions: ShellActions = {
   },
 };
 
+function NotebookPane(props: NotebookPaneProps) {
+  return (
+    <Show when={workspace()?.id}>
+      {(id) => {
+        // Spread, so the notebook takes the props it knows about.
+        const wiring = {
+          get workspaceId() {
+            return id();
+          },
+          get full() {
+            return props.full;
+          },
+          onFull: (full: boolean) => props.onFull(full),
+          onOpenUrl: (url: string) => props.onOpenUrl(url),
+          onBuild: () => props.onBuild(),
+          get openNoteId() {
+            return session.openNoteId;
+          },
+          onOpenNote: (noteId: string | null) => {
+            setSession("openNoteId", noteId);
+            saveSession();
+          },
+          onAttach: (attachment: Parameters<typeof addContext>[0]) => {
+            if (addContext(attachment)) showPanel("agent");
+          },
+        };
+        return <notebook.Notebook {...wiring} />;
+      }}
+    </Show>
+  );
+}
+
+function ConversationPane(props: ConversationPaneProps) {
+  const project = {
+    onProjectChanged: () => {
+      projectChanged();
+      void refreshOpenFiles();
+    },
+  };
+  return <Conversation {...props} {...project} onSaveToNotebook={saveToNotebook} />;
+}
+
 const realPanes: ShellPanes = {
   browser: BrowserPane,
   preview: () => <PreviewPane browser={BrowserPane} />,
-  notebook: () => (
-    <Show when={workspace()?.id}>
-      {(id) => (
-        <Notebook
-          workspaceId={id()}
-          openNoteId={session.openNoteId}
-          onOpenNote={(noteId) => {
-            setSession("openNoteId", noteId);
-            saveSession();
-          }}
-          onOpenUrl={openUrl}
-          onAttach={attach}
-        />
-      )}
-    </Show>
-  ),
-  agent: () => <AgentPane onOpenUrl={openUrl} />,
-  review: ReviewPane,
-  files: () => <FilesPane onOpen={() => showBuildView("editor")} />,
+  notebook: NotebookPane,
+  conversation: ConversationPane,
+  changes: ReviewPane,
+  files: () => <FilesPane onOpen={() => setSession("buildTool", "editor")} />,
   editor: EditorPane,
   terminal: TerminalPane,
 };
 
-export default function App(props: { panes?: ShellPanes }) {
+/** `panes` replaces some of the real ones, for the browser-only preview of the interface. */
+export default function App(props: { panes?: Partial<ShellPanes> }) {
   const [ready, setReady] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   useAppearance();
@@ -159,14 +206,26 @@ export default function App(props: { panes?: ShellPanes }) {
       .setTheme(theme === "system" ? null : theme)
       .catch(() => {});
   });
+  // Trusting a project replaces its record, so watch which project it is.
+  const projectId = createMemo(() => workspace()?.id);
+  createEffect(
+    track(projectId, () => void attempt("Couldn't load your conversations", showWorkspace)),
+  );
+  onRevealPage((url, tabId) => showPage(url, tabId, actions));
   onMount(async () => {
     const stops = [
       attachBrowserEvents(),
+      attachConversationEvents(),
       on("browser:shortcut", ({ combo }) => void runCombo(combo)),
       on(
         "browser:capture",
         (capture) => void attempt("Couldn't keep that passage", () => keep(capture)),
       ),
+      on("file:changed", ({ workspaceId }) => {
+        if (workspaceId !== workspace()?.id) return;
+        projectChanged();
+        void refreshOpenFiles();
+      }),
       on("app:closing", () => {
         void Promise.allSettled([flushAll(), flushSession()]).then(() => call("app_quit"));
       }),
@@ -190,6 +249,7 @@ export default function App(props: { panes?: ShellPanes }) {
     setReady(true);
     requestAnimationFrame(() => void call("app_ready").catch(() => {}));
   });
+  const panes = () => ({ ...realPanes, ...props.panes });
   return (
     <>
       <Show when={ready()}>
@@ -197,13 +257,12 @@ export default function App(props: { panes?: ShellPanes }) {
           when={workspace()}
           fallback={<Greeting actions={actions} onSettings={() => setSettingsOpen(true)} />}
         >
-          <Shell
-            panes={props.panes ?? realPanes}
-            actions={actions}
-            onSettings={() => setSettingsOpen(true)}
-          />
+          <Shell panes={panes()} actions={actions} onSettings={() => setSettingsOpen(true)} />
         </Show>
         <SettingsDialog open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
+        <Show when={workspace() && saving.SaveToNotebook}>
+          <Dynamic component={saving.SaveToNotebook} onShow={showNotebook} />
+        </Show>
       </Show>
       <MenuHost />
       <ToastHost />

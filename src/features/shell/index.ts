@@ -1,5 +1,6 @@
 import "../../ui/ui.css";
 import "./shell.css";
+import "./build-shell.css";
 
 export {
   attempt,
@@ -12,9 +13,15 @@ export {
 } from "./data";
 export { Greeting } from "./Greeting";
 export { NewTab } from "./NewTab";
+export { goToBuild, showPage } from "./navigate";
 export { SettingsDialog } from "./SettingsDialog";
 export { Shell } from "./Shell";
 export { runCombo } from "./shortcuts";
 export { TrustPrompt } from "./TrustPrompt";
-export type { ShellActions, ShellPanes } from "./types";
-export { focusedTabId, showBuildView, showPanel } from "./view";
+export type {
+  ConversationPaneProps,
+  NotebookPaneProps,
+  ShellActions,
+  ShellPanes,
+} from "./types";
+export { focusedTabId, showNotebook, showPanel } from "./view";
