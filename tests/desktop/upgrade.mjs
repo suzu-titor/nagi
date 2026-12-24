@@ -1,0 +1,76 @@
+// A database written by the previous version still opens with everything in it.
+// Works on a copy; the original is only read.
+import assert from "node:assert/strict";
+import { copyFileSync, existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { part } from "./part.mjs";
+
+const source = resolve(
+  process.env.NAGI_OLD_DB ?? join(import.meta.dirname, "../../.local/fixtures/cycle1.db"),
+);
+
+if (!existsSync(source)) {
+  test("upgrade", { skip: "no old database: set NAGI_OLD_DB to one" }, () => {});
+} else {
+  part("upgrade", async ({ run, ui, step }) => {
+    let old;
+
+    await step("an old database is copied in and read", async () => {
+      for (const suffix of ["", "-wal", "-shm"]) {
+        if (existsSync(source + suffix)) {
+          copyFileSync(source + suffix, join(run.data, `nagi.db${suffix}`));
+        }
+      }
+      const db = new DatabaseSync(join(run.data, "nagi.db"));
+      const all = (table) => db.prepare(`SELECT * FROM ${table}`).all();
+      old = {
+        workspaces: all("workspaces"),
+        notes: all("notes").filter((n) => n.deleted_at === null),
+        runs: all("agent_runs"),
+      };
+      db.close();
+    });
+
+    await step("notes, sources and runs survive", async () => {
+      await run.start();
+      assert.equal(await run.app.invoke("storage_recovery"), null);
+      for (const note of old.notes) {
+        const notes = await run.app.invoke("note_list", {
+          workspaceId: note.workspace_id,
+          notebookId: null,
+        });
+        const now = notes.find((n) => n.id === note.id);
+        assert.ok(now, `note ${note.id} is missing`);
+        assert.equal(now.title, note.title);
+        assert.ok(now.body.includes(note.body.trim()));
+        if (note.source_url) assert.equal(now.sources[0]?.url, note.source_url);
+      }
+      for (const before of old.runs) {
+        const workspaceId = before.workspace_id;
+        const threads = await run.app.invoke("thread_list", { workspaceId });
+        const runs = [];
+        for (const t of threads) {
+          const content = await run.app.invoke("thread_open", { workspaceId, threadId: t.id });
+          runs.push(...content.runs);
+        }
+        const now = runs.find((r) => r.id === before.id);
+        assert.ok(now, `run ${before.id} is missing`);
+        assert.equal(now.mode, "build");
+        assert.equal(now.prompt, before.prompt);
+      }
+      assert.equal(run.agent("run").length, 0);
+    });
+
+    await step("the project opens on its conversation", async () => {
+      const [first] = old.runs;
+      const project = old.workspaces.find((w) => w.id === first?.workspace_id);
+      if (!project) return;
+      await ui.openProject(project.name);
+      await ui.showConversation();
+      await ui.messages().getByRole("article").first().waitFor();
+      await run.shot("upgraded");
+    });
+  });
+}
