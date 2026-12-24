@@ -60,18 +60,18 @@
 /* A source marker sits on the line like a footnote number, with a larger area to hit. */
 .md-cite {
   position: relative;
-  display: inline-block;
-  min-width: 17px;
+  /* An inline block could drop to the next line without its word. */
+  display: inline;
   margin-left: 3px;
-  padding: 0 4px;
+  padding: 2px 5px;
   border-radius: 4px;
   background: var(--press);
   color: var(--ink-2);
-  font: 600 11px / 17px var(--font-ui);
+  font: 600 11px / 1 var(--font-ui);
   font-variant-numeric: tabular-nums;
-  text-align: center;
   text-decoration: none;
   vertical-align: 1px;
+  white-space: nowrap;
 }
 .md-cite + .md-cite {
   margin-left: 2px;
@@ -79,7 +79,7 @@
 .md-cite::after {
   content: "";
   position: absolute;
-  inset: -4px -2px;
+  inset: -4px -1px;
 }
 .md-cite:is(:hover, :focus-visible, [data-open]) {
   background: var(--marked);
