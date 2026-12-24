@@ -280,6 +280,60 @@ fn load_note(conn: &Connection, workspace_id: &str, id: &str, deleted: bool) -> 
     attach_sources(conn, note)
 }
 
+fn load_sources_for_live_notes(
+    conn: &Connection,
+    workspace_id: &str,
+    notebook_id: Option<&str>,
+) -> Result<std::collections::HashMap<String, Vec<PageSource>>> {
+    let mut by_note: std::collections::HashMap<String, Vec<PageSource>> =
+        std::collections::HashMap::new();
+    let mut collect = |row: &rusqlite::Row<'_>| -> rusqlite::Result<(String, PageSource)> {
+        Ok((
+            row.get(0)?,
+            PageSource {
+                id: row.get(1)?,
+                url: row.get(2)?,
+                title: row.get(3)?,
+                captured_at: row.get(4)?,
+                excerpt: row.get(5)?,
+            },
+        ))
+    };
+    let pairs = if let Some(notebook_id) = notebook_id {
+        let mut stmt = conn.prepare(
+            "SELECT s.note_id, s.id, s.url, s.title, s.captured_at, s.excerpt
+             FROM note_sources s
+             JOIN notes n ON n.id = s.note_id
+             JOIN notebooks b ON b.id = n.notebook_id
+             WHERE n.workspace_id = ?1 AND n.notebook_id = ?2
+               AND n.deleted_at IS NULL AND b.deleted_at IS NULL
+             ORDER BY s.note_id, s.position, s.id",
+        )?;
+        let out = stmt
+            .query_map(params![workspace_id, notebook_id], &mut collect)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        out
+    } else {
+        let mut stmt = conn.prepare(
+            "SELECT s.note_id, s.id, s.url, s.title, s.captured_at, s.excerpt
+             FROM note_sources s
+             JOIN notes n ON n.id = s.note_id
+             JOIN notebooks b ON b.id = n.notebook_id
+             WHERE n.workspace_id = ?1
+               AND n.deleted_at IS NULL AND b.deleted_at IS NULL
+             ORDER BY s.note_id, s.position, s.id",
+        )?;
+        let out = stmt
+            .query_map([workspace_id], &mut collect)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        out
+    };
+    for (note_id, source) in pairs {
+        by_note.entry(note_id).or_default().push(source);
+    }
+    Ok(by_note)
+}
+
 fn load_live_notes(
     conn: &Connection,
     workspace_id: &str,
@@ -311,16 +365,22 @@ fn load_live_notes(
         )
     };
     let mut stmt = conn.prepare(&sql)?;
-    let rows = if order {
+    let mut rows = if order {
         stmt.query_map(params![workspace_id, notebook_id.unwrap()], read_note_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?
     } else {
         stmt.query_map([workspace_id], read_note_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
-    rows.into_iter()
-        .map(|note| attach_sources(conn, note))
-        .collect()
+    if !rows.is_empty() {
+        let mut sources = load_sources_for_live_notes(conn, workspace_id, notebook_id)?;
+        for note in &mut rows {
+            if let Some(list) = sources.remove(&note.id) {
+                note.sources = list;
+            }
+        }
+    }
+    Ok(rows)
 }
 
 fn fold_search(text: &str) -> String {

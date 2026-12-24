@@ -614,22 +614,36 @@ fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<
         })
     })?;
     let mut runs: Vec<AgentRun> = rows.collect::<rusqlite::Result<_>>()?;
-    let mut asked = conn.prepare(
-        "SELECT id, name, detail, answer, asked_at FROM approvals
-         WHERE run_id = ?1 ORDER BY asked_at, rowid",
-    )?;
-    for run in &mut runs {
-        run.approvals = asked
-            .query_map([&run.id], |r| {
-                Ok(AgentApproval {
-                    request_id: r.get(0)?,
-                    name: r.get(1)?,
-                    detail: r.get(2)?,
-                    answer: r.get(3)?,
-                    asked_at: r.get(4)?,
-                })
+    let mut approvals_by_run: std::collections::HashMap<String, Vec<AgentApproval>> =
+        std::collections::HashMap::new();
+    if !runs.is_empty() {
+        let mut asked = conn.prepare(
+            "SELECT a.run_id, a.id, a.name, a.detail, a.answer, a.asked_at
+             FROM approvals a
+             JOIN agent_runs r ON r.id = a.run_id
+             WHERE r.thread_id = ?1
+             ORDER BY a.asked_at, a.rowid",
+        )?;
+        let pairs = asked
+            .query_map([thread_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    AgentApproval {
+                        request_id: r.get(1)?,
+                        name: r.get(2)?,
+                        detail: r.get(3)?,
+                        answer: r.get(4)?,
+                        asked_at: r.get(5)?,
+                    },
+                ))
             })?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (run_id, approval) in pairs {
+            approvals_by_run.entry(run_id).or_default().push(approval);
+        }
+    }
+    for run in &mut runs {
+        run.approvals = approvals_by_run.remove(&run.id).unwrap_or_default();
         if !active(&run.state) {
             continue;
         }
