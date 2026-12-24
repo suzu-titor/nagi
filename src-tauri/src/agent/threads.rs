@@ -2,15 +2,15 @@
 use crate::{
     agent::{
         protocol::{Item, Provider},
-        schedule::{Agents, LiveSnapshot},
+        runs::Place,
+        schedule::Agents,
     },
     error::{AppError, Result},
     store::{new_id, now_ms, Store},
 };
-use rusqlite::{params, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
 
 pub const DEFAULT_TITLE: &str = "New conversation";
 const MAX_TITLE_CHARS: usize = 80;
@@ -129,8 +129,8 @@ pub struct AgentRun {
     pub provider: String,
     pub model: Option<String>,
     pub text: String,
-    pub prompt: String,
     pub context: Vec<ContextAttachment>,
+    pub earlier: Vec<String>,
     pub target: Option<NoteTarget>,
     pub state: String,
     pub message: Option<String>,
@@ -138,8 +138,10 @@ pub struct AgentRun {
     pub approvals: Vec<AgentApproval>,
     pub seq: u64,
     pub review: String,
+    pub reported: bool,
     pub accepted_paths: Vec<String>,
-    pub started_at: i64,
+    pub queued_at: i64,
+    pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
 }
 
@@ -164,7 +166,7 @@ impl ThreadDraft {
             mode: mode.into(),
             provider: None,
             model: None,
-            helpers: false,
+            helpers: true,
             left: Vec::new(),
             with_reading: false,
         }
@@ -190,6 +192,8 @@ pub struct ThreadSummary {
     #[serde(flatten)]
     pub thread: Thread,
     pub state: Option<String>,
+    pub needs_answer: bool,
+    pub helpers_active: usize,
     pub review_open: bool,
 }
 
@@ -225,6 +229,7 @@ pub struct ProviderInfo {
     pub version: Option<String>,
     pub reason: Option<String>,
     pub reading_reason: Option<String>,
+    pub helpers_reason: Option<&'static str>,
     pub models: Vec<ModelInfo>,
 }
 
@@ -277,10 +282,7 @@ pub fn validate_draft(draft: &ThreadDraft) -> Result<()> {
 
 /// First non-empty line of `text`, trimmed and capped at 80 characters.
 pub fn auto_title(text: &str) -> Option<String> {
-    let first = text
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())?;
+    let first = text.lines().map(str::trim).find(|line| !line.is_empty())?;
     let clipped: String = first.chars().take(MAX_TITLE_CHARS).collect();
     (!clipped.is_empty()).then_some(clipped)
 }
@@ -363,11 +365,7 @@ pub fn parse_draft(raw: &str, default_mode: &str) -> ThreadDraft {
     let attachments = obj
         .get("attachments")
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(convert_legacy_attachment)
-                .collect()
-        })
+        .map(|arr| arr.iter().filter_map(convert_legacy_attachment).collect())
         .unwrap_or_default();
     let mode = obj
         .get("mode")
@@ -381,10 +379,7 @@ pub fn parse_draft(raw: &str, default_mode: &str) -> ThreadDraft {
         .filter(|p| Provider::from_id(p).is_some())
         .map(String::from);
     let model = obj.get("model").and_then(Value::as_str).map(String::from);
-    let helpers = obj
-        .get("helpers")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let helpers = obj.get("helpers").and_then(Value::as_bool).unwrap_or(true);
     let mut left: Vec<String> = obj
         .get("left")
         .and_then(Value::as_array)
@@ -432,12 +427,22 @@ fn thread_from_row(r: &Row) -> rusqlite::Result<Thread> {
     })
 }
 
+fn gone() -> AppError {
+    AppError::NotFound("That conversation no longer exists.".into())
+}
+
+pub fn find(conn: &Connection, thread_id: &str) -> Result<Thread> {
+    conn.query_row(
+        "SELECT * FROM threads WHERE id = ?1",
+        [thread_id],
+        thread_from_row,
+    )
+    .optional()?
+    .ok_or_else(gone)
+}
+
 pub fn get_thread(store: &Store, thread_id: &str) -> Result<Thread> {
-    store
-        .conn()
-        .query_row("SELECT * FROM threads WHERE id = ?1", [thread_id], thread_from_row)
-        .optional()?
-        .ok_or_else(|| AppError::NotFound("That conversation no longer exists.".into()))
+    find(&store.conn(), thread_id)
 }
 
 pub fn create_thread(store: &Store, workspace_id: &str) -> Result<Thread> {
@@ -451,8 +456,7 @@ pub fn create_thread(store: &Store, workspace_id: &str) -> Result<Thread> {
         .optional()?;
     let path = path.ok_or_else(|| AppError::NotFound("That workspace no longer exists.".into()))?;
     let temporary = path.is_none();
-    let default_mode = if temporary { "ask" } else { "build" };
-    let draft = serde_json::to_string(&ThreadDraft::empty(default_mode))?;
+    let draft = serde_json::to_string(&ThreadDraft::empty("ask"))?;
     let id = new_id();
     let now = now_ms();
     Ok(conn.query_row(
@@ -464,190 +468,183 @@ pub fn create_thread(store: &Store, workspace_id: &str) -> Result<Thread> {
     )?)
 }
 
-pub fn create_helper_thread(
-    store: &Store,
-    workspace_id: &str,
-    parent_thread_id: &str,
-    parent_run_id: Option<&str>,
+/// Adds the conversation of a new helper, in the transaction that saves its run.
+pub(super) fn insert_helper(
+    conn: &Connection,
+    place: &Place,
     title: &str,
-) -> Result<Thread> {
+    task: &str,
+) -> Result<()> {
     let clean: String = title.trim().chars().take(MAX_TITLE_CHARS).collect();
-    let title = if clean.is_empty() {
-        "Helper task".to_string()
-    } else {
-        clean
-    };
-    let draft = serde_json::to_string(&ThreadDraft::empty("build"))?;
-    let id = new_id();
+    let title = Some(clean)
+        .filter(|t| !t.is_empty())
+        .or_else(|| auto_title(task))
+        .unwrap_or_else(|| "Helper task".into());
     let now = now_ms();
-    let conn = store.conn();
-    let thread = conn.query_row(
-        "INSERT INTO threads (id, workspace_id, title, temporary, parent_thread_id, parent_run_id, draft, created_at, updated_at)
-         VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, ?7, ?7)
-         RETURNING *",
-        params![id, workspace_id, title, parent_thread_id, parent_run_id, draft, now],
-        thread_from_row,
+    // The lead's conversation may have been moved or deleted a moment ago.
+    let added = conn.execute(
+        "INSERT INTO threads
+         (id, workspace_id, title, temporary, parent_thread_id, parent_run_id, draft, created_at, updated_at)
+         SELECT ?1, workspace_id, ?4, temporary, id, ?5, ?6, ?7, ?7 FROM threads
+         WHERE id = ?2 AND workspace_id = ?3",
+        params![
+            place.thread_id,
+            place.parent_thread_id,
+            place.workspace_id,
+            title,
+            place.parent_run_id,
+            serde_json::to_string(&ThreadDraft::empty("build"))?,
+            now
+        ],
     )?;
-    let _ = conn.execute(
-        "UPDATE threads SET updated_at = ?2 WHERE id = ?1",
-        params![parent_thread_id, now],
-    );
-    Ok(thread)
-}
-
-pub fn maybe_auto_title(store: &Store, thread_id: &str, text: &str) -> Result<()> {
-    let conn = store.conn();
-    let now = now_ms();
-    let current: Option<String> = conn
-        .query_row(
-            "SELECT title FROM threads WHERE id = ?1",
-            [thread_id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let run_count: i64 = conn.query_row(
-        "SELECT count(*) FROM agent_runs WHERE thread_id = ?1",
-        [thread_id],
-        |r| r.get(0),
-    )?;
-    if run_count == 0 && current.as_deref() == Some(DEFAULT_TITLE) {
-        if let Some(title) = auto_title(text) {
-            conn.execute(
-                "UPDATE threads SET title = ?2, updated_at = ?3 WHERE id = ?1",
-                params![thread_id, title, now],
-            )?;
-            return Ok(());
-        }
+    if added == 0 {
+        return Err(gone());
     }
-    conn.execute(
-        "UPDATE threads SET updated_at = ?2 WHERE id = ?1",
-        params![thread_id, now],
-    )?;
     Ok(())
 }
+
+/// Marks a conversation and its lead's as used. The first message names it.
+pub fn touch(conn: &Connection, thread: &Thread, text: &str) -> Result<()> {
+    let now = now_ms();
+    conn.execute(
+        "UPDATE threads SET updated_at = ?3 WHERE id = ?1 OR id = ?2",
+        params![thread.id, thread.parent_thread_id, now],
+    )?;
+    if thread.title == DEFAULT_TITLE {
+        if let Some(title) = auto_title(text) {
+            conn.execute(
+                "UPDATE threads SET title = ?2
+                 WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM agent_runs WHERE thread_id = ?1)",
+                params![thread.id, title],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn active(state: &str) -> bool {
+    matches!(state, "queued" | "running" | "waiting")
+}
+
+const UNSAVED_END: &str = "Nagi could not save how this ended.";
+
+/* A run that has not ended is read partly from the database and partly from
+the scheduler. Holding the database meanwhile makes the two fit together,
+because a run is saved before it goes live and before it stops being live. */
 
 pub fn list_threads(
     store: &Store,
     agents: &Agents,
     workspace_id: &str,
 ) -> Result<Vec<ThreadSummary>> {
-    // Taken before reading SQLite so a run that finishes meanwhile is read as finished.
-    let live = agents.live_snapshot();
     let conn = store.conn();
+    let activity = agents.activity();
     let mut query = conn.prepare(
-        "SELECT t.*,
-           (SELECT r.id FROM agent_runs r WHERE r.thread_id = t.id ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1) AS latest_run_id,
-           (SELECT r.state FROM agent_runs r WHERE r.thread_id = t.id ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1) AS latest_state,
+        "SELECT t.*, latest.id AS latest_id, latest.state AS latest_state,
            EXISTS(
-             SELECT 1 FROM agent_runs r
-             WHERE (r.thread_id = t.id OR r.thread_id IN (SELECT h.id FROM threads h WHERE h.parent_thread_id = t.id))
+             SELECT 1 FROM agent_runs r JOIN threads f ON f.id = r.thread_id
+             WHERE (f.id = t.id OR f.parent_thread_id = t.id)
                AND r.review = 'open'
                AND r.state NOT IN ('queued', 'running', 'waiting')
            ) AS review_open
          FROM threads t
+         LEFT JOIN agent_runs latest ON latest.rowid = (
+           SELECT r.rowid FROM agent_runs r WHERE r.thread_id = t.id
+           ORDER BY r.queued_at DESC, r.rowid DESC LIMIT 1
+         )
          WHERE t.workspace_id = ?1 AND t.parent_thread_id IS NULL
          ORDER BY t.updated_at DESC, t.created_at DESC",
     )?;
     let rows = query.query_map([workspace_id], |r| {
         let thread = thread_from_row(r)?;
-        let latest_run_id: Option<String> = r.get("latest_run_id")?;
-        let db_state: Option<String> = r.get("latest_state")?;
-        let review_open: bool = r.get("review_open")?;
-        Ok((thread, latest_run_id, db_state, review_open))
-    })?;
-    let mut out = Vec::new();
-    for item in rows {
-        let (thread, latest_run_id, db_state, review_open) = item?;
-        let state = match (latest_run_id.as_deref(), db_state) {
-            (Some(rid), Some(s)) if matches!(s.as_str(), "queued" | "running" | "waiting") => {
-                if let Some(snap) = live.get(rid) {
-                    Some(snap.state.to_string())
-                } else {
-                    Some(s)
-                }
-            }
-            (_, s) => s,
-        };
-        out.push(ThreadSummary {
+        let latest: Option<String> = r.get("latest_id")?;
+        let saved: Option<String> = r.get("latest_state")?;
+        let state = saved.map(|s| match latest {
+            Some(id) if active(&s) => agents.state_of(&id).unwrap_or("interrupted").into(),
+            _ => s,
+        });
+        let (needs_answer, helpers_active) = activity.get(&thread.id).copied().unwrap_or_default();
+        Ok(ThreadSummary {
             thread,
             state,
-            review_open,
-        });
-    }
-    Ok(out)
+            needs_answer,
+            helpers_active,
+            review_open: r.get("review_open")?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn load_thread_runs(
-    conn: &rusqlite::Connection,
-    thread_id: &str,
-    live: &HashMap<String, LiveSnapshot>,
-) -> Result<Vec<AgentRun>> {
+fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<AgentRun>> {
     let mut query = conn.prepare(
-        "SELECT id, thread_id, workspace_id, mode, provider, model, text, prompt, context, target,
-                state, message, transcript, review, accepted_paths, started_at, ended_at
-         FROM (
-           SELECT id, thread_id, workspace_id, mode, provider, model, text, prompt, context, target,
-                  state, message, transcript, review, accepted_paths, started_at, ended_at, rowid
-           FROM agent_runs
-           WHERE thread_id = ?1
-           ORDER BY started_at DESC, rowid DESC
-           LIMIT ?2
-         )
-         ORDER BY started_at ASC, rowid ASC",
+        "SELECT * FROM (
+           SELECT rowid AS place, * FROM agent_runs WHERE thread_id = ?1
+           ORDER BY queued_at DESC, rowid DESC LIMIT ?2
+         ) ORDER BY queued_at, place",
     )?;
+    let list = |r: &Row, column: &str| -> rusqlite::Result<Vec<String>> {
+        Ok(serde_json::from_str(&r.get::<_, String>(column)?).unwrap_or_default())
+    };
     let rows = query.query_map(params![thread_id, MAX_RUNS_PER_THREAD as i64], |r| {
-        let context_raw: String = r.get(8)?;
-        let target_raw: Option<String> = r.get(9)?;
-        let transcript_raw: String = r.get(12)?;
-        let accepted_raw: String = r.get(14)?;
+        let context: String = r.get("context")?;
+        let target: Option<String> = r.get("target")?;
+        let transcript: String = r.get("transcript")?;
         Ok(AgentRun {
-            id: r.get(0)?,
-            thread_id: r.get(1)?,
-            workspace_id: r.get(2)?,
-            mode: r.get(3)?,
-            provider: r.get(4)?,
-            model: r.get(5)?,
-            text: r.get(6)?,
-            prompt: r.get(7)?,
-            context: serde_json::from_str(&context_raw).unwrap_or_default(),
-            target: target_raw.and_then(|s| serde_json::from_str(&s).ok()),
-            state: r.get(10)?,
-            message: r.get(11)?,
-            transcript: serde_json::from_str(&transcript_raw).unwrap_or_default(),
+            id: r.get("id")?,
+            thread_id: r.get("thread_id")?,
+            workspace_id: r.get("workspace_id")?,
+            mode: r.get("mode")?,
+            provider: r.get("provider")?,
+            model: r.get("model")?,
+            text: r.get("text")?,
+            context: serde_json::from_str(&context).unwrap_or_default(),
+            earlier: list(r, "earlier")?,
+            target: target.and_then(|s| serde_json::from_str(&s).ok()),
+            state: r.get("state")?,
+            message: r.get("message")?,
+            transcript: serde_json::from_str(&transcript).unwrap_or_default(),
             approvals: Vec::new(),
-            seq: 0,
-            review: r.get(13)?,
-            accepted_paths: serde_json::from_str(&accepted_raw).unwrap_or_default(),
-            started_at: r.get(15)?,
-            ended_at: r.get(16)?,
+            seq: r.get::<_, i64>("seq")? as u64,
+            review: r.get("review")?,
+            reported: r.get::<_, Option<i64>>("reported_at")?.is_some(),
+            accepted_paths: list(r, "accepted_paths")?,
+            queued_at: r.get("queued_at")?,
+            started_at: r.get("started_at")?,
+            ended_at: r.get("ended_at")?,
         })
     })?;
     let mut runs: Vec<AgentRun> = rows.collect::<rusqlite::Result<_>>()?;
-    let mut app_query = conn.prepare(
-        "SELECT id, name, detail, answer, asked_at
-         FROM approvals
-         WHERE run_id = ?1
-         ORDER BY asked_at ASC, rowid ASC",
+    let mut asked = conn.prepare(
+        "SELECT id, name, detail, answer, asked_at FROM approvals
+         WHERE run_id = ?1 ORDER BY asked_at, rowid",
     )?;
     for run in &mut runs {
-        let app_rows = app_query.query_map([&run.id], |r| {
-            Ok(AgentApproval {
-                request_id: r.get(0)?,
-                name: r.get(1)?,
-                detail: r.get(2)?,
-                answer: r.get(3)?,
-                asked_at: r.get(4)?,
-            })
-        })?;
-        run.approvals = app_rows.collect::<rusqlite::Result<_>>()?;
-        if matches!(run.state.as_str(), "queued" | "running" | "waiting") {
-            if let Some(snap) = live.get(&run.id) {
-                run.state = snap.state.to_string();
-                run.transcript = snap.transcript.clone();
-                run.seq = snap.seq;
+        run.approvals = asked
+            .query_map([&run.id], |r| {
+                Ok(AgentApproval {
+                    request_id: r.get(0)?,
+                    name: r.get(1)?,
+                    detail: r.get(2)?,
+                    answer: r.get(3)?,
+                    asked_at: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        if !active(&run.state) {
+            continue;
+        }
+        // Changes can only be decided about once the run has ended.
+        run.review = "none".into();
+        match agents.view(&run.id) {
+            Some(live) => {
+                run.state = live.state.into();
+                run.transcript = live.transcript;
+                run.seq = live.seq;
             }
-            // Changes are only reviewable once a run finishes.
-            run.review = "none".into();
+            None => {
+                run.state = "interrupted".into();
+                run.message = Some(UNSAVED_END.into());
+            }
         }
     }
     Ok(runs)
@@ -659,53 +656,54 @@ pub fn open_thread(
     workspace_id: &str,
     thread_id: &str,
 ) -> Result<ThreadContent> {
-    let live = agents.live_snapshot();
     let conn = store.conn();
-    let row = conn
+    let (thread, draft) = conn
         .query_row(
-            "SELECT id, workspace_id, title, temporary, parent_thread_id, parent_run_id, draft, created_at, updated_at
-             FROM threads
-             WHERE id = ?1 AND workspace_id = ?2",
+            "SELECT * FROM threads WHERE id = ?1 AND workspace_id = ?2",
             params![thread_id, workspace_id],
             |r| Ok((thread_from_row(r)?, r.get::<_, String>("draft")?)),
         )
-        .optional()?;
-    let Some((thread, draft_raw)) = row else {
-        return Err(AppError::NotFound("That conversation was not found in this project.".into()));
-    };
-    let default_mode = if thread.temporary { "ask" } else { "build" };
-    let draft = parse_draft(&draft_raw, default_mode);
-    let runs = load_thread_runs(&conn, &thread.id, &live)?;
-    let mut helpers = Vec::new();
-    if thread.parent_thread_id.is_none() {
-        let mut hq = conn.prepare(
-            "SELECT * FROM threads
-             WHERE parent_thread_id = ?1 AND workspace_id = ?2
-             ORDER BY created_at ASC, rowid ASC",
-        )?;
-        let helper_threads: Vec<Thread> = hq
-            .query_map(params![&thread.id, workspace_id], thread_from_row)?
-            .collect::<rusqlite::Result<_>>()?;
-        for ht in helper_threads {
-            let hruns = load_thread_runs(&conn, &ht.id, &live)?;
-            helpers.push(HelperThread {
-                thread: ht,
-                runs: hruns,
-            });
-        }
-    }
+        .optional()?
+        .ok_or_else(|| {
+            AppError::NotFound("That conversation was not found in this project.".into())
+        })?;
+    let helpers: Vec<Thread> = conn
+        .prepare("SELECT * FROM threads WHERE parent_thread_id = ?1 ORDER BY created_at, rowid")?
+        .query_map([&thread.id], thread_from_row)?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(ThreadContent {
+        draft: parse_draft(&draft, if thread.temporary { "ask" } else { "build" }),
+        runs: load_runs(&conn, agents, &thread.id)?,
+        helpers: helpers
+            .into_iter()
+            .map(|thread| {
+                let runs = load_runs(&conn, agents, &thread.id)?;
+                Ok(HelperThread { thread, runs })
+            })
+            .collect::<Result<_>>()?,
         thread,
-        draft,
-        runs,
-        helpers,
     })
+}
+
+/// Exactly what a run was sent.
+pub fn prompt_of(store: &Store, run_id: &str) -> Result<String> {
+    store
+        .conn()
+        .query_row(
+            "SELECT prompt FROM agent_runs WHERE id = ?1",
+            [run_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound("That run no longer exists.".into()))
 }
 
 pub fn rename_thread(store: &Store, thread_id: &str, title: &str) -> Result<Thread> {
     let clean: String = title.trim().chars().take(MAX_RENAME_CHARS).collect();
     if clean.is_empty() {
-        return Err(AppError::Invalid("Enter a title for this conversation.".into()));
+        return Err(AppError::Invalid(
+            "Enter a title for this conversation.".into(),
+        ));
     }
     store
         .conn()
@@ -715,7 +713,7 @@ pub fn rename_thread(store: &Store, thread_id: &str, title: &str) -> Result<Thre
             thread_from_row,
         )
         .optional()?
-        .ok_or_else(|| AppError::NotFound("That conversation no longer exists.".into()))
+        .ok_or_else(gone)
 }
 
 pub fn save_draft(store: &Store, thread_id: &str, draft: &ThreadDraft) -> Result<()> {
@@ -729,138 +727,105 @@ pub fn save_draft(store: &Store, thread_id: &str, draft: &ThreadDraft) -> Result
         params![thread_id, raw],
     )?;
     if changed == 0 {
-        return Err(AppError::NotFound("That conversation no longer exists.".into()));
+        return Err(gone());
     }
     Ok(())
 }
 
-fn family_thread_ids(conn: &rusqlite::Connection, thread_id: &str) -> Result<Vec<String>> {
-    let mut ids = vec![thread_id.to_string()];
-    let mut q = conn.prepare("SELECT id FROM threads WHERE parent_thread_id = ?1")?;
-    let rows = q.query_map([thread_id], |r| r.get::<_, String>(0))?;
-    for id in rows {
-        ids.push(id?);
-    }
-    Ok(ids)
-}
-
-pub fn delete_thread(store: &Store, agents: &Agents, thread_id: &str) -> Result<String> {
-    let (workspace_id, family) = {
-        let conn = store.conn();
-        let ws: Option<String> = conn
-            .query_row(
-                "SELECT workspace_id FROM threads WHERE id = ?1",
-                [thread_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let ws = ws.ok_or_else(|| AppError::NotFound("That conversation no longer exists.".into()))?;
-        let family = family_thread_ids(&conn, thread_id)?;
-        (ws, family)
-    };
-    if agents.has_active_in_threads(&family) {
+/// Refuses while something in this conversation or its helpers runs. Called with
+/// the database held, so a new run is either seen here or finds the change.
+fn require_quiet(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<()> {
+    let family: Vec<String> = conn
+        .prepare("SELECT id FROM threads WHERE id = ?1 OR parent_thread_id = ?1")?
+        .query_map([thread_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if agents.any(|_, about| family.contains(&about.thread_id)) {
         return Err(AppError::Invalid(
             "Wait for the active run in this conversation to finish, or stop it first.".into(),
         ));
     }
-    let conn = store.conn();
-    let has_open_review: bool = conn.query_row(
+    Ok(())
+}
+
+fn has_open_review(conn: &Connection, thread_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
         "SELECT EXISTS(
-           SELECT 1 FROM agent_runs
-           WHERE (thread_id = ?1 OR thread_id IN (SELECT id FROM threads WHERE parent_thread_id = ?1))
-             AND review = 'open'
+           SELECT 1 FROM agent_runs r JOIN threads t ON t.id = r.thread_id
+           WHERE (t.id = ?1 OR t.parent_thread_id = ?1) AND r.review = 'open'
          )",
         [thread_id],
         |r| r.get(0),
-    )?;
-    if has_open_review {
+    )?)
+}
+
+/// Returns the conversation as it was.
+pub fn delete_thread(store: &Store, agents: &Agents, thread_id: &str) -> Result<Thread> {
+    let conn = store.conn();
+    let thread = find(&conn, thread_id)?;
+    require_quiet(&conn, agents, thread_id)?;
+    if has_open_review(&conn, thread_id)? {
         return Err(AppError::Invalid(
             "Accept or discard the open changes in this conversation first.".into(),
         ));
     }
     conn.execute("DELETE FROM threads WHERE id = ?1", [thread_id])?;
-    Ok(workspace_id)
+    Ok(thread)
 }
 
+/// Returns the project it came from as well.
 pub fn move_thread(
     store: &Store,
     agents: &Agents,
     thread_id: &str,
-    target_workspace_id: &str,
+    workspace_id: &str,
 ) -> Result<(String, Thread)> {
-    let (old_workspace_id, family, parent_thread_id) = {
-        let conn = store.conn();
-        let row: Option<(String, Option<String>)> = conn
-            .query_row(
-                "SELECT workspace_id, parent_thread_id FROM threads WHERE id = ?1",
-                [thread_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let (ws, parent) =
-            row.ok_or_else(|| AppError::NotFound("That conversation no longer exists.".into()))?;
-        let family = family_thread_ids(&conn, thread_id)?;
-        (ws, family, parent)
-    };
-    if parent_thread_id.is_some() {
+    let mut conn = store.conn();
+    let thread = find(&conn, thread_id)?;
+    if thread.parent_thread_id.is_some() {
         return Err(AppError::Invalid(
             "Helper conversations cannot be moved on their own.".into(),
         ));
     }
-    if agents.has_active_in_threads(&family) {
-        return Err(AppError::Invalid(
-            "Wait for the active run in this conversation to finish, or stop it first.".into(),
-        ));
-    }
-    let mut conn = store.conn();
-    let target_path: Option<Option<String>> = conn
+    require_quiet(&conn, agents, thread_id)?;
+    let folder: Option<Option<String>> = conn
         .query_row(
             "SELECT path FROM workspaces WHERE id = ?1",
-            [target_workspace_id],
+            [workspace_id],
             |r| r.get(0),
         )
         .optional()?;
-    let target_path =
-        target_path.ok_or_else(|| AppError::NotFound("That project no longer exists.".into()))?;
-    if target_path.is_none() {
+    match folder {
+        None => return Err(AppError::NotFound("That project no longer exists.".into())),
+        Some(None) => {
+            return Err(AppError::Invalid(
+                "Choose a project with a folder to keep this conversation.".into(),
+            ))
+        }
+        Some(Some(_)) => {}
+    }
+    if thread.workspace_id != workspace_id && has_open_review(&conn, thread_id)? {
         return Err(AppError::Invalid(
-            "Choose a project with a folder to keep this conversation.".into(),
+            "Accept or discard the open changes before moving this conversation to another project."
+                .into(),
         ));
     }
-    if old_workspace_id != target_workspace_id {
-        let has_open_review: bool = conn.query_row(
-            "SELECT EXISTS(
-               SELECT 1 FROM agent_runs
-               WHERE (thread_id = ?1 OR thread_id IN (SELECT id FROM threads WHERE parent_thread_id = ?1))
-                 AND review = 'open'
-             )",
-            [thread_id],
-            |r| r.get(0),
-        )?;
-        if has_open_review {
-            return Err(AppError::Invalid(
-                "Accept or discard the open changes before moving this conversation to another project.".into(),
-            ));
-        }
-    }
     let tx = conn.transaction()?;
-    let now = now_ms();
-    let moved = tx.query_row(
-        "UPDATE threads SET workspace_id = ?2, temporary = 0, updated_at = ?3 WHERE id = ?1 RETURNING *",
-        params![thread_id, target_workspace_id, now],
-        thread_from_row,
-    )?;
     tx.execute(
-        "UPDATE threads SET workspace_id = ?2, temporary = 0 WHERE parent_thread_id = ?1",
-        params![thread_id, target_workspace_id],
+        "UPDATE threads SET workspace_id = ?2, temporary = 0 WHERE id = ?1 OR parent_thread_id = ?1",
+        params![thread_id, workspace_id],
     )?;
     tx.execute(
         "UPDATE agent_runs SET workspace_id = ?2
-         WHERE thread_id = ?1 OR thread_id IN (SELECT id FROM threads WHERE parent_thread_id = ?1)",
-        params![thread_id, target_workspace_id],
+         WHERE thread_id IN (SELECT id FROM threads WHERE id = ?1 OR parent_thread_id = ?1)",
+        params![thread_id, workspace_id],
+    )?;
+    let moved = tx.query_row(
+        "UPDATE threads SET updated_at = ?2 WHERE id = ?1 RETURNING *",
+        params![thread_id, now_ms()],
+        thread_from_row,
     )?;
     tx.commit()?;
-    Ok((old_workspace_id, moved))
+    Ok((thread.workspace_id, moved))
 }
 
 pub fn set_run_outcome(store: &Store, run_id: &str, outcome: &str) -> Result<(String, String)> {

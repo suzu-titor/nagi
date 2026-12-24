@@ -73,7 +73,9 @@ pub fn workspace_set_trusted(
 ) -> Result<Workspace> {
     let conn = store.conn();
     let path: Option<Option<String>> = conn
-        .query_row("SELECT path FROM workspaces WHERE id=?", [&id], |r| r.get(0))
+        .query_row("SELECT path FROM workspaces WHERE id=?", [&id], |r| {
+            r.get(0)
+        })
         .optional()?;
     let path = path.ok_or_else(|| AppError::NotFound("That workspace no longer exists.".into()))?;
     if trusted && path.is_none() {
@@ -115,15 +117,14 @@ pub fn workspace_forget(
     app: AppHandle,
     store: State<'_, Store>,
     agents: State<'_, crate::agent::Agents>,
-    previews: State<'_, crate::preview::Previews>,
     id: String,
 ) -> Result<()> {
     crate::agent::forget(&store, &agents, &id)?;
-    previews.stop(&id);
     crate::browser::forget(&app, &id)?;
-    store
-        .conn()
-        .execute("DELETE FROM workspaces WHERE id=?", [id])?;
+    let conn = store.conn();
+    // Asked again with the database held, so that no run slips in.
+    crate::agent::require_idle(&agents, &id)?;
+    conn.execute("DELETE FROM workspaces WHERE id=?", [id])?;
     Ok(())
 }
 #[tauri::command(async)]
@@ -206,8 +207,7 @@ fn strings(v: &Value, names: &[&str]) -> bool {
     names.iter().all(|k| v[*k].is_string())
 }
 fn optional_nullable_string(v: &Value, key: &str) -> bool {
-    v.get(key)
-        .is_none_or(|s| s.is_null() || s.is_string())
+    v.get(key).is_none_or(|s| s.is_null() || s.is_string())
 }
 fn valid_session(v: &Value) -> bool {
     v["version"] == 1
