@@ -135,6 +135,8 @@ pub fn run() {
             browser::browser_focus,
             browser::browser_focus_ui,
             browser::browser_capture_selection,
+            browser::browser_read,
+            browser::browser_reveal,
             files::file_list,
             files::file_read,
             files::file_write,
