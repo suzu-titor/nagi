@@ -20,6 +20,9 @@ pub const MAIN_WINDOW: &str = "main";
 /// The only webview allowed to call native commands. Pages use other labels.
 pub const UI_WEBVIEW: &str = "ui";
 
+/// Where Nagi keeps its database, page profiles and agent worktrees.
+pub struct DataDir(pub std::path::PathBuf);
+
 /// Second line of defence behind Tauri's capability check: commands from any
 /// webview except the trusted UI are refused before they are dispatched.
 fn guarded(
@@ -44,6 +47,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(terminal::Terminals::default())
+        .manage(agent::Agents::default())
+        .manage(preview::Previews::default())
         .invoke_handler(guarded(tauri::generate_handler![
             files::file_list,
             files::file_read,
@@ -54,15 +59,28 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close,
+            preview::preview_start,
+            preview::preview_stop,
+            agent::agent_providers,
+            agent::agent_start,
+            agent::agent_runs,
+            agent::agent_cancel,
+            agent::agent_respond,
+            agent::agent_proposal,
+            agent::agent_accept,
+            agent::agent_reject,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
-            let data = match std::env::var_os("NAGI_DATA_DIR") {
+            let data: std::path::PathBuf = match std::env::var_os("NAGI_DATA_DIR") {
                 Some(dir) => dir.into(),
                 None => app.path().app_local_data_dir()?,
             };
             std::fs::create_dir_all(&data)?;
-            app.manage(Store::open(&data.join("nagi.db"))?);
+            let store = Store::open(&data.join("nagi.db"))?;
+            agent::recover(&store)?;
+            app.manage(store);
+            app.manage(DataDir(data.clone()));
 
             let window = WindowBuilder::new(app, MAIN_WINDOW)
                 .title("nagi")
@@ -84,6 +102,8 @@ pub fn run() {
         .expect("Nagi could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<agent::Agents>().cancel_all();
+                app.state::<preview::Previews>().stop_all();
                 app.state::<terminal::Terminals>().close_all();
             }
         });

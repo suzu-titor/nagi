@@ -1,0 +1,238 @@
+//! Turns each provider's line-delimited JSON into Nagi's own events. Agent
+//! output is untrusted: unknown shapes are ignored and text is length-capped.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+const MAX_DETAIL: usize = 4_000;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Item {
+    Text { text: String },
+    Tool { name: String, detail: String },
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Parsed {
+    Item(Item),
+    /// The provider says the run is over. `Some` carries a failure message.
+    Finished(Option<String>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Provider {
+    Claude,
+    Codex,
+}
+
+impl Provider {
+    pub const ALL: [Self; 2] = [Self::Claude, Self::Codex];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.id() == id)
+    }
+
+    pub fn parse(self, line: &str) -> Vec<Parsed> {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            return vec![];
+        };
+        match self {
+            Self::Claude => claude(&v),
+            Self::Codex => codex(&v),
+        }
+    }
+}
+
+pub fn clip(text: &str) -> String {
+    let mut out: String = text.chars().take(MAX_DETAIL).collect();
+    if out.len() < text.len() {
+        out.push('…');
+    }
+    out
+}
+
+fn str_at<'a>(v: &'a Value, path: &str) -> &'a str {
+    v.pointer(path).and_then(Value::as_str).unwrap_or("")
+}
+
+/// One readable line about a tool call. Unknown tools show their raw input so
+/// that an approval never hides what is being asked for.
+pub fn describe(name: &str, input: &Value) -> String {
+    let key = match name {
+        "Bash" | "PowerShell" => "/command",
+        "Read" | "Edit" | "Write" | "MultiEdit" => "/file_path",
+        "Glob" | "Grep" => "/pattern",
+        _ => "",
+    };
+    let main = if key.is_empty() {
+        ""
+    } else {
+        str_at(input, key)
+    };
+    if main.is_empty() {
+        clip(&input.to_string())
+    } else {
+        clip(main)
+    }
+}
+
+fn text(t: &str) -> Vec<Parsed> {
+    if t.is_empty() {
+        vec![]
+    } else {
+        vec![Parsed::Item(Item::Text { text: t.into() })]
+    }
+}
+
+fn claude(v: &Value) -> Vec<Parsed> {
+    match str_at(v, "/type") {
+        "stream_event" if str_at(v, "/event/type") == "content_block_delta" => {
+            text(str_at(v, "/event/delta/text"))
+        }
+        // Text already arrived as deltas; only tool calls are new here.
+        "assistant" => v
+            .pointer("/message/content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|b| str_at(b, "/type") == "tool_use")
+            .map(|b| {
+                let name = str_at(b, "/name");
+                Parsed::Item(Item::Tool {
+                    name: name.into(),
+                    detail: describe(name, &b["input"]),
+                })
+            })
+            .collect(),
+        "result" => {
+            let ok = str_at(v, "/subtype") == "success" && v["is_error"] != Value::Bool(true);
+            vec![Parsed::Finished((!ok).then(|| {
+                let said = str_at(v, "/result");
+                if said.is_empty() {
+                    "Claude Code stopped before finishing.".into()
+                } else {
+                    clip(said)
+                }
+            }))]
+        }
+        _ => vec![],
+    }
+}
+
+fn codex(v: &Value) -> Vec<Parsed> {
+    let tool = |name: &str, detail: String| {
+        vec![Parsed::Item(Item::Tool {
+            name: name.into(),
+            detail,
+        })]
+    };
+    match (str_at(v, "/type"), str_at(v, "/item/type")) {
+        ("item.completed", "agent_message") => {
+            let said = str_at(v, "/item/text");
+            if said.is_empty() {
+                vec![]
+            } else {
+                text(&format!("{said}\n\n"))
+            }
+        }
+        ("item.started", "command_execution") => tool("Bash", clip(str_at(v, "/item/command"))),
+        ("item.completed", "file_change") => {
+            let paths: Vec<_> = v
+                .pointer("/item/changes")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|c| str_at(c, "/path"))
+                .collect();
+            tool("Edit", clip(&paths.join("\n")))
+        }
+        ("turn.completed", _) => vec![Parsed::Finished(None)],
+        ("turn.failed", _) => vec![Parsed::Finished(Some(clip(str_at(v, "/error/message"))))],
+        _ => vec![],
+    }
+}
+
+/// Appends an item, joining consecutive text so transcripts stay small.
+pub fn push(items: &mut Vec<Item>, item: Item) {
+    if let (Some(Item::Text { text }), Item::Text { text: more }) = (items.last_mut(), &item) {
+        text.push_str(more);
+        return;
+    }
+    items.push(item);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_claude_text_tools_and_results() {
+        let p = Provider::Claude;
+        let delta = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hé"}}}"#;
+        assert_eq!(p.parse(delta), text("hé"));
+        let tool = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hé"},{"type":"tool_use","name":"Bash","input":{"command":"npm test"}}]}}"#;
+        assert_eq!(
+            p.parse(tool),
+            vec![Parsed::Item(Item::Tool {
+                name: "Bash".into(),
+                detail: "npm test".into()
+            })]
+        );
+        let ok = r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#;
+        assert_eq!(p.parse(ok), vec![Parsed::Finished(None)]);
+    }
+
+    #[test]
+    fn a_failed_sign_in_is_a_failure_even_when_labelled_success() {
+        let line =
+            r#"{"type":"result","subtype":"success","is_error":true,"result":"Please log in"}"#;
+        assert_eq!(
+            Provider::Claude.parse(line),
+            vec![Parsed::Finished(Some("Please log in".into()))]
+        );
+    }
+
+    #[test]
+    fn reads_codex_events() {
+        let p = Provider::Codex;
+        let msg = r#"{"type":"item.completed","item":{"type":"agent_message","text":"Hi"}}"#;
+        assert_eq!(p.parse(msg), text("Hi\n\n"));
+        let fail = r#"{"type":"turn.failed","error":{"message":"no quota"}}"#;
+        assert_eq!(
+            p.parse(fail),
+            vec![Parsed::Finished(Some("no quota".into()))]
+        );
+    }
+
+    #[test]
+    fn ignores_noise_and_shows_unknown_tool_input() {
+        for noise in ["", "not json", "[]", "null", r#"{"type":7}"#] {
+            assert!(Provider::Claude.parse(noise).is_empty());
+            assert!(Provider::Codex.parse(noise).is_empty());
+        }
+        assert!(describe("Odd", &serde_json::json!({"danger": "yes"})).contains("danger"));
+    }
+
+    #[test]
+    fn joins_neighbouring_text() {
+        let mut items = vec![];
+        for t in ["a", "b"] {
+            push(&mut items, Item::Text { text: t.into() });
+        }
+        assert_eq!(items, vec![Item::Text { text: "ab".into() }]);
+    }
+}

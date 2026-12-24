@@ -1,1 +1,364 @@
+//! Live preview. Static projects are served by a small read-only loopback
+//! server. Others run the person's own dev command after they trust the
+//! project. Previewed pages open as ordinary, unprivileged web pages.
+use crate::{
+    error::{AppError, Result},
+    files::{plain, project_root, require_trusted, resolve},
+    store::Store,
+    terminal::kill_tree,
+};
+use std::{
+    collections::HashMap,
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    net::{Ipv4Addr, TcpListener, TcpStream},
+    path::Path,
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex, MutexGuard,
+    },
+    time::{Duration, Instant},
+};
+use tauri::State;
 
+const START_LIMIT: Duration = Duration::from_secs(45);
+
+enum Running {
+    Static { stop: Arc<AtomicBool>, port: u16 },
+    Command { pid: u32 },
+}
+
+#[derive(Default)]
+pub struct Previews(Mutex<HashMap<String, Running>>);
+
+impl Previews {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Running>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn stop(&self, workspace_id: &str) {
+        let running = self.lock().remove(workspace_id);
+        end(running);
+    }
+
+    pub fn stop_all(&self) {
+        let all: Vec<_> = self.lock().drain().map(|(_, r)| r).collect();
+        all.into_iter().for_each(|r| end(Some(r)));
+    }
+}
+
+fn end(running: Option<Running>) {
+    match running {
+        Some(Running::Static { stop, port }) => {
+            stop.store(true, Ordering::Relaxed);
+            // Wakes the blocked accept call so the thread can end.
+            let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+        }
+        Some(Running::Command { pid }) => kill_tree(pid),
+        None => {}
+    }
+}
+
+fn mime(path: &Path) -> &'static str {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    match ext.to_ascii_lowercase().as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" | "map" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "wasm" => "application/wasm",
+        "mp4" => "video/mp4",
+        "txt" | "md" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+fn percent_decode(text: &str) -> Option<String> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut bytes = text.bytes();
+    while let Some(b) = bytes.next() {
+        if b != b'%' {
+            out.push(b);
+            continue;
+        }
+        let digit = |b: Option<u8>| (b? as char).to_digit(16);
+        out.push((digit(bytes.next())? * 16 + digit(bytes.next())?) as u8);
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Reads one file for the preview. Dotfiles such as `.env` are never served.
+fn load(root: &Path, target: &str) -> Option<(Vec<u8>, &'static str)> {
+    let path = percent_decode(target.split(['?', '#']).next()?)?;
+    let relative = path.trim_matches('/');
+    if relative.split(['/', '\\']).any(|p| p.starts_with('.')) {
+        return None;
+    }
+    let mut file = resolve(root, relative).ok()?;
+    if file.is_dir() {
+        file = resolve(
+            root,
+            format!("{relative}/index.html").trim_start_matches('/'),
+        )
+        .ok()?;
+    }
+    Some((fs::read(&file).ok()?, mime(&file)))
+}
+
+fn respond(mut stream: TcpStream, root: &Path, port: u16) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+    let mut head = BufReader::new((&stream).take(16 * 1024));
+    let mut first = String::new();
+    head.read_line(&mut first)?;
+    let mut host = String::new();
+    loop {
+        let mut line = String::new();
+        if head.read_line(&mut line)? == 0 || line.trim().is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("host") {
+                host = value.trim().to_string();
+            }
+        }
+    }
+    let mut parts = first.split_whitespace();
+    let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or("/"));
+    // Checking Host stops other sites reaching this server by DNS rebinding.
+    let local = host == format!("127.0.0.1:{port}");
+    let (status, body, kind) = if !local {
+        ("403 Forbidden", b"Forbidden".to_vec(), "text/plain")
+    } else if method != "GET" && method != "HEAD" {
+        ("405 Method Not Allowed", vec![], "text/plain")
+    } else {
+        match load(root, target) {
+            Some((body, kind)) => ("200 OK", body, kind),
+            None => ("404 Not Found", b"Not found".to_vec(), "text/plain"),
+        }
+    };
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
+         Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
+         Cross-Origin-Resource-Policy: same-origin\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    if method != "HEAD" {
+        stream.write_all(&body)?;
+    }
+    stream.flush()
+}
+
+fn serve(root: &Path) -> Result<(Running, String)> {
+    let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let port = socket.local_addr()?.port();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (flag, root) = (stop.clone(), root.to_path_buf());
+    std::thread::spawn(move || {
+        for stream in socket.incoming().flatten() {
+            if flag.load(Ordering::Relaxed) {
+                break;
+            }
+            let root = root.clone();
+            std::thread::spawn(move || respond(stream, &root, port));
+        }
+    });
+    Ok((
+        Running::Static { stop, port },
+        format!("http://127.0.0.1:{port}/"),
+    ))
+}
+
+/// The first loopback address a dev server prints, without colour codes.
+fn find_url(line: &str) -> Option<String> {
+    let mut clean = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            chars.by_ref().find(|c| c.is_ascii_alphabetic());
+        } else {
+            clean.push(c);
+        }
+    }
+    let start = clean.find("http://").or_else(|| clean.find("https://"))?;
+    let raw = clean[start..].split_whitespace().next()?;
+    let url = url::Url::parse(raw.trim_end_matches([',', '.', ')'])).ok()?;
+    matches!(url.host_str()?, "localhost" | "127.0.0.1" | "[::1]").then(|| url.to_string())
+}
+
+fn run_command(root: &Path, line: &str) -> Result<(u32, mpsc::Receiver<String>)> {
+    let mut c = if cfg!(windows) {
+        let mut c = Command::new("cmd.exe");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.raw_arg(format!("/D /S /C \"{line}\""));
+            c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", line]);
+        c
+    };
+    let mut child = c
+        .current_dir(plain(root))
+        .env("BROWSER", "none")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let (tx, rx) = mpsc::channel();
+    let pipes: [Option<Box<dyn Read + Send>>; 2] = [
+        child.stdout.take().map(|p| Box::new(p) as _),
+        child.stderr.take().map(|p| Box::new(p) as _),
+    ];
+    for pipe in pipes.into_iter().flatten() {
+        let tx = tx.clone();
+        // Keeps draining after the address is found, or the server would block.
+        std::thread::spawn(move || {
+            for line in BufReader::new(pipe).split(b'\n').map_while(|l| l.ok()) {
+                let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+            }
+        });
+    }
+    let pid = child.id();
+    std::thread::spawn(move || child.wait());
+    Ok((pid, rx))
+}
+
+fn wait_for_url(lines: &mpsc::Receiver<String>) -> Result<String> {
+    let start = Instant::now();
+    let mut last = String::new();
+    loop {
+        let left = START_LIMIT.saturating_sub(start.elapsed());
+        match lines.recv_timeout(left) {
+            Ok(line) => {
+                if let Some(url) = find_url(&line) {
+                    return Ok(url);
+                }
+                if !line.trim().is_empty() {
+                    last = line.trim().chars().take(300).collect();
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                return Err(AppError::Unavailable(
+                    "The preview command did not print a local address within 45 seconds.".into(),
+                ))
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(AppError::Unavailable(format!(
+                    "The preview command stopped. {last}"
+                )))
+            }
+        }
+    }
+}
+
+#[tauri::command(async)]
+pub fn preview_start(
+    store: State<'_, Store>,
+    previews: State<'_, Previews>,
+    workspace_id: String,
+    command: Option<String>,
+) -> Result<String> {
+    require_trusted(&store, &workspace_id)?;
+    let root = project_root(&store, &workspace_id)?;
+    previews.stop(&workspace_id);
+    let Some(line) = command.filter(|c| !c.trim().is_empty()) else {
+        let (running, url) = serve(&root)?;
+        let old = previews.lock().insert(workspace_id, running);
+        end(old);
+        return Ok(url);
+    };
+    let (pid, lines) = run_command(&root, &line)?;
+    let old = previews
+        .lock()
+        .insert(workspace_id.clone(), Running::Command { pid });
+    end(old);
+    wait_for_url(&lines).inspect_err(|_| previews.stop(&workspace_id))
+}
+
+#[tauri::command(async)]
+pub fn preview_stop(previews: State<'_, Previews>, workspace_id: String) -> Result<()> {
+    previews.stop(&workspace_id);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(port: u16, head: &str) -> String {
+        let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        s.write_all(head.as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn serves_the_project_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("app/sub dir")).unwrap();
+        fs::write(dir.path().join("secret.txt"), "outside").unwrap();
+        let root = fs::canonicalize(dir.path().join("app")).unwrap();
+        fs::write(root.join("index.html"), "<h1>home</h1>").unwrap();
+        fs::write(root.join("sub dir/index.html"), "sub").unwrap();
+        fs::write(root.join(".env"), "KEY=1").unwrap();
+        let (running, url) = serve(&root).unwrap();
+        let Running::Static { port, .. } = running else {
+            unreachable!()
+        };
+        assert!(url.ends_with(&format!(":{port}/")));
+        let get = |p: &str| {
+            request(
+                port,
+                &format!("GET {p} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"),
+            )
+        };
+        assert!(get("/").contains("<h1>home</h1>"));
+        assert!(get("/sub%20dir/?v=1").ends_with("sub"));
+        for bad in [
+            "/.env",
+            "/%2eenv",
+            "/../secret.txt",
+            "/%2e%2e/secret.txt",
+            "/..%5csecret.txt",
+            "/C:/x",
+            "/%zz",
+        ] {
+            assert!(get(bad).starts_with("HTTP/1.1 404"), "{bad} was served");
+        }
+        let rebound = request(port, "GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n");
+        assert!(rebound.starts_with("HTTP/1.1 403"));
+        end(Some(running));
+    }
+
+    #[test]
+    fn finds_only_local_addresses() {
+        let vite =
+            "  \x1b[32m➜\x1b[39m  Local:   \x1b[36mhttp://localhost:\x1b[1m5173\x1b[22m/\x1b[39m";
+        assert_eq!(find_url(vite).as_deref(), Some("http://localhost:5173/"));
+        assert_eq!(find_url("docs at https://example.com"), None);
+        assert_eq!(find_url("ready"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_command_that_stops_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, lines) = run_command(dir.path(), "echo missing script& exit /b 1").unwrap();
+        let e = wait_for_url(&lines).unwrap_err().to_string();
+        assert!(e.contains("missing script"), "{e}");
+    }
+}

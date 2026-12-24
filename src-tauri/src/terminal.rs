@@ -275,8 +275,12 @@ mod tests {
                 dir.path(),
                 80,
                 24,
-                move |_, d| drop(tx.send(d)),
-                move |_, code| drop(done.send(code)),
+                move |_, d| {
+                    let _ = tx.send(d);
+                },
+                move |_, code| {
+                    let _ = done.send(code);
+                },
             )
             .unwrap();
         // The console asks for the cursor position before it prints anything.
