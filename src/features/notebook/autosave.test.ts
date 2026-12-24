@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageSource } from "../../lib/contracts";
+import { AppError } from "../../lib/ipc";
 import { type AutosaveStatus, createNoteAutosave, type NoteDraft } from "./autosave";
 
 const draft = (id: string, body: string, workspaceId = "w") => ({
@@ -65,6 +66,31 @@ describe("createNoteAutosave", () => {
     autosave.change(draft("a", "more"));
     await autosave.flush("a");
     expect(save.mock.calls.map(([d]) => d.addSources.length)).toEqual([1, 1, 0]);
+  });
+
+  it("does not repeat what was refused, until the page or its sources change", async () => {
+    const refuse = new AppError("invalid", "Too long.");
+    const save = vi.fn((_: NoteDraft) => Promise.reject(refuse));
+    const said: [AutosaveStatus, unknown][] = [];
+    const autosave = createNoteAutosave({
+      delayMs: 10,
+      retryMs: 10,
+      save,
+      onStatus: (_, status, cause) => said.push([status, cause]),
+    });
+    autosave.change(draft("a", "x[^abc123]"), [cited]);
+    await vi.advanceTimersByTimeAsync(100);
+    await autosave.flush();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(said).toEqual([
+      ["saving", undefined],
+      ["refused", refuse],
+    ]);
+    autosave.dropSource("a", "abc123");
+    await vi.advanceTimersByTimeAsync(100);
+    autosave.change(draft("a", "x"));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(save.mock.calls.map(([d]) => d.addSources.length)).toEqual([1, 0, 0]);
   });
 
   it("stops saving a deleted page, and saves what was typed once it is back", async () => {

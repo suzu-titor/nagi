@@ -1,7 +1,13 @@
 import type { PageSource } from "../../lib/contracts";
+import { AppError } from "../../lib/ipc";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./limits";
 
-export type AutosaveStatus = "idle" | "saving" | "saved" | "failed";
+/** "failed" is tried again by itself. "refused" is not, until the page changes. */
+export type AutosaveStatus = "idle" | "saving" | "saved" | "failed" | "refused";
+
+/** The answer to the same text would be no every time: it is too long, or the page is gone. */
+const isRefusal = (cause: unknown) =>
+  cause instanceof AppError && (cause.code === "invalid" || cause.code === "not_found");
 
 export interface NoteDraft {
   id: string;
@@ -13,9 +19,14 @@ export interface NoteDraft {
   addSources: PageSource[];
 }
 
-interface Buffer extends NoteDraft {
+interface Buffer extends Omit<NoteDraft, "addSources"> {
+  /** Every source added here. Those already sent stay, because a list may be older than them. */
+  added: PageSource[];
+  sent: Set<string>;
   generation: number;
   dirty: boolean;
+  /** What the last save came to, when it did not work. */
+  problem: "failed" | "refused" | null;
   /** Deleted pages are not saved, but their text is kept in case they come back. */
   held: boolean;
 }
@@ -23,7 +34,7 @@ interface Buffer extends NoteDraft {
 export interface NoteAutosave {
   /** Takes the newest text of any page, open or not. */
   change(draft: Omit<NoteDraft, "addSources">, addSources?: PageSource[]): void;
-  /** The newest text, when this session has changed the page. Newer than any list. */
+  /** The newest text and every source added to it, when this session has changed the page. */
   latest(id: string): NoteDraft | null;
   /** True when nothing typed in this page is waiting to be saved. */
   isSaved(id: string): boolean;
@@ -41,7 +52,8 @@ export function createNoteAutosave(options: {
   delayMs?: number;
   retryMs?: number;
   save: (draft: NoteDraft) => Promise<unknown>;
-  onStatus?: (id: string, status: AutosaveStatus) => void;
+  /** `cause` says why a save did not work. */
+  onStatus?: (id: string, status: AutosaveStatus, cause?: unknown) => void;
 }): NoteAutosave {
   const delayMs = options.delayMs ?? AUTOSAVE_DELAY_MS;
   const retryMs = options.retryMs ?? AUTOSAVE_RETRY_MS;
@@ -49,6 +61,17 @@ export function createNoteAutosave(options: {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   let writing: Promise<void> = Promise.resolve();
 
+  const draftOf = ({ id, workspaceId, title, body, added, sent }: Buffer): NoteDraft => ({
+    id,
+    workspaceId,
+    title,
+    body,
+    addSources: added.filter((s) => !sent.has(s.id)),
+  });
+  /** What was refused may be fine now. */
+  const reconsider = (buffer: Buffer) => {
+    if (buffer.problem === "refused") buffer.problem = "failed";
+  };
   const waiting = (b: Buffer | undefined): b is Buffer => !!b?.dirty && !b.held;
 
   function schedule(id: string, delay: number): void {
@@ -64,39 +87,47 @@ export function createNoteAutosave(options: {
     clearTimeout(timers.get(id));
     writing = writing.then(async () => {
       const buffer = buffers.get(id);
-      if (!waiting(buffer)) return;
-      const { workspaceId, title, body, generation } = buffer;
-      const addSources = [...buffer.addSources];
-      options.onStatus?.(id, "saving");
+      if (!waiting(buffer) || buffer.problem === "refused") return;
+      const { generation } = buffer;
+      const draft = draftOf(buffer);
+      // A problem stays on screen until it is solved, instead of coming and going with each try.
+      if (!buffer.problem) options.onStatus?.(id, "saving");
       try {
-        await options.save({ id, workspaceId, title, body, addSources });
-        const sent = new Set(addSources.map((s) => s.id));
-        buffer.addSources = buffer.addSources.filter((s) => !sent.has(s.id));
+        await options.save(draft);
+        for (const s of draft.addSources) buffer.sent.add(s.id);
+        buffer.problem = null;
         if (buffer.generation === generation) {
           buffer.dirty = false;
           options.onStatus?.(id, "saved");
         } else schedule(id, delayMs);
-      } catch {
-        options.onStatus?.(id, "failed");
-        schedule(id, retryMs);
+      } catch (cause) {
+        const changed = buffer.generation !== generation;
+        const refused = isRefusal(cause) && !changed;
+        buffer.problem = refused ? "refused" : "failed";
+        options.onStatus?.(id, buffer.problem, cause);
+        if (!refused) schedule(id, changed ? delayMs : retryMs);
       }
     });
     return writing;
   }
 
-  const draftOf = ({ id, workspaceId, title, body, addSources }: Buffer): NoteDraft => ({
-    id,
-    workspaceId,
-    title,
-    body,
-    addSources: [...addSources],
-  });
-
   return {
     change({ id, workspaceId, title, body }, addSources = []) {
-      const buffer = buffers.get(id) ?? { id, addSources: [], generation: 0, held: false };
-      const known = new Set(buffer.addSources.map((s) => s.id));
+      const buffer: Buffer = buffers.get(id) ?? {
+        id,
+        workspaceId,
+        title,
+        body,
+        added: [],
+        sent: new Set(),
+        generation: 0,
+        dirty: false,
+        problem: null,
+        held: false,
+      };
+      const known = new Set(buffer.added.map((s) => s.id));
       const added = addSources.filter((s) => !known.has(s.id));
+      reconsider(buffer);
       // The same object stays in use, because a save may be holding on to it.
       buffers.set(
         id,
@@ -104,7 +135,7 @@ export function createNoteAutosave(options: {
           workspaceId,
           title,
           body,
-          addSources: [...buffer.addSources, ...added],
+          added: [...buffer.added, ...added],
           generation: buffer.generation + 1,
           dirty: true,
         }),
@@ -113,7 +144,7 @@ export function createNoteAutosave(options: {
     },
     latest(id) {
       const buffer = buffers.get(id);
-      return buffer ? draftOf(buffer) : null;
+      return buffer ? { ...draftOf(buffer), addSources: [...buffer.added] } : null;
     },
     isSaved: (id) => !buffers.get(id)?.dirty,
     unsaved: () => [...buffers.values()].filter(waiting).map(draftOf),
@@ -129,11 +160,16 @@ export function createNoteAutosave(options: {
       const buffer = buffers.get(id);
       if (!buffer) return;
       buffer.held = false;
+      reconsider(buffer);
       if (buffer.dirty) schedule(id, 0);
     },
     dropSource(id, sourceId) {
       const buffer = buffers.get(id);
-      if (buffer) buffer.addSources = buffer.addSources.filter((s) => s.id !== sourceId);
+      if (!buffer) return;
+      buffer.added = buffer.added.filter((s) => s.id !== sourceId);
+      buffer.sent.delete(sourceId);
+      reconsider(buffer);
+      if (buffer.dirty) schedule(id, delayMs);
     },
   };
 }

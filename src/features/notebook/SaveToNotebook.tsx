@@ -14,6 +14,8 @@ import {
   nameOf,
   notebooks,
   openPage,
+  saveProblem,
+  saveStatus,
   withLatest,
 } from "./pages";
 
@@ -114,11 +116,15 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
           : kind === "end" && end
             ? await add(end, "end")
             : await make(id);
+      const added = `Added to “${nameOf(note)}”`;
       showToast(
         isSaved(note.id)
           ? `Saved to “${nameOf(note)}”`
-          : `Added to “${nameOf(note)}”. Nagi is still trying to save it.`,
+          : saveStatus(note.id) === "refused"
+            ? `${added}, but it is not saved. ${saveProblem(note.id)}`
+            : `${added}. Nagi is still trying to save it.`,
         {
+          error: !isSaved(note.id),
           action: {
             label: "Show",
             run: () => {

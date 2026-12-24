@@ -18,18 +18,25 @@ export const [notebooks, setNotebooks] = createStore<Notebook[]>([]);
 export const [pages, setPages] = createStore<Note[]>([]);
 /** The notebook whose pages are loaded. */
 export const [loadedNotebook, setLoadedNotebook] = createSignal<string | null>(null);
-const [statuses, setStatuses] = createStore<Record<string, AutosaveStatus>>({});
+const [statuses, setStatuses] = createStore<
+  Record<string, { status: AutosaveStatus; why: string }>
+>({});
 
-export const saveStatus = (id: string): AutosaveStatus => statuses[id] ?? "idle";
+export const saveStatus = (id: string): AutosaveStatus => statuses[id]?.status ?? "idle";
+/** Why a page is not saved, as whole sentences. Empty when there is nothing to say. */
+export const saveProblem = (id: string): string => statuses[id]?.why ?? "";
 export const nameOf = (item: { title: string }) => item.title.trim() || "Untitled";
-export const openPageNow = () => pages.find((p) => p.id === session.openNoteId) ?? null;
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 const autosave = createNoteAutosave({
   save: async (draft) => {
     const saved = await call("note_update", { ...draft });
     setPages((p) => p.id === saved.id, "updatedAt", saved.updatedAt);
   },
-  onStatus: (id, status) => setStatuses(id, status),
+  onStatus: (id, status, cause) => {
+    const why = cause instanceof AppError ? sentence(cause.message.trim()) : "";
+    setStatuses(id, { status, why });
+  },
 });
 onFlush(() => autosave.flush());
 
@@ -293,6 +300,12 @@ export async function deleteNotebook(book: Notebook): Promise<void> {
       label: "Undo",
       run: () =>
         void call("notebook_restore", { workspaceId, id })
+    const behind = autosave.unsaved().find((d) => d.workspaceId === workspaceId);
+    if (behind) {
+      const problem = `“${nameOf(behind)}” has text that is not saved, so nothing was exported.`;
+      showToast(`${problem} ${saveProblem(behind.id)}`.trim(), { error: true });
+      return;
+    }
           .then(() => loadNotebooks(workspaceId))
           .catch((cause) => tell(cause, "The notebook could not be brought back.")),
     },

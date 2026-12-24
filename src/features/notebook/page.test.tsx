@@ -194,7 +194,9 @@ describe("the notebook", () => {
     native.failing.add("note_update");
     await type(3, " kept");
     await flushAll();
-    expect(await screen.findByText(/Not saved. Your text is still here./)).toBeTruthy();
+    expect(
+      await screen.findByText(/Not saved. The disk is full. Your text is still here./),
+    ).toBeTruthy();
     native.failing.clear();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(native.note(n).body).toBe("one kept"));

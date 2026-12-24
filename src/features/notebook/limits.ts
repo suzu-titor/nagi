@@ -1,6 +1,5 @@
 /** Size limits shared by keep, drag, drop and prompt assembly. */
 export const MAX_TITLE_CHARS = 500;
-export const MAX_BODY_CHARS = 1_000_000;
 export const MAX_ATTACHMENT_CHARS = 1_000_000;
 export const MAX_ATTACHMENTS = 20;
 export const MAX_SOURCE_URL_CHARS = 8_192;

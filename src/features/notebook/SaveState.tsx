@@ -1,9 +1,9 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
-import { flushPages, saveStatus } from "./pages";
+import { flushPages, saveProblem, saveStatus } from "./pages";
 
 const SHOWN = 2_000;
 
-/** Says "Saved" for a moment. Only a problem stays. */
+/** Says "Saved" for a moment. Only a problem stays, with the reason for it. */
 export function SaveState(props: { noteId: string }) {
   const [saved, setSaved] = createSignal(false);
   createEffect(() => {
@@ -14,9 +14,19 @@ export function SaveState(props: { noteId: string }) {
     const timer = setTimeout(() => setSaved(false), SHOWN);
     onCleanup(() => clearTimeout(timer));
   });
+  const refused = () => saveStatus(props.noteId) === "refused";
+  const words = () =>
+    [
+      "Not saved.",
+      saveProblem(props.noteId),
+      // Trying again does not help here, so it says what is at stake.
+      refused() ? "Your text is only here until you close Nagi." : "Your text is still here.",
+    ]
+      .filter(Boolean)
+      .join(" ");
   return (
     <Show
-      when={saveStatus(props.noteId) === "failed"}
+      when={refused() || saveStatus(props.noteId) === "failed"}
       fallback={
         <span class="nb-saved" role="status">
           {saved() ? "Saved" : ""}
@@ -24,10 +34,12 @@ export function SaveState(props: { noteId: string }) {
       }
     >
       <span class="nb-unsaved" role="alert">
-        Not saved. Your text is still here.
-        <button type="button" onClick={() => void flushPages(props.noteId)}>
-          Try again
-        </button>
+        {words()}
+        <Show when={!refused()}>
+          <button type="button" onClick={() => void flushPages(props.noteId)}>
+            Try again
+          </button>
+        </Show>
       </span>
     </Show>
   );
