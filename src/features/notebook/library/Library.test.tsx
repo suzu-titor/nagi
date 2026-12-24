@@ -2,13 +2,14 @@
 import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Note, Notebook } from "../../../lib/contracts";
-import { backend, notebook, page, prepareDom } from "../test-backend";
+import { backend, notebook, page, prepareDom, project } from "../test-backend";
 
 vi.mock("../../../lib/ipc", async (original) => ({
   ...(await original<typeof import("../../../lib/ipc")>()),
   call: vi.fn(),
 }));
 
+import { setWorkspace } from "../../../lib/app-state";
 import { call } from "../../../lib/ipc";
 import { closeMenu, dismissToast, MenuHost, ToastHost } from "../../../ui";
 import { loadNotebooks } from "../pages";
@@ -68,6 +69,7 @@ const HARBOUR = () => [
 
 async function show(books: Notebook[] = HARBOUR(), notes: Note[] = [], onClose?: () => void) {
   const side = native(books, notes);
+  setWorkspace(project("w1"));
   await loadNotebooks("w1");
   const opened: [string, string | undefined][] = [];
   const view = render(() => (
@@ -202,10 +204,48 @@ describe("closing", () => {
 });
 
 describe("deleting a notebook", () => {
-  it("asks nothing, offers Undo, and keeps the keyboard on the next book", async () => {
+  const confirm = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "Delete notebook" }));
+
+  it("asks first when it has pages, and changes nothing when it is kept", async () => {
     const { side } = await show();
     shelf("Lights and signals, 34 pages").focus();
     key("Delete");
+    const dialog = await screen.findByRole("dialog", { name: "Delete this notebook?" });
+    expect(dialog.textContent).toContain("“Lights and signals” will be deleted with its 34 pages");
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(side.called("notebook_delete")).toEqual([]);
+    expect(document.activeElement).toBe(shelf("Lights and signals, 34 pages"));
+  });
+
+  it("asks nothing about an empty one", async () => {
+    const { side } = await show([book("a", "Empty"), book("b", "Other")]);
+    shelf("Empty, No pages").focus();
+    key("Delete");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(side.called("notebook_delete")).toHaveLength(1));
+  });
+
+  it("brings back all that was deleted in a row", async () => {
+    const { side } = await show([book("a", "One"), book("b", "Two"), book("c", "Three")]);
+    shelf("One, No pages").focus();
+    key("Delete");
+    await screen.findByText("Deleted “One”");
+    await waitFor(() => expect(document.activeElement).toBe(shelf("Two, No pages")));
+    key("Delete");
+    await screen.findByText("Deleted 2 notebooks");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(shelf("One, No pages")).toBeTruthy());
+    expect(shelf("Two, No pages")).toBeTruthy();
+    expect(side.called("notebook_restore").map((a) => a.id)).toEqual(["b", "a"]);
+  });
+
+  it("offers Undo, and keeps the keyboard on the next book", async () => {
+    const { side } = await show();
+    shelf("Lights and signals, 34 pages").focus();
+    key("Delete");
+    await confirm();
     await waitFor(() => expect(screen.queryByRole("button", { name: /Lights/ })).toBeNull());
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(shelf("Night watch, 1 page")));
@@ -234,6 +274,7 @@ describe("deleting a notebook", () => {
     side.failing.add("notebook_delete");
     shelf("Harbour tides, 14 pages").focus();
     key("Delete");
+    await confirm();
     expect(await screen.findByText("The disk is full.")).toBeTruthy();
     expect(shelf("Harbour tides, 14 pages")).toBeTruthy();
   });
