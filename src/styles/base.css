@@ -15,15 +15,70 @@ body {
   background: var(--ground);
   color: var(--ink);
   font: 400 var(--text-m) / 1.45 var(--font-ui);
+  font-feature-settings: "cv05", "ss03";
   overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
 }
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
 }
+input,
+textarea,
+code {
+  -webkit-user-select: text;
+  user-select: text;
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+ul {
+  list-style: none;
+}
+code {
+  font-family: var(--font-code);
+}
+::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: hidden must win over any layout */
+  display: none !important;
+}
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
+}
+[tabindex="-1"]:not(button, input, [role]):focus-visible {
+  outline-offset: -2px;
+}
+.ui-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Thin scrollbars that stay out of the way. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-line) transparent;
 }

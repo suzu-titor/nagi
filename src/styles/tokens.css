@@ -2,29 +2,54 @@
 :root {
   color-scheme: light;
   --ink: #1f1f1e;
-  --ink-2: #5a5a57;
-  --ink-3: #747470;
+  --ink-2: #454542;
+  --ink-3: #595955;
   --ground: #d8d8d6;
-  --chrome: #e6e6e3;
-  --surface: #fafaf7;
+  --chrome: #d8d8d6;
+  --field: #e9e9e6;
+  --surface: #fafaf8;
   --raised: #ffffff;
-  --line: rgb(31 31 30 / 0.12);
+  --line: rgb(31 31 30 / 0.13);
+  /* Edges of inputs and switches, which need 3:1 against their surroundings. */
+  --control-line: #858581;
   --hover: rgb(31 31 30 / 0.06);
-  --press: rgb(31 31 30 / 0.1);
+  --press: rgb(31 31 30 / 0.11);
+  --track: rgb(31 31 30 / 0.11);
+  --thumb: #ffffff;
+  --current: #f1f1ee;
   /* Saturated blue is reserved for the primary action and focus. */
   --accent: #1463e6;
+  --accent-hover: #0f55cb;
   --on-accent: #ffffff;
-  --danger: #b3261e;
+  --danger: #a3231b;
   --added: #1d6b3a;
   --removed: #a12c23;
 
-  /* Floating charcoal controls keep the same material in both themes. */
-  --float: rgb(38 38 38 / 0.92);
-  --float-solid: #262626;
-  --float-ink: #f6f6f4;
-  --float-ink-2: #b5b5b1;
-  --float-edge: rgb(255 255 255 / 0.16);
-  --float-shadow: 0 12px 32px rgb(0 0 0 / 0.22), 0 2px 6px rgb(0 0 0 / 0.16);
+  --focus: #1463e6;
+
+  /*
+   * Floating controls are cool graphite in both themes: lighter at the top, with
+   * a hairline that catches the light above and fades down the sides.
+   */
+  --float-top: rgb(62 66 75 / 0.95);
+  --float-bottom: rgb(40 43 50 / 0.95);
+  --float-ink: #f5f6f8;
+  --float-ink-2: #c1c5ce;
+  --float-hover: rgb(226 234 255 / 0.12);
+  --float-raised: linear-gradient(rgb(226 234 255 / 0.23), rgb(226 234 255 / 0.15));
+  --float-line: rgb(226 234 255 / 0.13);
+  --float-edge: inset 0 1px 0 rgb(236 241 255 / 0.3), inset 0 0 0 1px rgb(236 241 255 / 0.075);
+  --float-fill: linear-gradient(var(--float-top), var(--float-bottom));
+  --float-shadow: 0 20px 56px rgb(14 19 33 / 0.24), 0 4px 16px rgb(14 19 33 / 0.12);
+  --float-shadow-small: 0 6px 18px rgb(14 19 33 / 0.16);
+  --float-blur: blur(14px);
+
+  /* The greeting's sky, from the top down, easing into the page at a soft horizon. */
+  --sky: linear-gradient(#3b8ceb, #74b3ef 42%, #bfdcf2 74%, #e6edef 90%, var(--page));
+  --page: #f6f4ee;
+  /* Near-black, for contrast against the deepest blue. */
+  --page-ink: #141413;
+  --page-field: rgb(255 255 255 / 0.66);
 
   --font-ui: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --font-code: "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
@@ -48,22 +73,63 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --ink: #ecebe7;
-  --ink-2: #b0afaa;
-  --ink-3: #92918c;
-  --ground: #1a1a1a;
-  --chrome: #222221;
-  --surface: #1c1c1b;
+  --ink-2: #bdbcb7;
+  --ink-3: #a09f9a;
+  --ground: #1e1e1d;
+  --chrome: #1e1e1d;
+  --field: #2b2b2a;
+  --surface: #161616;
   --raised: #2a2a29;
   --line: rgb(255 255 255 / 0.11);
+  --control-line: #797975;
   --hover: rgb(255 255 255 / 0.07);
   --press: rgb(255 255 255 / 0.12);
-  --accent: #6ea3ff;
-  --on-accent: #0c1c38;
+  --track: rgb(255 255 255 / 0.12);
+  --thumb: #535352;
+  --current: #353534;
+  --accent: #2f6fed;
+  --accent-hover: #2464dd;
+  --on-accent: #ffffff;
+  --focus: #8ab5ff;
   --danger: #ff9a90;
   --added: #7fd09b;
   --removed: #ff9a90;
-  --float: rgb(48 48 47 / 0.94);
-  --float-solid: #30302f;
+  --float-shadow: 0 20px 56px rgb(0 0 0 / 0.46), 0 4px 16px rgb(0 0 0 / 0.26);
+  --float-shadow-small: 0 6px 18px rgb(0 0 0 / 0.3);
+
+  --sky: linear-gradient(#0f1c42, #26345f 42%, #4b4a66 74%, #4a4349 90%, var(--page));
+  --page: #252322;
+  --page-ink: #f0efeb;
+  --page-field: rgb(255 255 255 / 0.12);
+}
+
+/* Dialogs are graphite too, so whatever they hold uses light ink in both themes. */
+.ui-dialog {
+  color-scheme: dark;
+  --ink: #f2f3f5;
+  --ink-2: #d0d3da;
+  --ink-3: #c1c5ce;
+  --surface: #23262c;
+  --field: #4a4f5a;
+  --raised: #565b67;
+  --line: rgb(226 234 255 / 0.13);
+  --control-line: #8b909c;
+  --hover: rgb(226 234 255 / 0.08);
+  --press: rgb(226 234 255 / 0.13);
+  --track: rgb(12 14 20 / 0.4);
+  --thumb: #5a5f6b;
+  --accent: #2f6fed;
+  --accent-hover: #2464dd;
+  --on-accent: #ffffff;
+  --focus: #8ab5ff;
+  --danger: #ffaca4;
+}
+
+:root[data-solid] {
+  --float-top: #3e424b;
+  --float-bottom: #282b32;
+  --float-blur: none;
+  --page-field: light-dark(#ffffff, #3d4156);
 }
 
 @media (prefers-reduced-motion: reduce) {

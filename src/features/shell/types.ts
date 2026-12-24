@@ -1,0 +1,38 @@
+import type { Component } from "solid-js";
+import type { Workspace } from "../../lib/contracts";
+
+type Work = unknown;
+
+export interface ShellPanes {
+  /** Mounted only while its page is on screen, so unmounting must hide the native surface. */
+  browser: Component<{ tabId: string }>;
+  preview: Component;
+  /** These stay mounted, hidden, once opened, so a running task keeps its output. */
+  notebook: Component;
+  agent: Component;
+  review: Component;
+  files: Component;
+  editor: Component;
+  terminal: Component;
+}
+
+export interface ShellActions {
+  /** Creates a tab and makes it active. Opens the new tab page without a url. */
+  newTab: (url?: string) => Work;
+  closeTab: (id: string) => Work;
+  reopenTab: () => Work;
+  /** Makes a tab the active one. The shell handles the second pane itself. */
+  selectTab: (id: string) => Work;
+  /** Typed text: an address or words to search for. */
+  navigateInput: (text: string, tabId: string | null) => Work;
+  back: (tabId: string) => Work;
+  forward: (tabId: string) => Work;
+  reload: (tabId: string) => Work;
+  stop: (tabId: string) => Work;
+  /** Adds or removes the page's bookmark. The shell reloads its list afterwards. */
+  toggleBookmark: (tabId: string) => Work;
+  openWorkspace: (target: Workspace) => Work;
+  closeWorkspace: () => Work;
+  /** Optional until the core has a command for it. Pinning is hidden without it. */
+  setTabPinned?: (id: string, pinned: boolean) => Work;
+}

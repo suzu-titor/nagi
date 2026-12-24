@@ -1,0 +1,59 @@
+import { For, Show } from "solid-js";
+import { Icon, type IconName } from "./Icon";
+
+export interface Segment<T extends string> {
+  value: T;
+  label: string;
+  icon?: IconName;
+}
+
+/** A single choice shown as adjoining segments. Arrow keys move the choice. */
+export function Segmented<T extends string>(props: {
+  label: string;
+  value: T;
+  options: Segment<T>[];
+  onChange: (value: T) => void;
+  /** "float" is the charcoal capsule; "text" is a quiet row of words. */
+  look?: "inset" | "float" | "text";
+  stacked?: boolean;
+}) {
+  let root!: HTMLDivElement;
+  const move = (event: KeyboardEvent) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step || event.altKey || event.ctrlKey) return;
+    event.preventDefault();
+    const at = props.options.findIndex((o) => o.value === props.value);
+    const next = props.options[(at + step + props.options.length) % props.options.length];
+    if (!next) return;
+    props.onChange(next.value);
+    root.querySelector<HTMLElement>(`[data-value="${next.value}"]`)?.focus();
+  };
+  return (
+    <div
+      ref={root}
+      class="ui-segmented"
+      role="radiogroup"
+      aria-label={props.label}
+      data-look={props.look ?? "inset"}
+      data-stacked={props.stacked ? "" : undefined}
+      onKeyDown={move}
+    >
+      <For each={props.options}>
+        {(option) => (
+          // biome-ignore lint/a11y/useSemanticElements: a radio input cannot hold an icon and label
+          <button
+            type="button"
+            role="radio"
+            data-value={option.value}
+            aria-checked={props.value === option.value}
+            tabIndex={props.value === option.value ? 0 : -1}
+            onClick={() => props.onChange(option.value)}
+          >
+            <Show when={option.icon}>{(name) => <Icon name={name()} />}</Show>
+            <span>{option.label}</span>
+          </button>
+        )}
+      </For>
+    </div>
+  );
+}
