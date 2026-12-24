@@ -1,15 +1,5 @@
 /* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by component, and none of the flagged pairs set the same property on one element */
 
-/* The shadow of a book where it rests. */
-:root {
-  --book-shadow: 0 1px 1px rgb(20 20 18 / 0.2), 0 3px 6px rgb(20 20 18 / 0.12);
-  --book-shadow-up: 0 2px 2px rgb(20 20 18 / 0.16), 0 8px 14px rgb(20 20 18 / 0.14);
-}
-:root[data-theme="dark"] {
-  --book-shadow: 0 1px 1px rgb(0 0 0 / 0.5), 0 3px 6px rgb(0 0 0 / 0.35);
-  --book-shadow-up: 0 2px 2px rgb(0 0 0 / 0.5), 0 8px 14px rgb(0 0 0 / 0.42);
-}
-
 :is(.book, .nb-mini, .nb-swatch)[data-color="sand"] {
   --cloth: var(--cover-sand);
   --cloth-ink: var(--cover-sand-ink);

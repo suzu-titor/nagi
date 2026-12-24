@@ -776,7 +776,7 @@
 }
 .gr-project .gr-row {
   display: grid;
-  grid-template-columns: minmax(120px, 0.65fr) minmax(0, 1.85fr) minmax(96px, auto);
+  grid-template-columns: minmax(120px, 0.65fr) minmax(0, 1.85fr) 136px;
   gap: 16px;
   height: 40px;
 }

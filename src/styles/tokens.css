@@ -37,6 +37,8 @@
   /* The edge of a notebook's sheets. */
   --paper-edge: #efece2;
   --paper-line: #c9c4b5;
+  --book-shadow: 0 1px 1px rgb(20 20 18 / 0.2), 0 3px 6px rgb(20 20 18 / 0.12);
+  --book-shadow-up: 0 2px 2px rgb(20 20 18 / 0.16), 0 8px 14px rgb(20 20 18 / 0.14);
   /* Notebook covers: cloth, an ink for the title and a dye for the drawing. The same in both themes. */
   --cover-sand: #d3ab84;
   --cover-sand-ink: #3d2813;
@@ -91,7 +93,7 @@
   --font-ui: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --font-code: "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
   /* Greetings, notebook titles, and anything quoted from a page. */
-  --font-serif: "Newsreader Variable", Georgia, serif;
+  --font-serif: "Newsreader Variable", Georgia, "Yu Mincho", serif;
 
   --text-s: 12px;
   --text-m: 13px;
@@ -136,6 +138,8 @@
   --said: #2b2b2a;
   --paper-edge: #b9b5aa;
   --paper-line: #7d796f;
+  --book-shadow: 0 1px 1px rgb(0 0 0 / 0.5), 0 3px 6px rgb(0 0 0 / 0.35);
+  --book-shadow-up: 0 2px 2px rgb(0 0 0 / 0.5), 0 8px 14px rgb(0 0 0 / 0.42);
   --danger: #ff9a90;
   --added: #7fd09b;
   --removed: #ff9a90;
