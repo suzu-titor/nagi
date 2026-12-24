@@ -72,6 +72,8 @@ pub fn run() {
             window.add_child(
                 WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
                     .data_directory(data.join("ui"))
+                    // Tauri's own file-drop handler swallows HTML drag and drop.
+                    .disable_drag_drop_handler()
                     .auto_resize(),
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1280.0, 800.0),
