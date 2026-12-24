@@ -1,0 +1,231 @@
+// Launches the built app on a disposable data folder and drives it through
+// WebView2's debugging port. The app is not changed for testing: everything
+// here uses what it already reads from its environment.
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { closeSync, existsSync, openSync, readFileSync, rmSync } from "node:fs";
+import { delimiter, join, resolve } from "node:path";
+import { chromium } from "playwright-core";
+
+export const repo = resolve(import.meta.dirname, "../..");
+const windowScript = join(import.meta.dirname, "window.ps1");
+
+export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Tries until `work` returns something truthy, and says what was awaited. */
+export async function until(work, what, ms = 15_000) {
+  const end = Date.now() + ms;
+  let last;
+  do {
+    try {
+      const value = await work();
+      if (value) return value;
+      last = value;
+    } catch (error) {
+      last = error;
+    }
+    await sleep(100);
+  } while (Date.now() < end);
+  throw new Error(`Timed out waiting for ${what} (last: ${last?.message ?? String(last)})`);
+}
+
+/**
+ * PATH without any folder that offers a real coding agent, so a test can never
+ * start one, spend someone's quota or depend on their account.
+ */
+export function pathWithoutAgents() {
+  const dirs = (process.env.PATH ?? "").split(delimiter).filter((dir) => {
+    if (!dir) return false;
+    return !["claude", "codex"].some((name) =>
+      ["exe", "cmd"].some((extension) => existsSync(join(dir, `${name}.${extension}`))),
+    );
+  });
+  const path = dirs.join(delimiter);
+  try {
+    execFileSync("git", ["--version"], { env: environment(path), stdio: "ignore" });
+  } catch {
+    throw new Error("Git must be on PATH, in a folder that does not also hold claude or codex.");
+  }
+  return path;
+}
+
+/** This process's environment without anything that would steer the app. */
+function environment(path, extra = {}) {
+  const env = {};
+  for (const [name, value] of Object.entries(process.env)) {
+    if (!/^(path$|claude|nagi_|webview2_|simulated_)/i.test(name)) env[name] = value;
+  }
+  return { ...env, Path: path, ...extra };
+}
+
+/** Every app this process started and has not seen exit. */
+const running = new Set();
+process.on("exit", () => {
+  for (const child of running) child.kill();
+});
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
+
+/** Moves, photographs or closes the window of one process. */
+function windowDo(pid, action, out) {
+  const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"];
+  args.push("-File", windowScript, "-ProcessId", String(pid), "-Do", action);
+  if (out) args.push("-Out", out);
+  return new Promise((done, fail) => {
+    execFile("powershell", args, { timeout: 60_000, windowsHide: true }, (error, _, stderr) =>
+      error ? fail(new Error(`Window ${action} failed: ${stderr || error.message}`)) : done(),
+    );
+  });
+}
+
+async function connect(folder) {
+  const file = join(folder, "EBWebView", "DevToolsActivePort");
+  const port = await until(
+    () => existsSync(file) && readFileSync(file, "utf8").split("\n")[0],
+    "the debugging port",
+    60_000,
+  );
+  return until(
+    () => chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 10_000 }),
+    "a debugging connection",
+    30_000,
+  );
+}
+
+/** WebView2 holds a lock on its folder until its last process has gone. */
+function released(data) {
+  return ["ui", "pages"].every((profile) => {
+    try {
+      rmSync(join(data, profile, "EBWebView", "lockfile"), { force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * @param options.data    disposable data folder (NAGI_DATA_DIR)
+ * @param options.output  folder for logs and screenshots
+ * @param options.path    PATH the app sees
+ * @param options.env     further variables, inherited by the app's children
+ * @param options.offline make every address outside this computer unresolvable
+ */
+export async function launch({ data, output, path, env = {}, offline = false }) {
+  // Lets whoever shares this computer hold launches back, for example while
+  // performance is being measured.
+  const hold = process.env.NAGI_TEST_HOLD;
+  while (hold && existsSync(hold)) await sleep(5_000);
+
+  const exe = resolve(process.env.NAGI_EXE ?? join(repo, "src-tauri/target/release/nagi.exe"));
+  if (!existsSync(exe)) {
+    throw new Error("No app to test. Build it with `pnpm build`, or set NAGI_EXE to a built one.");
+  }
+  await until(() => released(data), "the last run's WebView2 to exit", 30_000);
+  for (const profile of ["ui", "pages"]) {
+    rmSync(join(data, profile, "EBWebView", "DevToolsActivePort"), { force: true });
+  }
+
+  const browserArgs = [
+    "--remote-debugging-port=0",
+    // Without these an off-screen window stops drawing and running.
+    "--disable-features=CalculateNativeWinOcclusion",
+    "--disable-backgrounding-occluded-windows",
+  ];
+  if (offline) {
+    const local = ["127.0.0.1", "localhost", "tauri.localhost", "ipc.localhost"];
+    const rules = ["MAP * ~NOTFOUND", ...local.map((host) => `EXCLUDE ${host}`)].join(" , ");
+    browserArgs.push(`--host-resolver-rules="${rules}"`);
+  }
+  const log = openSync(join(output, "app.log"), "a");
+  const child = spawn(exe, [], {
+    env: environment(path, {
+      ...env,
+      NAGI_DATA_DIR: data,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: browserArgs.join(" "),
+    }),
+    stdio: ["ignore", log, log],
+  });
+  closeSync(log);
+  running.add(child);
+  const gone = new Promise((done, fail) => {
+    child.once("error", fail);
+    child.once("exit", (code) => {
+      running.delete(child);
+      done(code);
+    });
+  });
+
+  const browsers = [];
+  const ended = async () => {
+    for (const browser of browsers) await browser.close().catch(() => {});
+    await until(() => released(data), "WebView2 to exit", 30_000);
+  };
+  const kill = async () => {
+    child.kill();
+    await gone;
+    await ended();
+  };
+
+  try {
+    await windowDo(child.pid, "back");
+    browsers.push(await connect(join(data, "ui")));
+    const ui = await until(() => browsers[0].contexts()[0]?.pages()[0], "the interface");
+    ui.setDefaultTimeout(15_000);
+    const errors = [];
+    ui.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    ui.on("pageerror", (e) => errors.push(String(e)));
+    await ui.waitForSelector(".gr, .sh", { timeout: 45_000 });
+
+    let pageBrowser;
+    const pages = async () => {
+      if (!pageBrowser) {
+        pageBrowser = await connect(join(data, "pages"));
+        browsers.push(pageBrowser);
+      }
+      return pageBrowser.contexts().flatMap((context) => context.pages());
+    };
+
+    return {
+      child,
+      ui,
+      errors,
+      pages,
+      /** The first web page for which `match` is true. */
+      page: (match, what) =>
+        until(
+          async () => {
+            for (const page of await pages()) {
+              if (await match(page)) return page;
+            }
+          },
+          what,
+          30_000,
+        ),
+      /** Calls a native command the way the interface does. */
+      async invoke(command, args) {
+        const result = await ui.evaluate(
+          ([c, a]) =>
+            window.__TAURI_INTERNALS__.invoke(c, a).then(
+              (value) => ({ value }),
+              (error) => ({ error: JSON.stringify(error) }),
+            ),
+          [command, args],
+        );
+        if (result.error) throw new Error(`${command}: ${result.error}`);
+        return result.value;
+      },
+      screenshot: (file) => windowDo(child.pid, "shot", file),
+      /** Closes the window as a person does, with WM_CLOSE. Returns the exit code. */
+      async close() {
+        await windowDo(child.pid, "close");
+        const code = await Promise.race([gone, sleep(15_000).then(() => "still running")]);
+        if (code === "still running") await kill();
+        else await ended();
+        return code;
+      },
+      kill,
+    };
+  } catch (error) {
+    await kill();
+    throw error;
+  }
+}

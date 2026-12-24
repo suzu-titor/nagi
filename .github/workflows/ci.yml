@@ -48,6 +48,16 @@ jobs:
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: pnpm build
+      # Drives the built app with a simulated agent, so no account is involved.
+      - run: pnpm test:desktop
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: desktop-test-output
+          path: tests/desktop/output
+          retention-days: 7
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: nagi-windows-unsigned
