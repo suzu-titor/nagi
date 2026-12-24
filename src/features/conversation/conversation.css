@@ -166,18 +166,16 @@
   color: var(--ink-3);
   font-size: var(--text-m);
 }
+.cv-work li > span {
+  flex: none;
+}
 .cv-work li code {
   min-width: 0;
+  max-height: 160px;
+  overflow-y: auto;
+  white-space: pre-wrap;
   color: var(--ink-2);
   line-height: 20px;
-  overflow-wrap: anywhere;
-}
-.cv-answered {
-  margin: 0;
-  color: var(--ink-3);
-}
-.cv-answered code {
-  color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 .cv-state {
@@ -426,6 +424,9 @@
   border-radius: var(--radius-m);
   corner-shape: var(--curve);
   background: var(--track);
+  /* The text scrolls and the two buttons stay. */
+  max-height: min(24vh, 210px);
+  overflow-y: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   -webkit-user-select: text;

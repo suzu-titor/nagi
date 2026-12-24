@@ -1,30 +1,36 @@
 import { createEffect, createMemo, createSignal, For, Index, Show } from "solid-js";
-import type { AgentRun, ApprovalAnswer } from "../../lib/contracts";
+import type { AgentApproval, AgentRun, ApprovalAnswer } from "../../lib/contracts";
 import { Icon } from "../../ui";
 import { MarkdownText } from "../markdown";
 import { siteName, when } from "../shell/sites";
 import { type Citation, runCitations } from "./citations";
 import { reveal, stopReveal } from "./reveal";
-import { parts, type Tool, workSummary } from "./steps";
+import { parts, stepWords, type Tool, workSummary } from "./steps";
 import { isActive, replyText } from "./turn";
 
 function Work(props: { steps: Tool[]; live: boolean }) {
-  const last = () => props.steps.at(-1);
+  const now = () => {
+    const last = props.steps.at(-1);
+    return last && stepWords(last, true);
+  };
   return (
     <details class="cv-work">
       <summary>
         <Icon name="right" size={12} />
         <Show when={props.live} fallback={workSummary(props.steps)}>
-          <span>{last()?.name}</span> <code>{last()?.detail}</code>
+          <span>{now()?.verb}</span> <code>{now()?.detail}</code>
         </Show>
       </summary>
       <ol>
         <For each={props.steps}>
-          {(s) => (
-            <li>
-              <span>{s.name}</span> <code>{s.detail}</code>
-            </li>
-          )}
+          {(s) => {
+            const { verb, detail } = stepWords(s);
+            return (
+              <li>
+                <span>{verb}</span> <code>{detail}</code>
+              </li>
+            );
+          }}
         </For>
       </ol>
     </details>
@@ -32,10 +38,42 @@ function Work(props: { steps: Tool[]; live: boolean }) {
 }
 
 const ANSWER: Record<ApprovalAnswer, string> = {
-  allowed: "You allowed",
-  refused: "You didn't allow",
-  expired: "Ended before you answered:",
+  allowed: "Allowed",
+  refused: "Not allowed",
+  expired: "Not answered",
 };
+
+/** What the person decided along the way, folded like the steps. */
+function Answers(props: { questions: AgentApproval[] }) {
+  const count = (answer: ApprovalAnswer) =>
+    props.questions.filter((q) => q.answer === answer).length;
+  const summary = () =>
+    [
+      count("allowed") && `you allowed ${count("allowed")}`,
+      count("refused") && `didn't allow ${count("refused")}`,
+      count("expired") && `${count("expired")} ended before you answered`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+  return (
+    <details class="cv-work">
+      <summary>
+        <Icon name="right" size={12} />
+        {props.questions.length === 1 ? "1 request" : `${props.questions.length} requests`}:{" "}
+        {summary()}
+      </summary>
+      <ol>
+        <For each={props.questions}>
+          {(q) => (
+            <li>
+              <span>{ANSWER[q.answer as ApprovalAnswer]}</span> <code>{q.detail}</code>
+            </li>
+          )}
+        </For>
+      </ol>
+    </details>
+  );
+}
 
 const PROBLEM = {
   changed: "This page has changed since it was read. This is the passage as it was.",
@@ -186,13 +224,9 @@ export function Reply(props: { run: AgentRun; onOpenUrl: (url: string) => void }
           </Show>
         )}
       </Index>
-      <For each={answered()}>
-        {(q) => (
-          <p class="cv-answered">
-            {ANSWER[q.answer as ApprovalAnswer]} {q.name} <code>{q.detail}</code>
-          </p>
-        )}
-      </For>
+      <Show when={answered().length > 0}>
+        <Answers questions={answered()} />
+      </Show>
       <Show when={cited().found.length > 0 && !isActive(props.run.state)}>
         <Sources found={cited().found} open={open()} problem={problem()} onGo={(c) => void go(c)} />
       </Show>

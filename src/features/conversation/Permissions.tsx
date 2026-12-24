@@ -8,6 +8,8 @@ import { wants } from "./words";
 
 /** A request that has just moved under the pointer cannot be answered at once. */
 const SETTLE = 500;
+/** More lines than this do not fit on the card at once. */
+const LONG = 9;
 
 /**
  * Everything that waits for a yes or no, from this conversation and its
@@ -91,6 +93,11 @@ export function Permissions() {
                   <Show when={workspace()?.name}>{(name) => <> in its copy of {name()}</>}</Show>
                 </p>
                 <pre>{q.detail}</pre>
+                <Show when={q.detail.split("\n").length > LONG}>
+                  <p class="cv-hint">
+                    {q.detail.split("\n").length} lines. Scroll to read all of them.
+                  </p>
+                </Show>
                 <Show when={problem()?.id === q.requestId}>
                   <p role="alert">{problem()?.text}</p>
                 </Show>

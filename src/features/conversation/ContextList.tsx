@@ -78,7 +78,10 @@ export function ContextList(props: {
 }) {
   const [open, setOpen] = createSignal<string | null>(null);
   const [rules] = createResource(
-    () => props.exact && { mode: draft().mode, helpers: draft().helpers },
+    // Codex has no place for instructions of Nagi's own.
+    () =>
+      props.exact &&
+      chosenProvider()?.id !== "codex" && { mode: draft().mode, helpers: draft().helpers },
     (about) => call("run_rules", about),
   );
   const toggle = (key: string) => setOpen((now) => (now === key ? null : key));

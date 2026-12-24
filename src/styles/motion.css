@@ -112,16 +112,7 @@
 }
 /* A reply that is being worked on: what arrives next is shown arriving. */
 .cv-run[data-live]
-  :is(
-    .cv-mine,
-    .cv-state,
-    .cv-helpers,
-    .cv-helper,
-    .cv-proposal,
-    .cv-answered,
-    .cv-after,
-    .cv-sources
-  ),
+  :is(.cv-mine, .cv-state, .cv-helpers, .cv-helper, .cv-proposal, .cv-after, .cv-sources),
 .cv-run[data-live] .cv-work li:last-child {
   animation: ui-rise-in var(--t-tab) var(--ease-out);
 }
