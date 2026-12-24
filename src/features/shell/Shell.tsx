@@ -2,6 +2,8 @@ import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { CommandPalette } from "../../ui";
+import { previewFrom, previewRun } from "../build";
+import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
 import { shellCommands } from "./commands";
@@ -33,6 +35,12 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       void attempt("Couldn't load bookmarks", refreshBookmarks);
     }),
   );
+
+  // Decided changes lose their copy, so the preview goes back to the project.
+  createEffect(() => {
+    const id = previewRun();
+    if (id && runById(id)?.review !== "open") void previewFrom(null);
+  });
 
   /** F6 moves between the main areas, including into a web page. */
   const cycleRegion = (by: 1 | -1, fromPage: boolean) => {

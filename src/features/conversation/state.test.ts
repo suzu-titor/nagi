@@ -20,7 +20,7 @@ vi.mock("../../lib/ipc", async (original) => ({
   },
 }));
 
-const { setWorkspace } = await import("../../lib/app-state");
+const { setSession, setWorkspace } = await import("../../lib/app-state");
 const state = await import("./state");
 
 const thread = (id: string) => ({
@@ -102,8 +102,18 @@ describe("conversations stay apart", () => {
     await state.openThread("a");
     await state.newThread();
     expect(state.runs()).toEqual([]);
-    expect(state.draft()).toMatchObject({ text: "", attachments: [], left: [], mode: "build" });
+    expect(state.draft()).toMatchObject({ text: "", attachments: [], left: [], mode: "ask" });
     expect(state.turn().prompt).toBe("");
+  });
+
+  it("starts out as a change in Build, and as a question where there is no project", async () => {
+    setSession("layout", "build");
+    await state.newThread();
+    expect(state.draft().mode).toBe("build");
+    setWorkspace({ id: "w1", name: "Browsing", path: null, trusted: false } as Workspace);
+    await state.newThread();
+    expect(state.draft().mode).toBe("ask");
+    setSession("layout", "browse");
   });
 });
 

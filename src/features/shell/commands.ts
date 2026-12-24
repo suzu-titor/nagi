@@ -121,7 +121,7 @@ const appCommands: Source = (shell) => [
   ...LAYOUTS.filter((l) => l.value !== session.layout).map((l) =>
     action(l.value, `Switch to ${l.label}`, () => goToLayout(l.value), { icon: l.icon }),
   ),
-  action("rail", shell.panels().railOpen ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
+  action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
     icon: "rail",
     keys: shell.building() ? "Ctrl+B" : undefined,
   }),

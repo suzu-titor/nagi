@@ -114,6 +114,9 @@
 .nb-head > .nb-more {
   order: 2;
 }
+.nb-head > .nb-close {
+  order: 3;
+}
 .nb-head > .nb-full,
 .nb-head > .nb-full-icon {
   order: 1;

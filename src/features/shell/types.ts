@@ -8,6 +8,8 @@ export interface NotebookPaneProps {
   /** The notebook covers the page instead of sitting beside it. */
   full: boolean;
   onFull: (full: boolean) => void;
+  /** Hides the notebook, where there is something behind it. */
+  onClose?: () => void;
   onOpenUrl: (url: string) => void;
   /** Continues in Build with what the notebook prepared. */
   onBuild: () => void;

@@ -22,6 +22,7 @@ import {
   send,
   sending,
   setNotice,
+  takeFocus,
   turn,
 } from "./state";
 
@@ -100,8 +101,8 @@ export function Composer(props: {
     if (!providers()) void loadProviders().catch((e) => setNotice(message(e)));
   });
   createEffect(
-    on(composerFocus, (n) => {
-      if (n > 0) requestAnimationFrame(() => box.focus());
+    on(composerFocus, () => {
+      if (takeFocus()) requestAnimationFrame(() => box.focus());
     }),
   );
   const grow = () => {
@@ -138,7 +139,7 @@ export function Composer(props: {
     const p = using();
     if (!p) {
       return {
-        text: `No assistant is ready. ${all.flatMap((x) => (x.reason ? [x.reason] : [])).join(" ")}`,
+        text: `No provider is ready. ${all.flatMap((x) => (x.reason ? [x.reason] : [])).join(" ")}`,
         action: { label: "Check again", run: () => void loadProviders().catch(() => {}) },
       };
     }
@@ -221,7 +222,7 @@ export function Composer(props: {
   const choose = (e: MouseEvent & { currentTarget: HTMLElement }) =>
     openMenu(
       e.currentTarget,
-      "Assistant",
+      "Provider",
       (providers() ?? []).flatMap((p) => {
         const why = p.reason ?? (building() ? null : p.readingReason);
         const pick = (model: string | null) => () => patchDraft({ provider: p.id, model });
@@ -336,7 +337,13 @@ export function Composer(props: {
           }}
         />
         <div class="cv-bar">
-          <button type="button" class="cv-add" aria-haspopup="menu" onClick={add}>
+          <button
+            type="button"
+            class="cv-add"
+            aria-label="Add to this message"
+            aria-haspopup="menu"
+            onClick={add}
+          >
             <Icon name="plus" />
             <span class="cv-wide">Add</span>
           </button>
@@ -355,7 +362,7 @@ export function Composer(props: {
             onClick={choose}
           >
             <span>
-              {using() ? destination(using() as AgentProvider, draft().model) : "Assistant"}
+              {using() ? destination(using() as AgentProvider, draft().model) : "Provider"}
             </span>
             <Icon name="down" size={12} />
           </button>

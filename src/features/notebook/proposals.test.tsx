@@ -235,6 +235,6 @@ describe("turning a reply into page text", () => {
       have,
     );
     expect(sources.map((s) => s.excerpt)).toEqual(["Another passage"]);
-    expect(body).toBe(`Old[^aaaaaa]. New[^${sources[0]?.id}]. Never sent . Made up.`);
+    expect(body).toBe(`Old[^aaaaaa]. New[^${sources[0]?.id}]. Never sent. Made up.`);
   });
 });

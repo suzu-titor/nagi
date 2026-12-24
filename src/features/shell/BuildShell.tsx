@@ -1,8 +1,8 @@
-import { createEffect, on, Show } from "solid-js";
+import { createEffect, Show } from "solid-js";
 import { saveSession, session } from "../../lib/app-state";
 import { defaultSession } from "../../lib/session";
 import { modalOpen, type Segment, Segmented, Splitter } from "../../ui";
-import { createGitSummary, setPreviewingProposal } from "../build";
+import { createGitSummary } from "../build";
 import { conversation, focusComposer } from "../conversation";
 import { BrowserTool, shownPage } from "./BrowserTool";
 import { BuildHead } from "./BuildHead";
@@ -76,11 +76,6 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
     if (!narrow() && single() && tool()) closeTool();
     setTalkWanted(false);
   });
-  createEffect(
-    on(tool, (now) => {
-      if (now !== "preview") setPreviewingProposal(false);
-    }),
-  );
 
   const back = () => {
     closeTool();

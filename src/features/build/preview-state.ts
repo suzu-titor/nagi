@@ -11,20 +11,27 @@ import { call } from "../../lib/ipc";
 // Kept outside the pane: hiding the preview must not stop it.
 export const [status, setStatus] = createSignal<"idle" | "starting" | "running">("idle");
 export const [error, setError] = createSignal<string | null>(null);
-/** Set when someone came to the preview from changes that are not in the project yet. */
-export const [previewingProposal, setPreviewingProposal] = createSignal(false);
+/** The run whose proposed files are shown. Null shows the project itself. */
+export const [previewRun, setPreviewRun] = createSignal<string | null>(null);
+/** The command to run. Empty serves the files as they are. */
+export const [command, setCommand] = createSignal("");
 let owner: string | null = null;
 
 const quietly = (work: Promise<unknown>) => work.catch(() => {});
 
-export async function startPreview(command: string): Promise<void> {
+export async function startPreview(): Promise<void> {
   const id = workspace()?.id;
   if (!id || status() === "starting") return;
   setStatus("starting");
   setError(null);
   owner = id;
+  const line = command().trim() || null;
   try {
-    const url = await call("preview_start", { workspaceId: id, command: command.trim() || null });
+    const url = await call("preview_start", {
+      workspaceId: id,
+      command: line,
+      runId: previewRun(),
+    });
     if (owner !== id) {
       await quietly(call("preview_stop", { workspaceId: id }));
       return;
@@ -45,6 +52,26 @@ export async function startPreview(command: string): Promise<void> {
     setStatus("idle");
     setError(e instanceof Error ? e.message : String(e));
   }
+}
+
+/**
+ * Shows proposed files, or the project again when `runId` is null. Plain files
+ * are shown straight away. A command waits for the person to start it, because
+ * it would run the proposed code.
+ */
+export async function previewFrom(runId: string | null): Promise<void> {
+  if (previewRun() === runId && status() !== "idle") return;
+  const was = status();
+  await stopPreview();
+  setPreviewRun(runId);
+  if (runId ? !command().trim() : was === "running") await startPreview();
+}
+
+/** Closing a project forgets what was being previewed. */
+export async function endPreview(): Promise<void> {
+  await stopPreview();
+  setPreviewRun(null);
+  setCommand("");
 }
 
 /** Also ends a preview that is still starting. */

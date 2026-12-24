@@ -29,6 +29,7 @@ export {
   runs,
   setOutcome,
   showWorkspace,
+  suitMode,
   threadId,
 } from "./state";
 export { isActive, replyText } from "./turn";

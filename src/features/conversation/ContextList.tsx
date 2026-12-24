@@ -111,8 +111,8 @@ export function ContextList(props: {
       <Show when={open() === "earlier" && turn().earlier.length > 0}>
         <Detail>
           <p>
-            Nagi sends these again each time. The assistant itself remembers nothing between
-            messages.
+            Nagi sends these again each time. {chosenProvider()?.name ?? "The provider"} remembers
+            nothing between messages.
           </p>
           <ul class="cv-earlier">
             <For each={turn().earlier}>
@@ -133,7 +133,7 @@ export function ContextList(props: {
           <Detail>
             <p>
               {kind(item())}. {size(contextText(item()).length)}, for{" "}
-              {chosenProvider()?.name ?? "the assistant"}.{" "}
+              {chosenProvider()?.name ?? "the provider"}.{" "}
               <Show when={isSource(item()) && (item() as { source: { url: string } }).source.url}>
                 {(url) => (
                   <button type="button" class="cv-link" onClick={() => props.onOpenUrl(url())}>

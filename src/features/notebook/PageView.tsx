@@ -34,6 +34,7 @@ export interface PageViewProps {
   noteId: string | null;
   full: boolean;
   onFull: (full: boolean) => void;
+  onClose?: () => void;
   onOpenUrl: (url: string) => void;
   onBuild: () => void;
 }
@@ -105,6 +106,17 @@ export function PageView(props: PageViewProps) {
           />
         </svg>
       </button>
+      <Show when={props.onClose}>
+        {(close) => (
+          <IconButton
+            icon="close"
+            size={14}
+            label="Hide notebook"
+            class="nb-close"
+            onClick={() => close()()}
+          />
+        )}
+      </Show>
     </header>
   );
 

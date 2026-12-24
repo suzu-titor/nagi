@@ -5,7 +5,7 @@ export { refreshOpenFiles } from "./editor-state";
 export { FilesPane } from "./FilesPane";
 export { createGitSummary } from "./git-summary";
 export { PreviewPane } from "./PreviewPane";
-export { setPreviewingProposal, stopPreview } from "./preview-state";
+export { endPreview, previewFrom, previewRun, stopPreview } from "./preview-state";
 export { ReviewPane } from "./ReviewPane";
 export { projectChanged } from "./review-state";
 

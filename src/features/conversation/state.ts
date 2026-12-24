@@ -48,6 +48,13 @@ export const [sending, setSending] = createSignal(false);
 /** Goes up when a surface should put the keyboard in the message box. */
 export const [composerFocus, setComposerFocus] = createSignal(0);
 export const focusComposer = () => setComposerFocus((n) => n + 1);
+let focused = 0;
+/** True once for each request, so a composer that comes back does not take the keyboard. */
+export function takeFocus(): boolean {
+  if (composerFocus() === focused) return false;
+  focused = composerFocus();
+  return true;
+}
 
 export const threadId = () => conversation.open?.thread.id ?? null;
 export const runs = () => conversation.open?.runs ?? [];
@@ -113,22 +120,33 @@ export async function newThread(): Promise<void> {
   await flushDraft();
   loads += 1;
   setNotice(null);
-  setConversation({ open: null, loose: { ...emptyDraft(), ...choices() } });
+  setConversation({ open: null, loose: { ...emptyDraft(), ...choices(), mode: usualMode() } });
   remember(null);
 }
 
-/** Provider and mode carry over to a new conversation. Its content does not. */
+/** The provider carries over to a new conversation. Its content does not. */
 const choices = () => {
-  const { provider, model, mode, helpers } = draft();
-  return { provider, model, mode, helpers };
+  const { provider, model, helpers } = draft();
+  return { provider, model, helpers };
 };
+
+/** Build is for changing a project, so a message there starts out as a change. */
+const usualMode = (): RunMode =>
+  session.layout === "build" && workspace()?.path ? "build" : "ask";
+
+/** Fits an untouched conversation to the layout it is shown in. */
+export function suitMode(): void {
+  const { text, attachments, mode } = draft();
+  if (runs().length || text || attachments.length || mode === usualMode()) return;
+  patchDraft({ mode: usualMode() });
+}
 
 /** Runs when a project opens or closes. */
 export async function showWorkspace(): Promise<void> {
   loads += 1;
   early = [];
   setNotice(null);
-  setConversation({ open: null, loose: emptyDraft(), list: [] });
+  setConversation({ open: null, loose: { ...emptyDraft(), mode: usualMode() }, list: [] });
   if (!workspace()) return;
   await refreshList();
   const id = session.threadId;
@@ -318,7 +336,7 @@ export async function askNow(request: {
   if (!using || !canUse(using, "ask")) {
     throw new AppError(
       "unavailable",
-      using?.readingReason ?? using?.reason ?? "No assistant is ready.",
+      using?.readingReason ?? using?.reason ?? "No provider is ready.",
     );
   }
   if (activeRun()) throw new AppError("invalid", "Wait for the current reply, or stop it first.");

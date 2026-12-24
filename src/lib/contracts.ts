@@ -526,7 +526,8 @@ export interface Commands {
   terminal_resize: [{ id: string; cols: number; rows: number }, null];
   terminal_close: [{ id: string }, null];
 
-  preview_start: [{ workspaceId: string; command: string | null }, string];
+  /** A run id shows that run's proposed files instead of the project's. */
+  preview_start: [{ workspaceId: string; command: string | null; runId: string | null }, string];
   preview_stop: [{ workspaceId: string }, null];
 
   /** Newest first. Helpers' threads are left out. */

@@ -7,6 +7,8 @@ import { MiniCover } from "./MiniCover";
 export function Library(props: {
   workspaceId: string;
   compact: boolean;
+  /** Hides the notebook, where there is something behind it. */
+  onClose?: () => void;
   onOpen: (notebookId: string, noteId?: string) => void;
 }) {
   const make = async () => {

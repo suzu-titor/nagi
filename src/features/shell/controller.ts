@@ -98,7 +98,16 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (next) selectTab(next);
   };
 
-  const toggleRail = () => patchPanels({ railOpen: !panels().railOpen });
+  /** Browse and Research decide whether the tabs fit beside a panel. */
+  const rail = {
+    isOpen: () => panels().railOpen,
+    toggle: () => patchPanels({ railOpen: !panels().railOpen }),
+  };
+  const railOpen = () => (building() ? panels().railOpen : rail.isOpen());
+  const toggleRail = () => {
+    if (building()) patchPanels({ railOpen: !panels().railOpen });
+    else rail.toggle();
+  };
 
   /** Brings the conversation forward with the message box ready. */
   const askNagi = () => {
@@ -150,6 +159,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     toggleBookmark,
     nthTab,
     cycleTab,
+    rail,
+    railOpen,
     toggleRail,
     askNagi,
     continueInBuild: () => goToBuild(focusComposer),
