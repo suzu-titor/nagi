@@ -32,12 +32,28 @@ pub(crate) fn web_url(raw: &str) -> Result<Url> {
     }
     let url = Url::parse(raw).map_err(|_| bad())?;
     let host = url.host_str().ok_or_else(bad)?.trim_end_matches('.');
+    let internal = matches!(
+        host,
+        "tauri.localhost" | "ipc.localhost" | "asset.localhost"
+    ) || host.ends_with(".tauri.localhost")
+        || host.ends_with(".ipc.localhost")
+        || host.ends_with(".asset.localhost");
+    let loopback = host == "localhost"
+        || host.ends_with(".localhost")
+        || match url.host() {
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+            Some(url::Host::Ipv6(ip)) => {
+                ip.is_loopback()
+                    || ip.is_unspecified()
+                    || ip
+                        .to_ipv4_mapped()
+                        .is_some_and(|v| v.is_loopback() || v.is_unspecified())
+            }
+            _ => false,
+        };
     if !matches!(url.scheme(), "http" | "https")
-        || matches!(
-            host,
-            "tauri.localhost" | "ipc.localhost" | "asset.localhost"
-        )
-        || (url.port() == Some(5317) && matches!(host, "localhost" | "127.0.0.1" | "[::1]"))
+        || internal
+        || (url.port() == Some(5317) && loopback)
     {
         return Err(bad());
     }
@@ -406,29 +422,46 @@ pub fn browser_capture_selection(app: AppHandle, id: String) -> Result<Option<Va
         json!({"tabId":id,"text":text,"truncated":chars.next().is_some(),"source":{"url":crate::notes::clean_source_url(url.as_str())?,"title":title,"capturedAt":now_ms()}}),
     ))
 }
+fn suspend_policy(minutes: u64, env_seconds: Option<&str>) -> (Duration, Option<Duration>) {
+    if let Some(secs) = env_seconds
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|&s| (1..=86_400).contains(&s))
+    {
+        return (
+            Duration::from_secs(secs.min(2)),
+            Some(Duration::from_secs(secs)),
+        );
+    }
+    let threshold = (minutes > 0).then(|| Duration::from_secs(minutes.saturating_mul(60)));
+    (Duration::from_secs(15), threshold)
+}
+
 pub fn start(app: AppHandle) {
     tabs::forget_previews(&app.state::<Store>());
+    let env_seconds = std::env::var("NAGI_SUSPEND_AFTER_SECONDS").ok();
+    let (poll, _) = suspend_policy(0, env_seconds.as_deref());
     std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(15));
+        std::thread::sleep(poll);
+        let b = app.state::<Browser>();
+        let pages: Vec<_> = b.pages().values().filter(|p| p.live).cloned().collect();
+        if pages.is_empty() {
+            continue;
+        }
         let Ok(settings) = crate::workspace::preferences(&app.state::<Store>()) else {
             continue;
         };
         let minutes = settings["suspendAfterMinutes"].as_u64().unwrap_or(0);
-        let b = app.state::<Browser>();
-        let pages: Vec<_> = b.pages().values().filter(|p| p.live).cloned().collect();
+        let (_, threshold) = suspend_policy(minutes, env_seconds.as_deref());
         for page in pages {
             let id = page.id;
             if page.hidden.is_none() {
                 save_scroll(&app, &id);
                 continue;
             }
-            if minutes == 0
-                || page
-                    .hidden
-                    .is_none_or(|t| t.elapsed().as_secs() < minutes * 60)
-                || page.loading
-                || page.audible
-            {
+            let Some(limit) = threshold else {
+                continue;
+            };
+            if page.hidden.is_none_or(|t| t.elapsed() < limit) || page.loading || page.audible {
                 continue;
             }
             let Ok(w) = view(&app, &id) else { continue };
@@ -457,15 +490,48 @@ mod tests {
             "mailto:x",
             "tauri://localhost",
             "http://tauri.localhost./",
+            "http://sub.tauri.localhost/",
             "https://ipc.localhost",
+            "https://a.ipc.localhost/",
+            "http://a.asset.localhost/",
             "http://localhost:5317",
+            "http://sub.localhost:5317/",
             "http://127.0.0.1:5317",
+            "http://127.0.0.2:5317/",
+            "http://0.0.0.0:5317/",
+            "http://[::1]:5317/",
+            "http://[::ffff:127.0.0.1]:5317/",
             "nagi:newtab",
         ] {
             assert!(web_url(s).is_err(), "{s}")
         }
         for s in ["https://example.invalid", "http://127.0.0.1:8080/"] {
             assert!(web_url(s).is_ok())
+        }
+    }
+
+    #[test]
+    fn suspend_policy_env_override_is_bounded() {
+        assert_eq!(
+            suspend_policy(30, None),
+            (Duration::from_secs(15), Some(Duration::from_secs(1800)))
+        );
+        assert_eq!(suspend_policy(0, None), (Duration::from_secs(15), None));
+        assert_eq!(
+            suspend_policy(30, Some("10")),
+            (Duration::from_secs(2), Some(Duration::from_secs(10)))
+        );
+        assert_eq!(
+            suspend_policy(30, Some("1")),
+            (Duration::from_secs(1), Some(Duration::from_secs(1)))
+        );
+        // Zero, negative, or out-of-range overrides are ignored.
+        for bad in ["0", "-5", "abc", "999999"] {
+            assert_eq!(
+                suspend_policy(30, Some(bad)),
+                (Duration::from_secs(15), Some(Duration::from_secs(1800))),
+                "{bad}"
+            );
         }
     }
 }

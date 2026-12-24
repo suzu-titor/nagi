@@ -37,6 +37,12 @@ fn healthy(path: &Path) -> Result<bool> {
     }
 }
 
+fn user_version(conn: &Connection) -> Result<usize> {
+    let raw: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    usize::try_from(raw)
+        .map_err(|_| AppError::Unavailable("This database has an invalid version.".into()))
+}
+
 #[tauri::command]
 pub fn storage_recovery(store: tauri::State<'_, Store>) -> Option<&'static str> {
     store.2
@@ -68,7 +74,7 @@ impl Store {
             });
         }
         let conn = Connection::open(path)?;
-        let version = conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? as usize;
+        let version = user_version(&conn)?;
         if existing && version < MIGRATIONS.len() && notice.is_none() {
             let temp = path.with_added_extension(new_id());
             conn.backup("main", &temp, None::<fn(rusqlite::backup::Progress)>)?;
@@ -91,8 +97,7 @@ impl Store {
              PRAGMA foreign_keys = ON;
              PRAGMA busy_timeout = 3000;",
         )?;
-        let version: usize =
-            conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? as usize;
+        let version = user_version(&conn)?;
         if version > MIGRATIONS.len() {
             return Err(AppError::Unavailable(
                 "This data was saved by a newer version of Nagi.".into(),
@@ -149,6 +154,16 @@ mod tests {
         let path = dir.path().join("nagi.db");
         let raw = Connection::open(&path).unwrap();
         raw.pragma_update(None, "user_version", 999).unwrap();
+        drop(raw);
+        assert!(matches!(Store::open(&path), Err(AppError::Unavailable(_))));
+    }
+
+    #[test]
+    fn refuses_negative_user_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nagi.db");
+        let raw = Connection::open(&path).unwrap();
+        raw.pragma_update(None, "user_version", -1).unwrap();
         drop(raw);
         assert!(matches!(Store::open(&path), Err(AppError::Unavailable(_))));
     }
