@@ -6,7 +6,6 @@
   position: relative;
   display: grid;
   place-items: center;
-  background: var(--surface);
   color: var(--ink);
 }
 .browser-pane img {
@@ -38,8 +37,11 @@
 .browser-pane button {
   color: var(--on-accent);
   background: var(--accent);
-  padding: 8px 16px;
+  height: 34px;
+  padding: 0 15px;
   border: 0;
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
   font: inherit;
+  font-weight: 500;
 }
