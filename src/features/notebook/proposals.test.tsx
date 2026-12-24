@@ -65,8 +65,8 @@ const select = (passage: string) => {
   const from = doc().indexOf(passage);
   view().dispatch({ selection: { anchor: from, head: from + passage.length } });
 };
-const ask = async (action: string, native: Backend) => {
-  select(PASSAGE);
+const ask = async (action: string, native: Backend, passage = PASSAGE) => {
+  select(passage);
   fireEvent.click(await button(action));
   await waitFor(() => expect(native.runs).toHaveLength(1));
   await waitFor(() => expect(conversation.open?.runs).toHaveLength(1));
@@ -146,6 +146,16 @@ describe("asking Nagi in a page", () => {
     expect((await button("Replace")).hasAttribute("disabled")).toBe(true);
     fireEvent.click(await button("Insert below"));
     expect(doc()).toBe("Before.\n\nThe tide turns once.[^aaaaaa]\n\nTwo tides a day.\n\nAfter.");
+  });
+
+  it("loses nothing when someone types in the passage while the reply is under it", async () => {
+    const { native } = await open();
+    await ask("Rewrite", native, "Before.");
+    view().dispatch({ selection: { anchor: 0 } });
+    // As a browser does it: the text on the page changes, and the editor reads it back.
+    view().domAtPos(1).node.nodeValue = "OBefore.";
+    await waitFor(() => expect(doc()).not.toBe(BODY));
+    expect(doc()).toBe(`O${BODY}`);
   });
 
   it("allows it again once the change is undone", async () => {

@@ -49,12 +49,18 @@
 .nb-library[data-compact] h1 {
   font-size: 22px;
 }
+.nb-library > p {
+  margin: 8px 0 20px;
+  color: var(--ink-2);
+  font-size: var(--text-l);
+}
 .nb-library-row {
   display: flex;
   align-items: center;
   gap: 16px;
   width: 100%;
   min-height: 56px;
+  padding: 7px 0;
   border-bottom: 1px solid var(--line);
   text-align: left;
 }

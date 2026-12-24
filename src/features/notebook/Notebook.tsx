@@ -29,6 +29,7 @@ export function Notebook(props: {
   onBuild: () => void;
 }) {
   const [error, setError] = createSignal<string | null>(null);
+  let root!: HTMLElement;
   const book = () => notebooks.find((b) => b.id === session.openNotebookId);
 
   const loadBooks = async () => {
@@ -73,9 +74,20 @@ export function Notebook(props: {
       else clearPages();
     }),
   );
+  // What was chosen is gone from the screen now, so Tab goes on from the notebook and not the window.
+  createEffect(
+    on(
+      () => session.openNotebookId,
+      () =>
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) root.focus({ preventScroll: true });
+        }),
+      { defer: true },
+    ),
+  );
 
   return (
-    <section class="notebook" aria-label="Notebook">
+    <section ref={root} class="notebook" aria-label="Notebook" tabIndex={-1}>
       <Show when={error()}>
         {(message) => (
           <p class="nb-error" role="alert">

@@ -7,6 +7,7 @@
   min-width: 0;
   background: var(--surface);
   color: var(--ink);
+  outline: 0;
   container: notebook / inline-size;
 }
 .nb-error {
@@ -238,6 +239,12 @@
 .nb-together {
   white-space: nowrap;
 }
+/* The same in the reading view: as plain inline text, a marker stays with its word. */
+.nb-text .md-cite,
+.nb-proposal .md-cite {
+  display: inline;
+  padding: 2px 5px;
+}
 .nb-inline {
   -webkit-user-select: none;
   user-select: none;
@@ -415,6 +422,7 @@ li[data-showing] blockquote span {
 }
 .nb-empty h1 {
   font: 500 22px / 1.2 var(--font-serif);
+  text-wrap: balance;
 }
 .nb-empty p {
   margin: 8px 0 20px;
@@ -553,6 +561,8 @@ li[data-showing] blockquote span {
 .nb-save {
   display: grid;
   gap: 12px;
+  /* Room for the focus ring, which the dialog's scrolling body cuts off. */
+  padding-top: 3px;
 }
 .nb-find {
   width: 100%;
@@ -560,6 +570,7 @@ li[data-showing] blockquote span {
   padding: 0 10px;
   border: 1px solid var(--control-line);
   border-radius: var(--radius-s);
+  outline-offset: 0;
   background: none;
 }
 .nb-places {

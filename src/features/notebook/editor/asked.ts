@@ -100,18 +100,26 @@ const cleanups = new WeakMap<HTMLElement, () => void>();
 
 const passage = Decoration.mark({ class: "nb-asked" });
 
+/**
+ * The reply's place under its paragraph. It hangs from the line after it: when a block hangs from
+ * the end of a line, CodeMirror 6.44 loses the line break behind it with every key typed there.
+ */
+function below(state: EditorState, a: Asked) {
+  const { to, number } = state.doc.lineAt(paragraphEnd(state.doc.toString(), a.to));
+  const last = number === state.doc.lines;
+  const widget = new Proposal(a.id);
+  return Decoration.widget({ widget, block: true, side: last ? 1 : -1 }).range(last ? to : to + 1);
+}
+
 export const askedField = StateField.define<readonly Asked[]>({
   create: () => [],
   update,
   provide: (field) => [
     EditorView.decorations.compute([field, "doc"], (state) => {
-      const text = state.doc.toString();
       const out = state.field(field).flatMap((a) => {
         if (!a.shown) return [];
-        const end = state.doc.lineAt(paragraphEnd(text, a.to)).to;
-        const block = Decoration.widget({ widget: new Proposal(a.id), block: true, side: 1 });
         const mark = a.found && a.to > a.from ? [passage.range(a.from, a.to)] : [];
-        return [...mark, block.range(end)];
+        return [...mark, below(state, a)];
       });
       return Decoration.set(out, true);
     }),

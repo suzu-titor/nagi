@@ -91,6 +91,19 @@ describe("the notebook", () => {
     await waitFor(() => expect(session.openNoteId).toBe(n));
   });
 
+  it("keeps the keyboard in the notebook when going back to the library", async () => {
+    const { b, n } = ids();
+    show([notebook(b)], [page(n, "one", { notebookId: b })], { book: b, note: n });
+    await text();
+    const back = screen.getByRole("button", { name: "Notebooks" });
+    back.focus();
+    fireEvent.click(back);
+    await screen.findByRole("heading", { name: "Notebooks" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("region", { name: "Notebook" })),
+    );
+  });
+
   it("numbers citations by first use, in the text and in the list", async () => {
     const { b, n } = ids();
     const sources = [source("aaaaaa"), source("bbbbbb"), source("cccccc")];
