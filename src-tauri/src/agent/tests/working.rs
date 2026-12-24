@@ -465,3 +465,21 @@ fn a_program_that_does_not_tell_its_version_is_given_up_on() {
     assert_eq!(hangs, Err(ProbeError::TimedOut));
     assert!(begun.elapsed() < Duration::from_secs(20));
 }
+
+#[test]
+fn a_flood_of_questions_or_one_too_long_to_read_is_refused() {
+    let w = World::new();
+    let t = w.thread();
+    w.running("r", &t);
+    let long = format!("echo {}", "x".repeat(40_000));
+    assert!(!w.asks("r", &long).join().unwrap());
+    assert!(w.shown(&t).runs[0].approvals.is_empty());
+
+    let asked: Vec<_> = (0..50).map(|n| w.asks("r", &format!("echo {n}"))).collect();
+    (0..50).for_each(|n| drop(w.question(&format!("echo {n}"))));
+    assert!(!w.asks("r", "echo one more").join().unwrap());
+    w.agents.cancel(&w.store, "r");
+    assert!(asked.into_iter().all(|a| !a.join().unwrap()));
+    w.end("r", "cancelled", "none");
+    numbered(&w.all_events("r"));
+}

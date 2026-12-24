@@ -10,7 +10,7 @@ use crate::{
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::{Arc, LazyLock, Mutex},
@@ -208,6 +208,45 @@ pub fn status(root: &Path) -> Result<GitStatus> {
     })
 }
 
+/// Runs a `git diff` and stops reading where the text would be cut anyway, so a
+/// huge generated file does not have to fit in memory.
+fn shown(mut diff: Command) -> Result<String> {
+    let mut child = diff
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(missing)?;
+    let (out, err) = (child.stdout.take(), child.stderr.take());
+    let (text, said) = std::thread::scope(|s| {
+        let said = s.spawn(move || first_bytes(err, 64 * 1024));
+        (
+            first_bytes(out, MAX_DIFF + 1),
+            said.join().unwrap_or_default(),
+        )
+    });
+    if text.len() > MAX_DIFF {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Ok(clip(text));
+    }
+    // Comparing with nothing ends with 1 when there is a difference.
+    match child.wait()?.code() {
+        Some(0 | 1) => Ok(clip(text)),
+        _ => Err(AppError::Internal(
+            String::from_utf8_lossy(&said).trim().to_string(),
+        )),
+    }
+}
+
+fn first_bytes(pipe: Option<impl Read>, most: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    if let Some(pipe) = pipe {
+        let _ = pipe.take(most as u64).read_to_end(&mut out);
+    }
+    out
+}
+
 fn clip(raw: Vec<u8>) -> String {
     let mut text = String::from_utf8_lossy(&raw).into_owned();
     if text.len() > MAX_DIFF {
@@ -241,29 +280,27 @@ pub fn diff(root: &Path, path: Option<&str>) -> Result<String> {
             // An untracked file has no diff of its own; compare with nothing.
             // A bare "-" is read by git diff --no-index as stdin, not a file.
             let target = if p == "-" { "./-" } else { p };
-            let out = command(root)
-                .args([
-                    "diff",
-                    "--no-index",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--no-color",
-                    "--",
-                ])
-                .args(["/dev/null", target])
-                .output()
-                .map_err(missing)?;
-            return match out.status.code() {
-                Some(0 | 1) => Ok(clip(out.stdout)),
-                _ => checked(out).map(clip),
-            };
+            let mut c = command(root);
+            c.args([
+                "diff",
+                "--no-index",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--",
+                "/dev/null",
+                target,
+            ]);
+            return shown(c);
         }
         args.insert(0, "--literal-pathspecs");
         args.push(p);
     } else {
         args.push(".");
     }
-    Ok(clip(git(root, &args)?))
+    let mut c = command(root);
+    c.args(args);
+    shown(c)
 }
 
 /// A private copy of the project for one agent run.
@@ -495,10 +532,9 @@ pub fn snapshot_sandbox(copy: &Sandbox, index: &Path) -> Result<Shared> {
     let diff = if commit == copy.base {
         String::new()
     } else {
-        clip(git(
-            copy,
-            &diff_args(&["--no-color", &copy.base, &commit, "--"]),
-        )?)
+        let mut c = command(copy);
+        c.args(diff_args(&["--no-color", &copy.base, &commit, "--"]));
+        shown(c)?
     };
     Ok(Shared {
         commit,
@@ -572,9 +608,10 @@ pub fn proposal(copy: &Sandbox, only: Option<&str>) -> Result<(Vec<GitFile>, Str
     let lock = sandbox_lock(&copy.root);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     let files = proposal_files_locked(copy)?;
-    let mut args = diff_args(&["--no-color", &copy.base, "--"]);
-    args.extend(only);
-    Ok((files, clip(git(copy, &args)?)))
+    let mut c = command(copy);
+    c.args(diff_args(&["--no-color", &copy.base, "--"]))
+        .args(only);
+    Ok((files, shown(c)?))
 }
 
 /// Windows allows about 32,000 characters on one command line.
@@ -607,7 +644,8 @@ fn apply<'a>(into: impl Into<Checkout<'a>>, patch: &[u8], check: bool) -> Result
     let mut c = command(into);
     c.args(["apply", "--whitespace=nowarn"]);
     if check {
-        c.arg("--check");
+        // Verbose, so that Git names each file before what it says about it.
+        c.args(["--check", "--verbose"]);
     }
     c.arg("-");
     fed(c, patch)
@@ -625,23 +663,56 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// The files whose patch no longer applies. Patches of different files do not
-/// depend on each other, so halving finds the few that fail quickly.
+/// The files whose patch no longer applies. Git checks every file even after one
+/// failed, so asking once is enough. Only if it cannot say which file it means
+/// are the two halves tried by themselves.
 fn misfits(root: &Path, copy: &Sandbox, paths: &[&str], out: &mut HashSet<String>) {
-    if paths.is_empty()
-        || patch_of(copy, paths)
-            .and_then(|patch| apply(root, &patch, true))
-            .is_ok_and(|o| o.status.success())
-    {
+    if paths.is_empty() {
         return;
     }
-    if let [one] = paths {
+    let checked = patch_of(copy, paths).and_then(|patch| {
+        if patch.is_empty() {
+            return Ok((true, String::new()));
+        }
+        let o = apply(root, &patch, true)?;
+        Ok((
+            o.status.success(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        ))
+    });
+    let said = match checked {
+        Ok((true, _)) => return,
+        Ok((false, said)) => said,
+        Err(_) => String::new(),
+    };
+    let blamed = blamed(&said);
+    let named: Vec<&str> = paths
+        .iter()
+        .copied()
+        .filter(|p| blamed.contains(p))
+        .collect();
+    if !named.is_empty() {
+        out.extend(named.into_iter().map(String::from));
+    } else if let [one] = paths {
         out.insert((*one).into());
-        return;
+    } else {
+        let (a, b) = paths.split_at(paths.len() / 2);
+        misfits(root, copy, a, out);
+        misfits(root, copy, b, out);
     }
-    let (a, b) = paths.split_at(paths.len() / 2);
-    misfits(root, copy, a, out);
-    misfits(root, copy, b, out);
+}
+
+/// The files that `git apply --check --verbose` complains about.
+fn blamed(said: &str) -> HashSet<&str> {
+    let (mut current, mut out) = (None, HashSet::new());
+    for line in said.lines() {
+        if let Some(rest) = line.strip_prefix("Checking patch ") {
+            current = rest.strip_suffix("...");
+        } else if line.starts_with("error: ") {
+            out.extend(current);
+        }
+    }
+    out
 }
 
 /// The files that differ from the version in `base`. Compares what Git would
@@ -684,7 +755,8 @@ fn edited_since(root: &Path, base: &str, paths: &[&str]) -> Result<HashSet<Strin
 }
 
 /// Checks per-file fit (`"clean"`, `"changed"`, `"conflict"`) for all proposed
-/// paths without modifying the project's working tree, index or stash.
+/// paths without modifying the project's working tree, index or stash. The
+/// paths come from `proposal`, which has told Git about the new ones.
 /// Awkward or unresolvable paths report `"conflict"` instead of hiding the proposal.
 pub fn check_fits(root: &Path, copy: &Sandbox, paths: &[String]) -> Result<Vec<&'static str>> {
     let lock = sandbox_lock(&copy.root);
@@ -1037,5 +1109,91 @@ mod tests {
         assert!(accept(&r.root, &s, &["a.txt".into(), "b.txt".into()]).is_err());
         assert_eq!(text(r.root.join("a.txt")), "one\nmine\nthree\n");
         assert_eq!(text(r.root.join("b.txt")), "b\n");
+    }
+
+    #[test]
+    fn many_files_with_long_names_can_be_added_at_once() {
+        let r = repo();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        let folder = format!("{}/{}", "deep".repeat(20), "folder".repeat(15));
+        fs::create_dir_all(s.root.join(&folder)).unwrap();
+        // More than what fits on one command line.
+        let paths: Vec<String> = (0..200).map(|n| format!("{folder}/{n}.txt")).collect();
+        assert!(paths.iter().map(String::len).sum::<usize>() > 33_000);
+        for p in &paths {
+            fs::write(s.root.join(p), p).unwrap();
+        }
+        assert_eq!(proposal_files(&s).unwrap().len(), paths.len());
+        assert_eq!(
+            check_fits(&r.root, &s, &paths).unwrap(),
+            vec!["clean"; paths.len()]
+        );
+        accept(&r.root, &s, &paths).unwrap();
+        assert!(paths.iter().all(|p| text(r.root.join(p)) == *p));
+    }
+
+    #[test]
+    fn a_repository_made_inside_a_copy_does_not_hide_the_other_changes() {
+        let r = repo();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        fs::write(s.root.join("a.txt"), "changed\n").unwrap();
+        fs::create_dir(s.root.join("nested")).unwrap();
+        git(&s.root.join("nested"), &["init", "-q"]).unwrap();
+        fs::write(s.root.join("nested/file.txt"), "x\n").unwrap();
+        let files = proposal(&s, None).unwrap().0;
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "a.txt");
+    }
+
+    #[test]
+    fn a_huge_change_is_cut_but_can_still_be_added() {
+        let r = repo();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        let huge = "a line of a generated file\n".repeat(400_000);
+        fs::write(s.root.join("huge.txt"), &huge).unwrap();
+        let (files, shown) = proposal(&s, None).unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(shown.len() < MAX_DIFF + 100);
+        assert!(shown.ends_with("too large to show.]\n"));
+        accept(&r.root, &s, &["huge.txt".into()]).unwrap();
+        assert_eq!(text(r.root.join("huge.txt")).len(), huge.len());
+        assert!(diff(&r.root, Some("huge.txt")).unwrap().len() < MAX_DIFF + 100);
+    }
+
+    #[test]
+    fn each_file_that_no_longer_fits_is_named() {
+        let r = repo();
+        let lines: String = (0..40).map(|n| format!("{n}\n")).collect();
+        for n in 0..30 {
+            fs::write(r.root.join(format!("{n}.txt")), &lines).unwrap();
+        }
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        for n in 0..30 {
+            let theirs = lines.replace("\n20\n", "\ntheirs\n");
+            fs::write(s.root.join(format!("{n}.txt")), theirs).unwrap();
+        }
+        fs::write(s.root.join("naïve new.txt"), "theirs\n").unwrap();
+        // The person changed the same line in ten files, and another in ten more.
+        for n in 0..20 {
+            let line = if n < 10 { "\n20\n" } else { "\n1\n" };
+            let mine = lines.replace(line, "\nmine\n");
+            fs::write(r.root.join(format!("{n}.txt")), mine).unwrap();
+        }
+        fs::write(r.root.join("naïve new.txt"), "mine\n").unwrap();
+
+        let paths: Vec<String> = proposal_files(&s)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.path)
+            .collect();
+        assert_eq!(paths.len(), 31);
+        for (path, fit) in paths.iter().zip(check_fits(&r.root, &s, &paths).unwrap()) {
+            let expected = match path.trim_end_matches(".txt").parse::<u32>() {
+                Err(_) | Ok(0..10) => "conflict",
+                Ok(10..20) => "changed",
+                Ok(_) => "clean",
+            };
+            assert_eq!(fit, expected, "{path}");
+        }
     }
 }

@@ -277,8 +277,39 @@ fn the_rules_that_are_shown_are_the_rules_that_are_sent() {
     assert_eq!(build(true).as_deref(), Some(shown("build", true)));
     assert_eq!((build(false), shown("build", false)), (None, ""));
     assert!(run_rules("other".into(), false).is_err());
-    // A `.cmd` installation gets them through a shell, which these would break.
-    for text in [shown("ask", false), shown("build", true)] {
-        assert!(!text.contains(['\n', '"', '%', '(', ')', '&', '|', '<', '>', '^']));
+}
+
+/// npm installs a `.cmd` file, which gets its arguments through a shell.
+#[cfg(windows)]
+#[test]
+fn the_rules_also_reach_an_agent_that_npm_installed() {
+    let w = World::new();
+    let seen = w.at("seen");
+    let program = w.script(&[&format!(">\"{}\" echo %*", seen.display())]);
+    let lead = claude_build_args(Path::new("x"), Some("opus"), true);
+    for (args, rules) in [
+        (ask::claude_ask_args(Some("opus")), ask::ASK_RULES),
+        (lead, delegate::LEAD_PROMPT),
+    ] {
+        assert!(quiet(&program).args(args).status().unwrap().success());
+        let seen = read(&seen);
+        assert!(seen.contains(&format!("\"{rules}\"")), "{seen}");
+        assert!(seen.contains("--model opus"), "{seen}");
     }
+}
+
+#[test]
+fn a_message_does_not_follow_a_conversation_that_was_just_moved() {
+    let w = World::new();
+    let t = w.thread();
+    let before = w.ask(&t, PathBuf::new());
+    w.sql(&format!(
+        "INSERT INTO workspaces VALUES ('other', 'Other', 'C:\\x', 0, 1, 1);
+         UPDATE threads SET workspace_id = 'other' WHERE id = '{t}'"
+    ));
+    let e = start_ask(&w.core, before).unwrap_err().to_string();
+    assert!(e.contains("moved to another project"), "{e}");
+    assert!(!w.agents.any(|_, _| true));
+    let saved = threads::open_thread(&w.store, &w.agents, "other", &t).unwrap();
+    assert!(saved.runs.is_empty());
 }

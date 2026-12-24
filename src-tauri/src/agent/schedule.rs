@@ -30,6 +30,8 @@ use std::{
 const MAX_TRANSCRIPT: usize = 4 * 1024 * 1024;
 const MAX_ITEMS: usize = 20_000;
 const MAX_TOOL_NAME: usize = 200;
+/// Far more than an agent asks at once, and few enough to look through.
+const MAX_QUESTIONS: usize = 50;
 
 /// What the interface is told.
 pub enum Out {
@@ -101,7 +103,7 @@ pub struct LiveRun {
     cancelled: bool,
     /// Its end is being written down. Nothing else may happen to it.
     ending: bool,
-    /// Tells that its row exists and that it may be started.
+    /// Starts it. Set once its row is saved, and taken by whoever starts or ends it.
     starter: Option<Starter>,
     process: Option<Arc<Tree>>,
     /// The way to answer each open question. None while an answer is being saved.
@@ -702,14 +704,18 @@ impl Agents {
 
     /* Questions ------------------------------------------------------------ */
 
-    /// Asks the person and blocks until they answer. Anything else is a refusal.
+    /// Asks the person and blocks until they answer. Anything else is a refusal,
+    /// also what is too long to be shown in full.
     pub fn ask(&self, store: &Store, run_id: &str, question: Question) -> bool {
         if self.stopping(run_id) {
             return false;
         }
         let request = new_id();
         let name: String = question.name.chars().take(MAX_TOOL_NAME).collect();
-        let detail = protocol::describe(&name, &question.input);
+        let name = protocol::visible(&name);
+        let Some(detail) = protocol::in_full(&question.name, &question.input) else {
+            return false;
+        };
         let saved = store.conn().execute(
             "INSERT INTO approvals (id, run_id, name, detail, asked_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![request, run_id, name, detail, now_ms()],
@@ -737,7 +743,11 @@ impl Agents {
         if s.closing {
             return false;
         }
-        let Some(live) = s.runs.get_mut(run_id).filter(|l| l.open()) else {
+        let Some(live) = s
+            .runs
+            .get_mut(run_id)
+            .filter(|l| l.open() && l.questions.len() < MAX_QUESTIONS)
+        else {
             return false;
         };
         live.questions.insert(request.into(), Some(tell));
