@@ -1,0 +1,74 @@
+/* Design tokens. Components use these names, never raw colours. */
+:root {
+  color-scheme: light;
+  --ink: #1f1f1e;
+  --ink-2: #5a5a57;
+  --ink-3: #747470;
+  --ground: #d8d8d6;
+  --chrome: #e6e6e3;
+  --surface: #fafaf7;
+  --raised: #ffffff;
+  --line: rgb(31 31 30 / 0.12);
+  --hover: rgb(31 31 30 / 0.06);
+  --press: rgb(31 31 30 / 0.1);
+  /* Saturated blue is reserved for the primary action and focus. */
+  --accent: #1463e6;
+  --on-accent: #ffffff;
+  --danger: #b3261e;
+  --added: #1d6b3a;
+  --removed: #a12c23;
+
+  /* Floating charcoal controls keep the same material in both themes. */
+  --float: rgb(38 38 38 / 0.92);
+  --float-solid: #262626;
+  --float-ink: #f6f6f4;
+  --float-ink-2: #b5b5b1;
+  --float-edge: rgb(255 255 255 / 0.16);
+  --float-shadow: 0 12px 32px rgb(0 0 0 / 0.22), 0 2px 6px rgb(0 0 0 / 0.16);
+
+  --font-ui: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --font-code: "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
+  /* Identity and greetings only. */
+  --font-serif: "Newsreader Variable", Georgia, serif;
+
+  --text-s: 12px;
+  --text-m: 13px;
+  --text-l: 15px;
+  --space: 4px;
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 14px;
+  --toolbar: 44px;
+  --control: 30px;
+  --quick: 150ms;
+  --slow: 220ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #ecebe7;
+  --ink-2: #b0afaa;
+  --ink-3: #92918c;
+  --ground: #1a1a1a;
+  --chrome: #222221;
+  --surface: #1c1c1b;
+  --raised: #2a2a29;
+  --line: rgb(255 255 255 / 0.11);
+  --hover: rgb(255 255 255 / 0.07);
+  --press: rgb(255 255 255 / 0.12);
+  --accent: #6ea3ff;
+  --on-accent: #0c1c38;
+  --danger: #ff9a90;
+  --added: #7fd09b;
+  --removed: #ff9a90;
+  --float: rgb(48 48 47 / 0.94);
+  --float-solid: #30302f;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --quick: 0ms;
+    --slow: 0ms;
+  }
+}

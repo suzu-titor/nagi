@@ -1,0 +1,64 @@
+use serde::{ser::SerializeStruct, Serialize, Serializer};
+
+pub type Result<T> = std::result::Result<T, AppError>;
+
+/// Errors that cross IPC as `{ code, message }`. Messages are shown to people,
+/// so they must be plain and must not contain secrets.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Forbidden(String),
+    #[error("This file changed on disk since you opened it.")]
+    ChangedOnDisk,
+    #[error("Allow this project to run code first.")]
+    Untrusted,
+    #[error("{0}")]
+    Unavailable(String),
+    #[error("Nagi could not read or write its saved data: {0}")]
+    Database(#[from] rusqlite::Error),
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Internal(String),
+}
+
+impl AppError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NotFound(_) => "not_found",
+            Self::Invalid(_) => "invalid",
+            Self::Forbidden(_) => "forbidden",
+            Self::ChangedOnDisk => "changed_on_disk",
+            Self::Untrusted => "untrusted",
+            Self::Unavailable(_) => "unavailable",
+            Self::Database(_) => "database",
+            Self::Io(_) => "io",
+            Self::Internal(_) => "internal",
+        }
+    }
+}
+
+impl From<tauri::Error> for AppError {
+    fn from(e: tauri::Error) -> Self {
+        Self::Internal(e.to_string())
+    }
+}
+
+impl From<serde_json::Error> for AppError {
+    fn from(e: serde_json::Error) -> Self {
+        Self::Invalid(e.to_string())
+    }
+}
+
+impl Serialize for AppError {
+    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        let mut out = s.serialize_struct("AppError", 2)?;
+        out.serialize_field("code", self.code())?;
+        out.serialize_field("message", &self.to_string())?;
+        out.end()
+    }
+}

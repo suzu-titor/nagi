@@ -1,0 +1,33 @@
+# dependencies and builds
+node_modules/
+dist/
+target/
+src-tauri/gen/schemas/
+*.tsbuildinfo
+coverage/
+# installers and archives
+*.msi
+*.exe
+*.zip
+# local databases, logs, secrets
+*.db
+*.db-*
+*.sqlite*
+*.log
+.env
+.env.*
+*.pem
+*.key
+# private working state: checkpoints, briefs, reports, screenshots, agent traces
+.local/
+.claude/
+.codex/
+.cursor/
+.grok/
+.t3/
+test-results/
+# editors and OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

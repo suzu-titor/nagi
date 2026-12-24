@@ -1,0 +1,88 @@
+//! Nagi's native core. See docs/ARCHITECTURE.md for the trust boundaries.
+pub mod agent;
+pub mod browser;
+pub mod error;
+pub mod files;
+pub mod git;
+pub mod notes;
+pub mod preview;
+pub mod store;
+pub mod terminal;
+pub mod workspace;
+
+use store::Store;
+use tauri::{
+    ipc::Invoke, webview::WebviewBuilder, window::WindowBuilder, LogicalPosition, LogicalSize,
+    Manager, WebviewUrl, Wry,
+};
+
+pub const MAIN_WINDOW: &str = "main";
+/// The only webview allowed to call native commands. Pages use other labels.
+pub const UI_WEBVIEW: &str = "ui";
+
+/// Second line of defence behind Tauri's capability check: commands from any
+/// webview except the trusted UI are refused before they are dispatched.
+fn guarded(
+    handler: impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if invoke.message.webview_ref().label() != UI_WEBVIEW {
+            invoke.resolver.reject("forbidden");
+            return true;
+        }
+        handler(invoke)
+    }
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_window(MAIN_WINDOW) {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .manage(terminal::Terminals::default())
+        .invoke_handler(guarded(tauri::generate_handler![
+            files::file_list,
+            files::file_read,
+            files::file_write,
+            git::git_status,
+            git::git_diff,
+            terminal::terminal_open,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_close,
+        ]))
+        .setup(|app| {
+            // NAGI_DATA_DIR lets tests and demos run without touching real data.
+            let data = match std::env::var_os("NAGI_DATA_DIR") {
+                Some(dir) => dir.into(),
+                None => app.path().app_local_data_dir()?,
+            };
+            std::fs::create_dir_all(&data)?;
+            app.manage(Store::open(&data.join("nagi.db"))?);
+
+            let window = WindowBuilder::new(app, MAIN_WINDOW)
+                .title("nagi")
+                .inner_size(1280.0, 800.0)
+                .min_inner_size(520.0, 420.0)
+                .build()?;
+            window.add_child(
+                WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
+                    .data_directory(data.join("ui"))
+                    .auto_resize(),
+                LogicalPosition::new(0.0, 0.0),
+                LogicalSize::new(1280.0, 800.0),
+            )?;
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("Nagi could not start")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<terminal::Terminals>().close_all();
+            }
+        });
+}
