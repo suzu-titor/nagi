@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { overlays, runtime } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
+import { settling } from "../../ui/motion";
 import "./browser.css";
 
 // Keep a previous mount's delayed hide ahead of a replacement mount's show.
@@ -74,6 +75,8 @@ export function BrowserPane(props: { tabId: string }) {
         !covered && !document.hidden && !error() && width >= 1 && height >= 1 && x >= 0 && y >= 0;
       const key = [x, y, width, height, devicePixelRatio].join(",");
       if (show === visible && (!show || last === key)) return;
+      // A panel is still on its way out: the page grows once it has gone.
+      if (show && visible && settling()) return;
       busy = true;
       void queue(id, async () => {
         if (disposed) return;
@@ -113,6 +116,7 @@ export function BrowserPane(props: { tabId: string }) {
     document.addEventListener("transitionend", wake);
     createEffect(() => {
       overlays();
+      settling();
       error();
       wake();
     });

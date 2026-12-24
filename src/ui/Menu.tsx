@@ -1,5 +1,6 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Icon, type IconName } from "./Icon";
+import { leave } from "./motion";
 import { holdOverlay } from "./overlay";
 
 export type MenuItem =
@@ -78,10 +79,13 @@ function MenuSurface(props: { menu: OpenMenu }) {
   onMount(() => {
     const box = root.getBoundingClientRect();
     const x = props.menu.right === undefined ? props.menu.x : props.menu.right - box.width;
-    setSpot({
+    const at = {
       x: Math.max(8, Math.min(x, innerWidth - box.width - 8)),
       y: Math.max(8, Math.min(props.menu.y, innerHeight - box.height - 8)),
-    });
+    };
+    setSpot(at);
+    // It grows out of the button or the pointer, wherever it had to be put.
+    root.style.transformOrigin = `${(props.menu.right ?? props.menu.x) - at.x}px ${props.menu.y - at.y}px`;
     (rows().find((r) => r.getAttribute("aria-checked") === "true") ?? rows()[0])?.focus();
     const outside = (e: Event) => {
       if (!root.contains(e.target as Node)) closeMenu();
@@ -96,6 +100,8 @@ function MenuSurface(props: { menu: OpenMenu }) {
       removeEventListener("resize", closeMenu);
     });
   });
+
+  onCleanup(() => leave(root, { opacity: 0, scale: "0.97" }, { overlay: true }));
 
   const key = (e: KeyboardEvent) => {
     const list = rows();

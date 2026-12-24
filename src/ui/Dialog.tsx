@@ -1,5 +1,6 @@
 import { createUniqueId, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { IconButton } from "./Button";
+import { leave } from "./motion";
 import { holdOverlay } from "./overlay";
 
 interface DialogProps {
@@ -21,6 +22,7 @@ function Surface(props: DialogProps) {
     root.querySelector<HTMLElement>("[autofocus]")?.focus();
   });
   onCleanup(() => {
+    leave(root, { opacity: 0, scale: "0.98" }, { overlay: true });
     if (root.open) root.close();
     back?.focus?.({ preventScroll: true });
   });

@@ -1,7 +1,7 @@
-import { createEffect, createSignal, on, Show, untrack } from "solid-js";
+import { createComputed, createEffect, createSignal, on, Show, untrack } from "solid-js";
 import { session } from "../../lib/app-state";
 import { AppError } from "../../lib/ipc";
-import { Button } from "../../ui";
+import { Button, leave, play, useSwapIn } from "../../ui";
 import { editorLink } from "./editor-link";
 import { Library } from "./library";
 import { PageView } from "./PageView";
@@ -60,6 +60,51 @@ export function Notebook(props: {
       else setError(cause instanceof AppError ? cause.message : "The pages could not be loaded.");
     }
   };
+
+  /** The chosen book lifts off the shelf and swings open while its page comes up. */
+  const openBook = (id: string) => {
+    const book = root?.querySelector<HTMLElement>(`[data-book="${CSS.escape(id)}"] .book`);
+    if (!book) return;
+    const from = book.getBoundingClientRect();
+    const pane = root.getBoundingClientRect();
+    const dx = pane.left + pane.width * 0.3 - (from.left + from.width / 2);
+    const dy = pane.top + pane.height * 0.4 - (from.top + from.height / 2);
+    leave(
+      book,
+      {
+        opacity: 0,
+        transform: `perspective(1200px) translate(${dx}px, ${dy}px) scale(1.5) rotateY(-80deg)`,
+      },
+      { time: "--t-book", ease: "--ease", origin: "0 50%" },
+    );
+  };
+  // Before the shelf is taken down, while the book can still be seen.
+  createComputed(
+    on(
+      () => session.openNotebookId,
+      (id, before) => {
+        if (id && !before) openBook(id);
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      () => session.openNotebookId,
+      (id, before) => {
+        if (!!id === !!before) return;
+        const next = root.querySelector(id ? ".nb-open" : ".nb-library");
+        const from = id ? { opacity: 0, translate: "0 10px" } : { opacity: 0, scale: "1.02" };
+        if (next) play(next, [from, { opacity: 1, translate: "0 0", scale: "1" }], "--t-book");
+      },
+      { defer: true },
+    ),
+  );
+  useSwapIn(
+    () => root.querySelector(".nb-page"),
+    () => session.openNoteId,
+    [{ opacity: 0.2 }, { opacity: 1 }],
+  );
 
   createEffect(
     on(

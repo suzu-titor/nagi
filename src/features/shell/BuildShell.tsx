@@ -1,7 +1,7 @@
 import { createEffect, Show } from "solid-js";
 import { saveSession, session } from "../../lib/app-state";
 import { defaultSession } from "../../lib/session";
-import { modalOpen, type Segment, Segmented, Splitter } from "../../ui";
+import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useSwapIn } from "../../ui";
 import { createGitSummary } from "../build";
 import { conversation, focusComposer } from "../conversation";
 import { BrowserTool, shownPage } from "./BrowserTool";
@@ -57,6 +57,21 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
   };
   const railShown = () => props.shown && (narrow() ? narrowPane() === "tabs" : panels().railOpen);
   const split = () => !single() && !!tool();
+
+  let toolPane!: HTMLElement;
+  const slides = () => props.shown && !narrow();
+  panelMotion({
+    open: () => !!railShown(),
+    active: slides,
+    el: () => root?.querySelector<HTMLElement>(".bw-row > .sb"),
+    edge: "left",
+  });
+  panelMotion({ open: () => split(), active: slides, el: () => toolPane, edge: "right" });
+  useSwapIn(
+    () => toolPane,
+    () => session.buildTool,
+    [{ opacity: 0.3 }, { opacity: 1 }],
+  );
 
   const talkRange = () => [MIN_TALK, Math.floor((area() - GUTTER) / 2)] as const;
   const talkWidth = () => {
@@ -177,6 +192,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
               />
             </Show>
             <section
+              ref={toolPane}
               class="bw-tool"
               data-region="tool"
               data-page={

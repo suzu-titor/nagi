@@ -37,7 +37,6 @@
 }
 .diff summary > .ui-icon {
   color: var(--ink-3);
-  transition: rotate var(--quick) var(--ease);
 }
 .diff [open] > summary > .ui-icon {
   rotate: 90deg;

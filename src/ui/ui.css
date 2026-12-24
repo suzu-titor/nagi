@@ -15,7 +15,6 @@
   border-radius: var(--radius-s);
   font-weight: 500;
   white-space: nowrap;
-  transition: background var(--quick) var(--ease);
 }
 .ui-button[data-kind="primary"] {
   background: var(--accent);
@@ -50,9 +49,6 @@
   height: var(--control);
   border-radius: var(--radius-s);
   color: var(--ink-2);
-  transition:
-    background var(--quick) var(--ease),
-    color var(--quick) var(--ease);
 }
 .ui-icon-button:hover:enabled {
   background: var(--hover);
@@ -79,9 +75,6 @@
   font-size: var(--text-s);
   font-weight: 500;
   white-space: nowrap;
-  transition:
-    background var(--quick) var(--ease),
-    color var(--quick) var(--ease);
 }
 .ui-segmented[data-look="inset"] {
   padding: 2px;
@@ -171,7 +164,6 @@
   position: absolute;
   border-radius: 2px;
   background: transparent;
-  transition: background var(--quick) var(--ease);
 }
 .ui-splitter[aria-orientation="vertical"]::after {
   inset: 0 2px;
@@ -231,7 +223,6 @@
   padding: 6px;
   border-radius: 16px;
   outline: 0;
-  animation: ui-appear var(--quick) var(--ease);
 }
 .ui-menu button {
   display: flex;
@@ -286,12 +277,6 @@
   color: var(--float-ink-2);
   font-size: var(--text-s);
 }
-@keyframes ui-appear {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
 
 /* Dialogs and the palette */
 .ui-dialog:not([open]),
@@ -319,7 +304,6 @@
   max-height: calc(100vh - 48px);
   border-radius: 20px;
   overflow: hidden;
-  animation: ui-appear var(--slow) var(--ease);
 }
 .ui-dialog[data-size="medium"][open] {
   width: min(600px, calc(100vw - 32px));
@@ -356,7 +340,6 @@
   width: min(600px, calc(100vw - 32px));
   margin: 72px auto auto;
   overflow: visible;
-  animation: ui-appear var(--quick) var(--ease);
 }
 .ui-palette-body {
   border-radius: 20px;
@@ -469,7 +452,6 @@
   box-shadow:
     var(--float-edge),
     0 2px 6px rgb(16 16 17 / 0.18);
-  animation: ui-appear var(--slow) var(--ease);
 }
 .ui-toast > span {
   overflow: hidden;
@@ -515,7 +497,6 @@
   margin: 0;
   border-radius: 10px;
   background: var(--control-line);
-  transition: background var(--quick) var(--ease);
 }
 .ui-switch::after {
   content: "";
@@ -526,7 +507,6 @@
   height: 14px;
   border-radius: 50%;
   background: #fff;
-  transition: transform var(--quick) var(--ease);
 }
 .ui-switch:checked {
   background: var(--ink);
