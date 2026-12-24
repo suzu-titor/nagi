@@ -8,6 +8,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js";
+import { session } from "../../lib/app-state";
 import type { ContextAttachment, Note, Notebook, PageSource } from "../../lib/contracts";
 import { Button, Icon, IconButton, type MenuItem, openMenu, showToast } from "../../ui";
 import { noteToAttachment, prepareBuild, reveal, stopReveal } from "../conversation";
@@ -48,6 +49,8 @@ export function PageView(props: PageViewProps) {
     try {
       const { workspaceId, id: notebookId } = props.book;
       const made = await createPage({ workspaceId, notebookId, title: "" });
+      // Another notebook may have been opened meanwhile. The page waits in its own.
+      if (session.openNotebookId !== notebookId) return;
       setFresh(made.id);
       open(made.id);
     } catch (cause) {

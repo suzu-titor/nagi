@@ -83,11 +83,18 @@ export async function loadNotebooks(workspaceId: string): Promise<void> {
 let pageLoads = 0;
 export async function loadPages(workspaceId: string, notebookId: string): Promise<void> {
   pageLoads += 1;
+/** The number of the load that is under way, if any. */
+let pageLoad = 0;
   const mine = pageLoads;
-  const list = await call("note_list", { workspaceId, notebookId });
-  if (mine !== pageLoads) return;
-  setPages(reconcile(list.map(withLatest), { key: "id" }));
-  setLoadedNotebook(notebookId);
+  pageLoad = mine;
+  try {
+    const list = await call("note_list", { workspaceId, notebookId });
+    if (mine !== pageLoads) return;
+    setPages(reconcile(list.map(withLatest), { key: "id" }));
+    setLoadedNotebook(notebookId);
+  } finally {
+    if (pageLoad === mine) pageLoad = 0;
+  }
 }
 
 /** Forgets what is on screen. Unsaved text is still being saved. */
@@ -138,8 +145,11 @@ export async function createPage(request: {
   sources?: PageSource[];
 }): Promise<Note> {
   const note = await call("note_create", { body: "", sources: [], ...request });
-  if (note.notebookId === loadedNotebook()) setPages(pages.length, note);
-  else if (note.notebookId === session.openNotebookId) {
+  const { workspaceId, notebookId } = note;
+  const shown = notebookId === loadedNotebook();
+  // A list that arrived meanwhile may have it already.
+  if (shown && !pages.some((p) => p.id === note.id)) setPages(pages.length, note);
+  if (notebookId === session.openNotebookId && (pageLoad || !shown)) {
     // A list that is on its way may have left before this page existed.
     await loadPages(note.workspaceId, note.notebookId).catch(() => {});
   }
