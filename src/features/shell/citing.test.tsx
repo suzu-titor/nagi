@@ -19,7 +19,11 @@ vi.mock("../../lib/ipc", async (original) =>
 
 const { default: App } = await import("../../App");
 // The window loads these after the first screen. Here they are ready from the start.
-await Promise.all([import("../conversation/Conversation"), import("../notebook/Notebook")]);
+await Promise.all([
+  import("../conversation/Conversation"),
+  import("../notebook/Notebook"),
+  import("../notebook/editor/PageEditor"),
+]);
 const { closeWorkspace, openWorkspace, session, setSession, tabs } = await import(
   "../../lib/app-state"
 );
@@ -192,7 +196,7 @@ describe("a citation on a notebook page", () => {
     await open();
     setSession({ openNotebookId: "book", openNoteId: "note" });
     setSession("panels", "browse", "rightPanel", "notebook");
-    return screen.findByRole("button", { name: marked }, { timeout: 9_000 });
+    return screen.findByRole("button", { name: marked });
   };
 
   it("finds the open tab with that page and shows the passage, beside the notebook", async () => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, configure, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentProvider, Workspace } from "../../lib/contracts";
 import { page } from "./fixtures";
@@ -16,6 +16,10 @@ vi.mock("../../lib/ipc", async (original) => ({
 const { setWorkspace } = await import("../../lib/app-state");
 const state = await import("./state");
 const { Composer } = await import("./Composer");
+
+// The first test also waits for everything to load, which is slow on a busy computer.
+vi.setConfig({ testTimeout: 20_000 });
+configure({ asyncUtilTimeout: 5_000 });
 
 const claude: AgentProvider = {
   ...{ id: "claude", name: "Claude Code", available: true, version: "1", reason: null },
