@@ -71,6 +71,7 @@ export interface TabRuntime {
   id: string;
   url: string;
   title: string;
+  favicon: string | null;
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;

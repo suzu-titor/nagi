@@ -16,11 +16,33 @@ const WORDS = {
   pinnedSites: { add: "Pin a site", edit: "Edit pinned site" },
 };
 
-export function SiteMark(props: { url: string; title: string; large?: boolean }) {
+/** The site's own icon when the page has one, otherwise its first letter. */
+export function SiteMark(props: {
+  url: string;
+  title: string;
+  icon?: string | null;
+  large?: boolean;
+}) {
+  const [broken, setBroken] = createSignal<string>();
   return (
-    <span class="sh-mark" data-large={props.large ? "" : undefined} aria-hidden="true">
-      {siteLetter(props.url, props.title)}
-    </span>
+    <Show
+      when={props.icon && props.icon !== broken() && props.icon}
+      fallback={
+        <span class="sh-mark" data-large={props.large ? "" : undefined} aria-hidden="true">
+          {siteLetter(props.url, props.title)}
+        </span>
+      }
+    >
+      {(src) => (
+        <img
+          class="sh-site-icon"
+          src={src()}
+          alt=""
+          draggable={false}
+          onError={() => setBroken(src())}
+        />
+      )}
+    </Show>
   );
 }
 

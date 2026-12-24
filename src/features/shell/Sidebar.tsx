@@ -193,7 +193,11 @@ function TabList(props: { onSelect: (id: string) => void; actions: ShellActions 
                       when={(runtime[tab.id]?.url ?? tab.url) !== NEW_TAB}
                       fallback={<Icon name="browse" />}
                     >
-                      <SiteMark url={runtime[tab.id]?.url ?? tab.url} title={tab.title} />
+                      <SiteMark
+                        url={runtime[tab.id]?.url ?? tab.url}
+                        title={tab.title}
+                        icon={runtime[tab.id]?.favicon}
+                      />
                     </Show>
                   </Show>
                   <span class="sb-label">{tabTitle(tab)}</span>

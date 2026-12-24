@@ -298,6 +298,12 @@
   font-weight: 650;
   line-height: 1;
 }
+.sh-site-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
 .sh-mark[data-large] {
   width: 48px;
   height: 48px;

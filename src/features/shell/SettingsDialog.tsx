@@ -189,7 +189,7 @@ function Content(props: { settings: Settings; edit: (edit: SiteEdit) => void }) 
         <Row
           label="Put background tabs to sleep"
           for={suspend}
-          note="Frees memory. A sleeping tab reloads when you return to it."
+          note="Pauses them, and later frees their memory. A tab may reload when you return to it."
         >
           <select
             id={suspend}
