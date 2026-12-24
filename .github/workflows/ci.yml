@@ -51,5 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: nagi-windows-unsigned
-          path: src-tauri/target/release/bundle/nsis/*.exe
+          path: |
+            src-tauri/target/release/nagi.exe
+            src-tauri/target/release/bundle/nsis/*.exe
           retention-days: 7
