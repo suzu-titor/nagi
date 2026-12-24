@@ -41,11 +41,59 @@ part(
       assert.match((await ui.lastRun(project.id, "failed")).message, /Please log in/);
     });
 
-    await step("a killed app comes back with drafts, and nothing runs again", async () => {
+    /** Starts a run that stays busy, and returns the processes it started. */
+    const busyRun = async () => {
       const waiting = run.agent("waiting").length;
       await fresh("[simulate: wait] Tidy the harbour page.", "Build");
       await until(() => run.agent("waiting").length > waiting, "the busy agent", 30_000);
-      const busy = run.agent("run").at(-1);
+      const started = run.agent("run").at(-1);
+      const pids = [started.pid, started.parent, run.agent("bridge").at(-1).pid];
+      assert.ok(pids.every(alive), "the agent, its launcher and the approval bridge are running");
+      return pids;
+    };
+    const clean = () => assert.equal(git(project.path, "status", "--porcelain"), "");
+
+    await step("a refused permission changes nothing", async () => {
+      await fresh("Add a line to the harbour page.", "Build");
+      await ui.button("Don't allow").click({ timeout: 30_000 });
+      const done = await ui.lastRun(project.id);
+      assert.equal(done.review, "none");
+      assert.equal(run.agent("decision").at(-1).behavior, "deny");
+      await ui.messages().getByText("No files were changed").waitFor();
+      clean();
+      assert.equal(run.workingCopies().length, 0);
+    });
+
+    await step("a run can be stopped, and leaves the project alone", async () => {
+      const pids = await busyRun();
+      await ui.stop().click();
+      const cancelled = await ui.lastRun(project.id, "cancelled");
+      await until(() => !pids.some(alive), "the agent's processes to end");
+      await ui.send().waitFor();
+      assert.equal(cancelled.review, "open");
+      clean();
+      await ui.button("Discard changes").click();
+      await until(() => run.workingCopies().length === 0, "the working copy to go");
+    });
+
+    await step("a killed app comes back with drafts, and nothing runs again", async () => {
+      const note = await run.app.invoke("note_create", {
+        workspaceId: project.id,
+        notebookId: null,
+        title: "Before",
+        body: "one",
+        sources: [],
+      });
+      await ui.showNotebook();
+      await ui.openNote("Before");
+      await ui.noteTitle().fill("Typed just before the crash");
+      const notes = () =>
+        run.app.invoke("note_list", { workspaceId: project.id, notebookId: null });
+      await until(
+        async () => (await notes()).some((n) => n.title === "Typed just before the crash"),
+        "the note to save itself",
+      );
+      const pids = await busyRun();
       await ui.box("Build").fill("Unsent when it crashed");
       await until(
         async () => (await ui.thread(project.id)).draft.text === "Unsent when it crashed",
@@ -53,7 +101,7 @@ part(
       );
       const started = run.agent("run").length;
       await run.kill();
-      await until(() => !alive(busy.pid), "the agent to end with the app");
+      await until(() => !pids.some(alive), "the agent's processes to end with the app");
       await run.start();
       await ui.openProject(project.name);
       await ui.showConversation();
@@ -63,6 +111,8 @@ part(
       assert.equal(last.message, "Nagi closed while this was running.");
       assert.equal(last.review, "open");
       assert.equal(content.draft.text, "Unsent when it crashed");
+      const kept = (await notes()).find((n) => n.id === note.id);
+      assert.equal(kept.title, "Typed just before the crash");
       await ui.proposal().waitFor();
       // Time for anything that would start by itself to do so.
       await sleep(1_500);

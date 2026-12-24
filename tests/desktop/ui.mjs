@@ -130,6 +130,7 @@ export function screen(run) {
       if (!(await notebook.isVisible())) await button("Notebook").click();
       await notebook.waitFor();
     },
+    openNote: (title) => page().getByRole("button", { name: title }).first().click(),
     noteBody: () => page().getByRole("textbox", { name: "Note body" }),
     noteTitle: () => page().getByRole("textbox", { name: "Note title" }),
     /** Whatever the notebook asks after "Save to notebook": take its default. */
