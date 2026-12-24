@@ -4,7 +4,7 @@ import type { AgentRun } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import type { ConversationProps } from "./Conversation";
-import { toNote } from "./citations";
+import { briefFrom, toNote } from "./citations";
 import { HandOver, type Helper, HelperList } from "./Helpers";
 import { Proposal } from "./Proposal";
 import { Reply } from "./Reply";
@@ -23,6 +23,8 @@ export function RunView(props: {
   const [sent, setSent] = createSignal(false);
   const [handing, setHanding] = createSignal(false);
   const active = () => isActive(props.run.state);
+  /** Set when it was still going as it came on screen, so what arrives is shown arriving. */
+  const live = isActive(props.run.state);
   const reply = () => replyText(props.run);
   /** The exact text, fetched only when someone wants to see it. */
   const [prompt] = createResource(
@@ -47,10 +49,7 @@ export function RunView(props: {
     showToast("Copied");
   };
   const build = () => {
-    const { body, sources } = toNote(reply(), props.run.context);
-    prepareBuild([
-      { kind: "note", id: props.run.id, title: firstLine(props.run.text), content: body, sources },
-    ]);
+    prepareBuild([briefFrom(props.run)]);
     props.surface.onBuild();
   };
   const outcome = () => {
@@ -63,7 +62,7 @@ export function RunView(props: {
   };
 
   return (
-    <article class="cv-run" data-mode={props.run.mode}>
+    <article class="cv-run" data-mode={props.run.mode} data-live={live ? "" : undefined}>
       <div class="cv-mine">
         <p>{props.run.text}</p>
         <Show when={about().length > 0 || props.run.earlier.length > 0}>

@@ -35,7 +35,7 @@ const theme = EditorView.theme({
   ".cm-line": { padding: "0" },
   ".cm-cursor": { borderLeftColor: "var(--ink)", borderLeftWidth: "1.5px" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground":
-    { background: "var(--press)" },
+    { background: "var(--selection)" },
   ".cm-placeholder": { color: "var(--ink-3)" },
 });
 

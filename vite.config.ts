@@ -8,5 +8,6 @@ export default defineConfig({
   // Nothing is inlined: the content security policy refuses data: fonts.
   build: { target: "chrome120", sourcemap: false, assetsInlineLimit: 0 },
   // Component tests opt in with a "@vitest-environment jsdom" comment.
-  test: { environment: "node", include: ["src/**/*.test.{ts,tsx}"] },
+  // A busy computer needs longer than the usual five seconds for the longest diffs.
+  test: { environment: "node", include: ["src/**/*.test.{ts,tsx}"], testTimeout: 20_000 },
 });

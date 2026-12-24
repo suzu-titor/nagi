@@ -1,11 +1,23 @@
 import { createSignal, For, Show } from "solid-js";
+import { workspace } from "../../lib/app-state";
 import type { ThreadSummary } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { Button, Dialog, IconButton, type MenuItem, openMenu, showToast } from "../../ui";
+import {
+  Button,
+  Dialog,
+  IconButton,
+  type MenuItem,
+  openMenu,
+  showToast,
+  useGlide,
+  useListMotion,
+} from "../../ui";
 import { conversation, newThread, openThread, refreshList, threadId } from "../conversation";
 import { attempt } from "./data";
+import { askMove } from "./move";
 import { keepReason, threadWord } from "./threads";
 import { showTalk } from "./view";
+import { isBrowsing } from "./workspaces";
 
 /** An inline name. Enter or leaving keeps it, Escape puts the old one back. */
 export function RenameField(props: { title: string; onDone: (title: string | null) => void }) {
@@ -55,6 +67,9 @@ export function ThreadList(props: { label: string }) {
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [deleting, setDeleting] = createSignal<ThreadSummary | null>(null);
 
+  useGlide(() => list, threadId, ".sb-row[data-current]");
+  useListMotion(() => list);
+
   const word = (t: ThreadSummary) => threadWord(t, conversation.open);
   const listed = () => conversation.list.some((t) => t.id === threadId());
   const row = (id: string) =>
@@ -89,6 +104,15 @@ export function ThreadList(props: { label: string }) {
   const menu = (at: MouseEvent | HTMLElement, t: ThreadSummary) => {
     const items: MenuItem[] = [
       { label: "Rename", icon: "edit", hint: "F2", onSelect: () => setRenaming(t.id) },
+      ...(isBrowsing(workspace())
+        ? [
+            {
+              label: "Move to a project…",
+              icon: "folder" as const,
+              onSelect: () => askMove(t.id),
+            },
+          ]
+        : []),
       { label: "Delete", icon: "trash", hint: "Delete", onSelect: () => askDelete(t) },
     ];
     openMenu(at, t.title, items);

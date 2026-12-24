@@ -1,43 +1,81 @@
 /* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by component, and none of the flagged pairs set the same property on one element */
+/* Fills for what is pressed like a button, mixed from the ink so they hold on every surface. */
+:root {
+  --fill: color-mix(in srgb, var(--ink) 8%, transparent);
+  --fill-hover: color-mix(in srgb, var(--ink) 12%, transparent);
+  --fill-press: color-mix(in srgb, var(--ink) 17%, transparent);
+  /* A drawn tick. Lines made of borders lose their fractions of a pixel. */
+  --tick: polygon(4% 53%, 16% 41%, 38% 63%, 84% 12%, 97% 23%, 39% 88%);
+}
+
 .ui-icon {
   flex: none;
   display: block;
 }
 
-/* Buttons */
+/* Buttons: every kind says how it looks at rest, under the pointer and pressed */
 .ui-button {
+  --rest: transparent;
+  --over: var(--hover);
+  --down: var(--press);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
   height: 32px;
-  padding: 0 13px;
-  border-radius: var(--radius-s);
+  padding: 0 14px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--rest);
   font-weight: 500;
   white-space: nowrap;
-  transition: background var(--quick) var(--ease);
+}
+.ui-button:hover:enabled {
+  background: var(--over);
+}
+.ui-button:active:enabled {
+  background: var(--down);
 }
 .ui-button[data-kind="primary"] {
-  background: var(--accent);
+  --rest: var(--accent);
+  --over: var(--accent-hover);
+  --down: var(--accent-press);
   color: var(--on-accent);
-}
-.ui-button[data-kind="primary"]:hover:enabled {
-  background: var(--accent-hover);
-}
-.ui-button[data-kind="primary"]:focus-visible {
-  outline-offset: 2px;
+  /* Light on the upper edge and a trace of shadow: a key, not a printed patch. */
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    0 1px 2px rgb(16 16 17 / 0.16);
 }
 .ui-button[data-kind="plain"] {
-  background: var(--press);
+  --rest: var(--fill);
+  --over: var(--fill-hover);
+  --down: var(--fill-press);
 }
 .ui-button[data-kind="danger"] {
+  --over: color-mix(in srgb, var(--danger) 9%, transparent);
+  --down: color-mix(in srgb, var(--danger) 16%, transparent);
   color: var(--danger);
 }
-.ui-button:is([data-kind="plain"], [data-kind="quiet"], [data-kind="danger"]):hover:enabled {
-  background: color-mix(in srgb, var(--press), var(--hover));
+.ui-button:focus-visible {
+  outline-offset: 2px;
 }
+/* An icon sits closer to the edge than a letter does. */
+.ui-button:has(> .ui-icon:first-child) {
+  padding-left: 11px;
+}
+.ui-button[data-size="small"] {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-s);
+  corner-shape: round;
+}
+/* Out of use is a quiet tone, not a faded slab. */
 .ui-button:disabled {
-  opacity: 0.55;
+  color: var(--ink-3);
+}
+.ui-button:is([data-kind="primary"], [data-kind="plain"]):disabled {
+  background: var(--hover);
+  box-shadow: none;
 }
 .ui-icon-button {
   flex: none;
@@ -47,21 +85,24 @@
   height: var(--control);
   border-radius: var(--radius-s);
   color: var(--ink-2);
-  transition:
-    background var(--quick) var(--ease),
-    color var(--quick) var(--ease);
 }
 .ui-icon-button:hover:enabled {
   background: var(--hover);
   color: var(--ink);
 }
-.ui-icon-button:active:enabled,
 .ui-icon-button[aria-pressed="true"] {
-  background: var(--press);
+  background: var(--selected);
+  color: var(--ink);
+}
+.ui-icon-button[aria-pressed="true"]:hover:enabled {
+  background: var(--fill-hover);
+}
+.ui-icon-button:active:enabled {
+  background: var(--fill-press);
   color: var(--ink);
 }
 .ui-icon-button:disabled {
-  opacity: 0.5;
+  color: color-mix(in srgb, var(--ink-3) 55%, transparent);
 }
 
 /* Segmented */
@@ -76,25 +117,25 @@
   font-size: var(--text-s);
   font-weight: 500;
   white-space: nowrap;
-  transition:
-    background var(--quick) var(--ease),
-    color var(--quick) var(--ease);
 }
 .ui-segmented[data-look="inset"] {
   padding: 2px;
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--track);
 }
 .ui-segmented[data-look="inset"] button {
   height: 26px;
-  padding: 0 11px;
-  border-radius: 6px;
+  padding: 0 12px;
+  border-radius: 9px;
   color: var(--ink-2);
+}
+.ui-segmented[data-look="inset"] button:hover {
+  color: var(--ink);
 }
 .ui-segmented[data-look="inset"] [aria-checked="true"] {
   background: var(--thumb);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
+  box-shadow: var(--lift-small);
 }
 .ui-segmented[data-look="float"] {
   width: 100%;
@@ -106,7 +147,7 @@
   flex: 1 1 auto;
   height: 28px;
   padding: 0 6px;
-  border-radius: 14px;
+  border-radius: 15px;
   color: var(--float-ink-2);
 }
 .ui-segmented[data-look="float"] button:hover {
@@ -117,10 +158,10 @@
   color: var(--float-ink);
 }
 .ui-segmented[data-look="float"] button:focus-visible {
-  outline-color: #8ab5ff;
+  outline-color: var(--float-focus);
 }
 .ui-segmented[data-look="float"][data-stacked] {
-  border-radius: 25px;
+  border-radius: 24px;
 }
 .ui-segmented[data-stacked] button {
   flex: 1 1 0;
@@ -134,8 +175,8 @@
   gap: 2px;
 }
 .ui-segmented[data-look="text"] button {
-  height: 24px;
-  padding: 0 8px;
+  height: 26px;
+  padding: 0 9px;
   border-radius: var(--radius-s);
   color: var(--ink-3);
 }
@@ -143,7 +184,7 @@
   color: var(--ink);
 }
 .ui-segmented[data-look="text"] [aria-checked="true"] {
-  background: var(--press);
+  background: var(--selected);
   color: var(--ink);
 }
 
@@ -168,7 +209,6 @@
   position: absolute;
   border-radius: 2px;
   background: transparent;
-  transition: background var(--quick) var(--ease);
 }
 .ui-splitter[aria-orientation="vertical"]::after {
   inset: 0 2px;
@@ -183,7 +223,7 @@
   background: var(--focus);
 }
 
-/* Everything that floats shares one graphite material */
+/* Everything that floats shares one material */
 .ui-menu,
 .ui-dialog[open],
 .ui-palette-body,
@@ -217,7 +257,7 @@
 .ui-menu :focus-visible,
 .ui-palette :focus-visible,
 .ui-toast :focus-visible {
-  outline-color: #8ab5ff;
+  outline-color: var(--float-focus);
 }
 .ui-menu {
   position: fixed;
@@ -226,9 +266,9 @@
   max-height: calc(100vh - 16px);
   overflow: auto;
   padding: 6px;
-  border-radius: 16px;
+  border-radius: var(--radius-menu);
+  corner-shape: var(--curve);
   outline: 0;
-  animation: ui-appear var(--quick) var(--ease);
 }
 .ui-menu button {
   display: flex;
@@ -237,7 +277,8 @@
   width: 100%;
   height: 34px;
   padding: 0 14px 0 11px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-menu) - 6px);
+  corner-shape: var(--curve);
   text-align: left;
   outline: 0;
 }
@@ -245,17 +286,27 @@
   background: var(--float-hover);
 }
 .ui-menu button:focus-visible {
-  outline: 2px solid #8ab5ff;
+  outline: 2px solid var(--float-focus);
   outline-offset: -2px;
 }
+.ui-menu button:active:enabled {
+  background: color-mix(in srgb, var(--float-ink) 18%, transparent);
+}
 .ui-menu button:disabled {
-  opacity: 0.45;
+  color: var(--float-ink-2);
+  opacity: 0.7;
 }
 .ui-menu hr {
   height: 1px;
   margin: 6px 11px;
   border: 0;
   background: var(--float-line);
+}
+.ui-menu button > .ui-menu-icon {
+  color: var(--float-ink-2);
+}
+.ui-menu button:focus > .ui-menu-icon {
+  color: var(--float-ink);
 }
 .ui-menu-icon {
   flex: none;
@@ -283,12 +334,6 @@
   color: var(--float-ink-2);
   font-size: var(--text-s);
 }
-@keyframes ui-appear {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
 
 /* Dialogs and the palette */
 .ui-dialog:not([open]),
@@ -306,17 +351,17 @@
   border: 0;
 }
 .ui-dialog::backdrop {
-  background: rgb(18 22 32 / 0.3);
+  background: var(--scrim);
 }
 .ui-palette::backdrop {
-  background: rgb(18 22 32 / 0.1);
+  background: color-mix(in srgb, var(--scrim) 50%, transparent);
 }
 .ui-dialog[open] {
   width: min(440px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
+  corner-shape: var(--curve);
   overflow: hidden;
-  animation: ui-appear var(--slow) var(--ease);
 }
 .ui-dialog[data-size="medium"][open] {
   width: min(600px, calc(100vw - 32px));
@@ -330,7 +375,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 14px 10px 22px;
+  padding: 16px 16px 12px 24px;
 }
 .ui-dialog h2 {
   font-size: 16px;
@@ -339,13 +384,13 @@
 }
 .ui-dialog-content {
   overflow: auto;
-  padding: 0 22px 22px;
+  padding: 0 24px 24px;
 }
 .ui-dialog footer {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 0 22px 20px;
+  padding: 0 20px 20px;
 }
 
 /* Palette */
@@ -353,10 +398,10 @@
   width: min(600px, calc(100vw - 32px));
   margin: 72px auto auto;
   overflow: visible;
-  animation: ui-appear var(--quick) var(--ease);
 }
 .ui-palette-body {
-  border-radius: 20px;
+  border-radius: var(--radius-panel);
+  corner-shape: var(--curve);
   overflow: hidden;
 }
 .ui-palette-field {
@@ -385,7 +430,7 @@
   max-height: min(432px, calc(100vh - 170px));
   overflow: auto;
   padding: 6px 6px 10px;
-  scrollbar-color: #8a8a86 transparent;
+  scrollbar-color: color-mix(in srgb, var(--float-ink) 45%, transparent) transparent;
   /* Fades the last rows while there is more below. */
   mask-image: linear-gradient(#000 calc(100% - var(--more-below)), transparent);
   /* Longhand: the minifier folds a shorthand and its timeline into something browsers reject. */
@@ -409,8 +454,9 @@
   align-items: center;
   gap: 13px;
   height: 36px;
-  padding: 0 11px;
-  border-radius: 11px;
+  padding: 0 12px;
+  border-radius: calc(var(--radius-panel) - 6px);
+  corner-shape: var(--curve);
   outline: 0;
 }
 .ui-palette-row .ui-icon {
@@ -418,6 +464,9 @@
 }
 .ui-palette-row[aria-selected="true"] {
   background: var(--float-hover);
+}
+.ui-palette-row:active {
+  background: color-mix(in srgb, var(--float-ink) 18%, transparent);
 }
 .ui-palette-row[aria-selected="true"] .ui-icon {
   color: var(--float-ink);
@@ -452,6 +501,8 @@
   z-index: 60;
   top: 6px;
   left: 50%;
+  /* Half the window is all it would take by itself, because it starts in the middle. */
+  width: max-content;
   max-width: min(560px, calc(100vw - 24px));
   transform: translateX(-50%);
 }
@@ -465,8 +516,7 @@
   /* A wide shadow would stop dead where a native page begins. */
   box-shadow:
     var(--float-edge),
-    0 2px 6px rgb(14 19 33 / 0.18);
-  animation: ui-appear var(--slow) var(--ease);
+    0 2px 6px rgb(16 16 17 / 0.18);
 }
 .ui-toast > span {
   overflow: hidden;
@@ -483,7 +533,10 @@
   font-weight: 500;
 }
 .ui-toast-action:hover {
-  background: rgb(255 255 255 / 0.2);
+  background: color-mix(in srgb, var(--float-ink) 24%, transparent);
+}
+.ui-toast-action:active {
+  background: color-mix(in srgb, var(--float-ink) 14%, transparent);
 }
 .ui-toast .ui-icon-button {
   width: 24px;
@@ -495,40 +548,279 @@
   color: var(--float-ink);
 }
 
-/* Form controls */
-.ui-select {
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-s);
-  background: var(--raised);
+/*
+ * Form controls. The plain elements are styled here with no weight at all, so nothing
+ * falls back to the browser's own boxes and any class can still change them.
+ */
+:where(input:not([type="checkbox"], [type="radio"]), textarea) {
+  height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--field);
 }
+/* The caret already shows the place, so the ring is thin. */
+:where(input:not([type="checkbox"], [type="radio"]), textarea):focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+/* A field that stands by itself. One inside a larger box leaves the ring to the box. */
+.ui-field:focus-visible {
+  box-shadow: var(--halo);
+}
+:where(textarea) {
+  height: auto;
+  padding: 8px 11px;
+  line-height: 1.5;
+  resize: vertical;
+}
+:where(input, textarea):disabled {
+  color: var(--ink-3);
+}
+/* The browser's own cross is blue. */
+[type="search"]::-webkit-search-cancel-button {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background:
+    linear-gradient(45deg, transparent 46%, var(--ink-3) 46% 54%, transparent 54%) center / 9px 9px
+    no-repeat,
+    linear-gradient(-45deg, transparent 46%, var(--ink-3) 46% 54%, transparent 54%) center / 9px 9px
+    no-repeat;
+}
+
+/* Checkboxes and radio buttons */
+:where([type="checkbox"]:not(.ui-switch), [type="radio"]) {
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1.5px solid var(--control-line);
+  border-radius: 5px;
+}
+:where([type="radio"]) {
+  border-radius: 50%;
+}
+:where([type="checkbox"]:not(.ui-switch), [type="radio"]):hover:enabled {
+  border-color: var(--ink-2);
+}
+:where([type="checkbox"]:not(.ui-switch), [type="radio"]):active:enabled {
+  background: var(--press);
+}
+:where([type="checkbox"]:not(.ui-switch), [type="radio"]):is(
+  :checked,
+  [type="checkbox"]:indeterminate
+):enabled {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+:where([type="checkbox"]:not(.ui-switch), [type="radio"]):is(
+  :checked,
+  [type="checkbox"]:indeterminate
+):hover:enabled {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+:where([type="checkbox"]:not(.ui-switch), [type="radio"]):focus-visible {
+  outline-offset: 2px;
+}
+:where([type="checkbox"]:not(.ui-switch)):checked::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--on-accent);
+  clip-path: var(--tick);
+}
+:where([type="checkbox"]:not(.ui-switch)):indeterminate::before {
+  content: "";
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--on-accent);
+  clip-path: none;
+}
+:where([type="radio"]):checked::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--on-accent);
+}
+:where([type="checkbox"]:not(.ui-switch), [type="radio"]):disabled {
+  opacity: 0.45;
+}
+:where([type="checkbox"]:not(.ui-switch), [type="radio"]):is(
+  :checked,
+  [type="checkbox"]:indeterminate
+):disabled {
+  border-color: transparent;
+  background: var(--ink-3);
+}
+
+.ui-select {
+  flex: none;
+  height: 32px;
+  padding: 0 8px 0 13px;
+  border: 0;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--fill);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ui-select:hover:enabled {
+  background: var(--fill-hover);
+}
+.ui-select:active:enabled {
+  background: var(--fill-press);
+}
+.ui-select:disabled {
+  background: var(--hover);
+  color: var(--ink-3);
+}
+/* The list that opens is the same menu as everywhere else, not the system's blue one. */
+@supports (appearance: base-select) {
+  .ui-select,
+  .ui-select::picker(select) {
+    appearance: base-select;
+  }
+  .ui-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding-right: 13px;
+  }
+  .ui-select::picker-icon {
+    content: "";
+    width: 9px;
+    height: 6px;
+    background: var(--ink-2);
+    clip-path: polygon(0 17%, 11% 0, 50% 64%, 89% 0, 100% 17%, 50% 100%);
+  }
+  .ui-select::picker(select) {
+    margin-block: 6px;
+    padding: 6px;
+    border: 0;
+    border-radius: var(--radius-menu);
+    corner-shape: var(--curve);
+    background: var(--float-fill);
+    color: var(--float-ink);
+    font-weight: 400;
+    -webkit-backdrop-filter: var(--float-blur);
+    backdrop-filter: var(--float-blur);
+    box-shadow: var(--float-edge), var(--float-shadow);
+  }
+  .ui-select option {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 34px;
+    padding: 0 16px 0 11px;
+    border-radius: calc(var(--radius-menu) - 6px);
+    corner-shape: var(--curve);
+    outline: 0;
+  }
+  .ui-select option:is(:hover, :focus) {
+    background: var(--float-hover);
+  }
+  .ui-select option:focus-visible {
+    outline: 2px solid var(--float-focus);
+    outline-offset: -2px;
+  }
+  .ui-select option::checkmark {
+    content: "";
+    width: 12px;
+    height: 12px;
+    margin: 0 2px;
+    background: var(--float-ink);
+    clip-path: var(--tick);
+  }
+}
+
 .ui-switch {
   flex: none;
   appearance: none;
   position: relative;
-  width: 36px;
-  height: 20px;
+  width: 38px;
+  height: 22px;
   margin: 0;
-  border-radius: 10px;
-  background: var(--control-line);
-  transition: background var(--quick) var(--ease);
+  border-radius: 11px;
+  background: var(--press);
+  box-shadow: inset 0 0 0 1px var(--control-line);
 }
 .ui-switch::after {
   content: "";
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: #fff;
-  transition: transform var(--quick) var(--ease);
+  background: light-dark(#fff, #cfcfcd);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.14),
+    0 1px 3px rgb(0 0 0 / 0.24);
+}
+.ui-switch:hover:enabled {
+  background: var(--fill-press);
 }
 .ui-switch:checked {
-  background: var(--ink);
+  background: var(--accent);
+  box-shadow: none;
+}
+.ui-switch:checked:hover:enabled {
+  background: var(--accent-hover);
 }
 .ui-switch:checked::after {
   transform: translateX(16px);
-  background: #23262c;
+  background: var(--on-accent);
+}
+.ui-switch:focus-visible {
+  outline-offset: 2px;
+}
+.ui-switch:disabled {
+  opacity: 0.45;
+}
+
+/* With forced colours a fill disappears, so what is only a fill gets an edge again. */
+@media (forced-colors: active) {
+  .ui-button,
+  .ui-select,
+  .ui-menu,
+  .ui-dialog[open],
+  .ui-palette-body,
+  .ui-toast,
+  .ui-switch,
+  .ui-segmented[data-look="inset"],
+  .ui-segmented[data-look="float"],
+  .ui-icon-button.ui-float,
+  :where(input:not([type="checkbox"], [type="radio"]), textarea) {
+    border: 1px solid;
+  }
+  .ui-switch::after,
+  .ui-select::picker-icon,
+  .ui-select option::checkmark {
+    background: ButtonText;
+  }
+  .ui-switch:checked::after {
+    background: Highlight;
+  }
+  :where(input:not([type="checkbox"], [type="radio"]), textarea):focus-visible {
+    outline: 2px solid Highlight;
+  }
+  .ui-segmented [aria-checked="true"],
+  .ui-icon-button[aria-pressed="true"],
+  .ui-switch:checked,
+  .ui-menu button:focus,
+  .ui-palette-row[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  :where([type="checkbox"]:not(.ui-switch), [type="radio"]) {
+    appearance: auto;
+  }
 }

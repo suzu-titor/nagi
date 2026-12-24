@@ -11,7 +11,7 @@ export function screen(run) {
   const region = (name) => page().getByRole("region", { name, exact: true });
 
   const conversation = () => region("Conversation");
-  const messages = () => page().getByRole("log", { name: "Messages" });
+  const messages = () => region("Messages");
   const composer = () => region("Write a message");
   const box = (mode = "Ask") =>
     page().getByRole("textbox", {
@@ -42,11 +42,11 @@ export function screen(run) {
       messages()
         .getByRole("link", { name: new RegExp(`^Source ${n}:`) })
         .last(),
-    asks: () => region("Waiting for your permission").getByRole("alertdialog"),
+    asks: () => region("Waiting for your permission").getByRole("group"),
     ask: (who = "This conversation") =>
-      page().getByRole("alertdialog", { name: `${who} needs permission` }),
+      page().getByRole("group", { name: `${who} asks`, exact: true }),
     proposal: () => region("Proposed changes").last(),
-    add: () => button("Add", composer()),
+    add: () => button("Add to this message", composer()),
     menu: (name) => page().getByRole("menuitem", { name, exact: true }),
 
     /** Chooses Ask or Build, writes and sends. */
@@ -77,6 +77,8 @@ export function screen(run) {
       sent = null;
       return found;
     },
+    /** The exact text a run was given. */
+    prompt: (done) => run.app.invoke("run_prompt", { runId: done.id }),
     async thread(workspaceId) {
       const session = await run.app.invoke("session_load", { workspaceId });
       if (!session?.threadId) return null;
@@ -94,7 +96,10 @@ export function screen(run) {
     async openProject(name) {
       const start = page().locator(".gr");
       if (!(await start.isVisible())) await self.command("close project");
-      await page().locator(".gr-project .gr-row").filter({ hasText: name }).click();
+      const project = page().locator(".gr-project .gr-row").filter({ hasText: name });
+      // A folder that a test added on its own is listed from the next look on.
+      if (!(await project.isVisible())) await page().reload();
+      await project.click();
       await page().waitForSelector(".sh");
     },
     address: () => page().locator("#nagi-address"),
@@ -119,7 +124,7 @@ export function screen(run) {
     },
     /** Shows the conversation beside whatever is open. */
     async showConversation() {
-      if (!(await composer().isVisible())) await button("Assistant").click();
+      if (!(await composer().isVisible())) await button("Ask Nagi").click();
       await composer().waitFor();
     },
     newConversation: () => self.command("new conversation"),
@@ -131,17 +136,13 @@ export function screen(run) {
       await notebook.waitFor();
     },
     openNote: (title) => page().getByRole("button", { name: title }).first().click(),
-    noteBody: () => page().getByRole("textbox", { name: "Note body" }),
-    noteTitle: () => page().getByRole("textbox", { name: "Note title" }),
+    noteBody: () => page().getByRole("textbox", { name: "Page text" }),
+    noteTitle: () => page().getByRole("textbox", { name: "Page title" }),
     /** Whatever the notebook asks after "Save to notebook": take its default. */
     async confirmSave() {
-      const dialog = page().getByRole("dialog");
-      if (await dialog.isVisible()) {
-        await dialog
-          .getByRole("button", { name: /save|insert|add/i })
-          .first()
-          .click();
-      }
+      const dialog = page().getByRole("dialog", { name: "Save to notebook" });
+      await button("Save to notebook", dialog).click();
+      await dialog.waitFor({ state: "detached" });
     },
   };
   return self;

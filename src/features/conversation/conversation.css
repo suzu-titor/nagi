@@ -5,7 +5,6 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--surface);
   container-type: inline-size;
 }
 .cv-scroll {
@@ -93,8 +92,9 @@
 .cv-mine > p {
   max-width: 82%;
   margin: 0;
-  padding: 9px 14px;
-  border-radius: 14px 14px 4px;
+  padding: 10px 15px;
+  border-radius: 18px 18px 6px;
+  corner-shape: var(--curve);
   background: var(--said);
   font: 15px / 1.55 var(--font-ui);
   overflow-wrap: anywhere;
@@ -119,21 +119,32 @@
   margin-top: 12px;
 }
 
-/* Steps taken, folded into a sentence */
-.cv-work summary {
+/* What opens in place hangs out by its padding, so its words keep the column's edge. */
+.cv-work summary,
+.cv-sources > button {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 24px;
+  width: fit-content;
+  max-width: calc(100% + 14px);
+  min-height: 28px;
+  margin-left: -6px;
+  padding: 0 9px 0 5px;
+  border-radius: var(--radius-s);
+}
+:is(.cv-work summary, .cv-sources > button):hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+:is(.cv-work summary, .cv-sources > button):active {
+  background: var(--press);
+}
+
+/* Steps taken, folded into a sentence */
+.cv-work summary {
   color: var(--ink-3);
   font-size: var(--text-m);
   list-style: none;
-}
-.cv-work summary:hover {
-  color: var(--ink);
-}
-.cv-work summary > .ui-icon {
-  transition: rotate var(--quick) var(--ease);
 }
 .cv-work[open] > summary > .ui-icon {
   rotate: 90deg;
@@ -146,7 +157,7 @@
 }
 .cv-work ol {
   margin: 4px 0 0;
-  padding-left: 18px;
+  padding-left: 19px;
 }
 .cv-work li {
   display: flex;
@@ -176,10 +187,6 @@
 
 /* Sources: serif, because the words are the page's */
 .cv-sources > button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 24px;
   color: var(--ink-2);
   font-weight: 600;
 }
@@ -205,10 +212,18 @@
   display: grid;
   grid-template-columns: 28px 1fr;
   align-items: start;
-  width: 100%;
-  padding: 5px 0;
-  border-radius: var(--radius-s);
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
   text-align: left;
+}
+.cv-sources li > button:hover {
+  background: var(--hover);
+}
+.cv-sources li > button:active {
+  background: var(--press);
 }
 .cv-sources .md-cite {
   justify-self: start;
@@ -242,8 +257,8 @@
 .cv-after {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 18px;
-  margin-top: 14px;
+  gap: 2px;
+  margin: 10px 0 0 -9px;
 }
 .cv-after:not([data-last]) {
   opacity: 0;
@@ -254,23 +269,37 @@
 .cv-link {
   min-height: 24px;
   padding: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--ink-3);
   font-size: var(--text-s);
   text-align: left;
   text-decoration: underline;
   text-decoration-color: transparent;
   text-underline-offset: 3px;
-  transition: color var(--quick) var(--ease);
 }
 .cv-link:hover {
   color: var(--ink);
   text-decoration-color: currentcolor;
 }
+.cv-link:active {
+  color: var(--ink-2);
+}
+/* On their own these are buttons, not words in a sentence. */
 .cv-after .cv-link {
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-s);
   color: var(--ink-2);
   font-size: var(--text-m);
   font-weight: 500;
+  text-decoration: none;
+}
+.cv-after .cv-link:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.cv-after .cv-link:active {
+  background: var(--press);
 }
 
 /* Helpers */
@@ -293,9 +322,26 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  position: relative;
+  isolation: isolate;
   width: 100%;
-  min-height: 40px;
+  min-height: 42px;
+  border-radius: var(--radius-m);
   text-align: left;
+}
+/* The fill keeps clear of the lines between rows and reaches past the column. */
+.cv-helper > button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 3px -8px;
+  border-radius: var(--radius-s);
+}
+.cv-helper > button:hover::before {
+  background: var(--hover);
+}
+.cv-helper > button:active::before {
+  background: var(--press);
 }
 .cv-helper > button > span {
   flex: 1;
@@ -351,16 +397,19 @@
 /* Boxed, because these want a decision */
 .cv-ask,
 .cv-handover {
-  padding: 14px 16px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-m);
+  padding: 15px 18px 16px;
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
   background: var(--raised);
+  box-shadow: var(--lift);
 }
 .cv-asks {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   max-height: 45vh;
-  margin-bottom: 10px;
+  /* Room for the shadow, which the scrolling edge would cut off. */
+  margin: -2px -12px 0;
+  padding: 2px 12px 12px;
   overflow-y: auto;
 }
 .cv-ask:focus {
@@ -372,10 +421,11 @@
   margin: 0;
 }
 .cv-ask pre {
-  margin: 10px 0 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-s);
-  background: var(--field);
+  margin: 11px 0 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--track);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   -webkit-user-select: text;
@@ -386,8 +436,8 @@
 }
 .cv-handover textarea {
   width: 100%;
-  margin-top: 6px;
-  resize: vertical;
+  margin-top: 8px;
+  background: var(--track);
 }
 .cv-links {
   display: flex;
@@ -431,11 +481,17 @@
   translate: -50% 0;
   padding: 0 14px;
   height: 30px;
-  border: 1px solid var(--control-line);
   border-radius: 15px;
   background: var(--raised);
+  box-shadow: var(--lift);
   font-size: var(--text-s);
   font-weight: 500;
+}
+.cv-behind:hover {
+  background: color-mix(in srgb, var(--raised), var(--ink) 5%);
+}
+.cv-behind:active {
+  background: color-mix(in srgb, var(--raised), var(--ink) 9%);
 }
 
 /* Writing: one box around chips, text and controls */
@@ -444,13 +500,15 @@
 }
 .cv-box {
   padding: 10px;
-  border: 1px solid var(--control-line);
-  border-radius: 14px;
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
   background: var(--raised);
+  box-shadow: var(--lift);
 }
 .cv-box:has(> textarea:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: -1px;
+  outline: 1px solid var(--focus);
+  outline-offset: 0;
+  box-shadow: var(--halo), var(--lift);
 }
 .cv-composer[data-over] .cv-box {
   background: var(--field);
@@ -478,6 +536,10 @@
 .cv-bar > .ui-button {
   margin-left: auto;
 }
+/* A command chosen with the mouse puts the keyboard on Send. Nothing asks for a ring there, but Enter sends. */
+.cv-bar > .ui-button:focus:not(:focus-visible):enabled {
+  box-shadow: var(--halo);
+}
 .cv-add,
 .cv-provider {
   display: flex;
@@ -485,7 +547,7 @@
   gap: 5px;
   min-width: 0;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 9px;
   border-radius: var(--radius-s);
   color: var(--ink-2);
   font-size: var(--text-s);
@@ -499,6 +561,12 @@
 :is(.cv-add, .cv-provider):hover:enabled {
   background: var(--hover);
   color: var(--ink);
+}
+:is(.cv-add, .cv-provider):active:enabled {
+  background: var(--press);
+}
+.cv-provider:disabled {
+  color: var(--ink-3);
 }
 @container (max-width: 420px) {
   .cv-wide {
@@ -547,9 +615,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 12px;
-  margin: 0 0 8px;
-  padding: 8px 11px 0;
-  border-top: 1px solid var(--line);
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--track);
   color: var(--ink);
 }
 .cv-notice .cv-link {
@@ -576,12 +646,15 @@
   align-items: center;
   max-width: 100%;
   height: 26px;
-  border-radius: var(--radius-s);
-  background: var(--hover);
+  border-radius: 8px;
+  background: var(--track);
   font-size: var(--text-s);
 }
+.cv-chip:hover {
+  background: var(--fill-hover);
+}
 .cv-chip[data-open] {
-  background: var(--press);
+  background: var(--fill-press);
 }
 .cv-chip > button:first-child {
   display: flex;
@@ -602,7 +675,7 @@
   font-weight: 600;
 }
 .cv-chip small {
-  color: var(--ink-3);
+  color: var(--ink-2);
   font-size: inherit;
   white-space: nowrap;
 }
@@ -610,12 +683,14 @@
   width: 22px;
   height: 22px;
   margin-right: 2px;
+  border-radius: 6px;
 }
 .cv-detail {
   margin: 0 0 8px;
-  padding: 8px 10px;
-  border-radius: var(--radius-s);
-  background: var(--hover);
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--track);
   font-size: var(--text-s);
 }
 .cv-detail p {
@@ -656,5 +731,20 @@
 }
 .cv-paste textarea {
   width: 100%;
-  resize: vertical;
+}
+
+/* Lifts and fills are gone with forced colours, so these boxes get their edge back. */
+@media (forced-colors: active) {
+  .cv-box:has(> textarea:focus-visible) {
+    outline: 2px solid Highlight;
+  }
+  .cv-ask,
+  .cv-handover,
+  .cv-box,
+  .cv-behind,
+  .cv-chip,
+  .cv-notice,
+  .cv-mine > p {
+    border: 1px solid;
+  }
 }

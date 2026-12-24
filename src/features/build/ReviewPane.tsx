@@ -1,6 +1,7 @@
 import { createEffect, createResource, on, onCleanup, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
+import { Button } from "../../ui";
 import { DiffView } from "./DiffView";
 import { reviewTick } from "./review-state";
 
@@ -35,9 +36,9 @@ export function ReviewPane() {
         <Show when={data.latest?.status.branch}>
           <span class="build-branch">{data.latest?.status.branch}</span>
         </Show>
-        <button type="button" class="build-link" onClick={refresh}>
+        <Button kind="quiet" data-size="small" onClick={refresh}>
           Refresh
-        </button>
+        </Button>
       </header>
       <Show when={data.error}>
         <p role="alert" class="build-notice">

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { tabs, workspace } from "../../lib/app-state";
 import type { AgentProvider, ContextAttachment, Note } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
@@ -63,6 +63,7 @@ function PasteBox(props: { onDone: () => void }) {
     <div class="cv-paste">
       <textarea
         ref={box}
+        class="ui-field"
         rows={4}
         aria-label="Text to add"
         placeholder="Paste text from a PDF, a video transcript or anywhere else"
@@ -95,6 +96,9 @@ export function Composer(props: {
 }) {
   let root!: HTMLElement;
   let box!: HTMLTextAreaElement;
+  let sendButton: HTMLButtonElement | undefined;
+  /** Send gets the keyboard as soon as it can be pressed, unless the person does something first. */
+  const [sendNext, setSendNext] = createSignal(false);
   const [over, setOver] = createSignal(false);
   const [exact, setExact] = createSignal(false);
   const [pasting, setPasting] = createSignal(false);
@@ -107,7 +111,12 @@ export function Composer(props: {
   });
   createEffect(
     on(composerFocus, () => {
-      if (takeFocus()) requestAnimationFrame(() => box.focus());
+      const wanted = takeFocus();
+      if (!wanted) return;
+      requestAnimationFrame(() => {
+        box.focus();
+        setSendNext(wanted === "send" && document.activeElement === box);
+      });
     }),
   );
   const grow = () => {
@@ -165,6 +174,12 @@ export function Composer(props: {
   };
   const ready = () =>
     !!using() && !blocked() && !newRecipient() && draft().text.trim() !== "" && !sending();
+
+  createEffect(() => {
+    if (!sendNext() || !ready() || activeRun()) return;
+    setSendNext(false);
+    sendButton?.focus();
+  });
 
   const submit = () => {
     if (!ready() || activeRun()) return;
@@ -301,6 +316,20 @@ export function Composer(props: {
         {(said) => (
           <p class="cv-notice" role="alert">
             {said().text}
+            <For each={said().actions}>
+              {(action) => (
+                <button
+                  type="button"
+                  class="cv-link"
+                  onClick={() => {
+                    setNotice(null);
+                    action.run();
+                  }}
+                >
+                  {action.label}
+                </button>
+              )}
+            </For>
             <Show when={said().paste}>
               <button type="button" class="cv-link" onClick={() => setPasting(true)}>
                 Paste text instead
@@ -360,7 +389,9 @@ export function Composer(props: {
           aria-label={building() ? "What should change?" : "Ask a question"}
           placeholder={building() ? "Describe the change" : "Ask a question"}
           onInput={(e) => patchDraft({ text: e.currentTarget.value })}
+          onBlur={() => setSendNext(false)}
           onKeyDown={(e) => {
+            setSendNext(false);
             if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
               submit();
@@ -400,7 +431,7 @@ export function Composer(props: {
           <Show
             when={activeRun()}
             fallback={
-              <Button kind="primary" disabled={!ready()} onClick={submit}>
+              <Button ref={sendButton} kind="primary" disabled={!ready()} onClick={submit}>
                 Send
               </Button>
             }

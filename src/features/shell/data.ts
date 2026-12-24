@@ -16,6 +16,7 @@ import {
 import type { Bookmark, PanelState, Settings, Shortcut, Workspace } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
+import { crossfade } from "../../ui/motion";
 import { sortTabs } from "./reorder";
 
 /** Bookmarks visible in the open project. */
@@ -149,20 +150,32 @@ export function useAppearance(): void {
     dark.removeEventListener("change", update);
     solid.removeEventListener("change", update);
   });
+  let apply = () => {};
+  /** The theme on screen, once the settings have said what it is. */
+  let shown: string | undefined;
   createEffect(() => {
     const root = document.documentElement;
     const choice = settings()?.theme ?? "system";
-    root.dataset.theme = choice === "system" ? (system().dark ? "dark" : "light") : choice;
-    root.toggleAttribute("data-solid", settings()?.reduceTransparency || system().solid);
+    const theme = choice === "system" ? (system().dark ? "dark" : "light") : choice;
+    const solidly = settings()?.reduceTransparency || system().solid;
     // The title bar continues whatever is at the top of the window.
     const sky = (settings()?.greeting ?? "sky") === "sky";
     const [bar, ink] = workspace()
       ? ["--chrome", "--ink"]
       : [sky ? "--sky-top" : "--page", "--page-ink"];
-    const style = getComputedStyle(root);
-    const colour = (name: string) =>
-      Number.parseInt(style.getPropertyValue(name).trim().slice(1), 16);
-    const dark = root.dataset.theme === "dark";
-    void call("app_appearance", { dark, bar: colour(bar), ink: colour(ink) }).catch(() => {});
+    // A crossfade calls back later, by when this may have run again.
+    apply = () => {
+      root.dataset.theme = theme;
+      root.toggleAttribute("data-solid", solidly);
+      const style = getComputedStyle(root);
+      const colour = (name: string) =>
+        Number.parseInt(style.getPropertyValue(name).trim().slice(1), 16);
+      const dark = theme === "dark";
+      void call("app_appearance", { dark, bar: colour(bar), ink: colour(ink) }).catch(() => {});
+    };
+    const changed = shown !== undefined && shown !== theme;
+    if (settings()) shown = theme;
+    if (changed) crossfade(() => apply());
+    else apply();
   });
 }

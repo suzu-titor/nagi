@@ -52,27 +52,36 @@ export const [conversation, setConversation] = createStore<{
 export const [providers, setProviders] = createSignal<AgentProvider[] | null>(null);
 export const [sending, setSending] = createSignal(false);
 
+export interface NoticeAction {
+  label: string;
+  run: () => void;
+}
 interface Notice {
   text: string;
   /** Pasting the text by hand is a way out. */
   paste: boolean;
+  /** Other ways on, best first. With pasting there are never more than two. */
+  actions: NoticeAction[];
 }
 const [shownNotice, showNotice] = createSignal<Notice | null>(null);
 /** Something the person should know about the message being written. */
 export const notice = shownNotice;
-export const setNotice = (text: string | null, paste = false) =>
-  showNotice(text === null ? null : { text, paste });
+export const setNotice = (text: string | null, paste = false, actions: NoticeAction[] = []) =>
+  showNotice(text === null ? null : { text, paste, actions: actions.slice(0, paste ? 1 : 2) });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Goes up when a surface should put the keyboard in the message box. */
-export const [composerFocus, setComposerFocus] = createSignal(0);
-export const focusComposer = () => setComposerFocus((n) => n + 1);
-let focused = 0;
-/** True once for each request, so a composer that comes back does not take the keyboard. */
-export function takeFocus(): boolean {
-  if (composerFocus() === focused) return false;
-  focused = composerFocus();
-  return true;
+/** Changes when a surface should put the keyboard in the message box, or on Send. */
+export const [composerFocus, setComposerFocus] = createSignal<{ on: "box" | "send" } | null>(null);
+export const focusComposer = () => setComposerFocus({ on: "box" });
+/** For a message that only needs a look before it goes. Waits until it can be sent. */
+export const focusSend = () => setComposerFocus({ on: "send" });
+let focused: ReturnType<typeof composerFocus> = null;
+/** Answers once for each request, so a composer that comes back does not take the keyboard. */
+export function takeFocus(): "box" | "send" | null {
+  const wanted = composerFocus();
+  if (wanted === focused) return null;
+  focused = wanted;
+  return wanted?.on ?? null;
 }
 
 export const threadId = () => conversation.open?.thread.id ?? null;
@@ -502,7 +511,8 @@ function clearSent(id: string, sent: ThreadDraft, provider: AgentProvider["id"])
 async function showStarted(id: string): Promise<void> {
   try {
     await Promise.all([threadId() === id ? load(id) : null, refreshList()]);
-  } catch {
+  } catch (e) {
+    if (!(e instanceof AppError)) console.error(e);
     setNotice("Your message was sent, but the conversation could not be shown again. Reopen it.");
   }
 }

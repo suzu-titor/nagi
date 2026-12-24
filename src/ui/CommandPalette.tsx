@@ -4,10 +4,12 @@ import {
   createSignal,
   createUniqueId,
   For,
+  onCleanup,
   onMount,
   Show,
 } from "solid-js";
 import { Icon, type IconName } from "./Icon";
+import { leave } from "./motion";
 import { holdOverlay } from "./overlay";
 
 export interface Command {
@@ -77,6 +79,7 @@ function Surface(props: PaletteProps) {
     command.run();
   };
 
+  onCleanup(() => leave(root, { opacity: 0, translate: "0 -4px" }, { overlay: true }));
   onMount(() => {
     root.showModal();
     root.querySelector("input")?.focus();

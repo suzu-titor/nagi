@@ -1,20 +1,22 @@
 import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { CommandPalette } from "../../ui";
+import { type Command, CommandPalette, modalOpen, play } from "../../ui";
 import { previewFrom, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
+import { CompareTabs } from "./CompareTabs";
 import { shellCommands } from "./commands";
 import { createShell } from "./controller";
 import { attempt, refreshBookmarks } from "./data";
+import { MoveConversation } from "./MoveConversation";
 import { NARROW } from "./panels";
 import { Keep, useSize } from "./parts";
 import { bindShortcuts } from "./shortcuts";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
-import { resetView } from "./view";
+import { focusedTabId, resetView } from "./view";
 
 /** The window with a project open: Browse and Research, or Build. */
 export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSettings: () => void }) {
@@ -25,6 +27,26 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       return props.actions;
     },
     onSettings: () => props.onSettings(),
+  });
+
+  /** Browse and Research share a frame. Build has its own, which settles into place. */
+  const arrive = () => {
+    const layout = root.querySelector(".sh-layout:not([hidden])");
+    if (!layout) return;
+    play(layout, [{ opacity: 0.3 }, { opacity: 1 }], "--t-space");
+    const rail = layout.querySelector(".sb");
+    if (rail) play(rail, [{ translate: "-12px 0" }, { translate: "0 0" }], "--t-space");
+    // A part holding a native page only fades: moving it would move the page.
+    for (const part of layout.querySelectorAll(".sh-center, .bw-surfaces")) {
+      if (part.querySelector(".browser-pane")) continue;
+      play(part, [{ translate: "0 8px" }, { translate: "0 0" }], "--t-space");
+    }
+  };
+  const building = createMemo(() => shell.building());
+  createEffect(on(building, arrive, { defer: true }));
+  onMount(() => {
+    // Opening a project eases in. The first screen of a launch is just there.
+    if (performance.now() > 3000) arrive();
   });
 
   // Trusting a project replaces its record, so watch which project it is.
@@ -40,6 +62,43 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
   createEffect(() => {
     const id = previewRun();
     if (id && runById(id)?.review !== "open") void previewFrom(null);
+  });
+
+  /**
+   * Gives a page the keyboard after the palette covered it. The page comes back
+   * a moment later and can't take the keyboard before that, so this asks again
+   * until it has, or until the person has gone somewhere else.
+   */
+  const giveBack = async (id: string) => {
+    const at = document.activeElement;
+    for (const wait of [60, 120, 240, 480]) {
+      await new Promise((done) => setTimeout(done, wait));
+      if (modalOpen() || document.activeElement !== at || !document.hasFocus()) return;
+      await call("browser_focus", { id }).catch(() => {});
+    }
+  };
+  /** The page that had the keyboard when the palette opened. Closing it unused gives it back. */
+  let openedFrom: string | null = null;
+  const closePalette = () => {
+    shell.setPalette(false);
+    const id = openedFrom;
+    openedFrom = null;
+    // A chosen command runs right after this, and decides about the keyboard itself.
+    let chosen = false;
+    onChosen = () => {
+      chosen = true;
+    };
+    queueMicrotask(() => {
+      if (id && !chosen) void giveBack(id);
+    });
+  };
+  let onChosen = () => {};
+  const noting = (command: Command): Command => ({
+    ...command,
+    run: () => {
+      onChosen();
+      command.run();
+    },
   });
 
   /** F6 moves between the main areas, including into a web page. */
@@ -73,7 +132,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         newTab: () => void shell.newTab(),
         closeTab: () => shell.closeTab(),
         reopenTab: shell.reopenTab,
-        palette: () => {
+        palette: ({ fromPage }) => {
+          openedFrom = fromPage ? focusedTabId() : null;
           shell.setPalette((v) => !v);
         },
         nextTab: () => shell.cycleTab(1),
@@ -107,16 +167,20 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
 
       <CommandPalette
         open={shell.palette()}
-        commands={shellCommands(shell)}
-        fallback={(query) => ({
-          id: "search",
-          group: "Web",
-          label: `Search for “${query}”`,
-          icon: "search",
-          run: () => shell.navigate(query),
-        })}
-        onClose={() => shell.setPalette(false)}
+        commands={shellCommands(shell).map(noting)}
+        fallback={(query) =>
+          noting({
+            id: "search",
+            group: "Web",
+            label: `Search for “${query}”`,
+            icon: "search",
+            run: () => shell.navigate(query),
+          })
+        }
+        onClose={closePalette}
       />
+      <CompareTabs page={shell.page} />
+      <MoveConversation actions={props.actions} />
       <TrustPrompt open={shell.trusting()} workspace={workspace()} onClose={shell.closeTrust} />
     </div>
   );

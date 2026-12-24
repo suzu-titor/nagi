@@ -3,6 +3,7 @@
 // here uses what it already reads from its environment.
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, rmSync } from "node:fs";
+import { constants, setPriority } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 
@@ -86,9 +87,12 @@ function windowDo(pid, action, out) {
   args.push("-File", windowScript, "-ProcessId", String(pid), "-Do", action);
   if (out) args.push("-Out", out);
   return new Promise((done, fail) => {
-    execFile("powershell", args, { timeout: 60_000, windowsHide: true }, (error, _, stderr) =>
+    const options = { timeout: 60_000, windowsHide: true };
+    const child = execFile("powershell", args, options, (error, _, stderr) =>
       error ? fail(new Error(`Window ${action} failed: ${stderr || error.message}`)) : done(),
     );
+    // Windows keeps hidden helpers on its slowest cores while it saves power.
+    if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_ABOVE_NORMAL);
   });
 }
 

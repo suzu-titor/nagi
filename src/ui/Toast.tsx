@@ -1,5 +1,6 @@
 import { createSignal, onCleanup, Show } from "solid-js";
 import { IconButton } from "./Button";
+import { leave } from "./motion";
 
 interface ToastState {
   message: string;
@@ -21,6 +22,7 @@ export const dismissToast = () => setToast(null);
 
 function Capsule(props: { toast: ToastState }) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let root!: HTMLDivElement;
   const hold = () => clearTimeout(timer);
   const start = () => {
     hold();
@@ -28,8 +30,10 @@ function Capsule(props: { toast: ToastState }) {
   };
   start();
   onCleanup(hold);
+  onCleanup(() => leave(root, { opacity: 0, translate: "0 -4px" }));
   return (
     <div
+      ref={root}
       class="ui-toast"
       onPointerEnter={hold}
       onPointerLeave={start}

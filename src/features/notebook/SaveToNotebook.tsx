@@ -173,7 +173,7 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
         }}
       >
         <input
-          class="nb-find"
+          class="ui-field nb-find"
           type="search"
           autofocus
           aria-label="Find a page or notebook"
@@ -215,7 +215,7 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
             </Choice>
             <Show when={place() === `in:${NEW_BOOK}`}>
               <input
-                class="nb-find nb-book-title"
+                class="ui-field nb-find nb-book-title"
                 type="text"
                 aria-label="Notebook title"
                 placeholder="Notebook title"

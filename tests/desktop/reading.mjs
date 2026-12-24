@@ -22,12 +22,13 @@ part("reading", async ({ run, docs, ui, step }) => {
     const done = await ui.lastRun(workspaceId);
     assert.equal(done.mode, "ask");
     assert.equal(done.review, "none");
-    assert.ok(done.prompt.includes(PASSAGE));
+    const prompt = await ui.prompt(done);
+    assert.ok(prompt.includes(PASSAGE));
     const [started] = run.agent("run");
     assert.equal(started.mode, "ask");
     assert.deepEqual(started.files, [], "a question runs in an empty folder");
-    assert.equal(started.prompt, done.prompt);
-    const rules = await run.app.invoke("ask_rules");
+    assert.equal(started.prompt, prompt);
+    const rules = await run.app.invoke("run_rules", { mode: "ask", helpers: false });
     assert.equal(started.args[started.args.indexOf("--system-prompt") + 1], rules);
     assert.equal(run.agent("bridge").length, 0, "no permission bridge for a question");
     await assert.rejects(
@@ -123,7 +124,7 @@ part("reading", async ({ run, docs, ui, step }) => {
     await ui.say("What did I ask before?");
     const done = await ui.lastRun(workspaceId);
     assert.notEqual(done.threadId, before.thread.id);
-    assert.equal(done.prompt, "What did I ask before?");
+    assert.equal(await ui.prompt(done), "What did I ask before?");
     assert.equal(await ui.messages().getByText("Summarize this page").count(), 0);
   });
 });

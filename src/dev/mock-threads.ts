@@ -7,31 +7,13 @@ import type {
   AgentEvent,
   AgentItem,
   AgentRun,
-  ContextAttachment,
-  PageBlock,
-  PageCapture,
+  Tab,
   Thread,
   ThreadContent,
   ThreadDraft,
 } from "../lib/contracts";
+import { asContext, capture } from "./mock-pages";
 import { type Handlers, HOUR, id, missing, now, start } from "./mock-tools";
-
-const PAGE: [PageBlock["kind"], string][] = [
-  ["heading", "How tide predictions work"],
-  [
-    "paragraph",
-    "The sea at any harbour rises and falls as a sum of simple waves. Each wave keeps its own pace, set by the moon, the sun and the turning of the earth, and each harbour gives those waves its own heights and delays.",
-  ],
-  [
-    "paragraph",
-    "To predict a tide, measure a harbour for long enough to separate the waves, then add them up again for the day you care about. Two dozen waves are enough for most ports.",
-  ],
-  ["heading", "What the tables leave out"],
-  [
-    "paragraph",
-    "Weather. A deep low can lift the water by half a metre, and a steady offshore wind can hold it down. Tables give the astronomical tide and nothing else.",
-  ],
-];
 
 export const DIFF = `diff --git a/src/tide.ts b/src/tide.ts
 index 3f1c2aa..9b02d11 100644
@@ -59,39 +41,6 @@ index 0000000..4c1a7de
 +});
 `;
 
-const capture = (scope: PageCapture["scope"], tabId: string): PageCapture => {
-  const blocks = (scope === "page" ? PAGE : PAGE.slice(2, 3)).map(([kind, text], i) => ({
-    id: `p${i + 1}`,
-    kind,
-    level: kind === "heading" ? 2 : null,
-    text,
-  }));
-  return {
-    id: id("capture"),
-    tabId,
-    scope,
-    source: {
-      url: "https://ocean.example.org/tides/predictions",
-      title: "How tide predictions work",
-      capturedAt: Date.now(),
-    },
-    blocks,
-    characters: blocks.reduce((n, b) => n + b.text.length, 0),
-    omitted: { truncated: false, frames: scope === "page" ? 1 : 0, fields: 0 },
-  };
-};
-
-const asContext = (c: PageCapture, label: string): ContextAttachment => ({
-  kind: c.scope,
-  id: c.id,
-  title: c.source.title,
-  label,
-  source: c.source,
-  tabId: c.tabId,
-  blocks: c.blocks,
-  omitted: c.omitted,
-});
-
 const emptyDraft = (): ThreadDraft => ({
   text: "",
   attachments: [],
@@ -106,8 +55,8 @@ const emptyDraft = (): ThreadDraft => ({
 const text = (t: string): AgentItem => ({ kind: "text", text: t });
 const tool = (name: string, detail: string): AgentItem => ({ kind: "tool", name, detail });
 
-/** `readingTab` is the tab that the made-up article is open in. */
-export function threadHandlers(workspaces: string[], readingTab: string): Handlers {
+/** `reading` is the tab that the made-up article is open in. */
+export function threadHandlers(workspaces: string[], reading: Tab | undefined): Handlers {
   const [tide, lantern] = workspaces;
   const threads: { thread: Thread; draft: ThreadDraft; runs: AgentRun[] }[] = [];
   const prompts = new Map<string, string>();
@@ -166,9 +115,9 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
     return made;
   };
 
-  if (tide && lantern && start.get("threads") !== "none") {
+  if (tide && lantern && reading && start.get("threads") !== "none") {
     const main = add(tide, "How predictions work", 1);
-    const read = capture("page", readingTab);
+    const read = capture("page", reading);
     run(main, {
       text: "Summarize this page",
       context: [asContext(read, "S1")],
@@ -460,11 +409,6 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
       if (target) target.outcome = outcome;
       return null;
     },
-    browser_read: ({ id: tabId, scope }) => capture(scope, tabId),
-    browser_reveal: ({ tabId, text: wanted }) => ({
-      status: PAGE.some(([, t]) => t.includes(wanted.slice(0, 60))) ? "shown" : "changed",
-      tabId: tabId ?? readingTab,
-    }),
     git_status: () => ({ repository: true, branch: "main", files: [] }),
     git_diff: () => "",
   };

@@ -1,0 +1,70 @@
+/* The two short lists that a page command or a conversation can ask for. */
+.pa-form {
+  display: grid;
+  gap: 14px;
+}
+.pa-form > p {
+  color: var(--ink-2);
+}
+.pa-form q {
+  font-family: var(--font-serif);
+  font-size: var(--text-l);
+}
+.pa-rows {
+  min-width: 0;
+  max-height: min(320px, 44vh);
+  margin: 0 -10px;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+}
+.pa-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+}
+.pa-row:hover {
+  background: var(--hover);
+}
+.pa-row:has(:checked) {
+  background: var(--press);
+}
+.pa-row:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.pa-row:has(:disabled) {
+  background: none;
+  color: var(--ink-3);
+}
+.pa-row input {
+  flex: none;
+  margin: 0;
+  outline: 0;
+  accent-color: var(--accent);
+}
+.pa-row span {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pa-row small {
+  flex: 1 1 0;
+  min-width: 72px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pa-problem {
+  color: var(--danger);
+}
+.pa-start {
+  margin: 0 auto 0 -10px;
+}

@@ -1,7 +1,16 @@
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { runtime, session, settings, tabs } from "../../lib/app-state";
 import type { Layout, Shortcut, Tab } from "../../lib/contracts";
-import { Icon, IconButton, type MenuItem, openMenu, Segmented } from "../../ui";
+import {
+  Icon,
+  IconButton,
+  type MenuItem,
+  openMenu,
+  play,
+  Segmented,
+  useGlide,
+  useListMotion,
+} from "../../ui";
 import { attempt, removeSite, reorderTabs } from "./data";
 import { LAYOUTS } from "./layouts";
 import { ProjectHead } from "./ProjectHead";
@@ -23,17 +32,24 @@ function Section(props: {
   children: JSX.Element;
 }) {
   const [open, setOpen] = createSignal(props.open ?? true);
+  let body: HTMLDivElement | undefined;
+  const toggle = () => {
+    setOpen((v) => !v);
+    if (body?.isConnected) play(body, [{ opacity: 0 }, { opacity: 1 }], "--t-tab");
+  };
   return (
     <section class="sb-section" data-grow={props.grow && open() ? "" : undefined}>
       <header>
-        <button type="button" aria-expanded={open()} onClick={() => setOpen((v) => !v)}>
+        <button type="button" aria-expanded={open()} onClick={toggle}>
           {props.title}
           <Icon name={open() ? "down" : "right"} size={12} />
         </button>
         {props.action}
       </header>
       <Show when={open()}>
-        <div class="sb-section-body">{props.children}</div>
+        <div ref={body} class="sb-section-body">
+          {props.children}
+        </div>
       </Show>
     </section>
   );
@@ -45,6 +61,8 @@ function TabList(props: { onSelect: (id: string) => void; actions: ShellActions 
   const [said, setSaid] = createSignal("");
   let list!: HTMLUListElement;
   let dragged = false;
+  useGlide(() => list, focusedTabId, ".sb-row[data-current]");
+  useListMotion(() => list);
 
   const focusRow = (id: string) =>
     list.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`)?.focus();

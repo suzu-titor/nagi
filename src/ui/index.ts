@@ -3,6 +3,16 @@ export { type Command, CommandPalette } from "./CommandPalette";
 export { Dialog } from "./Dialog";
 export { Icon, type IconName } from "./Icon";
 export { closeMenu, MenuHost, type MenuItem, openMenu } from "./Menu";
+export {
+  crossfade,
+  leave,
+  panelMotion,
+  play,
+  settling,
+  useGlide,
+  useListMotion,
+  useSwapIn,
+} from "./motion";
 export { holdOverlay, modalOpen } from "./overlay";
 export { type Segment, Segmented } from "./Segmented";
 export { Splitter } from "./Splitter";
