@@ -29,7 +29,13 @@ import {
   TerminalPane,
 } from "./features/build";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
-import { keepSelection, SaveToNotebook, saveToNotebook } from "./features/notebook";
+import {
+  keepSelection,
+  openPage,
+  SaveToNotebook,
+  saveToNotebook,
+  unsavedPages,
+} from "./features/notebook";
 import {
   attempt,
   bookmarks,
@@ -64,7 +70,7 @@ import {
 import type { SelectionCapture } from "./lib/contracts";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
-import { MenuHost, showToast, ToastHost } from "./ui";
+import { Button, Dialog, MenuHost, showToast, ToastHost } from "./ui";
 
 /** Not needed for the first screen, so they load right after it. */
 const Conversation = lazy(async () => ({
@@ -81,10 +87,14 @@ const keep = async (capture: SelectionCapture | null) => {
   }
   // The project may have changed while the page was being read.
   if (capture.tabId !== previewTabId() && !tabs.some((t) => t.id === capture.tabId)) return;
-  await keepSelection(capture);
+  const note = await keepSelection(capture);
+  const show = () => {
+    if (note.workspaceId === workspace()?.id) openPage(note.notebookId, note.id);
+    showNotebook();
+  };
   showToast(
     capture.truncated ? "Kept the first 20,000 characters in Notebook" : "Kept in Notebook",
-    { action: { label: "Show", run: showNotebook } },
+    { action: { label: "Show", run: show } },
   );
 };
 
@@ -154,6 +164,15 @@ const realPanes: ShellPanes = {
 export default function App(props: { panes?: Partial<ShellPanes> }) {
   const [ready, setReady] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  /** How many pages could not be saved when the window was closing. */
+  const [unsaved, setUnsaved] = createSignal(0);
+  const quit = () => void call("app_quit");
+  const saveAndQuit = async () => {
+    await Promise.allSettled([flushAll(), flushSession()]);
+    const left = unsavedPages();
+    if (left > 0) setUnsaved(left);
+    else quit();
+  };
   useAppearance();
   createEffect(() => {
     const theme = settings()?.theme;
@@ -183,9 +202,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
         projectChanged();
         void refreshOpenFiles();
       }),
-      on("app:closing", () => {
-        void Promise.allSettled([flushAll(), flushSession()]).then(() => call("app_quit"));
-      }),
+      on("app:closing", () => void saveAndQuit()),
     ];
     onCleanup(() => {
       for (const s of stops) void s.then((off) => off());
@@ -227,6 +244,26 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
           <SaveToNotebook onShow={showNotebook} />
         </Show>
       </Show>
+      <Dialog
+        open={unsaved() > 0}
+        title="Quit anyway?"
+        onClose={() => setUnsaved(0)}
+        footer={
+          <>
+            <Button kind="quiet" autofocus onClick={() => setUnsaved(0)}>
+              Keep Nagi open
+            </Button>
+            <Button kind="danger" onClick={quit}>
+              Quit anyway
+            </Button>
+          </>
+        }
+      >
+        <p>
+          {unsaved() === 1 ? "A page has" : `${unsaved()} pages have`} text that could not be saved.
+          Quitting now loses it.
+        </p>
+      </Dialog>
       <MenuHost />
       <ToastHost />
     </>
