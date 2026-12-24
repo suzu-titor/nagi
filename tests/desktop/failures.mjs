@@ -105,6 +105,28 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
     await alert.waitFor({ state: "detached" });
   });
 
+  await scenario("a page keeps its place when its tab or Nagi closes", async () => {
+    await inProject({ agent: false });
+    const guide = () => run.app.page((p) => p.url() === docs.guide, "the page");
+    const place = (y) =>
+      until(async () => (await (await guide()).evaluate(() => scrollY)) === y, `the page at ${y}`);
+    await ui().locator("#nagi-address").fill(docs.guide);
+    await ui().keyboard.press("Enter");
+    await until(async () => {
+      await (await guide()).evaluate(() => scrollTo(0, 900));
+      return (await guide()).evaluate(() => document.readyState === "complete" && scrollY === 900);
+    }, "the page to load");
+    await ui().locator("#nagi-address").focus();
+    await ui().keyboard.press("Control+w");
+    await until(async () => (await run.app.pages()).every((p) => p.url() !== docs.guide), "closed");
+    await ui().keyboard.press("Control+Shift+t");
+    await place(900);
+    await (await guide()).evaluate(() => scrollTo(0, 1500));
+    assert.equal(await run.close(), 0);
+    await inProject({ agent: false });
+    await place(1500);
+  });
+
   await scenario("a file address is refused", async () => {
     await inProject({ agent: false });
     const file = join(run.root, "private.txt");

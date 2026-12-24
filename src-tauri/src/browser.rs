@@ -114,6 +114,7 @@ enum WriteOp {
     },
     Scroll {
         id: String,
+        url: String,
         scroll_y: f64,
     },
     Flush(mpsc::Sender<()>),
@@ -126,10 +127,10 @@ fn apply_write(store: &Store, op: WriteOp) {
                 rusqlite::params![url, title, id],
             );
         }
-        WriteOp::Scroll { id, scroll_y } => {
+        WriteOp::Scroll { id, url, scroll_y } => {
             let _ = store.conn().execute(
-                "UPDATE tabs SET scroll_y=?1 WHERE id=?2 AND scroll_y<>?1",
-                rusqlite::params![scroll_y, id],
+                "UPDATE tabs SET scroll_y=?1 WHERE id=?2 AND url=?3 AND scroll_y<>?1",
+                rusqlite::params![scroll_y, id, url],
             );
         }
         WriteOp::Flush(ack) => {
@@ -516,28 +517,50 @@ fn script(w: &Webview, js: &str) -> Result<Value> {
     }
     Ok(serde_json::from_str(&raw)?)
 }
-fn save_scroll(app: &AppHandle, id: &str) {
-    let instance = app.state::<Browser>().pages().get(id).map(|p| p.instance);
+/// Reads where the page is scrolled to and queues it for saving. The answer
+/// carries the address it was read at, so it can never be stored for another
+/// page. The receiver hears once the value is queued.
+fn save_scroll(app: &AppHandle, id: &str) -> mpsc::Receiver<()> {
+    let (done, saved) = mpsc::channel();
     if let Ok(w) = view(app, id) {
-        let app = app.clone();
-        let id = id.to_owned();
-        let _ = w.eval_with_callback("window.scrollY", move |s| {
-            if let Ok(y) = serde_json::from_str::<f64>(&s) {
-                let state = app.state::<Browser>();
-                let replaced = instance
-                    .is_some_and(|inst| state.pages().get(&id).is_some_and(|p| p.instance != inst));
-                if !replaced {
-                    state.enqueue_write(
-                        &app,
-                        WriteOp::Scroll {
-                            id: id.clone(),
-                            scroll_y: y.clamp(0., 1e9),
-                        },
-                    );
-                }
-            }
+        let (app, id) = (app.clone(), id.to_owned());
+        let _ = w.eval_with_callback("[location.href, scrollY]", move |raw| {
+            let Ok((href, y)) = serde_json::from_str::<(String, f64)>(&raw) else {
+                return;
+            };
+            let Ok(url) = web_url(&href) else { return };
+            app.state::<Browser>().enqueue_write(
+                &app,
+                WriteOp::Scroll {
+                    id: id.clone(),
+                    url: url.into(),
+                    scroll_y: y.clamp(0., 1e9),
+                },
+            );
+            let _ = done.send(());
         });
     }
+    saved
+}
+/// Saves the pages on screen before they go away. Hidden pages were saved when
+/// they were hidden. A page that does not answer is not waited for long.
+fn save_now(app: &AppHandle, only: Option<&str>) {
+    let b = app.state::<Browser>();
+    let shown: Vec<_> = b
+        .pages()
+        .values()
+        .filter(|p| p.hidden.is_none() && only.is_none_or(|id| id == p.id))
+        .map(|p| p.id.clone())
+        .collect();
+    let waiting: Vec<_> = shown.iter().map(|id| save_scroll(app, id)).collect();
+    let end = Instant::now() + Duration::from_millis(400);
+    for saved in waiting {
+        let _ = saved.recv_timeout(end.saturating_duration_since(Instant::now()));
+    }
+    b.flush();
+}
+pub(crate) fn save_open(app: &AppHandle) {
+    save_now(app, None)
 }
 fn hide(app: &AppHandle, id: &str) -> Result<()> {
     if let Ok(w) = view(app, id) {
@@ -1073,6 +1096,7 @@ mod tests {
         for op in [
             WriteOp::Scroll {
                 id: "t1".into(),
+                url: "https://a.invalid/".into(),
                 scroll_y: 120.0,
             },
             WriteOp::Meta {
@@ -1082,7 +1106,14 @@ mod tests {
             },
             WriteOp::Scroll {
                 id: "t1".into(),
+                url: "https://b.invalid/".into(),
                 scroll_y: 42.0,
+            },
+            // Read before the move to b, so it must not be stored for b.
+            WriteOp::Scroll {
+                id: "t1".into(),
+                url: "https://a.invalid/".into(),
+                scroll_y: 800.0,
             },
             WriteOp::Meta {
                 id: "t1".into(),

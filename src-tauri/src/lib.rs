@@ -74,8 +74,9 @@ fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
 }
 
 /// Called by the interface once everything is saved.
-#[tauri::command]
+#[tauri::command(async)]
 fn app_quit(app: AppHandle) {
+    browser::save_open(&app);
     app.exit(0);
 }
 

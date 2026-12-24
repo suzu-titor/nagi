@@ -70,8 +70,7 @@ pub fn tab_close(app: AppHandle, store: State<'_, Store>, id: String) -> Result<
     let browser = app.state::<Browser>();
     let _closing = browser.begin_close(&id);
     let _gate = browser.gate();
-    save_scroll(&app, &id);
-    browser.flush();
+    save_now(&app, Some(&id));
     store.conn().execute("UPDATE tabs SET closed_at=max(?1,coalesce((SELECT max(closed_at)+1 FROM tabs),0)) WHERE id=?2 AND closed_at IS NULL",params![now_ms(),id])?;
     store
         .conn()

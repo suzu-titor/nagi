@@ -94,13 +94,15 @@ function windowDo(pid, action, out) {
 
 async function connect(folder) {
   const file = join(folder, "EBWebView", "DevToolsActivePort");
-  const port = await until(
-    () => existsSync(file) && readFileSync(file, "utf8").split("\n")[0],
+  const port = () => existsSync(file) && readFileSync(file, "utf8").split("\n")[0];
+  await until(
+    port,
     "the debugging port, which stays closed when the app runs as administrator",
     30_000,
   );
+  // Read again each time: a browser that restarts gets a new port.
   return until(
-    () => chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 10_000 }),
+    () => chromium.connectOverCDP(`http://127.0.0.1:${port()}`, { timeout: 10_000 }),
     "a debugging connection",
     30_000,
   );
@@ -181,7 +183,8 @@ export async function launch({ data, output, path, env = {} }) {
 
     let pageBrowser;
     const pages = async () => {
-      if (!pageBrowser) {
+      // Closing the last page ends its browser, and the next page starts another.
+      if (!pageBrowser?.isConnected()) {
         pageBrowser = await connect(join(data, "pages"));
         browsers.push(pageBrowser);
       }

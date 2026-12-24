@@ -160,6 +160,36 @@ fn a_restart_removes_approval_settings_but_not_working_copies() {
     assert!(!runs.join("a.mcp.json").exists());
 }
 
+#[test]
+fn forgetting_a_project_whose_folder_is_gone_removes_only_nagis_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("nagi.db")).unwrap();
+    let copy = dir.path().join("runs").join("a");
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO workspaces (id, name, path, created_at, last_opened_at) VALUES ('w','W',?1,1,1)",
+            [dir.path().join("moved").to_string_lossy()],
+        )
+        .unwrap();
+    for (id, at) in [("a", &copy), ("b", &elsewhere)] {
+        store
+            .conn()
+            .execute(
+                "INSERT INTO agent_runs (id, workspace_id, provider, prompt, state, review, sandbox, base, started_at)
+                 VALUES (?1,'w','claude','p','done','open',?2,'b',1)",
+                params![id, at.to_string_lossy()],
+            )
+            .unwrap();
+    }
+    forget(&store, &Agents::default(), "w").unwrap();
+    assert!(!copy.exists());
+    assert!(elsewhere.exists());
+}
+
 #[cfg(windows)]
 #[test]
 fn version_probe_returns_trimmed_output() {

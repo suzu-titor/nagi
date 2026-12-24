@@ -55,6 +55,7 @@ export function Notebook(props: {
   const [dragging, setDragging] = createSignal(false);
   const [over, setOver] = createSignal(false);
   let activeWorkspace = props.workspaceId;
+  let dragStart: ReturnType<typeof setTimeout> | undefined;
 
   /** The note as it reads now, including edits still being saved. */
   const attachment = (note: Note) =>
@@ -330,9 +331,10 @@ export function Notebook(props: {
                         onDragStart={(event) => {
                           writeAttachmentDrag(event, attachment(note));
                           // Changing the page in this handler can cancel the drag.
-                          setTimeout(() => setDragging(true));
+                          dragStart = setTimeout(() => setDragging(true));
                         }}
                         onDragEnd={() => {
+                          clearTimeout(dragStart);
                           setDragging(false);
                           setOver(false);
                         }}

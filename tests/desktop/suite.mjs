@@ -154,7 +154,7 @@ export function site() {
       return response.end(
         html(
           "Crossing the harbour sill",
-          `<p>A stone sill lies across the harbour mouth.</p><p id="passage">${PASSAGE}</p><p>If the pier gauge disagrees with the timetable, believe the gauge.</p>`,
+          `<p>A stone sill lies across the harbour mouth.</p><p id="passage">${PASSAGE}</p><p>If the pier gauge disagrees with the timetable, believe the gauge.</p><div style="height:4000px"></div>`,
         ),
       );
     }

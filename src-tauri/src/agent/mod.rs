@@ -500,9 +500,15 @@ pub fn forget(store: &Store, agents: &Agents, workspace_id: &str) -> Result<()> 
         rows.collect::<rusqlite::Result<_>>()?
     };
     // The project's folder may be gone, so this must not stop it being removed.
-    if let Ok(root) = project_root(store, workspace_id) {
-        for sandbox in &open {
-            let _ = git::discard(&root, sandbox);
+    let root = project_root(store, workspace_id).ok();
+    let ours = store.1.join("runs");
+    for sandbox in &open {
+        let discarded = root
+            .as_ref()
+            .is_some_and(|root| git::discard(root, sandbox).is_ok());
+        // Git cannot help without the project, but the copy is Nagi's own.
+        if !discarded && sandbox.root.parent() == Some(&ours) {
+            let _ = std::fs::remove_dir_all(&sandbox.root);
         }
     }
     Ok(())
