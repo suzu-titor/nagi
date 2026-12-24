@@ -1,0 +1,119 @@
+import { createSignal, createUniqueId, For, Show } from "solid-js";
+import { workspaces } from "../../lib/app-state";
+import type { Workspace } from "../../lib/contracts";
+import { AppError } from "../../lib/ipc";
+import { Button, Dialog } from "../../ui";
+import { pickFolder } from "./data";
+import { type Move, moveTo, moving, setMoving, threadOf } from "./move";
+import type { ShellActions } from "./types";
+import { isBrowsing } from "./workspaces";
+import "./page-actions.css";
+
+const projects = () =>
+  workspaces()
+    .filter((w) => !isBrowsing(w))
+    .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt);
+
+function Choose(props: { move: Move; actions: ShellActions }) {
+  const form = createUniqueId();
+  const [chosen, setChosen] = createSignal<string | null>(null);
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+  const target = () => projects().find((p) => p.id === chosen());
+  const close = () => setMoving(null);
+
+  const go = async (to: Workspace | undefined) => {
+    if (!to || busy()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await moveTo(to, props.move, props.actions);
+      close();
+    } catch (e) {
+      setError(e instanceof AppError ? e.message : "The conversation could not be moved.");
+      setBusy(false);
+    }
+  };
+  const folder = async () => {
+    const picked = await pickFolder();
+    if (picked) setChosen(picked.id);
+  };
+  const said = () => {
+    const kept =
+      "Its messages and the pages in them go along and are kept from then on. Your tabs stay here.";
+    if (!threadOf(props.move)) return "Building changes files, so it needs a project folder.";
+    return props.move.build ? `Building needs a project folder. ${kept}` : kept;
+  };
+  const verb = () =>
+    !threadOf(props.move)
+      ? "Open in Build"
+      : props.move.build
+        ? "Move and go to Build"
+        : "Move conversation";
+
+  return (
+    <Dialog
+      open
+      title={threadOf(props.move) ? "Move this conversation to a project" : "Choose a project"}
+      onClose={close}
+      footer={
+        <>
+          <Button class="pa-start" icon="folder" kind="quiet" onClick={() => void folder()}>
+            Open folder…
+          </Button>
+          <Button kind="quiet" onClick={close}>
+            Cancel
+          </Button>
+          <Button kind="primary" type="submit" form={form} disabled={!target() || busy()}>
+            {verb()}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={form}
+        class="pa-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void go(target());
+        }}
+      >
+        <p>{said()}</p>
+        <Show when={projects().length > 0} fallback={<p>There are no projects yet.</p>}>
+          <fieldset class="pa-rows">
+            <legend class="ui-hidden">Project</legend>
+            <For each={projects()}>
+              {(p, i) => (
+                <label class="pa-row">
+                  <input
+                    type="radio"
+                    name={`${form}-project`}
+                    autofocus={i() === 0}
+                    checked={chosen() === p.id}
+                    onChange={() => setChosen(p.id)}
+                  />
+                  <span>{p.name}</span>
+                  <small>{p.path}</small>
+                </label>
+              )}
+            </For>
+          </fieldset>
+        </Show>
+        <Show when={error()}>
+          <p class="pa-problem" role="alert">
+            {error()}
+          </p>
+        </Show>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Asks which project a conversation goes to. Mounted once by the shell. */
+export function MoveConversation(props: { actions: ShellActions }) {
+  return (
+    <Show when={moving()} keyed>
+      {(move) => <Choose move={move} actions={props.actions} />}
+    </Show>
+  );
+}

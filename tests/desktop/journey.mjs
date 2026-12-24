@@ -52,7 +52,7 @@ part("journey", async ({ run, docs, ui, step }) => {
       await ui.send().click();
     }
     const done = await ui.lastRun(project.id);
-    assert.ok(done.prompt.includes(PASSAGE));
+    assert.ok((await ui.prompt(done)).includes(PASSAGE));
     await ui.marker(1).waitFor();
     await run.shot("summary beside the article");
   });

@@ -24,6 +24,10 @@
 .mk-page p {
   margin-top: 14px;
 }
+.mk-page mark {
+  background: #ffe08a;
+  color: inherit;
+}
 .mk-page small {
   position: absolute;
   top: 10px;

@@ -22,6 +22,15 @@ function missing(item: ContextAttachment): string | null {
   return parts.length ? `Not everything is included: ${parts.join(", ")}.` : null;
 }
 
+/** How much of a page goes along, short enough to stand beside its name. */
+function extent(item: ContextAttachment): string {
+  if (!isSource(item)) return "";
+  if (item.omitted.truncated) return "first part only";
+  if (item.kind === "selection") return "selected text";
+  const { frames } = item.omitted;
+  return frames > 0 ? `${frames} ${frames === 1 ? "frame" : "frames"} left out` : "whole page";
+}
+
 const kind = (item: ContextAttachment) => {
   if (item.kind === "page") return `Page on ${siteName(item.source.url)}`;
   if (item.kind === "selection") return `Selected on ${siteName(item.source.url)}`;
@@ -107,7 +116,7 @@ export function ContextList(props: {
                     ? "sent before"
                     : turn().reports.includes(item)
                       ? "helper's report"
-                      : ""
+                      : extent(item)
                 }
                 open={open() === contextKey(item)}
                 onOpen={() => toggle(contextKey(item))}

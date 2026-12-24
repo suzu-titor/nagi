@@ -18,6 +18,7 @@ import { AddressField } from "./AddressField";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { LAYOUTS } from "./layouts";
+import { askMove, canMove } from "./move";
 import { NewTab } from "./NewTab";
 import { goToLayout, previewProposal, showPage } from "./navigate";
 import {
@@ -208,6 +209,18 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     ];
     openMenu(e.currentTarget, "More", items, "end");
   };
+
+  /** Only a conversation without a project has somewhere to go. */
+  const talkMenu = (e: MouseEvent & { currentTarget: HTMLElement }) =>
+    openMenu(
+      e.currentTarget,
+      "This conversation",
+      [
+        { label: "Move to a project…", icon: "folder", onSelect: () => askMove() },
+        { label: "Continue in Build", icon: "build", onSelect: props.shell.page.continueInBuild },
+      ],
+      "end",
+    );
 
   const BrowserView = (p: { id: string | null }) => (
     <Show when={(p.id && (runtime[p.id]?.url ?? tabs.find((t) => t.id === p.id)?.url)) || NEW_TAB}>
@@ -445,6 +458,14 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                   void attempt("Couldn't start a conversation", newThread).then(props.shell.askNagi)
                 }
               />
+              <Show when={canMove()}>
+                <IconButton
+                  icon="more"
+                  label="More for this conversation"
+                  aria-haspopup="menu"
+                  onClick={talkMenu}
+                />
+              </Show>
               <Show when={!narrow()}>
                 <IconButton icon="close" size={14} label="Close Ask Nagi" onClick={closePanel} />
               </Show>

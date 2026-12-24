@@ -1,5 +1,6 @@
 import type { AgentRun, ContextAttachment, PageSource } from "../../lib/contracts";
-import { isSource } from "./turn";
+import { isSource, replyText } from "./turn";
+import { firstLine } from "./words";
 
 /** One passage a reply points to. */
 export interface Citation {
@@ -102,6 +103,12 @@ export function toNote(
         .join(""),
   );
   return { body: body.trim(), sources: [...sources.values()] };
+}
+
+/** A reply as the brief for a build, with the passages it points to. */
+export function briefFrom(run: AgentRun): ContextAttachment {
+  const { body, sources } = toNote(replyText(run), run.context);
+  return { kind: "note", id: run.id, title: firstLine(run.text), content: body, sources };
 }
 
 export const runCitations = (run: AgentRun, text: string) => citations(text, run.context);
