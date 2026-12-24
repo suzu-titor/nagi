@@ -1,0 +1,82 @@
+// biome-ignore-all lint/performance/useDomNodeTextContent: hidden text must not count as a name
+// The keyboard alone, and names a screen reader can say. SIMULATED.
+import assert from "node:assert/strict";
+import { part } from "./part.mjs";
+
+/** Visible controls a screen reader would announce without a name. */
+const unnamed = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("button, a[href], input, textarea, select, [role=radio]")]
+      .filter((el) => el.checkVisibility() && !el.closest("[aria-hidden=true], [inert], .xterm"))
+      .filter((el) => {
+        const by = el.getAttribute("aria-labelledby");
+        const name =
+          el.getAttribute("aria-label") ||
+          (by && document.getElementById(by)?.innerText) ||
+          el.innerText ||
+          [...(el.labels ?? [])].map((l) => l.innerText).join("") ||
+          el.getAttribute("title") ||
+          el.getAttribute("placeholder");
+        return !name?.trim();
+      })
+      .map((el) => el.outerHTML.slice(0, 160)),
+  );
+
+part("keyboard and names", async ({ run, docs, ui, step }) => {
+  let project;
+  const press = (key) => ui.page().keyboard.press(key);
+  /** Presses Tab until `target` has the keyboard. */
+  const tabTo = async (target) => {
+    for (let i = 0; i < 120; i += 1) {
+      if (await target.evaluate((el) => el === document.activeElement)) return;
+      await press("Tab");
+    }
+    assert.fail(`Tab never reaches ${target}`);
+  };
+
+  await step("a question is written and sent without the mouse", async () => {
+    await run.start();
+    project = await ui.openSample();
+    await ui.go(docs.guide);
+    await ui.command("ask about this page");
+    await ui.box().waitFor();
+    await tabTo(ui.box());
+    await ui.page().keyboard.type("What are the times?");
+    await press("Enter");
+    await ui.lastRun(project.id);
+  });
+
+  await step("a citation opens and closes from the keyboard", async () => {
+    await ui.marker(1).focus();
+    await press("Enter");
+    await ui.sources().locator("li[data-open]").waitFor();
+    await ui.marker(1).focus();
+    await press("Escape");
+    await ui.sources().locator("li[data-open]").waitFor({ state: "detached" });
+  });
+
+  await step("a permission is answered and changes discarded by keyboard", async () => {
+    await tabTo(ui.modeChoice("Ask"));
+    await press("ArrowRight");
+    await tabTo(ui.box("Build"));
+    await ui.page().keyboard.type("Add a line.");
+    await press("Enter");
+    await ui.asks().first().waitFor({ timeout: 30_000 });
+    await tabTo(ui.button("Allow once"));
+    await press("Enter");
+    await ui.lastRun(project.id);
+    await tabTo(ui.button("Discard changes"));
+    await press("Enter");
+  });
+
+  for (const [width, label] of [
+    [1280, "wide"],
+    [1024, "narrow"],
+  ]) {
+    await step(`every control has a name when ${label}`, async () => {
+      await ui.page().setViewportSize({ width, height: 720 });
+      await ui.showConversation();
+      assert.deepEqual(await unnamed(ui.page()), []);
+    });
+  }
+});
