@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { citations, toNote } from "./citations";
-import { page } from "./fixtures";
+import { note, page } from "./fixtures";
 
 const sent = [page("S1", ["First.", "Second."]), page("S2", ["Other page."])];
 
@@ -18,6 +18,26 @@ describe("citations", () => {
     const { found, missing } = citations("Sure [S1.p9], or [S7.p1].", sent);
     expect(found).toEqual([]);
     expect(missing).toEqual(["S1.p9", "S7.p1"]);
+  });
+});
+
+describe("a reply about a note", () => {
+  const source = {
+    ...{ id: "abc123", url: "https://s1.example.com/", title: "Study" },
+    ...{ capturedAt: 7, excerpt: "It dries." },
+  };
+  const kept = [{ ...note("n1", "Dries.[^abc123]"), sources: [source] }];
+
+  it("shows the note's own sources as citations", () => {
+    const { found, missing } = citations("So it dries.[^abc123] And [^zzz999].", kept);
+    expect(found).toMatchObject([{ number: 1, title: "Study", text: "It dries.", tabId: null }]);
+    expect(missing).toEqual(["zzz999"]);
+  });
+
+  it("keeps them, with the same ids, when it is saved", () => {
+    const { body, sources } = toNote("It dries.[^abc123] Not this.[^zzz999]", kept);
+    expect(body).toBe("It dries.[^abc123] Not this.");
+    expect(sources).toEqual([source]);
   });
 });
 

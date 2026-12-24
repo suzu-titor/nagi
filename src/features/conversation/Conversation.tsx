@@ -5,6 +5,8 @@ import { HelperList } from "./Helpers";
 import { Permissions } from "./Permissions";
 import { RunView } from "./RunView";
 import { conversation, draft, runById, runs, threadId } from "./state";
+import { isActive } from "./turn";
+import { STATE } from "./words";
 import "./conversation.css";
 
 export interface ConversationProps {
@@ -33,7 +35,7 @@ const NEAR_END = 120;
 
 /** The open conversation. Every surface shows this one. */
 export function Conversation(props: ConversationProps) {
-  let scroller!: HTMLDivElement;
+  let scroller!: HTMLElement;
   const [behind, setBehind] = createSignal(false);
   const helpers = () => conversation.open?.helpers ?? [];
   const byHand = () => helpers().filter((h) => h.thread.parentRunId === null);
@@ -63,9 +65,29 @@ export function Conversation(props: ConversationProps) {
     if (following) requestAnimationFrame(toEnd);
     else setBehind(true);
   });
-  // Opening a pane or a disclosure changes heights without any new output.
-  const watcher = new ResizeObserver(() => following && toEnd());
+  // Changes and helpers arrive after the text, and panes change the width. What
+  // the person opened themselves stays where they are looking.
+  let touched = 0;
+  const touch = () => {
+    touched = performance.now();
+  };
+  const watcher = new ResizeObserver(() => {
+    if (following && performance.now() - touched > 600) toEnd();
+  });
   onCleanup(() => watcher.disconnect());
+  /** Read out once, when a reply ends. */
+  const [ended, setEnded] = createSignal("");
+  let working: string | null = null;
+  createEffect(() => {
+    const run = runs().at(-1);
+    if (run && isActive(run.state)) {
+      working = run.id;
+      setEnded("");
+    } else if (run && run.id === working) {
+      working = null;
+      setEnded(run.state === "done" ? "Reply finished" : STATE[run.state]);
+    }
+  });
 
   const empty = () => runs().length === 0 && helpers().length === 0;
   return (
@@ -75,22 +97,23 @@ export function Conversation(props: ConversationProps) {
       data-empty={empty() ? "" : undefined}
       aria-label="Conversation"
     >
-      <div
-        ref={(el) => {
+      <section
+        ref={(el: HTMLElement) => {
           scroller = el;
           watcher.observe(el);
         }}
         class="cv-scroll"
-        role="log"
         aria-label="Messages"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling area must be reachable by keyboard
         tabIndex={0}
+        onPointerDown={touch}
+        onKeyDown={touch}
         onScroll={() => {
           following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_END;
           if (following) setBehind(false);
         }}
       >
-        <div class="cv-column">
+        <div class="cv-column" ref={(el) => watcher.observe(el)}>
           <Show when={empty()}>
             <h2 class="cv-empty">
               {props.pageId
@@ -120,8 +143,11 @@ export function Conversation(props: ConversationProps) {
             />
           </Show>
         </div>
-      </div>
-      <div class="cv-foot">
+      </section>
+      <p class="ui-hidden" role="status">
+        {ended()}
+      </p>
+      <div class="cv-return">
         <Show when={behind()}>
           <button
             type="button"
@@ -135,6 +161,8 @@ export function Conversation(props: ConversationProps) {
             Newest
           </button>
         </Show>
+      </div>
+      <div class="cv-foot">
         <Permissions />
         <Composer
           compact={props.compact}

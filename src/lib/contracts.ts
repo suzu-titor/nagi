@@ -252,6 +252,8 @@ export interface AgentProvider {
   reason: string | null;
   /** Null when questions can be asked with every tool turned off. Otherwise says why not. */
   readingReason: string | null;
+  /** Null when a build can hand work to helpers. Otherwise says why not. */
+  helpersReason: string | null;
   /** Choices besides the account's own default. */
   models: { id: string; name: string }[];
 }
@@ -275,11 +277,12 @@ export type AgentEvent = {
   runId: string;
   threadId: string;
   at: number;
-} /** `review` comes with the last event, once the changes are known. */ & (
+  /** Counts every event of a run from 1, in the order they happened. */
+  seq: number;
+} /** `review` comes with the last event, once the changes are known. Nothing follows it. */ & (
   | { kind: "state"; state: AgentRunState; message: string | null; review?: ReviewState }
-  /** `seq` counts text and tool items from 1. */
-  | { kind: "text"; seq: number; text: string }
-  | { kind: "tool"; seq: number; name: string; detail: string }
+  | { kind: "text"; text: string }
+  | { kind: "tool"; name: string; detail: string }
   | { kind: "approval"; requestId: string; name: string; detail: string }
   /** Answered here, or closed because the run ended. */
   | { kind: "answered"; requestId: string; answer: ApprovalAnswer }
@@ -321,20 +324,24 @@ export interface AgentRun {
   model: string | null;
   /** What the person typed, or the task a lead handed over. */
   text: string;
-  /** Exactly what was sent, including `context` and earlier messages. */
-  prompt: string;
   context: ContextAttachment[];
+  /** Ids of the earlier messages that were sent along. `run_prompt` has the exact text. */
+  earlier: string[];
   target: NoteTarget | null;
   state: AgentRunState;
   message: string | null;
   transcript: AgentItem[];
   approvals: AgentApproval[];
-  /** The last item `transcript` already includes, while the run is active. */
+  /** The last event this already includes. */
   seq: number;
   review: ReviewState;
+  /** A helper's report already reached its lead. */
+  reported: boolean;
   /** Files added to the project when `review` is "accepted". */
   acceptedPaths: string[];
-  startedAt: number;
+  queuedAt: number;
+  /** Null when it never got to run. */
+  startedAt: number | null;
   endedAt: number | null;
 }
 
@@ -370,6 +377,10 @@ export interface Thread {
 export interface ThreadSummary extends Thread {
   /** State of the latest run, or null before the first. */
   state: AgentRunState | null;
+  /** Something here or in a helper waits for permission. */
+  needsAnswer: boolean;
+  /** Helpers that are queued, working or waiting. */
+  helpersActive: number;
   /** Changes from this thread or its helpers wait for a decision. */
   reviewOpen: boolean;
 }
@@ -543,8 +554,10 @@ export interface Commands {
   thread_move: [{ threadId: string; workspaceId: string }, Thread];
 
   agent_providers: [undefined, AgentProvider[]];
-  /** The fixed instructions sent with every question, for showing to the person. */
-  ask_rules: [undefined, string];
+  /** The fixed instructions Nagi sends with every message like this, for showing to the person. */
+  run_rules: [{ mode: RunMode; helpers: boolean }, string];
+  /** Exactly what a run was sent, including its context and earlier messages. */
+  run_prompt: [{ runId: string }, string];
   /** Works without a folder, Git or trust. Never has tools. */
   ask_start: [
     {
@@ -555,6 +568,8 @@ export interface Commands {
       /** Exactly the text the person was shown. */
       prompt: string;
       context: ContextAttachment[];
+      /** Ids of the earlier messages that are in `prompt`. */
+      earlier: string[];
       target: NoteTarget | null;
     },
     string,
@@ -567,6 +582,7 @@ export interface Commands {
       text: string;
       prompt: string;
       context: ContextAttachment[];
+      earlier: string[];
       /** Carries on in the copy of a run whose changes were not decided yet. */
       continueRunId: string | null;
       helpers: boolean;

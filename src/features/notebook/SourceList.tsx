@@ -8,7 +8,7 @@ import { removeSource } from "./pages";
 
 export interface Showing {
   id: string;
-  result: RevealResult | "opening";
+  result: Exclude<RevealResult, "stopped"> | "opening";
 }
 
 const SAID = {

@@ -1,6 +1,7 @@
-import { createSignal, Show } from "solid-js";
+import { createResource, createSignal, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { AgentRun } from "../../lib/contracts";
+import { call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import type { ConversationProps } from "./Conversation";
 import { toNote } from "./citations";
@@ -23,6 +24,11 @@ export function RunView(props: {
   const [handing, setHanding] = createSignal(false);
   const active = () => isActive(props.run.state);
   const reply = () => replyText(props.run);
+  /** The exact text, fetched only when someone wants to see it. */
+  const [prompt] = createResource(
+    () => sent() && props.run.id,
+    (runId) => call("run_prompt", { runId }),
+  );
   /** Pages the message was about, once each. */
   const about = () => [
     ...new Set(props.run.context.filter((c) => c.kind !== "result").map((c) => c.title)),
@@ -60,7 +66,7 @@ export function RunView(props: {
     <article class="cv-run" data-mode={props.run.mode}>
       <div class="cv-mine">
         <p>{props.run.text}</p>
-        <Show when={about().length > 0 || props.run.prompt !== props.run.text}>
+        <Show when={about().length > 0 || props.run.earlier.length > 0}>
           <button
             type="button"
             class="cv-link"
@@ -74,7 +80,7 @@ export function RunView(props: {
       </div>
       <Show when={sent()}>
         <div class="cv-detail">
-          <pre>{props.run.prompt}</pre>
+          <pre>{prompt.error ? "What was sent could not be loaded." : prompt()}</pre>
         </div>
       </Show>
 

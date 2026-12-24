@@ -4,9 +4,12 @@ import { call } from "../../lib/ipc";
 import { IconButton } from "../../ui";
 import { siteName } from "../shell/sites";
 import { chosenProvider, draft, patchDraft, removeContext, runs, turn } from "./state";
-import { contextKey, contextText, isActive, isSource } from "./turn";
+import { contextHead, contextKey, contextText, isActive, isSource } from "./turn";
 
 const size = (n: number) => `${n.toLocaleString()} characters`;
+
+/** Exactly what an item adds to the message, with the lines Nagi puts above it. */
+const text = (item: ContextAttachment) => [...contextHead(item), "", contextText(item)].join("\n");
 
 function missing(item: ContextAttachment): string | null {
   if (!isSource(item)) return null;
@@ -66,8 +69,8 @@ export function ContextList(props: {
 }) {
   const [open, setOpen] = createSignal<string | null>(null);
   const [rules] = createResource(
-    () => props.exact && draft().mode === "ask",
-    () => call("ask_rules"),
+    () => props.exact && { mode: draft().mode, helpers: draft().helpers },
+    (about) => call("run_rules", about),
   );
   const toggle = (key: string) => setOpen((now) => (now === key ? null : key));
   const any = () => turn().earlier.length + turn().context.length > 0;
@@ -90,7 +93,7 @@ export function ContextList(props: {
               open={open() === "earlier"}
               onOpen={() => toggle("earlier")}
               onRemove={() => {
-                for (const run of [...turn().earlier]) removeContext(run.id);
+                removeContext(...turn().earlier.map((run) => run.id));
               }}
             />
           </Show>
@@ -99,7 +102,13 @@ export function ContextList(props: {
               <Chip
                 mark={isSource(item) ? item.label : undefined}
                 title={item.title}
-                detail={turn().carried.includes(item) ? "sent before" : ""}
+                detail={
+                  turn().carried.includes(item)
+                    ? "sent before"
+                    : turn().reports.includes(item)
+                      ? "helper's report"
+                      : ""
+                }
                 open={open() === contextKey(item)}
                 onOpen={() => toggle(contextKey(item))}
                 onRemove={() => removeContext(contextKey(item))}
@@ -132,7 +141,7 @@ export function ContextList(props: {
         {(item) => (
           <Detail>
             <p>
-              {kind(item())}. {size(contextText(item()).length)}, for{" "}
+              {kind(item())}. {size(text(item()).length)}, for{" "}
               {chosenProvider()?.name ?? "the provider"}.{" "}
               <Show when={isSource(item()) && (item() as { source: { url: string } }).source.url}>
                 {(url) => (
@@ -142,8 +151,8 @@ export function ContextList(props: {
                 )}
               </Show>
             </p>
-            <Show when={missing(item())}>{(text) => <p>{text()}</p>}</Show>
-            <pre>{contextText(item())}</pre>
+            <Show when={missing(item())}>{(what) => <p>{what()}</p>}</Show>
+            <pre>{text(item())}</pre>
           </Detail>
         )}
       </Show>
@@ -164,8 +173,11 @@ export function ContextList(props: {
       </Show>
       <Show when={props.exact}>
         <Detail>
-          <Show when={draft().mode === "ask" && rules()}>
-            <p>Nagi's fixed instructions, sent with every question:</p>
+          <Show when={rules.error}>
+            <p role="alert">Nagi's fixed instructions could not be shown. They are sent as well.</p>
+          </Show>
+          <Show when={!rules.error && rules()}>
+            <p>Nagi's fixed instructions, sent with every message like this:</p>
             <pre>{rules()}</pre>
             <p>Your message, {size(turn().characters)}:</p>
           </Show>

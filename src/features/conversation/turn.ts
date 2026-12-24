@@ -17,11 +17,15 @@ const OUTCOME = {
   merged: "The changes went into the lead's own changes.",
   none: "No files were changed.",
 } as const;
+const IN_THIS_COPY =
+  "These changes are already in your working copy. The user has not decided yet.";
 
 export const isActive = (state: AgentRun["state"]) =>
   state === "queued" || state === "running" || state === "waiting";
 
 export const contextKey = (item: ContextAttachment) => `${item.kind}:${item.id}`;
+/** In `left`, this starts the next build from the project instead of the undecided changes. */
+export const copyKey = (runId: string) => `copy:${runId}`;
 
 export const isSource = (
   item: ContextAttachment,
@@ -42,16 +46,18 @@ export function nextLabel(runs: AgentRun[], draft: ThreadDraft): string {
   return `S${Math.max(0, ...used.filter(Number.isFinite)) + 1}`;
 }
 
-/** Text a page wrote itself must not look like one of Nagi's own source ids. */
+/** Attached text must not look like one of Nagi's own source ids. */
 const plainIds = (text: string) => text.replace(/\[(S\d+\.p\d+)/g, "($1");
+/** Titles and addresses stay on the line Nagi puts them on. */
+const oneLine = (text: string) => plainIds(text.replace(/\s+/g, " ").trim());
 
 function sourceLine(source: NoteSource): string {
-  return `Source: ${source.title.trim() || "Untitled page"} <${source.url}>`;
+  return `Source: ${oneLine(source.title) || "Untitled page"} <${oneLine(source.url)}>`;
 }
 
 /** The exact text one attachment contributes. */
 export function contextText(item: ContextAttachment): string {
-  if (!isSource(item)) return item.content;
+  if (!isSource(item)) return plainIds(item.content);
   return item.blocks
     .map((b) => {
       const mark = b.kind === "heading" ? `${"#".repeat(b.level ?? 2)} ` : "";
@@ -60,7 +66,8 @@ export function contextText(item: ContextAttachment): string {
     .join("\n\n");
 }
 
-function header(item: ContextAttachment): string[] {
+/** What goes above that text, one line each. */
+export function contextHead(item: ContextAttachment): string[] {
   switch (item.kind) {
     case "page":
     case "selection": {
@@ -75,26 +82,37 @@ function header(item: ContextAttachment): string[] {
     case "note":
       return [
         item.part ? "Kind: selected part of the user's note" : "Kind: the user's note",
-        `Title: ${item.title}`,
-        ...item.sources.map((s) => `Cited in it as [^${s.id}]: ${s.title} <${s.url}>`),
+        `Title: ${oneLine(item.title)}`,
+        ...item.sources.map(
+          (s) => `Cited in it as [^${s.id}]: ${oneLine(s.title)} <${oneLine(s.url)}>`,
+        ),
       ];
     case "file":
-      return ["Kind: project file or diff", `Title: ${item.title}`, `Path: ${item.path}`];
+      return [
+        "Kind: project file or diff",
+        `Title: ${oneLine(item.title)}`,
+        `Path: ${oneLine(item.path)}`,
+      ];
     case "result":
-      return ["Kind: report from a helper", `Task: ${item.title}`];
+      return ["Kind: report from a helper", `Task: ${oneLine(item.title)}`];
   }
 }
 
-function exchangeText(run: AgentRun): string {
-  const reply = replyText(run);
+/** A long reply keeps its start and its end, where the point and the outcome are. */
+const shortened = (reply: string) =>
+  reply.length > MAX_REPLY_CHARS
+    ? `${reply.slice(0, MAX_REPLY_CHARS / 2)}\n[…]\n${reply.slice(-MAX_REPLY_CHARS / 2)}`
+    : reply;
+
+function exchangeText(run: AgentRun, continues: string | null): string {
+  const outcome = run.id === continues ? IN_THIS_COPY : OUTCOME[run.review];
   return [
     "Request:",
-    run.text.trim(),
+    plainIds(run.text.trim()),
     "",
     "Reply:",
-    // The end of a long reply says what was done.
-    reply.length > MAX_REPLY_CHARS ? `…${reply.slice(-MAX_REPLY_CHARS)}` : reply || "(none)",
-    ...(run.mode === "build" ? ["", `Outcome: ${OUTCOME[run.review]}`] : []),
+    shortened(replyText(run)) || "(none)",
+    ...(run.mode === "build" ? ["", `Outcome: ${outcome}`] : []),
   ].join("\n");
 }
 
@@ -112,10 +130,15 @@ export function buildPrompt(
   text: string,
   context: ContextAttachment[],
   earlier: AgentRun[] = [],
+  /** The run whose copy the next build carries on in. */
+  continues: string | null = null,
 ): string {
   const parts = [
-    ...earlier.map((run) => [["Kind: earlier message in this conversation"], exchangeText(run)]),
-    ...context.map((item) => [header(item), contextText(item)]),
+    ...earlier.map((run) => [
+      ["Kind: earlier message in this conversation"],
+      exchangeText(run, continues),
+    ]),
+    ...context.map((item) => [contextHead(item), contextText(item)]),
   ] as [string[], string][];
   if (parts.length === 0) return text;
   const fence = fenceFor([text, ...parts.flatMap(([head, body]) => [...head, body])].join("\n"));
@@ -132,16 +155,23 @@ export function buildPrompt(
   return [...(text.trim() ? [text, ""] : []), INTRO, "", ...blocks].join("\n");
 }
 
+/** Characters one block adds, with its fences and labels. */
+const FENCES = 180;
+const weight = (item: ContextAttachment) =>
+  contextText(item).length + contextHead(item).join("\n").length + FENCES;
+
 export interface NextTurn {
   /** Earlier messages that go along, oldest first. */
   earlier: AgentRun[];
   /** Sources from earlier messages that go along again. */
   carried: ContextAttachment[];
+  /** Reports from helpers that this conversation has not used yet. */
+  reports: ContextAttachment[];
   /** Everything attached: what was carried, then what is new. */
   context: ContextAttachment[];
   prompt: string;
   characters: number;
-  /** Says what was left out for lack of room. */
+  /** Says what was left out or shortened. */
   cut: string | null;
   /** Says why this cannot be sent. */
   problem: string | null;
@@ -150,44 +180,62 @@ export interface NextTurn {
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Works out what the next message sends. Reading stays out of a build unless chosen. */
-export function nextTurn(runs: AgentRun[], draft: ThreadDraft): NextTurn {
+export function nextTurn(
+  runs: AgentRun[],
+  draft: ThreadDraft,
+  more: { continues?: string | null; reports?: ContextAttachment[] } = {},
+): NextTurn {
+  const continues = more.continues ?? null;
   const left = new Set(draft.left);
   const done = runs.filter((r) => !isActive(r.state));
-  const relevant = done.filter(
-    (r) => draft.mode === "ask" || r.mode === "build" || draft.withReading,
-  );
+  const withReading = draft.mode === "ask" || draft.withReading;
+  const relevant = done.filter((r) => withReading || r.mode === "build");
 
   let room = MAX_HISTORY_CHARS;
   const earlier: AgentRun[] = [];
   const wanted = relevant.filter((r) => !left.has(r.id));
   for (const run of [...wanted].reverse()) {
-    room -= exchangeText(run).length;
+    room -= exchangeText(run, continues).length + FENCES;
     if (room < 0) break;
     earlier.unshift(run);
   }
 
   const have = new Set(draft.attachments.map(contextKey));
+  // A page that was read again replaces the older reading of it.
+  const pages = new Set(draft.attachments.flatMap((a) => (a.kind === "page" ? a.source.url : [])));
   const candidates: ContextAttachment[] = [];
-  if (draft.mode === "ask" || draft.withReading) {
-    // Newest first, so the latest copy of a changed note is the one that stays.
-    for (const item of relevant.flatMap((r) => r.context).reverse()) {
-      const key = contextKey(item);
-      if (item.kind === "file" || have.has(key) || left.has(key)) continue;
-      have.add(key);
-      candidates.push(item);
+  let files = 0;
+  // Newest first, so the latest copy of a changed note is the one that stays.
+  for (const item of relevant.flatMap((r) => r.context).reverse()) {
+    const key = contextKey(item);
+    if (have.has(key) || left.has(key)) continue;
+    // What a build was given, such as its brief, is still needed. Pages are not.
+    if (isSource(item) && !withReading) continue;
+    have.add(key);
+    if (item.kind === "file") {
+      files += 1;
+      continue;
     }
+    if (item.kind === "page") {
+      if (pages.has(item.source.url)) continue;
+      pages.add(item.source.url);
+    }
+    candidates.push(item);
   }
-  const size = (items: ContextAttachment[]) =>
-    items.reduce((sum, item) => sum + contextText(item).length, 0);
+  const reports = (more.reports ?? []).filter((r) => {
+    const key = contextKey(r);
+    return !have.has(key) && !left.has(key);
+  });
+
   let space =
     MAX_TURN_CHARS -
     draft.text.length -
-    size(draft.attachments) -
-    earlier.reduce((sum, r) => sum + exchangeText(r).length, 0);
-  const tooLong = space < 0;
+    INTRO.length -
+    [...draft.attachments, ...reports].reduce((sum, item) => sum + weight(item), 0) -
+    earlier.reduce((sum, r) => sum + exchangeText(r, continues).length + FENCES, 0);
   const carried: ContextAttachment[] = [];
   for (const item of candidates) {
-    const length = contextText(item).length;
+    const length = weight(item);
     if (length > space) continue;
     space -= length;
     carried.unshift(item);
@@ -199,17 +247,25 @@ export function nextTurn(runs: AgentRun[], draft: ThreadDraft): NextTurn {
     lostMessages > 0 && count(lostMessages, "earlier message", "earlier messages"),
     lostSources > 0 && count(lostSources, "earlier source", "earlier sources"),
   ].filter(Boolean);
-  const context = [...carried, ...draft.attachments];
-  const prompt = buildPrompt(draft.text, context, earlier);
+  const cut = [
+    lost.length && `There is no room for ${lost.join(" and ")}, so they are not sent.`,
+    earlier.some((r) => replyText(r).length > MAX_REPLY_CHARS) &&
+      "Long earlier replies go along without their middle part.",
+    files > 0 && "Files from earlier messages are not sent again.",
+  ].filter(Boolean);
+  const context = [...carried, ...reports, ...draft.attachments];
+  const prompt = buildPrompt(draft.text, context, earlier, continues);
   return {
     earlier,
     carried,
+    reports,
     context,
     prompt,
     characters: prompt.length,
-    cut: lost.length ? `There is no room for ${lost.join(" and ")}, so they are not sent.` : null,
-    problem: tooLong
-      ? "This is too much for one message. Remove a source or shorten the text."
-      : null,
+    cut: cut.length ? cut.join(" ") : null,
+    problem:
+      prompt.length > MAX_TURN_CHARS
+        ? "This is too much for one message. Remove a source or shorten the text."
+        : null,
   };
 }

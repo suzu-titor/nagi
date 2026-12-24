@@ -1,3 +1,4 @@
+import { createMemo } from "solid-js";
 import { type CiteLookup, isSafeOpenUrl, renderMarkdown } from "./markdown";
 import "./markdown.css";
 
@@ -12,12 +13,14 @@ export function MarkdownText(props: {
   onCite?: (id: string, marker: HTMLElement) => void;
   onOpenNote?: (id: string) => void;
 }) {
+  // Drawn again only when the result differs, so a selection in it survives.
+  const html = createMemo(() => renderMarkdown(props.source, props.cite));
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a link inside also raises a click
     // biome-ignore lint/a11y/noStaticElementInteractions: only the links inside are interactive
     <div
       class={`md ${props.class}`}
-      innerHTML={renderMarkdown(props.source, props.cite)}
+      innerHTML={html()}
       onClick={(event) => {
         const link = event.target instanceof Element && event.target.closest("a");
         if (!link) return;

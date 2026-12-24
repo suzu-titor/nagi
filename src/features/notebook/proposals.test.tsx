@@ -75,7 +75,7 @@ const ask = async (action: string, native: Backend, passage = PASSAGE) => {
 const reply = (run: AgentRun, text: string) => {
   const event = { runId: run.id, threadId: "t1", at: 2 };
   receive({ ...event, kind: "text", seq: 1, text });
-  receive({ ...event, kind: "state", state: "done", message: null });
+  receive({ ...event, kind: "state", seq: 2, state: "done", message: null });
 };
 
 describe("asking Nagi in a page", () => {
@@ -90,7 +90,7 @@ describe("asking Nagi in a page", () => {
     expect(run.context).toEqual([
       {
         kind: "note",
-        id: `${id}:part`,
+        id: expect.stringMatching(new RegExp(`^${id}:.`)),
         title: id,
         content: PASSAGE,
         sources: [source("aaaaaa")],
