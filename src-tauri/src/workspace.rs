@@ -1,1 +1,354 @@
+use crate::{
+    error::{AppError, Result},
+    store::{new_id, now_ms, Store},
+};
+use rusqlite::{params, OptionalExtension, Row};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::{fs, path::Path, process::Command};
+use tauri::{AppHandle, State};
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Workspace {
+    pub id: String,
+    name: String,
+    path: Option<String>,
+    trusted: bool,
+    created_at: i64,
+    last_opened_at: i64,
+}
+fn row(r: &Row) -> rusqlite::Result<Workspace> {
+    Ok(Workspace {
+        id: r.get("id")?,
+        name: r.get("name")?,
+        path: r.get("path")?,
+        trusted: r.get("trusted")?,
+        created_at: r.get("created_at")?,
+        last_opened_at: r.get("last_opened_at")?,
+    })
+}
+#[tauri::command(async)]
+pub fn workspace_list(store: State<'_, Store>) -> Result<Vec<Workspace>> {
+    let c = store.conn();
+    let mut q = c.prepare("SELECT * FROM workspaces ORDER BY last_opened_at DESC")?;
+    let rows = q.query_map([], row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+fn open(store: &Store, path: &Path, trusted: bool) -> Result<Workspace> {
+    let path = crate::files::plain(&fs::canonicalize(path)?);
+    if !path.is_dir() {
+        return Err(AppError::Invalid("Choose a folder.".into()));
+    }
+    let name = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    let path = path
+        .to_str()
+        .ok_or_else(|| AppError::Invalid("Choose a folder with a Unicode path.".into()))?;
+    let c = store.conn();
+    // GetFinalPathNameByHandle (canonicalize) resolves junctions and returns the disk spelling.
+    Ok(c.query_row("INSERT INTO workspaces VALUES(?1,?2,?3,?4,?5,?5) ON CONFLICT(path) DO UPDATE SET last_opened_at=excluded.last_opened_at RETURNING *",params![new_id(),name,path,trusted,now_ms()],row)?)
+}
+#[tauri::command(async)]
+pub fn workspace_open_folder(store: State<'_, Store>, path: String) -> Result<Workspace> {
+    open(&store, Path::new(&path), false)
+}
+#[tauri::command(async)]
+pub fn workspace_touch(app: AppHandle, store: State<'_, Store>, id: String) -> Result<Workspace> {
+    let w = store.conn().query_row(
+        "UPDATE workspaces SET last_opened_at=? WHERE id=? RETURNING *",
+        params![now_ms(), id],
+        row,
+    )?;
+    crate::browser::activate(&app, Some(id))?;
+    Ok(w)
+}
+#[tauri::command(async)]
+pub fn workspace_set_trusted(
+    store: State<'_, Store>,
+    id: String,
+    trusted: bool,
+) -> Result<Workspace> {
+    Ok(store.conn().query_row(
+        "UPDATE workspaces SET trusted=? WHERE id=? RETURNING *",
+        params![trusted, id],
+        row,
+    )?)
+}
+#[tauri::command(async)]
+pub fn workspace_forget(app: AppHandle, store: State<'_, Store>, id: String) -> Result<()> {
+    crate::browser::forget(&app, &id)?;
+    store
+        .conn()
+        .execute("DELETE FROM workspaces WHERE id=?", [id])?;
+    Ok(())
+}
+#[tauri::command(async)]
+pub fn workspace_create_sample(store: State<'_, Store>) -> Result<Workspace> {
+    sample(&store)
+}
+fn sample(store: &Store) -> Result<Workspace> {
+    let base = store.1.join("samples").join(new_id());
+    fs::create_dir_all(&base)?;
+    let dir = base.join("Reading list");
+    fs::create_dir(&dir)?;
+    fs::write(
+        dir.join("index.html"),
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Reading list</title><link rel="stylesheet" href="style.css">
+<main><h1>Weekend reading</h1><p>Tick a story when you finish it.</p>
+<label><input type="checkbox">The winter ferry</label>
+<label><input type="checkbox">Cloud atlas of the coast</label>
+<label><input type="checkbox">Night trains</label>
+<p id="progress" aria-live="polite"></p></main><script src="app.js"></script></html>"#,
+    )?;
+    fs::write(dir.join("style.css"),"body { background: #f4f1e9; color: #20362f; font: 18px system-ui; }\nmain { max-width: 28rem; margin: 12vh auto; padding: 2rem; }\nlabel { display: block; padding: 1rem 0; border-bottom: 1px solid #bac8bd; }\ninput { accent-color: #235845; }\n")?;
+    fs::write(dir.join("app.js"),"function update() {\n  const count = document.querySelectorAll('input:checked').length;\n  document.querySelector('#progress').textContent = count + ' of 3 finished';\n}\ndocument.addEventListener('change', update);\nupdate();\n")?;
+    fs::write(dir.join("README.md"),"# Weekend reading\n\nOpen index.html in a static preview. No dependencies are needed.\n\nTry asking the agent to add a button that clears the checkboxes and resets the count.\n")?;
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["config", "--local", "user.name", "Nagi sample"],
+        &["config", "--local", "user.email", "sample@nagi.invalid"],
+        &["add", "."],
+        &["commit", "--no-gpg-sign", "-qm", "Add reading list"],
+    ] {
+        let mut c = Command::new("git");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(0x08000000);
+        }
+        for (k, _) in std::env::vars_os() {
+            if k.to_string_lossy().starts_with("GIT_") {
+                c.env_remove(k);
+            }
+        }
+        if !c
+            .current_dir(&dir)
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .output()?
+            .status
+            .success()
+        {
+            return Err(AppError::Unavailable(
+                "Git could not create the sample project.".into(),
+            ));
+        }
+    }
+    open(store, &dir, true)
+}
+
+fn strings(v: &Value, names: &[&str]) -> bool {
+    names.iter().all(|k| v[*k].is_string())
+}
+fn source(v: &Value) -> bool {
+    strings(v, &["url", "title"]) && v["capturedAt"].is_i64()
+}
+fn valid_session(v: &Value) -> bool {
+    v["version"] == 1
+        && matches!(v["layout"].as_str(), Some("browse" | "research" | "build"))
+        && [
+            "activeTabId",
+            "splitTabId",
+            "openNoteId",
+            "activeFile",
+            "previewUrl",
+        ]
+        .iter()
+        .all(|k| v.get(*k).is_some_and(|s| s.is_null() || s.is_string()))
+        && v["openFiles"]
+            .as_array()
+            .is_some_and(|a| a.iter().all(Value::is_string))
+        && v["composer"]["text"].is_string()
+        && v["composer"]["attachments"].as_array().is_some_and(|a| {
+            a.iter().all(|item| {
+                strings(item, &["id", "title", "content"])
+                    && match item["kind"].as_str() {
+                        Some("file") => item["path"].is_string(),
+                        Some("selection") => source(&item["source"]),
+                        Some("note") => {
+                            item.get("source").is_some_and(|s| s.is_null() || source(s))
+                        }
+                        _ => false,
+                    }
+            })
+        })
+        && v["drafts"]
+            .as_object()
+            .is_some_and(|a| a.values().all(|d| strings(d, &["text", "baseHash"])))
+        && ["browse", "research", "build"].iter().all(|k| {
+            let p = &v["panels"][*k];
+            ["rail", "right", "bottom", "split"]
+                .iter()
+                .all(|key| p[*key].is_number())
+                && p["railOpen"].is_boolean()
+                && p["bottomOpen"].is_boolean()
+                && p.get("rightPanel").is_some_and(|r| {
+                    r.is_null() || matches!(r.as_str(), Some("notebook" | "agent" | "review"))
+                })
+        })
+}
+fn valid_settings(v: &Value) -> bool {
+    matches!(v["theme"].as_str(), Some("system" | "light" | "dark"))
+        && matches!(v["greeting"].as_str(), Some("plain" | "sky"))
+        && v["reduceTransparency"].is_boolean()
+        && v["showClock"].is_boolean()
+        && v["searchUrl"]
+            .as_str()
+            .is_some_and(|s| crate::browser::web_url(s).is_ok())
+        && v["suspendAfterMinutes"]
+            .as_u64()
+            .is_some_and(|m| m <= 525600)
+        && ["shortcuts", "pinnedSites"].iter().all(|k| {
+            v[*k].as_array().is_some_and(|a| {
+                a.iter().all(|item| {
+                    strings(item, &["id", "title"])
+                        && item["url"]
+                            .as_str()
+                            .is_some_and(|s| crate::browser::web_url(s).is_ok())
+                })
+            })
+        })
+}
+const SESSION_LIMIT: usize = 32 * 1024 * 1024;
+const SETTINGS_LIMIT: usize = 1024 * 1024;
+fn validate(raw: &[u8], session: bool) -> Result<Value> {
+    if raw.len()
+        <= if session {
+            SESSION_LIMIT
+        } else {
+            SETTINGS_LIMIT
+        }
+    {
+        if let Ok(v) = serde_json::from_slice(raw) {
+            if if session {
+                valid_session(&v)
+            } else {
+                valid_settings(&v)
+            } {
+                return Ok(v);
+            }
+        }
+    }
+    Err(AppError::Invalid(
+        "The saved data is too large or has an invalid format.".into(),
+    ))
+}
+fn load(store: &Store, id: Option<&str>) -> Result<Option<Value>> {
+    let mut c = store.conn();
+    let tx = c.transaction()?;
+    let (kind, read, delete) = if id.is_some() {
+        (
+            "session",
+            "SELECT CAST(state AS BLOB) FROM sessions WHERE workspace_id=?",
+            "DELETE FROM sessions WHERE workspace_id=?",
+        )
+    } else {
+        (
+            "settings",
+            "SELECT CAST(value AS BLOB) FROM settings WHERE key=?",
+            "DELETE FROM settings WHERE key=?",
+        )
+    };
+    let key = id.unwrap_or("preferences");
+    let Some(raw) = tx
+        .query_row(read, [key], |r| r.get::<_, Vec<u8>>(0))
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    if let Ok(v) = validate(&raw, id.is_some()) {
+        return Ok(Some(v));
+    }
+    tx.execute(
+        "INSERT INTO recovered_records VALUES(?,?,?,?)",
+        params![kind, id, raw, now_ms()],
+    )?;
+    tx.execute(delete, [key])?;
+    tx.commit()?;
+    Ok(None)
+}
+#[tauri::command(async)]
+pub fn session_load(store: State<'_, Store>, workspace_id: String) -> Result<Option<Value>> {
+    load(&store, Some(&workspace_id))
+}
+#[tauri::command(async)]
+pub fn session_save(store: State<'_, Store>, workspace_id: String, state: Value) -> Result<()> {
+    let raw = state.to_string();
+    validate(raw.as_bytes(), true)?;
+    store.conn().execute(
+        "INSERT OR REPLACE INTO sessions VALUES(?,?,?)",
+        params![workspace_id, raw, now_ms()],
+    )?;
+    Ok(())
+}
+pub fn preferences(store: &Store) -> Result<Value> {
+    Ok(load(store,None)?.unwrap_or_else(||json!({"theme":"system","greeting":"sky","reduceTransparency":false,"showClock":true,"searchUrl":"https://duckduckgo.com/?q=%s","shortcuts":[],"pinnedSites":[],"suspendAfterMinutes":30})))
+}
+#[tauri::command(async)]
+pub fn settings_load(store: State<'_, Store>) -> Result<Value> {
+    preferences(&store)
+}
+#[tauri::command(async)]
+pub fn settings_save(store: State<'_, Store>, settings: Value) -> Result<()> {
+    let raw = settings.to_string();
+    validate(raw.as_bytes(), false)?;
+    store.conn().execute(
+        "INSERT OR REPLACE INTO settings VALUES('preferences',?)",
+        [raw],
+    )?;
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn aliases_and_bad_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::in_memory().unwrap();
+        let w = open(&s, dir.path(), false).unwrap();
+        assert!(!w.trusted);
+        fs::create_dir(dir.path().join("child")).unwrap();
+        assert_eq!(
+            w.id,
+            open(&s, &dir.path().join("child/../"), false).unwrap().id
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            w.id,
+            open(
+                &s,
+                Path::new(&dir.path().to_string_lossy().to_uppercase()),
+                false
+            )
+            .unwrap()
+            .id
+        );
+        s.conn()
+            .execute("INSERT INTO sessions VALUES(?,'{}',0)", [&w.id])
+            .unwrap();
+        s.conn()
+            .execute("INSERT INTO settings VALUES('preferences','{')", [])
+            .unwrap();
+        assert!(load(&s, Some(&w.id)).unwrap().is_none());
+        assert!(valid_settings(&preferences(&s).unwrap()));
+        assert_eq!(
+            s.conn()
+                .query_row("SELECT count(*) FROM recovered_records", [], |r| r
+                    .get::<_, i32>(0))
+                .unwrap(),
+            2
+        );
+    }
+    #[test]
+    fn sample_is_committed() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("nagi.db")).unwrap();
+        let w = sample(&s).unwrap();
+        assert!(w.trusted);
+        let status = crate::git::status(Path::new(&w.path.unwrap())).unwrap();
+        assert!(status.repository && status.files.is_empty());
+    }
+}
