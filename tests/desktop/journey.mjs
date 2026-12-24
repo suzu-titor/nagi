@@ -20,6 +20,31 @@ part("journey", async ({ run, docs, ui, step }) => {
     web = await ui.go(docs.guide);
   });
 
+  await step("the page cannot reach native commands", async () => {
+    const answer = await web.evaluate(async (workspaceId) => {
+      const tauri = window.__TAURI_INTERNALS__;
+      if (!tauri?.invoke) return "no bridge";
+      const late = new Promise((done) => setTimeout(() => done("no answer"), 2_000));
+      const tried = Promise.all([
+        tauri.invoke("note_list", { workspaceId, notebookId: null }),
+        tauri.invoke("note_create", {
+          workspaceId,
+          notebookId: null,
+          title: "from a page",
+          body: "",
+          sources: [],
+        }),
+      ]).then(
+        () => "reached",
+        () => "refused",
+      );
+      return Promise.race([tried, late]);
+    }, project.id);
+    assert.notEqual(answer, "reached");
+    const notes = await run.app.invoke("note_list", { workspaceId: project.id, notebookId: null });
+    assert.ok(!notes.some((n) => n.title === "from a page"));
+  });
+
   await step("Ctrl+K summarises the page beside it, showing what is sent", async () => {
     await ui.command("summarize this page");
     await ui.context().getByText("Crossing the harbour sill").waitFor();
@@ -123,5 +148,17 @@ part("journey", async ({ run, docs, ui, step }) => {
     );
     assert.equal(run.agent("run").length, started);
     await run.shot("restored");
+  });
+
+  await step("a second project sees none of it", async () => {
+    const path = run.folder("other project");
+    const { id: workspaceId } = await run.app.invoke("workspace_open_folder", { path });
+    await ui.openProject("other project");
+    const notes = await run.app.invoke("note_list", { workspaceId, notebookId: null });
+    assert.deepEqual(notes, []);
+    assert.deepEqual(await run.app.invoke("thread_list", { workspaceId }), []);
+    const tabs = await run.app.invoke("tab_list", { workspaceId });
+    assert.ok(!tabs.some((tab) => tab.url === docs.guide));
+    assert.equal(await ui.page().getByText("Crossing the harbour sill").count(), 0);
   });
 });
