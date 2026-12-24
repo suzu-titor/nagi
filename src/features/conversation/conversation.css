@@ -540,6 +540,10 @@
 .cv-bar > .ui-button {
   margin-left: auto;
 }
+/* A command chosen with the mouse puts the keyboard on Send. Nothing asks for a ring there, but Enter sends. */
+.cv-bar > .ui-button:focus:not(:focus-visible):enabled {
+  box-shadow: var(--halo);
+}
 .cv-add,
 .cv-provider {
   display: flex;
