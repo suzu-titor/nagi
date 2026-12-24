@@ -79,6 +79,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   const railOpen = () => panels().railOpen && (!tight() || railAnyway());
   const showRail = () => props.shown && (narrow() ? narrowPane() === "tabs" : railOpen());
   props.shell.rail.isOpen = railOpen;
+  props.shell.side.shown = rightPanel;
   props.shell.rail.toggle = () => {
     if (tight() && panels().railOpen) setRailAnyway((v) => !v);
     else {

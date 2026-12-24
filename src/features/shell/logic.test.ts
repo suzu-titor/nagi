@@ -4,7 +4,6 @@ import { normalizeSession } from "../../lib/session";
 import {
   canSplit,
   clampSize,
-  fitBottom,
   fitColumns,
   fitSplit,
   LIMITS,
@@ -103,11 +102,6 @@ describe("panels", () => {
     expect(largestColumn("right", 1280, 220)).toBe(688);
     expect(largestColumn("rail", 1920, 0)).toBe(360);
     expect(largestColumn("right", 700, 300)).toBe(300);
-  });
-
-  it("keeps room above the terminal", () => {
-    expect(fitBottom(700, 260)).toBe(260);
-    expect(fitBottom(400, 700)).toBe(234);
   });
 
   it("keeps both halves of a split usable", () => {

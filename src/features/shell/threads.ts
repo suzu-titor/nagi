@@ -15,14 +15,15 @@ export function waitingCount(open: ThreadContent | null): number {
 
 /**
  * The one word a conversation needs in the list, if any. The open conversation
- * knows about its helpers, so it is read from what is on screen.
+ * is read from what is on screen, helpers included. For the others the summary
+ * says whether something there waits or a helper still works.
  */
 export function threadWord(summary: ThreadSummary, open: ThreadContent | null): ThreadWord | null {
   const here = open?.thread.id === summary.id ? allRuns(open) : null;
   const some = (...states: string[]) =>
     here ? here.some((r) => states.includes(r.state)) : states.includes(summary.state ?? "");
-  if (some("waiting")) return "Waiting for you";
-  if (some("running", "queued")) return "Working";
+  if (some("waiting") || (!here && summary.needsAnswer)) return "Waiting for you";
+  if (some("running", "queued") || (!here && summary.helpersActive > 0)) return "Working";
   if (summary.reviewOpen) return "Changes to review";
   return summary.state === "failed" || summary.state === "interrupted" ? "Stopped" : null;
 }

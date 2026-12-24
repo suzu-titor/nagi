@@ -17,6 +17,7 @@ import type { Bookmark, PanelState, Settings, Shortcut, Workspace } from "../../
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { crossfade } from "../../ui/motion";
+import { endPreview } from "../build";
 import { sortTabs } from "./reorder";
 
 /** Bookmarks visible in the open project. */
@@ -135,6 +136,8 @@ export async function setTrusted(target: Workspace, trusted: boolean): Promise<b
   if (!updated) return false;
   if (workspace()?.id === updated.id) setWorkspace(updated);
   setWorkspaces((all) => all.map((w) => (w.id === updated.id ? updated : w)));
+  // The core has stopped the preview with the project's builds, so its page goes too.
+  if (!trusted && workspace()?.id === updated.id) await endPreview();
   return true;
 }
 

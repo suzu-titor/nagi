@@ -27,6 +27,8 @@ export interface NoteAutosave {
   latest(id: string): NoteDraft | null;
   /** True when nothing typed in this page is waiting to be saved. */
   isSaved(id: string): boolean;
+  /** Pages with text that is not saved, in every project. Deleted pages are left out. */
+  unsaved(): NoteDraft[];
   /** Saves one page now, or all of them. Failures are retried, never thrown. */
   flush(id?: string): Promise<void>;
   hold(id: string): void;
@@ -82,6 +84,14 @@ export function createNoteAutosave(options: {
     return writing;
   }
 
+  const draftOf = ({ id, workspaceId, title, body, addSources }: Buffer): NoteDraft => ({
+    id,
+    workspaceId,
+    title,
+    body,
+    addSources: [...addSources],
+  });
+
   return {
     change({ id, workspaceId, title, body }, addSources = []) {
       const buffer = buffers.get(id) ?? { id, addSources: [], generation: 0, held: false };
@@ -103,11 +113,10 @@ export function createNoteAutosave(options: {
     },
     latest(id) {
       const buffer = buffers.get(id);
-      if (!buffer) return null;
-      const { workspaceId, title, body, addSources } = buffer;
-      return { id, workspaceId, title, body, addSources: [...addSources] };
+      return buffer ? draftOf(buffer) : null;
     },
     isSaved: (id) => !buffers.get(id)?.dirty,
+    unsaved: () => [...buffers.values()].filter(waiting).map(draftOf),
     async flush(id) {
       const ids = id ? [id] : [...buffers.values()].filter(waiting).map((b) => b.id);
       await Promise.all(ids.map(persist));

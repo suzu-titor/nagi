@@ -14,7 +14,7 @@ import { goToLayout } from "./navigate";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
-import { closeTool, narrowPane, openTool, setNarrowPane, showPanel } from "./view";
+import { closeTool, openTool, setNarrowPane, showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
 
 type Source = (shell: ShellController) => Command[];
@@ -81,14 +81,13 @@ const surfaceCommands: Source = (shell) => {
       ...(open ? [action("close-tool", "Close the tool", closeTool, { icon: "close" })] : []),
     ];
   }
-  const narrowNow = () => narrowPane();
   return (
     [
       { panel: "notebook", name: "notebook", icon: "notebook" },
       { panel: "agent", name: "Ask Nagi", icon: "agent" },
     ] as const
   ).map((p) => {
-    const shown = shell.panels().rightPanel === p.panel || narrowNow() === p.panel;
+    const shown = shell.side.shown() === p.panel;
     return action(
       p.panel,
       `${shown ? "Hide" : "Show"} ${p.name}`,
