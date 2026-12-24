@@ -806,10 +806,9 @@ impl<'a> Before<'a> {
             aside,
             files: files.collect(),
         };
-        let kept = before.files.iter().filter(|(_, there)| *there);
-        let kept = kept
-            .map(|(path, _)| copy_file(&root.join(path), &before.aside.join(path)))
-            .collect::<std::io::Result<()>>();
+        let mut there = before.files.iter().filter(|(_, there)| *there);
+        let kept =
+            there.try_for_each(|(path, _)| copy_file(&root.join(path), &before.aside.join(path)));
         if let Err(e) = kept {
             before.forget();
             return Err(e.into());
