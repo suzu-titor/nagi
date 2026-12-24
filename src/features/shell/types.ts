@@ -1,16 +1,32 @@
 import type { Component } from "solid-js";
 import type { Workspace } from "../../lib/contracts";
+import type { ConversationProps } from "../conversation";
 
 type Work = unknown;
+
+export interface NotebookPaneProps {
+  /** The notebook covers the page instead of sitting beside it. */
+  full: boolean;
+  onFull: (full: boolean) => void;
+  onOpenUrl: (url: string) => void;
+  /** Continues in Build with what the notebook prepared. */
+  onBuild: () => void;
+}
+
+/** What the shell decides about a conversation. The app adds the rest. */
+export type ConversationPaneProps = Pick<
+  ConversationProps,
+  "compact" | "pageId" | "onOpenUrl" | "onTrust" | "onBuild" | "onPreview"
+>;
 
 export interface ShellPanes {
   /** Mounted only while its page is on screen, so unmounting must hide the native surface. */
   browser: Component<{ tabId: string }>;
   preview: Component;
   /** These stay mounted, hidden, once opened, so a running task keeps its output. */
-  notebook: Component;
-  agent: Component;
-  review: Component;
+  notebook: Component<NotebookPaneProps>;
+  conversation: Component<ConversationPaneProps>;
+  changes: Component;
   files: Component;
   editor: Component;
   terminal: Component;

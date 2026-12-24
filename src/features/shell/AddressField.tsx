@@ -154,11 +154,11 @@ export function AddressField(props: {
     setSources([]);
     if (!workspaceId) return;
     // Suggestions are a convenience, so a failure here only means fewer of them.
-    const notes = await call("note_list", { workspaceId }).catch(() => []);
+    const notes = await call("note_list", { workspaceId, notebookId: null }).catch(() => []);
     if (workspace()?.id !== workspaceId) return;
     setSources(
       notes.flatMap((note) =>
-        note.source ? [{ url: note.source.url, title: note.source.title || note.title }] : [],
+        note.sources.map((source) => ({ url: source.url, title: source.title || note.title })),
       ),
     );
   };
@@ -290,6 +290,8 @@ export function AddressField(props: {
               closeList();
             } else if (input.value === full()) input.blur();
             else {
+              // Only the typed text is put back. Escape again leaves the field.
+              e.preventDefault();
               input.value = full();
               input.select();
               setQuery(full());

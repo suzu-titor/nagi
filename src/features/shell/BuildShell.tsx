@@ -1,0 +1,237 @@
+import { createEffect, on, Show } from "solid-js";
+import { saveSession, session } from "../../lib/app-state";
+import { defaultSession } from "../../lib/session";
+import { modalOpen, type Segment, Segmented, Splitter } from "../../ui";
+import { createGitSummary, setPreviewingProposal } from "../build";
+import { conversation, focusComposer } from "../conversation";
+import { BrowserTool, shownPage } from "./BrowserTool";
+import { BuildHead } from "./BuildHead";
+import { BuildRail } from "./BuildRail";
+import { CodeTool } from "./CodeTool";
+import type { ShellController } from "./controller";
+import { attempt, patchPanels } from "./data";
+import { previewProposal, showPage } from "./navigate";
+import { clampSize, fitColumns, GUTTER, LIMITS, largestColumn, NARROW } from "./panels";
+import { Guarded, Keep, useSize } from "./parts";
+import { waitingCount } from "./threads";
+import { toolLabel } from "./tools";
+import type { ShellPanes } from "./types";
+import {
+  closeTool,
+  type NarrowPane,
+  narrowPane,
+  setNarrowPane,
+  setTalkWanted,
+  showTalk,
+  talkWanted,
+} from "./view";
+
+/** Below this much room beside the rail, an open tool takes all of it. */
+export const SINGLE_SURFACE = 900;
+const MIN_TALK = 420;
+/** Files fit beside the editor from this width of tool. */
+const FILES_BESIDE = 760;
+/** The row of tool names needs about this much room. */
+const TOOL_ROW = 640;
+const DEFAULTS = defaultSession().panels.build;
+
+/** Build: conversations on the left, the open one in the middle, one tool beside it. */
+export function BuildShell(props: { shell: ShellController; panes: ShellPanes; shown: boolean }) {
+  let root!: HTMLDivElement;
+  const size = useSize(() => root);
+  const panels = () => session.panels.build;
+  const tool = () => session.buildTool;
+  const narrow = () => size().width < NARROW;
+  const rail = () =>
+    narrow() || !panels().railOpen ? 0 : fitColumns(size().width, panels().rail, 0).rail;
+  const area = () => size().width - (rail() ? rail() + GUTTER : 0);
+  const single = () => narrow() || area() < SINGLE_SURFACE;
+
+  /** The tool has taken the conversation's place. */
+  const covered = () => !!tool() && single() && (!narrow() || narrowPane() === "tool");
+  const toolShown = () => props.shown && !!tool() && (!single() || covered());
+  const talkShown = () => {
+    if (!narrow()) return !covered();
+    return narrowPane() === "document" || (narrowPane() === "tool" && !tool());
+  };
+  const railShown = () => props.shown && (narrow() ? narrowPane() === "tabs" : panels().railOpen);
+  const split = () => !single() && !!tool();
+
+  const talkRange = () => [MIN_TALK, Math.floor((area() - GUTTER) / 2)] as const;
+  const talkWidth = () => {
+    const [least, most] = talkRange();
+    return Math.round(Math.min(most, Math.max(least, panels().split * area())));
+  };
+  const toolWidth = () => (split() ? area() - GUTTER - talkWidth() : area());
+
+  const git = createGitSummary(() => props.shown);
+  const waiting = () => waitingCount(conversation.open);
+  const pageId = () => (tool() === "browser" ? shownPage() : null);
+  const openUrl = (url: string) =>
+    void attempt("Couldn't open that page", () => showPage(url, null, props.shell.actions));
+
+  createEffect(() => {
+    if (!props.shown || !talkWanted()) return;
+    if (!narrow() && single() && tool()) closeTool();
+    setTalkWanted(false);
+  });
+  createEffect(
+    on(tool, (now) => {
+      if (now !== "preview") setPreviewingProposal(false);
+    }),
+  );
+
+  const back = () => {
+    closeTool();
+    focusComposer();
+  };
+  /** Escape leaves a tool for the message box. A terminal needs the key itself. */
+  const onToolKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
+    if ((e.target as Element).closest(".xterm, dialog, .ui-menu")) return;
+    e.preventDefault();
+    if (single()) closeTool();
+    focusComposer();
+  };
+
+  const switcher = (): Segment<NarrowPane>[] => [
+    { value: "tabs", label: "Conversations", icon: "rail" },
+    { value: "document", label: "Conversation", icon: "agent" },
+    ...(tool()
+      ? [{ value: "tool" as const, label: toolLabel(tool() ?? "browser"), icon: "build" as const }]
+      : []),
+  ];
+  const narrowValue = (): NarrowPane => {
+    const now = narrowPane();
+    if (now === "tabs") return "tabs";
+    return now === "tool" && tool() ? "tool" : "document";
+  };
+
+  return (
+    <div class="bw" ref={root} data-narrow={narrow() ? "" : undefined}>
+      <div class="bw-row">
+        <Show when={railShown()}>
+          <BuildRail shell={props.shell} width={narrow() ? null : rail()} />
+        </Show>
+        <Show when={railShown() && !narrow()}>
+          <Splitter
+            label="Sidebar width"
+            controls="nagi-rail"
+            orientation="vertical"
+            value={rail()}
+            min={LIMITS.rail[0]}
+            max={largestColumn("rail", size().width, 0)}
+            onInput={(v) => patchPanels({ rail: clampSize("rail", v) }, false)}
+            onCommit={saveSession}
+            onReset={() => patchPanels({ rail: DEFAULTS.rail })}
+          />
+        </Show>
+
+        <div class="bw-main" hidden={narrow() && narrowPane() === "tabs"}>
+          <Show when={props.shown}>
+            <BuildHead
+              shell={props.shell}
+              narrow={narrow()}
+              covered={covered()}
+              compact={covered() || area() < TOOL_ROW}
+              waiting={waiting()}
+              git={git()}
+              onBack={back}
+            />
+          </Show>
+          <div class="bw-surfaces">
+            <section
+              class="bw-talk"
+              data-region="document"
+              data-beside={split() ? "" : undefined}
+              aria-label="Conversation"
+              tabIndex={-1}
+              hidden={!talkShown()}
+              style={split() ? { flex: "none", width: `${talkWidth()}px` } : undefined}
+            >
+              <Show when={props.shown}>
+                <props.panes.conversation
+                  compact={false}
+                  pageId={pageId()}
+                  onOpenUrl={openUrl}
+                  onTrust={props.shell.askTrust}
+                  onBuild={() => {
+                    showTalk();
+                    focusComposer();
+                  }}
+                  onPreview={previewProposal}
+                />
+              </Show>
+            </section>
+            <Show when={split()}>
+              <Splitter
+                label="Conversation width"
+                orientation="vertical"
+                value={talkWidth() / area()}
+                min={talkRange()[0] / area()}
+                max={talkRange()[1] / area()}
+                scale={area()}
+                onInput={(v) => patchPanels({ split: clampSize("split", v) }, false)}
+                onCommit={saveSession}
+                onReset={() => patchPanels({ split: DEFAULTS.split })}
+              />
+            </Show>
+            <section
+              class="bw-tool"
+              data-region="tool"
+              data-page={
+                toolShown() && tool() === "browser" ? (shownPage() ?? undefined) : undefined
+              }
+              aria-label={tool() ? toolLabel(tool() ?? "browser") : "Tool"}
+              tabIndex={-1}
+              hidden={!toolShown()}
+              onKeyDown={onToolKey}
+            >
+              {/* Native pages leave the window when hidden. The rest stay, to keep their work. */}
+              <Show when={toolShown() && tool() === "browser"}>
+                <BrowserTool shell={props.shell} panes={props.panes} />
+              </Show>
+              <Show when={toolShown() && tool() === "preview"}>
+                <Guarded
+                  what="the preview"
+                  pane={props.panes.preview}
+                  onTrust={props.shell.askTrust}
+                />
+              </Show>
+              <Keep when={toolShown() && (tool() === "files" || tool() === "editor")}>
+                <CodeTool
+                  panes={props.panes}
+                  shown={toolShown()}
+                  beside={toolWidth() >= FILES_BESIDE}
+                />
+              </Keep>
+              <Keep when={toolShown() && tool() === "changes"}>
+                <Guarded what="Changes" pane={props.panes.changes} onTrust={props.shell.askTrust} />
+              </Keep>
+              <Keep when={toolShown() && tool() === "terminal"}>
+                <Guarded
+                  what="the terminal"
+                  pane={props.panes.terminal}
+                  onTrust={props.shell.askTrust}
+                />
+              </Keep>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <Show when={props.shown && narrow()}>
+        <nav class="sh-switcher" aria-label="Panes" data-region="switcher">
+          <Segmented
+            look="float"
+            stacked
+            label="Pane"
+            value={narrowValue()}
+            options={switcher()}
+            onChange={setNarrowPane}
+          />
+        </nav>
+      </Show>
+    </div>
+  );
+}

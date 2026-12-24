@@ -15,12 +15,14 @@ export type ShortcutId =
   | "nextRegion"
   | "previousRegion"
   | "split"
+  | "ask"
+  | "rail"
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
-/** `fromPage` is true when a web page had the keyboard. */
+/** `fromPage` is true when a web page had the keyboard. Return false to leave the key alone. */
 export type ShortcutHandlers = Record<
   Exclude<ShortcutId, `tab${number}`>,
-  (from: { fromPage: boolean }) => void
+  (from: { fromPage: boolean }) => unknown
 > & {
   /** 1 to 8 count from the first tab. 9 is always the last. */
   tabNumber: (n: number) => void;
@@ -41,16 +43,26 @@ const COMBOS: Record<string, ShortcutId> = {
   f6: "nextRegion",
   "shift+f6": "previousRegion",
   "ctrl+\\": "split",
+  "ctrl+j": "ask",
+  "ctrl+b": "rail",
   ...Object.fromEntries(
     ([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => [`ctrl+${n}`, `tab${n}` as const]),
   ),
 };
 
 /** Combos a shell or command-line program needs for itself. */
-const TERMINAL_KEEPS = new Set(["ctrl+l", "ctrl+t", "ctrl+w", "ctrl+k", "ctrl+r", "ctrl+\\"]);
+const TERMINAL_KEEPS = new Set([
+  ...["ctrl+b", "ctrl+j", "ctrl+k", "ctrl+l", "ctrl+r", "ctrl+t", "ctrl+w", "ctrl+\\"],
+]);
 
 /** These put the keyboard in Nagi's own interface. */
-const TAKES_FOCUS = new Set<ShortcutId>(["address", "palette", "nextRegion", "previousRegion"]);
+const TAKES_FOCUS = new Set<ShortcutId>([
+  "address",
+  "palette",
+  "nextRegion",
+  "previousRegion",
+  "ask",
+]);
 
 const ORDER = ["ctrl", "alt", "shift", "meta"];
 const ALIASES: Record<string, string> = {
@@ -95,7 +107,7 @@ function dispatch(combo: string, fromPage: boolean): boolean {
   if (fromPage && TAKES_FOCUS.has(id)) void call("browser_focus_ui").catch(() => {});
   const number = /^tab(\d)$/.exec(id)?.[1];
   if (number) active.tabNumber(Number(number));
-  else active[id as Exclude<ShortcutId, `tab${number}`>]({ fromPage });
+  else return active[id as Exclude<ShortcutId, `tab${number}`>]({ fromPage }) !== false;
   return true;
 }
 
@@ -114,8 +126,11 @@ export function bindShortcuts(handlers: ShortcutHandlers): () => void {
     if (e.isComposing || e.defaultPrevented) return;
     const combo = comboFromEvent(e);
     if (!shortcutFor(combo)) return;
-    const inTerminal = e.target instanceof Element && e.target.closest(".xterm");
-    if (inTerminal && TERMINAL_KEEPS.has(combo)) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest(".xterm") && TERMINAL_KEEPS.has(combo)) return;
+    // In a notebook page, Ctrl+J asks about the text right there.
+    const writing = target?.closest(".cm-editor") && !target.closest(".build-code");
+    if (writing && shortcutFor(combo) === "ask") return;
     if (!dispatch(combo, false)) return;
     e.preventDefault();
     e.stopPropagation();

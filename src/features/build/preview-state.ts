@@ -11,6 +11,8 @@ import { call } from "../../lib/ipc";
 // Kept outside the pane: hiding the preview must not stop it.
 export const [status, setStatus] = createSignal<"idle" | "starting" | "running">("idle");
 export const [error, setError] = createSignal<string | null>(null);
+/** Set when someone came to the preview from changes that are not in the project yet. */
+export const [previewingProposal, setPreviewingProposal] = createSignal(false);
 let owner: string | null = null;
 
 const quietly = (work: Promise<unknown>) => work.catch(() => {});

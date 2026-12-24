@@ -1,4 +1,7 @@
-/** MOCK PANES. Made-up content for judging the shell on its own. Development only. */
+/**
+ * MOCK PANES. Made-up content where the real pane needs the native app: the web
+ * page, files, editor, preview and terminal. Development only.
+ */
 import { For } from "solid-js";
 import type { ShellPanes } from "../features/shell";
 import { runtime, tabs } from "../lib/app-state";
@@ -78,15 +81,6 @@ function Browser(props: { tabId: string }) {
   );
 }
 
-const NOTES = [
-  [
-    "Rounding high water times",
-    "Round to the nearest minute, not down. The tables we compare against do the same.",
-  ],
-  ["Stations to test with", "One mixed, one diurnal, and one with a gap in its record."],
-  ["Weather is separate", "Show the astronomical tide only, and say so beside the chart."],
-];
-
 const FILES = [
   "src",
   "  chart.ts",
@@ -99,7 +93,7 @@ const FILES = [
   "README.md",
 ];
 
-export const mockPanes: ShellPanes = {
+export const mockPanes: Partial<ShellPanes> = {
   browser: Browser,
   preview: () => (
     <div class="mk-page">
@@ -111,31 +105,6 @@ export const mockPanes: ShellPanes = {
       <small>Mock preview with made-up content</small>
     </div>
   ),
-  notebook: () => (
-    <div class="mk-notes">
-      <For each={NOTES}>
-        {([title, body]) => (
-          <article>
-            <h3>{title}</h3>
-            <p>{body}</p>
-          </article>
-        )}
-      </For>
-    </div>
-  ),
-  agent: () => (
-    <div class="mk-agent">
-      <div>
-        <p class="mk-ask">Why does turningPoints miss a high water at midnight?</p>
-        <p>
-          The loop starts at <code>from</code>, so a turn in the first minute has no earlier point
-          to compare with. Starting one minute sooner fixes it.
-        </p>
-      </div>
-      <textarea aria-label="Message" placeholder="Ask about this project" />
-    </div>
-  ),
-  review: () => <div class="mk-notes">No changes to review.</div>,
   files: () => (
     <ul class="mk-files">
       <For each={FILES}>

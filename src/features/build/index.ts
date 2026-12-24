@@ -1,11 +1,13 @@
 import { lazy } from "solid-js";
 import "./build.css";
 
-export { AgentPane } from "./AgentPane";
+export { refreshOpenFiles } from "./editor-state";
 export { FilesPane } from "./FilesPane";
+export { createGitSummary } from "./git-summary";
 export { PreviewPane } from "./PreviewPane";
-export { stopPreview } from "./preview-state";
+export { setPreviewingProposal, stopPreview } from "./preview-state";
 export { ReviewPane } from "./ReviewPane";
+export { projectChanged } from "./review-state";
 
 // The editor and terminal are most of Nagi's code, so they load when first shown.
 export const EditorPane = lazy(async () => ({
