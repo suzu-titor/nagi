@@ -323,8 +323,64 @@ fn load_live_notes(
         .collect()
 }
 
+fn fold_search(text: &str) -> String {
+    let lower = text.to_lowercase();
+    let mut out = String::with_capacity(lower.len());
+    let mut chars = lower.chars().peekable();
+    while let Some(ch) = chars.next() {
+        let mapped = match ch {
+            'ı' => 'i',
+            'ς' => 'σ',
+            other => other,
+        };
+        if mapped == 'i' && chars.peek() == Some(&'\u{0307}') {
+            chars.next();
+            out.push('i');
+            continue;
+        }
+        if let Some(&mark) = chars.peek() {
+            if let Some(composed) = compose_latin(mapped, mark) {
+                chars.next();
+                out.push(composed);
+                continue;
+            }
+        }
+        out.push(mapped);
+    }
+    out
+}
+
+fn compose_latin(base: char, mark: char) -> Option<char> {
+    Some(match (base, mark) {
+        ('a', '\u{0301}') => 'á',
+        ('e', '\u{0301}') => 'é',
+        ('i', '\u{0301}') => 'í',
+        ('o', '\u{0301}') => 'ó',
+        ('u', '\u{0301}') => 'ú',
+        ('y', '\u{0301}') => 'ý',
+        ('a', '\u{0300}') => 'à',
+        ('e', '\u{0300}') => 'è',
+        ('i', '\u{0300}') => 'ì',
+        ('o', '\u{0300}') => 'ò',
+        ('u', '\u{0300}') => 'ù',
+        ('a', '\u{0302}') => 'â',
+        ('e', '\u{0302}') => 'ê',
+        ('i', '\u{0302}') => 'î',
+        ('o', '\u{0302}') => 'ô',
+        ('u', '\u{0302}') => 'û',
+        ('a', '\u{0308}') => 'ä',
+        ('e', '\u{0308}') => 'ë',
+        ('i', '\u{0308}') => 'ï',
+        ('o', '\u{0308}') => 'ö',
+        ('u', '\u{0308}') => 'ü',
+        ('n', '\u{0303}') => 'ñ',
+        ('c', '\u{0327}') => 'ç',
+        _ => return None,
+    })
+}
+
 fn contains_unicode(haystack: &str, needle: &str) -> bool {
-    haystack.to_lowercase().contains(needle)
+    fold_search(haystack).contains(&fold_search(needle))
 }
 
 fn note_matches(note: &Note, needle: &str) -> bool {
@@ -775,9 +831,9 @@ pub fn move_note(
     };
     target_ids.insert(index, id.to_string());
     tx.execute(
-        "UPDATE notes SET notebook_id = ?1, position = ?2, updated_at = ?3
-         WHERE id = ?4 AND workspace_id = ?5",
-        params![notebook_id, index as i64, now_ms(), id, workspace_id],
+        "UPDATE notes SET notebook_id = ?1, position = ?2
+         WHERE id = ?3 AND workspace_id = ?4",
+        params![notebook_id, index as i64, id, workspace_id],
     )?;
     write_positions(&tx, &target_ids)?;
     let now = now_ms();

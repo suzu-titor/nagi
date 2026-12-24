@@ -47,7 +47,10 @@ SELECT
   b.id,
   n.title,
   n.body,
-  ROW_NUMBER() OVER (PARTITION BY n.workspace_id ORDER BY n.created_at, n.id) - 1,
+  ROW_NUMBER() OVER (
+    PARTITION BY n.workspace_id, n.deleted_at IS NOT NULL
+    ORDER BY n.created_at, n.id
+  ) - 1,
   n.created_at,
   n.updated_at,
   n.deleted_at
@@ -69,30 +72,17 @@ INSERT INTO note_sources (note_id, id, url, title, captured_at, excerpt, positio
 SELECT
   id,
   'source1',
-  source_url,
+  COALESCE(source_url, ''),
   COALESCE(source_title, ''),
   COALESCE(captured_at, 0),
   NULL,
   0
 FROM notes
-WHERE source_url IS NOT NULL;
+WHERE source_url IS NOT NULL
+   OR (source_title IS NOT NULL AND source_title != '');
 
 DROP TABLE notes;
 ALTER TABLE notes_migrated RENAME TO notes;
 
 CREATE INDEX notes_by_workspace ON notes(workspace_id, deleted_at, updated_at DESC);
 CREATE INDEX notes_by_notebook ON notes(notebook_id, deleted_at, position);
-
--- Live pages numbered from 0, still ordered by created_at.
-UPDATE notes
-SET position = (
-  SELECT COUNT(*)
-  FROM notes AS earlier
-  WHERE earlier.notebook_id = notes.notebook_id
-    AND earlier.deleted_at IS NULL
-    AND (
-      earlier.created_at < notes.created_at
-      OR (earlier.created_at = notes.created_at AND earlier.id < notes.id)
-    )
-)
-WHERE deleted_at IS NULL;

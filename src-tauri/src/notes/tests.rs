@@ -445,7 +445,8 @@ fn positions_stay_compact_after_create_move_delete_and_restore() {
     let c = create(&store, "w", Some(&book.id), "C", "c", vec![]).unwrap();
     assert_eq!(positions(&store, "w", &book.id), vec![0, 1, 2]);
 
-    move_note(&store, "w", &c.id, &book.id, Some(0)).unwrap();
+    let moved = move_note(&store, "w", &c.id, &book.id, Some(0)).unwrap();
+    assert_eq!(moved.updated_at, c.updated_at);
     let titles: Vec<_> = list(&store, "w", Some(&book.id))
         .unwrap()
         .into_iter()
@@ -518,7 +519,7 @@ fn export_rewrites_citations_and_note_links_but_leaves_code_alone() {
     let cited = fs::read_to_string(dir.path().join("Cited.md")).unwrap();
     assert!(cited.contains("See [^1]"));
     assert!(cited.contains("[^missing]"));
-    assert!(cited.contains("[Other page](<Other page.md>)"));
+    assert!(cited.contains("[Other page](<Other%20page.md>)"));
     assert!(cited.contains("Gone"));
     assert!(!cited.contains("nagi:note/missingid"));
     assert!(cited.contains("`[^source1]`"));
@@ -552,6 +553,7 @@ fn insert_workspace(conn: &Connection, id: &str) {
     .unwrap();
 }
 
+#[allow(clippy::too_many_arguments)]
 fn insert_old_note(
     conn: &Connection,
     id: &str,
@@ -629,7 +631,43 @@ fn migrates_a_populated_schema_4_database_without_losing_notes() {
             61,
             Some(70),
         );
+        conn.execute(
+            "INSERT INTO notes (
+                id, workspace_id, title, body, source_url, source_title, captured_at,
+                created_at, updated_at, deleted_at
+             ) VALUES ('n6', 'land', 'Titled only', 'kept title', NULL, 'Harbour board', 80, 80, 81, NULL)",
+            [],
+        )
+        .unwrap();
     }
+
+    let before = {
+        let conn = Connection::open(&path).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, workspace_id, title, body, source_url, source_title, captured_at,
+                        created_at, updated_at, deleted_at
+                 FROM notes ORDER BY id",
+            )
+            .unwrap();
+        stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<i64>>(6)?,
+                row.get::<_, i64>(7)?,
+                row.get::<_, i64>(8)?,
+                row.get::<_, Option<i64>>(9)?,
+            ))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap()
+    };
 
     let store = Store::open(&path).unwrap();
     assert!(path.with_added_extension("backup").exists());
@@ -672,28 +710,139 @@ fn migrates_a_populated_schema_4_database_without_losing_notes() {
     assert_eq!(ordered[0].position, 0);
     assert_eq!(ordered[1].position, 1);
 
-    let deleted_updated: i64 = store
-        .conn()
-        .query_row("SELECT updated_at FROM notes WHERE id = 'n3'", [], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    assert_eq!(deleted_updated, 31);
+    {
+        let conn = store.conn();
+        for (id, workspace, title, body, url, source_title, captured, created, updated, deleted) in
+            &before
+        {
+            let row = conn
+                .query_row(
+                    "SELECT workspace_id, title, body, created_at, updated_at, deleted_at
+                     FROM notes WHERE id = ?1",
+                    [id],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, i64>(3)?,
+                            r.get::<_, i64>(4)?,
+                            r.get::<_, Option<i64>>(5)?,
+                        ))
+                    },
+                )
+                .unwrap();
+            assert_eq!(&row.0, workspace);
+            assert_eq!(&row.1, title);
+            assert_eq!(&row.2, body);
+            assert_eq!(row.3, *created);
+            assert_eq!(row.4, *updated);
+            assert_eq!(row.5, *deleted);
+            if url.is_some() || source_title.as_deref().is_some_and(|t| !t.is_empty()) {
+                let source = conn
+                    .query_row(
+                        "SELECT url, title, captured_at, excerpt FROM note_sources
+                         WHERE note_id = ?1 AND id = 'source1'",
+                        [id],
+                        |r| {
+                            Ok((
+                                r.get::<_, String>(0)?,
+                                r.get::<_, String>(1)?,
+                                r.get::<_, i64>(2)?,
+                                r.get::<_, Option<String>>(3)?,
+                            ))
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(source.0, url.clone().unwrap_or_default());
+                assert_eq!(source.1, source_title.clone().unwrap_or_default());
+                assert_eq!(source.2, captured.unwrap_or(0));
+                assert_eq!(source.3, None);
+            }
+        }
+    }
+
     let restored = restore(&store, "sea", "n3").unwrap();
     assert_eq!(restored.title, "漢字");
     assert_eq!(restored.body, "unicode");
     assert_eq!(restored.sources[0].title, "題");
 
     let land = list(&store, "land", None).unwrap();
-    assert_eq!(land.len(), 1);
-    assert_eq!(land[0].body, body);
-    assert_eq!(land[0].updated_at, 51);
+    assert_eq!(land.len(), 2);
+    assert_eq!(land.iter().find(|n| n.id == "n4").unwrap().body, body);
+    assert_eq!(land.iter().find(|n| n.id == "n4").unwrap().updated_at, 51);
+    let titled = land.iter().find(|n| n.id == "n6").unwrap();
+    assert_eq!(titled.sources.len(), 1);
+    assert_eq!(titled.sources[0].title, "Harbour board");
+    assert_eq!(titled.sources[0].captured_at, 80);
+    assert_eq!(titled.sources[0].url, "");
     restore(&store, "land", "n5").unwrap();
-    assert_eq!(list(&store, "land", None).unwrap().len(), 2);
+    assert_eq!(list(&store, "land", None).unwrap().len(), 3);
 
     drop(store);
     let again = Store::open(&path).unwrap();
     assert_eq!(list(&again, "sea", None).unwrap().len(), 3);
+}
+
+#[test]
+fn store_open_rolls_back_when_the_notebook_migration_fails_partway() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nagi.db");
+    {
+        let conn = apply_schema4(&path);
+        insert_workspace(&conn, "sea");
+        insert_old_note(
+            &conn,
+            "n1",
+            "sea",
+            "Keep",
+            "original body",
+            Some(("https://example.com/a", "Alpha", 10)),
+            10,
+            11,
+            None,
+        );
+        conn.execute_batch(include_str!("../../migrations/0005_threads.sql"))
+            .unwrap();
+        conn.pragma_update(None, "user_version", 5).unwrap();
+        conn.execute_batch("CREATE TABLE notes_migrated (id TEXT);")
+            .unwrap();
+    }
+
+    assert!(Store::open(&path).is_err());
+    {
+        let conn = Connection::open(&path).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 5);
+        let body: String = conn
+            .query_row("SELECT body FROM notes WHERE id = 'n1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(body, "original body");
+        let url: String = conn
+            .query_row("SELECT source_url FROM notes WHERE id = 'n1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(url, "https://example.com/a");
+        let notebooks: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'notebooks'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(notebooks, 0);
+        conn.execute_batch("DROP TABLE notes_migrated;").unwrap();
+    }
+
+    let store = Store::open(&path).unwrap();
+    assert!(path.with_added_extension("backup").exists());
+    let notes = list(&store, "sea", None).unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].body, "original body");
+    assert_eq!(notes[0].sources[0].url, "https://example.com/a");
 }
 
 #[test]
@@ -780,4 +929,184 @@ fn removing_a_source_keeps_the_page_and_the_other_sources() {
     assert_eq!(updated.sources.len(), 1);
     assert_eq!(updated.sources[0].id, "source2");
     assert!(remove_source(&store, "w", &note.id, "source1").is_err());
+}
+
+#[test]
+fn export_keeps_a_multiline_passage_on_one_footnote_line() {
+    let store = store_with(&["w"]);
+    create(
+        &store,
+        "w",
+        None,
+        "Cited",
+        "See [^source1]",
+        vec![PageSource {
+            excerpt: Some("first line\n\n# not a heading\n<script>".into()),
+            ..source("https://example.com/a", "Alpha [draft]")
+        }],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let notebook = notebook_list_all(&store, "w").unwrap()[0].id.clone();
+    export(&store, "w", Some(&notebook), dir.path().to_str().unwrap()).unwrap();
+    let text = fs::read_to_string(dir.path().join("Cited.md")).unwrap();
+    assert!(text.contains("[^1]: Alpha \\[draft]. \"first line # not a heading \\<script>.\""));
+    assert!(!text.contains("\n# not a heading"));
+    assert!(text.contains("\\<script>"));
+}
+
+#[test]
+fn export_writes_the_passage_of_a_single_uncited_source() {
+    let store = store_with(&["w"]);
+    create(
+        &store,
+        "w",
+        None,
+        "Kept",
+        "body",
+        vec![PageSource {
+            excerpt: Some("the harbour wall".into()),
+            ..source("https://example.com/p", "Page title")
+        }],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let notebook = notebook_list_all(&store, "w").unwrap()[0].id.clone();
+    export(&store, "w", Some(&notebook), dir.path().to_str().unwrap()).unwrap();
+    let text = fs::read_to_string(dir.path().join("Kept.md")).unwrap();
+    assert!(text.contains("Page title"));
+    assert!(text.contains("Passage: the harbour wall"));
+}
+
+#[test]
+fn export_skips_footnote_numbers_already_used_in_the_page() {
+    let store = store_with(&["w"]);
+    create(
+        &store,
+        "w",
+        None,
+        "Mixed",
+        "A remark[^1]\n\nSee [^source1]\n\n[^1]: my remark\n",
+        vec![source("https://example.com/a", "Alpha")],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let notebook = notebook_list_all(&store, "w").unwrap()[0].id.clone();
+    export(&store, "w", Some(&notebook), dir.path().to_str().unwrap()).unwrap();
+    let text = fs::read_to_string(dir.path().join("Mixed.md")).unwrap();
+    assert!(text.contains("A remark[^1]"));
+    assert!(text.contains("See [^2]"));
+    assert!(text.contains("[^2]: Alpha."));
+    assert!(!text.contains("[^1]: Alpha."));
+}
+
+#[test]
+fn a_stray_backtick_does_not_hide_later_citations() {
+    let store = store_with(&["w"]);
+    create(
+        &store,
+        "w",
+        None,
+        "Tick",
+        "An unmatched ` tick\n\nSee [^source1]\n",
+        vec![source("https://example.com/a", "Alpha")],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let notebook = notebook_list_all(&store, "w").unwrap()[0].id.clone();
+    export(&store, "w", Some(&notebook), dir.path().to_str().unwrap()).unwrap();
+    let text = fs::read_to_string(dir.path().join("Tick.md")).unwrap();
+    assert!(text.contains("See [^1]"));
+    assert!(text.contains("[^1]: Alpha."));
+}
+
+#[test]
+fn search_folds_turkish_greek_and_composed_letters() {
+    let store = store_with(&["w"]);
+    create(&store, "w", None, "İstanbul", "ışık", vec![]).unwrap();
+    create(&store, "w", None, "IŞIK", "light", vec![]).unwrap();
+    create(&store, "w", None, "ΟΔΟΣ", "route", vec![]).unwrap();
+    create(&store, "w", None, "Cafe", "cafe\u{0301}", vec![]).unwrap();
+    assert_eq!(search(&store, "w", None, "istanbul").unwrap().len(), 1);
+    assert_eq!(search(&store, "w", None, "ışık").unwrap().len(), 2);
+    assert_eq!(search(&store, "w", None, "IŞIK").unwrap().len(), 2);
+    assert_eq!(search(&store, "w", None, "οδοσ").unwrap().len(), 1);
+    assert_eq!(search(&store, "w", None, "café").unwrap().len(), 1);
+}
+
+#[test]
+fn export_percent_encodes_hash_and_percent_in_page_links() {
+    let store = store_with(&["w"]);
+    let book = notebook_create_one(&store, "w", "Code", "sand", "book").unwrap();
+    let target = create(&store, "w", Some(&book.id), "C# notes", "there", vec![]).unwrap();
+    create(
+        &store,
+        "w",
+        Some(&book.id),
+        "From",
+        &format!("See [C# notes](nagi:note/{})", target.id),
+        vec![],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    export(&store, "w", Some(&book.id), dir.path().to_str().unwrap()).unwrap();
+    let text = fs::read_to_string(dir.path().join("From.md")).unwrap();
+    assert!(text.contains("[C# notes](<C%23%20notes.md>)"));
+}
+
+#[test]
+fn a_repeated_save_with_known_sources_still_writes_the_text() {
+    let store = store_with(&["w"]);
+    let note = page(&store, "w", "Cite", "old");
+    let kept = source("https://example.com/a", "A");
+    update(&store, "w", &note.id, "Cite", "newer", vec![kept.clone()]).unwrap();
+    let again = update(&store, "w", &note.id, "Cite", "retry", vec![kept]).unwrap();
+    assert_eq!(again.body, "retry");
+    assert_eq!(again.sources.len(), 1);
+}
+
+#[test]
+fn export_links_pages_across_notebook_folders() {
+    let store = store_with(&["w"]);
+    let sea = notebook_create_one(&store, "w", "Sea", "blue", "wave").unwrap();
+    let land = notebook_create_one(&store, "w", "Land", "green", "leaf").unwrap();
+    let tide = create(&store, "w", Some(&sea.id), "Tide", "sea", vec![]).unwrap();
+    create(
+        &store,
+        "w",
+        Some(&land.id),
+        "Soil",
+        &format!("See [Tide](nagi:note/{})", tide.id),
+        vec![],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    export(&store, "w", None, dir.path().to_str().unwrap()).unwrap();
+    let text = fs::read_to_string(dir.path().join("Land").join("Soil.md")).unwrap();
+    assert!(text.contains("[Tide](<../Sea/Tide.md>)"));
+}
+
+#[test]
+fn refuses_more_than_two_hundred_sources() {
+    let store = store_with(&["w"]);
+    let many: Vec<_> = (0..200)
+        .map(|i| PageSource {
+            id: format!("src{i:03}"),
+            ..source("https://example.com/a", "A")
+        })
+        .collect();
+    let note = create(&store, "w", None, "Full", "body", many).unwrap();
+    assert_eq!(note.sources.len(), 200);
+    let extra = PageSource {
+        id: "src200".into(),
+        ..source("https://example.com/b", "B")
+    };
+    assert!(update(&store, "w", &note.id, "Full", "body", vec![extra]).is_err());
+    let too_many: Vec<_> = (0..201)
+        .map(|i| PageSource {
+            id: format!("id{i:04}"),
+            ..source("https://example.com/a", "A")
+        })
+        .collect();
+    assert!(create(&store, "w", None, "Too many", "body", too_many).is_err());
 }

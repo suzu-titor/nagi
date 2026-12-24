@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 pub fn export_markdown(note: &Note, file_of: &HashMap<String, String>, self_path: &str) -> String {
     let cited = cited_ids(&note.body, &note.sources);
-    let rewritten = rewrite_body(&note.body, &note.sources, &cited, file_of, self_path);
+    let numbers = footnote_numbers(&note.body, &cited);
+    let rewritten = rewrite_body(&note.body, &note.sources, &numbers, file_of, self_path);
     let mut out = String::new();
     let heading = if note.title.trim().is_empty() {
         "Untitled"
@@ -33,10 +34,12 @@ pub fn export_markdown(note: &Note, file_of: &HashMap<String, String>, self_path
 
     if !cited.is_empty() {
         out.push('\n');
-        for (index, id) in cited.iter().enumerate() {
+        for id in &cited {
             if let Some(source) = note.sources.iter().find(|source| source.id == *id) {
-                out.push_str(&footnote_line(index + 1, source));
-                out.push('\n');
+                if let Some(number) = numbers.get(id) {
+                    out.push_str(&footnote_line(*number, source));
+                    out.push('\n');
+                }
             }
         }
     }
@@ -67,6 +70,11 @@ fn write_old_source(out: &mut String, source: &PageSource) {
         out.push_str(&format_utc(source.captured_at));
         out.push('\n');
     }
+    if let Some(excerpt) = plain_export_text(source.excerpt.as_deref().unwrap_or("")) {
+        out.push_str("Passage: ");
+        out.push_str(&excerpt);
+        out.push('\n');
+    }
     out.push('\n');
 }
 
@@ -81,16 +89,11 @@ fn source_summary(source: &PageSource) -> String {
         source.title.trim()
     };
     let mut out = String::new();
-    out.push_str(title);
+    out.push_str(&plain_export_text(title).unwrap_or_else(|| source.url.clone()));
     out.push('.');
-    if let Some(excerpt) = source
-        .excerpt
-        .as_deref()
-        .map(str::trim)
-        .filter(|e| !e.is_empty())
-    {
+    if let Some(excerpt) = plain_export_text(source.excerpt.as_deref().unwrap_or("")) {
         out.push_str(" \"");
-        out.push_str(excerpt);
+        out.push_str(&excerpt);
         out.push_str(".\"");
     }
     out.push_str(" <");
@@ -100,6 +103,26 @@ fn source_summary(source: &PageSource) -> String {
         out.push_str(" Captured ");
         out.push_str(&format_utc_date(source.captured_at));
         out.push('.');
+    }
+    out
+}
+
+fn plain_export_text(text: &str) -> Option<String> {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        None
+    } else {
+        Some(escape_export_text(&collapsed))
+    }
+}
+
+fn escape_export_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '`' | '[' | '<') {
+            out.push('\\');
+        }
+        out.push(ch);
     }
     out
 }
@@ -119,18 +142,55 @@ fn cited_ids(body: &str, sources: &[PageSource]) -> Vec<String> {
     ordered
 }
 
+fn footnote_numbers(body: &str, cited: &[String]) -> HashMap<String, usize> {
+    let used = used_numeric_footnotes(body);
+    let mut next = 1;
+    let mut numbers = HashMap::new();
+    for id in cited {
+        while used.contains(&next) {
+            next += 1;
+        }
+        numbers.insert(id.clone(), next);
+        next += 1;
+    }
+    numbers
+}
+
+fn used_numeric_footnotes(body: &str) -> HashSet<usize> {
+    let mut used = HashSet::new();
+    walk_markup(body, |kind, text| {
+        if kind != Markup::Text {
+            return;
+        }
+        let bytes = text.as_bytes();
+        let mut i = 0;
+        while i + 2 < bytes.len() {
+            if bytes[i] == b'[' && bytes[i + 1] == b'^' {
+                let mut j = i + 2;
+                while j < bytes.len() && bytes[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if j > i + 2 && j < bytes.len() && bytes[j] == b']' {
+                    if let Ok(number) = text[i + 2..j].parse::<usize>() {
+                        used.insert(number);
+                    }
+                    i = j + 1;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+    });
+    used
+}
+
 fn rewrite_body(
     body: &str,
     sources: &[PageSource],
-    cited: &[String],
+    numbers: &HashMap<String, usize>,
     file_of: &HashMap<String, String>,
     self_path: &str,
 ) -> String {
-    let numbers: HashMap<&str, usize> = cited
-        .iter()
-        .enumerate()
-        .map(|(index, id)| (id.as_str(), index + 1))
-        .collect();
     let known: HashSet<&str> = sources.iter().map(|source| source.id.as_str()).collect();
     let mut out = String::new();
     walk_markup(body, |kind, text| match kind {
@@ -152,7 +212,7 @@ fn rewrite_body(
                     out.push('[');
                     out.push_str(title);
                     out.push_str("](<");
-                    out.push_str(&relative_link(self_path, path));
+                    out.push_str(&encode_rel_path(&relative_link(self_path, path)));
                     out.push_str(">)");
                 } else {
                     out.push_str(title);
@@ -182,6 +242,26 @@ fn relative_link(from_file: &str, to_file: &str) -> String {
         return format!("../{to_name}");
     }
     format!("../{to_dir}/{to_name}")
+}
+
+fn encode_rel_path(path: &str) -> String {
+    path.split('/')
+        .map(encode_path_part)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn encode_path_part(part: &str) -> String {
+    let mut out = String::new();
+    for byte in part.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -344,6 +424,15 @@ fn inline_code_end(bytes: &[u8], start: usize) -> Option<usize> {
     }
     let mut i = start + n;
     while i < bytes.len() {
+        if bytes[i] == b'\n' {
+            let mut j = i + 1;
+            if j < bytes.len() && bytes[j] == b'\r' {
+                j += 1;
+            }
+            if j >= bytes.len() || bytes[j] == b'\n' {
+                return None;
+            }
+        }
         if bytes[i] == b'`' {
             let mut m = 0;
             while i + m < bytes.len() && bytes[i + m] == b'`' {
@@ -379,18 +468,31 @@ fn citation_end(bytes: &[u8], start: usize) -> Option<usize> {
 }
 
 fn note_link_end(bytes: &[u8], start: usize) -> Option<usize> {
-    let rest = std::str::from_utf8(&bytes[start..]).ok()?;
-    if !rest.starts_with('[') {
+    if start >= bytes.len() || bytes[start] != b'[' {
         return None;
     }
-    let close = rest.find("](nagi:note/")?;
-    if rest[1..close].contains('[') {
+    let mut i = start + 1;
+    while i < bytes.len() && bytes[i] != b']' && bytes[i] != b'\n' && bytes[i] != b'[' {
+        i += 1;
+    }
+    if i >= bytes.len() || bytes[i] != b']' {
         return None;
     }
-    let after = &rest[close + "](nagi:note/".len()..];
-    let end = after.find(')')?;
-    if end == 0 || after[..end].contains(['/', ']', ' ']) {
+    let marker = b"](nagi:note/";
+    if i + marker.len() > bytes.len() || &bytes[i..i + marker.len()] != marker {
         return None;
     }
-    Some(start + close + "](nagi:note/".len() + end + 1)
+    let id_start = i + marker.len();
+    let mut j = id_start;
+    while j < bytes.len() && bytes[j] != b')' && bytes[j] != b'\n' {
+        if matches!(bytes[j], b'/' | b']' | b' ') {
+            return None;
+        }
+        j += 1;
+    }
+    if j == id_start || j >= bytes.len() || bytes[j] != b')' {
+        None
+    } else {
+        Some(j + 1)
+    }
 }
