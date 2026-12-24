@@ -4,7 +4,7 @@ import type { AgentRun } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import type { ConversationProps } from "./Conversation";
-import { toNote } from "./citations";
+import { briefFrom, toNote } from "./citations";
 import { HandOver, type Helper, HelperList } from "./Helpers";
 import { Proposal } from "./Proposal";
 import { Reply } from "./Reply";
@@ -47,10 +47,7 @@ export function RunView(props: {
     showToast("Copied");
   };
   const build = () => {
-    const { body, sources } = toNote(reply(), props.run.context);
-    prepareBuild([
-      { kind: "note", id: props.run.id, title: firstLine(props.run.text), content: body, sources },
-    ]);
+    prepareBuild([briefFrom(props.run)]);
     props.surface.onBuild();
   };
   const outcome = () => {
