@@ -155,7 +155,7 @@
   flex: 1;
 }
 .sh-panel-bar {
-  padding: 4px 8px 0 18px;
+  padding: 4px 8px 0 24px;
 }
 .sh-panel-bar h2 {
   flex: 1;
@@ -169,7 +169,7 @@
 /* The conversation's own head: its name, a new one, and close. */
 .sh-panel-bar[data-talk] {
   height: 44px;
-  padding: 0 8px 0 20px;
+  padding: 0 8px 0 24px;
 }
 /* A head has no line until something has scrolled under it. */
 .sh-right,
@@ -567,6 +567,19 @@
 .sb-foot {
   flex: none;
 }
+/* The bar for panes already floats below it, and one dark bar is enough. */
+:is(.sh, .bw)[data-narrow] .sb-foot .ui-segmented {
+  background: var(--track);
+  box-shadow: none;
+}
+:is(.sh, .bw)[data-narrow] .sb-foot .ui-segmented button {
+  color: var(--ink-2);
+}
+:is(.sh, .bw)[data-narrow] .sb-foot .ui-segmented [aria-checked="true"] {
+  background: var(--current);
+  box-shadow: var(--lift-small);
+  color: var(--ink);
+}
 
 /* New tab ------------------------------------------------------------ */
 .nt {
@@ -622,6 +635,7 @@
   flex: 1;
   min-width: 0;
   height: 100%;
+  padding: 0;
   border: 0;
   outline: 0;
   background: none;
@@ -850,7 +864,6 @@
   display: grid;
   grid-template-columns: minmax(120px, 0.65fr) minmax(0, 1.85fr) 136px;
   gap: 16px;
-  height: 40px;
 }
 .gr-project .gr-when::first-letter {
   text-transform: uppercase;
@@ -872,7 +885,7 @@
 }
 .gr-project > .ui-icon-button {
   position: absolute;
-  top: 5px;
+  top: 3px;
   right: 6px;
   opacity: 0;
 }
@@ -901,6 +914,14 @@
   }
   .gr-lists {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* The one without a fill gets a line of its own, with its words under the others. */
+@media (max-width: 600px) {
+  .gr-buttons [data-kind="quiet"] {
+    flex: 0 0 320px;
+    justify-content: flex-start;
+    margin-left: -17px;
   }
 }
 
@@ -967,18 +988,13 @@
 .sh-form input {
   height: 36px;
   padding: 0 12px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-m);
-  corner-shape: var(--curve);
-  background: var(--raised);
 }
 .sh-form input:focus-visible {
-  outline-width: 1px;
-  outline-offset: -1px;
   box-shadow: var(--halo);
 }
 .sh-form input[aria-invalid="true"] {
-  border-color: var(--danger);
+  outline: 1px solid var(--danger);
+  outline-offset: -1px;
 }
 .sh-form input + label,
 .sh-problem + label {
@@ -1000,9 +1016,10 @@
   gap: 12px;
 }
 .sh-trust code {
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-radius: var(--radius-m);
-  background: var(--hover);
+  corner-shape: var(--curve);
+  background: var(--track);
   font-size: var(--text-s);
   overflow-wrap: anywhere;
 }

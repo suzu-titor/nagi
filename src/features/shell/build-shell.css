@@ -28,7 +28,11 @@
   height: 48px;
   padding: 0 9px;
 }
+.bw[data-narrow] .bw-head {
+  padding-left: 18px;
+}
 .bw-name {
+  container: bw-name / inline-size;
   flex: 1;
   display: flex;
   align-items: baseline;
@@ -74,6 +78,12 @@ button.bw-title:hover {
   font-family: var(--font-code);
   font-size: 11px;
   font-variant-ligatures: none;
+}
+/* Gone before it is only a few letters. */
+@container bw-name (max-width: 300px) {
+  .bw-where {
+    display: none;
+  }
 }
 .bw-name .bw-rename {
   flex: 0 1 360px;
@@ -208,6 +218,10 @@ button.bw-title:hover {
 .bw-new:hover {
   background: var(--lit);
 }
+.bw-new[aria-current] {
+  background: var(--current);
+  box-shadow: var(--lift-small);
+}
 .bw-rail .sb-scroll {
   overflow: hidden auto;
   /* Room for focus rings. */
@@ -253,7 +267,6 @@ button.bw-title:hover {
   min-width: 0;
   height: 28px;
   padding: 0 7px;
-  border: 1px solid var(--control-line);
   border-radius: var(--radius-s);
   background: var(--raised);
 }

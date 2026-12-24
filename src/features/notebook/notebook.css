@@ -285,8 +285,10 @@
 .nb-proposal-place {
   padding: 12px 0;
 }
+/* It reaches past the page's text by its padding, so what it offers starts on the same line. */
 .nb-proposal {
-  padding: 15px 18px 16px;
+  margin-inline: -14px;
+  padding: 14px;
   border-radius: var(--radius-l);
   corner-shape: var(--curve);
   background: var(--raised);
@@ -534,21 +536,20 @@ li[data-showing] blockquote span {
 .nb-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 1px;
   max-width: calc(100cqi - 16px);
-  padding: 4px;
-  border-radius: 18px;
+  padding: 3px;
+  border-radius: 16px;
   background: var(--float-fill);
   color: var(--float-ink);
   -webkit-backdrop-filter: var(--float-blur);
   backdrop-filter: var(--float-blur);
   box-shadow: var(--float-edge), var(--float-shadow-small);
-  font: 400 var(--text-m) / 1.45 var(--font-ui);
+  font: 500 var(--text-s) / 1.45 var(--font-ui);
 }
 .nb-bar button {
-  height: 28px;
+  height: 26px;
   padding: 0 9px;
-  border-radius: 14px;
+  border-radius: 13px;
   white-space: nowrap;
 }
 .nb-bar button:hover:enabled {
@@ -660,8 +661,6 @@ li[data-showing] blockquote span {
   color: var(--ink-2);
 }
 .nb-book-title {
-  border: 1px solid var(--control-line);
-  background: var(--raised);
   width: calc(100% - 46px);
   margin: 4px 10px 6px 36px;
 }
