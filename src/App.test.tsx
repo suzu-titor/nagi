@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-/** What happens to unsaved writing when the window closes. */
+/** What happens to unsaved writing when the window closes, and to a kept passage. */
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { reconcile } from "solid-js/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { editPage } from "./features/notebook/pages";
-import { saveSession, setWorkspace } from "./lib/app-state";
-import type { Note, Workspace } from "./lib/contracts";
+import { editPage, openPage } from "./features/notebook/pages";
+import { saveSession, session, setTabs, setWorkspace } from "./lib/app-state";
+import type { Note, Tab, Workspace } from "./lib/contracts";
 import { onFlush } from "./lib/flush";
 import { call, on } from "./lib/ipc";
 
@@ -18,6 +19,7 @@ vi.mock("./lib/ipc", async (original) => ({
 let commands: string[] = [];
 let diskFull = false;
 let close: () => void = () => {};
+let capture: (selection: unknown) => void = () => {};
 const quits = () => commands.filter((c) => c === "app_quit").length;
 
 const page = (id: string) =>
@@ -36,10 +38,12 @@ beforeEach(async () => {
     if (command === "settings_load") {
       return { theme: "light", greeting: "plain", shortcuts: [], pinnedSites: [], searchUrl: "" };
     }
+    if (command === "note_create") return page("kept");
     return command.endsWith("_list") ? [] : null;
   }) as typeof call);
-  vi.mocked(on).mockImplementation((async (event: string, run: () => void) => {
+  vi.mocked(on).mockImplementation((async (event: string, run: (payload?: unknown) => void) => {
     if (event === "app:closing") close = run;
+    if (event === "browser:capture") capture = run;
     return () => {};
   }) as typeof on);
   vi.stubGlobal("requestIdleCallback", () => 0);
@@ -112,5 +116,17 @@ describe("closing the window", () => {
     close();
     fireEvent.click(await screen.findByRole("button", { name: "Quit anyway" }));
     expect(quits()).toBe(1);
+  });
+});
+
+describe("keeping a passage", () => {
+  it("leads to the page it made when asked to show it", async () => {
+    setWorkspace({ id: "w1", name: "w1" } as Workspace);
+    setTabs(reconcile([{ id: "tab", workspaceId: "w1", url: "", title: "" } as Tab]));
+    capture({ tabId: "tab", text: "Low water at noon.", source: {}, truncated: false });
+    const show = await screen.findByRole("button", { name: "Show" });
+    openPage("b", "another");
+    fireEvent.click(show);
+    expect(session.openNoteId).toBe("kept");
   });
 });
