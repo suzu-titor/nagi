@@ -41,6 +41,26 @@ tide timetable for an invented harbour, with one small feature left to add.
 To make a copy in a folder of your own, run
 `node scripts/sample.mjs <new folder>` and open it with **Open folder**.
 
+## Speed and memory
+
+One release build, measured on 24 December 2026 with `scripts/measure.ps1` on an
+Intel i7-13620H with 16 GB of memory, Windows 11 and WebView2 159, while the
+machine was in light use.
+
+| What                                                      | Result         |
+| --------------------------------------------------------- | -------------- |
+| First start, new data folder (median of 5)                | 332 ms         |
+| Later starts (median of 5)                                | 299 ms         |
+| Processor use at rest, 10 tabs (5 seconds)                | 0.33% of total |
+| Memory, 1 tab                                             | 241 MB         |
+| Memory, 10 tabs                                           | 499 MB         |
+| Memory, 10 tabs, once the 9 hidden ones had been released | 328 MB         |
+
+Memory is the private working set of Nagi and every WebView2 process it starts.
+The tabs were small local test pages, so real sites will use more. The sleep
+delay was shortened for the test. Windows had already read the app from disk, so
+the first start after a reboot will be slower.
+
 ## Known limits
 
 - Windows 11 only.
