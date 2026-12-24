@@ -1,0 +1,855 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by component, and none of the flagged pairs set the same property on one element */
+/* Shell -------------------------------------------------------------- */
+.sh {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--chrome);
+}
+.sh-toolbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr minmax(200px, 560px) 1fr;
+  align-items: center;
+  gap: 12px;
+  height: var(--toolbar);
+  padding: 0 8px;
+}
+.sh-tools {
+  display: flex;
+  gap: 2px;
+}
+.sh-tools[data-end] {
+  justify-content: flex-end;
+}
+.sh[data-narrow] .sh-toolbar {
+  grid-template-columns: auto 1fr auto;
+}
+.sh-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.sh-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sh-documents {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.sh-half {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.sh-half-bar,
+.sh-panel-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 34px;
+  padding: 0 6px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+}
+.sh-half-bar .ui-icon-button,
+.sh-panel-bar .ui-icon-button {
+  width: 26px;
+  height: 26px;
+}
+.sh-half-title {
+  flex: 0 1 auto;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.sh-half-title:hover {
+  color: var(--ink);
+}
+.sh-half[data-controlled] .sh-half-title {
+  background: var(--press);
+  color: var(--ink);
+}
+.sh-half-body,
+.sh-panel-body,
+.sh-keep {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.sh-half-body > *,
+.sh-panel-body > *,
+.sh-keep > * {
+  flex: 1;
+  min-height: 0;
+}
+.sh-center > .sh-keep {
+  flex: none;
+}
+.sh[data-narrow] .sh-center > .sh-keep {
+  flex: 1;
+}
+.sh-bottom {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.sh-right {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.sh[data-narrow] .sh-right {
+  flex: 1;
+}
+.sh-panel-bar {
+  background: none;
+  border-bottom: 0;
+  padding: 4px 6px 0 14px;
+}
+.sh-panel-bar h2 {
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.sh-switcher {
+  flex: none;
+  padding: 6px 10px 8px;
+}
+.sh-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  color: var(--ink-2);
+}
+.sh-gate p {
+  max-width: 46ch;
+}
+
+/* Address field */
+.sh-address {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 2px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--field);
+  transition: background var(--quick) var(--ease);
+}
+.sh-address:hover,
+.sh-address[data-editing] {
+  background: var(--raised);
+}
+.sh-address[data-editing] {
+  outline: 2px solid var(--focus);
+}
+.sh-address input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px;
+  border: 0;
+  outline: 0;
+  background: none;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+.sh-address[data-editing] input {
+  text-align: left;
+}
+.sh-address-lead {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  color: var(--ink-3);
+}
+.sh-insecure {
+  padding: 0 8px;
+  font-size: var(--text-s);
+}
+.sh-address .ui-icon-button {
+  width: 28px;
+  height: 28px;
+}
+.sh-address[data-loading]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 30%;
+  height: 2px;
+  background: var(--ink-3);
+  animation: sh-loading 1.4s ease-in-out infinite;
+}
+@keyframes sh-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+/* Site letters stand in for favicons, which the core does not provide */
+.sh-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--ink-3);
+  color: var(--surface);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+}
+.sh-mark[data-large] {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+/* Sidebar ------------------------------------------------------------ */
+.sb {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 0 8px 8px;
+}
+.sh[data-narrow] .sb {
+  flex: 1;
+  padding-right: 8px;
+}
+.sb-project {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  font-weight: 600;
+  text-align: left;
+}
+.sb-project:hover {
+  background: var(--hover);
+}
+.sb-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-project .sb-label {
+  flex: 0 1 auto;
+}
+.sb-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px 0;
+}
+.sb-section {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 28px;
+}
+.sb-section[data-grow] {
+  flex: 1 1 0;
+}
+.sb-section > header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+}
+.sb-section > header > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.sb-section > header > button:first-child:hover {
+  color: var(--ink);
+}
+.sb-section > header .ui-icon-button {
+  width: 26px;
+  height: 26px;
+}
+.sb-section > header > button:first-child .ui-icon {
+  opacity: 0;
+}
+.sb-section
+  > header
+  > button:first-child:is(:hover, :focus-visible, [aria-expanded="false"])
+  .ui-icon {
+  opacity: 1;
+}
+.sb-section-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  /* Room for focus rings. */
+  margin: 0 -2px;
+  padding: 2px;
+}
+.sb-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  border-radius: 8px;
+}
+.sb-row-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px;
+  border-radius: 8px;
+  text-align: left;
+  touch-action: none;
+}
+.sb-row:hover {
+  background: var(--hover);
+}
+.sb-row[data-beside] {
+  background: var(--press);
+}
+.sb-row[data-current] {
+  background: var(--current);
+}
+.sb-row > .ui-icon-button {
+  position: absolute;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+.sb-row:is(:hover, :focus-within) > .ui-icon-button {
+  opacity: 1;
+}
+.sb-row:is(:hover, :focus-within):has(> .ui-icon-button) .sb-row-main {
+  padding-right: 32px;
+}
+.sb-list[data-dragging] .sb-row {
+  transition: transform var(--quick) var(--ease);
+}
+.sb-list[data-dragging] .sb-row[data-lifted] {
+  z-index: 1;
+  background: var(--raised);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  transition: none;
+}
+.sb-pin {
+  color: var(--ink-3);
+}
+.sb-loading {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 1px;
+  border: 1.5px solid var(--line);
+  border-top-color: var(--ink-2);
+  border-radius: 50%;
+  animation: sb-turn 0.9s linear infinite;
+}
+@keyframes sb-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.sb-empty {
+  padding: 4px 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.sb-foot {
+  flex: none;
+}
+
+/* New tab ------------------------------------------------------------ */
+.nt {
+  height: 100%;
+  overflow: auto;
+  background: var(--surface);
+}
+.nt-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+  width: min(600px, 100% - 48px);
+  margin: 0 auto;
+  padding: clamp(48px, 20vh, 220px) 0 48px;
+}
+.nt-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-2);
+}
+.nt-clock time {
+  color: var(--ink);
+  font-size: 52px;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.nt-search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--control-line);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--ink-3);
+}
+.nt-search:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.nt-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-l);
+}
+.nt-sites {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, 92px);
+  justify-content: center;
+  gap: 12px 8px;
+  width: 100%;
+}
+.nt-sites li {
+  position: relative;
+}
+.nt-site {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 4px 8px;
+  border-radius: 12px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.nt-site > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-site:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.nt-add {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+}
+.nt-more {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-s);
+  opacity: 0;
+}
+.nt-more:hover {
+  background: var(--press);
+}
+.nt-sites li:is(:hover, :focus-within) .nt-more {
+  opacity: 1;
+}
+
+/* Greeting ----------------------------------------------------------- */
+.gr {
+  --sky-height: clamp(380px, 54vh, 560px);
+  position: relative;
+  height: 100%;
+  overflow: hidden auto;
+  background: var(--ground);
+}
+.gr[data-sky] {
+  --ink: var(--page-ink);
+  color: var(--ink);
+  background: var(--page);
+}
+.gr[data-first] {
+  --sky-height: max(100%, 560px);
+}
+.gr-sky {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--sky-height);
+  overflow: hidden;
+  background: var(--sky);
+}
+/* Paper grain, which also keeps the long gradient from banding. */
+.gr-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("../../../assets/sky/grain.png");
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+.gr:not([data-sky]) .gr-sky {
+  display: none;
+}
+.gr-sky img {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  /* Twice as wide as tall, anchored to the corner at any window size. */
+  height: min(100%, 52vw);
+}
+.gr-dusk,
+:root[data-theme="dark"] .gr-day {
+  display: none;
+}
+:root[data-theme="dark"] .gr-dusk {
+  display: block;
+}
+.gr-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, 100% - 80px);
+  min-height: 100%;
+  margin: 0 auto;
+}
+.gr-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 26px 0 0;
+}
+.sh-wordmark {
+  display: block;
+}
+.sh-wordmark svg {
+  display: block;
+  height: 100%;
+}
+.gr-hello {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: calc(var(--sky-height) - 60px - 72px);
+  max-width: 520px;
+}
+.gr[data-first] .gr-hello {
+  height: auto;
+  margin-top: 21vh;
+}
+.gr h1 {
+  font-family: var(--font-serif);
+  font-size: 68px;
+  font-weight: 420;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+.gr-hello p {
+  margin-top: 14px;
+  font-size: var(--text-l);
+  line-height: 1.5;
+}
+.gr-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+.gr-buttons .ui-button {
+  height: 36px;
+  padding: 0 16px;
+  max-width: 320px;
+}
+.gr-buttons [data-kind="plain"] {
+  background: var(--page-field);
+}
+.gr-lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 40px 56px;
+  padding: 88px 0 56px;
+}
+.gr-lists[data-one] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gr-side {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+.gr-lists h2 {
+  margin-bottom: 6px;
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+/* Rows hang out by their padding, so text lines up with the headings. */
+.gr-lists ul {
+  margin: 0 -12px;
+}
+.gr-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  text-align: left;
+}
+.gr-row:hover,
+.gr-project:hover .gr-row {
+  background: var(--hover);
+}
+.gr-row > .ui-icon {
+  color: var(--ink-3);
+}
+.gr-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gr-when {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.gr-project {
+  position: relative;
+}
+.gr-project .gr-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 1.4fr) 136px;
+  gap: 16px;
+  height: 40px;
+}
+.gr-project .gr-when::first-letter {
+  text-transform: uppercase;
+}
+.gr-project .gr-when {
+  text-align: right;
+}
+.gr-project .gr-name {
+  font-weight: 500;
+}
+.gr-path {
+  direction: rtl;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.gr-project > .ui-icon-button {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  opacity: 0;
+}
+.gr-project:is(:hover, :focus-within) > .ui-icon-button {
+  opacity: 1;
+}
+.gr-project:is(:hover, :focus-within) .gr-when {
+  visibility: hidden;
+}
+.gr-lists .ui-button {
+  margin: 6px 0 0 -13px;
+}
+/* Too narrow for words and cloud side by side: a smaller cloud sits above the words. */
+@media (max-width: 980px) {
+  .gr-page {
+    width: calc(100% - 48px);
+  }
+  .gr h1 {
+    font-size: 56px;
+  }
+  .gr-sky img {
+    top: 6%;
+    bottom: auto;
+    height: min(47%, 204px);
+    mask-image: linear-gradient(90deg, transparent 50%, #000 62%);
+  }
+  .gr-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Settings, sites and trust ----------------------------------------- */
+.sh-settings section + section {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.sh-settings section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.sh-settings h3 {
+  font-size: var(--text-l);
+  font-weight: 600;
+}
+.sh-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+  min-height: 30px;
+}
+.sh-setting p,
+.sh-quiet {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.sh-sites {
+  width: 100%;
+}
+.sh-sites li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+}
+.sh-sites li > span:not(.sh-mark) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-sites small {
+  flex: 1;
+  min-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.sh-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.sh-form label {
+  font-weight: 500;
+}
+.sh-form input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+}
+.sh-form input:focus-visible {
+  outline-offset: -1px;
+}
+.sh-form input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.sh-form input + label,
+.sh-problem + label {
+  margin-top: 8px;
+}
+.sh-problem {
+  color: var(--danger);
+  font-size: var(--text-s);
+}
+.sh-form-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.sh-trust {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sh-trust code {
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--hover);
+  font-size: var(--text-s);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-loading,
+  .sh-address[data-loading]::after {
+    animation: none;
+  }
+  .sh-address[data-loading]::after {
+    width: 100%;
+  }
+}
