@@ -24,6 +24,7 @@ use std::{
 
 mod asking;
 mod helping;
+mod previewing;
 mod restarting;
 mod reviewing;
 mod saving;

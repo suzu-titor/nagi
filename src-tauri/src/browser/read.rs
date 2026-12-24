@@ -1599,13 +1599,7 @@ pub fn browser_read(
 
     let scope_json = serde_json::to_string(&scope)?;
     let js = format!("({READ_FN})({scope_json})");
-    let reply = native::eval_isolated(
-        &w,
-        &js,
-        READ_TIMEOUT,
-        READ_EVAL_TIMEOUT_MS,
-        READ_MAX_BYTES,
-    );
+    let reply = native::eval_isolated(&w, &js, READ_TIMEOUT, READ_EVAL_TIMEOUT_MS, READ_MAX_BYTES);
 
     let after_live_url = w.url().ok().map(|u| u.to_string());
     let (after, active_ws, title, has_error) = {
@@ -2110,12 +2104,7 @@ mod tests {
             Some("t-first")
         );
         assert_eq!(
-            pick_reveal_tab(
-                &candidates,
-                "w1",
-                None,
-                "https://example.invalid/different"
-            ),
+            pick_reveal_tab(&candidates, "w1", None, "https://example.invalid/different"),
             None
         );
         assert_eq!(

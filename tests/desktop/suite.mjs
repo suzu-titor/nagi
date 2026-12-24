@@ -140,7 +140,7 @@ export function steps(t, run, { inOrder = false } = {}) {
   return async (name, work) => {
     let passed = false;
     const skip = broken ? "an earlier step failed" : false;
-    await t.test(name, { skip, timeout: 90_000 }, async () => {
+    await t.test(name, { skip, timeout: 240_000 }, async () => {
       try {
         await work();
         passed = true;

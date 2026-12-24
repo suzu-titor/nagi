@@ -552,3 +552,18 @@ fn helpers_started_by_hand_wait_for_a_helpers_place_and_keep_what_they_were_give
     }
     assert_eq!(read(seen), "when it was asked\n");
 }
+
+#[test]
+fn a_lead_that_is_stopped_while_it_takes_changes_leaves_them_undecided() {
+    let w = World::new();
+    let (_, mine, lead) = team(&w, [&[("a.txt", "from one")], &[]]);
+    // Someone else is deciding just now, so the lead has to wait.
+    let deciding = w.agents.deciding();
+    let taking = std::thread::spawn(move || take(&lead, "h1"));
+    std::thread::sleep(Duration::from_millis(100));
+    w.agents.cancel(&w.store, "lead");
+    drop(deciding);
+    assert!(taking.join().unwrap().unwrap_err().contains("stopping"));
+    assert_eq!(w.review("h1"), "open");
+    assert_eq!(read(mine.root.join("a.txt")), LINES);
+}

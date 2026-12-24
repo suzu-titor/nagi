@@ -31,14 +31,22 @@ pub struct Tree {
 }
 
 impl Tree {
-    fn new(child: &Child) -> Self {
+    pub fn new(child: &Child) -> Arc<Self> {
         crate::job::tie(child);
-        Self {
+        Arc::new(Self {
             pid: child.id(),
             gone: AtomicBool::new(false),
             #[cfg(windows)]
             job: job::Job::around(child),
-        }
+        })
+    }
+
+    /// Blocks until the process itself is gone, and says whether it went well.
+    pub fn wait(&self, mut child: Child) -> bool {
+        let ended = child.wait();
+        // Windows may give the id to another program once `child` is dropped.
+        self.gone.store(true, Ordering::Release);
+        ended.is_ok_and(|s| s.success())
     }
 
     pub fn kill(&self) {
@@ -161,7 +169,7 @@ pub fn run(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let tree = Arc::new(Tree::new(&child));
+    let tree = Tree::new(&child);
     let mut stdin = child.stdin.take().expect("stdin is piped");
     let stdout = child.stdout.take().expect("stdout is piped");
     let stderr = child.stderr.take().expect("stderr is piped");
@@ -186,11 +194,7 @@ pub fn run(
     });
     let waited = tree.clone();
     std::thread::spawn(move || {
-        let ended = child.wait();
-        // Windows may give the id to another program once `child` is dropped.
-        waited.gone.store(true, Ordering::Release);
-        drop(child);
-        let _ = tell.send(Heard::Gone(ended.is_ok_and(|s| s.success())));
+        let _ = tell.send(Heard::Gone(waited.wait(child)));
     });
 
     let mut limit = (!started(tree.clone())).then_some(Duration::ZERO);

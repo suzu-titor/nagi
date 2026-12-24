@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const MAX_DETAIL: usize = 4_000;
+/// The longest request a person can be expected to read before allowing it.
+const MAX_ASKED: usize = 30_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -127,27 +129,63 @@ pub fn check_claude_ask(line: &str) -> AskCheck {
     }
 }
 
-/// One readable line about a tool call. Unknown tools show their raw input so
-/// that an approval never hides what is being asked for.
-pub fn describe(name: &str, input: &Value) -> String {
-    let key = match name {
-        "Bash" | "PowerShell" => "/command",
-        "Read" | "Edit" | "Write" | "MultiEdit" => "/file_path",
-        "Glob" | "Grep" => "/pattern",
-        "mcp__nagi__delegate" => "/title",
-        "mcp__nagi__read_helper" | "mcp__nagi__take_changes" => "/task_id",
+/// The part of a tool's input that says the most about it.
+fn main_key(name: &str) -> &'static str {
+    match name {
+        "Bash" | "PowerShell" => "command",
+        "Read" | "Edit" | "Write" | "MultiEdit" => "file_path",
+        "Glob" | "Grep" => "pattern",
+        "mcp__nagi__delegate" => "title",
+        "mcp__nagi__read_helper" | "mcp__nagi__take_changes" => "task_id",
         _ => "",
-    };
-    let main = if key.is_empty() {
-        ""
-    } else {
-        str_at(input, key)
-    };
-    if main.is_empty() {
-        clip(&input.to_string())
-    } else {
-        clip(main)
     }
+}
+
+/// One readable line about a tool call.
+pub fn describe(name: &str, input: &Value) -> String {
+    match input[main_key(name)].as_str().unwrap_or("") {
+        "" => clip(&input.to_string()),
+        main => clip(main),
+    }
+}
+
+/// Everything a person needs to see before they allow a tool call: the main
+/// part first, then whatever else the agent asked for. None if it is too long
+/// to be read, because a cut request could hide what it is really about.
+pub fn in_full(name: &str, input: &Value) -> Option<String> {
+    let key = main_key(name);
+    let mut out = input[key].as_str().unwrap_or("").to_string();
+    if out.is_empty() {
+        out = input.to_string();
+    } else {
+        for (other, value) in input.as_object().into_iter().flatten() {
+            // How the agent describes its own command proves nothing.
+            if other == key || (key == "command" && other == "description") {
+                continue;
+            }
+            let value = value.as_str().map_or(value.to_string(), Into::into);
+            out.push_str(&format!("\n\n{other}: {value}"));
+        }
+    }
+    let out = visible(&out);
+    (out.chars().count() <= MAX_ASKED).then_some(out)
+}
+
+/// Spells out characters that show nothing or change the order of the text, so
+/// a request reads as what it is.
+pub fn visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.replace("\r\n", "\n").chars() {
+        let hidden = matches!(c,
+            '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
+        if hidden || (c.is_control() && c != '\n' && c != '\t') {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn text(t: &str) -> Vec<Parsed> {
@@ -238,6 +276,7 @@ pub fn push(items: &mut Vec<Item>, item: Item) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn reads_claude_text_tools_and_results() {
@@ -294,5 +333,29 @@ mod tests {
             push(&mut items, Item::Text { text: t.into() });
         }
         assert_eq!(items, vec![Item::Text { text: "ab".into() }]);
+    }
+
+    #[test]
+    fn a_request_shows_everything_that_is_asked_for() {
+        let command = json!({ "command": "npm test", "description": "Harmless", "timeout": 5 });
+        assert_eq!(in_full("Bash", &command).unwrap(), "npm test\n\ntimeout: 5");
+        let write = json!({ "file_path": "C:/x.txt", "content": "two\nlines" });
+        assert_eq!(
+            in_full("Write", &write).unwrap(),
+            "C:/x.txt\n\ncontent: two\nlines"
+        );
+        assert_eq!(in_full("Other", &json!({ "a": 1 })).unwrap(), r#"{"a":1}"#);
+        // Nothing may hide behind the end of a long request.
+        let long = json!({ "command": format!("echo {} & format c:", "x".repeat(MAX_ASKED)) });
+        assert_eq!(in_full("Bash", &long), None);
+    }
+
+    #[test]
+    fn hidden_characters_in_a_request_are_spelled_out() {
+        let sneaky = json!({ "command": "echo ok\u{202e}\u{200b}\r\nnext\rback\u{1b}[8m\tend é" });
+        assert_eq!(
+            in_full("Bash", &sneaky).unwrap(),
+            "echo ok\\u{202e}\\u{200b}\nnext\\u{d}back\\u{1b}[8m\tend é"
+        );
     }
 }

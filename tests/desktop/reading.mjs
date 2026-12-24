@@ -1,6 +1,7 @@
 // Asking about pages: what is sent, what a citation may point to, and what stays
 // apart. The assistant is SIMULATED.
 import assert from "node:assert/strict";
+import { until } from "./app.mjs";
 import { part } from "./part.mjs";
 import { OTHER, PASSAGE, REPLACED } from "./suite.mjs";
 
@@ -47,8 +48,13 @@ part("reading", async ({ run, docs, ui, step }) => {
   });
 
   await step("a citation goes back to its passage", async () => {
+    await web.evaluate(() => scrollTo(0, 2000));
     await ui.marker(1).click();
-    await ui.sources().locator("li[data-open]").waitFor();
+    await until(
+      async () => (await web.evaluate(() => scrollY)) < 400,
+      "the passage to come into view",
+    );
+    assert.equal(await ui.marker(1).getAttribute("aria-expanded"), "true");
     await run.shot("citation");
   });
 

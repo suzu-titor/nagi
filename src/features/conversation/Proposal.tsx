@@ -3,6 +3,7 @@ import type { AgentRun } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button } from "../../ui";
 import { DiffView } from "../build/DiffView";
+import { decide } from "./state";
 import { files } from "./words";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -57,11 +58,11 @@ export function Proposal(props: {
     return parts.length ? parts.join(" ") : null;
   };
 
-  const handle = async (work: () => Promise<unknown>) => {
+  const handle = async (add: string[] | null) => {
     setBusy(true);
     setError(null);
     try {
-      await work();
+      await decide(props.run.id, add);
       props.onHandled();
     } catch (e) {
       setError(message(e));
@@ -100,20 +101,14 @@ export function Proposal(props: {
         <Button
           kind="primary"
           disabled={busy() || !shown() || chosen().size === 0 || conflicts().length > 0}
-          onClick={() =>
-            void handle(() => call("agent_accept", { runId: props.run.id, paths: [...chosen()] }))
-          }
+          onClick={() => void handle([...chosen()])}
         >
           Add {files(chosen().size)} to project
         </Button>
         <Button disabled={busy()} onClick={() => props.onPreview(props.run.id)}>
           Preview
         </Button>
-        <Button
-          kind="quiet"
-          disabled={busy()}
-          onClick={() => void handle(() => call("agent_reject", { runId: props.run.id }))}
-        >
+        <Button kind="quiet" disabled={busy()} onClick={() => void handle(null)}>
           Discard changes
         </Button>
       </div>
