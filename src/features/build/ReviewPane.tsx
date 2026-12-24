@@ -21,6 +21,8 @@ export function ReviewPane() {
     ]);
     return { status, diff: parts.join("\n") };
   });
+  /** Reading `latest` throws while there is an error, even after an earlier success. */
+  const latest = () => (data.error ? undefined : data.latest);
   const failure = () => {
     const e: unknown = data.error;
     return e instanceof Error ? e.message : String(e);
@@ -33,8 +35,8 @@ export function ReviewPane() {
   return (
     <section class="build-fill" aria-label="Changes">
       <header class="build-head">
-        <Show when={data.latest?.status.branch}>
-          <span class="build-branch">{data.latest?.status.branch}</span>
+        <Show when={latest()?.status.branch}>
+          {(branch) => <span class="build-branch">{branch()}</span>}
         </Show>
         <Button kind="quiet" data-size="small" onClick={refresh}>
           Refresh
@@ -46,7 +48,7 @@ export function ReviewPane() {
         </p>
       </Show>
       <div class="build-scroll">
-        <Show when={!data.error && data.latest}>
+        <Show when={latest()}>
           {(d) => (
             <Show
               when={d().status.repository}

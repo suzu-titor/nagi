@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, on, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { ThreadSummary } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
@@ -62,13 +62,19 @@ export async function renameThread(id: string, title: string): Promise<void> {
   });
 }
 
-export function ThreadList(props: { label: string }) {
+export function ThreadList(props: {
+  label: string;
+  /** Set when choosing a conversation takes the list off the screen. */
+  onOpen?: () => void;
+}) {
   let list!: HTMLUListElement;
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [deleting, setDeleting] = createSignal<ThreadSummary | null>(null);
 
   useGlide(() => list, threadId, ".sb-row[data-current]");
   useListMotion(() => list);
+  // What a conversation left behind, such as an answered question, is only in the list.
+  createEffect(on(threadId, () => void refreshList().catch(() => {})));
 
   const word = (t: ThreadSummary) => threadWord(t, conversation.open);
   const listed = () => conversation.list.some((t) => t.id === threadId());
@@ -78,6 +84,7 @@ export function ThreadList(props: { label: string }) {
 
   const open = (id: string) => {
     showTalk();
+    props.onOpen?.();
     void attempt("Couldn't open that conversation", () => openThread(id));
   };
   const askDelete = (t: ThreadSummary) => {

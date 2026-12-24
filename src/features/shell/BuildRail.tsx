@@ -1,8 +1,8 @@
 import { For, Show } from "solid-js";
-import { setSession, workspace } from "../../lib/app-state";
+import { workspace } from "../../lib/app-state";
 import type { Workspace } from "../../lib/contracts";
 import { Icon, Segmented } from "../../ui";
-import { newThread } from "../conversation";
+import { focusComposer, newThread } from "../conversation";
 import type { ShellController } from "./controller";
 import { attempt } from "./data";
 import { LAYOUTS } from "./layouts";
@@ -18,7 +18,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
   const switchTo = (target: Workspace) =>
     void attempt(`Couldn't open ${target.name}`, async () => {
       await props.shell.actions.openWorkspace(target);
-      setSession("layout", "build");
+      goToLayout("build");
     });
 
   return (
@@ -40,7 +40,10 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
       />
 
       <div class="sb-scroll">
-        <ThreadList label={`Conversations in ${workspace()?.name ?? "this project"}`} />
+        <ThreadList
+          label={`Conversations in ${workspace()?.name ?? "this project"}`}
+          onOpen={props.width === null ? focusComposer : undefined}
+        />
         <Show when={otherProjects().length > 0}>
           <ul class="bw-projects" aria-label="Other projects">
             <For each={otherProjects()}>

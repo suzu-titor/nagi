@@ -1,6 +1,6 @@
 import { createMemo, createSignal } from "solid-js";
 import { runtime, saveSession, session, setSession, tabs, workspace } from "../../lib/app-state";
-import type { Shortcut } from "../../lib/contracts";
+import type { RightPanel, Shortcut } from "../../lib/contracts";
 import { focusComposer } from "../conversation";
 import { attempt, bookmarks, patchPanels, pickFolder, refreshBookmarks } from "./data";
 import { askProjectForBuild } from "./move";
@@ -106,6 +106,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     isOpen: () => panels().railOpen,
     toggle: () => patchPanels({ railOpen: !panels().railOpen }),
   };
+  /** What Browse and Research show beside the page. In a narrow window it is not what is saved. */
+  const side = { shown: (): RightPanel => null };
   const railOpen = () => (building() ? panels().railOpen : rail.isOpen());
   const toggleRail = () => {
     if (building()) patchPanels({ railOpen: !panels().railOpen });
@@ -174,6 +176,7 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     openFolder,
     closeProject,
     split,
+    side,
   };
 }
 

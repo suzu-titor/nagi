@@ -136,6 +136,15 @@ export function BuildHead(props: {
     openMenu(e.currentTarget, "More", items, "end");
   };
 
+  let name: HTMLButtonElement | undefined;
+  const endRename = () => {
+    setRenaming(false);
+    // Enter and Escape drop the keyboard with the field. A click elsewhere keeps it.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) name?.focus();
+    });
+  };
+
   const Name = (): JSX.Element => (
     <div class="bw-name">
       <Show
@@ -144,7 +153,7 @@ export function BuildHead(props: {
           <RenameField
             title={title()}
             onDone={(next) => {
-              setRenaming(false);
+              endRename();
               const id = threadId();
               if (next && id) void renameThread(id, next);
             }}
@@ -154,6 +163,7 @@ export function BuildHead(props: {
         <h1>
           <Show when={threadId()} fallback={<span class="bw-title">{title()}</span>}>
             <button
+              ref={name}
               type="button"
               class="bw-title"
               title={`${title()}. Press to rename.`}
