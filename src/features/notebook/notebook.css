@@ -341,8 +341,6 @@
 .nb-sources-toggle:hover {
   background: var(--hover);
 }
-.nb-sources-toggle svg {
-}
 .nb-sources-toggle[aria-expanded="true"] svg {
   transform: rotate(90deg);
 }
