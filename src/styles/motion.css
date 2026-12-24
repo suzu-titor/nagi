@@ -1,0 +1,31 @@
+/*
+ * How things move. Durations are named by what moves, so the whole app keeps one
+ * rhythm. Movement uses transform and opacity, starts at once, can be interrupted,
+ * and never holds up what the person does next.
+ */
+:root {
+  --t-press: 90ms;
+  --t-hover: 120ms;
+  --t-focus: 160ms;
+  --t-pop: 190ms;
+  --t-tab: 210ms;
+  --t-side: 260ms;
+  --t-space: 300ms;
+  /* Older names for the two most used. */
+  --quick: var(--t-hover);
+  --slow: var(--t-pop);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-press: 0ms;
+    --t-hover: 0ms;
+    --t-focus: 0ms;
+    --t-pop: 0ms;
+    --t-tab: 0ms;
+    --t-side: 0ms;
+    --t-space: 0ms;
+  }
+}
