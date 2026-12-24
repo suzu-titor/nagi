@@ -37,7 +37,7 @@ const BUILD = [
 ];
 const LEAD = [
   "--allowedTools",
-  "mcp__nagi__delegate,mcp__nagi__wait_for_helpers,mcp__nagi__take_changes",
+  "mcp__nagi__delegate,mcp__nagi__wait_for_helpers,mcp__nagi__read_helper,mcp__nagi__take_changes",
 ];
 
 let runs = 0;
@@ -148,6 +148,10 @@ test("a lead runs two helpers at once and takes their changes", { timeout: 60_00
   assert.ok(at("helper-start", "alpha") <= at("helper-end", "beta"));
   assert.ok(at("helper-start", "beta") <= at("helper-end", "alpha"));
   assert.ok(events.filter((e) => e.event === "helper-delegate").every((e) => e.refused));
+  const read = events.filter((e) => e.event === "read");
+  assert.equal(read.length, 4);
+  assert.ok(read.every((e) => !e.refused));
+  assert.match(read.find((e) => e.path === "helper-alpha.txt").reply, /SIMULATED helper alpha/);
   assert.deepEqual(events.find((e) => e.event === "lead-files").files.sort(), [
     "helper-alpha.txt",
     "helper-beta.txt",

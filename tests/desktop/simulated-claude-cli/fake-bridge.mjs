@@ -2,7 +2,7 @@
 // stdio, holds permission questions until FAKE_HOLD of them wait, and runs
 // helpers as further copies of the simulated CLI.
 import { spawn } from "node:child_process";
-import { copyFileSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -40,8 +40,8 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   const { id, method, params } = JSON.parse(line);
   if (id === undefined) return;
   if (method === "tools/list") {
-    const names = lead ? ["approve", "delegate", "wait_for_helpers", "take_changes"] : ["approve"];
-    reply(id, { tools: names.map((name) => ({ name })) });
+    const more = lead ? ["delegate", "wait_for_helpers", "read_helper", "take_changes"] : [];
+    reply(id, { tools: ["approve", ...more].map((name) => ({ name })) });
   } else if (method !== "tools/call") reply(id, {});
   else if (params.name === "approve") {
     questions.push({ id, input: params.arguments.input });
@@ -58,6 +58,12 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   } else if (params.name === "wait_for_helpers") {
     const codes = await Promise.all(params.arguments.task_ids.map((t) => helpers.get(t).done));
     text(id, JSON.stringify(codes));
+  } else if (params.name === "read_helper") {
+    const { task_id, path } = params.arguments;
+    const part = path
+      ? { path, diff: readFileSync(join(helpers.get(task_id).cwd, path), "utf8") }
+      : { state: "done", report: "helper done" };
+    text(id, JSON.stringify({ task_id, ...part, next_offset: null }));
   } else {
     const from = helpers.get(params.arguments.task_id).cwd;
     for (const file of readdirSync(from)) copyFileSync(join(from, file), file);

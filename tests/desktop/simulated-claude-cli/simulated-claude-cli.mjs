@@ -36,7 +36,9 @@ import { createInterface } from "node:readline";
 
 const SAYS = "SIMULATED AGENT (not Claude):";
 const EDIT = '<p id="simulated-edit">SIMULATED AGENT EDIT, made by a Nagi desktop test.</p>';
-const BRIDGE_TOOLS = ["delegate", "wait_for_helpers", "take_changes"].map((t) => `mcp__nagi__${t}`);
+const BRIDGE_TOOLS = ["delegate", "wait_for_helpers", "read_helper", "take_changes"].map(
+  (t) => `mcp__nagi__${t}`,
+);
 
 const log = process.env.SIMULATED_AGENT_LOG;
 const stopFile = process.env.SIMULATED_AGENT_STOP;
@@ -407,7 +409,14 @@ async function lead(bridge) {
   used("mcp__nagi__wait_for_helpers", { task_ids: ids });
   const report = await bridge.call("wait_for_helpers", { task_ids: ids });
   record({ event: "waited", refused: report.refused, report: report.text });
-  for (const id of ids) {
+  for (const [n, id] of ids.entries()) {
+    // First the report, then one file, as an agent would after a cut reply.
+    const path = `helper-${["alpha", "beta"][n]}.txt`;
+    for (const input of [{ task_id: id }, { task_id: id, path }]) {
+      used("mcp__nagi__read_helper", input);
+      const part = await bridge.call("read_helper", input);
+      record({ event: "read", ...input, refused: part.refused, reply: part.text });
+    }
     used("mcp__nagi__take_changes", { task_id: id });
     const taken = await bridge.call("take_changes", { task_id: id });
     record({ event: "took", task: id, refused: taken.refused, reply: taken.text });
