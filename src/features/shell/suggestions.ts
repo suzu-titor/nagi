@@ -1,0 +1,134 @@
+export const SUGGESTION_LIMIT = 6;
+
+export type SuggestionKind = "tab" | "bookmark" | "pinned" | "shortcut" | "note";
+
+export interface Suggestion {
+  url: string;
+  title: string;
+  kind: SuggestionKind;
+  tabId?: string;
+}
+
+export interface SuggestionPage {
+  url: string;
+  title: string;
+}
+
+export interface SuggestionTab extends SuggestionPage {
+  id: string;
+}
+
+export interface SuggestionSources {
+  tabs?: SuggestionTab[];
+  bookmarks?: SuggestionPage[];
+  pinned?: SuggestionPage[];
+  shortcuts?: SuggestionPage[];
+  notes?: SuggestionPage[];
+}
+
+const KIND_ORDER: Record<SuggestionKind, number> = {
+  tab: 0,
+  bookmark: 1,
+  pinned: 2,
+  shortcut: 3,
+  note: 4,
+};
+
+const NEW_TAB = "nagi:newtab";
+
+function canon(url: string): string {
+  try {
+    return new URL(url).href;
+  } catch {
+    return url;
+  }
+}
+
+function hostOf(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.host.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function wordsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** Host prefix is 0, a word prefix is 1, any other substring is 2. */
+export function matchScore(query: string, url: string, title: string): number | null {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+  const host = hostOf(url);
+  if (host.startsWith(q) || host.replace(/:\d+$/, "").startsWith(q)) return 0;
+  const words = [...wordsOf(title), ...wordsOf(host), ...wordsOf(url)];
+  if (words.some((word) => word.startsWith(q))) return 1;
+  const hay = `${title} ${host} ${url}`.toLowerCase();
+  if (hay.includes(q)) return 2;
+  return null;
+}
+
+function usable(url: string): boolean {
+  return url !== "" && url !== NEW_TAB;
+}
+
+/**
+ * Ranks pages already known on this machine. Duplicate addresses keep the
+ * stronger kind, and open tabs win so choosing one can switch to it.
+ */
+export function rankSuggestions(
+  query: string,
+  sources: SuggestionSources,
+  limit = SUGGESTION_LIMIT,
+): Suggestion[] {
+  const q = query.trim();
+  if (!q) return [];
+
+  const ranked: { item: Suggestion; score: number; order: number }[] = [];
+  const seen = new Map<string, number>();
+  let order = 0;
+
+  const consider = (kind: SuggestionKind, page: SuggestionPage, tabId?: string) => {
+    if (!usable(page.url)) return;
+    const score = matchScore(q, page.url, page.title);
+    if (score === null) return;
+    const key = canon(page.url);
+    const item: Suggestion = {
+      url: page.url,
+      title: page.title.trim() || hostOf(page.url) || page.url,
+      kind,
+      tabId,
+    };
+    const previous = seen.get(key);
+    if (previous !== undefined) {
+      const current = ranked[previous];
+      if (!current) return;
+      const betterScore = score < current.score;
+      const betterKind =
+        score === current.score && KIND_ORDER[kind] < KIND_ORDER[current.item.kind];
+      if (betterScore || betterKind) ranked[previous] = { item, score, order: current.order };
+      return;
+    }
+    seen.set(key, ranked.length);
+    ranked.push({ item, score, order: order++ });
+  };
+
+  for (const tab of sources.tabs ?? []) consider("tab", tab, tab.id);
+  for (const page of sources.bookmarks ?? []) consider("bookmark", page);
+  for (const page of sources.pinned ?? []) consider("pinned", page);
+  for (const page of sources.shortcuts ?? []) consider("shortcut", page);
+  for (const page of sources.notes ?? []) consider("note", page);
+
+  return ranked
+    .sort(
+      (a, b) =>
+        a.score - b.score || KIND_ORDER[a.item.kind] - KIND_ORDER[b.item.kind] || a.order - b.order,
+    )
+    .slice(0, limit)
+    .map((row) => row.item);
+}

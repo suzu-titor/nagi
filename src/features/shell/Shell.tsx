@@ -656,6 +656,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           runtime={live()}
           bookmarked={bookmarked()}
           onSubmit={(text) => navigate(text)}
+          onSelectTab={selectTab}
           onToggleBookmark={() => void toggleBookmark()}
         />
         <div class="sh-tools" data-end>

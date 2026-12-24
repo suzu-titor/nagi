@@ -13,7 +13,16 @@ import {
 } from "./panels";
 import { moveTab, neighbour, sortTabs } from "./reorder";
 import { comboFromEvent, normalizeCombo, runCombo, shortcutFor } from "./shortcuts";
-import { isInsecure, searchUrlProblem, siteLetter, siteName, siteUrl, when } from "./sites";
+import {
+  isHttps,
+  isInsecure,
+  isLoopbackHttp,
+  searchUrlProblem,
+  siteLetter,
+  siteName,
+  siteUrl,
+  when,
+} from "./sites";
 
 describe("shortcuts", () => {
   const event = (key: string, code: string, mods: Partial<KeyboardEvent> = {}) => ({
@@ -144,6 +153,11 @@ describe("sites", () => {
     expect(siteLetter("https://www.example.com", "")).toBe("E");
     expect(isInsecure("http://example.com")).toBe(true);
     expect(isInsecure("http://localhost:3000")).toBe(false);
+    expect(isHttps("https://example.com")).toBe(true);
+    expect(isHttps("http://localhost:3000")).toBe(false);
+    expect(isLoopbackHttp("http://localhost:3000")).toBe(true);
+    expect(isLoopbackHttp("http://127.0.0.1:5173/")).toBe(true);
+    expect(isLoopbackHttp("https://localhost:3000")).toBe(false);
   });
 
   it("checks search addresses", () => {
