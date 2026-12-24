@@ -572,6 +572,14 @@ impl Agents {
         });
     }
 
+    /// Stops everything that runs a project's code. Questions run none.
+    pub fn stop_project(&self, store: &Store, workspace_id: &str) {
+        self.stop(store, |_, about| {
+            about.workspace_id == workspace_id && about.lane != Lane::Ask
+        });
+        self.previews().stop(workspace_id);
+    }
+
     fn stop(&self, store: &Store, wanted: impl Fn(&str, &Reservation) -> bool) {
         // From here on none of them starts a helper, asks or adds to its reply.
         let ids: Vec<String> = self

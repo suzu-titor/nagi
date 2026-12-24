@@ -67,6 +67,11 @@ impl Previews {
         self.stop_where(|_, p| matches!(&p.running, Running::Command(t) if Arc::ptr_eq(t, tree)));
     }
 
+    #[cfg(test)]
+    pub fn any(&self, workspace_id: &str) -> bool {
+        self.lock().contains_key(workspace_id)
+    }
+
     pub fn stop_all(&self) {
         self.stop_where(|_, _| true);
     }

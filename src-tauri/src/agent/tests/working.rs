@@ -229,6 +229,31 @@ fn stopping_a_lead_is_saved_for_all_of_its_helpers_at_once() {
     assert_eq!(w.state("by-hand"), "interrupted");
 }
 
+#[cfg(windows)]
+#[test]
+fn a_project_that_is_no_longer_trusted_runs_nothing_more() {
+    let w = World::new();
+    let (first, second, question) = (w.thread(), w.thread(), w.thread());
+    fs::write(w.root.join("index.html"), "shown").unwrap();
+    let cli = w.script(&[FOREVER]);
+    let runs = [
+        start_build(&w.core, w.build(&first, Provider::Claude, cli.clone())).unwrap(),
+        start_build(&w.core, w.build(&second, Provider::Claude, cli.clone())).unwrap(),
+    ];
+    let asked = start_ask(&w.core, w.ask(&question, cli)).unwrap();
+    crate::preview::start(&w.store, &w.agents, &w.project, None, None).unwrap();
+
+    let project = workspace::set_trusted(&w.store, &w.agents, &w.project, false).unwrap();
+    assert!(!project.trusted);
+    for id in &runs {
+        assert_eq!(w.ended(id).0, "cancelled");
+    }
+    assert!(!w.agents.previews().any(&w.project));
+    assert!(w.agents.is_active(&asked), "a question runs no code");
+    w.agents.cancel(&w.store, &asked);
+    w.ended(&asked);
+}
+
 #[test]
 fn closing_nagi_starts_nothing_and_frees_whoever_waits() {
     let w = World::new();

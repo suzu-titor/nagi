@@ -1,4 +1,5 @@
 use crate::{
+    agent::Agents,
     error::{AppError, Result},
     store::{new_id, now_ms, Store},
 };
@@ -68,26 +69,36 @@ pub fn workspace_touch(app: AppHandle, store: State<'_, Store>, id: String) -> R
 #[tauri::command(async)]
 pub fn workspace_set_trusted(
     store: State<'_, Store>,
+    agents: State<'_, Agents>,
     id: String,
     trusted: bool,
 ) -> Result<Workspace> {
-    let conn = store.conn();
-    let path: Option<Option<String>> = conn
-        .query_row("SELECT path FROM workspaces WHERE id=?", [&id], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    let path = path.ok_or_else(|| AppError::NotFound("That workspace no longer exists.".into()))?;
-    if trusted && path.is_none() {
-        return Err(AppError::Invalid(
-            "This workspace has no project folder.".into(),
-        ));
+    set_trusted(&store, &agents, &id, trusted)
+}
+pub fn set_trusted(store: &Store, agents: &Agents, id: &str, trusted: bool) -> Result<Workspace> {
+    let workspace = {
+        let conn = store.conn();
+        let path: Option<Option<String>> = conn
+            .query_row("SELECT path FROM workspaces WHERE id=?", [id], |r| r.get(0))
+            .optional()?;
+        let path =
+            path.ok_or_else(|| AppError::NotFound("That workspace no longer exists.".into()))?;
+        if trusted && path.is_none() {
+            return Err(AppError::Invalid(
+                "This workspace has no project folder.".into(),
+            ));
+        }
+        conn.query_row(
+            "UPDATE workspaces SET trusted=? WHERE id=? RETURNING *",
+            params![trusted, id],
+            row,
+        )?
+    };
+    // Nothing new can start from here on, so what is still running can end.
+    if !trusted {
+        agents.stop_project(store, id);
     }
-    Ok(conn.query_row(
-        "UPDATE workspaces SET trusted=? WHERE id=? RETURNING *",
-        params![trusted, id],
-        row,
-    )?)
+    Ok(workspace)
 }
 pub fn browsing(store: &Store) -> Result<Workspace> {
     let conn = store.conn();
@@ -116,7 +127,7 @@ pub fn workspace_browsing(store: State<'_, Store>) -> Result<Workspace> {
 pub fn workspace_forget(
     app: AppHandle,
     store: State<'_, Store>,
-    agents: State<'_, crate::agent::Agents>,
+    agents: State<'_, Agents>,
     id: String,
 ) -> Result<()> {
     crate::agent::forget(&store, &agents, &id)?;
