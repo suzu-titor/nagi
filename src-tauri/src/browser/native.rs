@@ -658,7 +658,10 @@ mod tests {
     use super::*;
     #[test]
     fn shortcuts_leave_page_keys_alone() {
-        assert_eq!(shortcut(0x4a, true, false, false).as_deref(), Some("ctrl+j"));
+        assert_eq!(
+            shortcut(0x4a, true, false, false).as_deref(),
+            Some("ctrl+j")
+        );
         assert_eq!(shortcut(0x4a, true, true, false), None);
         assert_eq!(
             shortcut(0x54, true, true, false).as_deref(),

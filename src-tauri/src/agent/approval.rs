@@ -35,6 +35,8 @@ const ADDRESS: &str = "NAGI_APPROVAL_ADDRESS";
 const TOKEN: &str = "NAGI_APPROVAL_TOKEN";
 const HELPERS: &str = "NAGI_APPROVAL_HELPERS";
 const MAX_LINE: u64 = 2 * 1024 * 1024;
+const REFUSED: &str =
+    "The person using Nagi did not allow this, or it was too long to show them in full.";
 /// How long the bridge may take to pass a reply on to the agent.
 const RECEIPT: Duration = Duration::from_secs(10);
 
@@ -373,7 +375,7 @@ fn answer(
                     let decision = if ask(name, &args["input"]) {
                         json!({ "behavior": "allow", "updatedInput": args["input"] })
                     } else {
-                        json!({ "behavior": "deny", "message": "The person using Nagi refused this." })
+                        json!({ "behavior": "deny", "message": REFUSED })
                     };
                     json!({ "content": [{ "type": "text", "text": decision.to_string() }] })
                 }

@@ -431,6 +431,40 @@ describe("sending", () => {
     expect(sent?.earlier).toEqual([]);
   });
 
+  it("waits for a decision that is being saved, and starts from what it left", async () => {
+    const changed = run("r1", { mode: "build", review: "open" });
+    core.threads.set("a", content("a", { runs: [changed] }));
+    await state.openThread("a");
+    state.patchDraft({ mode: "build", text: "Now the tests" });
+    expect(state.continuedRun()?.id).toBe("r1");
+    const saved = hold("agent_reject");
+    const deciding = state.decide("r1", null);
+    const sending = state.send();
+    await tick();
+    expect(called("agent_start")).toHaveLength(0);
+    saved();
+    await Promise.all([deciding, sending]);
+    const [sent] = called("agent_start") as { continueRunId: string | null }[];
+    expect(sent?.continueRunId).toBeNull();
+  });
+
+  it("sends nothing when another conversation was opened while a decision was saved", async () => {
+    core.threads.set("a", content("a", { runs: [run("r1", { mode: "build", review: "open" })] }));
+    core.threads.set("b", content("b"));
+    await state.openThread("a");
+    state.patchDraft({ mode: "build", text: "Now the tests" });
+    const saved = hold("agent_accept");
+    const deciding = state.decide("r1", ["a.txt"]);
+    const sending = state.send();
+    await state.openThread("b");
+    state.patchDraft({ text: "Something else" });
+    saved();
+    await Promise.all([deciding, sending]);
+    expect(called("agent_start")).toHaveLength(0);
+    expect(called("ask_start")).toHaveLength(0);
+    expect(state.draft().text).toBe("Something else");
+  });
+
   it("does not report a question as failed when only showing it failed", async () => {
     core.threads.set("a", content("a"));
     await state.openThread("a");

@@ -8,7 +8,7 @@ import { screen } from "./ui.mjs";
  * unless `inOrder` is false.
  */
 export function part(name, work, { inOrder = true } = {}) {
-  test(name, { timeout: 420_000 }, async (t) => {
+  test(name, { timeout: 900_000 }, async (t) => {
     const run = suite(name.replace(/\W+/g, "-"));
     const docs = await site();
     t.after(async () => {

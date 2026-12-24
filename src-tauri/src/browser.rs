@@ -7,6 +7,7 @@ use crate::{
     MAIN_WINDOW, UI_WEBVIEW,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -17,7 +18,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-pub use read::*;
 pub use tabs::*;
 use tauri::{
     webview::{NewWindowResponse, ScrollBarStyle, WebviewBuilder},

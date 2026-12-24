@@ -6,7 +6,7 @@
 pub mod approval;
 pub mod ask;
 pub mod delegate;
-mod process;
+pub(crate) mod process;
 pub mod protocol;
 mod recover;
 pub(crate) mod review;

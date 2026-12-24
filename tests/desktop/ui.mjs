@@ -135,7 +135,22 @@ export function screen(run) {
       if (!(await notebook.isVisible())) await button("Notebook").click();
       await notebook.waitFor();
     },
-    openNote: (title) => page().getByRole("button", { name: title }).first().click(),
+    /** From the shelf, which lists books by name and number of pages. A book
+     * opens at the page last read, so the list may not be needed. */
+    async openNote(title, book = "Notes") {
+      await region("Notebooks")
+        .getByRole("button", { name: new RegExp(`^${book}, `) })
+        .click();
+      const list = page().getByRole("navigation", { name: "Pages" });
+      const shown = async () =>
+        (await self.noteTitle().isVisible()) && (await self.noteTitle().inputValue()) === title;
+      await until(async () => (await list.isVisible()) || (await shown()), "the book to open");
+      if (!(await shown())) await list.getByRole("button", { name: title }).click();
+      await until(
+        async () => (await self.noteTitle().inputValue()) === title,
+        `the page "${title}"`,
+      );
+    },
     noteBody: () => page().getByRole("textbox", { name: "Page text" }),
     noteTitle: () => page().getByRole("textbox", { name: "Page title" }),
     /** Whatever the notebook asks after "Save to notebook": take its default. */

@@ -518,11 +518,24 @@ async function showStarted(id: string): Promise<void> {
 }
 
 export async function send(): Promise<void> {
+  if (activeRun() || sending()) return;
+  setSending(true);
+  const here = place;
+  try {
+    await deciding;
+    // Another conversation has its own message.
+    if (place === here) await sendNow();
+  } finally {
+    setSending(false);
+  }
+}
+
+async function sendNow(): Promise<void> {
   const using = chosenProvider();
   const next = turn();
   const sent = structuredClone(unwrap(draft()));
   if (!using || !canUse(using, sent.mode) || !sent.text.trim() || next.problem) return;
-  if (activeRun() || sending() || newRecipient()) return;
+  if (activeRun() || newRecipient()) return;
   const common = {
     provider: using.id,
     model: sent.model,
@@ -533,7 +546,6 @@ export async function send(): Promise<void> {
   };
   const continueRunId = continuedRun()?.id ?? null;
   const helpers = sent.helpers && using.helpersReason === null;
-  setSending(true);
   setNotice(null);
   try {
     const id = await ensureThread();
@@ -544,8 +556,6 @@ export async function send(): Promise<void> {
   } catch (e) {
     // What was typed stays in the box, so nothing needs to be written again.
     setNotice(message(e));
-  } finally {
-    setSending(false);
   }
 }
 
@@ -616,6 +626,24 @@ export const setAnswer = (runId: string, requestId: string, answer: ApprovalAnsw
     const asked = r.approvals.find((q) => q.requestId === requestId);
     if (asked) asked.answer = answer;
   });
+
+let deciding: Promise<unknown> = Promise.resolve();
+/**
+ * Adds the named files of a run to the project, or discards everything it did.
+ * What is sent next waits for this, so it starts from what was decided.
+ */
+export function decide(runId: string, add: string[] | null): Promise<void> {
+  const work = (
+    add ? call("agent_accept", { runId, paths: add }) : call("agent_reject", { runId })
+  ).then(() =>
+    patchRun(runId, (r) => {
+      r.review = add ? "accepted" : "rejected";
+      r.acceptedPaths = add ?? [];
+    }),
+  );
+  deciding = Promise.allSettled([deciding, work]);
+  return work;
+}
 
 /** Puts something into an unsent build request. Nothing runs. */
 export function prepareBuild(items: ContextAttachment[]): void {
