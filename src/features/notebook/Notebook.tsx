@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { createEffect, createSignal, For, on, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createSignal, For, lazy, on, onCleanup, Show, untrack } from "solid-js";
 import type { ContextAttachment, Note } from "../../lib/contracts";
 import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
@@ -21,10 +21,14 @@ import {
   IconTrash,
 } from "./icons";
 import { keptNote } from "./keep-selection";
-import { MarkdownEditor } from "./MarkdownEditor";
 import { MarkdownText } from "./MarkdownText";
 import { isSafeOpenUrl } from "./markdown";
 import "./notebook.css";
+
+// CodeMirror is large, so it loads with the first note.
+const MarkdownEditor = lazy(async () => ({
+  default: (await import("./MarkdownEditor")).MarkdownEditor,
+}));
 
 export function Notebook(props: {
   workspaceId: string;
