@@ -35,6 +35,8 @@ onFlush(() => autosave.flush());
 
 export const flushPages = (id?: string) => autosave.flush(id);
 export const isSaved = (id: string) => autosave.isSaved(id);
+/** How many pages have text that is not saved, in any project. Ask after a flush. */
+export const unsavedPages = (): number => autosave.unsaved().length;
 
 const merged = (have: PageSource[], more: PageSource[]) => [
   ...have,
