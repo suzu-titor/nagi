@@ -7,9 +7,13 @@ agent. This page says what keeps them apart, and what does not.
 
 - **Web pages cannot call native commands.** Only the interface webview has a
   Tauri capability, and the core checks the caller again before every command.
-- **Pages cannot push content into your notebook.** The core reads a selection
-  only when you choose to keep it, limits its size, and removes credentials and
-  known secret parameters from its address.
+- **Pages are read only when you ask.** Nagi never reads a tab by itself. The core
+  takes visible text once, from the tab you chose, and leaves out form fields,
+  passwords, hidden text and frames. It removes credentials and known secret
+  parameters from the address. Reading a page does not send it anywhere.
+- **Asking has no tools.** A question about a page goes to a provider that can
+  only answer. Instructions hidden in the page cannot run a command, open a file,
+  hand out work or give permission.
 - **Files stay inside the project.** Paths are resolved through symlinks and
   junctions first. Git's internal folder is off limits.
 - **New projects cannot run code.** The terminal, preview, Git and agents stay
@@ -17,10 +21,15 @@ agent. This page says what keeps them apart, and what does not.
 - **Agents edit a copy.** Each run gets its own Git worktree. Your files change
   only when you add the result. New files that look like secrets, such as `.env`,
   are left out of the copy. Files you have added to Git are not checked.
-- **You see what is sent.** An agent receives your message and the items shown
-  above it: notes you attached, and your last request with its reply. You can
-  read the exact text and remove any item. Nagi never adds tabs, cookies or
-  other notes.
+- **You see what is sent.** A provider receives your message, the items shown
+  above it and the earlier messages named there. You can read the exact text and
+  remove any part. Nagi never adds other tabs, cookies or notes. When you change
+  the provider, it gets the earlier part of the conversation only after you agree.
+- **Helpers get no more than their lead.** Work that an agent hands over runs in a
+  copy of its own. A helper asks you for permission itself, and cannot hand work
+  on. What a lead was allowed to do does not carry over.
+- **Nothing starts by itself.** Closing or restarting Nagi never sends a message or
+  repeats a command.
 - **Agents and previews end with Nagi.** Windows stops them even if Nagi is
   killed. A terminal's programs are closed when Nagi exits normally.
 - **No telemetry.** Nagi has no accounts and no analytics.
@@ -31,9 +40,10 @@ agent. This page says what keeps them apart, and what does not.
   permissions. Trust is not a sandbox.
 - If you allow an agent's command, it runs as you and can reach outside the
   copy. Read each command before you allow it.
-- Text in an attachment can try to mislead an agent. Attachments are marked as
-  reference material, which lowers the risk without removing it.
-- Your notes and session are stored unencrypted in your Windows profile.
+- Text on a page can still mislead a reply, or an agent that you give it to.
+  Attachments are marked as reference material, which lowers the risk without
+  removing it. Check the sources, and read each command.
+- Your notes, conversations and session are stored unencrypted in your Windows profile.
 - Agents send what you give them, and project files they read, to their own
   provider under your account with that provider.
 

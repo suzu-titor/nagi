@@ -8,8 +8,8 @@ native WebView2 surface, positioned beside the interface by the core.
 
 - Only the `ui` webview can call native commands. Tauri capabilities name that
   webview alone, and `guarded` in `src-tauri/src/lib.rs` refuses other callers.
-- Pages never push data into Nagi. When you keep a passage, the core reads the
-  selection from the page, checks its size and origin, and cleans its address.
+- Pages never push data into Nagi. The core reads a page or a selection when you
+  ask, checks it, and cleans its address.
 - Web pages, previews, Markdown and agent output are untrusted input.
 - File access is resolved and checked against the project folder, including
   symlinks and junctions. Running project code needs explicit trust.
@@ -22,23 +22,66 @@ Each area has one owner at a time. Shared files change through integration.
 | ------------------------------- | -------------------------------------------- | --------------------------------------------------- |
 | Shell, greeting, new tab, brand | `src/features/shell`, `src/styles`, `assets` | none                                                |
 | Browser and storage             | `src/features/browser`                       | `browser*`, `store/`, `workspace.rs`, `migrations/` |
-| Notebook and context            | `src/features/notebook`                      | `notes*`                                            |
-| Build tools and agent           | `src/features/build`                         | `files`, `git`, `terminal`, `preview`, `agent`      |
+| Conversation                    | `src/features/conversation`, `markdown`      | `agent/`                                            |
+| Notebook                        | `src/features/notebook`                      | `notes/`                                            |
+| Build tools                     | `src/features/build`                         | `files`, `git`, `terminal`, `preview`               |
 | Integration                     | `src/lib`, `src/App.tsx`, manifests, CI      | `lib.rs`, `error.rs`                                |
 
 `src/lib/contracts.ts` lists every command and event that crosses the boundary.
 
-## How a request to an agent runs
+## One conversation, three places
 
-1. The interface asks the core to compose the request: your message, plus the
-   items listed above it. "Show exactly what will be sent" shows that same text.
-2. The core makes a Git worktree outside the project and starts your own
+A conversation (a thread) belongs to a project and is the same one beside a web
+page, in the notebook and in Build. It is a list of runs. A run is one message
+and its reply, in one of two modes:
+
+- **Ask** answers from what you attach. The provider gets no tools at all: it
+  cannot read files, run commands or open pages.
+- **Build** changes a separate copy of the project.
+
+Every run starts a fresh provider process. The interface builds the whole
+message: your text, what you attached, and the earlier messages that go along.
+"Show exactly what will be sent" shows that same text, and any part can be taken
+off. A provider that has not seen the earlier part gets it only after you agree.
+The core stores what was sent with the run and never runs it again.
+
+Unsent text is a draft, saved per conversation. Conversations held without a
+project are temporary and end with Nagi, unless you move them into a project.
+
+## Reading a page
+
+Nothing reads a page until you ask. The core then runs one script in a world of
+its own inside the tab, separate from the page's scripts. It returns visible text
+as numbered blocks (`p1`, `p2`, ...), and leaves out form fields, hidden text,
+frames and scripts. The core checks the reply again, removes invisible
+characters, limits its size, and refuses it if the tab moved on meanwhile.
+
+Each source in a conversation has a label, so a reply can cite `[S1.p4]`. The
+interface turns that into a numbered marker only if the passage was really sent.
+Following a marker finds the text in the open page, or shows the saved passage
+when the page has changed. In a notebook the marker becomes `[^id]`, and the
+passage, its address and the date are kept with the page.
+
+## Building
+
+1. The core makes a Git worktree outside the project and starts your own
    installed agent there. It holds the last commit, your uncommitted edits and
    new files, except those that look like secrets.
-3. When the agent wants to do something it has not been allowed to do, it asks
+2. When the agent wants to do something it has not been allowed to do, it asks
    through a small local bridge and waits for your answer. No answer means no.
-4. The result is a diff. Adding it applies the diff to your project; discarding
-   it removes the copy.
+3. The result is a diff. You can preview the copy, add all or some of its files,
+   or discard it. Adding checks first whether each file still fits. It never
+   touches your index or stashes.
+
+A build can hand work to **helpers** through the same bridge (`delegate`,
+`wait_for_helpers`, `read_helper`, `take_changes`). A helper is an ordinary run
+in its own copy, with its own permission questions, shown under the message that
+started it. Helpers cannot have helpers. Two builds, two helpers and three
+questions can run at once; the rest wait in line.
+
+Every change to a run is one numbered event. The core changes the saved run and
+hands out the event under one lock, so the interface can tell which events a
+freshly loaded run already contains.
 
 Agents and previews belong to a Windows job object, so they end with Nagi even
 if it crashes. Nothing is run again on restart: an interrupted run is marked and
@@ -54,7 +97,7 @@ is suspended but never closed.
 
 ## Storage
 
-Projects, tabs, notes and conversations live in one SQLite database in your
+Projects, tabs, notebooks and conversations live in one SQLite database in your
 Windows profile. Writes made while you browse go through a background queue, so
 the interface does not wait for the disk. A damaged database is set aside, never
 deleted, and Nagi starts with a new one.
