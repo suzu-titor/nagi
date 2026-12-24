@@ -8,7 +8,7 @@ import type {
   PageSource,
 } from "../../lib/contracts";
 import { askNow, noteToAttachment, runById, runs, setOutcome, toNote } from "../conversation";
-import { CITE, citedIn } from "./cite";
+import { CITE, citedIn, fitted } from "./cite";
 import { nameOf, tell } from "./pages";
 import { type Action, REQUESTS } from "./requests";
 
@@ -152,19 +152,9 @@ export function replyForPage(
   have: readonly PageSource[],
 ): { body: string; sources: PageSource[] } {
   const made = toNote(text, context);
-  const added: PageSource[] = [];
-  const same = (a: PageSource) => (b: PageSource) => a.url === b.url && a.excerpt === b.excerpt;
-  const body = made.body.replace(CITE, (marker, id: string) => {
-    if (have.some((s) => s.id === id) || added.some((s) => s.id === id)) return marker;
-    const source = made.sources.find((s) => s.id === id);
-    if (!source) return "";
-    // The same passage keeps one number however often it is cited.
-    const twin = source.excerpt ? [...have, ...added].find(same(source)) : undefined;
-    if (twin) return `[^${twin.id}]`;
-    added.push({ ...unwrap(source) });
-    return marker;
-  });
-  return { body, sources: added };
+  const known = new Set([...have, ...made.sources].map((s) => s.id));
+  const body = made.body.replace(CITE, (marker, id: string) => (known.has(id) ? marker : ""));
+  return fitted(body, made.sources, have);
 }
 
 /** For tests. */

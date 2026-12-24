@@ -1,4 +1,5 @@
 import type { Note, PageSource } from "../../lib/contracts";
+import { fitted } from "./cite";
 import { editPage, withLatest } from "./pages";
 import { asParagraphs } from "./passage";
 
@@ -21,14 +22,12 @@ export const editorLink = () => link;
 export function addToPage(
   note: Note,
   text: string,
-  sources: PageSource[],
+  offered: PageSource[],
   at: "cursor" | "end",
 ): void {
-  if (link?.insert(note, text, sources, at)) return;
-  const { body } = withLatest(note);
-  editPage(
-    note,
-    { body: `${body.trimEnd()}${asParagraphs(body.trimEnd(), body.trimEnd().length, text)}` },
-    sources,
-  );
+  const now = withLatest(note);
+  const { body, sources } = fitted(text, offered, now.sources);
+  if (link?.insert(note, body, sources, at)) return;
+  const before = now.body.trimEnd();
+  editPage(note, { body: `${before}${asParagraphs(before, before.length, body)}` }, sources);
 }

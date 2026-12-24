@@ -12,6 +12,7 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { type AutosaveStatus, createNoteAutosave } from "./autosave";
+import { uncovered } from "./cite";
 
 export const [notebooks, setNotebooks] = createStore<Notebook[]>([]);
 /** In page order, with the text as it reads now. */
@@ -44,6 +45,15 @@ export const flushPages = (id?: string) => autosave.flush(id);
 export const isSaved = (id: string) => autosave.isSaved(id);
 /** How many pages have text that is not saved, in any project. Ask after a flush. */
 export const unsavedPages = (): number => autosave.unsaved().length;
+
+/**
+ * Every source seen since launch. A marker that is pasted into another page, or comes back
+ * with an undo, brings its source along from here.
+ */
+const seen = new Map<string, PageSource>();
+const learn = (sources: readonly PageSource[]) => {
+  for (const s of sources) seen.set(s.id, { ...unwrap(s) });
+};
 
 const merged = (have: PageSource[], more: PageSource[]) => [
   ...have,
@@ -92,6 +102,7 @@ export async function loadPages(workspaceId: string, notebookId: string): Promis
   try {
     const list = await call("note_list", { workspaceId, notebookId });
     if (mine !== pageLoads) return;
+    for (const page of list) learn(page.sources);
     setPages(reconcile(list.map(withLatest), { key: "id" }));
     setLoadedNotebook(notebookId);
   } finally {
@@ -132,11 +143,14 @@ export function editPage(
   addSources: PageSource[] = [],
 ): void {
   const next = { ...withLatest(unwrap(note)), ...patch };
-  autosave.change(next, addSources);
-  setPages((p) => p.id === note.id, {
-    ...patch,
-    ...(addSources.length ? { sources: merged(next.sources, addSources) } : {}),
-  });
+  learn(addSources);
+  const sources = merged(next.sources, addSources);
+  if (patch.body !== undefined) {
+    sources.push(...uncovered(patch.body, sources).flatMap((id) => seen.get(id) ?? []));
+  }
+  const added = sources.slice(next.sources.length);
+  autosave.change(next, added);
+  setPages((p) => p.id === note.id, { ...patch, ...(added.length ? { sources } : {}) });
 }
 
 export async function createPage(request: {

@@ -3,6 +3,7 @@ import { session, workspace } from "../../lib/app-state";
 import type { Note, PageSource } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { Button, Dialog, showToast } from "../../ui";
+import { fitted } from "./cite";
 import { addToPage, editorLink } from "./editor-link";
 import { MiniCover } from "./library";
 import {
@@ -100,7 +101,12 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
       // Trying again must not make a second one.
       setPlace(`in:${into}`);
     }
-    return createPage({ workspaceId, notebookId: into, title, body, sources });
+    return createPage({
+      workspaceId,
+      notebookId: into,
+      title,
+      ...fitted(body, sources, []),
+    });
   };
   const save = async () => {
     if (busy()) return;
