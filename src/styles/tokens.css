@@ -142,7 +142,8 @@
   --radius-l: 18px;
   --radius-field: 18px;
   --radius-menu: 18px;
-  --radius-panel: 20px;
+  --radius-sheet: 20px;
+  --radius-panel: 22px;
   --radius-dialog: 26px;
   --curve: superellipse(1.4);
   /* A native page has square corners. This much margin keeps them inside a panel's curve. */

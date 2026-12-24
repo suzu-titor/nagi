@@ -72,11 +72,11 @@
 .ui-splitter + .sh-center .sh-half:first-child,
 .ui-splitter + :is(.sh-half, .sh-right, .bw-main),
 .sh-body:has(> .sb) .sh-right[data-full] {
-  --left: var(--radius-panel);
+  --left: var(--radius-sheet);
 }
 .sh-half:has(+ .ui-splitter),
 .sh-center:has(+ .ui-splitter) .sh-half:last-child {
-  --right: var(--radius-panel);
+  --right: var(--radius-sheet);
 }
 /* What fills a sheet from its top edge bends with it. */
 .sh-half-body:first-child,
@@ -170,6 +170,32 @@
 .sh-panel-bar[data-talk] {
   height: 44px;
   padding: 0 8px 0 20px;
+}
+/* A head has no line until something has scrolled under it. */
+.sh-right,
+.bw-main {
+  timeline-scope: --talk;
+}
+.sh-right .cv-scroll,
+.bw-talk .cv-scroll {
+  scroll-timeline: --talk block;
+}
+.sh-panel-bar[data-talk],
+.bw-head {
+  /* Longhand: the minifier folds a shorthand and its timeline into something browsers reject. */
+  animation-name: sh-under;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: --talk;
+  animation-range: 0px 16px;
+}
+@keyframes sh-under {
+  from {
+    box-shadow: inset 0 -1px 0 transparent;
+  }
+  to {
+    box-shadow: inset 0 -1px 0 var(--line);
+  }
 }
 .sh-switcher {
   flex: none;
@@ -360,6 +386,8 @@
 
 /* Sidebar ------------------------------------------------------------ */
 .sb {
+  /* Half lit: under the pointer, or on screen beside the current one. */
+  --lit: color-mix(in srgb, var(--current) 45%, transparent);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -382,7 +410,7 @@
   text-align: left;
 }
 .sb-project:hover {
-  background: var(--hover);
+  background: var(--lit);
 }
 .sb-label {
   flex: 1;
@@ -489,11 +517,8 @@
 .sb-row:is(:hover, [data-current]) .sb-row-main {
   color: var(--ink);
 }
-.sb-row:hover {
-  background: var(--hover);
-}
-.sb-row[data-beside] {
-  background: var(--press);
+.sb-row:is(:hover, [data-beside]) {
+  background: var(--lit);
 }
 .sb-row[data-current] {
   background: var(--current);
@@ -995,5 +1020,24 @@
   }
   .sh-address[data-loading]::after {
     width: 100%;
+  }
+}
+
+/* The system's own colours drop every fill and shadow, so edges and choices are drawn. */
+@media (forced-colors: active) {
+  .sh-half,
+  .sh-right,
+  .bw-main,
+  .sh-address {
+    border: 1px solid;
+  }
+  .sb-row[data-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .sh-address[data-editing],
+  .nt-search:focus-within,
+  .sh-form input:focus-visible {
+    outline: 2px solid Highlight;
   }
 }

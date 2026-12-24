@@ -206,7 +206,7 @@ button.bw-title:hover {
   text-align: left;
 }
 .bw-new:hover {
-  background: var(--hover);
+  background: var(--lit);
 }
 .bw-rail .sb-scroll {
   overflow: hidden auto;
