@@ -1,286 +1,681 @@
 .notebook {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  min-width: 0;
   background: var(--surface);
   color: var(--ink);
-  container-type: inline-size;
-}
-
-.notebook-bar,
-.note-toolbar {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--space) * 2);
-  min-height: 40px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--line);
-}
-
-.notebook-search {
-  display: flex;
-  align-items: center;
-  gap: var(--space);
-  flex: 1;
-  min-width: 0;
-  height: var(--control);
-  padding: 0 8px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-s);
-  background: var(--raised);
-  color: var(--ink-2);
-}
-.notebook-search svg {
-  flex: none;
-}
-.notebook-search:focus-within {
-  outline: 2px solid var(--focus);
-  outline-offset: -1px;
-}
-
-.notebook-search input,
-.note-title {
-  width: 100%;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-.notebook-search input {
   outline: 0;
+  container: notebook / inline-size;
 }
-
-.note-title {
-  height: var(--control);
-  font-size: var(--text-l);
-}
-
-.primary-btn,
-.icon-btn,
-.text-btn,
-.note-item,
-.note-choice {
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.primary-btn {
-  display: inline-flex;
+.nb-error {
+  display: flex;
   align-items: center;
-  gap: var(--space);
-  height: var(--control);
-  padding: 0 calc(var(--space) * 3);
-  border-radius: var(--radius-s);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 500;
-}
-
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control);
-  height: var(--control);
-  border-radius: var(--radius-s);
-  color: var(--ink-2);
-}
-
-.text-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space);
-  color: var(--ink-2);
-  padding: 2px 4px;
-  border-radius: var(--radius-s);
-}
-
-.icon-btn:hover,
-.text-btn:hover,
-.note-choice:hover {
-  background: var(--hover);
-}
-
-.icon-btn:active {
-  background: var(--press);
-}
-
-.notebook-banner {
-  margin: 0;
-  padding: calc(var(--space) * 2);
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--line);
-  color: var(--ink);
-  background: var(--raised);
 }
-
-.notebook-body {
-  display: grid;
-  grid-template-columns: minmax(140px, 38%) 1fr;
-  min-height: 0;
+.nb-open {
   flex: 1;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  min-height: 0;
 }
 
-.note-list {
+/* Contents */
+.nb-contents {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
+  padding: 8px 8px 16px;
   overflow: auto;
   border-right: 1px solid var(--line);
 }
-
-.note-list ul,
-.tray-list,
-.tray-picker ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.nb-contents > .nb-mini {
+  margin: 20px 8px 0;
 }
-
-.note-item {
+.nb-contents h2 {
+  margin: 12px 8px 16px;
+  font: 500 22px / 1.2 var(--font-serif);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.nb-back,
+.nb-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+.nb-back {
+  align-self: flex-start;
+  color: var(--ink-2);
+}
+.nb-row {
   display: block;
   width: 100%;
-  padding: calc(var(--space) * 2) 14px;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
+  line-height: 32px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-
-.note-item:hover {
+.nb-new {
+  display: flex;
+  flex: none;
+  color: var(--ink-3);
+}
+.nb-back:hover,
+.nb-row:hover {
   background: var(--hover);
-}
-
-.note-item:active,
-.note-item.selected {
-  background: var(--press);
-}
-
-.note-item-title,
-.note-item-meta {
-  display: block;
-}
-
-.note-item-meta {
-  margin-top: 2px;
-}
-
-.note-item-title {
-  font-size: var(--text-m);
   color: var(--ink);
 }
-
-.note-item-meta,
-.note-status,
-.empty,
-.tray-meta {
-  color: var(--ink-3);
-  font-size: var(--text-s);
+.nb-row[aria-current] {
+  background: var(--press);
+}
+.nb-contents li {
+  position: relative;
+}
+.nb-contents li[data-gap]::after {
+  content: "";
+  position: absolute;
+  inset: -1px 8px auto;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--focus);
+}
+.nb-contents li[data-gap="after"]::after {
+  inset: auto 8px -1px;
 }
 
-.note-pane {
+/* The page's own bar */
+.nb-page {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  /* The left margin follows the writing area, not the whole notebook. */
+  container-type: inline-size;
 }
-
-.note-source {
+.nb-head {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space);
-  margin: 0;
-  padding: var(--space) 14px;
-  border-bottom: 1px solid var(--line);
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.nb-head > .nb-more {
+  order: 2;
+}
+.nb-head > .nb-full,
+.nb-head > .nb-full-icon {
+  order: 1;
   color: var(--ink-2);
 }
+.nb-where,
+.nb-full-icon.ui-icon-button {
+  display: none;
+}
+.nb-where {
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nb-where-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+  font: 500 17px / 1 var(--font-serif);
+}
+.nb-where-title:hover {
+  background: var(--hover);
+}
+.nb-where-title span {
+  padding: 4px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-saved {
+  padding: 0 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.nb-unsaved {
+  padding: 6px 8px;
+  color: var(--danger);
+  font-size: var(--text-s);
+}
+.nb-unsaved button,
+.nb-waiting button {
+  margin-left: 6px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
-.note-editor,
-.note-preview {
+/* Writing */
+.nb-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: calc(var(--space) * 2) 14px;
 }
-
-.note-preview {
-  font-size: var(--text-m);
+.nb-sheet {
+  min-height: 100%;
+  padding: 12px 32px 40vh clamp(32px, 9cqi, 112px);
+  cursor: text;
 }
-
-.tray-exact,
-.tray-prompt {
+.nb-sheet > * {
+  max-width: 68ch;
+  font-size: 15px;
+  cursor: auto;
+}
+.nb-title {
+  display: block;
+  width: 100%;
+  margin: 0 0 20px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+  background: none;
+  font: 500 34px / 1.15 var(--font-serif);
+  letter-spacing: -0.015em;
+}
+/* Both sit at the same place, so switching between them does not move the text. */
+.nb-text {
+  font: var(--read);
+}
+.nb-text :is(h1, h2, h3, h4, h5, h6) {
+  margin: 24px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.nb-text h1 {
+  font-size: 19px;
+  line-height: 1.35;
+}
+.nb-text h2 {
+  font-size: 16px;
+}
+.nb-text :is(p, ul, ol, pre, blockquote, table) {
+  margin-bottom: 12px;
+}
+.nb-text blockquote,
+.nb-editor .nb-quote {
+  padding-left: 16px;
+  border-left: 2px solid var(--control-line);
+  color: var(--ink);
+  font: 400 17px / 1.55 var(--font-serif);
+}
+.nb-editor .nb-code {
   font-family: var(--font-code);
   font-variant-ligatures: none;
-  font-size: var(--text-s);
+}
+.nb-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--control-line);
+  text-underline-offset: 3px;
+}
+.nb-link:hover {
+  text-decoration-color: currentColor;
+}
+.nb-together {
+  white-space: nowrap;
+}
+/* The same in the reading view: as plain inline text, a marker stays with its word. */
+.nb-text .md-cite,
+.nb-proposal .md-cite {
+  display: inline;
+  padding: 2px 5px;
+}
+.nb-inline {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.nb-waiting {
+  margin-top: 16px;
+  color: var(--ink-2);
+}
+.nb-asked {
+  padding: 2px 0;
+  background: var(--press);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
-.tray-exact,
-.tray-prompt {
-  white-space: pre-wrap;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-s);
-  padding: calc(var(--space) * 2);
+/* A reply that waits for a decision */
+.nb-proposal-place {
+  padding: 12px 0;
 }
-
-.note-status {
-  margin: 0;
-  padding: var(--space) 14px;
-  min-height: 1.4em;
-}
-
-.empty {
-  margin: 0;
-  padding: calc(var(--space) * 3);
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-
-/* Appears only while a note is being dragged, because the assistant shares this panel. */
-.note-drop {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: calc(var(--space) * 2);
-  min-height: 72px;
-  margin: calc(var(--space) * 2);
-  border: 1px dashed var(--control-line);
+.nb-proposal {
+  padding: 14px 16px;
+  border: 1px solid var(--control-line);
   border-radius: var(--radius-m);
   background: var(--raised);
+  white-space: normal;
+}
+.nb-proposal > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+  font-size: var(--text-m);
+}
+.nb-proposal > header b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nb-quiet {
+  flex: none;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  text-decoration: underline;
+  text-decoration-color: var(--control-line);
+  text-underline-offset: 3px;
+}
+.nb-quiet:hover {
   color: var(--ink);
+  text-decoration-color: currentColor;
 }
-.note-drop > * {
-  pointer-events: none;
+.nb-before {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
 }
-.note-drop.over {
-  border: 1px solid var(--accent);
-  outline: 1px solid var(--accent);
+.nb-problem {
+  margin-top: 12px;
+  font: 400 var(--text-m) / 1.45 var(--font-ui);
+}
+.nb-proposal > footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  font: 400 var(--text-m) / 1.45 var(--font-ui);
+}
+.nb-writing {
+  margin-right: 8px;
+  color: var(--ink-3);
 }
 
-/* In a side panel the list sits above the note, so the text keeps its full width. */
-@container (width < 520px) {
-  .notebook-body {
-    grid-template-columns: 1fr;
-    grid-template-rows: fit-content(38%) minmax(0, 1fr);
+/* Sources */
+.nb-sources {
+  margin-top: 48px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.nb-sources-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-left: -4px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius-s);
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.nb-sources-toggle:hover {
+  background: var(--hover);
+}
+.nb-sources-toggle svg {
+  transition: transform var(--quick) var(--ease);
+}
+.nb-sources-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.nb-sources ol {
+  display: grid;
+  gap: 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.nb-sources li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+.nb-number {
+  display: inline-block;
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--press);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+  text-align: center;
+}
+li[data-showing] .nb-number {
+  background: var(--marked);
+  color: var(--marked-ink);
+}
+.nb-source-title {
+  font-size: var(--text-m);
+  font-weight: 500;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.nb-source-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.nb-source-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.nb-source-said {
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: var(--text-m);
+}
+.nb-sources blockquote {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font: 400 15px / 1.55 var(--font-serif);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.nb-sources blockquote[data-clamp] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+li[data-showing] blockquote span {
+  background: var(--marked);
+  color: var(--marked-ink);
+  text-decoration: underline 1.5px var(--marked-edge, currentColor);
+  text-underline-offset: 3px;
+}
+
+/* An empty notebook */
+.nb-empty {
+  max-width: 46ch;
+  padding: 12px 32px 32px clamp(32px, 9cqi, 112px);
+}
+.nb-empty h1 {
+  font: 500 22px / 1.2 var(--font-serif);
+  text-wrap: balance;
+}
+.nb-empty p {
+  margin: 8px 0 20px;
+  color: var(--ink-2);
+  font: var(--read);
+}
+
+/* Menus and the selection bar stay inside the pane, because a web page covers the rest. */
+.nb-layer .cm-tooltip {
+  border: 0;
+  background: none;
+}
+.nb-layer .cm-tooltip.cm-tooltip-autocomplete.nb-menu {
+  position: fixed;
+  width: min(300px, calc(100cqi - 16px));
+  padding: 6px;
+  background: var(--float-fill);
+  color: var(--float-ink);
+  animation: none;
+}
+.nb-layer .cm-tooltip.cm-tooltip-autocomplete.nb-menu > ul {
+  max-width: none;
+  max-height: 306px;
+  margin: 0;
+  font: 400 var(--text-m) / 1.45 var(--font-ui);
+}
+.nb-layer .cm-tooltip.cm-tooltip-autocomplete.nb-menu > ul > li[role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
+}
+.nb-layer .cm-tooltip.cm-tooltip-autocomplete.nb-menu > ul > li[aria-selected] {
+  background: var(--float-hover);
+  color: var(--float-ink);
+}
+.nb-menu .cm-completionLabel {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-menu .cm-completionDetail {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--float-ink-2);
+  font: 400 var(--text-m) / 1.45 var(--font-serif);
+  text-overflow: ellipsis;
+}
+.nb-menu-lead {
+  flex: none;
+  width: 17px;
+}
+.nb-menu-lead[data-number] {
+  border-radius: 4px;
+  background: var(--float-hover);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+}
+.nb-menu-lead[data-number]:empty {
+  background: none;
+}
+.nb-menu-lead[data-sign] {
+  color: var(--float-ink-2);
+  font: 500 var(--text-s) / 1 var(--font-code);
+  font-variant-ligatures: none;
+  text-align: center;
+}
+.nb-layer .nb-menu > ul > li.ui-menu-heading {
+  padding: 8px 11px 4px;
+}
+.nb-menu-rule {
+  height: 1px;
+  margin: 6px 11px;
+  background: var(--float-line);
+}
+.nb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: calc(100cqi - 16px);
+  padding: 4px;
+  border-radius: 18px;
+  background: var(--float-fill);
+  color: var(--float-ink);
+  -webkit-backdrop-filter: var(--float-blur);
+  backdrop-filter: var(--float-blur);
+  box-shadow: var(--float-edge), var(--float-shadow-small);
+  font: 400 var(--text-m) / 1.45 var(--font-ui);
+}
+.nb-bar button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  white-space: nowrap;
+}
+.nb-bar button:hover:enabled {
+  background: var(--float-hover);
+}
+.nb-bar button:disabled {
+  color: var(--float-ink-2);
+}
+.nb-bar button:focus-visible {
+  outline: 2px solid #8ab5ff;
+  outline-offset: -2px;
+}
+.nb-bar[data-asking] {
+  width: min(520px, calc(100cqi - 16px));
+}
+.nb-bar form {
+  flex: 1 0 100%;
+  display: flex;
+  gap: 4px;
+}
+.nb-bar input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--float-ink);
+  font-size: var(--text-l);
+}
+.nb-bar input::placeholder {
+  color: var(--float-ink-2);
+}
+
+/* Choosing where something goes */
+.nb-save {
+  display: grid;
+  gap: 12px;
+  /* Room for the focus ring, which the dialog's scrolling body cuts off. */
+  padding-top: 3px;
+}
+.nb-find {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  outline-offset: 0;
+  background: none;
+}
+.nb-places {
+  max-height: min(380px, 46vh);
+  margin: 0 -10px;
+  overflow: auto;
+}
+.nb-places fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 10px;
+  border: 0;
+}
+.nb-places legend {
+  padding: 4px 10px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.nb-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+}
+.nb-choice:hover {
+  background: var(--hover);
+}
+.nb-choice:has(:checked) {
+  background: var(--press);
+}
+.nb-choice:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.nb-choice input {
+  flex: none;
+  margin: 0;
+  outline: 0;
+  accent-color: var(--focus);
+}
+.nb-choice span:not(.nb-mini) {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-choice small {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-book-title {
+  width: calc(100% - 45px);
+  margin: 2px 10px 6px 35px;
+}
+.nb-save-error {
+  color: var(--danger);
+}
+
+/* Beside a page there is one column, and the page list is a menu. */
+@container notebook (width < 640px) {
+  .nb-open {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .note-list {
-    border-right: 0;
+  .nb-contents {
+    display: none;
+  }
+  .nb-where {
+    display: flex;
+  }
+  .nb-head {
+    flex-wrap: wrap;
+    padding: 0 8px;
     border-bottom: 1px solid var(--line);
   }
-  .note-item-title,
-  .note-item-meta {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .nb-unsaved {
+    order: 9;
+    flex: 1 0 100%;
   }
-  .note-item:last-child {
-    border-bottom: 0;
+  .nb-sheet,
+  .nb-empty {
+    padding: 28px 24px 40vh;
+  }
+  .nb-title {
+    font-size: 26px;
   }
 }
-.note-item-meta[data-when]::first-letter {
-  text-transform: uppercase;
+@container notebook (width < 480px) {
+  .nb-head > .nb-full {
+    display: none;
+  }
+  .nb-full-icon.ui-icon-button {
+    display: grid;
+  }
+}
+@container notebook (width < 360px) {
+  .nb-sheet,
+  .nb-empty {
+    padding-inline: 16px;
+  }
 }

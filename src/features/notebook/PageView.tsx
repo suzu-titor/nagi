@@ -1,0 +1,338 @@
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  type JSX,
+  lazy,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js";
+import type { ContextAttachment, Note, Notebook, PageSource } from "../../lib/contracts";
+import { Button, Icon, IconButton, type MenuItem, openMenu, showToast } from "../../ui";
+import { noteToAttachment, prepareBuild, reveal } from "../conversation";
+import { isSafeOpenUrl, MarkdownText } from "../markdown";
+import { adoptRuns, openAsks, startAsk } from "./asks";
+import { Contents, dragPage } from "./Contents";
+import { lookup, numbered } from "./cite";
+import { MiniCover } from "./library";
+import { MAX_TITLE_CHARS } from "./limits";
+import { pageMenu } from "./page-menu";
+import { createPage, editPage, loadedNotebook, nameOf, openPage, pages, tell } from "./pages";
+import { SaveState } from "./SaveState";
+import { type Showing, SourceList } from "./SourceList";
+
+// CodeMirror is large, so it loads with the first page.
+const PageEditor = lazy(async () => ({
+  default: (await import("./editor/PageEditor")).PageEditor,
+}));
+
+const scrolls = new Map<string, number>();
+
+export interface PageViewProps {
+  book: Notebook;
+  noteId: string | null;
+  full: boolean;
+  onFull: (full: boolean) => void;
+  onOpenUrl: (url: string) => void;
+  onBuild: () => void;
+}
+
+export function PageView(props: PageViewProps) {
+  const note = () => pages.find((p) => p.id === props.noteId) ?? null;
+  const [fresh, setFresh] = createSignal<string | null>(null);
+  const open = (id: string) => openPage(props.book.id, id);
+  const back = () => openPage(null, null);
+  const add = async () => {
+    try {
+      const { workspaceId, id: notebookId } = props.book;
+      const made = await createPage({ workspaceId, notebookId, title: "" });
+      setFresh(made.id);
+      open(made.id);
+    } catch (cause) {
+      tell(cause, "The page could not be made.");
+    }
+  };
+  /** The page list as a menu, where there is no room for the column. */
+  const list = (event: MouseEvent & { currentTarget: HTMLElement }) =>
+    openMenu(event.currentTarget, "Pages", [
+      ...pages.map((p) => ({
+        label: nameOf(p),
+        checked: p.id === props.noteId,
+        onSelect: () => open(p.id),
+      })),
+      ...(pages.length ? ["separator" as const] : []),
+      { label: "New page", icon: "plus" as const, onSelect: () => void add() },
+    ]);
+
+  const Head = (p: { note?: Note; children?: JSX.Element }) => (
+    <header class="nb-head">
+      <div class="nb-where">
+        <IconButton icon="back" label="All notebooks" onClick={back} />
+        <MiniCover notebook={props.book} />
+        <button
+          type="button"
+          class="nb-where-title"
+          title="Pages in this notebook"
+          aria-haspopup="menu"
+          draggable={!!p.note}
+          onDragStart={(e) => p.note && dragPage(e, p.note)}
+          onClick={list}
+        >
+          <span>{nameOf(props.book)}</span>
+          <Icon name="down" size={12} />
+        </button>
+      </div>
+      {p.children}
+      <Button kind="quiet" class="nb-full" onClick={() => props.onFull(!props.full)}>
+        {props.full ? "Beside the page" : "Open full width"}
+      </Button>
+      <button
+        type="button"
+        class="ui-icon-button nb-full-icon"
+        aria-label={props.full ? "Beside the page" : "Open full width"}
+        title={props.full ? "Beside the page" : "Open full width"}
+        onClick={() => props.onFull(!props.full)}
+      >
+        <svg class="ui-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M9.5 3H13v3.5M6.5 13H3V9.5M13 3 9.2 6.8M3 13l3.8-3.8"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.35"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </button>
+    </header>
+  );
+
+  return (
+    <div class="nb-open">
+      <Contents
+        book={props.book}
+        current={props.noteId}
+        onOpen={open}
+        onNew={() => void add()}
+        onBack={back}
+      />
+      <Show
+        when={note()}
+        fallback={
+          <div class="nb-page">
+            <Head />
+            <Show when={loadedNotebook() === props.book.id && pages.length === 0}>
+              <div class="nb-empty">
+                <h1>This notebook has no pages yet</h1>
+                <p>
+                  Write one, or select a passage on a web page and keep it. It will arrive here with
+                  its source.
+                </p>
+                <Button kind="primary" onClick={() => void add()}>
+                  New page
+                </Button>
+              </div>
+            </Show>
+          </div>
+        }
+      >
+        {(now) => (
+          <Sheet
+            {...props}
+            note={now()}
+            fresh={fresh() === now().id}
+            head={(children) => <Head note={now()}>{children}</Head>}
+          />
+        )}
+      </Show>
+    </div>
+  );
+}
+
+function Sheet(
+  props: PageViewProps & {
+    note: Note;
+    /** Just made, so the title gets the keyboard. */
+    fresh: boolean;
+    head: (children: JSX.Element) => JSX.Element;
+  },
+) {
+  const [reading, setReading] = createSignal(false);
+  const [showing, setShowing] = createSignal<Showing | null>(null);
+  const numbers = createMemo(() => numbered(props.note.body, props.note.sources));
+  let scroller!: HTMLDivElement;
+  let title!: HTMLTextAreaElement;
+  let lit: HTMLElement | null = null;
+
+  createEffect(
+    on(
+      () => props.note.id,
+      (id) => {
+        setShowing(null);
+        lit = null;
+        requestAnimationFrame(() => {
+          scroller.scrollTop = scrolls.get(id) ?? 0;
+        });
+        if (props.fresh) queueMicrotask(() => title.focus({ preventScroll: true }));
+        onCleanup(() => scrolls.set(id, scroller.scrollTop));
+      },
+    ),
+  );
+  // Replies wait here even while the page is only being read.
+  createEffect(() => adoptRuns(props.note.id));
+
+  const mark = (marker: HTMLElement | null) => {
+    if (lit) delete lit.dataset.open;
+    lit = marker;
+    if (marker) marker.dataset.open = "";
+  };
+  const show = async (source: PageSource, marker: HTMLElement | null = null) => {
+    mark(marker);
+    if (!source.excerpt) {
+      if (isSafeOpenUrl(source.url)) props.onOpenUrl(source.url);
+      return;
+    }
+    const { id, url, excerpt } = source;
+    const known = props.note.sources.some((s) => s.id === id);
+    setShowing({ id, result: "opening" });
+    const result = await reveal({ url, text: excerpt });
+    if (showing()?.id !== id) return;
+    setShowing({ id, result });
+    if (known || result === "shown") return;
+    showToast(
+      result === "changed"
+        ? "This page has changed since you captured it."
+        : "The page could not be opened.",
+      { error: true },
+    );
+  };
+  const clear = () => {
+    if (!showing()) return false;
+    mark(null);
+    setShowing(null);
+    return true;
+  };
+  const toPage = (id: string) => {
+    const here = pages.find((p) => p.id === id);
+    if (here) openPage(here.notebookId, id);
+    else showToast("That page is not in this notebook.");
+  };
+  const build = (item: ContextAttachment) => {
+    prepareBuild([item]);
+    props.onBuild();
+  };
+  const text = () => scroller.querySelector<HTMLElement>(".cm-content");
+  const write = () => {
+    setReading(false);
+    requestAnimationFrame(() => text()?.focus({ preventScroll: true }));
+  };
+  const whole = (action: "summary" | "brief") => {
+    setReading(false);
+    startAsk(props.note, action, "");
+  };
+  const more = (event: MouseEvent & { currentTarget: HTMLElement }) =>
+    openMenu(
+      event.currentTarget,
+      "This page",
+      [
+        {
+          label: reading() ? "Edit" : "Reading view",
+          icon: reading() ? "edit" : "research",
+          onSelect: () => (reading() ? write() : setReading(true)),
+        },
+        "separator",
+        { label: "Summarize this page", icon: "file", onSelect: () => whole("summary") },
+        { label: "Draft a brief", icon: "review", onSelect: () => whole("brief") },
+        {
+          label: "Build from this",
+          icon: "build",
+          onSelect: () => build(noteToAttachment(props.note)),
+        },
+        "separator",
+        ...pageMenu(props.note),
+      ] satisfies MenuItem[],
+      "end",
+    );
+
+  return (
+    <div class="nb-page">
+      {props.head(
+        <>
+          <SaveState noteId={props.note.id} />
+          <Show when={reading()}>
+            <Button onClick={write}>Edit</Button>
+          </Show>
+          <IconButton icon="more" label="More for this page" class="nb-more" onClick={more} />
+        </>,
+      )}
+      <div class="nb-scroll" ref={scroller}>
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: the text itself takes the keyboard */}
+        <article
+          class="nb-sheet"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !reading()) text()?.focus({ preventScroll: true });
+          }}
+        >
+          <textarea
+            ref={title}
+            class="nb-title"
+            rows={1}
+            aria-label="Page title"
+            placeholder="Untitled"
+            maxLength={MAX_TITLE_CHARS}
+            value={props.note.title}
+            onInput={(e) =>
+              editPage(props.note, { title: e.currentTarget.value.replace(/\s*\n\s*/g, " ") })
+            }
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.isComposing) return;
+              e.preventDefault();
+              write();
+            }}
+          />
+          <Show
+            when={reading()}
+            fallback={
+              <PageEditor
+                note={props.note}
+                active={showing()?.id ?? null}
+                onSource={(source, marker) => void show(source, marker)}
+                onOpenNote={toPage}
+                onOpenUrl={props.onOpenUrl}
+                onBuild={build}
+                onEscape={clear}
+              />
+            }
+          >
+            <MarkdownText
+              class="nb-text"
+              source={props.note.body}
+              onOpenUrl={props.onOpenUrl}
+              onOpenNote={toPage}
+              cite={lookup(numbers(), props.note.sources)}
+              onCite={(id, marker) => {
+                const source = props.note.sources.find((s) => s.id === id);
+                if (source) void show(source, marker);
+              }}
+            />
+            <Show when={openAsks(props.note.id).length > 0}>
+              <p class="nb-waiting">
+                A reply is waiting in the text.{" "}
+                <button type="button" onClick={write}>
+                  Go to it
+                </button>
+              </p>
+            </Show>
+          </Show>
+          <SourceList
+            note={props.note}
+            numbers={numbers()}
+            showing={showing()}
+            onSource={(source) => void show(source)}
+          />
+        </article>
+      </div>
+    </div>
+  );
+}

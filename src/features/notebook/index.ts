@@ -1,3 +1,3 @@
-export { createNoteAutosave } from "./autosave";
-export { keepSelection, passageToMarkdown, titleFromPassage } from "./keep-selection";
+export { keepSelection, keptNote, passageToMarkdown, titleFromPassage } from "./keep-selection";
 export { Notebook } from "./Notebook";
+export { SaveToNotebook, saveToNotebook } from "./SaveToNotebook";

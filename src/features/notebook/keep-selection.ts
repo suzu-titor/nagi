@@ -1,14 +1,18 @@
 import { createSignal } from "solid-js";
-import { workspace } from "../../lib/app-state";
+import { session, workspace } from "../../lib/app-state";
 import type { Note, SelectionCapture } from "../../lib/contracts";
-import { AppError, call } from "../../lib/ipc";
+import { AppError } from "../../lib/ipc";
+import { sourceId } from "../conversation";
 import { charCount, MAX_TITLE_CHARS } from "./limits";
+import { createPage, openPage } from "./pages";
 
-/** The latest kept note, so an open notebook can show it. */
+const MAX_EXCERPT_CHARS = 2_000;
+
+/** The latest kept page. */
 export const [keptNote, setKeptNote] = createSignal<Note | null>(null);
 
 export function passageToMarkdown(text: string): string {
-  const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const lines = text.replace(/\r\n?/g, "\n").trimEnd().split("\n");
   return lines.map((line) => (line.length === 0 ? ">" : `> ${line}`)).join("\n");
 }
 
@@ -21,19 +25,20 @@ export function titleFromPassage(text: string): string {
   return title || "Kept passage";
 }
 
-/** Creates a notebook note from a passage the native host captured. */
+/** Makes a page in the open notebook from a passage the native host captured. */
 export async function keepSelection(capture: SelectionCapture): Promise<Note> {
   const current = workspace();
-  if (!current) {
-    throw new AppError("invalid", "Open a project before keeping a note.");
-  }
-  const text = capture.text;
-  const note = await call("note_create", {
+  if (!current) throw new AppError("invalid", "Open a project before keeping a passage.");
+  const id = sourceId();
+  const excerpt = [...capture.text.trim()].slice(0, MAX_EXCERPT_CHARS).join("");
+  const note = await createPage({
     workspaceId: current.id,
-    title: titleFromPassage(text),
-    body: passageToMarkdown(text),
-    source: capture.source,
+    notebookId: session.openNotebookId,
+    title: titleFromPassage(capture.text),
+    body: `${passageToMarkdown(capture.text)}[^${id}]\n`,
+    sources: [{ ...capture.source, id, excerpt }],
   });
+  if (workspace()?.id === current.id) openPage(note.notebookId, note.id);
   setKeptNote(note);
   return note;
 }

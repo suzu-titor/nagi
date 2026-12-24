@@ -1,0 +1,240 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { type Backend, backend, notebook, page, prepareDom, project, source } from "./test-backend";
+
+vi.mock("../../lib/ipc", async (original) => ({
+  ...(await original<typeof import("../../lib/ipc")>()),
+  call: vi.fn(),
+}));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+
+import { setSession, setWorkspace } from "../../lib/app-state";
+import type { AgentRun, ContextAttachment } from "../../lib/contracts";
+import { call } from "../../lib/ipc";
+import { conversation, openThread } from "../conversation";
+import { receive } from "../conversation/state";
+import { replyForPage, resetAsks } from "./asks";
+import { liveEditor } from "./editor/PageEditor";
+import { Notebook } from "./Notebook";
+
+prepareDom();
+const built = vi.fn();
+const BODY = "Before.\n\nThe tide turns twice.[^aaaaaa]\n\nAfter.";
+const PASSAGE = "The tide turns twice.[^aaaaaa]";
+let count = 0;
+
+async function open(earlier: Partial<AgentRun>[] = []): Promise<{ native: Backend; id: string }> {
+  count += 1;
+  const id = `n${count}`;
+  const book = `b${count}`;
+  const native = backend(
+    [notebook(book)],
+    [page(id, BODY, { notebookId: book, sources: [source("aaaaaa")] })],
+  );
+  for (const run of earlier) {
+    const target = { noteId: id, original: PASSAGE, action: "rewrite", outcome: "open" } as const;
+    const base = { context: [], message: null, approvals: [], transcript: [], seq: 0, text: "" };
+    native.runs.push({ id: `old-${count}`, target, state: "done", ...base, ...run } as AgentRun);
+  }
+  vi.mocked(call).mockImplementation(native.call as unknown as typeof call);
+  setWorkspace(project("w1"));
+  setSession({ openNotebookId: book, openNoteId: id });
+  await openThread("t1");
+  render(() => (
+    <Notebook
+      workspaceId="w1"
+      full={false}
+      onFull={() => {}}
+      onOpenUrl={() => {}}
+      onBuild={built}
+    />
+  ));
+  await screen.findByRole("textbox", { name: "Page text" });
+  return { native, id };
+}
+
+const view = () => {
+  const now = liveEditor();
+  if (!now) throw new Error("No editor");
+  return now;
+};
+const doc = () => view().state.doc.toString();
+const button = (name: string) => screen.findByRole("button", { name });
+const select = (passage: string) => {
+  const from = doc().indexOf(passage);
+  view().dispatch({ selection: { anchor: from, head: from + passage.length } });
+};
+const ask = async (action: string, native: Backend, passage = PASSAGE) => {
+  select(passage);
+  fireEvent.click(await button(action));
+  await waitFor(() => expect(native.runs).toHaveLength(1));
+  await waitFor(() => expect(conversation.open?.runs).toHaveLength(1));
+  return native.runs[0] as AgentRun;
+};
+const reply = (run: AgentRun, text: string) => {
+  const event = { runId: run.id, threadId: "t1", at: 2 };
+  receive({ ...event, kind: "text", seq: 1, text });
+  receive({ ...event, kind: "state", state: "done", message: null });
+};
+
+describe("asking Nagi in a page", () => {
+  beforeEach(() => {
+    resetAsks();
+    built.mockReset();
+  });
+
+  it("sends only the selected part and the sources it cites, and changes nothing", async () => {
+    const { native, id } = await open();
+    const run = await ask("Rewrite", native);
+    expect(run.context).toEqual([
+      {
+        kind: "note",
+        id: `${id}:part`,
+        title: id,
+        content: PASSAGE,
+        sources: [source("aaaaaa")],
+        part: true,
+      },
+    ]);
+    expect(run.target).toEqual({
+      noteId: id,
+      original: PASSAGE,
+      action: "rewrite",
+      outcome: "open",
+    });
+    reply(run, "Two tides a day.[^aaaaaa]");
+    await button("Replace");
+    expect(doc()).toBe(BODY);
+  });
+
+  it("replaces only the passage, keeps what was typed while waiting, and undoes in one step", async () => {
+    const { native, id } = await open();
+    const run = await ask("Rewrite", native);
+    view().dispatch({ changes: { from: 0, insert: "Typed first. " }, userEvent: "input.type" });
+    reply(run, "Two tides a day.[^aaaaaa]");
+    view().dispatch({
+      changes: { from: doc().length, insert: " Typed last." },
+      userEvent: "input.type",
+    });
+    const waiting = doc();
+    fireEvent.click(await button("Replace"));
+    expect(doc()).toBe("Typed first. Before.\n\nTwo tides a day.[^aaaaaa]\n\nAfter. Typed last.");
+    await waitFor(() =>
+      expect(native.called("run_set_outcome")).toEqual([{ runId: run.id, outcome: "replaced" }]),
+    );
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    fireEvent.keyDown(view().contentDOM, { key: "z", ctrlKey: true });
+    expect(doc()).toBe(waiting);
+    expect(id).toBeTruthy();
+  });
+
+  it("refuses to replace a passage that changed, and can still insert below", async () => {
+    const { native } = await open();
+    const run = await ask("Rewrite", native);
+    const at = doc().indexOf("twice");
+    view().dispatch({
+      changes: { from: at, to: at + 5, insert: "once" },
+      userEvent: "input.type",
+    });
+    reply(run, "Two tides a day.");
+    expect(
+      await screen.findByText(
+        "You changed this passage since you asked. Insert the reply below it instead.",
+      ),
+    ).toBeTruthy();
+    expect((await button("Replace")).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(await button("Insert below"));
+    expect(doc()).toBe("Before.\n\nThe tide turns once.[^aaaaaa]\n\nTwo tides a day.\n\nAfter.");
+  });
+
+  it("loses nothing when someone types in the passage while the reply is under it", async () => {
+    const { native } = await open();
+    await ask("Rewrite", native, "Before.");
+    view().dispatch({ selection: { anchor: 0 } });
+    // As a browser does it: the text on the page changes, and the editor reads it back.
+    view().domAtPos(1).node.nodeValue = "OBefore.";
+    await waitFor(() => expect(doc()).not.toBe(BODY));
+    expect(doc()).toBe(`O${BODY}`);
+  });
+
+  it("allows it again once the change is undone", async () => {
+    const { native } = await open();
+    const run = await ask("Rewrite", native);
+    reply(run, "Two tides a day.");
+    const at = doc().indexOf(PASSAGE);
+    view().dispatch({ changes: { from: at, to: at + PASSAGE.length }, userEvent: "delete" });
+    expect((await button("Replace")).hasAttribute("disabled")).toBe(true);
+    fireEvent.keyDown(view().contentDOM, { key: "z", ctrlKey: true });
+    await waitFor(async () =>
+      expect((await button("Replace")).hasAttribute("disabled")).toBe(false),
+    );
+  });
+
+  it("shows a finished reply again after a restart, and says why another did not finish", async () => {
+    const text = [{ kind: "text" as const, text: "Two tides a day." }];
+    const { native } = await open([
+      { transcript: text },
+      { id: "cut", state: "interrupted", transcript: [] },
+    ]);
+    expect(await button("Replace")).toBeTruthy();
+    expect(await screen.findByText("Nagi closed before this reply was finished.")).toBeTruthy();
+    const [first] = await screen.findAllByRole("button", { name: "Dismiss" });
+    fireEvent.click(first as HTMLElement);
+    await waitFor(() => expect(native.called("run_set_outcome")).toHaveLength(1));
+    expect(doc()).toBe(BODY);
+  });
+
+  it("keeps a question that could not be sent, and sends it on another try", async () => {
+    const { native } = await open();
+    native.failing.add("ask_start");
+    select(PASSAGE);
+    fireEvent.click(await button("Ask Nagi"));
+    const field = await screen.findByRole("textbox", { name: "Your question about this part" });
+    fireEvent.input(field, { target: { value: "Is that true everywhere?" } });
+    fireEvent.click(await button("Ask"));
+    expect(await screen.findByText("The disk is full.")).toBeTruthy();
+    native.failing.clear();
+    fireEvent.click(await button("Try again"));
+    await waitFor(() => expect(native.runs[0]?.text).toBe("Is that true everywhere?"));
+  });
+
+  it("prepares a build from a brief without starting anything", async () => {
+    const { native, id } = await open();
+    const run = await ask("Turn into a brief", native);
+    reply(run, "**Goal**\n\nShow both tides.");
+    // The selection bar is gone, so this is the proposal's own button.
+    fireEvent.click(await button("Build from this"));
+    expect(built).toHaveBeenCalledOnce();
+    expect(conversation.open?.draft.mode).toBe("build");
+    expect(conversation.open?.draft.attachments[0]).toMatchObject({
+      title: `Brief from ${id}`,
+      content: "**Goal**\n\nShow both tides.",
+    });
+    expect(native.called("agent_start")).toEqual([]);
+  });
+});
+
+describe("turning a reply into page text", () => {
+  const web = {
+    kind: "page",
+    id: "c1",
+    label: "S1",
+    source: { url: "https://example.com/aaaaaa", title: "Page", capturedAt: 1 },
+    blocks: [
+      { id: "p1", kind: "paragraph", level: null, text: "Passage aaaaaa" },
+      { id: "p2", kind: "paragraph", level: null, text: "Another passage" },
+    ],
+  } as unknown as ContextAttachment;
+
+  it("saves what it cites, reuses a source the page has, and drops made-up markers", () => {
+    const have = [source("aaaaaa")];
+    const { body, sources } = replyForPage(
+      "Old [S1.p1]. New [S1.p2]. Never sent [S9.p1]. Made up.[^zzzzzz]",
+      [web],
+      have,
+    );
+    expect(sources.map((s) => s.excerpt)).toEqual(["Another passage"]);
+    expect(body).toBe(`Old[^aaaaaa]. New[^${sources[0]?.id}]. Never sent . Made up.`);
+  });
+});

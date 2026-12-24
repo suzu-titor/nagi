@@ -1,162 +1,130 @@
+import type { PageSource } from "../../lib/contracts";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./limits";
 
-export type AutosaveStatus =
-  { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "error"; message: string };
+export type AutosaveStatus = "idle" | "saving" | "saved" | "failed";
 
 export interface NoteDraft {
   id: string;
-  /** The project the note belongs to, so a late retry still saves to it. */
+  /** The project the page belongs to, so a late retry still saves to it. */
   workspaceId: string;
   title: string;
   body: string;
+  /** Sources the text started to cite and that are not saved yet. */
+  addSources: PageSource[];
 }
 
 interface Buffer extends NoteDraft {
   generation: number;
   dirty: boolean;
+  /** Deleted pages are not saved, but their text is kept in case they come back. */
+  held: boolean;
 }
 
 export interface NoteAutosave {
-  load(draft: NoteDraft | null): Promise<void>;
-  change(patch: Partial<Pick<NoteDraft, "title" | "body">>): void;
-  current(): NoteDraft | null;
-  flush(): Promise<void>;
-  dispose(): Promise<void>;
+  /** Takes the newest text of any page, open or not. */
+  change(draft: Omit<NoteDraft, "addSources">, addSources?: PageSource[]): void;
+  /** The newest text, when this session has changed the page. Newer than any list. */
+  latest(id: string): NoteDraft | null;
+  /** True when nothing typed in this page is waiting to be saved. */
+  isSaved(id: string): boolean;
+  /** Saves one page now, or all of them. Failures are retried, never thrown. */
+  flush(id?: string): Promise<void>;
+  hold(id: string): void;
+  release(id: string): void;
+  /** Leaves out a source that was removed before it was saved. */
+  dropSource(id: string, sourceId: string): void;
 }
 
 export function createNoteAutosave(options: {
   delayMs?: number;
   retryMs?: number;
   save: (draft: NoteDraft) => Promise<unknown>;
-  onStatus?: (status: AutosaveStatus) => void;
-  onError?: (message: string) => void;
+  onStatus?: (id: string, status: AutosaveStatus) => void;
 }): NoteAutosave {
   const delayMs = options.delayMs ?? AUTOSAVE_DELAY_MS;
   const retryMs = options.retryMs ?? AUTOSAVE_RETRY_MS;
   const buffers = new Map<string, Buffer>();
-  let currentId: string | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
   let writing: Promise<void> = Promise.resolve();
-  let disposed = false;
 
-  function status(next: AutosaveStatus): void {
-    options.onStatus?.(next);
+  const waiting = (b: Buffer | undefined): b is Buffer => !!b?.dirty && !b.held;
+
+  function schedule(id: string, delay: number): void {
+    clearTimeout(timers.get(id));
+    timers.set(
+      id,
+      setTimeout(() => void persist(id), delay),
+    );
   }
 
-  function currentBuffer(): Buffer | null {
-    return currentId ? (buffers.get(currentId) ?? null) : null;
-  }
-
-  function schedule(id: string): void {
-    if (disposed) return;
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      void persist(id);
-    }, delayMs);
-  }
-
-  function scheduleRetry(): void {
-    if (disposed) return;
-    clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => {
-      for (const buffer of buffers.values()) if (buffer.dirty) void persist(buffer.id);
-    }, retryMs);
-  }
-
-  async function persist(id: string): Promise<void> {
-    const buffer = buffers.get(id);
-    if (!buffer?.dirty) return;
-    const { workspaceId, title, body } = buffer;
-    const snapshot: NoteDraft = { id, workspaceId, title, body };
-    const generation = buffer.generation;
-    if (currentId === id) status({ kind: "saving" });
-    writing = writing
-      .catch(() => {})
-      .then(async () => {
-        try {
-          await options.save(snapshot);
-          const latest = buffers.get(id);
-          if (latest && latest.generation === generation) {
-            latest.dirty = false;
-            if (currentId === id) status({ kind: "saved" });
-          } else if (latest?.dirty) {
-            schedule(id);
-          }
-        } catch (cause) {
-          const message =
-            cause instanceof Error ? cause.message : "This note could not be saved. Retrying.";
-          const latest = buffers.get(id);
-          if (latest) latest.dirty = true;
-          if (currentId === id) {
-            status({
-              kind: "error",
-              message:
-                "This note could not be saved. Your text is still here, and Nagi will retry.",
-            });
-          }
-          options.onError?.(message);
-          scheduleRetry();
-        }
-      });
-    await writing;
-  }
-
-  async function flushId(id: string | null): Promise<void> {
-    if (!id) return;
-    clearTimeout(timer);
-    const buffer = buffers.get(id);
-    if (buffer?.dirty) await persist(id);
-    else await writing.catch(() => {});
+  /** Writes go one at a time, so an older text can never land after a newer one. */
+  function persist(id: string): Promise<void> {
+    clearTimeout(timers.get(id));
+    writing = writing.then(async () => {
+      const buffer = buffers.get(id);
+      if (!waiting(buffer)) return;
+      const { workspaceId, title, body, generation } = buffer;
+      const addSources = [...buffer.addSources];
+      options.onStatus?.(id, "saving");
+      try {
+        await options.save({ id, workspaceId, title, body, addSources });
+        const sent = new Set(addSources.map((s) => s.id));
+        buffer.addSources = buffer.addSources.filter((s) => !sent.has(s.id));
+        if (buffer.generation === generation) {
+          buffer.dirty = false;
+          options.onStatus?.(id, "saved");
+        } else schedule(id, delayMs);
+      } catch {
+        options.onStatus?.(id, "failed");
+        schedule(id, retryMs);
+      }
+    });
+    return writing;
   }
 
   return {
-    async load(draft) {
-      const previous = currentId;
-      if (previous && previous !== draft?.id) await flushId(previous);
-      if (!draft) {
-        currentId = null;
-        status({ kind: "idle" });
-        return;
-      }
-      currentId = draft.id;
-      // Only this editor changes notes, so text it already holds is newer than
-      // any list or search result that arrives later.
-      if (buffers.has(draft.id)) {
-        if (buffers.get(draft.id)?.dirty) return;
-      } else {
-        buffers.set(draft.id, { ...draft, generation: 0, dirty: false });
-      }
-      status({ kind: "idle" });
+    change({ id, workspaceId, title, body }, addSources = []) {
+      const buffer = buffers.get(id) ?? { id, addSources: [], generation: 0, held: false };
+      const known = new Set(buffer.addSources.map((s) => s.id));
+      const added = addSources.filter((s) => !known.has(s.id));
+      // The same object stays in use, because a save may be holding on to it.
+      buffers.set(
+        id,
+        Object.assign(buffer, {
+          workspaceId,
+          title,
+          body,
+          addSources: [...buffer.addSources, ...added],
+          generation: buffer.generation + 1,
+          dirty: true,
+        }),
+      );
+      schedule(id, delayMs);
     },
-    change(patch) {
-      const buffer = currentBuffer();
-      if (!buffer) return;
-      if (patch.title !== undefined) buffer.title = patch.title;
-      if (patch.body !== undefined) buffer.body = patch.body;
-      buffer.dirty = true;
-      buffer.generation += 1;
-      status({ kind: "idle" });
-      schedule(buffer.id);
-    },
-    current() {
-      const buffer = currentBuffer();
+    latest(id) {
+      const buffer = buffers.get(id);
       if (!buffer) return null;
-      const { id, workspaceId, title, body } = buffer;
-      return { id, workspaceId, title, body };
+      const { workspaceId, title, body, addSources } = buffer;
+      return { id, workspaceId, title, body, addSources: [...addSources] };
     },
-    async flush() {
-      await flushId(currentId);
-      const pending = [...buffers.values()].filter((buffer) => buffer.dirty);
-      for (const buffer of pending) await persist(buffer.id);
+    isSaved: (id) => !buffers.get(id)?.dirty,
+    async flush(id) {
+      const ids = id ? [id] : [...buffers.values()].filter(waiting).map((b) => b.id);
+      await Promise.all(ids.map(persist));
     },
-    async dispose() {
-      disposed = true;
-      clearTimeout(timer);
-      clearTimeout(retryTimer);
-      const pending = [...buffers.values()].filter((buffer) => buffer.dirty);
-      for (const buffer of pending) await persist(buffer.id);
-      await writing.catch(() => {});
+    hold(id) {
+      const buffer = buffers.get(id);
+      if (buffer) buffer.held = true;
+    },
+    release(id) {
+      const buffer = buffers.get(id);
+      if (!buffer) return;
+      buffer.held = false;
+      if (buffer.dirty) schedule(id, 0);
+    },
+    dropSource(id, sourceId) {
+      const buffer = buffers.get(id);
+      if (buffer) buffer.addSources = buffer.addSources.filter((s) => s.id !== sourceId);
     },
   };
 }

@@ -1,0 +1,237 @@
+import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirror/commands";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { EditorSelection, EditorState, type Extension, Prec } from "@codemirror/state";
+import { drawSelection, EditorView, keymap, placeholder, tooltips } from "@codemirror/view";
+import { createEffect, onCleanup, onMount, untrack } from "solid-js";
+import { render } from "solid-js/web";
+import type { ContextAttachment, Note, PageSource } from "../../../lib/contracts";
+import { adoptRuns, openAsks, partOf, setFound, settle, startAsk } from "../asks";
+import { setEditorLink } from "../editor-link";
+import { PageProposal } from "../PageProposal";
+import { editPage, nameOf, pages, withLatest } from "../pages";
+import { asParagraphs, paragraphEnd } from "../passage";
+import { asked, askedAt, askedField, placeAsk, showAsks } from "./asked";
+import { marks, openAtCaret } from "./marks";
+import { menus } from "./menus";
+import { askHere, closeBar, selectionBar } from "./selection-bar";
+import { hostOf, type PageHost, pageData, setHost, setPageData, withSources } from "./state";
+
+/** Undo history, caret and followed passages of every page opened since launch. */
+const states = new Map<string, EditorState>();
+let shown: { view: EditorView; noteId: string } | null = null;
+
+/**
+ * Menus and the selection bar go into the pane, not the window: a web page next
+ * to it would cover them.
+ */
+const layer = document.createElement("div");
+layer.className = "nb-layer";
+
+const theme = EditorView.theme({
+  "&": { color: "var(--ink)", backgroundColor: "transparent", font: "var(--read)" },
+  "&.cm-focused": { outline: "none" },
+  ".cm-scroller": { font: "inherit", lineHeight: "inherit", overflow: "visible" },
+  ".cm-content": { padding: "0", caretColor: "var(--ink)" },
+  ".cm-line": { padding: "0" },
+  ".cm-cursor": { borderLeftColor: "var(--ink)", borderLeftWidth: "1.5px" },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground":
+    { background: "var(--press)" },
+  ".cm-placeholder": { color: "var(--ink-3)" },
+});
+
+const extensions: Extension = [
+  history(),
+  markdown({ base: markdownLanguage }),
+  pageData,
+  marks,
+  asked,
+  menus,
+  selectionBar,
+  drawSelection(),
+  Prec.high(
+    keymap.of([
+      { key: "Mod-j", run: askHere, preventDefault: true },
+      { key: "Mod-Enter", run: openAtCaret },
+      { key: "Escape", run: (view) => closeBar(view) || !!hostOf(view)?.escape() },
+    ]),
+  ),
+  keymap.of([...defaultKeymap, ...historyKeymap]),
+  EditorView.lineWrapping,
+  EditorView.contentAttributes.of({ "aria-label": "Page text", spellcheck: "true" }),
+  placeholder("Write here. Type / for actions, or @ to name a source or a page."),
+  tooltips({
+    parent: layer,
+    tooltipSpace: () => {
+      const pane = (layer.parentElement ?? document.body).getBoundingClientRect();
+      const { left, right, top, bottom } = pane;
+      return { left: left + 8, right: right - 8, top: top + 4, bottom: bottom - 8 };
+    },
+  }),
+  theme,
+  EditorView.updateListener.of((u) => {
+    if (u.docChanged) {
+      const added = u.transactions.flatMap((tr) => tr.annotation(withSources) ?? []);
+      hostOf(u.view)?.change(u.state.doc.toString(), added);
+    }
+    const now = u.state.field(askedField);
+    if (now !== u.startState.field(askedField)) for (const a of now) setFound(a.id, a.found);
+  }),
+];
+
+const create = (text: string) => EditorState.create({ doc: text, extensions });
+/** CodeMirror keeps line breaks as \n, whatever the saved text has. */
+const same = (state: EditorState, text: string) =>
+  state.doc.toString() === text.replace(/\r\n?/g, "\n");
+
+const insertion = (state: EditorState, at: number, text: string, sources: PageSource[]) => {
+  const insert = asParagraphs(state.doc.toString(), at, text);
+  const end = at + insert.trimEnd().length;
+  return state.update({
+    changes: { from: at, insert },
+    selection: EditorSelection.cursor(end),
+    annotations: [withSources.of(sources), isolateHistory.of("full")],
+    scrollIntoView: true,
+    userEvent: "input.insert",
+  });
+};
+
+setEditorLink({
+  hasCaret: (noteId) => states.has(noteId) || shown?.noteId === noteId,
+  clear: () => states.clear(),
+  insert(note, text, sources, where) {
+    const live = shown?.noteId === note.id ? shown.view : null;
+    const state = live?.state ?? states.get(note.id);
+    if (!state || !same(state, withLatest(note).body)) return false;
+    const at = where === "end" ? state.doc.length : state.selection.main.to;
+    const tr = insertion(state, at, text, sources);
+    if (live) live.dispatch(tr);
+    else {
+      states.set(note.id, tr.state);
+      editPage(note, { body: tr.state.doc.toString() }, sources);
+    }
+    return true;
+  },
+});
+
+/** The writing surface for one page at a time. It keeps each page's undo history. */
+export function PageEditor(props: {
+  note: Note;
+  /** The source whose passage is showing. */
+  active: string | null;
+  onSource: (source: PageSource, marker: HTMLElement | null) => void;
+  onOpenNote: (id: string) => void;
+  onOpenUrl: (url: string) => void;
+  onBuild: (attachment: ContextAttachment) => void;
+  onEscape: () => boolean;
+}) {
+  let host!: HTMLDivElement;
+  let view: EditorView | undefined;
+  let noteId = "";
+
+  const park = () => {
+    if (view && noteId) states.set(noteId, view.state);
+  };
+
+  /** Puts a finished reply into the text. One undo takes it out again. */
+  const use = (id: string, how: "replaced" | "inserted", body: string, sources: PageSource[]) => {
+    if (!view) return;
+    const place = askedAt(view.state, id);
+    if (!place) return;
+    if (how === "replaced") {
+      if (!place.found || view.state.sliceDoc(place.from, place.to) !== place.original) return;
+      view.dispatch({
+        changes: { from: place.from, to: place.to, insert: body },
+        selection: { anchor: place.from + body.length },
+        annotations: [withSources.of(sources), isolateHistory.of("full")],
+        scrollIntoView: true,
+        userEvent: "input.replace",
+      });
+    } else {
+      const at = paragraphEnd(view.state.doc.toString(), place.to);
+      view.dispatch(insertion(view.state, at, body, sources));
+    }
+    void settle(id, how);
+    view.focus();
+  };
+
+  const page: PageHost = {
+    note: () => props.note,
+    others: () => pages.filter((p) => p.id !== props.note.id),
+    change: (body, added) => editPage(props.note, { body }, added),
+    openSource: (id, marker) => {
+      const source = props.note.sources.find((s) => s.id === id);
+      if (source) props.onSource(source, marker);
+    },
+    openNote: (id) => props.onOpenNote(id),
+    ask: (from, action, span, text) => {
+      const original = from.state.sliceDoc(span.from, span.to);
+      const id = startAsk(props.note, action, original, text);
+      from.dispatch({ effects: placeAsk.of({ id, original, ...span }) });
+    },
+    build: (passage) => props.onBuild(partOf(props.note, passage)),
+    proposal: (id, into, from) =>
+      render(
+        () => (
+          <PageProposal
+            id={id}
+            note={props.note}
+            onUse={(how, body, sources) => use(id, how, body, sources)}
+            onDismiss={() => {
+              void settle(id, "dismissed");
+              from.focus();
+            }}
+            onSource={props.onSource}
+            onOpenNote={props.onOpenNote}
+            onOpenUrl={props.onOpenUrl}
+            onBuild={props.onBuild}
+          />
+        ),
+        into,
+      ),
+    escape: () => props.onEscape(),
+  };
+
+  onMount(() => {
+    const pane = host.closest(".notebook") ?? document.body;
+    pane.append(layer);
+    view = new EditorView({ parent: host });
+    setHost(view, page);
+  });
+  onCleanup(() => {
+    park();
+    if (shown?.view === view) shown = null;
+    view?.destroy();
+    layer.remove();
+  });
+
+  createEffect(() => {
+    const { id, body } = props.note;
+    if (!view) return;
+    if (noteId !== id) {
+      park();
+      const kept = states.get(id);
+      noteId = id;
+      shown = { view, noteId };
+      view.setState(kept && same(kept, body) ? kept : create(body));
+    } else if (!same(view.state, body)) {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
+    }
+  });
+  createEffect(() => {
+    props.note.id;
+    const titles = new Map(pages.map((p) => [p.id, nameOf(p)]));
+    const data = { sources: [...props.note.sources], titles, active: props.active };
+    view?.dispatch({ effects: setPageData.of(data) });
+  });
+  createEffect(() => {
+    const { id } = props.note;
+    adoptRuns(id);
+    const list = openAsks(id).map((a) => ({ id: a.id, original: a.original }));
+    untrack(() => view?.dispatch({ effects: showAsks.of(list) }));
+  });
+
+  return <div class="nb-editor" ref={host} />;
+}
+
+/** For tests: the live editor. */
+export const liveEditor = () => shown?.view ?? null;
