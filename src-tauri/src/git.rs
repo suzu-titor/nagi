@@ -89,6 +89,15 @@ fn command<'a>(at: impl Into<Checkout<'a>>) -> Command {
             // The agent's copy sits deep in the profile folder.
             "-c",
             "core.longPaths=true",
+            // Keep patches predictable regardless of the person's or repo's Git config.
+            "-c",
+            "diff.noprefix=false",
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "color.ui=false",
+            "-c",
+            "color.diff=false",
         ])
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -632,7 +641,7 @@ fn patch_of(copy: &Sandbox, paths: &[&str]) -> Result<Vec<u8>> {
             })
             .count();
         let (now, later) = rest.split_at(fits.max(1));
-        let mut args = diff_args(&["--binary", "--full-index", &copy.base, "--"]);
+        let mut args = diff_args(&["--no-color", "--binary", "--full-index", &copy.base, "--"]);
         args.extend(now);
         patch.extend(git(copy, &args)?);
         rest = later;
@@ -1330,5 +1339,37 @@ mod tests {
         // Nothing is left lying around next to the copy.
         let beside = fs::read_dir(r.copy.parent().unwrap()).unwrap().count();
         assert_eq!(beside, 2);
+    }
+
+    #[test]
+    fn accept_ignores_diff_noprefix_and_writes_only_the_chosen_path() {
+        let r = repo();
+        fs::create_dir(r.root.join("src")).unwrap();
+        fs::write(r.root.join("a.txt"), "same-original\n").unwrap();
+        fs::write(r.root.join("src/a.txt"), "same-original\n").unwrap();
+        git(&r.root, &["add", "-A"]).unwrap();
+        git(&r.root, &["commit", "-q", "-m", "nested"]).unwrap();
+        git(&r.root, &["config", "diff.noprefix", "true"]).unwrap();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        fs::write(s.root.join("src/a.txt"), "nested-agent\n").unwrap();
+
+        accept(&r.root, &s, &["src/a.txt".into()]).unwrap();
+        assert_eq!(text(r.root.join("a.txt")), "same-original\n");
+        assert_eq!(text(r.root.join("src/a.txt")), "nested-agent\n");
+    }
+
+    #[test]
+    fn accept_ignores_color_ui_always() {
+        let r = repo();
+        git(&r.root, &["config", "color.ui", "always"]).unwrap();
+        git(&r.root, &["config", "color.diff", "always"]).unwrap();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        fs::write(s.root.join("a.txt"), "coloured\n").unwrap();
+
+        let (files, shown) = proposal(&s, None).unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(!shown.contains('\u{1b}'));
+        accept(&r.root, &s, &["a.txt".into()]).unwrap();
+        assert_eq!(text(r.root.join("a.txt")), "coloured\n");
     }
 }
