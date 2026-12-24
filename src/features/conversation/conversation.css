@@ -58,6 +58,7 @@
   scrollbar-gutter: auto;
 }
 .cv[data-empty] .cv-column {
+  padding-inline: 20px;
   padding-bottom: 18px;
 }
 .cv[data-empty]:not([data-compact]) {

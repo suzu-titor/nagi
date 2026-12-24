@@ -34,6 +34,8 @@ md.inline.ruler.before("link", "cite", (state, silent) => {
   const match = REPLY_CITE.exec(rest) ?? NOTE_CITE.exec(rest);
   if (!match) return false;
   if (!silent) {
+    // A marker belongs to the word before it and never starts a line.
+    state.pending = state.pending.replace(/ +$/, "");
     for (const id of (match[1] as string).split(/\s*[,;]\s*/)) {
       const mark = cite(id);
       const { escapeHtml } = md.utils;
