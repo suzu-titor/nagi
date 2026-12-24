@@ -68,6 +68,8 @@ pub struct PageCapture {
 pub enum RevealStatus {
     Shown,
     Changed,
+    /// Open in a tab that is not on screen, where it cannot be searched.
+    Hidden,
     NotOpen,
 }
 
@@ -1517,6 +1519,26 @@ const REVEAL_FN: &str = r#"function(rawPieces) {
   }
 }"#;
 
+/// Keeps a page that is not on screen awake while it is read. It has no window
+/// to draw in, and goes back to rest afterwards unless it was opened meanwhile.
+struct Peek<'a>(&'a AppHandle, Webview, String);
+impl<'a> Peek<'a> {
+    fn begin(app: &'a AppHandle, w: &Webview, id: &str) -> Result<Self> {
+        native::action(w, native::Action::Peek)?;
+        Ok(Self(app, w.clone(), id.to_owned()))
+    }
+}
+impl Drop for Peek<'_> {
+    fn drop(&mut self) {
+        let b = self.0.state::<Browser>();
+        let _gate = b.gate();
+        let hidden = b.pages().get(&self.2).is_some_and(|p| p.hidden.is_some());
+        if hidden {
+            let _ = native::action(&self.1, native::Action::EndPeek);
+        }
+    }
+}
+
 #[tauri::command(async)]
 pub fn browser_read(
     app: AppHandle,
@@ -1524,29 +1546,34 @@ pub fn browser_read(
     id: String,
     scope: ReadScope,
 ) -> Result<Option<PageCapture>> {
-    let (before, w) = {
+    let (before, w, _peek) = {
         let b = app.state::<Browser>();
         let gate = b.gate();
         if b.is_closing(&id) || gate.as_deref() != Some(workspace_id.as_str()) {
             return Err(missing());
         }
-        let pages = b.pages();
-        if let Some(page) = pages.get(&id) {
+        let mut pages = b.pages();
+        if let Some(page) = pages.get_mut(&id) {
             if page.workspace_id != workspace_id {
                 return Err(missing());
-            }
-            if !page.live || page.hidden.is_some() {
-                return Err(not_live());
             }
             if page.error.is_some() {
                 return Err(AppError::Unreadable);
             }
             let w = view(&app, &id).map_err(|_| not_live())?;
+            let hidden = page.hidden.is_some();
+            if hidden {
+                page.wake(false);
+            }
             let instance = page.instance;
             let navigation = page.navigation;
             let fallback_url = page.url.clone();
             let ws = page.workspace_id.clone();
             drop(pages);
+            let peek = match hidden {
+                true => Some(Peek::begin(&app, &w, &id)?),
+                false => None,
+            };
             drop(gate);
             let live_url = w.url().map(|u| u.to_string()).unwrap_or(fallback_url);
             (
@@ -1557,6 +1584,7 @@ pub fn browser_read(
                     workspace_id: ws,
                 },
                 w,
+                peek,
             )
         } else {
             drop(pages);
@@ -1688,7 +1716,7 @@ pub fn browser_reveal(
     // WebView2 defers DevTools protocol callbacks while SetIsVisible(false).
     if !visible {
         return Ok(RevealResult {
-            status: RevealStatus::Changed,
+            status: RevealStatus::Hidden,
             tab_id: Some(matched_id),
         });
     }
