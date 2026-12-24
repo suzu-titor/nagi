@@ -165,7 +165,6 @@
   flex: none;
   display: grid;
   place-items: center;
-  padding-left: 12%;
   border-radius: 2px 3px 3px 2px;
   background: linear-gradient(90deg, rgb(0 0 0 / 0.2) 12.5%, transparent 12.5%) var(--cloth);
   color: var(--cloth-mark);
@@ -582,9 +581,15 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px 20px;
   }
+  /* The count goes under the title, so that the title has the width. */
   .lib-row {
-    grid-template-columns: 28px minmax(0, 1fr) auto;
-    gap: 12px;
+    grid-template-columns: 28px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    gap: 0 12px;
+  }
+  .lib-row > .nb-mini {
+    grid-row: span 2;
   }
   .lib-row .lib-day {
     display: none;

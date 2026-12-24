@@ -19,6 +19,8 @@ export function MiniCover(props: { notebook: Pick<Notebook, "color" | "symbol">;
       style={{
         width: `${width()}px`,
         height: `${height()}px`,
+        // Room for the spine. A percentage here would be taken from whatever holds the cover.
+        "padding-left": `${width() * 0.12}px`,
         "--stroke": stroke(width()),
       }}
     >
