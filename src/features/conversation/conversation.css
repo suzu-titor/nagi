@@ -1,6 +1,11 @@
 /* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by part, and none of the flagged pairs set the same property on one element */
-/* One column of text and one box to write in. Only the person's own words are filled. */
+/*
+ * One column of text and one box to write in. Only the person's own words are filled.
+ * All text starts on one line, 24px in, and so does the text inside a box: boxes reach
+ * past the column by their own padding.
+ */
 .cv {
+  --hang: 14px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -10,32 +15,27 @@
 .cv-scroll {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  /* Even gutters keep the text and the box below it on the same edges. */
-  scrollbar-gutter: stable both-edges;
+  overflow: hidden auto;
 }
+/* Measured against the pane, so a scrollbar cannot push the text off the box below it. */
 .cv-column,
 .cv-foot {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 0 20px;
+  width: 100cqi;
+  max-width: 768px;
+  margin-left: max(0px, (100cqi - 768px) / 2);
+  padding: 0 24px;
 }
 /* Only this scrolls when requests, chips and exact text need more than there is. */
 .cv-foot {
   flex: 0 1 auto;
   max-height: 88%;
-  overflow-y: auto;
+  overflow: hidden auto;
 }
 .cv-column {
   padding-block: 28px 32px;
 }
 .cv-foot {
-  padding-block: 8px 14px;
-}
-.cv[data-compact] .cv-column {
-  padding-inline: 10px;
+  padding: 8px calc(24px - var(--hang)) 12px;
 }
 .cv h3 {
   margin: 0;
@@ -59,10 +59,8 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  scrollbar-gutter: auto;
 }
 .cv[data-empty] .cv-column {
-  padding-inline: 20px;
   padding-bottom: 18px;
 }
 .cv[data-empty]:not([data-compact]) {
@@ -91,8 +89,8 @@
 }
 .cv-mine > p {
   max-width: 82%;
-  margin: 0;
-  padding: 10px 15px;
+  margin: 0 calc(var(--hang) * -1) 0 0;
+  padding: 10px var(--hang);
   border-radius: 18px 18px 6px;
   corner-shape: var(--curve);
   background: var(--said);
@@ -395,7 +393,7 @@
 /* Boxed, because these want a decision */
 .cv-ask,
 .cv-handover {
-  padding: 15px 18px 16px;
+  padding: 14px var(--hang);
   border-radius: var(--radius-l);
   corner-shape: var(--curve);
   background: var(--raised);
@@ -406,8 +404,8 @@
   gap: 10px;
   max-height: 45vh;
   /* Room for the shadow, which the scrolling edge would cut off. */
-  margin: -2px -12px 0;
-  padding: 2px 12px 12px;
+  margin: -2px -10px 0;
+  padding: 2px 10px 12px;
   overflow-y: auto;
 }
 .cv-ask:focus {
@@ -433,7 +431,7 @@
   user-select: text;
 }
 .cv-handover {
-  margin-top: 12px;
+  margin: 12px calc(var(--hang) * -1) 0;
 }
 .cv-handover textarea {
   width: 100%;
@@ -450,6 +448,32 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
+}
+.cv-actions [data-kind="quiet"] {
+  padding-inline: 10px;
+}
+.cv[data-compact] .cv-actions {
+  gap: 6px;
+}
+.cv[data-compact] .cv-actions .ui-button {
+  padding-inline: 12px;
+}
+.cv[data-compact] .cv-actions [data-kind="quiet"] {
+  padding-inline: 8px;
+}
+/*
+ * One dark button at a time, on what is most in the way: the message being written,
+ * then a request that holds up the work, then changes that can wait.
+ */
+.cv:has(.cv-ask) .cv-proposal [data-kind="primary"]:enabled,
+.cv:has(.cv-bar > [data-kind="primary"]:enabled)
+  :is(.cv-ask, .cv-proposal)
+  [data-kind="primary"]:enabled {
+  --rest: var(--fill);
+  --over: var(--fill-hover);
+  --down: var(--fill-press);
+  box-shadow: none;
+  color: var(--ink);
 }
 
 /* Proposed changes */
@@ -518,7 +542,7 @@
   display: block;
   width: 100%;
   min-height: 48px;
-  padding: 4px 6px;
+  padding: 4px;
   border: 0;
   outline: 0;
   background: none;
@@ -532,7 +556,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 6px;
+  margin: 6px 0 0 -5px;
 }
 .cv-bar > .ui-button {
   margin-left: auto;
@@ -569,18 +593,13 @@
 .cv-provider:disabled {
   color: var(--ink-3);
 }
-@container (max-width: 420px) {
+@container (max-width: 440px) {
   .cv-wide {
     display: none;
   }
-  /* Where a message goes is never cut off, so it gets a line of its own. */
+  /* Where a message goes is never cut off: a long name takes a line of its own. */
   .cv-bar {
     flex-wrap: wrap;
-  }
-  .cv-provider {
-    order: 1;
-    flex: 1 0 100%;
-    margin: 2px 0 0;
   }
   .cv-provider span {
     white-space: normal;
@@ -593,7 +612,7 @@
   gap: 4px 16px;
   align-items: center;
   min-height: 24px;
-  margin: 5px 11px 0;
+  margin: 5px var(--hang) 0;
   color: var(--ink-3);
   font-size: var(--text-s);
 }
@@ -604,11 +623,11 @@
   color: var(--ink-2);
 }
 .cv-check {
-  margin: 4px 6px;
+  margin: 4px;
   font-size: var(--text-s);
 }
 .cv-hint {
-  margin: 4px 6px;
+  margin: 4px;
   color: var(--ink-3);
   font-size: var(--text-s);
 }
@@ -617,8 +636,8 @@
   flex-wrap: wrap;
   gap: 2px 12px;
   margin: 0 0 10px;
-  padding: 10px 14px;
-  border-radius: var(--radius-m);
+  padding: 10px var(--hang);
+  border-radius: var(--radius-l);
   corner-shape: var(--curve);
   background: var(--track);
   color: var(--ink);

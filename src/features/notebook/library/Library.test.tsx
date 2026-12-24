@@ -145,20 +145,18 @@ describe("the books", () => {
       shelf("Lights and signals, 34 pages"),
       shelf("Night watch, 1 page"),
     ];
-    const tile = screen.getAllByRole("button", { name: "New notebook" }).at(-1) as HTMLElement;
-    expect([a, b, c, tile].map((el) => el.tabIndex)).toEqual([0, -1, -1, -1]);
+    expect([a, b, c].map((el) => el.tabIndex)).toEqual([0, -1, -1]);
     a.focus();
     key("ArrowRight");
     expect(document.activeElement).toBe(b);
+    // The row below has one book, which is the nearest one.
     key("ArrowDown");
-    expect(document.activeElement).toBe(tile);
-    key("ArrowLeft");
     expect(document.activeElement).toBe(c);
     key("ArrowUp");
     expect(document.activeElement).toBe(a);
     key("End");
-    expect(document.activeElement).toBe(tile);
-    expect([a, tile].map((el) => el.tabIndex)).toEqual([-1, 0]);
+    expect(document.activeElement).toBe(c);
+    expect([a, c].map((el) => el.tabIndex)).toEqual([-1, 0]);
     key("Home");
     expect(document.activeElement).toBe(a);
   });
@@ -307,7 +305,7 @@ describe("making and changing a notebook", () => {
 
   it("suggests a colour and a symbol that no other book has", async () => {
     await show();
-    fireEvent.click(screen.getAllByRole("button", { name: "New notebook" })[0] as HTMLElement);
+    fireEvent.click(shelf("New notebook"));
     expect((screen.getByRole("radio", { name: "Teal" }) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByRole("radio", { name: "Leaf" }) as HTMLInputElement).checked).toBe(true);
   });

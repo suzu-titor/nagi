@@ -2,7 +2,7 @@ import { For, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { Workspace } from "../../lib/contracts";
 import { Icon, Segmented } from "../../ui";
-import { focusComposer, newThread } from "../conversation";
+import { focusComposer, newThread, threadId } from "../conversation";
 import type { ShellController } from "./controller";
 import { attempt } from "./data";
 import { LAYOUTS } from "./layouts";
@@ -29,7 +29,12 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
       data-region="rail"
       style={props.width === null ? undefined : { width: `${props.width}px` }}
     >
-      <button type="button" class="bw-new" onClick={start}>
+      <button
+        type="button"
+        class="bw-new"
+        aria-current={threadId() ? undefined : "page"}
+        onClick={start}
+      >
         <Icon name="plus" />
         New conversation
       </button>

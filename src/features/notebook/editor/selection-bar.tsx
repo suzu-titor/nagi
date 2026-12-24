@@ -8,11 +8,12 @@ import { paragraphAround, type Span, trimmed } from "../passage";
 import type { Action } from "../requests";
 import { hostOf } from "./state";
 
-const ACTIONS: { action: Exclude<Action, "ask">; label: string }[] = [
-  { action: "rewrite", label: "Rewrite" },
-  { action: "explain", label: "Explain" },
-  { action: "summary", label: "Summarize" },
-  { action: "brief", label: "Turn into a brief" },
+/** One word each, so the bar stays short over the text. Their full names are for everyone who hovers or listens. */
+const ACTIONS: { action: Exclude<Action, "ask">; word: string; label: string }[] = [
+  { action: "rewrite", word: "Rewrite", label: "Rewrite" },
+  { action: "explain", word: "Explain", label: "Explain" },
+  { action: "summary", word: "Summarize", label: "Summarize" },
+  { action: "brief", word: "Brief", label: "Turn into a brief" },
 ];
 
 function Bar(props: { view: EditorView; span: Span; asking: boolean }) {
@@ -59,13 +60,14 @@ function Bar(props: { view: EditorView; span: Span; asking: boolean }) {
         fallback={
           <button
             type="button"
+            aria-label="Ask Nagi"
             title="Ask Nagi (Ctrl+J)"
             onClick={() => {
               setAsking(true);
               field?.focus();
             }}
           >
-            Ask Nagi
+            Ask
           </button>
         }
       >
@@ -91,21 +93,27 @@ function Bar(props: { view: EditorView; span: Span; asking: boolean }) {
       <Show when={!whole()}>
         <For each={ACTIONS}>
           {(a) => (
-            <button type="button" onClick={() => run(a.action)}>
-              {a.label}
+            <button
+              type="button"
+              aria-label={a.label}
+              title={a.word === a.label ? undefined : a.label}
+              onClick={() => run(a.action)}
+            >
+              {a.word}
             </button>
           )}
         </For>
         <button
           type="button"
-          title="Puts this part into an unsent build request"
+          aria-label="Build from this"
+          title="Build from this. Puts this part into an unsent build request"
           onClick={() => {
             const part = passage();
             closeBar(props.view);
             hostOf(props.view)?.build(part);
           }}
         >
-          Build from this
+          Build
         </button>
       </Show>
       <Show when={recipient()}>
@@ -133,7 +141,7 @@ const tooltip = (span: Span, asking: boolean): Tooltip => ({
     const dispose = render(() => <Bar view={view} span={span} asking={asking} />, dom);
     return {
       dom,
-      offset: { x: 0, y: 6 },
+      offset: { x: 0, y: 4 },
       mount: () => dom.querySelector("input")?.focus(),
       destroy: dispose,
     };

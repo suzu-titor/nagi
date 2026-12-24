@@ -297,30 +297,6 @@
 :is(.lib-grid, .lib-list) li:is(:hover, :focus-within) .lib-more {
   opacity: 1;
 }
-/* A place for a book, not a pretend one. */
-.lib-new {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  width: 100%;
-  aspect-ratio: 11 / 16;
-  padding: 15px 14px;
-  border: 1px dashed var(--control-line);
-  border-radius: 3px 7px 7px 3px;
-  color: var(--ink-2);
-  font-weight: 500;
-  text-align: left;
-}
-.lib-new:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.lib-new:active {
-  background: var(--press);
-}
-.lib-new .ui-icon {
-  margin-top: 1px;
-}
 
 /* List */
 .lib-list,
@@ -377,7 +353,16 @@
   overflow: hidden;
   color: var(--ink-3);
   font-size: var(--text-s);
+  text-align: right;
   white-space: nowrap;
+}
+/* The button takes the place of the date, so the date can end where the line does. */
+.lib-list .lib-more {
+  position: absolute;
+  right: 8px;
+}
+.lib-list li:is(:hover, :focus-within) .lib-day {
+  visibility: hidden;
 }
 
 /* Search results */
