@@ -135,15 +135,17 @@ export function screen(run) {
       if (!(await notebook.isVisible())) await button("Notebook").click();
       await notebook.waitFor();
     },
-    /** From the shelf, which lists books by name and number of pages. */
+    /** From the shelf, which lists books by name and number of pages. A book
+     * opens at the page last read, so the list may not be needed. */
     async openNote(title, book = "Notes") {
       await region("Notebooks")
         .getByRole("button", { name: new RegExp(`^${book}, `) })
         .click();
-      const row = page()
-        .getByRole("navigation", { name: "Pages" })
-        .getByRole("button", { name: title });
-      await row.click();
+      const list = page().getByRole("navigation", { name: "Pages" });
+      const shown = async () =>
+        (await self.noteTitle().isVisible()) && (await self.noteTitle().inputValue()) === title;
+      await until(async () => (await list.isVisible()) || (await shown()), "the book to open");
+      if (!(await shown())) await list.getByRole("button", { name: title }).click();
       await until(
         async () => (await self.noteTitle().inputValue()) === title,
         `the page "${title}"`,
