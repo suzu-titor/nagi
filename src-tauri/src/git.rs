@@ -162,6 +162,8 @@ pub fn diff(root: &Path, path: Option<&str>) -> Result<String> {
         );
         if tracked.is_err() {
             // An untracked file has no diff of its own; compare with nothing.
+            // A bare "-" is read by git diff --no-index as stdin, not a file.
+            let target = if p == "-" { "./-" } else { p };
             let out = command(root)
                 .args([
                     "diff",
@@ -171,7 +173,7 @@ pub fn diff(root: &Path, path: Option<&str>) -> Result<String> {
                     "--no-color",
                     "--",
                 ])
-                .args(["/dev/null", p])
+                .args(["/dev/null", target])
                 .output()
                 .map_err(missing)?;
             return match out.status.code() {
@@ -223,7 +225,9 @@ pub fn create_sandbox(root: &Path, at: &Path) -> Result<Sandbox> {
     let target = target.to_string_lossy();
     git(
         root,
-        &["worktree", "add", "--detach", "--quiet", &target, &base],
+        &[
+            "worktree", "add", "--detach", "--quiet", "--", &target, &base,
+        ],
     )?;
     Ok(Sandbox {
         root: at.to_path_buf(),
@@ -243,6 +247,7 @@ pub fn proposal(sandbox: &Sandbox) -> Result<(Vec<GitFile>, String)> {
             "--name-status",
             "-z",
             &sandbox.base,
+            "--",
         ],
     )?;
     let text = String::from_utf8_lossy(&raw);
@@ -263,6 +268,7 @@ pub fn proposal(sandbox: &Sandbox) -> Result<(Vec<GitFile>, String)> {
             "--no-renames",
             "--no-color",
             &sandbox.base,
+            "--",
         ],
     )?;
     Ok((files, clip(patch)))
@@ -319,7 +325,13 @@ pub fn discard(root: &Path, sandbox: &Sandbox) -> Result<()> {
     let target = plain(&sandbox.root);
     git(
         root,
-        &["worktree", "remove", "--force", &target.to_string_lossy()],
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            "--",
+            &target.to_string_lossy(),
+        ],
     )?;
     Ok(())
 }
@@ -388,6 +400,17 @@ mod tests {
             .unwrap()
             .contains("+new"));
         assert!(diff(&r.root, Some("../x")).is_err());
+    }
+
+    #[test]
+    fn diffs_untracked_files_with_dash_names() {
+        let r = repo();
+        fs::write(r.root.join("-"), "dash-body\n").unwrap();
+        fs::write(r.root.join("--flag"), "flag-body\n").unwrap();
+        assert!(diff(&r.root, Some("-")).unwrap().contains("+dash-body"));
+        assert!(diff(&r.root, Some("--flag"))
+            .unwrap()
+            .contains("+flag-body"));
     }
 
     #[test]

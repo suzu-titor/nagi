@@ -371,7 +371,7 @@ pub fn restore(store: &Store, workspace_id: &str, id: &str) -> Result<Note> {
 }
 
 fn reserved_stem(stem: &str) -> bool {
-    let head = stem.split('.').next().unwrap_or(stem);
+    let head = stem.split('.').next().unwrap_or(stem).trim_end_matches(' ');
     RESERVED_STEMS
         .iter()
         .any(|name| head.eq_ignore_ascii_case(name))
@@ -389,18 +389,18 @@ fn sanitize_filename(title: &str) -> String {
         }
     }
     let mut stem = out.trim().trim_end_matches(['.', ' ']).to_string();
+    if char_len(&stem) > MAX_FILENAME {
+        stem = stem.chars().take(MAX_FILENAME).collect();
+        stem = stem.trim_end_matches(['.', ' ']).to_string();
+    }
     if stem.is_empty() {
         stem = "Untitled".into();
     }
     if reserved_stem(&stem) {
-        stem = format!("Note {stem}");
-    }
-    if char_len(&stem) > MAX_FILENAME {
-        stem = stem.chars().take(MAX_FILENAME).collect();
-        stem = stem.trim_end_matches(['.', ' ']).to_string();
-        if stem.is_empty() {
-            stem = "Untitled".into();
-        }
+        let prefix = "Note ";
+        let limit = MAX_FILENAME.saturating_sub(prefix.len());
+        let clipped: String = stem.chars().take(limit).collect();
+        stem = format!("{prefix}{}", clipped.trim_end_matches(['.', ' ']));
     }
     stem
 }
@@ -811,6 +811,14 @@ mod tests {
         }
         let plain = "https://example.invalid/?author=ann&keyword=tea&monkey=1&page=2";
         assert_eq!(clean_source_url(plain).unwrap(), plain);
+    }
+
+    #[test]
+    fn sanitize_filename_catches_reserved_names_after_truncation_and_spaces() {
+        let padded = format!("CON{}x", " ".repeat(MAX_FILENAME));
+        assert_eq!(sanitize_filename(&padded), "Note CON");
+        assert_eq!(sanitize_filename("CON .txt"), "Note CON .txt");
+        assert!(char_len(&sanitize_filename(&format!("CON.{}", "a".repeat(120)))) <= MAX_FILENAME);
     }
 
     #[test]

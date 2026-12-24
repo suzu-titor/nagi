@@ -85,6 +85,29 @@ pub fn plain(path: &Path) -> PathBuf {
     }
 }
 
+const RESERVED_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+    "COM8", "COM9", "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+fn is_git_internal(name: &str) -> bool {
+    name.trim_end_matches(['.', ' '])
+        .eq_ignore_ascii_case(".git")
+        || name.to_ascii_lowercase().starts_with("git~")
+}
+
+fn is_reserved_name(name: &str) -> bool {
+    let trimmed = name.trim_end_matches(['.', ' ']);
+    let stem = trimmed
+        .split('.')
+        .next()
+        .unwrap_or(trimmed)
+        .trim_end_matches(' ');
+    RESERVED_NAMES
+        .iter()
+        .any(|reserved| stem.eq_ignore_ascii_case(reserved))
+}
+
 fn outside() -> AppError {
     AppError::Forbidden("That path is outside the project.".into())
 }
@@ -103,13 +126,14 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf> {
             Component::Normal(name) => {
                 // Git's own data can run code through hooks and config.
                 let plain = name.to_string_lossy();
-                if plain
-                    .trim_end_matches(['.', ' '])
-                    .eq_ignore_ascii_case(".git")
-                    || plain.to_ascii_lowercase().starts_with("git~")
-                {
+                if is_git_internal(&plain) {
                     return Err(AppError::Forbidden(
                         "Git's internal files are not editable here.".into(),
+                    ));
+                }
+                if is_reserved_name(&plain) {
+                    return Err(AppError::Forbidden(
+                        "That name is reserved by Windows.".into(),
                     ));
                 }
                 joined.push(name)
@@ -125,8 +149,16 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf> {
         existing = existing.parent().ok_or_else(outside)?;
     }
     let mut real = fs::canonicalize(existing).map_err(|_| outside())?;
-    if !real.starts_with(root) {
-        return Err(outside());
+    let rel_real = real.strip_prefix(root).map_err(|_| outside())?;
+    // Re-check after resolving links so an in-project link to `.git` is refused.
+    for part in rel_real.components() {
+        if let Component::Normal(name) = part {
+            if is_git_internal(&name.to_string_lossy()) {
+                return Err(AppError::Forbidden(
+                    "Git's internal files are not editable here.".into(),
+                ));
+            }
+        }
     }
     real.extend(missing.iter().rev());
     Ok(real)
@@ -305,6 +337,44 @@ mod tests {
             assert!(resolve(&root, bad).is_err(), "{bad} was allowed");
         }
         assert!(resolve(&root, ".gitignore").is_ok());
+    }
+
+    #[test]
+    fn refuses_reserved_windows_device_names() {
+        let (_dir, root) = project();
+        for bad in [
+            "CON",
+            "con.txt",
+            "sub/NUL",
+            "sub/aux.json",
+            "PRN.",
+            "LPT1 ",
+            "COM0.log",
+            "CON .md",
+        ] {
+            assert!(resolve(&root, bad).is_err(), "{bad} was allowed");
+        }
+        assert!(resolve(&root, "console.ts").is_ok());
+        assert!(resolve(&root, "sub/nullify.rs").is_ok());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_an_in_project_junction_to_git() {
+        let (dir, root) = project();
+        fs::create_dir_all(root.join(".git/hooks")).unwrap();
+        fs::write(root.join(".git/config"), "[core]\n").unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(dir.path().join("app").join("gitlink"))
+            .arg(dir.path().join("app").join(".git"))
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        assert!(resolve(&root, "gitlink/config").is_err());
+        assert!(resolve(&root, "gitlink/hooks/post-checkout").is_err());
+        assert!(write(&root, "gitlink/hooks/post-checkout", "evil", None).is_err());
+        assert!(!root.join(".git/hooks/post-checkout").exists());
     }
 
     #[cfg(windows)]

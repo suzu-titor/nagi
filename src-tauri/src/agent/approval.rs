@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
@@ -23,10 +24,11 @@ pub struct Question {
     pub input: Value,
 }
 
-/// Listens for one run. Dropping it does not stop the thread; `stop` does.
+/// Listens for one run. Dropping it stops the listener thread automatically.
 pub struct Listener {
     pub address: SocketAddr,
     pub token: String,
+    stopped: AtomicBool,
 }
 
 impl Listener {
@@ -69,10 +71,17 @@ impl Listener {
                 });
             }
         });
-        Ok(Self { address, token })
+        Ok(Self {
+            address,
+            token,
+            stopped: AtomicBool::new(false),
+        })
     }
 
     pub fn stop(&self) {
+        if self.stopped.swap(true, Ordering::AcqRel) {
+            return;
+        }
         if let Ok(mut s) = TcpStream::connect_timeout(&self.address, Duration::from_secs(1)) {
             let _ = writeln!(s, "{}", json!({ "token": self.token, "stop": true }));
         }
@@ -85,6 +94,12 @@ impl Listener {
             (ADDRESS, self.address.to_string()),
             (TOKEN, self.token.clone()),
         ]
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
@@ -200,6 +215,16 @@ mod tests {
         assert_eq!(relay(&l.address.to_string(), "guess", "Bash", &input), None);
         l.stop();
         assert_eq!(relay("127.0.0.1:1", "x", "Bash", &input), None);
+    }
+
+    #[test]
+    fn dropping_a_listener_stops_it() {
+        let l = Listener::start(|_| true).unwrap();
+        let address = l.address.to_string();
+        let token = l.token.clone();
+        drop(l);
+        let input = json!({});
+        assert_eq!(relay(&address, &token, "Bash", &input), None);
     }
 
     #[test]

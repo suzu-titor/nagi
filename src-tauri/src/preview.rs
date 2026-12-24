@@ -42,6 +42,15 @@ impl Previews {
         end(running);
     }
 
+    pub fn stop_if_pid(&self, workspace_id: &str, pid: u32) {
+        let mut map = self.lock();
+        if matches!(map.get(workspace_id), Some(Running::Command { pid: p }) if *p == pid) {
+            let running = map.remove(workspace_id);
+            drop(map);
+            end(running);
+        }
+    }
+
     pub fn stop_all(&self) {
         let all: Vec<_> = self.lock().drain().map(|(_, r)| r).collect();
         all.into_iter().for_each(|r| end(Some(r)));
@@ -109,6 +118,13 @@ fn load(root: &Path, target: &str) -> Option<(Vec<u8>, &'static str)> {
             format!("{relative}/index.html").trim_start_matches('/'),
         )
         .ok()?;
+    }
+    let rel_real = file.strip_prefix(root).ok()?;
+    if rel_real.components().any(|c| match c {
+        std::path::Component::Normal(name) => name.to_string_lossy().starts_with('.'),
+        _ => false,
+    }) {
+        return None;
     }
     Some((fs::read(&file).ok()?, mime(&file)))
 }
@@ -285,7 +301,7 @@ pub fn preview_start(
         .lock()
         .insert(workspace_id.clone(), Running::Command { pid });
     end(old);
-    wait_for_url(&lines).inspect_err(|_| previews.stop(&workspace_id))
+    wait_for_url(&lines).inspect_err(|_| previews.stop_if_pid(&workspace_id, pid))
 }
 
 #[tauri::command(async)]
@@ -351,6 +367,37 @@ mod tests {
         assert_eq!(find_url(vite).as_deref(), Some("http://localhost:5173/"));
         assert_eq!(find_url("docs at https://example.com"), None);
         assert_eq!(find_url("ready"), None);
+    }
+
+    #[test]
+    fn stop_if_pid_leaves_a_newer_preview_running() {
+        let previews = Previews::default();
+        previews
+            .lock()
+            .insert("w".into(), Running::Command { pid: 200 });
+        previews.stop_if_pid("w", 100);
+        assert!(matches!(
+            previews.lock().get("w"),
+            Some(Running::Command { pid: 200 })
+        ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_dotfile_reached_through_in_project_junction() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("app");
+        fs::create_dir_all(app.join(".secrets")).unwrap();
+        fs::write(app.join(".secrets/key.txt"), "top-secret").unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(app.join("public"))
+            .arg(app.join(".secrets"))
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        let root = fs::canonicalize(&app).unwrap();
+        assert!(load(&root, "/public/key.txt").is_none());
     }
 
     #[cfg(windows)]
