@@ -54,6 +54,13 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close,
+            notes::note_list,
+            notes::note_search,
+            notes::note_create,
+            notes::note_update,
+            notes::note_delete,
+            notes::note_restore,
+            notes::note_export,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
