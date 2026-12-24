@@ -40,7 +40,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       play(part, [{ translate: "0 8px" }, { translate: "0 0" }], "--t-space");
     }
   };
-  createEffect(on(() => shell.building(), arrive, { defer: true }));
+  const building = createMemo(() => shell.building());
+  createEffect(on(building, arrive, { defer: true }));
   onMount(() => {
     // Opening a project eases in. The first screen of a launch is just there.
     if (performance.now() > 3000) arrive();

@@ -139,7 +139,7 @@ function after(animation: Animation, done: () => void) {
  */
 export function leave(
   el: HTMLElement,
-  to: Keyframe,
+  to: Keyframe | Keyframe[],
   options: { time?: string; overlay?: boolean; ease?: string; origin?: string } = {},
 ): void {
   if (typeof el.animate !== "function" || !el.isConnected) return;
@@ -181,7 +181,7 @@ export function leave(
   keepScroll(el, copy);
 
   const time = options.time ?? "--t-pop-out";
-  const animation = play(copy, [from, to], time, {
+  const animation = play(copy, [from, ...[to].flat()], time, {
     ease: options.ease ?? "--ease-in",
     fill: "forwards",
   });

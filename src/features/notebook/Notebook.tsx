@@ -69,13 +69,15 @@ export function Notebook(props: {
     const pane = root.getBoundingClientRect();
     const dx = pane.left + pane.width * 0.3 - (from.left + from.width / 2);
     const dy = pane.top + pane.height * 0.4 - (from.top + from.height / 2);
+    const swung = (part: number, turn: number) =>
+      `perspective(1200px) translate(${dx * part}px, ${dy * part}px) scale(${1 + part / 2}) rotateY(${turn}deg)`;
     leave(
       book,
-      {
-        opacity: 0,
-        transform: `perspective(1200px) translate(${dx}px, ${dy}px) scale(1.5) rotateY(-80deg)`,
-      },
-      { time: "--t-book", ease: "--ease", origin: "0 50%" },
+      [
+        { opacity: 1, transform: swung(0.8, -25), offset: 0.55 },
+        { opacity: 0, transform: swung(1, -85) },
+      ],
+      { time: "--t-book", ease: "--ease-in-out", origin: "0 50%" },
     );
   };
   // Before the shelf is taken down, while the book can still be seen.
@@ -95,7 +97,10 @@ export function Notebook(props: {
         if (!!id === !!before) return;
         const next = root.querySelector(id ? ".nb-open" : ".nb-library");
         const from = id ? { opacity: 0, translate: "0 10px" } : { opacity: 0, scale: "1.02" };
-        if (next) play(next, [from, { opacity: 1, translate: "0 0", scale: "1" }], "--t-book");
+        const to = { opacity: 1, translate: "0 0", scale: "1" };
+        // The page lets the cover have the first moment. It can be used all the while.
+        const frames = id ? [from, { ...from, offset: 0.25 }, to] : [from, to];
+        if (next) play(next, frames, "--t-book");
       },
       { defer: true },
     ),

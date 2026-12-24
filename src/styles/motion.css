@@ -26,6 +26,7 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   /* A hair past the mark and back, for things that are pushed along. */
   --ease-spring: cubic-bezier(0.3, 1.2, 0.4, 1);
   --rise: 6px;
@@ -262,4 +263,12 @@
   ::view-transition-new(root) {
     animation-duration: var(--t-fade);
   }
+}
+
+/*
+ * A panel starts outside the window as it slides in. Clipping, unlike hiding,
+ * cannot be scrolled, so focusing something in it moves nothing else.
+ */
+.sh {
+  overflow: clip;
 }
