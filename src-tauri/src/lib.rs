@@ -10,10 +10,17 @@ pub mod store;
 pub mod terminal;
 pub mod workspace;
 
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        LazyLock,
+    },
+    time::{Duration, Instant},
+};
 use store::Store;
 use tauri::{
-    ipc::Invoke, webview::WebviewBuilder, window::WindowBuilder, LogicalPosition, LogicalSize,
-    Manager, WebviewUrl, Wry,
+    ipc::Invoke, webview::WebviewBuilder, window::WindowBuilder, AppHandle, Emitter,
+    LogicalPosition, LogicalSize, Manager, WebviewUrl, WindowEvent, Wry,
 };
 
 pub const MAIN_WINDOW: &str = "main";
@@ -34,7 +41,27 @@ fn guarded(
     }
 }
 
+/// How long the interface gets to save before Nagi closes regardless.
+const CLOSE_LIMIT: Duration = Duration::from_secs(4);
+
+static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// The interface is on screen. NAGI_READY_FILE lets the measuring script know.
+#[tauri::command]
+fn app_ready() {
+    if let Some(file) = std::env::var_os("NAGI_READY_FILE") {
+        let _ = std::fs::write(file, STARTED.elapsed().as_millis().to_string());
+    }
+}
+
+/// Called by the interface once everything is saved.
+#[tauri::command]
+fn app_quit(app: AppHandle) {
+    app.exit(0);
+}
+
 pub fn run() {
+    LazyLock::force(&STARTED);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_window(MAIN_WINDOW) {
@@ -48,6 +75,8 @@ pub fn run() {
         .manage(agent::Agents::default())
         .manage(preview::Previews::default())
         .invoke_handler(guarded(tauri::generate_handler![
+            app_ready,
+            app_quit,
             store::storage_recovery,
             workspace::workspace_list,
             workspace::workspace_open_folder,
@@ -64,6 +93,7 @@ pub fn run() {
             browser::tab_close,
             browser::tab_reopen,
             browser::tab_reorder,
+            browser::tab_set_pinned,
             browser::bookmark_list,
             browser::bookmark_add,
             browser::bookmark_remove,
@@ -99,6 +129,13 @@ pub fn run() {
             agent::agent_proposal,
             agent::agent_accept,
             agent::agent_reject,
+            notes::note_list,
+            notes::note_search,
+            notes::note_create,
+            notes::note_update,
+            notes::note_delete,
+            notes::note_restore,
+            notes::note_export,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -117,6 +154,22 @@ pub fn run() {
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(520.0, 420.0)
                 .build()?;
+            let (app_handle, closing) = (app.handle().clone(), AtomicBool::new(false));
+            window.on_window_event(move |event| {
+                let WindowEvent::CloseRequested { api, .. } = event else {
+                    return;
+                };
+                api.prevent_close();
+                if closing.swap(true, Ordering::Relaxed) {
+                    return;
+                }
+                let _ = app_handle.emit_to(UI_WEBVIEW, "app:closing", ());
+                let app = app_handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(CLOSE_LIMIT);
+                    app.exit(0);
+                });
+            });
             window.add_child(
                 WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
                     .data_directory(data.join("ui"))

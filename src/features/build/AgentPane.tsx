@@ -1,5 +1,4 @@
 import {
-  type Component,
   createEffect,
   createMemo,
   createResource,
@@ -14,6 +13,7 @@ import { produce, unwrap } from "solid-js/store";
 import { saveSession, session, setSession, workspace } from "../../lib/app-state";
 import type { AgentProvider, AgentRun, ContextAttachment } from "../../lib/contracts";
 import { AppError, call, on } from "../../lib/ipc";
+import { buildPrompt, ContextTray } from "../notebook";
 import { agent, answered, isActive, receive, showRuns } from "./agent-state";
 import { DiffView } from "./DiffView";
 import { refreshOpenFiles } from "./editor-state";
@@ -180,17 +180,7 @@ function Run(props: { run: AgentRun; onHandled: () => void }) {
   );
 }
 
-export interface AgentPaneProps {
-  /** Shows, adds and removes attachments, and previews the exact text sent. */
-  tray: Component<{
-    text: string;
-    attachments: ContextAttachment[];
-    onChange: (attachments: ContextAttachment[]) => void;
-  }>;
-  buildPrompt: (text: string, attachments: ContextAttachment[]) => string;
-}
-
-export function AgentPane(props: AgentPaneProps) {
+export function AgentPane(props: { onOpenUrl: (url: string) => void }) {
   const [providers, { refetch }] = createResource(() => call("agent_providers"));
   const [provider, setProvider] = createSignal<AgentProvider["id"] | null>(null);
   const [error, setError] = createSignal<string | null>(null);
@@ -266,7 +256,7 @@ export function AgentPane(props: AgentPaneProps) {
     setSending(true);
     setError(null);
     try {
-      const prompt = props.buildPrompt(text, unwrap(session.composer.attachments));
+      const prompt = buildPrompt(text, unwrap(session.composer.attachments));
       await call("agent_start", { workspaceId: id, provider: using.id, prompt });
       if (workspace()?.id !== id) return;
       setText("");
@@ -319,11 +309,17 @@ export function AgentPane(props: AgentPaneProps) {
               {error()}
             </p>
           </Show>
-          <props.tray
-            text={session.composer.text}
-            attachments={session.composer.attachments}
-            onChange={setAttachments}
-          />
+          <Show when={workspace()?.id}>
+            {(id) => (
+              <ContextTray
+                workspaceId={id()}
+                text={session.composer.text}
+                attachments={session.composer.attachments}
+                onAttachmentsChange={setAttachments}
+                onOpenUrl={props.onOpenUrl}
+              />
+            )}
+          </Show>
           <textarea
             aria-label="What should change?"
             placeholder="What should change?"

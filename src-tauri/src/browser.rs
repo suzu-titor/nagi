@@ -372,35 +372,6 @@ pub fn browser_focus_ui(app: AppHandle) -> Result<()> {
 pub fn browser_snapshot(app: AppHandle, id: String) -> Result<Option<String>> {
     native::snapshot(&view(&app, &id)?)
 }
-fn clean_source_url(raw: &str) -> Result<String> {
-    let mut url = web_url(raw)?;
-    let _ = url.set_username("");
-    let _ = url.set_password(None);
-    url.set_fragment(None);
-    let pairs: Vec<_> = url
-        .query_pairs()
-        .filter(|(k, _)| {
-            ![
-                "key",
-                "token",
-                "secret",
-                "password",
-                "code",
-                "auth",
-                "signature",
-                "session",
-            ]
-            .iter()
-            .any(|p| k.to_ascii_lowercase().contains(p))
-        })
-        .map(|(k, v)| (k.into_owned(), v.into_owned()))
-        .collect();
-    url.set_query(None);
-    if !pairs.is_empty() {
-        url.query_pairs_mut().extend_pairs(pairs);
-    }
-    Ok(url.into())
-}
 #[tauri::command(async)]
 pub fn browser_capture_selection(app: AppHandle, id: String) -> Result<Option<Value>> {
     let w = view(&app, &id)?;
@@ -432,10 +403,11 @@ pub fn browser_capture_selection(app: AppHandle, id: String) -> Result<Option<Va
     let mut chars = s.chars();
     let text: String = chars.by_ref().take(20000).collect();
     Ok(Some(
-        json!({"tabId":id,"text":text,"truncated":chars.next().is_some(),"source":{"url":clean_source_url(url.as_str())?,"title":title,"capturedAt":now_ms()}}),
+        json!({"tabId":id,"text":text,"truncated":chars.next().is_some(),"source":{"url":crate::notes::clean_source_url(url.as_str())?,"title":title,"capturedAt":now_ms()}}),
     ))
 }
 pub fn start(app: AppHandle) {
+    tabs::forget_previews(&app.state::<Store>());
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(15));
         let Ok(settings) = crate::workspace::preferences(&app.state::<Store>()) else {

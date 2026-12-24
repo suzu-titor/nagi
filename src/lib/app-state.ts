@@ -13,6 +13,9 @@ export const [session, setSession] = createStore<SessionState>(defaultSession())
 export const [tabs, setTabs] = createStore<Tab[]>([]);
 export const [runtime, setRuntime] = createStore<Record<string, TabRuntime>>({});
 
+/** The page showing the running preview. It is not one of the listed tabs. */
+export const [previewTabId, setPreviewTabId] = createSignal<string | null>(null);
+
 /**
  * Counts open overlays. Native pages always draw above the interface, so the
  * browser pane shows a still picture of the page while this is above zero.

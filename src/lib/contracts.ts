@@ -210,6 +210,9 @@ export interface AppErrorShape {
 
 /** Command name -> [arguments, result]. */
 export interface Commands {
+  app_ready: [undefined, null];
+  /** Closes Nagi. Call only after everything is saved. */
+  app_quit: [undefined, null];
   workspace_list: [undefined, Workspace[]];
   workspace_open_folder: [{ path: string }, Workspace];
   workspace_create_sample: [undefined, Workspace];
@@ -224,9 +227,11 @@ export interface Commands {
   settings_save: [{ settings: Settings }, null];
 
   tab_list: [{ workspaceId: string }, Tab[]];
-  tab_create: [{ workspaceId: string; url: string }, Tab];
+  /** Preview tabs are left out of tab_list and are never reopened. */
+  tab_create: [{ workspaceId: string; url: string; preview?: boolean }, Tab];
   tab_close: [{ id: string }, null];
   tab_reopen: [{ workspaceId: string }, Tab | null];
+  tab_set_pinned: [{ id: string; pinned: boolean }, null];
   tab_reorder: [{ workspaceId: string; ids: string[] }, null];
   bookmark_list: [{ workspaceId: string | null }, Bookmark[]];
   bookmark_add: [{ workspaceId: string | null; url: string; title: string }, Bookmark];
@@ -300,6 +305,8 @@ export interface Commands {
 
 /** Events emitted only to the trusted UI webview. */
 export interface Events {
+  /** The window is closing. Save, then call app_quit within four seconds. */
+  "app:closing": null;
   "browser:tab": TabRuntime;
   /** The user chose "Keep in Notebook" from a page's context menu. */
   "browser:capture": SelectionCapture;

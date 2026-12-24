@@ -1,5 +1,6 @@
 import { reconcile } from "solid-js/store";
 import {
+  previewTabId,
   saveSession,
   session,
   setRuntime,
@@ -84,7 +85,7 @@ export async function navigateInput(text: string) {
 }
 export async function attachBrowserEvents() {
   const offTab = await on("browser:tab", (page) => {
-    if (!tabs.some((t) => t.id === page.id)) return;
+    if (page.id !== previewTabId() && !tabs.some((t) => t.id === page.id)) return;
     setRuntime(page.id, reconcile(page));
     setTabs((t) => t.id === page.id, { url: page.url, title: page.title });
   });

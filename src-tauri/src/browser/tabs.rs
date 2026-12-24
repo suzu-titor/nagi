@@ -48,14 +48,19 @@ fn valid(url: &str) -> Result<String> {
 pub fn tab_list(store: State<'_, Store>, workspace_id: String) -> Result<Vec<Tab>> {
     let c = store.conn();
     let mut q = c.prepare(
-        "SELECT * FROM tabs WHERE workspace_id=? AND closed_at IS NULL ORDER BY position,rowid",
+        "SELECT * FROM tabs WHERE workspace_id=? AND closed_at IS NULL AND preview=0 ORDER BY position,rowid",
     )?;
     let rows = q.query_map([workspace_id], read)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 #[tauri::command(async)]
-pub fn tab_create(store: State<'_, Store>, workspace_id: String, url: String) -> Result<Tab> {
-    Ok(store.conn().query_row("INSERT INTO tabs(id,workspace_id,url,position,last_active_at) VALUES(?1,?2,?3,(SELECT coalesce(max(position)+1,0) FROM tabs WHERE workspace_id=?2),?4) RETURNING *",params![new_id(),workspace_id,valid(&url)?,now_ms()],read)?)
+pub fn tab_create(
+    store: State<'_, Store>,
+    workspace_id: String,
+    url: String,
+    preview: Option<bool>,
+) -> Result<Tab> {
+    Ok(store.conn().query_row("INSERT INTO tabs(id,workspace_id,url,position,last_active_at,preview) VALUES(?1,?2,?3,(SELECT coalesce(max(position)+1,0) FROM tabs WHERE workspace_id=?2),?4,?5) RETURNING *",params![new_id(),workspace_id,valid(&url)?,now_ms(),preview.unwrap_or(false)],read)?)
 }
 #[tauri::command(async)]
 pub fn tab_close(app: AppHandle, store: State<'_, Store>, id: String) -> Result<()> {
@@ -63,7 +68,22 @@ pub fn tab_close(app: AppHandle, store: State<'_, Store>, id: String) -> Result<
     let _gate = browser.gate();
     save_scroll(&app, &id);
     store.conn().execute("UPDATE tabs SET closed_at=max(?1,coalesce((SELECT max(closed_at)+1 FROM tabs),0)) WHERE id=?2 AND closed_at IS NULL",params![now_ms(),id])?;
+    store
+        .conn()
+        .execute("DELETE FROM tabs WHERE id=? AND preview=1", [&id])?;
     destroy(&app, &id)
+}
+/// Preview pages from an earlier session point at a server that is gone.
+pub(super) fn forget_previews(store: &Store) {
+    let _ = store.conn().execute("DELETE FROM tabs WHERE preview=1", []);
+}
+#[tauri::command(async)]
+pub fn tab_set_pinned(store: State<'_, Store>, id: String, pinned: bool) -> Result<()> {
+    store.conn().execute(
+        "UPDATE tabs SET pinned=? WHERE id=? AND closed_at IS NULL",
+        params![pinned, id],
+    )?;
+    Ok(())
 }
 #[tauri::command(async)]
 pub fn tab_reopen(
@@ -73,14 +93,14 @@ pub fn tab_reopen(
 ) -> Result<Option<Tab>> {
     let browser = app.state::<Browser>();
     let _gate = browser.gate();
-    Ok(store.conn().query_row("UPDATE tabs SET closed_at=NULL WHERE id=(SELECT id FROM tabs WHERE workspace_id=? AND closed_at IS NOT NULL ORDER BY closed_at DESC LIMIT 1) RETURNING *",[workspace_id],read).optional()?)
+    Ok(store.conn().query_row("UPDATE tabs SET closed_at=NULL WHERE id=(SELECT id FROM tabs WHERE workspace_id=? AND closed_at IS NOT NULL AND preview=0 ORDER BY closed_at DESC LIMIT 1) RETURNING *",[workspace_id],read).optional()?)
 }
 #[tauri::command(async)]
 pub fn tab_reorder(store: State<'_, Store>, workspace_id: String, ids: Vec<String>) -> Result<()> {
     let mut c = store.conn();
     let tx = c.transaction()?;
     let n: i64 = tx.query_row(
-        "SELECT count(*) FROM tabs WHERE workspace_id=? AND closed_at IS NULL",
+        "SELECT count(*) FROM tabs WHERE workspace_id=? AND closed_at IS NULL AND preview=0",
         [&workspace_id],
         |r| r.get(0),
     )?;
@@ -89,7 +109,7 @@ pub fn tab_reorder(store: State<'_, Store>, workspace_id: String, ids: Vec<Strin
         return Err(missing());
     }
     let mut positions = tx.prepare(
-        "SELECT position FROM tabs WHERE workspace_id=? AND closed_at IS NULL ORDER BY position",
+        "SELECT position FROM tabs WHERE workspace_id=? AND closed_at IS NULL AND preview=0 ORDER BY position",
     )?;
     let slots = positions
         .query_map([&workspace_id], |r| r.get::<_, i64>(0))?

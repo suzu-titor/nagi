@@ -10,6 +10,7 @@ import {
   resolveConflict,
   saveBuffer,
 } from "./buffers";
+import { projectChanged } from "./review-state";
 
 const [buffers, setBuffers] = createStore<Record<string, Buffer>>({});
 const [openError, setOpenError] = createSignal<string | null>(null);
@@ -106,6 +107,7 @@ export async function save(path: string): Promise<void> {
   if (!next || owner !== id) return;
   setBuffers(path, next);
   remember();
+  if (next.base.hash !== sent.base.hash) projectChanged();
 }
 
 export async function settleConflict(path: string, keep: "mine" | "disk"): Promise<void> {
