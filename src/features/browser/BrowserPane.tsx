@@ -97,7 +97,7 @@ export function BrowserPane(props: { tabId: string }) {
   }
   return (
     <div ref={pane} class="browser-pane">
-      <Show when={overlays() > 0 && snapshot()}>{(src) => <img src={src()} alt="" />}</Show>
+      <Show when={!error() && snapshot()}>{(src) => <img src={src()} alt="" />}</Show>
       <Show when={error()}>
         {(message) => (
           <div role="alert">
