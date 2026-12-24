@@ -24,6 +24,13 @@ export function Contents(props: {
   /** Where a dropped page would go: before this many others. */
   const [gap, setGap] = createSignal<number | null>(null);
   let list!: HTMLUListElement;
+  /** The row with the keyboard. Tab comes in at the open page. */
+  const [active, setActive] = createSignal<string | null>(null);
+  const stop = () => {
+    const wanted = [active(), props.current].find((id) => id && pages.some((p) => p.id === id));
+    return wanted ?? pages[0]?.id;
+  };
+  const focusRow = (at: number) => list.children[at]?.querySelector("button")?.focus();
 
   const over = (event: DragEvent) => {
     if (!dragged()) return;
@@ -50,17 +57,16 @@ export function Contents(props: {
   };
   /** Alt and an arrow key move a page, and the keyboard goes with it. */
   const key = (event: KeyboardEvent, note: Note, at: number) => {
-    const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-    if (!step) return;
+    const last = pages.length - 1;
+    const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: last }[event.key];
+    if (to === undefined || event.ctrlKey || event.shiftKey || event.metaKey) return;
     event.preventDefault();
-    if (!event.altKey) {
-      list.children[at + step]?.querySelector("button")?.focus();
-      return;
+    if (to < 0 || to > last) return;
+    if (!event.altKey) focusRow(to);
+    else if (event.key.startsWith("Arrow")) {
+      void movePage(note, props.book.id, to);
+      queueMicrotask(() => focusRow(to));
     }
-    const to = at + step;
-    if (to < 0 || to >= pages.length) return;
-    void movePage(note, props.book.id, to);
-    queueMicrotask(() => list.children[to]?.querySelector("button")?.focus());
   };
 
   return (
@@ -93,6 +99,8 @@ export function Contents(props: {
               <button
                 type="button"
                 class="nb-row"
+                // One row takes Tab; arrow keys reach the others.
+                tabIndex={stop() === note.id ? 0 : -1}
                 aria-current={note.id === props.current ? "page" : undefined}
                 aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                 title={nameOf(note)}
@@ -103,6 +111,8 @@ export function Contents(props: {
                   setTimeout(() => setDragged(note.id));
                 }}
                 onDragEnd={end}
+                onFocus={() => setActive(note.id)}
+                onBlur={() => setActive(null)}
                 onKeyDown={(event) => key(event, note, at())}
                 onContextMenu={(event) => openMenu(event, `Page: ${nameOf(note)}`, pageMenu(note))}
                 onClick={() => props.onOpen(note.id)}

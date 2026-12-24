@@ -48,7 +48,10 @@ export function SourceList(props: {
     const now = props.showing;
     if (!now || (now.result !== "changed" && now.result !== "failed")) return;
     toggle(true);
-    list?.querySelector(`[data-source="${now.id}"]`)?.scrollIntoView({ block: "nearest" });
+    // The list may only be on its way.
+    requestAnimationFrame(() =>
+      list?.querySelector(`[data-source="${now.id}"]`)?.scrollIntoView({ block: "nearest" }),
+    );
   });
   const sorted = () => {
     const place = (s: PageSource) => props.numbers.get(s.id) ?? Number.MAX_SAFE_INTEGER;

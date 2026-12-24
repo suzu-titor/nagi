@@ -1,17 +1,15 @@
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  type JSX,
-  lazy,
-  on,
-  onCleanup,
-  Show,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, lazy, on, Show } from "solid-js";
 import { session } from "../../lib/app-state";
 import type { ContextAttachment, Note, Notebook, PageSource } from "../../lib/contracts";
+import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, type MenuItem, openMenu, showToast } from "../../ui";
-import { noteToAttachment, prepareBuild, reveal, stopReveal } from "../conversation";
+import {
+  hasAttachmentDrag,
+  noteToAttachment,
+  prepareBuild,
+  reveal,
+  stopReveal,
+} from "../conversation";
 import { isSafeOpenUrl, MarkdownText } from "../markdown";
 import { adoptRuns, openAsks, startAsk } from "./asks";
 import { Contents, dragPage } from "./Contents";
@@ -173,6 +171,13 @@ function Sheet(
     head: (children: JSX.Element) => JSX.Element;
   },
 ) {
+  /** A page row belongs in its list or the conversation. Here it would be typed in as its title. */
+  const notHere = (event: DragEvent) => {
+    if (!hasAttachmentDrag(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+  };
   const [reading, setReading] = createSignal(false);
   const [showing, setShowing] = createSignal<Showing | null>(null);
   const numbers = createMemo(() => numbered(props.note.body, props.note.sources));
@@ -186,11 +191,12 @@ function Sheet(
       (id) => {
         setShowing(null);
         lit = null;
+        // Read now: this page may be too short for where the last one was, and that scrolls too.
+        const at = scrolls.get(id) ?? 0;
         requestAnimationFrame(() => {
-          scroller.scrollTop = scrolls.get(id) ?? 0;
+          scroller.scrollTop = at;
         });
         if (props.fresh) queueMicrotask(() => title.focus({ preventScroll: true }));
-        onCleanup(() => scrolls.set(id, scroller.scrollTop));
       },
     ),
   );
@@ -229,10 +235,18 @@ function Sheet(
     setShowing(null);
     return true;
   };
-  const toPage = (id: string) => {
-    const here = pages.find((p) => p.id === id);
-    if (here) openPage(here.notebookId, id);
-    else showToast("That page is not in this notebook.");
+  const toPage = async (id: string) => {
+    const { workspaceId, id: from } = props.note;
+    try {
+      const there =
+        pages.find((p) => p.id === id) ??
+        (await call("note_list", { workspaceId, notebookId: null })).find((p) => p.id === id);
+      if (session.openNoteId !== from) return;
+      if (there) openPage(there.notebookId, id);
+      else showToast("That page is not in this project any more.");
+    } catch (cause) {
+      tell(cause, "The page could not be opened.");
+    }
   };
   const build = (item: ContextAttachment) => {
     prepareBuild([item]);
@@ -282,7 +296,13 @@ function Sheet(
           <IconButton icon="more" label="More for this page" class="nb-more" onClick={more} />
         </>,
       )}
-      <div class="nb-scroll" ref={scroller}>
+      <div
+        class="nb-scroll"
+        ref={scroller}
+        onScroll={() => scrolls.set(props.note.id, scroller.scrollTop)}
+        on:dragover={{ handleEvent: notHere, capture: true }}
+        on:drop={{ handleEvent: notHere, capture: true }}
+      >
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: the text itself takes the keyboard */}
         <article
           class="nb-sheet"
@@ -314,7 +334,7 @@ function Sheet(
                 note={props.note}
                 active={showing()?.id ?? null}
                 onSource={(source, marker) => void show(source, marker)}
-                onOpenNote={toPage}
+                onOpenNote={(id) => void toPage(id)}
                 onOpenUrl={props.onOpenUrl}
                 onBuild={build}
                 onEscape={clear}
@@ -325,7 +345,7 @@ function Sheet(
               class="nb-text"
               source={props.note.body}
               onOpenUrl={props.onOpenUrl}
-              onOpenNote={toPage}
+              onOpenNote={(id) => void toPage(id)}
               cite={lookup(numbers(), props.note.sources)}
               onCite={(id, marker) => {
                 const source = props.note.sources.find((s) => s.id === id);
