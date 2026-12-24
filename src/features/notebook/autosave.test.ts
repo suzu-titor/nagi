@@ -78,4 +78,17 @@ describe("createNoteAutosave", () => {
     await vi.advanceTimersByTimeAsync(5);
     expect(save).toHaveBeenCalledOnce();
   });
+
+  it("knows which pages are still not saved after a flush, but not deleted ones", async () => {
+    const save = vi.fn(async ({ id }: NoteDraft) => {
+      if (id !== "a") throw new Error("disk full");
+    });
+    const autosave = createNoteAutosave({ delayMs: 10, save });
+    for (const id of ["a", "b", "c"]) autosave.change(draft(id, "typed"));
+    expect(autosave.unsaved().map((d) => d.id)).toEqual(["a", "b", "c"]);
+    await autosave.flush();
+    expect(autosave.unsaved().map((d) => d.id)).toEqual(["b", "c"]);
+    autosave.hold("c");
+    expect(autosave.unsaved().map((d) => d.id)).toEqual(["b"]);
+  });
 });
