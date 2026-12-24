@@ -251,11 +251,12 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         let (handle, tab) = (app.clone(), id.clone());
         core.add_NewWindowRequested(
             &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
-                if !is_current(&handle, &tab, instance) {
-                    return Ok(());
-                }
                 if let Some(a) = args {
+                    // Refused first, whatever happens next.
                     a.SetHandled(true)?;
+                    if !is_current(&handle, &tab, instance) {
+                        return Ok(());
+                    }
                     let mut user = BOOL::default();
                     a.IsUserInitiated(&mut user)?;
                     if user.as_bool() {

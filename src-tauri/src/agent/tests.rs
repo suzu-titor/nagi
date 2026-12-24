@@ -148,6 +148,18 @@ fn a_restart_stops_old_runs_without_starting_them() {
     assert!(runs(&store, "other").unwrap().is_empty());
 }
 
+#[test]
+fn a_restart_removes_approval_settings_but_not_working_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("nagi.db")).unwrap();
+    let runs = dir.path().join("runs");
+    std::fs::create_dir_all(runs.join("a")).unwrap();
+    std::fs::write(runs.join("a.mcp.json"), "{}").unwrap();
+    recover(&store).unwrap();
+    assert!(runs.join("a").exists());
+    assert!(!runs.join("a.mcp.json").exists());
+}
+
 #[cfg(windows)]
 #[test]
 fn version_probe_returns_trimmed_output() {
