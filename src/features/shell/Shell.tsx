@@ -2,7 +2,7 @@ import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { type Command, CommandPalette, modalOpen, play } from "../../ui";
-import { previewFrom, previewRun } from "../build";
+import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
@@ -58,10 +58,12 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     }),
   );
 
-  // Decided changes lose their copy, so the preview goes back to the project.
+  // Decided changes lose their copy, so the preview goes back to the project. A run
+  // of another conversation is not loaded here, which says nothing about it.
   createEffect(() => {
     const id = previewRun();
-    if (id && runById(id)?.review !== "open") void previewFrom(null);
+    const run = id ? runById(id) : undefined;
+    if (run && run.review !== "open") leaveProposal();
   });
 
   /**
@@ -112,10 +114,13 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     const next = all[(at + by + all.length) % all.length];
     const page = next?.dataset.page;
     if (page) void call("browser_focus", { id: page }).catch(() => next.focus());
+    // Panels keep hidden parts, which can't take the keyboard.
+    const first = (what: string) =>
+      [...(next?.querySelectorAll<HTMLElement>(what) ?? [])].find((el) => el.offsetParent !== null);
     // A conversation is entered at its message box, not at the first button in a reply.
     const target =
-      next?.querySelector<HTMLElement>(".cv-composer textarea") ??
-      next?.querySelector<HTMLElement>(
+      first(".cv-composer textarea") ??
+      first(
         'input, [contenteditable="true"], textarea, [aria-current="page"], button:not(:disabled)',
       );
     (page ? next : (target ?? next))?.focus();
