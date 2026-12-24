@@ -200,6 +200,7 @@ export function HandOver(props: { run: AgentRun; onDone: () => void }) {
       </div>
       <textarea
         ref={box}
+        class="ui-field"
         rows={3}
         aria-label="Task for the helper"
         placeholder="What should the helper do?"

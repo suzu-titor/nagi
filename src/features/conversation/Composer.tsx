@@ -63,6 +63,7 @@ function PasteBox(props: { onDone: () => void }) {
     <div class="cv-paste">
       <textarea
         ref={box}
+        class="ui-field"
         rows={4}
         aria-label="Text to add"
         placeholder="Paste text from a PDF, a video transcript or anywhere else"
