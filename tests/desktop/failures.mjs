@@ -102,7 +102,7 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
   await scenario("with no agent installed, Send is off and typing still works", async () => {
     await inProject({ agent: false });
     await view.showConversation();
-    await view.composer().getByText("No assistant is ready.").waitFor();
+    await view.composer().getByText("No provider is ready.").waitFor();
     await view.box().fill("Keep this text");
     assert.ok(await view.send().isDisabled());
     await run.shot("no agent");
