@@ -64,9 +64,9 @@ the first start after a reboot will be slower.
 ## Known limits
 
 - Windows 11 only.
-- An agent's copy leaves out new files that look like secrets (such as `.env` or
-  `.pem`), are over 5 MB, or number more than 2,000. Ignored files, including
-  installed dependencies, are never copied.
+- An agent's copy leaves out ignored files (including installed dependencies),
+  submodule contents, and new files that are locked, over 5 MB or look like
+  secrets, such as `.env` or `credentials.json`.
 - Claude Code is tested with a real account. Codex support has not been tested
   against the real service.
 - A sleeping tab with back and forward history, typed text or embedded frames

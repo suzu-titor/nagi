@@ -42,6 +42,9 @@ fn command(dir: &Path) -> Command {
             "core.hooksPath=/dev/null",
             "-c",
             "core.quotePath=false",
+            // The agent's copy sits deep in the profile folder.
+            "-c",
+            "core.longPaths=true",
         ])
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -202,44 +205,67 @@ const MAX_NEW_FILE: u64 = 5 * 1024 * 1024;
 /// Names that usually hold a password or a key.
 fn looks_secret(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
-    let example = [".example", ".sample", ".template"]
-        .iter()
-        .any(|end| name.ends_with(end));
-    let env = name == ".env" || name.starts_with(".env.") || name.ends_with(".env");
-    (env && !example)
-        || [".pem", ".key", ".pfx", ".p12", ".kdbx", ".ppk"]
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((&name, ""));
+    let example = ["example", "sample", "template"].contains(&extension);
+    if (name == ".env" || name.starts_with(".env.") || extension == "env") && !example {
+        return true;
+    }
+    if ["pem", "key", "pfx", "p12", "kdbx", "ppk", "jks", "keystore"].contains(&extension) {
+        return true;
+    }
+    // Data files only, so source such as `secrets.ts` still reaches the agent.
+    let data = ["", "json", "yml", "yaml", "toml", "ini", "txt", "xml"].contains(&extension);
+    let named = ["secret", "secrets", "credential", "credentials"].contains(&stem)
+        || ["service-account", "service_account", "client_secret"]
             .iter()
-            .any(|end| name.ends_with(end))
-        || ["id_rsa", "id_ed25519", "id_ecdsa", ".npmrc", ".netrc"].contains(&name.as_str())
+            .any(|start| stem.starts_with(start));
+    (data && named)
+        || [
+            "id_rsa",
+            "id_dsa",
+            "id_ecdsa",
+            "id_ed25519",
+            ".npmrc",
+            ".netrc",
+            "_netrc",
+            ".pypirc",
+            ".pgpass",
+            ".git-credentials",
+            "kubeconfig",
+        ]
+        .contains(&name.as_str())
 }
 
-/// Files Git does not track or ignore yet. A very long list means a folder that
-/// should have been ignored, so none of it is taken.
+/// Files Git neither tracks nor ignores yet. Leaves out likely secrets, large
+/// files, files another program has locked, and anything reached through a link
+/// that leaves the project.
 fn new_files(root: &Path) -> Result<Vec<String>> {
     let raw = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
-    let files: Vec<String> = String::from_utf8_lossy(&raw)
-        .split('\0')
-        .filter(|p| !p.is_empty() && !p.ends_with('/') && !looks_secret(p))
+    let text = String::from_utf8_lossy(&raw);
+    let listed: Vec<&str> = text.split('\0').filter(|p| !p.is_empty()).collect();
+    if listed.len() > MAX_NEW_FILES {
+        return Err(AppError::Unavailable(format!(
+            "This project has {} files that Git neither tracks nor ignores. Add generated folders to .gitignore, then try again.",
+            listed.len()
+        )));
+    }
+    Ok(listed
+        .into_iter()
+        .filter(|p| !p.ends_with('/') && !looks_secret(p) && resolve(root, p).is_ok())
         .filter(|p| {
-            std::fs::symlink_metadata(root.join(p))
-                .is_ok_and(|m| m.is_file() && m.len() <= MAX_NEW_FILE)
+            let path = root.join(p);
+            std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= MAX_NEW_FILE)
+                && std::fs::File::open(&path).is_ok()
         })
         .map(Into::into)
-        .collect();
-    Ok(if files.len() > MAX_NEW_FILES {
-        Vec::new()
-    } else {
-        files
-    })
+        .collect())
 }
 
-/// Adds new files on top of `base` through a throwaway index, so the user's own
-/// index never changes.
-fn with_new_files(root: &Path, base: &str, index: &Path) -> Result<String> {
+/// Saves the project as it is now in a commit that no branch points to. Works
+/// in a copy of the index, so the user's own staging never changes, and it also
+/// works in the middle of a merge.
+fn snapshot(root: &Path, head: &str, index: &Path) -> Result<String> {
     let files = new_files(root)?;
-    if files.is_empty() {
-        return Ok(base.into());
-    }
     let run = |args: &[&str], input: &[u8]| -> Result<String> {
         let mut child = command(root)
             .args(["-c", "user.name=nagi"])
@@ -258,18 +284,29 @@ fn with_new_files(root: &Path, base: &str, index: &Path) -> Result<String> {
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     };
     let made = (|| {
-        run(&["read-tree", base], b"")?;
-        run(
-            &[
-                "--literal-pathspecs",
-                "add",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ],
-            files.join("\0").as_bytes(),
-        )?;
+        let current = root.join(git_line(root, &["rev-parse", "--git-path", "index"])?);
+        if current.exists() {
+            std::fs::copy(current, index)?;
+        } else {
+            run(&["read-tree", head], b"")?;
+        }
+        run(&["add", "--update"], b"")?;
+        if !files.is_empty() {
+            run(
+                &[
+                    "--literal-pathspecs",
+                    "add",
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                ],
+                files.join("\0").as_bytes(),
+            )?;
+        }
         let tree = run(&["write-tree"], b"")?;
-        run(&["commit-tree", &tree, "-p", base, "-m", "nagi"], b"")
+        if tree == git_line(root, &["rev-parse", &format!("{head}^{{tree}}")])? {
+            return Ok(head.into());
+        }
+        run(&["commit-tree", &tree, "-p", head, "-m", "nagi"], b"")
     })();
     let _ = std::fs::remove_file(index);
     made
@@ -288,19 +325,7 @@ pub fn create_sandbox(root: &Path, at: &Path) -> Result<Sandbox> {
             "Open the top folder of this Git repository to use the agent.".into(),
         ));
     }
-    let dirty = command(root)
-        .args([
-            "-c",
-            "user.name=nagi",
-            "-c",
-            "user.email=nagi@localhost.invalid",
-        ])
-        .args(["stash", "create"])
-        .output()
-        .map_err(missing)?;
-    let dirty = String::from_utf8_lossy(&checked(dirty)?).trim().to_string();
-    let base = if dirty.is_empty() { head } else { dirty };
-    let base = with_new_files(root, &base, &at.with_extension("index"))?;
+    let base = snapshot(root, &head, &at.with_extension("index"))?;
     let target = plain(at);
     let target = target.to_string_lossy();
     git(
@@ -534,6 +559,8 @@ mod tests {
             (".env", "TOKEN=x\n"),
             (".env.example", "TOKEN=\n"),
             ("deploy.pem", "x\n"),
+            ("credentials.json", "x\n"),
+            ("secrets.ts", "export {}\n"),
             (".gitignore", "ignored.txt\n"),
             ("ignored.txt", "x\n"),
         ] {
@@ -543,10 +570,16 @@ mod tests {
         let before = git(&r.root, &["status", "--porcelain", "-z"]).unwrap();
 
         let s = create_sandbox(&r.root, &r.copy).unwrap();
-        for name in ["src/naïve new.txt", "--flag", "staged.txt", ".env.example"] {
+        for name in [
+            "src/naïve new.txt",
+            "--flag",
+            "staged.txt",
+            ".env.example",
+            "secrets.ts",
+        ] {
             assert!(s.root.join(name).exists(), "{name}");
         }
-        for name in [".env", "deploy.pem", "ignored.txt"] {
+        for name in [".env", "deploy.pem", "credentials.json", "ignored.txt"] {
             assert!(!s.root.join(name).exists(), "{name}");
         }
         assert!(!r.copy.with_extension("index").exists());
@@ -563,6 +596,79 @@ mod tests {
         assert_eq!(text(r.root.join("src/naïve new.txt")), "finished\n");
         discard(&r.root, &s).unwrap();
         assert_eq!(text(r.root.join("staged.txt")), "staged\n");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_copy_leaves_out_linked_folders_and_locked_files() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let r = repo();
+        let outside = r.root.parent().unwrap().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("private.txt"), "private\n").unwrap();
+        assert!(Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(plain(&r.root.join("link")))
+            .arg(plain(&outside))
+            .output()
+            .unwrap()
+            .status
+            .success());
+        fs::write(r.root.join("locked.txt"), "busy\n").unwrap();
+        fs::write(r.root.join("fine.txt"), "ok\n").unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(r.root.join("locked.txt"))
+            .unwrap();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        drop(held);
+        assert!(s.root.join("fine.txt").exists());
+        assert!(!s.root.join("locked.txt").exists());
+        assert!(!s.root.join("link").exists());
+    }
+
+    #[test]
+    fn the_copy_works_mid_merge_and_with_files_marked_for_adding() {
+        let r = repo();
+        let index = r.root.join(".git/index");
+        fs::write(r.root.join("later.txt"), "later\n").unwrap();
+        git(&r.root, &["add", "-N", "later.txt"]).unwrap();
+        fs::remove_file(r.root.join("b.txt")).unwrap();
+        let before = fs::read(&index).unwrap();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        assert_eq!(text(s.root.join("later.txt")), "later\n");
+        assert!(!s.root.join("b.txt").exists());
+        assert_eq!(fs::read(&index).unwrap(), before);
+        discard(&r.root, &s).unwrap();
+        git(&r.root, &["reset", "-q", "--hard"]).unwrap();
+
+        git(&r.root, &["switch", "-qc", "side"]).unwrap();
+        fs::write(r.root.join("a.txt"), "side\n").unwrap();
+        git(&r.root, &["commit", "-qam", "side"]).unwrap();
+        git(&r.root, &["switch", "-q", "main"]).unwrap();
+        fs::write(r.root.join("a.txt"), "main\n").unwrap();
+        git(&r.root, &["commit", "-qam", "main"]).unwrap();
+        assert!(git(&r.root, &["merge", "-q", "side"]).is_err());
+        let before = fs::read(&index).unwrap();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        assert!(text(s.root.join("a.txt")).contains("<<<<<<<"));
+        assert_eq!(fs::read(&index).unwrap(), before);
+        fs::write(s.root.join("a.txt"), "both\n").unwrap();
+        accept(&r.root, &s, &["a.txt".into()]).unwrap();
+        assert_eq!(text(r.root.join("a.txt")), "both\n");
+    }
+
+    #[test]
+    fn a_flood_of_new_files_is_explained() {
+        let r = repo();
+        fs::create_dir(r.root.join("generated")).unwrap();
+        for n in 0..=MAX_NEW_FILES {
+            fs::write(r.root.join(format!("generated/{n}")), "").unwrap();
+        }
+        let e = create_sandbox(&r.root, &r.copy).unwrap_err();
+        assert!(e.to_string().contains(".gitignore"));
+        assert!(!r.copy.exists());
     }
 
     #[test]

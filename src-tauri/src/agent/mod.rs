@@ -436,15 +436,16 @@ pub fn recover(store: &Store) -> Result<()> {
          WHERE state IN ('running', 'waiting')",
         [],
     )?;
-    // A run that ended with Nagi could not remove its approval settings.
+    // A run that ended with Nagi could not remove its temporary files.
     for file in std::fs::read_dir(store.1.join("runs"))
         .into_iter()
         .flatten()
         .flatten()
     {
         let path = file.path();
-        if path.to_string_lossy().ends_with(".mcp.json") {
-            let _ = std::fs::remove_file(path);
+        let name = path.to_string_lossy();
+        if name.ends_with(".mcp.json") || name.ends_with(".index") {
+            let _ = std::fs::remove_file(&path);
         }
     }
     Ok(())
