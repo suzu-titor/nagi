@@ -7,7 +7,15 @@ import type {
   NoteTarget,
   PageSource,
 } from "../../lib/contracts";
-import { askNow, noteToAttachment, runById, runs, setOutcome, toNote } from "../conversation";
+import {
+  askNow,
+  conversation,
+  noteToAttachment,
+  runById,
+  runs,
+  setOutcome,
+  toNote,
+} from "../conversation";
 import { canUse, draft, loadProviders, providers } from "../conversation/state";
 import { CITE, citedIn, fitted } from "./cite";
 import { nameOf, tell } from "./pages";
@@ -58,9 +66,9 @@ export const openAsks = (noteId: string) =>
     return a.runId === null || runById(a.runId)?.target?.outcome === "open";
   });
 
-/** Finds the replies in the open conversation that belong to a page, also after a restart. */
+/** Finds the replies that belong to a page, whatever conversation they are in, also after a restart. */
 export function adoptRuns(noteId: string): void {
-  for (const run of runs()) {
+  for (const run of [...runs(), ...conversation.aside]) {
     const target = run.target;
     if (target?.noteId !== noteId || target.outcome !== "open") continue;
     if (asks.some((a) => a.runId === run.id)) continue;

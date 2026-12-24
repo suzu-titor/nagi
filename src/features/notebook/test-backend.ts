@@ -50,6 +50,8 @@ export function backend(books: Notebook[], notes: Note[]) {
   const holds = new Map<string, { when: "before" | "after"; until: Promise<void> }>();
   const calls: { command: string; args: Record<string, unknown> }[] = [];
   let serial = 0;
+  let threads = 0;
+  const threadOf = (run: AgentRun) => run.threadId ?? "t1";
   const theNote = (id: unknown) => {
     const found = notes.find((n) => n.id === id);
     if (!found) throw new AppError("not_found", "That page no longer exists.");
@@ -123,12 +125,22 @@ export function backend(books: Notebook[], notes: Note[]) {
         models: [],
       },
     ],
-    thread_list: () => [],
-    thread_create: (a) => ({ id: "t1", workspaceId: a.workspaceId, parentThreadId: null }),
-    thread_open: () => ({
-      thread: { id: "t1", workspaceId: "w1", parentThreadId: null },
+    thread_list: (a) =>
+      [...new Set(runs.map(threadOf))].map((id) => ({
+        id,
+        workspaceId: a.workspaceId,
+        title: id,
+        parentThreadId: null,
+        state: runs.findLast((r) => threadOf(r) === id)?.state ?? null,
+      })),
+    thread_create: (a) => {
+      threads += 1;
+      return { id: `t${threads}`, workspaceId: a.workspaceId, parentThreadId: null };
+    },
+    thread_open: (a) => ({
+      thread: { id: a.threadId, workspaceId: a.workspaceId, parentThreadId: null },
       draft: { text: "", attachments: [], mode: "ask", provider: null, model: null, left: [] },
-      runs,
+      runs: runs.filter((r) => threadOf(r) === a.threadId),
       helpers: [],
     }),
     ask_start: (a) => {

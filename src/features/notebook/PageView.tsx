@@ -20,6 +20,7 @@ import { pageMenu } from "./page-menu";
 import { createPage, editPage, loadedNotebook, nameOf, openPage, pages, tell } from "./pages";
 import { SaveState } from "./SaveState";
 import { type Showing, SourceList } from "./SourceList";
+import { findWaitingReplies } from "./waiting";
 
 // CodeMirror is large, so it loads with the first page.
 const PageEditor = lazy(async () => ({
@@ -201,6 +202,7 @@ function Sheet(
     ),
   );
   meetProviders();
+  findWaitingReplies();
   // Replies wait here even while the page is only being read.
   createEffect(() => adoptRuns(props.note.id));
 
