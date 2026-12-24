@@ -1,4 +1,3 @@
-import { createSignal } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import type { Note, SelectionCapture } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
@@ -7,9 +6,6 @@ import { charCount, MAX_TITLE_CHARS } from "./limits";
 import { createPage, openPage } from "./pages";
 
 const MAX_EXCERPT_CHARS = 2_000;
-
-/** The latest kept page. */
-export const [keptNote, setKeptNote] = createSignal<Note | null>(null);
 
 export function passageToMarkdown(text: string): string {
   const lines = text.replace(/\r\n?/g, "\n").trimEnd().split("\n");
@@ -25,7 +21,10 @@ export function titleFromPassage(text: string): string {
   return title || "Kept passage";
 }
 
-/** Makes a page in the open notebook from a passage the native host captured. */
+/**
+ * Makes a page in the open notebook from a passage the native host captured. A page that
+ * is open stays open, because someone may be writing in it.
+ */
 export async function keepSelection(capture: SelectionCapture): Promise<Note> {
   const current = workspace();
   if (!current) throw new AppError("invalid", "Open a project before keeping a passage.");
@@ -38,7 +37,7 @@ export async function keepSelection(capture: SelectionCapture): Promise<Note> {
     body: `${passageToMarkdown(capture.text)}[^${id}]\n`,
     sources: [{ ...capture.source, id, excerpt }],
   });
-  if (workspace()?.id === current.id) openPage(note.notebookId, note.id);
-  setKeptNote(note);
+  const free = workspace()?.id === current.id && !session.openNoteId;
+  if (free) openPage(note.notebookId, note.id);
   return note;
 }

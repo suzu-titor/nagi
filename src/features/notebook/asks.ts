@@ -7,8 +7,17 @@ import type {
   NoteTarget,
   PageSource,
 } from "../../lib/contracts";
-import { askNow, noteToAttachment, runById, runs, setOutcome, toNote } from "../conversation";
-import { CITE, citedIn } from "./cite";
+import {
+  askNow,
+  conversation,
+  noteToAttachment,
+  runById,
+  runs,
+  setOutcome,
+  toNote,
+} from "../conversation";
+import { canUse, draft, loadProviders, providers } from "../conversation/state";
+import { CITE, citedIn, fitted } from "./cite";
 import { nameOf, tell } from "./pages";
 import { type Action, REQUESTS } from "./requests";
 
@@ -29,6 +38,19 @@ export interface PageAsk {
   request: Parameters<typeof askNow>[0] | null;
 }
 
+/** The name of who gets a question from a page, as `askNow` chooses it. Null when it is not known. */
+export function recipient(): string | null {
+  const chosen = draft().provider;
+  const using = providers()?.find((p) => (chosen ? p.id === chosen : canUse(p, "ask")));
+  return using?.name ?? null;
+}
+export const providerName = (id: AgentRun["provider"]) =>
+  providers()?.find((p) => p.id === id)?.name ?? null;
+/** Finds out who can answer, so it can be said before anything is sent. */
+export function meetProviders(): void {
+  if (!providers()) void loadProviders().catch(() => {});
+}
+
 const [asks, setAsks] = createStore<PageAsk[]>([]);
 
 export { asks };
@@ -44,9 +66,9 @@ export const openAsks = (noteId: string) =>
     return a.runId === null || runById(a.runId)?.target?.outcome === "open";
   });
 
-/** Finds the replies in the open conversation that belong to a page, also after a restart. */
+/** Finds the replies that belong to a page, whatever conversation they are in, also after a restart. */
 export function adoptRuns(noteId: string): void {
-  for (const run of runs()) {
+  for (const run of [...runs(), ...conversation.aside]) {
     const target = run.target;
     if (target?.noteId !== noteId || target.outcome !== "open") continue;
     if (asks.some((a) => a.runId === run.id)) continue;
@@ -152,19 +174,9 @@ export function replyForPage(
   have: readonly PageSource[],
 ): { body: string; sources: PageSource[] } {
   const made = toNote(text, context);
-  const added: PageSource[] = [];
-  const same = (a: PageSource) => (b: PageSource) => a.url === b.url && a.excerpt === b.excerpt;
-  const body = made.body.replace(CITE, (marker, id: string) => {
-    if (have.some((s) => s.id === id) || added.some((s) => s.id === id)) return marker;
-    const source = made.sources.find((s) => s.id === id);
-    if (!source) return "";
-    // The same passage keeps one number however often it is cited.
-    const twin = source.excerpt ? [...have, ...added].find(same(source)) : undefined;
-    if (twin) return `[^${twin.id}]`;
-    added.push({ ...unwrap(source) });
-    return marker;
-  });
-  return { body, sources: added };
+  const known = new Set([...have, ...made.sources].map((s) => s.id));
+  const body = made.body.replace(CITE, (marker, id: string) => (known.has(id) ? marker : ""));
+  return fitted(body, made.sources, have);
 }
 
 /** For tests. */

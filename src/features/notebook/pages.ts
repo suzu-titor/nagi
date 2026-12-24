@@ -6,30 +6,38 @@
 import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
 import { createSignal } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
-import { saveSession, session, setSession } from "../../lib/app-state";
+import { saveSession, session, setSession, workspace } from "../../lib/app-state";
 import type { CoverColor, CoverSymbol, Note, Notebook, PageSource } from "../../lib/contracts";
 import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { type AutosaveStatus, createNoteAutosave } from "./autosave";
+import { uncovered } from "./cite";
 
 export const [notebooks, setNotebooks] = createStore<Notebook[]>([]);
 /** In page order, with the text as it reads now. */
 export const [pages, setPages] = createStore<Note[]>([]);
 /** The notebook whose pages are loaded. */
 export const [loadedNotebook, setLoadedNotebook] = createSignal<string | null>(null);
-const [statuses, setStatuses] = createStore<Record<string, AutosaveStatus>>({});
+const [statuses, setStatuses] = createStore<
+  Record<string, { status: AutosaveStatus; why: string }>
+>({});
 
-export const saveStatus = (id: string): AutosaveStatus => statuses[id] ?? "idle";
+export const saveStatus = (id: string): AutosaveStatus => statuses[id]?.status ?? "idle";
+/** Why a page is not saved, as whole sentences. Empty when there is nothing to say. */
+export const saveProblem = (id: string): string => statuses[id]?.why ?? "";
 export const nameOf = (item: { title: string }) => item.title.trim() || "Untitled";
-export const openPageNow = () => pages.find((p) => p.id === session.openNoteId) ?? null;
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 const autosave = createNoteAutosave({
   save: async (draft) => {
     const saved = await call("note_update", { ...draft });
     setPages((p) => p.id === saved.id, "updatedAt", saved.updatedAt);
   },
-  onStatus: (id, status) => setStatuses(id, status),
+  onStatus: (id, status, cause) => {
+    const why = cause instanceof AppError ? sentence(cause.message.trim()) : "";
+    setStatuses(id, { status, why });
+  },
 });
 onFlush(() => autosave.flush());
 
@@ -37,6 +45,15 @@ export const flushPages = (id?: string) => autosave.flush(id);
 export const isSaved = (id: string) => autosave.isSaved(id);
 /** How many pages have text that is not saved, in any project. Ask after a flush. */
 export const unsavedPages = (): number => autosave.unsaved().length;
+
+/**
+ * Every source seen since launch. A marker that is pasted into another page, or comes back
+ * with an undo, brings its source along from here.
+ */
+const seen = new Map<string, PageSource>();
+const learn = (sources: readonly PageSource[]) => {
+  for (const s of sources) seen.set(s.id, { ...unwrap(s) });
+};
 
 const merged = (have: PageSource[], more: PageSource[]) => [
   ...have,
@@ -64,7 +81,9 @@ const [loadedProject, setLoadedProject] = createSignal<string | null>(null);
 export { loadedProject };
 
 let bookLoads = 0;
+/** Does nothing for a project that is not open, as after a change that came from the one before. */
 export async function loadNotebooks(workspaceId: string): Promise<void> {
+  if (workspace()?.id !== workspaceId) return;
   bookLoads += 1;
   const mine = bookLoads;
   const list = await call("notebook_list", { workspaceId });
@@ -74,13 +93,21 @@ export async function loadNotebooks(workspaceId: string): Promise<void> {
 }
 
 let pageLoads = 0;
+/** The number of the load that is under way, if any. */
+let pageLoad = 0;
 export async function loadPages(workspaceId: string, notebookId: string): Promise<void> {
   pageLoads += 1;
   const mine = pageLoads;
-  const list = await call("note_list", { workspaceId, notebookId });
-  if (mine !== pageLoads) return;
-  setPages(reconcile(list.map(withLatest), { key: "id" }));
-  setLoadedNotebook(notebookId);
+  pageLoad = mine;
+  try {
+    const list = await call("note_list", { workspaceId, notebookId });
+    if (mine !== pageLoads) return;
+    for (const page of list) learn(page.sources);
+    setPages(reconcile(list.map(withLatest), { key: "id" }));
+    setLoadedNotebook(notebookId);
+  } finally {
+    if (pageLoad === mine) pageLoad = 0;
+  }
 }
 
 /** Forgets what is on screen. Unsaved text is still being saved. */
@@ -116,11 +143,14 @@ export function editPage(
   addSources: PageSource[] = [],
 ): void {
   const next = { ...withLatest(unwrap(note)), ...patch };
-  autosave.change(next, addSources);
-  setPages((p) => p.id === note.id, {
-    ...patch,
-    ...(addSources.length ? { sources: merged(next.sources, addSources) } : {}),
-  });
+  learn(addSources);
+  const sources = merged(next.sources, addSources);
+  if (patch.body !== undefined) {
+    sources.push(...uncovered(patch.body, sources).flatMap((id) => seen.get(id) ?? []));
+  }
+  const added = sources.slice(next.sources.length);
+  autosave.change(next, added);
+  setPages((p) => p.id === note.id, { ...patch, ...(added.length ? { sources } : {}) });
 }
 
 export async function createPage(request: {
@@ -131,13 +161,68 @@ export async function createPage(request: {
   sources?: PageSource[];
 }): Promise<Note> {
   const note = await call("note_create", { body: "", sources: [], ...request });
-  if (note.notebookId === loadedNotebook()) setPages(pages.length, note);
-  else if (note.notebookId === session.openNotebookId) {
+  const { workspaceId, notebookId } = note;
+  const shown = notebookId === loadedNotebook();
+  // A list that arrived meanwhile may have it already.
+  if (shown && !pages.some((p) => p.id === note.id)) setPages(pages.length, note);
+  if (notebookId === session.openNotebookId && (pageLoad || !shown)) {
     // A list that is on its way may have left before this page existed.
-    await loadPages(note.workspaceId, note.notebookId).catch(() => {});
+    await loadPages(workspaceId, notebookId).catch(() => {});
   }
   void loadNotebooks(note.workspaceId).catch(() => {});
   return note;
+}
+
+interface Deleted {
+  what: "page" | "notebook";
+  title: string;
+  workspaceId: string;
+  /** Returns the page that is back, if it was one. */
+  restore: () => Promise<Note | null>;
+}
+let deleted: Deleted[] = [];
+let canUndo = () => false;
+
+const many = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+function inWords(items: Deleted[]): string {
+  if (items.length === 1) return `“${items[0]?.title}”`;
+  const kinds = (["notebook", "page"] as const).flatMap((what) => {
+    const n = items.filter((d) => d.what === what).length;
+    return n ? [many(n, what)] : [];
+  });
+  return kinds.join(" and ");
+}
+
+/** One Undo brings back everything that was deleted while its message was still there. */
+function offerUndo(items: Deleted[], problem?: string): void {
+  const all = canUndo() ? [...deleted, ...items] : items;
+  deleted = all;
+  canUndo = showToast(problem ?? `Deleted ${inWords(all)}`, {
+    key: "deleted",
+    error: problem !== undefined,
+    action: { label: problem ? "Try again" : "Undo", run: () => void bringBack(all) },
+  });
+}
+
+async function bringBack(items: Deleted[]): Promise<void> {
+  const left: Deleted[] = [];
+  let why = "";
+  let last: Note | null = null;
+  // Last first, so it ends where the deleting began.
+  for (const item of [...items].reverse()) {
+    try {
+      const page = await item.restore();
+      if (page && page.notebookId === loadedNotebook()) last = page;
+    } catch (cause) {
+      left.unshift(item);
+      if (cause instanceof AppError) why = ` ${sentence(cause.message)}`;
+    }
+  }
+  for (const id of new Set(items.map((d) => d.workspaceId))) void loadNotebooks(id).catch(() => {});
+  if (left.length) offerUndo(left, `Could not bring back ${inWords(left)}.${why}`);
+  if (!last) return;
+  await loadPages(last.workspaceId, last.notebookId).catch(() => {});
+  if (loadedNotebook() === last.notebookId) openPage(last.notebookId, last.id);
 }
 
 export async function deletePage(note: Note): Promise<void> {
@@ -157,21 +242,12 @@ export async function deletePage(note: Note): Promise<void> {
     openPage(notebookId, (pages[at] ?? pages[at - 1])?.id ?? null);
   }
   void loadNotebooks(workspaceId).catch(() => {});
-  showToast(`Deleted “${title}”`, {
-    action: {
-      label: "Undo",
-      run: () =>
-        void call("note_restore", { workspaceId, id })
-          .then(async (back) => {
-            autosave.release(id);
-            void loadNotebooks(workspaceId).catch(() => {});
-            if (loadedNotebook() !== back.notebookId) return;
-            await loadPages(workspaceId, back.notebookId);
-            openPage(back.notebookId, id);
-          })
-          .catch((cause) => tell(cause, "The page could not be brought back.")),
-    },
-  });
+  const restore = async () => {
+    const back = await call("note_restore", { workspaceId, id });
+    autosave.release(id);
+    return back;
+  };
+  offerUndo([{ what: "page", title, workspaceId, restore }]);
 }
 
 /** Puts a page at a place in its notebook, or into another one. */
@@ -238,6 +314,12 @@ export async function removeSource(note: Note, source: PageSource): Promise<void
 export async function exportPages(workspaceId: string, notebookId: string | null): Promise<void> {
   try {
     await autosave.flush();
+    const behind = autosave.unsaved().find((d) => d.workspaceId === workspaceId);
+    if (behind) {
+      const problem = `“${nameOf(behind)}” has text that is not saved, so nothing was exported.`;
+      showToast(`${problem} ${saveProblem(behind.id)}`.trim(), { error: true });
+      return;
+    }
     const directory = await chooseFolder({
       directory: true,
       multiple: false,
@@ -278,23 +360,23 @@ export async function updateNotebook(book: Notebook, cover: Cover): Promise<void
 export async function deleteNotebook(book: Notebook): Promise<void> {
   const { id, workspaceId } = book;
   const title = nameOf(book);
+  let inside: Note[];
   try {
     // Typing in one of its pages must be there again after an undo.
     await autosave.flush();
+    inside = await call("note_list", { workspaceId, notebookId: id });
     await call("notebook_delete", { workspaceId, id });
   } catch (cause) {
     tell(cause, "The notebook could not be deleted.");
     return;
   }
+  for (const page of inside) autosave.hold(page.id);
   setNotebooks((all) => all.filter((b) => b.id !== id));
   if (session.openNotebookId === id) openPage(null, null);
-  showToast(`Deleted “${title}”`, {
-    action: {
-      label: "Undo",
-      run: () =>
-        void call("notebook_restore", { workspaceId, id })
-          .then(() => loadNotebooks(workspaceId))
-          .catch((cause) => tell(cause, "The notebook could not be brought back.")),
-    },
-  });
+  const restore = async () => {
+    await call("notebook_restore", { workspaceId, id });
+    for (const page of inside) autosave.release(page.id);
+    return null;
+  };
+  offerUndo([{ what: "notebook", title, workspaceId, restore }]);
 }

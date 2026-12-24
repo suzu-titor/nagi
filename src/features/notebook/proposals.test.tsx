@@ -11,9 +11,10 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 
 import { setSession, setWorkspace } from "../../lib/app-state";
 import type { AgentRun, ContextAttachment } from "../../lib/contracts";
+import { flushAll } from "../../lib/flush";
 import { call } from "../../lib/ipc";
-import { conversation, openThread } from "../conversation";
-import { receive } from "../conversation/state";
+import { conversation, openThread, showWorkspace } from "../conversation";
+import { receive, setConversation, setProviders } from "../conversation/state";
 import { replyForPage, resetAsks } from "./asks";
 import { liveEditor } from "./editor/PageEditor";
 import { Notebook } from "./Notebook";
@@ -24,13 +25,16 @@ const BODY = "Before.\n\nThe tide turns twice.[^aaaaaa]\n\nAfter.";
 const PASSAGE = "The tide turns twice.[^aaaaaa]";
 let count = 0;
 
-async function open(earlier: Partial<AgentRun>[] = []): Promise<{ native: Backend; id: string }> {
+async function open(
+  earlier: Partial<AgentRun>[] = [],
+  body = BODY,
+): Promise<{ native: Backend; id: string }> {
   count += 1;
   const id = `n${count}`;
   const book = `b${count}`;
   const native = backend(
     [notebook(book)],
-    [page(id, BODY, { notebookId: book, sources: [source("aaaaaa")] })],
+    [page(id, body, { notebookId: book, sources: [source("aaaaaa")] })],
   );
   for (const run of earlier) {
     const target = { noteId: id, original: PASSAGE, action: "rewrite", outcome: "open" } as const;
@@ -39,7 +43,7 @@ async function open(earlier: Partial<AgentRun>[] = []): Promise<{ native: Backen
   }
   vi.mocked(call).mockImplementation(native.call as unknown as typeof call);
   setWorkspace(project("w1"));
-  setSession({ openNotebookId: book, openNoteId: id });
+  setSession({ openNotebookId: book, openNoteId: id, threadId: "t1" });
   await openThread("t1");
   render(() => (
     <Notebook
@@ -138,6 +142,12 @@ describe("asking Nagi in a page", () => {
       userEvent: "input.type",
     });
     reply(run, "Two tides a day.");
+    // Not even when something presses it all the same.
+    const replace = (await button("Replace")) as HTMLButtonElement;
+    replace.disabled = false;
+    fireEvent.click(replace);
+    replace.disabled = true;
+    expect(doc()).toContain("The tide turns once.");
     expect(
       await screen.findByText(
         "You changed this passage since you asked. Insert the reply below it instead.",
@@ -171,6 +181,64 @@ describe("asking Nagi in a page", () => {
     );
   });
 
+  it("does not take a twin of the passage for it, changed or deleted", async () => {
+    const { native } = await open([], "Buy milk.\n\nBuy milk.\n\nEnd.");
+    const run = await ask("Rewrite", native, "Buy milk.");
+    view().dispatch({ changes: { from: 4, insert: "oat " }, userEvent: "input.type" });
+    reply(run, "Get milk.");
+    expect((await button("Replace")).hasAttribute("disabled")).toBe(true);
+    // Its twin moves up into its place.
+    view().dispatch({ changes: { from: 0, to: 15 }, userEvent: "delete" });
+    expect(doc()).toBe("Buy milk.\n\nEnd.");
+    expect((await button("Replace")).hasAttribute("disabled")).toBe(true);
+    for (const _ of [1, 2]) fireEvent.keyDown(view().contentDOM, { key: "z", ctrlKey: true });
+    expect(doc()).toBe("Buy milk.\n\nBuy milk.\n\nEnd.");
+    fireEvent.click(await button("Replace"));
+    expect(doc()).toBe("Get milk.\n\nBuy milk.\n\nEnd.");
+  });
+
+  it("knows the passage again when one undo takes back a deletion and what was typed after it", async () => {
+    const { native } = await open();
+    const run = await ask("Rewrite", native);
+    reply(run, "Two tides a day.");
+    const at = doc().indexOf(PASSAGE);
+    const typed = { from: at, to: at + PASSAGE.length, insert: "Something else" };
+    view().dispatch({ changes: typed, userEvent: "input" });
+    expect((await button("Replace")).hasAttribute("disabled")).toBe(true);
+    view().dispatch({ changes: { from: 0, to: doc().length, insert: BODY }, userEvent: "undo" });
+    fireEvent.click(await button("Replace"));
+    expect(doc()).toBe("Before.\n\nTwo tides a day.\n\nAfter.");
+  });
+
+  it("leaves nothing selected, so the reply under the passage is not painted too", async () => {
+    const { native } = await open();
+    await ask("Rewrite", native);
+    expect(view().state.selection.main.empty).toBe(true);
+    expect(document.querySelector(".nb-asked")?.textContent).toContain("The tide turns twice.");
+  });
+
+  it("saves a new source together with the reply that cites it", async () => {
+    const { native, id } = await open();
+    const run = await ask("Rewrite", native);
+    const web = {
+      kind: "page",
+      id: "c1",
+      label: "S1",
+      title: "Moon",
+      source: { url: "https://example.com/moon", title: "Moon", capturedAt: 1 },
+      blocks: [{ id: "p1", kind: "paragraph", level: null, text: "The moon pulls." }],
+      omitted: { truncated: false, frames: 0, fields: 0 },
+    } as unknown as ContextAttachment;
+    setConversation("open", "runs", 0, "context", [web]);
+    reply(run, "Two tides a day.[S1.p1]");
+    fireEvent.click(await button("Replace"));
+    await flushAll();
+    const saved = native.note(id);
+    const added = saved.sources.find((s) => s.excerpt === "The moon pulls.");
+    expect(added).toBeTruthy();
+    expect(saved.body).toBe(`Before.\n\nTwo tides a day.[^${added?.id}]\n\nAfter.`);
+  });
+
   it("shows a finished reply again after a restart, and says why another did not finish", async () => {
     const text = [{ kind: "text" as const, text: "Two tides a day." }];
     const { native } = await open([
@@ -197,6 +265,57 @@ describe("asking Nagi in a page", () => {
     native.failing.clear();
     fireEvent.click(await button("Try again"));
     await waitFor(() => expect(native.runs[0]?.text).toBe("Is that true everywhere?"));
+  });
+
+  it("says who a question goes to, before and after it is sent", async () => {
+    setProviders(null);
+    const { native } = await open();
+    await waitFor(() => expect(native.called("agent_providers")).toHaveLength(1));
+    select(PASSAGE);
+    const bar = await screen.findByRole("toolbar", { name: "Selected text" });
+    const said = bar.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(said)?.textContent).toBe("Goes to Claude Code");
+    fireEvent.click(await button("Rewrite"));
+    const reply = await screen.findByRole("region", { name: "Rewritten passage" });
+    expect(reply.querySelector("header")?.textContent).toContain("Claude Code");
+    expect(native.called("ask_start")[0]?.provider).toBe("claude");
+  });
+
+  it("still has a reply after a restart when another conversation is open", async () => {
+    const text = [{ kind: "text" as const, text: "Two tides a day." }];
+    const elsewhere = { transcript: text, threadId: "t7", provider: "claude" as const };
+    const decided = { ...elsewhere, id: "done", threadId: "t8" };
+    const { native, id } = await open([elsewhere, decided]);
+    (native.runs[1] as { target: { outcome: string } }).target.outcome = "dismissed";
+    expect(screen.queryByRole("button", { name: "Replace" })).toBeNull();
+    // What the app does when a project opens.
+    await showWorkspace();
+    fireEvent.click(await button("Replace"));
+    expect(doc()).toBe("Before.\n\nTwo tides a day.\n\nAfter.");
+    await waitFor(() =>
+      expect(native.called("run_set_outcome")).toEqual([
+        { runId: native.runs[0]?.id, outcome: "replaced" },
+      ]),
+    );
+    // Looked into once each, and never opened.
+    expect(conversation.open?.thread.id).toBe("t1");
+    const read = native.called("thread_open").map((a) => a.threadId);
+    expect(read.filter((t) => t !== "t1").sort()).toEqual(["t7", "t8"]);
+    expect(native.note(id)).toBeTruthy();
+  });
+
+  it("waits with a reply from another conversation until it is complete", async () => {
+    const elsewhere = { state: "running" as const, threadId: "t7", provider: "claude" as const };
+    const { native } = await open([elsewhere]);
+    await showWorkspace();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(native.called("thread_open").some((a) => a.threadId === "t7")).toBe(false);
+    const run = native.runs[0] as AgentRun;
+    Object.assign(run, { state: "done", transcript: [{ kind: "text", text: "All of it." }] });
+    const state = { kind: "state", state: "done", message: null } as const;
+    receive({ runId: run.id, threadId: "t7", at: 2, seq: 9, ...state });
+    fireEvent.click(await button("Replace"));
+    expect(doc()).toBe("Before.\n\nAll of it.\n\nAfter.");
   });
 
   it("prepares a build from a brief without starting anything", async () => {

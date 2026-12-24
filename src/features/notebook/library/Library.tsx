@@ -1,15 +1,17 @@
 import { createSignal, Show } from "solid-js";
 import type { Notebook } from "../../../lib/contracts";
-import { Button, Icon, IconButton, Segmented } from "../../../ui";
+import { Button, Dialog, Icon, IconButton, Segmented } from "../../../ui";
 import {
   type Cover as CoverChoice,
   createNotebook,
   deleteNotebook,
   exportPages,
+  nameOf,
   notebooks,
   tell,
   updateNotebook,
 } from "../pages";
+import { count } from "./dates";
 import { NotebookDialog } from "./NotebookDialog";
 import { Results } from "./Results";
 import { Shelf, type View } from "./Shelf";
@@ -48,6 +50,8 @@ export function Library(props: {
   const [view, setView] = createSignal<View>(savedView());
   /** "new", a notebook being edited, or nothing. */
   const [editing, setEditing] = createSignal<Notebook | "new" | null>(null);
+  /** A notebook with pages, and its place on the shelf, while the person decides. */
+  const [deleting, setDeleting] = createSignal<{ book: Notebook; at: number } | null>(null);
   const search = createSearch(() => props.workspaceId);
 
   const choose = (next: View) => {
@@ -77,7 +81,12 @@ export function Library(props: {
     }
   };
 
+  const askDelete = (book: Notebook, at: number) => {
+    if (book.pages > 0) setDeleting({ book, at });
+    else void remove(book, at);
+  };
   const remove = async (book: Notebook, at: number) => {
+    setDeleting(null);
     await deleteNotebook(book);
     // The book that had the keyboard is gone, so it moves to the one that took its place.
     const held = document.activeElement;
@@ -165,7 +174,7 @@ export function Library(props: {
                   view={view()}
                   onOpen={(book) => props.onOpen(book.id)}
                   onEdit={setEditing}
-                  onDelete={(book, at) => void remove(book, at)}
+                  onDelete={askDelete}
                   onExport={(book) => void exportPages(book.workspaceId, book.id)}
                   onNew={() => setEditing("new")}
                 />
@@ -182,6 +191,30 @@ export function Library(props: {
           </Show>
         </div>
       </div>
+      <Show when={deleting()} keyed>
+        {({ book, at }) => (
+          <Dialog
+            open
+            title="Delete this notebook?"
+            onClose={() => setDeleting(null)}
+            footer={
+              <>
+                <Button kind="quiet" autofocus onClick={() => setDeleting(null)}>
+                  Keep it
+                </Button>
+                <Button kind="danger" onClick={() => void remove(book, at)}>
+                  Delete notebook
+                </Button>
+              </>
+            }
+          >
+            <p>
+              “{nameOf(book)}” will be deleted with its {count(book.pages)}. You can undo it for a
+              few seconds.
+            </p>
+          </Dialog>
+        )}
+      </Show>
       <Show when={editing()} keyed>
         {(target) => (
           <NotebookDialog

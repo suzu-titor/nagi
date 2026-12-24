@@ -1,19 +1,26 @@
 import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { EditorSelection, EditorState, type Extension, Prec } from "@codemirror/state";
+import {
+  EditorSelection,
+  EditorState,
+  type Extension,
+  Prec,
+  StateField,
+  Transaction,
+} from "@codemirror/state";
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from "@codemirror/view";
-import { createEffect, onCleanup, onMount, untrack } from "solid-js";
+import { createComputed, createEffect, on, onCleanup, onMount, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import type { ContextAttachment, Note, PageSource } from "../../../lib/contracts";
 import { adoptRuns, openAsks, partOf, setFound, settle, startAsk } from "../asks";
 import { setEditorLink } from "../editor-link";
 import { PageProposal } from "../PageProposal";
 import { editPage, nameOf, pages, withLatest } from "../pages";
-import { asParagraphs, paragraphEnd } from "../passage";
+import { asParagraphs, paragraphEnd, trimmed } from "../passage";
 import { asked, askedAt, askedField, placeAsk, showAsks } from "./asked";
 import { marks, openAtCaret } from "./marks";
 import { menus } from "./menus";
-import { askHere, closeBar, selectionBar } from "./selection-bar";
+import { askHere, closeBar, pointer, selectionBar } from "./selection-bar";
 import { hostOf, type PageHost, pageData, setHost, setPageData, withSources } from "./state";
 
 /** Undo history, caret and followed passages of every page opened since launch. */
@@ -39,9 +46,21 @@ const theme = EditorView.theme({
   ".cm-placeholder": { color: "var(--ink-3)" },
 });
 
+/** Whether the person has put the cursor in the page. It opens with one before the first word. */
+const placed = StateField.define<boolean>({
+  create: () => false,
+  update(was, tr) {
+    // What Nagi puts into the text brings the cursor along, but nobody placed it.
+    if (was || tr.annotation(withSources)) return was;
+    const theirs = tr.selection !== undefined || !!tr.annotation(Transaction.userEvent);
+    return theirs || tr.effects.some((e) => e.is(pointer));
+  },
+});
+
 const extensions: Extension = [
   history(),
   markdown({ base: markdownLanguage }),
+  placed,
   pageData,
   marks,
   asked,
@@ -95,14 +114,19 @@ const insertion = (state: EditorState, at: number, text: string, sources: PageSo
   });
 };
 
+const stateOf = (noteId: string) =>
+  shown?.noteId === noteId ? shown.view.state : states.get(noteId);
+
 setEditorLink({
-  hasCaret: (noteId) => states.has(noteId) || shown?.noteId === noteId,
+  hasCaret: (noteId) => stateOf(noteId)?.field(placed) ?? false,
   clear: () => states.clear(),
   insert(note, text, sources, where) {
     const live = shown?.noteId === note.id ? shown.view : null;
-    const state = live?.state ?? states.get(note.id);
+    const state = stateOf(note.id);
     if (!state || !same(state, withLatest(note).body)) return false;
-    const at = where === "end" ? state.doc.length : state.selection.main.to;
+    const body = state.doc.toString();
+    const { from, to } = state.selection.main;
+    const at = where === "end" ? body.length : paragraphEnd(body, trimmed(body, { from, to }).to);
     const tr = insertion(state, at, text, sources);
     if (live) live.dispatch(tr);
     else {
@@ -132,13 +156,24 @@ export function PageEditor(props: {
     if (view && noteId) states.set(noteId, view.state);
   };
 
+  /** Puts the open page's own text, history and passages into the editor. */
+  const turn = () => {
+    const { id, body } = props.note;
+    if (!view || noteId === id) return;
+    park();
+    const kept = states.get(id);
+    noteId = id;
+    shown = { view, noteId };
+    view.setState(kept && same(kept, body) ? kept : create(body));
+  };
+
   /** Puts a finished reply into the text. One undo takes it out again. */
   const use = (id: string, how: "replaced" | "inserted", body: string, sources: PageSource[]) => {
     if (!view) return;
     const place = askedAt(view.state, id);
     if (!place) return;
     if (how === "replaced") {
-      if (!place.found || view.state.sliceDoc(place.from, place.to) !== place.original) return;
+      if (!place.found) return;
       view.dispatch({
         changes: { from: place.from, to: place.to, insert: body },
         selection: { anchor: place.from + body.length },
@@ -166,7 +201,11 @@ export function PageEditor(props: {
     ask: (from, action, span, text) => {
       const original = from.state.sliceDoc(span.from, span.to);
       const id = startAsk(props.note, action, original, text);
-      from.dispatch({ effects: placeAsk.of({ id, original, ...span }) });
+      // The passage is marked from here on. A selection would also paint the reply under it.
+      from.dispatch({
+        selection: { anchor: span.to },
+        effects: placeAsk.of({ id, original, ...span }),
+      });
     },
     build: (passage) => props.onBuild(partOf(props.note, passage)),
     proposal: (id, into, from) =>
@@ -196,7 +235,11 @@ export function PageEditor(props: {
     pane.append(layer);
     view = new EditorView({ parent: host });
     setHost(view, page);
+    turn();
   });
+  // Effects run in an order that changes with use, and all of those below write to the open page.
+  // A computation comes before every effect, so none of them can still find the page before.
+  createComputed(on(() => props.note.id, turn, { defer: true }));
   onCleanup(() => {
     park();
     if (shown?.view === view) shown = null;
@@ -205,17 +248,9 @@ export function PageEditor(props: {
   });
 
   createEffect(() => {
-    const { id, body } = props.note;
-    if (!view) return;
-    if (noteId !== id) {
-      park();
-      const kept = states.get(id);
-      noteId = id;
-      shown = { view, noteId };
-      view.setState(kept && same(kept, body) ? kept : create(body));
-    } else if (!same(view.state, body)) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
-    }
+    const { body } = props.note;
+    if (!view || same(view.state, body)) return;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
   });
   createEffect(() => {
     props.note.id;

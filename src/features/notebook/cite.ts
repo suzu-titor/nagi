@@ -41,6 +41,42 @@ export const citedIn = (text: string, sources: readonly PageSource[]) => {
   return sources.filter((s) => numbers.has(s.id));
 };
 
+/** The ids a text cites that none of these sources has. */
+export function uncovered(text: string, sources: readonly PageSource[]): string[] {
+  const have = new Set(sources.map((s) => s.id));
+  const loose = (all: string) => [
+    ...new Set([...all.matchAll(CITE)].flatMap(([, id]) => (id && !have.has(id) ? [id] : []))),
+  ];
+  // Nearly always there are none, and then the code does not have to be found.
+  return loose(text).length ? loose(withoutCode(text)) : [];
+}
+
+/**
+ * Fits a text to the page it goes into. The same passage keeps one number however
+ * often it is cited, so a source the page already has is used again.
+ */
+export function fitted(
+  text: string,
+  offered: readonly PageSource[],
+  have: readonly PageSource[],
+): { body: string; sources: PageSource[] } {
+  const sources: PageSource[] = [];
+  const instead = new Map<string, string>();
+  for (const source of offered) {
+    const all = [...have, ...sources];
+    if (all.some((s) => s.id === source.id)) continue;
+    const twin = source.excerpt
+      ? all.find((s) => s.url === source.url && s.excerpt === source.excerpt)
+      : undefined;
+    if (twin) instead.set(source.id, twin.id);
+    else sources.push({ ...source });
+  }
+  const body = text.replace(CITE, (marker, id: string) =>
+    instead.has(id) ? `[^${instead.get(id)}]` : marker,
+  );
+  return { body, sources };
+}
+
 /** A link to another page, as Markdown. Brackets would end the title early. */
 export const pageLink = (title: string, id: string) =>
   `[${title.replace(/[[\]\\\n]/g, " ").trim() || "Untitled"}](nagi:note/${id})`;
