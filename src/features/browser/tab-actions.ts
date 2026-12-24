@@ -11,7 +11,7 @@ import {
   workspace,
 } from "../../lib/app-state";
 import type { Tab } from "../../lib/contracts";
-import { call, on } from "../../lib/ipc";
+import { AppError, call, on } from "../../lib/ipc";
 
 export function selectTab(id: string) {
   if (!tabs.some((t) => t.id === id)) return;
@@ -68,7 +68,8 @@ export function address(text: string, template: string) {
       if (url.protocol === "http:" || url.protocol === "https:") return url.href;
     } catch {}
   }
-  if (/^[a-z][a-z\d+.-]*:/i.test(input)) throw new Error("Enter an HTTP or HTTPS address.");
+  if (/^[a-z][a-z\d+.-]*:/i.test(input))
+    throw new AppError("invalid", "Nagi opens web addresses that start with http or https.");
   const query = encodeURIComponent(input);
   return /%s|\{query\}/.test(template) ? template.replace(/%s|\{query\}/, query) : template + query;
 }

@@ -104,8 +104,8 @@ fn percent_decode(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Reads one file for the preview. Dotfiles such as `.env` are never served.
-fn load(root: &Path, target: &str) -> Option<(Vec<u8>, &'static str)> {
+/// Opens one file for the preview. Dotfiles such as `.env` are never served.
+fn load(root: &Path, target: &str) -> Option<(fs::File, &'static str)> {
     let path = percent_decode(target.split(['?', '#']).next()?)?;
     let relative = path.trim_matches('/');
     if relative.split(['/', '\\']).any(|p| p.starts_with('.')) {
@@ -126,7 +126,7 @@ fn load(root: &Path, target: &str) -> Option<(Vec<u8>, &'static str)> {
     }) {
         return None;
     }
-    Some((fs::read(&file).ok()?, mime(&file)))
+    Some((fs::File::open(&file).ok()?, mime(&file)))
 }
 
 fn respond(mut stream: TcpStream, root: &Path, port: u16) -> std::io::Result<()> {
@@ -151,25 +151,31 @@ fn respond(mut stream: TcpStream, root: &Path, port: u16) -> std::io::Result<()>
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or("/"));
     // Checking Host stops other sites reaching this server by DNS rebinding.
     let local = host == format!("127.0.0.1:{port}");
-    let (status, body, kind) = if !local {
-        ("403 Forbidden", b"Forbidden".to_vec(), "text/plain")
+    let text =
+        |t: &'static str| -> (u64, Box<dyn Read>) { (t.len() as u64, Box::new(t.as_bytes())) };
+    let (status, (length, body), kind) = if !local {
+        ("403 Forbidden", text("Forbidden"), "text/plain")
     } else if method != "GET" && method != "HEAD" {
-        ("405 Method Not Allowed", vec![], "text/plain")
+        ("405 Method Not Allowed", text(""), "text/plain")
     } else {
         match load(root, target) {
-            Some((body, kind)) => ("200 OK", body, kind),
-            None => ("404 Not Found", b"Not found".to_vec(), "text/plain"),
+            // Streamed, so a large video does not have to fit in memory.
+            Some((file, kind)) => (
+                "200 OK",
+                (file.metadata()?.len(), Box::new(file) as _),
+                kind,
+            ),
+            None => ("404 Not Found", text("Not found"), "text/plain"),
         }
     };
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {length}\r\n\
          Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
-         Cross-Origin-Resource-Policy: same-origin\r\nConnection: close\r\n\r\n",
-        body.len()
+         Cross-Origin-Resource-Policy: same-origin\r\nConnection: close\r\n\r\n"
     )?;
     if method != "HEAD" {
-        stream.write_all(&body)?;
+        std::io::copy(&mut body.take(length), &mut stream)?;
     }
     stream.flush()
 }
@@ -233,6 +239,7 @@ fn run_command(root: &Path, line: &str) -> Result<(u32, mpsc::Receiver<String>)>
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
+    crate::job::tie(&child);
     let (tx, rx) = mpsc::channel();
     let pipes: [Option<Box<dyn Read + Send>>; 2] = [
         child.stdout.take().map(|p| Box::new(p) as _),

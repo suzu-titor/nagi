@@ -4,6 +4,7 @@ pub mod browser;
 pub mod error;
 pub mod files;
 pub mod git;
+pub mod job;
 pub mod notes;
 pub mod preview;
 pub mod store;

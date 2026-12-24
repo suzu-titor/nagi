@@ -240,11 +240,11 @@ impl Agents {
         emit(event);
         emit(state_event(run_id, "waiting", None));
         let allow = rx.recv().unwrap_or(false);
-        let waiting = self
+        let resumed = self
             .lock()
             .get(run_id)
-            .is_some_and(|l| !l.questions.is_empty());
-        if !waiting {
+            .is_some_and(|l| l.questions.is_empty() && !l.cancelled);
+        if resumed {
             emit(state_event(run_id, "running", None));
         }
         allow
@@ -319,6 +319,7 @@ impl Agents {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
+        crate::job::tie(&child);
         let cancelled = match self.lock().get_mut(&job.id) {
             Some(live) => {
                 live.pid = Some(child.id());
@@ -453,6 +454,39 @@ fn runs(store: &Store, workspace_id: &str) -> Result<Vec<AgentRun>> {
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Removes the working copies of a project that is leaving Nagi's list.
+pub fn forget(store: &Store, agents: &Agents, workspace_id: &str) -> Result<()> {
+    if agents
+        .lock()
+        .values()
+        .any(|l| l.workspace_id == workspace_id)
+    {
+        return Err(AppError::Invalid(
+            "An agent is still working in this project. Stop it first.".into(),
+        ));
+    }
+    let open: Vec<Sandbox> = {
+        let conn = store.conn();
+        let mut query = conn.prepare(
+            "SELECT sandbox, base FROM agent_runs WHERE workspace_id = ?1 AND review = 'open'",
+        )?;
+        let rows = query.query_map([workspace_id], |r| {
+            Ok(Sandbox {
+                root: r.get::<_, String>(0)?.into(),
+                base: r.get(1)?,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    // The project's folder may be gone, so this must not stop it being removed.
+    if let Ok(root) = project_root(store, workspace_id) {
+        for sandbox in &open {
+            let _ = git::discard(&root, sandbox);
+        }
+    }
+    Ok(())
 }
 
 /// The workspace and sandbox of a finished run whose edits await review.

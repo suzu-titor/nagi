@@ -78,7 +78,15 @@ pub fn workspace_set_trusted(
     )?)
 }
 #[tauri::command(async)]
-pub fn workspace_forget(app: AppHandle, store: State<'_, Store>, id: String) -> Result<()> {
+pub fn workspace_forget(
+    app: AppHandle,
+    store: State<'_, Store>,
+    agents: State<'_, crate::agent::Agents>,
+    previews: State<'_, crate::preview::Previews>,
+    id: String,
+) -> Result<()> {
+    crate::agent::forget(&store, &agents, &id)?;
+    previews.stop(&id);
     crate::browser::forget(&app, &id)?;
     store
         .conn()

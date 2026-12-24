@@ -194,7 +194,7 @@ fn save_scroll(app: &AppHandle, id: &str) {
         let _ = w.eval_with_callback("window.scrollY", move |s| {
             if let Ok(y) = serde_json::from_str::<f64>(&s) {
                 let _ = app.state::<Store>().conn().execute(
-                    "UPDATE tabs SET scroll_y=? WHERE id=?",
+                    "UPDATE tabs SET scroll_y=?1 WHERE id=?2 AND scroll_y<>?1",
                     rusqlite::params![y.clamp(0., 1e9), id],
                 );
             }

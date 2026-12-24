@@ -187,8 +187,7 @@ export type AgentRunState = "running" | "waiting" | "done" | "failed" | "cancell
 export type AgentEvent = {
   runId: string;
   at: number;
-} & /** `review` comes with the last event, once the changes are known. */
-(
+} /** `review` comes with the last event, once the changes are known. */ & (
   | {
       kind: "state";
       state: AgentRunState;

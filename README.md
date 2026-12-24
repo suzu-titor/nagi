@@ -20,24 +20,21 @@ See [the architecture notes](docs/ARCHITECTURE.md) for how it fits together.
 
 ## Try it with a sample
 
-With Git installed, make a disposable project: a tide timetable for an invented
-harbour, with one small feature left to add. The folder must be new or empty.
+With Git installed, choose **Try a sample project** on the first screen. It is a
+tide timetable for an invented harbour, with one small feature left to add.
 
-```
-node scripts/sample.mjs ../wrenmouth
-```
-
-1. In Nagi, choose **Open folder** and pick the new folder.
-2. Switch to **Build** and set the main view to **Preview**. Choose **Review and
-   trust…**, leave the preview command empty and choose **Start preview**.
-3. Follow **Read the harbour guide** at the foot of the page. Highlight the
+1. Switch to **Build** and set the main view to **Preview**. Leave the preview
+   command empty and choose **Start preview**.
+2. Follow **Read the harbour guide** at the foot of the page. Highlight the
    section under "Crossing the sill", right-click and choose **Keep in
    Notebook**.
-4. In **Assistant**, attach that note and ask for the sill crossing times to be
-   added. This needs Claude Code or Codex installed and signed in. **Review**
-   shows what changed.
+3. Open **Notebook** and drag the note to the drop area that appears. Ask for the
+   sill crossing times to be added, then choose **Send**. This needs Claude Code
+   or Codex installed and signed in.
+4. Read the proposed changes and add them. The preview reloads with the result.
 
-Delete the folder when you are done.
+To make a copy in a folder of your own, run
+`node scripts/sample.mjs <new folder>` and open it with **Open folder**.
 
 ## Licences
 

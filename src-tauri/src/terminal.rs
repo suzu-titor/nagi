@@ -94,8 +94,12 @@ impl Terminals {
         shell.env("TERM", "xterm-256color");
         let mut child = pair.slave.spawn_command(shell).map_err(failed)?;
         drop(pair.slave);
-        let mut reader = pair.master.try_clone_reader().map_err(failed)?;
-        let writer = pair.master.take_writer().map_err(failed)?;
+        let pipes = (pair.master.try_clone_reader())
+            .and_then(|reader| Ok((reader, pair.master.take_writer()?)));
+        let (mut reader, writer) = pipes.map_err(|e| {
+            let _ = child.kill();
+            failed(e)
+        })?;
         let id = new_id();
         self.lock().insert(
             id.clone(),

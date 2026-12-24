@@ -13,6 +13,8 @@ function Shell(props: { workspaceId: string }) {
   let host!: HTMLDivElement;
   const [ended, setEnded] = createSignal<string | null>(null);
   const term = new Terminal({
+    // Prompts are often coloured for dark backgrounds only.
+    minimumContrastRatio: 4.5,
     fontFamily: '"JetBrains Mono Variable", Consolas, monospace',
     fontSize: 13,
     cursorBlink: !matchMedia("(prefers-reduced-motion: reduce)").matches,

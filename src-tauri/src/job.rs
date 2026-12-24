@@ -1,0 +1,58 @@
+//! Ties child processes to Nagi's own lifetime. Windows ends everything in the
+//! job when its last handle closes, which happens even if Nagi is killed.
+use std::process::Child;
+
+/// Best effort: an unusual host may already forbid nested jobs, and the normal
+/// clean-up on exit still applies there.
+#[cfg(windows)]
+pub fn tie(child: &Child) {
+    use std::{os::windows::io::AsRawHandle, sync::LazyLock};
+    use windows::Win32::{Foundation::HANDLE, System::JobObjects::*};
+
+    // Held as a number because HANDLE is not Sync. Never closed on purpose.
+    static JOB: LazyLock<Option<isize>> = LazyLock::new(|| unsafe {
+        let job = CreateJobObjectW(None, None).ok()?;
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of_val(&limits) as u32,
+        )
+        .ok()?;
+        Some(job.0 as isize)
+    });
+    if let Some(job) = *JOB {
+        let _ = unsafe {
+            AssignProcessToJobObject(HANDLE(job as *mut _), HANDLE(child.as_raw_handle()))
+        };
+    }
+}
+
+#[cfg(not(windows))]
+pub fn tie(_: &Child) {}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+    use windows::Win32::{Foundation::HANDLE, System::JobObjects::IsProcessInJob};
+
+    #[test]
+    fn a_tied_child_is_in_the_job() {
+        use std::os::windows::io::AsRawHandle;
+        let mut child = Command::new("cmd.exe")
+            .args(["/D", "/C", "pause"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        tie(&child);
+        let mut inside = Default::default();
+        unsafe { IsProcessInJob(HANDLE(child.as_raw_handle()), None, &mut inside) }.unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(inside.as_bool());
+    }
+}

@@ -16,8 +16,12 @@ agent. This page says what keeps them apart, and what does not.
   off until you trust a project.
 - **Agents edit a copy.** Each run gets its own Git worktree. Your files change
   only when you add the result.
-- **You see what is sent.** An agent receives your message and the attachments
-  shown above it. Nagi never adds tabs, cookies or other notes.
+- **You see what is sent.** An agent receives your message and the items shown
+  above it: notes you attached, and your last request with its reply. You can
+  read the exact text and remove any item. Nagi never adds tabs, cookies or
+  other notes.
+- **Agents and previews end with Nagi.** Windows stops them even if Nagi is
+  killed. A terminal's programs are closed when Nagi exits normally.
 - **No telemetry.** Nagi has no accounts and no analytics.
 
 ## What Nagi does not protect against
