@@ -49,8 +49,11 @@ function update(all: readonly Asked[], tr: Transaction): readonly Asked[] {
     next = all.map((a) => look(text, { ...a, ...follow(a, tr.changes) }));
   }
   for (const e of tr.effects) {
-    if (e.is(placeAsk)) next = [...next, { ...e.value, found: true, shown: true }];
-    else if (e.is(showAsks)) {
+    if (e.is(placeAsk)) {
+      // The list of asks may have arrived first, with only a guess at the place.
+      const others = next.filter((a) => a.id !== e.value.id);
+      next = [...others, { ...e.value, found: true, shown: true }];
+    } else if (e.is(showAsks)) {
       const text = tr.newDoc.toString();
       const known = next.map((a) => ({ ...a, shown: e.value.some((v) => v.id === a.id) }));
       const fresh = e.value

@@ -27,11 +27,11 @@ const styles = HighlightStyle.define([
   { tag: [t.processingInstruction, t.contentSeparator], color: "var(--ink-3)", fontWeight: "400" },
 ]);
 
-/** Chrome may break a line before a button. A word joiner keeps it with its claim. */
-function joined(button: HTMLElement): HTMLElement {
+/** Gives the marker the look it has in a reply. */
+function dressed(marker: HTMLElement): HTMLElement {
   const wrap = document.createElement("span");
   wrap.className = "md nb-inline";
-  wrap.append("\u2060", button);
+  wrap.append(marker);
   return wrap;
 }
 
@@ -71,7 +71,7 @@ class Marker extends WidgetType {
       gone.className = "md-cite-missing";
       gone.textContent = "source missing";
       gone.title = "This page has no such source";
-      return joined(gone);
+      return dressed(gone);
     }
     const el = button("md-cite", String(this.number), this.label);
     el.setAttribute("aria-label", `Source ${this.number}: ${this.label}`);
@@ -80,7 +80,7 @@ class Marker extends WidgetType {
       el.setAttribute("aria-expanded", "true");
     }
     el.onclick = () => hostOf(view)?.openSource(this.id, el);
-    return joined(el);
+    return dressed(el);
   }
   override ignoreEvent(): boolean {
     return true;
@@ -136,6 +136,10 @@ function references(state: EditorState, from: number, to: number) {
   return found;
 }
 
+/** Holds a marker on the line of the word it follows. CodeMirror allows a break there. */
+const together = Decoration.mark({ class: "nb-together", inclusiveEnd: true });
+const LAST_WORD = /[^\s[]{0,24}(?:\[\^[a-z0-9]{6,12}\])*$/;
+
 const quote = Decoration.line({ class: "nb-quote" });
 const code = Decoration.line({ class: "nb-code" });
 
@@ -181,26 +185,39 @@ const lineStyles = ViewPlugin.fromClass(
 
 const inline = ViewPlugin.fromClass(
   class {
-    all: DecorationSet;
+    widgets: DecorationSet = Decoration.none;
+    kept: DecorationSet = Decoration.none;
     constructor(view: EditorView) {
-      this.all = this.build(view);
+      this.build(view);
     }
     update(u: ViewUpdate) {
-      if (stale(u)) this.all = this.build(u.view);
+      if (stale(u)) this.build(u.view);
     }
-    build(view: EditorView): DecorationSet {
-      const out = view.visibleRanges.flatMap(({ from, to }) =>
-        references(view.state, from, to).map((r) =>
-          Decoration.replace({ widget: r.widget }).range(r.from, r.to),
-        ),
+    build({ state, visibleRanges }: EditorView) {
+      const all = visibleRanges.flatMap(({ from, to }) => references(state, from, to));
+      this.widgets = Decoration.set(
+        all.map((r) => Decoration.replace({ widget: r.widget }).range(r.from, r.to)),
+        true,
       );
-      return Decoration.set(out, true);
+      this.kept = Decoration.set(
+        all.flatMap((r) => {
+          if (!(r.widget instanceof Marker)) return [];
+          const before = state.sliceDoc(state.doc.lineAt(r.from).from, r.from);
+          const word = LAST_WORD.exec(before)?.[0].length ?? 0;
+          return [together.range(r.from - word, r.to)];
+        }),
+        true,
+      );
     }
   },
   {
-    decorations: (p) => p.all,
-    // The caret steps over a marker, and Backspace takes all of it.
-    provide: (p) => EditorView.atomicRanges.of((v) => v.plugin(p)?.all ?? RangeSet.empty),
+    provide: (p) => [
+      // In this order, so the wrapper goes around the marker too.
+      EditorView.decorations.of((v) => v.plugin(p)?.widgets ?? Decoration.none),
+      EditorView.decorations.of((v) => v.plugin(p)?.kept ?? Decoration.none),
+      // The caret steps over a marker, and Backspace takes all of it.
+      EditorView.atomicRanges.of((v) => v.plugin(p)?.widgets ?? RangeSet.empty),
+    ],
   },
 );
 

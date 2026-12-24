@@ -1,112 +1,81 @@
-import { describe, expect, it, vi } from "vitest";
-import { createNoteAutosave } from "./autosave";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PageSource } from "../../lib/contracts";
+import { type AutosaveStatus, createNoteAutosave, type NoteDraft } from "./autosave";
 
-async function flushMicrotasks(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-}
+const draft = (id: string, body: string, workspaceId = "w") => ({
+  id,
+  workspaceId,
+  title: id.toUpperCase(),
+  body,
+});
+const cited: PageSource = { id: "abc123", url: "", title: "", capturedAt: 1, excerpt: "x" };
 
 describe("createNoteAutosave", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+
   it("does not let a late save overwrite newer typing", async () => {
-    vi.useFakeTimers();
-    const releases: Array<() => void> = [];
-    const save = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          releases.push(resolve);
-        }),
-    );
+    const releases: (() => void)[] = [];
+    const save = vi.fn((_: NoteDraft) => new Promise<void>((done) => releases.push(done)));
     const autosave = createNoteAutosave({ delayMs: 20, retryMs: 20, save });
-    await autosave.load({ id: "a", workspaceId: "w", title: "A", body: "one" });
-    autosave.change({ body: "two" });
-    vi.advanceTimersByTime(20);
-    await flushMicrotasks();
-    expect(save).toHaveBeenCalledTimes(1);
-    autosave.change({ body: "three" });
-    releases[0]?.();
-    await flushMicrotasks();
-    expect(autosave.current()?.body).toBe("three");
-    vi.advanceTimersByTime(20);
-    await flushMicrotasks();
-    expect(save).toHaveBeenLastCalledWith({ id: "a", workspaceId: "w", title: "A", body: "three" });
-    releases[1]?.();
-    await flushMicrotasks();
-    vi.useRealTimers();
-  });
-
-  it("saves the previous note when switching quickly", async () => {
-    vi.useFakeTimers();
-    const save = vi.fn(async () => {});
-    const autosave = createNoteAutosave({ delayMs: 50, save });
-    await autosave.load({ id: "a", workspaceId: "w", title: "A", body: "alpha" });
-    autosave.change({ body: "alpha edited" });
-    await autosave.load({ id: "b", workspaceId: "w", title: "B", body: "beta" });
-    expect(save).toHaveBeenCalledWith({
-      id: "a",
-      workspaceId: "w",
-      title: "A",
-      body: "alpha edited",
-    });
-    expect(autosave.current()).toEqual({ id: "b", workspaceId: "w", title: "B", body: "beta" });
-    vi.useRealTimers();
-  });
-
-  it("keeps text and retries after a failed save", async () => {
-    vi.useFakeTimers();
-    const save = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("disk full"))
-      .mockResolvedValueOnce(undefined);
-    const statuses: string[] = [];
-    const autosave = createNoteAutosave({
-      delayMs: 10,
-      retryMs: 15,
-      save,
-      onStatus: (status) => statuses.push(status.kind),
-    });
-    await autosave.load({ id: "a", workspaceId: "w", title: "A", body: "keep me" });
-    autosave.change({ body: "still here" });
-    await vi.advanceTimersByTimeAsync(10);
-    await flushMicrotasks();
-    expect(autosave.current()?.body).toBe("still here");
-    expect(statuses).toContain("error");
-    await vi.advanceTimersByTimeAsync(15);
-    await flushMicrotasks();
-    expect(save).toHaveBeenCalledTimes(2);
-    expect(save).toHaveBeenLastCalledWith({
-      id: "a",
-      workspaceId: "w",
-      title: "A",
-      body: "still here",
-    });
-    vi.useRealTimers();
-  });
-
-  it("keeps newer text when an older search result arrives late", async () => {
-    const autosave = createNoteAutosave({ save: async () => {} });
-    await autosave.load({ id: "a", workspaceId: "w", title: "A", body: "old" });
-    autosave.change({ body: "new" });
-    await autosave.flush();
-    await autosave.load({ id: "a", workspaceId: "w", title: "A", body: "old" });
-    expect(autosave.current()?.body).toBe("new");
-    await autosave.dispose();
-  });
-
-  it("retries a failed save in the note's own project after a switch", async () => {
-    vi.useFakeTimers();
-    const save = vi.fn().mockRejectedValueOnce(new Error("busy")).mockResolvedValue(undefined);
-    const autosave = createNoteAutosave({ delayMs: 10, retryMs: 15, save });
-    await autosave.load({ id: "a", workspaceId: "one", title: "A", body: "" });
-    autosave.change({ body: "text" });
-    await autosave.load({ id: "b", workspaceId: "two", title: "B", body: "" });
+    autosave.change(draft("a", "two"));
     await vi.advanceTimersByTimeAsync(20);
-    expect(save).toHaveBeenLastCalledWith({
-      id: "a",
-      workspaceId: "one",
-      title: "A",
-      body: "text",
-    });
-    vi.useRealTimers();
+    autosave.change(draft("a", "three"));
+    releases[0]?.();
+    await settle();
+    expect(autosave.latest("a")?.body).toBe("three");
+    expect(autosave.isSaved("a")).toBe(false);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(save).toHaveBeenLastCalledWith({ ...draft("a", "three"), addSources: [] });
+    releases[1]?.();
+    await settle();
+    expect(autosave.isSaved("a")).toBe(true);
+  });
+
+  it("saves every page that was typed in, not only the last", async () => {
+    const save = vi.fn(async (_: NoteDraft) => {});
+    const autosave = createNoteAutosave({ delayMs: 50, save });
+    autosave.change(draft("a", "alpha"));
+    autosave.change(draft("b", "beta"));
+    await autosave.flush();
+    expect(save.mock.calls.map(([d]) => d.body)).toEqual(["alpha", "beta"]);
+  });
+
+  it("keeps text and retries after a failed save, in the page's own project", async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error("disk full")).mockResolvedValue(undefined);
+    const said: AutosaveStatus[] = [];
+    const onStatus = (_: string, status: AutosaveStatus) => said.push(status);
+    const autosave = createNoteAutosave({ delayMs: 10, retryMs: 15, save, onStatus });
+    autosave.change(draft("a", "still here", "one"));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(autosave.latest("a")?.body).toBe("still here");
+    expect(said).toEqual(["saving", "failed"]);
+    autosave.change(draft("b", "", "two"));
+    await vi.advanceTimersByTimeAsync(30);
+    expect(save).toHaveBeenCalledWith({ ...draft("a", "still here", "one"), addSources: [] });
+    expect(autosave.isSaved("a")).toBe(true);
+  });
+
+  it("sends a new source with the text that cites it, again after a failure, then never again", async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error("busy")).mockResolvedValue(undefined);
+    const autosave = createNoteAutosave({ delayMs: 10, retryMs: 10, save });
+    autosave.change(draft("a", "x[^abc123]"), [cited]);
+    await vi.advanceTimersByTimeAsync(25);
+    autosave.change(draft("a", "more"));
+    await autosave.flush("a");
+    expect(save.mock.calls.map(([d]) => d.addSources.length)).toEqual([1, 1, 0]);
+  });
+
+  it("stops saving a deleted page, and saves what was typed once it is back", async () => {
+    const save = vi.fn(async (_: NoteDraft) => {});
+    const autosave = createNoteAutosave({ delayMs: 10, save });
+    autosave.change(draft("a", "typed"));
+    autosave.hold("a");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(save).not.toHaveBeenCalled();
+    autosave.release("a");
+    await vi.advanceTimersByTimeAsync(5);
+    expect(save).toHaveBeenCalledOnce();
   });
 });

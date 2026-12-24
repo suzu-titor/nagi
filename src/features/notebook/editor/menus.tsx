@@ -10,7 +10,7 @@ import {
 import { insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
 import type { Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { createRoot } from "solid-js";
+import { render } from "solid-js/web";
 import { Icon, type IconName } from "../../../ui";
 import { pageLink, sourceTitle } from "../cite";
 import { nameOf } from "../pages";
@@ -18,7 +18,12 @@ import type { Action } from "../requests";
 import { openAskBox } from "./selection-bar";
 import { hostOf, pageData } from "./state";
 
-type Item = Completion & { icon?: IconName; number?: number };
+type Item = Completion & {
+  icon?: IconName;
+  number?: number;
+  /** The Markdown a choice types, shown in place of an icon. */
+  sign?: string;
+};
 
 const heading = (name: string, rank: number): CompletionSection => ({
   name,
@@ -125,38 +130,36 @@ function actions(context: CompletionContext): CompletionResult | null {
       else hostOf(view)?.ask(view, action, span);
     },
   });
-  const write = (label: string, icon: IconName, insert: string): Item => ({
+  const write = (label: string, sign: string): Item => ({
     label,
-    icon,
+    sign,
     section: WRITE,
-    apply: (view, _, from, to) => put(view, from, to, insert),
+    apply: (view, _, from, to) => put(view, from, to, `${sign} `),
   });
   const options = [
     ask("Ask Nagi", "agent", "ask"),
     ask("Summarize this page", "file", "summary"),
     ask("Draft a brief", "review", "brief"),
-    write("Heading", "edit", "## "),
-    write("List", "rail", "- "),
-    write("Quote", "research", "> "),
+    write("Heading", "##"),
+    write("List", "-"),
+    write("Quote", ">"),
   ].filter((o) => o.label.toLowerCase().includes(query));
   if (options.length === 0) return null;
   return { from: typed.from, options, filter: false };
 }
 
 function lead(item: Completion): Node | null {
-  const { icon, number } = item as Item;
+  const { icon, number, sign } = item as Item;
   const el = document.createElement("span");
   el.className = "nb-menu-lead";
   if (number !== undefined) {
     el.dataset.number = "";
     el.textContent = number ? String(number) : "";
+  } else if (sign) {
+    el.dataset.sign = "";
+    el.textContent = sign;
   } else if (icon) {
-    const svg = createRoot((dispose) => {
-      const made = (<Icon name={icon} />) as unknown as Node;
-      dispose();
-      return made;
-    });
-    el.append(svg);
+    render(() => <Icon name={icon} />, el);
   } else return null;
   return el;
 }

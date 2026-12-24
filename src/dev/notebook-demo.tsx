@@ -6,6 +6,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/newsreader/standard.css";
 import "../styles/base.css";
+import "../ui/ui.css";
 import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { attachConversationEvents, showWorkspace } from "../features/conversation";
