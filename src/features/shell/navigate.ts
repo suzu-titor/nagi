@@ -56,23 +56,29 @@ export async function showPage(
 const onScreen = (what: string) =>
   [...document.querySelectorAll(what)].some((el) => !el.closest("[hidden]"));
 
+/** The conversation shows a saved passage under its reply, which can be below the fold. */
+const scrollToSaved = () =>
+  requestAnimationFrame(() => {
+    const saved = [...document.querySelectorAll(".cv-sources li[data-open]")];
+    saved.find((el) => !el.closest("[hidden]"))?.scrollIntoView({ block: "nearest" });
+  });
+
 /**
  * A page that can't show a cited passage may have covered the saved one, in a
  * small window or in Build. Then this says so and leads back to it.
  */
 export function missedPassage(why: RevealProblem): void {
-  if (onScreen(".cv, .nb-page")) return;
-  showToast(
-    why === "changed"
-      ? "This page has changed since it was read."
-      : "The page could not be opened again.",
-    {
-      action: {
-        label: "Show the saved passage",
-        run: () => (session.layout === "build" ? showTalk() : setNarrowPane(cameFrom)),
+  if (onScreen(".cv, .nb-page")) return void scrollToSaved();
+  showToast(why === "changed" ? "This page has changed" : "Couldn't open the page", {
+    action: {
+      label: "Show saved passage",
+      run: () => {
+        if (session.layout === "build") showTalk();
+        else setNarrowPane(cameFrom);
+        scrollToSaved();
       },
     },
-  );
+  });
 }
 
 /** Continues in Build with the message box ready. Nothing is sent or started. */

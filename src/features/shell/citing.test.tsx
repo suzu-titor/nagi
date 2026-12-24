@@ -140,7 +140,7 @@ describe("a citation in a reply", () => {
     fireEvent.click(marker("It dries"));
     const back = await screen.findByRole(
       "button",
-      { name: "Show the saved passage" },
+      { name: "Show saved passage" },
       { timeout: 7_000 },
     );
     fireEvent.click(back);

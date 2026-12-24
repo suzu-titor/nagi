@@ -243,6 +243,11 @@ describe("when a page can't be read", () => {
     await readPage("b", "page");
     press("Open the tab");
     expect(open).toHaveBeenCalledWith(null, "b");
+    // Opening it is only half of what was asked for.
+    await vi.waitFor(() => expect(state.notice()?.text).toMatch(/^“Page b” is open/));
+    core.pages.b = capture("page", "b");
+    press("Try again");
+    await vi.waitFor(() => expect(chips().map((c) => c[2])).toEqual(["Page b"]));
   });
 
   it("says where a long page was cut, and how to add a later part", async () => {

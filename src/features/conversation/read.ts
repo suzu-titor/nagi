@@ -94,10 +94,16 @@ function problemWith(tabId: string, cause: unknown): Problem {
 }
 
 /** At most two ways on: opening the tab, trying again, or pasting. */
+/** Opening a tab only starts loading it, so reading it is still a step of its own. */
+async function wake(tabId: string, retry: NoticeAction): Promise<void> {
+  await openTab(tabId);
+  setNotice(`${titleOf(tabId)} is open. Try again once it has loaded.`, false, [retry]);
+  focusComposer();
+}
 function waysOn(tabId: string, problem: Problem, again: () => void): NoticeAction[] {
   const retry = { label: "Try again", run: again };
   return problem.opens
-    ? [{ label: "Open the tab", run: () => void openTab(tabId) }, retry]
+    ? [{ label: "Open the tab", run: () => void wake(tabId, retry) }, retry]
     : isPdf(tabId) && problem.paste
       ? []
       : [retry];

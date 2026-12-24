@@ -66,5 +66,5 @@
   color: var(--danger);
 }
 .pa-start {
-  margin-right: auto;
+  margin: 0 auto 0 -10px;
 }
