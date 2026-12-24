@@ -239,6 +239,9 @@ pub(crate) fn handler(lead: Lead) -> HelperHandler {
     })
 }
 
+/// Files a helper changed, and the diff.
+type Changes = (Vec<GitFile>, String);
+
 /// A helper's saved run.
 struct Helper {
     id: String,
@@ -351,7 +354,7 @@ impl Lead {
             .ok_or_else(|| format!("Unknown helper task id: {task_id}"))
     }
 
-    fn changes(&self, helper: &Helper, only: Option<&str>) -> Result<(Vec<GitFile>, String)> {
+    fn changes(&self, helper: &Helper, only: Option<&str>) -> Result<Changes> {
         if helper.review != "open" {
             return Ok(Default::default());
         }
@@ -418,8 +421,10 @@ impl Lead {
     }
 
     fn read(&self, task_id: &str, path: Option<&str>, offset: usize) -> Said<String> {
+        // Asked first: once a run is no longer busy, its row is complete.
+        let state = self.core.agents.state_of(task_id);
         let helper = self.helper(task_id)?;
-        if let Some(state) = self.core.agents.state_of(task_id) {
+        if let Some(state) = state {
             return Ok(json!({
                 "task_id": task_id,
                 "title": helper.title,
@@ -464,9 +469,10 @@ impl Lead {
 
     /// Puts a helper's changes into the lead's own copy, all or nothing.
     fn take(&self, task_id: &str) -> Said<String> {
+        let busy = self.core.agents.is_active(task_id);
         let helper = self.helper(task_id)?;
         match helper.review.as_str() {
-            "none" if !self.core.agents.is_active(task_id) => {
+            "none" if !busy => {
                 return Err("That helper made no changes.".into())
             }
             "continued" => return Err(self.carried_on(task_id)),
@@ -577,7 +583,7 @@ fn file_list(files: &[GitFile], room: usize) -> (Value, Option<String>) {
 
 /// What each helper reported, within one shared limit. State, report and files
 /// come first. Diffs share what room is left.
-fn wait_reply(helpers: &[(Helper, Result<(Vec<GitFile>, String)>)]) -> String {
+fn wait_reply(helpers: &[(Helper, Result<Changes>)]) -> String {
     if helpers.is_empty() {
         return "[]".into();
     }
