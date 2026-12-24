@@ -424,7 +424,11 @@ export function Composer(props: {
             onClick={choose}
           >
             <span>
-              {using() ? destination(using() as AgentProvider, draft().model) : "Provider"}
+              {using()
+                ? destination(using() as AgentProvider, draft().model)
+                : providers()
+                  ? "Provider"
+                  : "Checking…"}
             </span>
             <Icon name="down" size={12} />
           </button>
