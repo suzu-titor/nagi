@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirr
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState, type Extension, Prec } from "@codemirror/state";
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from "@codemirror/view";
-import { createEffect, onCleanup, onMount, untrack } from "solid-js";
+import { createComputed, createEffect, on, onCleanup, onMount, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import type { ContextAttachment, Note, PageSource } from "../../../lib/contracts";
 import { adoptRuns, openAsks, partOf, setFound, settle, startAsk } from "../asks";
@@ -132,6 +132,17 @@ export function PageEditor(props: {
     if (view && noteId) states.set(noteId, view.state);
   };
 
+  /** Puts the open page's own text, history and passages into the editor. */
+  const turn = () => {
+    const { id, body } = props.note;
+    if (!view || noteId === id) return;
+    park();
+    const kept = states.get(id);
+    noteId = id;
+    shown = { view, noteId };
+    view.setState(kept && same(kept, body) ? kept : create(body));
+  };
+
   /** Puts a finished reply into the text. One undo takes it out again. */
   const use = (id: string, how: "replaced" | "inserted", body: string, sources: PageSource[]) => {
     if (!view) return;
@@ -196,7 +207,11 @@ export function PageEditor(props: {
     pane.append(layer);
     view = new EditorView({ parent: host });
     setHost(view, page);
+    turn();
   });
+  // Effects run in an order that changes with use, and all of those below write to the open page.
+  // A computation comes before every effect, so none of them can still find the page before.
+  createComputed(on(() => props.note.id, turn, { defer: true }));
   onCleanup(() => {
     park();
     if (shown?.view === view) shown = null;
@@ -205,17 +220,9 @@ export function PageEditor(props: {
   });
 
   createEffect(() => {
-    const { id, body } = props.note;
-    if (!view) return;
-    if (noteId !== id) {
-      park();
-      const kept = states.get(id);
-      noteId = id;
-      shown = { view, noteId };
-      view.setState(kept && same(kept, body) ? kept : create(body));
-    } else if (!same(view.state, body)) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
-    }
+    const { body } = props.note;
+    if (!view || same(view.state, body)) return;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
   });
   createEffect(() => {
     props.note.id;

@@ -46,6 +46,8 @@ export function backend(books: Notebook[], notes: Note[]) {
   const runs: AgentRun[] = [];
   const deleted = new Set<string>();
   const failing = new Set<string>();
+  const refusing = new Map<string, AppError>();
+  const holds = new Map<string, { when: "before" | "after"; until: Promise<void> }>();
   const calls: { command: string; args: Record<string, unknown> }[] = [];
   let serial = 0;
   const theNote = (id: unknown) => {
@@ -56,7 +58,13 @@ export function backend(books: Notebook[], notes: Note[]) {
   const inBook = (id: unknown) => notes.filter((n) => n.notebookId === id && !deleted.has(n.id));
   // biome-ignore lint/suspicious/noExplicitAny: each command has its own arguments
   const commands: Record<string, (a: any) => unknown> = {
-    notebook_list: (a) => books.filter((b) => b.workspaceId === a.workspaceId),
+    notebook_list: (a) =>
+      books.filter((b) => b.workspaceId === a.workspaceId && !deleted.has(b.id)),
+    notebook_delete: (a) => void deleted.add(a.id),
+    notebook_restore: (a) => {
+      deleted.delete(a.id);
+      return books.find((b) => b.id === a.id);
+    },
     notebook_create: (a) => {
       serial += 1;
       const made = { ...notebook(`made-${serial}`, a.workspaceId, a.title), ...a };
@@ -142,13 +150,34 @@ export function backend(books: Notebook[], notes: Note[]) {
     books,
     runs,
     calls,
+    /** Commands that fail for now. */
     failing,
+    /** Commands that are refused, and what is said about it. */
+    refusing,
+    /** Keeps a command waiting, before it does anything or with its answer ready. Returns the end of it. */
+    hold: (command: string, when: "before" | "after" = "before") => {
+      let end = () => {};
+      const until = new Promise<void>((done) => {
+        end = done;
+      });
+      holds.set(command, { when, until });
+      return () => {
+        holds.delete(command);
+        end();
+      };
+    },
     note: theNote,
     called: (command: string) => calls.filter((c) => c.command === command).map((c) => c.args),
     call: async (command: string, args: Record<string, unknown> = {}) => {
       calls.push({ command, args: structuredClone(args) });
-      if (failing.has(command)) throw new AppError("storage", "The disk is full.");
-      return structuredClone(commands[command]?.(args) ?? null);
+      const held = holds.get(command);
+      if (held?.when === "before") await held.until;
+      if (failing.has(command)) throw new AppError("database", "The disk is full.");
+      const refused = refusing.get(command);
+      if (refused) throw refused;
+      const answer = structuredClone(commands[command]?.(args) ?? null);
+      if (held?.when === "after") await held.until;
+      return answer;
     },
   };
 }
