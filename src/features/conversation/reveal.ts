@@ -44,9 +44,10 @@ export async function reveal({ url, text, tabId = null }: Passage): Promise<Reve
     if (stopped()) return "stopped";
     if (found.status !== "not_open") {
       await open(null, found.tabId);
-      return found.status;
+      if (found.status !== "hidden") return found.status;
     }
-    const underWay = opened?.url === url && Date.now() - opened.at < LOAD_LIMIT;
+    const underWay =
+      found.status === "hidden" || (opened?.url === url && Date.now() - opened.at < LOAD_LIMIT);
     if (!underWay) {
       opened = { url, at: Date.now() };
       // A saved tab that has not been shown since launch is not open yet either.

@@ -94,7 +94,10 @@ export function screen(run) {
     async openProject(name) {
       const start = page().locator(".gr");
       if (!(await start.isVisible())) await self.command("close project");
-      await page().locator(".gr-project .gr-row").filter({ hasText: name }).click();
+      const project = page().locator(".gr-project .gr-row").filter({ hasText: name });
+      // A folder that a test added on its own is listed from the next look on.
+      if (!(await project.isVisible())) await page().reload();
+      await project.click();
       await page().waitForSelector(".sh");
     },
     address: () => page().locator("#nagi-address"),
@@ -119,7 +122,7 @@ export function screen(run) {
     },
     /** Shows the conversation beside whatever is open. */
     async showConversation() {
-      if (!(await composer().isVisible())) await button("Assistant").click();
+      if (!(await composer().isVisible())) await button("Ask Nagi").click();
       await composer().waitFor();
     },
     newConversation: () => self.command("new conversation"),

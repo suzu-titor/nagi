@@ -2,6 +2,7 @@
 //! server. Others run the person's own dev command after they trust the
 //! project. Previewed pages open as ordinary, unprivileged web pages.
 use crate::{
+    agent::{review, Agents},
     error::{AppError, Result},
     files::{plain, project_root, require_trusted, resolve},
     store::Store,
@@ -12,7 +13,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -30,43 +31,100 @@ enum Running {
     Command { pid: u32 },
 }
 
-#[derive(Default)]
-pub struct Previews(Mutex<HashMap<String, Running>>);
+struct Preview {
+    running: Running,
+    /// Set when it shows a run's proposed files instead of the project's.
+    run_id: Option<String>,
+}
+
+/// At most one preview for each project.
+#[derive(Clone, Default)]
+pub struct Previews(Arc<Mutex<HashMap<String, Preview>>>);
 
 impl Previews {
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, Running>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Preview>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn stop(&self, workspace_id: &str) {
-        let running = self.lock().remove(workspace_id);
-        end(running);
+    fn stop_where(&self, matches: impl Fn(&str, &Preview) -> bool) {
+        let stopped: Vec<_> = self
+            .lock()
+            .extract_if(|workspace, preview| matches(workspace, preview))
+            .collect();
+        stopped.into_iter().for_each(|(_, p)| end(p.running));
     }
 
-    pub fn stop_if_pid(&self, workspace_id: &str, pid: u32) {
-        let mut map = self.lock();
-        if matches!(map.get(workspace_id), Some(Running::Command { pid: p }) if *p == pid) {
-            let running = map.remove(workspace_id);
-            drop(map);
-            end(running);
-        }
+    pub fn stop(&self, workspace_id: &str) {
+        self.stop_where(|workspace, _| workspace == workspace_id);
+    }
+
+    /// Stops the preview of a run's files, before those files go away.
+    pub fn stop_run(&self, run_id: &str) {
+        self.stop_where(|_, p| p.run_id.as_deref() == Some(run_id));
+    }
+
+    fn stop_if_pid(&self, pid: u32) {
+        self.stop_where(|_, p| matches!(p.running, Running::Command { pid: p } if p == pid));
     }
 
     pub fn stop_all(&self) {
-        let all: Vec<_> = self.lock().drain().map(|(_, r)| r).collect();
-        all.into_iter().for_each(|r| end(Some(r)));
+        self.stop_where(|_, _| true);
+    }
+
+    /// Replaces the project's preview. A command still has to say its address.
+    fn start(
+        &self,
+        workspace_id: &str,
+        run_id: Option<&str>,
+        root: &Path,
+        command: Option<&str>,
+    ) -> Result<Started> {
+        self.stop(workspace_id);
+        let (running, started) = match command.filter(|c| !c.trim().is_empty()) {
+            None => {
+                let (running, url) = serve(root)?;
+                (running, Started::Ready(url))
+            }
+            Some(line) => {
+                let (pid, lines) = run_command(root, line)?;
+                (Running::Command { pid }, Started::Waiting { pid, lines })
+            }
+        };
+        let preview = Preview {
+            running,
+            run_id: run_id.map(Into::into),
+        };
+        let old = self.lock().insert(workspace_id.into(), preview);
+        old.into_iter().for_each(|p| end(p.running));
+        Ok(started)
+    }
+
+    fn address(&self, started: Started) -> Result<String> {
+        match started {
+            Started::Ready(url) => Ok(url),
+            Started::Waiting { pid, lines } => {
+                wait_for_url(&lines).inspect_err(|_| self.stop_if_pid(pid))
+            }
+        }
     }
 }
 
-fn end(running: Option<Running>) {
+enum Started {
+    Ready(String),
+    Waiting {
+        pid: u32,
+        lines: mpsc::Receiver<String>,
+    },
+}
+
+fn end(running: Running) {
     match running {
-        Some(Running::Static { stop, port }) => {
+        Running::Static { stop, port } => {
             stop.store(true, Ordering::Relaxed);
             // Wakes the blocked accept call so the thread can end.
             let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
         }
-        Some(Running::Command { pid }) => kill_tree(pid),
-        None => {}
+        Running::Command { pid } => kill_tree(pid),
     }
 }
 
@@ -319,28 +377,39 @@ fn wait_for_url(lines: &mpsc::Receiver<String>) -> Result<String> {
     }
 }
 
+fn start(
+    store: &Store,
+    agents: &Agents,
+    workspace_id: &str,
+    command: Option<&str>,
+    run_id: Option<&str>,
+) -> Result<String> {
+    let previews = agents.previews();
+    let project = project_root(store, workspace_id)?;
+    require_trusted(store, workspace_id)?;
+    let start = |root: PathBuf| previews.start(workspace_id, run_id, &root, command);
+    let started = match run_id {
+        Some(run) => review::with_copy(store, agents, workspace_id, run, start)?,
+        None => start(project)?,
+    };
+    previews.address(started)
+}
+
 #[tauri::command(async)]
 pub fn preview_start(
     store: State<'_, Store>,
-    previews: State<'_, Previews>,
+    agents: State<'_, Agents>,
     workspace_id: String,
     command: Option<String>,
+    run_id: Option<String>,
 ) -> Result<String> {
-    let root = project_root(&store, &workspace_id)?;
-    require_trusted(&store, &workspace_id)?;
-    previews.stop(&workspace_id);
-    let Some(line) = command.filter(|c| !c.trim().is_empty()) else {
-        let (running, url) = serve(&root)?;
-        let old = previews.lock().insert(workspace_id, running);
-        end(old);
-        return Ok(url);
-    };
-    let (pid, lines) = run_command(&root, &line)?;
-    let old = previews
-        .lock()
-        .insert(workspace_id.clone(), Running::Command { pid });
-    end(old);
-    wait_for_url(&lines).inspect_err(|_| previews.stop_if_pid(&workspace_id, pid))
+    start(
+        &store,
+        &agents,
+        &workspace_id,
+        command.as_deref(),
+        run_id.as_deref(),
+    )
 }
 
 #[tauri::command(async)]
@@ -396,7 +465,7 @@ mod tests {
         }
         let rebound = request(port, "GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n");
         assert!(rebound.starts_with("HTTP/1.1 403"));
-        end(Some(running));
+        end(running);
     }
 
     #[test]
@@ -411,14 +480,13 @@ mod tests {
     #[test]
     fn stop_if_pid_leaves_a_newer_preview_running() {
         let previews = Previews::default();
-        previews
-            .lock()
-            .insert("w".into(), Running::Command { pid: 200 });
-        previews.stop_if_pid("w", 100);
-        assert!(matches!(
-            previews.lock().get("w"),
-            Some(Running::Command { pid: 200 })
-        ));
+        let newer = Preview {
+            running: Running::Command { pid: 200 },
+            run_id: None,
+        };
+        previews.lock().insert("w".into(), newer);
+        previews.stop_if_pid(100);
+        assert!(previews.lock().contains_key("w"));
     }
 
     #[cfg(windows)]

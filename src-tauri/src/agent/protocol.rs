@@ -116,10 +116,7 @@ pub fn check_claude_ask(line: &str) -> AskCheck {
             let has_tool = v
                 .pointer("/message/content")
                 .and_then(Value::as_array)
-                .is_some_and(|arr| {
-                    arr.iter()
-                        .any(|b| str_at(b, "/type").ends_with("tool_use"))
-                });
+                .is_some_and(|arr| arr.iter().any(|b| str_at(b, "/type").ends_with("tool_use")));
             if has_tool {
                 AskCheck::UnsafeTools
             } else {
@@ -138,7 +135,7 @@ pub fn describe(name: &str, input: &Value) -> String {
         "Read" | "Edit" | "Write" | "MultiEdit" => "/file_path",
         "Glob" | "Grep" => "/pattern",
         "mcp__nagi__delegate" => "/title",
-        "mcp__nagi__take_changes" => "/task_id",
+        "mcp__nagi__read_helper" | "mcp__nagi__take_changes" => "/task_id",
         _ => "",
     };
     let main = if key.is_empty() {

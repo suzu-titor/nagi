@@ -34,6 +34,9 @@ pub(super) enum Action {
     Forward,
     Stop,
     Resume,
+    /// Lets a hidden page answer. Its window stays hidden, so nothing is drawn.
+    Peek,
+    EndPeek,
 }
 fn set_memory_low(core: &ICoreWebView2, low: bool) {
     // Older WebView2 runtimes without ICoreWebView2_19 simply keep normal level.
@@ -47,7 +50,7 @@ fn set_memory_low(core: &ICoreWebView2, low: bool) {
     }
 }
 pub(super) fn action(w: &Webview, action: Action) -> Result<()> {
-    dispatch(w, move |_, core| unsafe {
+    dispatch(w, move |controller, core| unsafe {
         match action {
             Action::Back => core.GoBack(),
             Action::Forward => core.GoForward(),
@@ -56,6 +59,12 @@ pub(super) fn action(w: &Webview, action: Action) -> Result<()> {
                 set_memory_low(&core, false);
                 core.cast::<ICoreWebView2_3>()?.Resume()
             }
+            Action::Peek => {
+                set_memory_low(&core, false);
+                controller.SetIsVisible(true)?;
+                core.cast::<ICoreWebView2_3>()?.Resume()
+            }
+            Action::EndPeek => controller.SetIsVisible(false),
         }
     })
 }
@@ -72,6 +81,93 @@ fn scheme(core: &ICoreWebView2, dark: bool) -> Com {
 }
 pub(super) fn set_dark(w: &Webview, dark: bool) -> Result<()> {
     dispatch(w, move |_, core| scheme(&core, dark))
+}
+fn call_cdp(
+    w: &Webview,
+    method: &str,
+    params: &Value,
+    deadline: Instant,
+    max_bytes: usize,
+) -> Result<Value> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(failed());
+    }
+    let method_w = windows_core::HSTRING::from(method);
+    let params_w = windows_core::HSTRING::from(params.to_string());
+    let (tx, rx) = mpsc::channel();
+    dispatch(w, move |_, core| unsafe {
+        core.CallDevToolsProtocolMethod(
+            &method_w,
+            &params_w,
+            &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |status, raw| {
+                let _ = tx.send(status.map(|()| raw));
+                Ok(())
+            })),
+        )
+    })?;
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(failed());
+    }
+    let raw = rx
+        .recv_timeout(remaining)
+        .map_err(|_| failed())?
+        .map_err(|_| failed())?;
+    if raw.len() > max_bytes {
+        return Err(failed());
+    }
+    Ok(serde_json::from_str(&raw)?)
+}
+/// Runs an expression in a freshly created isolated world for the main frame
+/// without enabling any DevTools domain or remote debugging port.
+pub(super) fn eval_isolated(
+    w: &Webview,
+    expression: &str,
+    timeout: Duration,
+    eval_timeout_ms: u64,
+    max_bytes: usize,
+) -> Result<Value> {
+    let deadline = Instant::now() + timeout;
+    let tree = call_cdp(w, "Page.getFrameTree", &json!({}), deadline, 256 * 1024)?;
+    let frame_id = tree
+        .pointer("/frameTree/frame/id")
+        .and_then(Value::as_str)
+        .ok_or_else(failed)?;
+    let world = call_cdp(
+        w,
+        "Page.createIsolatedWorld",
+        &json!({
+            "frameId": frame_id,
+            "worldName": "reader",
+        }),
+        deadline,
+        16 * 1024,
+    )?;
+    let context_id = world
+        .get("executionContextId")
+        .and_then(Value::as_i64)
+        .ok_or_else(failed)?;
+    let evaluated = call_cdp(
+        w,
+        "Runtime.evaluate",
+        &json!({
+            "expression": expression,
+            "contextId": context_id,
+            "returnByValue": true,
+            "awaitPromise": false,
+            "timeout": eval_timeout_ms,
+        }),
+        deadline,
+        max_bytes,
+    )?;
+    if evaluated.get("exceptionDetails").is_some() {
+        return Err(failed());
+    }
+    Ok(evaluated
+        .pointer("/result/value")
+        .cloned()
+        .unwrap_or(Value::Null))
 }
 pub(super) fn snapshot(w: &Webview) -> Result<Option<String>> {
     let (tx, rx) = mpsc::channel();
@@ -182,7 +278,7 @@ pub(super) fn suspend(
 }
 fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String> {
     Some(match (ctrl, shift, alt, key) {
-        (true, false, false, 0x4c | 0x54 | 0x57 | 0x4b | 0x52 | 0x31..=0x39) => {
+        (true, false, false, 0x4a | 0x4c | 0x54 | 0x57 | 0x4b | 0x52 | 0x31..=0x39) => {
             format!("ctrl+{}", char::from_u32(key)?.to_ascii_lowercase())
         }
         (true, true, false, 0x54) => "ctrl+shift+t".into(),
@@ -221,6 +317,37 @@ fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
         ),
         _ => error("navigation", "This page could not load."),
     }
+}
+struct MenuTarget<'a> {
+    app: &'a AppHandle,
+    tab: &'a str,
+    instance: u64,
+}
+unsafe fn add_action_item(
+    env: &ICoreWebView2Environment9,
+    items: &ICoreWebView2ContextMenuItemCollection,
+    index: u32,
+    label: windows_core::PCWSTR,
+    target: &MenuTarget<'_>,
+    action: &'static str,
+) -> Com {
+    let item =
+        env.CreateContextMenuItem(label, None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?;
+    let (handle, tab, instance) = (target.app.clone(), target.tab.to_owned(), target.instance);
+    item.add_CustomItemSelected(
+        &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+            if is_current(&handle, &tab, instance) {
+                let _ = handle.emit_to(
+                    UI_WEBVIEW,
+                    "browser:action",
+                    json!({"tabId": tab, "action": action}),
+                );
+            }
+            Ok(())
+        })),
+        &mut 0,
+    )?;
+    items.InsertValueAtIndex(index, &item)
 }
 pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) -> Result<()> {
     let dark = app.state::<Browser>().dark.load(Ordering::Relaxed);
@@ -317,11 +444,17 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                 };
                 let mut selected = BOOL::default();
                 args.ContextMenuTarget()?.HasSelection(&mut selected)?;
+                let env = sender
+                    .cast::<ICoreWebView2_2>()?
+                    .Environment()?
+                    .cast::<ICoreWebView2Environment9>()?;
+                let items = args.MenuItems()?;
+                let target = MenuTarget {
+                    app: &handle,
+                    tab: &tab,
+                    instance,
+                };
                 if selected.as_bool() {
-                    let env = sender
-                        .cast::<ICoreWebView2_2>()?
-                        .Environment()?
-                        .cast::<ICoreWebView2Environment9>()?;
                     let item = env.CreateContextMenuItem(
                         w!("Keep in Notebook"),
                         None,
@@ -343,7 +476,19 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         })),
                         &mut 0,
                     )?;
-                    args.MenuItems()?.InsertValueAtIndex(0, &item)?;
+                    items.InsertValueAtIndex(0, &item)?;
+                    add_action_item(&env, &items, 1, w!("Ask Nagi about this"), &target, "ask")?;
+                    add_action_item(&env, &items, 2, w!("Explain this"), &target, "explain")?;
+                } else {
+                    add_action_item(&env, &items, 0, w!("Ask about this page"), &target, "ask")?;
+                    add_action_item(
+                        &env,
+                        &items,
+                        1,
+                        w!("Summarize this page"),
+                        &target,
+                        "summarize",
+                    )?;
                 }
                 Ok(())
             })),
@@ -398,6 +543,11 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 if let Some(a) = args {
+                    let mut cancel = BOOL::default();
+                    a.Cancel(&mut cancel)?;
+                    if cancel.as_bool() {
+                        return Ok(());
+                    }
                     let mut uri = PWSTR::null();
                     a.Uri(&mut uri)?;
                     let Ok(next) = web_url(&take_pwstr(uri)) else {
@@ -407,6 +557,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     update_instance(&handle, &tab, instance, |p| {
                         p.loading = true;
                         p.error = None;
+                        p.navigation = p.navigation.wrapping_add(1);
                         if !same_origin(&p.url, next.as_str()) {
                             p.favicon = None;
                             p.favicon_gen = p.favicon_gen.wrapping_add(1);
@@ -430,8 +581,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     update_instance(&handle, &tab, instance, |p| {
                         p.can_go_back = back.as_bool();
                         p.can_go_forward = next.as_bool();
+                        p.navigation = p.navigation.wrapping_add(1);
                         if let Ok(url) = url {
-                            p.url = url.into()
+                            p.url = url.into();
                         }
                     });
                 }
@@ -506,6 +658,8 @@ mod tests {
     use super::*;
     #[test]
     fn shortcuts_leave_page_keys_alone() {
+        assert_eq!(shortcut(0x4a, true, false, false).as_deref(), Some("ctrl+j"));
+        assert_eq!(shortcut(0x4a, true, true, false), None);
         assert_eq!(
             shortcut(0x54, true, true, false).as_deref(),
             Some("ctrl+shift+t")

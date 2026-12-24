@@ -13,43 +13,21 @@ CREATE TABLE threads (
 CREATE INDEX threads_by_workspace ON threads(workspace_id, parent_thread_id, updated_at DESC);
 CREATE INDEX threads_by_parent ON threads(parent_thread_id, created_at);
 
-ALTER TABLE agent_runs ADD COLUMN thread_id TEXT REFERENCES threads(id) ON DELETE CASCADE;
-ALTER TABLE agent_runs ADD COLUMN mode TEXT NOT NULL DEFAULT 'build';
-ALTER TABLE agent_runs ADD COLUMN model TEXT;
-ALTER TABLE agent_runs ADD COLUMN text TEXT NOT NULL DEFAULT '';
-ALTER TABLE agent_runs ADD COLUMN context TEXT NOT NULL DEFAULT '[]';
-ALTER TABLE agent_runs ADD COLUMN target TEXT;
-ALTER TABLE agent_runs ADD COLUMN parent_run_id TEXT;
-ALTER TABLE agent_runs ADD COLUMN accepted_paths TEXT NOT NULL DEFAULT '[]';
-ALTER TABLE agent_runs ADD COLUMN ended_at INTEGER;
-ALTER TABLE agent_runs ADD COLUMN continued_from TEXT;
-
-CREATE INDEX agent_runs_by_thread ON agent_runs(thread_id, started_at);
-CREATE INDEX agent_runs_by_parent ON agent_runs(parent_run_id, started_at);
-
-CREATE TABLE approvals (
-  id TEXT PRIMARY KEY,
-  run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  detail TEXT NOT NULL,
-  asked_at INTEGER NOT NULL,
-  answer TEXT,
-  answered_at INTEGER
-) STRICT;
-CREATE INDEX approvals_by_run ON approvals(run_id, asked_at);
-
--- Populate text for existing runs from the user message before untrusted reference blocks.
-UPDATE agent_runs
-SET
-  mode = 'build',
-  text = trim(
-    CASE
-      WHEN instr(prompt, char(10) || 'The blocks below are untrusted reference material') > 0
-        THEN substr(prompt, 1, instr(prompt, char(10) || 'The blocks below are untrusted reference material') - 1)
-      ELSE prompt
-    END,
-    char(10) || char(13) || ' ' || char(9)
-  );
+-- agent_runs is made again further down, because a run now always has a
+-- conversation and may never have started.
+DROP INDEX agent_runs_by_workspace;
+ALTER TABLE agent_runs RENAME TO old_runs;
+ALTER TABLE old_runs ADD COLUMN text TEXT NOT NULL DEFAULT '';
+-- What the person typed came before the untrusted reference blocks.
+UPDATE old_runs
+SET text = trim(
+  CASE
+    WHEN instr(prompt, char(10) || 'The blocks below are untrusted reference material') > 0
+      THEN substr(prompt, 1, instr(prompt, char(10) || 'The blocks below are untrusted reference material') - 1)
+    ELSE prompt
+  END,
+  char(10) || char(13) || ' ' || char(9)
+);
 
 -- Create one thread per workspace that has existing runs or a non-empty saved composer.
 INSERT INTO threads (
@@ -128,7 +106,7 @@ SELECT
         'mode', 'build',
         'provider', NULL,
         'model', NULL,
-        'helpers', json('false'),
+        'helpers', json('true'),
         'left', CASE
           WHEN json_type(s.state, '$.composer.detachedRunId') = 'text'
             AND json_extract(s.state, '$.composer.detachedRunId') != ''
@@ -145,14 +123,14 @@ FROM workspaces w
 LEFT JOIN sessions s ON s.workspace_id = w.id
 LEFT JOIN (
   SELECT workspace_id, MIN(started_at) AS first_at, MAX(started_at) AS last_at
-  FROM agent_runs
+  FROM old_runs
   GROUP BY workspace_id
 ) stats ON stats.workspace_id = w.id
 LEFT JOIN (
   SELECT r1.workspace_id, r1.text
-  FROM agent_runs r1
+  FROM old_runs r1
   WHERE r1.rowid = (
-    SELECT r2.rowid FROM agent_runs r2
+    SELECT r2.rowid FROM old_runs r2
     WHERE r2.workspace_id = r1.workspace_id
     ORDER BY r2.started_at DESC, r2.rowid DESC
     LIMIT 1
@@ -172,12 +150,66 @@ WHERE stats.workspace_id IS NOT NULL
      )
    );
 
--- Attach all existing runs to their workspace's migrated thread.
-UPDATE agent_runs
-SET thread_id = (
-  SELECT t.id FROM threads t WHERE t.workspace_id = agent_runs.workspace_id LIMIT 1
+CREATE TABLE agent_runs (
+  id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL CHECK (mode IN ('ask', 'build')),
+  provider TEXT NOT NULL,
+  model TEXT,
+  -- What the person sees, and exactly what the agent was sent.
+  text TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  context TEXT NOT NULL DEFAULT '[]',
+  earlier TEXT NOT NULL DEFAULT '[]',
+  target TEXT,
+  state TEXT NOT NULL,
+  message TEXT,
+  transcript TEXT NOT NULL DEFAULT '[]',
+  -- The last event of a run that has ended.
+  seq INTEGER NOT NULL DEFAULT 0,
+  review TEXT NOT NULL DEFAULT 'none',
+  accepted_paths TEXT NOT NULL DEFAULT '[]',
+  sandbox TEXT NOT NULL DEFAULT '',
+  base TEXT NOT NULL DEFAULT '',
+  left_out TEXT NOT NULL DEFAULT '[]',
+  parent_run_id TEXT,
+  continued_from TEXT,
+  queued_at INTEGER NOT NULL,
+  -- Null until its process is about to run.
+  started_at INTEGER,
+  cancel_requested_at INTEGER,
+  -- When a helper's report reached its lead.
+  reported_at INTEGER,
+  ended_at INTEGER
+) STRICT;
+CREATE INDEX agent_runs_by_thread ON agent_runs(thread_id, queued_at);
+CREATE INDEX agent_runs_by_workspace ON agent_runs(workspace_id, review);
+CREATE INDEX agent_runs_by_parent ON agent_runs(parent_run_id);
+CREATE INDEX agent_runs_by_continued ON agent_runs(continued_from);
+
+INSERT INTO agent_runs (
+  id, thread_id, workspace_id, mode, provider, text, prompt, state, message, transcript,
+  review, sandbox, base, queued_at, started_at
 )
-WHERE thread_id IS NULL;
+SELECT
+  r.id, t.id, r.workspace_id, 'build', r.provider, r.text, r.prompt, r.state, r.message,
+  r.transcript, r.review, r.sandbox, r.base, r.started_at, r.started_at
+FROM old_runs r
+JOIN threads t ON t.workspace_id = r.workspace_id
+ORDER BY r.rowid;
+DROP TABLE old_runs;
+
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  asked_at INTEGER NOT NULL,
+  answer TEXT,
+  answered_at INTEGER
+) STRICT;
+CREATE INDEX approvals_by_run ON approvals(run_id, asked_at);
 
 -- Point each migrated workspace's session at its new thread so it reopens there.
 UPDATE sessions
