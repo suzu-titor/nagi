@@ -54,6 +54,18 @@ function language(path: string): Extension {
   return known[ext]?.() ?? [];
 }
 
+/* The search bar's own words are in lower case, unlike the rest of Nagi. */
+const words = EditorState.phrases.of({
+  next: "Next",
+  previous: "Previous",
+  all: "Select all",
+  "match case": "Match case",
+  regexp: "Regular expression",
+  "by word": "Whole words",
+  replace: "Replace",
+  "replace all": "Replace all",
+});
+
 const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 export function EditorPane() {
@@ -69,6 +81,7 @@ export function EditorPane() {
       doc: text,
       extensions: [
         basicSetup,
+        words,
         keymap.of([
           indentWithTab,
           {

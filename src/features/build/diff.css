@@ -1,4 +1,7 @@
-/* A file per row, each opening in place. */
+/* A file per row, each opening in place. Alone in a pane, the rows need the pane's margins. */
+.build-scroll > .diff {
+  padding: 0 20px 20px;
+}
 .diff-file {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -9,18 +12,26 @@
 }
 .diff-file > input {
   position: sticky;
-  top: 10px;
+  top: 11px;
   align-self: start;
   justify-self: start;
-  margin: 10px 0 0;
+  margin: 11px 0 0;
 }
 .diff-more {
   min-height: 28px;
-  margin: 0 0 8px;
+  margin: 0 0 10px -9px;
+  padding: 0 9px;
+  border-radius: var(--radius-s);
   color: var(--ink-2);
   font-size: var(--text-s);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  font-weight: 500;
+}
+.diff-more:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.diff-more:active {
+  background: var(--press);
 }
 .diff summary {
   position: sticky;
@@ -30,10 +41,30 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0 8px;
-  min-height: 34px;
-  padding: 5px 0;
+  isolation: isolate;
+  min-height: 38px;
+  padding: 7px 0;
+  border-radius: var(--radius-s);
   background: var(--surface);
   list-style: none;
+}
+/* The fill keeps clear of the lines between rows and reaches past the text. */
+.diff summary::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 3px -8px;
+  border-radius: var(--radius-s);
+}
+/* Beside a checkbox it stops short of the box. */
+.diff[data-choose] summary::before {
+  left: -4px;
+}
+.diff summary:hover::before {
+  background: var(--hover);
+}
+.diff summary:active::before {
+  background: var(--press);
 }
 .diff summary > .ui-icon {
   color: var(--ink-3);
@@ -73,8 +104,12 @@
   color: var(--removed);
 }
 .diff-lines {
+  margin: 2px 0 14px;
+  padding: 4px 0;
   overflow-x: auto;
-  padding-bottom: 8px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--track);
 }
 .diff table {
   min-width: 100%;
@@ -84,10 +119,13 @@
 }
 .diff-hunk {
   margin: 0;
-  padding: 4px 0;
+  padding: 5px 12px;
   color: var(--ink-3);
   font: var(--text-s) var(--font-code);
   text-align: left;
+}
+.diff tr td:first-child {
+  padding-left: 12px;
 }
 .diff td {
   padding: 0 6px;
@@ -107,6 +145,10 @@
 }
 .diff [data-kind="remove"] {
   background: color-mix(in srgb, var(--removed) 11%, transparent);
+}
+/* The quiet ink falls under 4.5:1 on a tinted line. */
+.diff :is([data-kind="add"], [data-kind="remove"]) td:nth-child(-n + 2) {
+  color: var(--ink-2);
 }
 .diff [data-kind="note"] {
   color: var(--ink-3);
