@@ -102,7 +102,7 @@
   --sky: linear-gradient(var(--sky-top), #26345f 42%, #4b4a66 74%, #4a4349 90%, var(--page));
   --page: #252322;
   --page-ink: #f0efeb;
-  --page-field: rgb(255 255 255 / 0.12);
+  --page-field: rgb(255 255 255 / 0.2);
 }
 
 /* Dialogs are graphite too, so whatever they hold uses light ink in both themes. */
@@ -131,7 +131,7 @@
   --float-top: #3e424b;
   --float-bottom: #282b32;
   --float-blur: none;
-  --page-field: light-dark(#ffffff, #3d4156);
+  --page-field: light-dark(#ffffff, #636278);
 }
 
 @media (prefers-reduced-motion: reduce) {

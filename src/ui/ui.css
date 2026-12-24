@@ -61,7 +61,7 @@
   color: var(--ink);
 }
 .ui-icon-button:disabled {
-  opacity: 0.38;
+  opacity: 0.5;
 }
 
 /* Segmented */
@@ -382,10 +382,27 @@
   color: var(--float-ink-2);
 }
 .ui-palette-list {
-  max-height: min(420px, calc(100vh - 170px));
+  max-height: min(432px, calc(100vh - 170px));
   overflow: auto;
-  padding: 6px;
+  padding: 6px 6px 10px;
   scrollbar-color: #8a8a86 transparent;
+  /* Fades the last rows while there is more below. */
+  mask-image: linear-gradient(#000 calc(100% - var(--more-below)), transparent);
+  /* Longhand: the minifier folds a shorthand and its timeline into something browsers reject. */
+  animation-name: more-below;
+  animation-timing-function: linear;
+  animation-timeline: scroll(self);
+}
+@property --more-below {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes more-below {
+  0%,
+  80% {
+    --more-below: 44px;
+  }
 }
 .ui-palette-row {
   display: flex;

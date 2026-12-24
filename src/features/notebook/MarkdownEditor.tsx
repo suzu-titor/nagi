@@ -60,6 +60,7 @@ export function MarkdownEditor(props: {
               padding: "8px 0",
               caretColor: "var(--ink)",
             },
+            ".cm-line": { padding: "0" },
             ".cm-gutters": { display: "none" },
             "&.cm-focused": { outline: "none" },
           }),
