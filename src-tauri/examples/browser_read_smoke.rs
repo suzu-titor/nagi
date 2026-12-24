@@ -176,7 +176,9 @@ fn build_push_race_page() -> String {
 fn build_nav_race_page() -> String {
     let mut html = String::from("<!doctype html><title>Nav race</title><main>");
     for i in 0..1150 {
-        html.push_str(&format!("<p>Navigation race paragraph {i} with content.</p>"));
+        html.push_str(&format!(
+            "<p>Navigation race paragraph {i} with content.</p>"
+        ));
     }
     html.push_str("</main>");
     html
@@ -301,7 +303,12 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         format!("http://127.0.0.1:{port}/article"),
         None,
     )?;
-    let lazy_err = browser_read(app.clone(), ws.clone(), lazy_tab.id.clone(), ReadScope::Page);
+    let lazy_err = browser_read(
+        app.clone(),
+        ws.clone(),
+        lazy_tab.id.clone(),
+        ReadScope::Page,
+    );
     put(
         "lazy_tab_unavailable",
         matches!(lazy_err, Err(ref e) if e.code() == "unavailable")
@@ -365,7 +372,10 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     if !leaked.is_empty() {
         eprintln!("Leaked hidden/excluded strings: {leaked:?}");
     }
-    put("all_hiding_methods_forms_scripts_frames_absent", leaked.is_empty());
+    put(
+        "all_hiding_methods_forms_scripts_frames_absent",
+        leaked.is_empty(),
+    );
     put(
         "omitted_counts_recorded",
         cap1.omitted.fields >= 5 && cap1.omitted.frames >= 3 && !cap1.omitted.truncated,
@@ -383,10 +393,9 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         .cloned();
     put(
         "blocks_structure_caption_spacing_shadow",
-        cap1.blocks
-            .iter()
-            .any(|b| b.kind == BlockKind::Heading && b.level == Some(1) && b.text == "Harbour guide")
-            && cap1.blocks.iter().any(|b| b.text == "Clean word")
+        cap1.blocks.iter().any(|b| {
+            b.kind == BlockKind::Heading && b.level == Some(1) && b.text == "Harbour guide"
+        }) && cap1.blocks.iter().any(|b| b.text == "Clean word")
             && cap1
                 .blocks
                 .iter()
@@ -411,7 +420,10 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
                 .blocks
                 .iter()
                 .any(|b| b.text.contains("Open shadow paragraph."))
-            && cap1.blocks.iter().any(|b| b.text.contains("Visible summary"))
+            && cap1
+                .blocks
+                .iter()
+                .any(|b| b.text.contains("Visible summary"))
             && cap1.source.url == format!("http://127.0.0.1:{port}/article?keep=1")
             && cap1.source.title == "Harbour notes"
             && cap1.blocks[0].id == "p1",
@@ -502,7 +514,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         "window.seen = []; document.addEventListener('visibilitychange', () => window.seen.push(document.visibilityState)); true",
     );
     browser_hide(app.clone(), t1.id.clone())?;
-    let cap_hidden = browser_read(app.clone(), ws.clone(), t1.id.clone(), ReadScope::Page)?.unwrap();
+    let cap_hidden =
+        browser_read(app.clone(), ws.clone(), t1.id.clone(), ReadScope::Page)?.unwrap();
     thread::sleep(Duration::from_millis(300));
     browser_show(app.clone(), t1.id.clone(), left_bounds)?;
     let rested = wait(
@@ -537,7 +550,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         &w2,
         "document.title === 'Tamper page' && document.readyState === 'complete'",
     );
-    let tamper_cap = browser_read(app.clone(), ws.clone(), t2.id.clone(), ReadScope::Page)?.unwrap();
+    let tamper_cap =
+        browser_read(app.clone(), ws.clone(), t2.id.clone(), ReadScope::Page)?.unwrap();
     let tamper_text: String = tamper_cap
         .blocks
         .iter()
@@ -585,7 +599,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     )?;
     put(
         "reveal_list_citation",
-        rev_list.status == RevealStatus::Shown && rev_list.tab_id.as_deref() == Some(t1.id.as_str()),
+        rev_list.status == RevealStatus::Shown
+            && rev_list.tab_id.as_deref() == Some(t1.id.as_str()),
     );
 
     let rev_table = browser_reveal(
@@ -597,7 +612,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     )?;
     put(
         "reveal_table_citation",
-        rev_table.status == RevealStatus::Shown && rev_table.tab_id.as_deref() == Some(t1.id.as_str()),
+        rev_table.status == RevealStatus::Shown
+            && rev_table.tab_id.as_deref() == Some(t1.id.as_str()),
     );
 
     let rev_shadow = browser_reveal(
@@ -609,7 +625,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     )?;
     put(
         "reveal_open_shadow_root",
-        rev_shadow.status == RevealStatus::Shown && rev_shadow.tab_id.as_deref() == Some(t1.id.as_str()),
+        rev_shadow.status == RevealStatus::Shown
+            && rev_shadow.tab_id.as_deref() == Some(t1.id.as_str()),
     );
 
     // Wipe adoptedStyleSheets as a site might, then reveal passage split across inline tags.
@@ -655,7 +672,10 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     put("reveal_clears_after_12s", cleared_hl && cleared_sheet);
 
     // Remove the passage and verify reveal reports `changed`.
-    eval(&w1, "document.getElementById('reveal-target').remove(); true");
+    eval(
+        &w1,
+        "document.getElementById('reveal-target').remove(); true",
+    );
     let rev_changed = browser_reveal(
         app.clone(),
         ws.clone(),
@@ -799,9 +819,12 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         "(() => { const el = document.getElementById('p20'); window.scrollTo(0, el.offsetTop - 40); return true; })()",
     );
     thread::sleep(Duration::from_millis(250));
-    let before_top = eval(&w1, "document.getElementById('p20').getBoundingClientRect().top")
-        .as_f64()
-        .unwrap_or(9999.0);
+    let before_top = eval(
+        &w1,
+        "document.getElementById('p20').getBoundingClientRect().top",
+    )
+    .as_f64()
+    .unwrap_or(9999.0);
     let before_scroll = eval(&w1, "window.scrollY").as_f64().unwrap_or(0.0);
 
     browser_set_bounds(
@@ -814,15 +837,16 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     )?;
     let resized = wait(&w1, "Math.abs(innerWidth - 340) <= 2");
     thread::sleep(Duration::from_millis(250));
-    let after_top = eval(&w1, "document.getElementById('p20').getBoundingClientRect().top")
-        .as_f64()
-        .unwrap_or(9999.0);
+    let after_top = eval(
+        &w1,
+        "document.getElementById('p20').getBoundingClientRect().top",
+    )
+    .as_f64()
+    .unwrap_or(9999.0);
     let after_scroll = eval(&w1, "window.scrollY").as_f64().unwrap_or(0.0);
     put(
         "anchor_survives_width_change",
-        resized
-            && (after_top - before_top).abs() < 20.0
-            && after_scroll > before_scroll + 100.0,
+        resized && (after_top - before_top).abs() < 20.0 && after_scroll > before_scroll + 100.0,
     );
 
     tab_close(app.clone(), store.clone(), t1.id)?;
