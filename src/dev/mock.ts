@@ -173,6 +173,7 @@ function visit(target: Tab, url: string, delay = 500): void {
     id: target.id,
     url,
     title: loading ? "" : (titles.get(url) ?? new URL(url).hostname),
+    favicon: null,
     loading,
     canGoBack: true,
     canGoForward: false,

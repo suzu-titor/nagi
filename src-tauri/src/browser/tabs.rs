@@ -9,10 +9,12 @@ pub struct Tab {
     pub workspace_id: String,
     pub url: String,
     pub title: String,
-    position: i64,
-    pinned: bool,
+    pub(super) position: i64,
+    pub(super) pinned: bool,
     pub scroll_y: f64,
-    last_active_at: i64,
+    pub(super) last_active_at: i64,
+    #[serde(skip)]
+    pub(super) preview: bool,
 }
 fn read(r: &Row) -> rusqlite::Result<Tab> {
     Ok(Tab {
@@ -24,6 +26,7 @@ fn read(r: &Row) -> rusqlite::Result<Tab> {
         pinned: r.get("pinned")?,
         scroll_y: r.get("scroll_y")?,
         last_active_at: r.get("last_active_at")?,
+        preview: r.get("preview")?,
     })
 }
 pub(super) fn tab(store: &Store, id: &str) -> Result<Tab> {
@@ -65,8 +68,10 @@ pub fn tab_create(
 #[tauri::command(async)]
 pub fn tab_close(app: AppHandle, store: State<'_, Store>, id: String) -> Result<()> {
     let browser = app.state::<Browser>();
+    let _closing = browser.begin_close(&id);
     let _gate = browser.gate();
     save_scroll(&app, &id);
+    browser.flush();
     store.conn().execute("UPDATE tabs SET closed_at=max(?1,coalesce((SELECT max(closed_at)+1 FROM tabs),0)) WHERE id=?2 AND closed_at IS NULL",params![now_ms(),id])?;
     store
         .conn()
