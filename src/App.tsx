@@ -170,8 +170,9 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   const saveAndQuit = async () => {
     await Promise.allSettled([flushAll(), flushSession()]);
     const left = unsavedPages();
-    if (left > 0) setUnsaved(left);
-    else quit();
+    if (left === 0) return quit();
+    setUnsaved(left);
+    await call("app_stay");
   };
   useAppearance();
   createEffect(() => {

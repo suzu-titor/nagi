@@ -420,6 +420,8 @@ export interface Commands {
   app_appearance: [{ dark: boolean; bar: number; ink: number }, null];
   /** Closes Nagi. Call only after everything is saved. */
   app_quit: [undefined, null];
+  /** Something needs an answer before Nagi can close. Ends the four seconds. */
+  app_stay: [undefined, null];
   workspace_list: [undefined, Workspace[]];
   workspace_open_folder: [{ path: string }, Workspace];
   workspace_create_sample: [undefined, Workspace];
@@ -619,7 +621,7 @@ export interface Commands {
 
 /** Events emitted only to the trusted UI webview. */
 export interface Events {
-  /** The window is closing. Save, then call app_quit within four seconds. */
+  /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;
   "browser:tab": TabRuntime;
   /** The user chose "Keep in Notebook" from a page's context menu. */

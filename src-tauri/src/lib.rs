@@ -12,10 +12,7 @@ pub mod terminal;
 pub mod workspace;
 
 use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        LazyLock,
-    },
+    sync::{LazyLock, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 use store::Store;
@@ -23,7 +20,7 @@ use tauri::{
     ipc::Invoke,
     webview::{ScrollBarStyle, WebviewBuilder},
     window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WindowEvent, Wry,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl, WindowEvent, Wry,
 };
 
 pub const MAIN_WINDOW: &str = "main";
@@ -46,6 +43,31 @@ fn guarded(
 
 /// How long the interface gets to save before Nagi closes regardless.
 const CLOSE_LIMIT: Duration = Duration::from_secs(4);
+
+/// How often the window was asked to close, and whether it is closing now.
+#[derive(Default)]
+struct Closing(Mutex<(u32, bool)>);
+
+impl Closing {
+    fn lock(&self) -> MutexGuard<'_, (u32, bool)> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// The number of this attempt. None if one is under way.
+    fn begin(&self) -> Option<u32> {
+        let mut now = self.lock();
+        if now.1 {
+            return None;
+        }
+        *now = (now.0.wrapping_add(1), true);
+        Some(now.0)
+    }
+    fn stay(&self) {
+        self.lock().1 = false;
+    }
+    fn still(&self, attempt: u32) -> bool {
+        *self.lock() == (attempt, true)
+    }
+}
 
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 
@@ -80,6 +102,12 @@ fn app_quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// Something needs an answer first. The window closes when it is asked to again.
+#[tauri::command]
+fn app_stay(closing: State<'_, Closing>) {
+    closing.stay();
+}
+
 pub fn run() {
     LazyLock::force(&STARTED);
     let mut builder = tauri::Builder::default();
@@ -100,6 +128,7 @@ pub fn run() {
         .invoke_handler(guarded(tauri::generate_handler![
             app_ready,
             app_quit,
+            app_stay,
             app_appearance,
             store::storage_recovery,
             workspace::workspace_list,
@@ -203,20 +232,23 @@ pub fn run() {
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(520.0, 420.0)
                 .build()?;
-            let (app_handle, closing) = (app.handle().clone(), AtomicBool::new(false));
+            app.manage(Closing::default());
+            let app_handle = app.handle().clone();
             window.on_window_event(move |event| {
                 let WindowEvent::CloseRequested { api, .. } = event else {
                     return;
                 };
                 api.prevent_close();
-                if closing.swap(true, Ordering::Relaxed) {
+                let Some(attempt) = app_handle.state::<Closing>().begin() else {
                     return;
-                }
+                };
                 let _ = app_handle.emit_to(UI_WEBVIEW, "app:closing", ());
                 let app = app_handle.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(CLOSE_LIMIT);
-                    app.exit(0);
+                    if app.state::<Closing>().still(attempt) {
+                        app.exit(0);
+                    }
                 });
             });
             window.add_child(
@@ -243,4 +275,22 @@ pub fn run() {
                 app.state::<terminal::Terminals>().close_all();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Closing;
+
+    #[test]
+    fn closing_can_be_called_off_and_asked_for_again() {
+        let closing = Closing::default();
+        let first = closing.begin().unwrap();
+        assert!(closing.still(first));
+        assert_eq!(closing.begin(), None, "one at a time");
+        closing.stay();
+        closing.stay();
+        assert!(!closing.still(first), "its time limit no longer counts");
+        let second = closing.begin().unwrap();
+        assert!(closing.still(second) && second != first);
+    }
 }

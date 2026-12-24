@@ -107,6 +107,8 @@ describe("closing the window", () => {
     close();
     await screen.findByRole("heading", { name: "Quit anyway?" });
     expect(screen.getByText(/A page has text that could not be saved/)).toBeTruthy();
+    // Without this the core would quit after four seconds, whatever is asked.
+    expect(commands).toContain("app_stay");
     expect(quits()).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "Keep Nagi open" }));
     expect(screen.queryByRole("heading", { name: "Quit anyway?" })).toBeNull();
