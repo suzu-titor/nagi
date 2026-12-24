@@ -339,7 +339,7 @@ export function Notebook(props: {
                         onClick={() => void openNote(note)}
                       >
                         <span class="note-item-title">{note.title.trim() || "Untitled"}</span>
-                        <span class="note-item-meta">
+                        <span class="note-item-meta" data-when={note.source ? undefined : ""}>
                           {note.source?.title || note.source?.url || when(note.updatedAt)}
                         </span>
                       </button>
