@@ -16,7 +16,12 @@ pnpm install
 pnpm dev
 ```
 
-See [the architecture notes](docs/ARCHITECTURE.md) for how it fits together.
+`pnpm build` makes the app at `src-tauri/target/release/nagi.exe` and an
+installer in `src-tauri/target/release/bundle/nsis`. The installer is not signed,
+so Windows warns before it runs.
+
+See [the architecture notes](docs/ARCHITECTURE.md) for how it fits together, and
+[the security notes](docs/SECURITY.md) for what is and is not protected.
 
 ## Try it with a sample
 
@@ -35,6 +40,21 @@ tide timetable for an invented harbour, with one small feature left to add.
 
 To make a copy in a folder of your own, run
 `node scripts/sample.mjs <new folder>` and open it with **Open folder**.
+
+## Known limits
+
+- Windows 11 only.
+- An agent's copy leaves out new files that look like secrets (such as `.env` or
+  `.pem`), are over 5 MB, or number more than 2,000. Ignored files, including
+  installed dependencies, are never copied.
+- Claude Code is tested with a real account. Codex support has not been tested
+  against the real service.
+- A sleeping tab with back and forward history, typed text or embedded frames
+  keeps its memory.
+- Preview addresses change between runs, so a note kept from a preview cannot
+  reopen its source after a restart.
+- Notes and sessions are stored unencrypted in your Windows profile.
+- There is no automatic update.
 
 ## Licences
 

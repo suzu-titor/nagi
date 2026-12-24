@@ -8,8 +8,8 @@ synthetic local pages served from loopback, measures:
   - Cold start (fresh NAGI_DATA_DIR; NOT a cold OS disk cache) and warm start
   - Idle CPU across the whole process tree
   - Process-tree Private Working Set and Private Bytes (including every
-    msedgewebview2 descendant) for 1 tab, 10 tabs, and 10 tabs after idle
-    suspension
+    msedgewebview2 descendant) for 1 tab, 10 tabs, and 10 tabs once the idle
+    ones are asleep or released
   - Non-personal machine details (CPU, RAM, Windows build, WebView2 version,
     display scaling)
 
@@ -56,15 +56,16 @@ if ($Long) {
         $SuspendAfterSeconds = $SettleSeconds + $IdleSeconds + 10
     }
     if (-not $PSBoundParameters.ContainsKey('SuspendWaitSeconds') -and $UseMinuteSetting) {
-        $SuspendWaitSeconds = 78
+        $SuspendWaitSeconds = 138
     }
 }
 
+# Long enough to pass twice the threshold, when idle pages are released.
 if ($SuspendWaitSeconds -le 0) {
     if ($UseMinuteSetting) {
-        $SuspendWaitSeconds = 78
+        $SuspendWaitSeconds = 138
     } else {
-        $SuspendWaitSeconds = $SuspendAfterSeconds + 5
+        $SuspendWaitSeconds = 2 * $SuspendAfterSeconds + 8
     }
 }
 
@@ -869,7 +870,7 @@ try {
             suspendMode         = if ($UseMinuteSetting) { 'settings.suspendAfterMinutes' } else { 'env.NAGI_SUSPEND_AFTER_SECONDS' }
             suspendThresholdSec = if ($UseMinuteSetting) { 60 } else { $SuspendAfterSeconds }
             suspendWaitSec      = $SuspendWaitSeconds
-            suspendedTabsNote   = '10 open tabs total: 1 active visible tab plus 9 hidden background tabs eligible for WebView2 TrySuspend.'
+            suspendedTabsNote   = '10 open tabs total: 1 active visible tab plus 9 hidden tabs. Hidden tabs suspend at the threshold; at twice the threshold those with nothing to lose are closed and reload when shown.'
         }
         startup = [ordered]@{
             cold = Get-Stats $coldSamples.ToArray()
@@ -908,7 +909,7 @@ try {
             [pscustomobject]@{ Metric = 'Idle CPU (10 tabs, tree)'; Value = "$($idleCpu.systemPercent)% system / $($idleCpu.oneCorePercent)% 1-core"; Detail = "$($idleCpu.cpuMs) ms CPU over $($idleCpu.windowSeconds)s ($($idleCpu.processCount) procs)" }
             [pscustomobject]@{ Metric = 'Memory: 1 tab'; Value = "$($memOneTab.privateWorkingSetMb) MB PWS / $($memOneTab.privateBytesMb) MB Private"; Detail = "$($memOneTab.processCount) procs ($($memOneTab.webview2ProcessCount) WebView2)" }
             [pscustomobject]@{ Metric = 'Memory: 10 tabs'; Value = "$($memTenTabs.privateWorkingSetMb) MB PWS / $($memTenTabs.privateBytesMb) MB Private"; Detail = "$($memTenTabs.processCount) procs ($($memTenTabs.webview2ProcessCount) WebView2), $loadedTabs/10 loaded" }
-            [pscustomobject]@{ Metric = 'Memory: 10 tabs after suspend'; Value = "$($memTenTabsSuspended.privateWorkingSetMb) MB PWS / $($memTenTabsSuspended.privateBytesMb) MB Private"; Detail = "delta $($report.memory.suspensionDeltaMb.privateWorkingSetMb) MB PWS / $($report.memory.suspensionDeltaMb.privateBytesMb) MB Private" }
+            [pscustomobject]@{ Metric = 'Memory: 10 tabs asleep'; Value = "$($memTenTabsSuspended.privateWorkingSetMb) MB PWS / $($memTenTabsSuspended.privateBytesMb) MB Private"; Detail = "delta $($report.memory.suspensionDeltaMb.privateWorkingSetMb) MB PWS / $($report.memory.suspensionDeltaMb.privateBytesMb) MB Private" }
         )
         $rows | Format-Table -AutoSize | Out-String | Write-Output
         if (-not $OutJson) {

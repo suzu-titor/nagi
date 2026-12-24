@@ -15,7 +15,8 @@ agent. This page says what keeps them apart, and what does not.
 - **New projects cannot run code.** The terminal, preview, Git and agents stay
   off until you trust a project.
 - **Agents edit a copy.** Each run gets its own Git worktree. Your files change
-  only when you add the result.
+  only when you add the result. New files that look like secrets, such as `.env`,
+  are left out of the copy. Files you have added to Git are not checked.
 - **You see what is sent.** An agent receives your message and the items shown
   above it: notes you attached, and your last request with its reply. You can
   read the exact text and remove any item. Nagi never adds tabs, cookies or
