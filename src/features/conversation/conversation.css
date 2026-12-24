@@ -1,0 +1,632 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by part, and none of the flagged pairs set the same property on one element */
+/* One column of text and one box to write in. Only the person's own words are filled. */
+.cv {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface);
+  container-type: inline-size;
+}
+.cv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Even gutters keep the text and the box below it on the same edges. */
+  scrollbar-gutter: stable both-edges;
+}
+.cv-column,
+.cv-foot {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+.cv-column {
+  padding-block: 28px 32px;
+}
+.cv-foot {
+  position: relative;
+  padding-block: 8px 14px;
+}
+.cv[data-compact] .cv-column {
+  padding-inline: 10px;
+}
+.cv h3 {
+  margin: 0;
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.cv pre,
+.cv code {
+  font: var(--text-s) / 1.6 var(--font-code);
+  font-variant-ligatures: none;
+}
+
+/* Before the first message */
+.cv-empty {
+  margin: 0;
+  font: 500 22px / 1.2 var(--font-serif);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.cv[data-empty] .cv-scroll {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  scrollbar-gutter: auto;
+}
+.cv[data-empty] .cv-column {
+  padding-bottom: 18px;
+}
+.cv[data-empty]:not([data-compact]) {
+  justify-content: center;
+  padding-bottom: 14vh;
+}
+.cv[data-empty]:not([data-compact]) .cv-scroll {
+  flex: none;
+}
+.cv[data-empty]:not([data-compact]) .cv-empty {
+  font-size: 34px;
+  letter-spacing: -0.015em;
+}
+
+/* A message and what came back */
+.cv-run + .cv-run,
+.cv-run + .cv-helpers {
+  margin-top: 40px;
+}
+.cv-mine {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+.cv-mine > p {
+  max-width: 82%;
+  margin: 0;
+  padding: 9px 14px;
+  border-radius: 14px 14px 4px;
+  background: var(--said);
+  font: 15px / 1.55 var(--font-ui);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.cv-mine > button {
+  max-width: 82%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-text {
+  font: var(--read);
+  overflow-wrap: anywhere;
+}
+.cv-text :is(p, ul, ol, pre, blockquote, table) {
+  margin-bottom: 12px;
+}
+.cv-reply > * + * {
+  margin-top: 12px;
+}
+
+/* Steps taken, folded into a sentence */
+.cv-work summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+  list-style: none;
+}
+.cv-work summary:hover {
+  color: var(--ink);
+}
+.cv-work summary > .ui-icon {
+  transition: rotate var(--quick) var(--ease);
+}
+.cv-work[open] > summary > .ui-icon {
+  rotate: 90deg;
+}
+.cv-work summary code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-work ol {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.cv-work li {
+  display: flex;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+}
+.cv-work li code {
+  min-width: 0;
+  color: var(--ink-2);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.cv-answered {
+  margin: 0;
+  color: var(--ink-3);
+}
+.cv-answered code {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.cv-state {
+  margin: 12px 0 0;
+  color: var(--ink-3);
+}
+
+/* Sources: serif, because the words are the page's */
+.cv-sources > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.cv-sources h4 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 10px 0 6px;
+  font-size: var(--text-m);
+  font-weight: 500;
+}
+.cv-sources small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 400;
+}
+.cv-sources ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cv-sources li > button {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  align-items: start;
+  width: 100%;
+  padding: 5px 0;
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+.cv-sources .md-cite {
+  justify-self: start;
+  margin: 3px 0 0;
+}
+.cv-sources q {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--ink-2);
+  font: 15px / 1.55 var(--font-serif);
+  quotes: none;
+}
+.cv-sources li > button:hover q {
+  color: var(--ink);
+}
+.cv-sources li[data-open] q {
+  -webkit-line-clamp: unset;
+  background: var(--marked);
+  color: var(--marked-ink);
+  text-decoration: underline 1.5px var(--marked-edge);
+  text-underline-offset: 3px;
+}
+.cv-sources li > p {
+  margin: 6px 0 2px 28px;
+  color: var(--ink-2);
+}
+
+/* What can be done with a reply */
+.cv-after {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 14px;
+}
+.cv-after:not([data-last]) {
+  opacity: 0;
+}
+.cv-run:is(:hover, :focus-within) > .cv-after {
+  opacity: 1;
+}
+.cv-link {
+  min-height: 24px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: color var(--quick) var(--ease);
+}
+.cv-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
+.cv-after .cv-link {
+  color: var(--ink-2);
+  font-size: var(--text-m);
+  font-weight: 500;
+}
+
+/* Helpers */
+.cv-helpers {
+  margin-top: 20px;
+}
+.cv-helpers > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+.cv-helper {
+  border-top: 1px solid var(--line);
+}
+.cv-helper:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.cv-helper > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  text-align: left;
+}
+.cv-helper > button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-helper small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.cv-helper small[data-needs-you] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.cv-helper > button > .ui-icon {
+  color: var(--ink-3);
+}
+.cv-helper-body {
+  padding: 2px 0 20px 26px;
+}
+.cv-task {
+  margin: 0 0 12px;
+  color: var(--ink-3);
+  white-space: pre-wrap;
+}
+.cv-glyph {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cv-glyph[data-shape="turning"] {
+  animation: cv-turn 0.9s linear infinite;
+}
+@keyframes cv-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-glyph[data-shape="turning"] {
+    animation: none;
+  }
+}
+
+/* Boxed, because these want a decision */
+.cv-ask,
+.cv-handover {
+  padding: 14px 16px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-m);
+  background: var(--raised);
+}
+.cv-asks {
+  display: grid;
+  gap: 8px;
+  max-height: 45vh;
+  margin-bottom: 10px;
+  overflow-y: auto;
+}
+.cv-ask p,
+.cv-handover p {
+  margin: 0;
+}
+.cv-ask pre {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--field);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.cv-handover {
+  margin-top: 12px;
+}
+.cv-handover textarea {
+  width: 100%;
+  margin-top: 6px;
+  resize: vertical;
+}
+.cv-links {
+  display: flex;
+  gap: 16px;
+  margin-top: 6px;
+}
+.cv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* Proposed changes */
+.cv-proposal {
+  margin-top: 20px;
+}
+.cv-proposal > h3 {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.cv-proposal .cv-hint {
+  margin: 12px 0 0;
+}
+.cv-proposal [data-decide] {
+  position: sticky;
+  bottom: 0;
+  margin-top: 4px;
+  padding: 10px 0;
+  background: var(--surface);
+}
+
+/* Going back to the end */
+.cv-behind {
+  position: absolute;
+  top: -40px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 0 14px;
+  height: 30px;
+  border: 1px solid var(--control-line);
+  border-radius: 15px;
+  background: var(--raised);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+
+/* Writing: one box around chips, text and controls */
+.cv-composer {
+  position: relative;
+}
+.cv-box {
+  padding: 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 14px;
+  background: var(--raised);
+}
+.cv-box:has(> textarea:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.cv-composer[data-over] .cv-box {
+  background: var(--field);
+}
+.cv-box > textarea {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 6px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: 15px / 1.5 var(--font-ui);
+  resize: none;
+}
+.cv[data-compact] .cv-box > textarea {
+  min-height: 32px;
+}
+.cv-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.cv-bar > :last-child {
+  margin-left: auto;
+}
+.cv-add,
+.cv-provider {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cv-provider span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.cv-add, .cv-provider):hover:enabled {
+  background: var(--hover);
+  color: var(--ink);
+}
+@container (max-width: 420px) {
+  .cv-wide {
+    display: none;
+  }
+}
+.cv-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+  min-height: 24px;
+  margin: 5px 11px 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+:is(.cv-terms label, .cv-check) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+}
+.cv-check {
+  margin: 4px 6px;
+  font-size: var(--text-s);
+}
+.cv-hint {
+  margin: 4px 6px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.cv-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0 0 8px;
+  padding: 8px 11px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+}
+.cv-notice .cv-link {
+  min-height: 20px;
+  color: var(--ink);
+  font-size: var(--text-m);
+  font-weight: 500;
+  text-decoration-color: var(--control-line);
+}
+
+/* What goes along with the message */
+.cv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.cv-chip {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  height: 26px;
+  border-radius: var(--radius-s);
+  background: var(--hover);
+  font-size: var(--text-s);
+}
+.cv-chip[data-open] {
+  background: var(--press);
+}
+.cv-chip > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px 0 8px;
+  border-radius: inherit;
+}
+.cv-chip span {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-chip b {
+  font-weight: 600;
+}
+.cv-chip small {
+  color: var(--ink-3);
+  font-size: inherit;
+  white-space: nowrap;
+}
+.cv-chip .ui-icon-button {
+  width: 22px;
+  height: 22px;
+  margin-right: 2px;
+}
+.cv-detail {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--hover);
+  font-size: var(--text-s);
+}
+.cv-detail p {
+  margin: 0 0 6px;
+  color: var(--ink-2);
+}
+.cv-detail pre {
+  max-height: 200px;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.cv-earlier {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cv-earlier li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 24px;
+}
+.cv-earlier span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-exact {
+  margin-left: auto;
+}
+.cv-paste {
+  margin-bottom: 10px;
+}
+.cv-paste textarea {
+  width: 100%;
+  resize: vertical;
+}

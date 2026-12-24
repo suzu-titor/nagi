@@ -91,6 +91,7 @@ export function Composer(props: {
 }) {
   let box!: HTMLTextAreaElement;
   const [over, setOver] = createSignal(false);
+  const [exact, setExact] = createSignal(false);
   const [pasting, setPasting] = createSignal(false);
   const [picking, setPicking] = createSignal<Command[] | null>(null);
   const [shared, setShared] = createSignal<string | null>(null);
@@ -319,61 +320,65 @@ export function Composer(props: {
           }}
         />
       </Show>
-      <ContextList onOpenUrl={props.onOpenUrl} />
-      <textarea
-        ref={box}
-        rows={props.compact ? 2 : 3}
-        aria-label={building() ? "What should change?" : "Ask a question"}
-        placeholder={building() ? "What should change?" : "Ask a question"}
-        onInput={(e) => patchDraft({ text: e.currentTarget.value })}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-            e.preventDefault();
-            submit();
-          }
-        }}
-      />
-      <div class="cv-bar">
-        <button type="button" class="cv-add" aria-haspopup="menu" onClick={add}>
-          <Icon name="plus" />
-          <span class="cv-wide">Add</span>
-        </button>
-        <Segmented
-          look="text"
-          label="What this message does"
-          value={draft().mode}
-          options={[...MODES]}
-          onChange={(mode) => patchDraft({ mode })}
+      <div class="cv-box">
+        <ContextList onOpenUrl={props.onOpenUrl} exact={exact()} />
+        <textarea
+          ref={box}
+          rows={props.compact ? 2 : 3}
+          aria-label={building() ? "What should change?" : "Ask a question"}
+          placeholder={building() ? "Describe the change" : "Ask a question"}
+          onInput={(e) => patchDraft({ text: e.currentTarget.value })}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          }}
         />
-        <button
-          type="button"
-          class="cv-provider"
-          aria-haspopup="menu"
-          disabled={!providers()}
-          onClick={choose}
-        >
-          <span>
-            {using() ? destination(using() as AgentProvider, draft().model) : "Assistant"}
-          </span>
-          <Icon name="down" size={12} />
-        </button>
-        <Show
-          when={activeRun()}
-          fallback={
-            <Button kind="primary" disabled={!ready()} onClick={submit}>
-              Send
-            </Button>
-          }
-        >
-          {(run) => (
-            <Button onClick={() => void call("agent_cancel", { runId: run().id }).catch(() => {})}>
-              Stop
-            </Button>
-          )}
-        </Show>
+        <div class="cv-bar">
+          <button type="button" class="cv-add" aria-haspopup="menu" onClick={add}>
+            <Icon name="plus" />
+            <span class="cv-wide">Add</span>
+          </button>
+          <Segmented
+            look="text"
+            label="What this message does"
+            value={draft().mode}
+            options={[...MODES]}
+            onChange={(mode) => patchDraft({ mode })}
+          />
+          <button
+            type="button"
+            class="cv-provider"
+            aria-haspopup="menu"
+            disabled={!providers()}
+            onClick={choose}
+          >
+            <span>
+              {using() ? destination(using() as AgentProvider, draft().model) : "Assistant"}
+            </span>
+            <Icon name="down" size={12} />
+          </button>
+          <Show
+            when={activeRun()}
+            fallback={
+              <Button kind="primary" disabled={!ready()} onClick={submit}>
+                Send
+              </Button>
+            }
+          >
+            {(run) => (
+              <Button
+                onClick={() => void call("agent_cancel", { runId: run().id }).catch(() => {})}
+              >
+                Stop
+              </Button>
+            )}
+          </Show>
+        </div>
       </div>
-      <Show when={building()}>
-        <div class="cv-terms">
+      <div class="cv-terms">
+        <Show when={building()}>
           <label>
             <input
               type="checkbox"
@@ -387,8 +392,18 @@ export function Composer(props: {
               ? "Carries on from the changes that wait for your decision."
               : "Works in a separate copy. Commands you allow still run with your own rights."}
           </span>
-        </div>
-      </Show>
+        </Show>
+        <Show when={draft().text.trim() || turn().context.length + turn().earlier.length > 0}>
+          <button
+            type="button"
+            class="cv-link cv-exact"
+            aria-expanded={exact()}
+            onClick={() => setExact((v) => !v)}
+          >
+            {exact() ? "Hide what will be sent" : "Show exactly what will be sent"}
+          </button>
+        </Show>
+      </div>
       <CommandPalette
         open={picking() !== null}
         commands={picking() ?? []}

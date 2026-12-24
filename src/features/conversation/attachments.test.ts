@@ -18,12 +18,15 @@ function dropEvent(data: Record<string, string>): DragEvent {
   } as unknown as DragEvent;
 }
 
+const source = { id: "abc123", url: "https://example.com", title: "Example", capturedAt: 1 };
 const note: Note = {
   id: "n1",
   workspaceId: "w1",
+  notebookId: "b1",
+  position: 0,
   title: "Kept",
   body: "passage",
-  source: { url: "https://example.com", title: "Example", capturedAt: 1 },
+  sources: [{ ...source, excerpt: null }],
   createdAt: 1,
   updatedAt: 1,
 };
@@ -35,7 +38,7 @@ describe("attachments", () => {
       id: "n1",
       title: "Kept",
       content: "passage",
-      source: note.source,
+      sources: note.sources,
     });
   });
 
@@ -74,7 +77,7 @@ describe("attachments", () => {
             id: "n1",
             title: "T",
             content: "x".repeat(1_000_001),
-            source: null,
+            sources: [],
           } satisfies ContextAttachment),
         }),
       ),
@@ -87,7 +90,7 @@ describe("attachments", () => {
             id: "s1",
             title: "S",
             content: "text",
-            source: null,
+            sources: [],
           }),
         }),
       ),
@@ -101,7 +104,7 @@ describe("withAttachment", () => {
     id,
     title: id,
     content,
-    source: null,
+    sources: [],
   });
   it("replaces an attached note with its newer text and refuses a 21st", () => {
     expect(withAttachment([item("a"), item("b")], item("a", "new")).attachments).toEqual([

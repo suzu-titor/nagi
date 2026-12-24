@@ -210,7 +210,7 @@ export function threadHandlers(workspaces: string[], readingTab: string): Handle
             approvals: [
               {
                 requestId: "ask-1",
-                name: "Run a command",
+                name: "Bash",
                 detail: "pnpm test test/tide.test.ts",
                 answer: null,
                 askedAt: Date.now(),

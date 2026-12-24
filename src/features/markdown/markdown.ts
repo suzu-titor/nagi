@@ -38,8 +38,8 @@ md.inline.ruler.before("link", "cite", (state, silent) => {
       const mark = cite(id);
       const { escapeHtml } = md.utils;
       state.push("html_inline", "", 0).content = mark
-        ? `<a class="md-cite" href="nagi:cite/${id}" title="${escapeHtml(mark.label)}" aria-label="Source ${mark.number}: ${escapeHtml(mark.label)}">${mark.number}</a>`
-        : `<span class="md-cite-missing" title="The reply names a source that was not sent">unknown source</span>`;
+        ? `\u2060<a class="md-cite" href="nagi:cite/${id}" title="${escapeHtml(mark.label)}" aria-label="Source ${mark.number}: ${escapeHtml(mark.label)}">${mark.number}</a>`
+        : `<span class="md-cite-missing" title="The reply names a source that was not sent">source missing</span>`;
     }
   }
   state.pos += match[0].length;

@@ -59,11 +59,14 @@ function Chip(props: {
 }
 
 /** Everything the next message carries besides its text. Each item can be read and removed. */
-export function ContextList(props: { onOpenUrl: (url: string) => void }) {
+export function ContextList(props: {
+  onOpenUrl: (url: string) => void;
+  /** Shows the whole text that will go out. */
+  exact: boolean;
+}) {
   const [open, setOpen] = createSignal<string | null>(null);
-  const [exact, setExact] = createSignal(false);
   const [rules] = createResource(
-    () => exact() && draft().mode === "ask",
+    () => props.exact && draft().mode === "ask",
     () => call("ask_rules"),
   );
   const toggle = (key: string) => setOpen((now) => (now === key ? null : key));
@@ -159,17 +162,7 @@ export function ContextList(props: { onOpenUrl: (url: string) => void }) {
           Also send the questions and pages from earlier
         </label>
       </Show>
-      <Show when={any() || draft().text.trim()}>
-        <button
-          type="button"
-          class="cv-link cv-exact"
-          aria-expanded={exact()}
-          onClick={() => setExact((v) => !v)}
-        >
-          {exact() ? "Hide what will be sent" : "Show exactly what will be sent"}
-        </button>
-      </Show>
-      <Show when={exact()}>
+      <Show when={props.exact}>
         <Detail>
           <Show when={draft().mode === "ask" && rules()}>
             <p>Nagi's fixed instructions, sent with every question:</p>

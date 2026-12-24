@@ -37,7 +37,7 @@ describe("citations", () => {
   it("turns ids that exist into markers and names the ones that do not", () => {
     const html = renderMarkdown("It closes [S1.p2, S9.p9]. Noted.[^abc123]", cite);
     expect(html.match(/href="nagi:cite\//g)).toHaveLength(2);
-    expect(html).toContain("unknown source");
+    expect(html).toContain("source missing");
     expect(html).not.toContain("<b>title");
   });
 

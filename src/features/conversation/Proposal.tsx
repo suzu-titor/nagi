@@ -1,11 +1,11 @@
-import { createMemo, createResource, createSignal, For, Show } from "solid-js";
+import { createMemo, createResource, createSignal, Show } from "solid-js";
 import type { AgentRun } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button } from "../../ui";
 import { DiffView } from "../build/DiffView";
+import { files } from "./words";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 
 /** Changes that wait for a decision. The project stays as it is until then. */
 export function Proposal(props: {
@@ -37,10 +37,23 @@ export function Proposal(props: {
     else next.add(path);
     setSkipped(next);
   };
+  const fileOf = (path: string) => all().find((f) => f.path === path);
   const conflicts = () => all().filter((f) => f.fit === "conflict" && chosen().has(f.path));
-  const edited = () => all().filter((f) => f.fit === "changed" && chosen().has(f.path));
-  const shared = () => all().filter((f) => f.alsoIn.length > 0 && chosen().has(f.path));
-  const list = (some: { path: string }[]) => some.map((f) => f.path).join(", ");
+  /** What a person should know before adding a file. */
+  const note = (path: string): string | null => {
+    const f = fileOf(path);
+    if (!f) return null;
+    if (f.fit === "conflict") {
+      return "You changed the same lines since this started. Leave this file out, or ask for the change again.";
+    }
+    const parts = [
+      f.fit === "changed" &&
+        "You edited this file since. The change still fits and keeps your edits.",
+      f.alsoIn.length > 0 &&
+        `Also changed by ${f.alsoIn.map(props.nameOf).join(" and ")}. Adding one may stop the other from fitting.`,
+    ].filter(Boolean);
+    return parts.length ? parts.join(" ") : null;
+  };
 
   const handle = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -59,10 +72,7 @@ export function Proposal(props: {
 
   return (
     <section class="cv-proposal" aria-label="Proposed changes">
-      <p>
-        These changes are in a separate copy. Your project stays as it is until you add them.
-        <Show when={chosen().size < all().length}> Files you leave out are discarded.</Show>
-      </p>
+      <h3>{all().length > 0 ? `${files(all().length)} changed` : "Changes"}</h3>
       <Show when={proposal.error}>
         <p role="alert" class="cv-notice">
           {message(proposal.error)}
@@ -71,28 +81,14 @@ export function Proposal(props: {
           </button>
         </p>
       </Show>
-      <Show when={conflicts().length > 0}>
-        <p role="alert" class="cv-notice">
-          You changed the same lines in {list(conflicts())} since this started, so those changes no
-          longer fit. Leave them out, or ask for the change again.
-        </p>
-      </Show>
-      <Show when={edited().length > 0}>
-        <p class="cv-hint">
-          You edited {list(edited())} since this started. The changes still fit and keep your edits.
-        </p>
-      </Show>
-      <For each={shared()}>
-        {(f) => (
-          <p class="cv-hint">
-            {f.path} is also changed by {f.alsoIn.map(props.nameOf).join(" and ")}. Adding one may
-            stop the other from fitting.
-          </p>
-        )}
-      </For>
       <Show when={!proposal.error && proposal.latest}>
-        {(p) => <DiffView diff={p().diff} chosen={chosen()} onChoose={choose} />}
+        {(p) => <DiffView diff={p().diff} chosen={chosen()} onChoose={choose} note={note} closed />}
       </Show>
+      <p class="cv-hint">
+        Your project stays as it is until you add these.
+        <Show when={chosen().size < all().length}> Files you leave out are discarded.</Show>
+        <Show when={conflicts().length > 0}> Files that no longer fit must be left out.</Show>
+      </p>
       <Show when={error()}>
         <p role="alert" class="cv-notice">
           {error()}

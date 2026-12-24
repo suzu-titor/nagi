@@ -1,0 +1,139 @@
+import { createSignal, Show } from "solid-js";
+import { workspace } from "../../lib/app-state";
+import type { AgentRun } from "../../lib/contracts";
+import { showToast } from "../../ui";
+import type { ConversationProps } from "./Conversation";
+import { toNote } from "./citations";
+import { HandOver, type Helper, HelperList } from "./Helpers";
+import { Proposal } from "./Proposal";
+import { Reply } from "./Reply";
+import { activeRun, prepareBuild } from "./state";
+import { isActive, isSource, replyText } from "./turn";
+import { files, firstLine, REVIEW, STATE } from "./words";
+
+/** A message, what came back, and what can be done with it. */
+export function RunView(props: {
+  run: AgentRun;
+  helpers: Helper[];
+  nameOf: (runId: string) => string;
+  surface: ConversationProps;
+  last: boolean;
+}) {
+  const [sent, setSent] = createSignal(false);
+  const [handing, setHanding] = createSignal(false);
+  const active = () => isActive(props.run.state);
+  const reply = () => replyText(props.run);
+  /** Pages the message was about, once each. */
+  const about = () => [
+    ...new Set(props.run.context.filter((c) => c.kind !== "result").map((c) => c.title)),
+  ];
+  const title = () =>
+    props.run.context.find(isSource)?.title ?? firstLine(props.run.text) ?? "Reply";
+
+  const save = async () => {
+    const { body, sources } = toNote(reply(), props.run.context);
+    if (await props.surface.onSaveToNotebook({ title: title(), body, sources })) {
+      showToast("Saved to notebook");
+    }
+  };
+  const copy = async () => {
+    await navigator.clipboard.writeText(reply());
+    showToast("Copied");
+  };
+  const build = () => {
+    const { body, sources } = toNote(reply(), props.run.context);
+    prepareBuild([
+      { kind: "note", id: props.run.id, title: firstLine(props.run.text), content: body, sources },
+    ]);
+    props.surface.onBuild();
+  };
+  const outcome = () => {
+    const { review, acceptedPaths, mode, state } = props.run;
+    if (mode === "ask" || review === "open") return null;
+    if (review === "accepted" && acceptedPaths.length) {
+      return `Added ${files(acceptedPaths.length)} to your project`;
+    }
+    return REVIEW[review] ?? (state === "done" ? "No files were changed" : null);
+  };
+
+  return (
+    <article class="cv-run" data-mode={props.run.mode}>
+      <div class="cv-mine">
+        <p>{props.run.text}</p>
+        <Show when={about().length > 0 || props.run.prompt !== props.run.text}>
+          <button
+            type="button"
+            class="cv-link"
+            aria-expanded={sent()}
+            title="Show exactly what was sent"
+            onClick={() => setSent((v) => !v)}
+          >
+            {about().length > 0 ? `With ${about().join(", ")}` : "What was sent"}
+          </button>
+        </Show>
+      </div>
+      <Show when={sent()}>
+        <div class="cv-detail">
+          <pre>{props.run.prompt}</pre>
+        </div>
+      </Show>
+
+      <Reply run={props.run} onOpenUrl={props.surface.onOpenUrl} />
+
+      <Show when={props.helpers.length > 0}>
+        <HelperList
+          title={props.helpers.length === 1 ? "1 helper" : `${props.helpers.length} helpers`}
+          helpers={props.helpers}
+          nameOf={props.nameOf}
+          surface={props.surface}
+        />
+      </Show>
+
+      <Show when={active() || props.run.state !== "done" || props.run.message}>
+        <p class="cv-state" role="status" data-active={active() ? "" : undefined}>
+          {STATE[props.run.state]}
+          <Show when={props.run.message}>. {props.run.message}</Show>
+        </p>
+      </Show>
+      <Show when={!active() && outcome()}>{(text) => <p class="cv-state">{text()}</p>}</Show>
+
+      <Show when={!active() && props.run.review === "open"}>
+        <Proposal
+          run={props.run}
+          nameOf={props.nameOf}
+          onHandled={() => props.surface.onProjectChanged?.()}
+          onPreview={props.surface.onPreview}
+        />
+      </Show>
+
+      <Show when={!active() && reply()}>
+        <div class="cv-after" data-last={props.last ? "" : undefined}>
+          <button type="button" class="cv-link" onClick={() => void save()}>
+            Save to notebook
+          </button>
+          <Show when={props.run.mode === "ask" && workspace()?.path}>
+            <button type="button" class="cv-link" onClick={build}>
+              Build from this
+            </button>
+          </Show>
+          <Show when={props.run.mode === "build" && !activeRun() && props.last}>
+            <button
+              type="button"
+              class="cv-link"
+              aria-expanded={handing()}
+              onClick={() => setHanding((v) => !v)}
+            >
+              Hand to a helper…
+            </button>
+          </Show>
+          <button type="button" class="cv-link" onClick={() => void copy()}>
+            Copy
+          </button>
+        </div>
+      </Show>
+      <Show when={handing()}>
+        <HandOver run={props.run} onDone={() => setHanding(false)} />
+      </Show>
+    </article>
+  );
+}

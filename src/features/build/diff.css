@@ -1,0 +1,93 @@
+/* A file per row, each opening in place. */
+.diff details {
+  border-bottom: 1px solid var(--line);
+}
+.diff summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-height: 34px;
+  padding: 5px 0;
+  background: var(--surface);
+  list-style: none;
+}
+.diff summary > .ui-icon {
+  color: var(--ink-3);
+  transition: rotate var(--quick) var(--ease);
+}
+.diff [open] > summary > .ui-icon {
+  rotate: 90deg;
+}
+.diff summary em {
+  flex: 1 0 100%;
+  padding: 0 0 4px 20px;
+  font-style: normal;
+}
+.diff-path {
+  flex: 1;
+  min-width: 0;
+  font: 500 var(--text-s) var(--font-code);
+  font-variant-ligatures: none;
+  overflow-wrap: anywhere;
+}
+.diff-count {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.diff-count :is(ins, del) {
+  margin-left: 4px;
+  text-decoration: none;
+}
+.diff ins,
+.diff [data-kind="add"] td:nth-child(3) {
+  color: var(--added);
+}
+.diff del,
+.diff [data-kind="remove"] td:nth-child(3) {
+  color: var(--removed);
+}
+.diff-lines {
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+.diff table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font: var(--text-s) / 1.6 var(--font-code);
+  font-variant-ligatures: none;
+}
+.diff-hunk {
+  margin: 0;
+  padding: 4px 0;
+  color: var(--ink-3);
+  font: var(--text-s) var(--font-code);
+  text-align: left;
+}
+.diff td {
+  padding: 0 6px;
+  white-space: pre;
+  vertical-align: top;
+}
+.diff td:nth-child(-n + 3) {
+  width: 1%;
+  user-select: none;
+}
+.diff td:nth-child(-n + 2) {
+  color: var(--ink-3);
+  text-align: right;
+}
+.diff [data-kind="add"] {
+  background: color-mix(in srgb, var(--added) 12%, transparent);
+}
+.diff [data-kind="remove"] {
+  background: color-mix(in srgb, var(--removed) 11%, transparent);
+}
+.diff [data-kind="note"] {
+  color: var(--ink-3);
+}

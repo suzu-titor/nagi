@@ -72,13 +72,14 @@ export function toNote(
       excerpt: [...block.text].slice(0, MAX_EXCERPT).join(""),
     });
   }
-  const body = text.replace(GROUP, (_, ids: string) =>
+  // The space before a marker goes too, so nothing is left hanging before a full stop.
+  const body = text.replace(new RegExp(` *${GROUP.source}`, "g"), (_, ids: string) =>
     ids
       .split(/\s*[,;]\s*/)
       .flatMap((id) => (sources.has(id) ? [`[^${sources.get(id)?.id}]`] : []))
       .join(""),
   );
-  return { body: body.replace(/ +(\[\^)/g, "$1").trim(), sources: [...sources.values()] };
+  return { body: body.trim(), sources: [...sources.values()] };
 }
 
 export const runCitations = (run: AgentRun, text: string) => citations(text, run.context);
