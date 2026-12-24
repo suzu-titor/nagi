@@ -1,0 +1,144 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f3f0e8, #10191d);
+  --card: light-dark(#fffdf8, #18242a);
+  --ink: light-dark(#1d2b30, #e4ebe9);
+  --quiet: light-dark(#5a6b70, #93a6a9);
+  --line: light-dark(#dcd8cc, #2a3a41);
+  --sea: light-dark(#1f6f78, #67b8bd);
+  --sand: light-dark(#c29a5b, #b8955f);
+  font-family: system-ui, sans-serif;
+  line-height: 1.55;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 68rem;
+  padding: clamp(1.25rem, 4vw, 3rem);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+h1,
+h2,
+h3 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+h1 {
+  margin: 0.2em 0;
+  font-size: clamp(2rem, 6vw, 3.25rem);
+}
+
+a {
+  color: var(--sea);
+  text-underline-offset: 0.2em;
+}
+
+.masthead {
+  margin-bottom: 2rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 3px double var(--line);
+}
+
+.masthead p {
+  margin: 0;
+  color: var(--quiet);
+}
+
+.masthead .eyebrow {
+  color: var(--sea);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.week {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  gap: 1rem;
+}
+
+.day {
+  padding: 1rem 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.day h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+.day h2 span {
+  color: var(--quiet);
+  font-size: 0.95rem;
+}
+
+.day ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tide {
+  display: grid;
+  grid-template-columns: 3rem 1fr auto;
+  column-gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.kind {
+  color: var(--quiet);
+}
+
+.level {
+  grid-column: 1 / -1;
+  width: calc(var(--level) * 100%);
+  height: 3px;
+  margin-top: 0.3rem;
+  background: var(--sand);
+  border-radius: 2px;
+}
+
+.high .level {
+  background: var(--sea);
+}
+
+footer {
+  margin-top: 2.5rem;
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+
+/* The harbour guide is a single readable column. */
+.guide {
+  max-width: 44rem;
+}
+
+.guide h2 {
+  margin-top: 2.25rem;
+}
+
+.guide li {
+  margin-bottom: 0.4rem;
+}
+
+.guide aside {
+  padding: 0.25rem 1.25rem;
+  border-left: 3px solid var(--sand);
+  color: var(--quiet);
+}
