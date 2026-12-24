@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { overlays, runtime } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import "./browser.css";
@@ -30,10 +30,14 @@ export function BrowserPane(props: { tabId: string }) {
       busy = false,
       frame = 0,
       last = "";
+    // Measures on the next frame. Runs only when something may have moved, so
+    // an idle window does no work.
+    const wake = () => {
+      if (!disposed && !frame) frame = requestAnimationFrame(tick);
+    };
     const tick = () => {
-      if (disposed) return;
-      frame = requestAnimationFrame(tick);
-      if (busy) return;
+      frame = 0;
+      if (disposed || busy) return;
       const { x, y, width, height } = pane.getBoundingClientRect();
       const covered = overlays() > 0;
       const show =
@@ -64,9 +68,26 @@ export function BrowserPane(props: { tabId: string }) {
         })
         .finally(() => {
           busy = false;
+          wake();
         });
     };
-    untrack(tick);
+    wake();
+    // The pane can move without changing size, for example when the sidebar and
+    // right panel change together, so every ancestor is watched too.
+    const observer = new ResizeObserver(wake);
+    for (let el: Element | null = pane; el; el = el.parentElement) {
+      observer.observe(el);
+      for (const sibling of el.parentElement?.children ?? []) observer.observe(sibling);
+    }
+    window.addEventListener("resize", wake);
+    document.addEventListener("transitionend", wake);
+    createEffect(() => {
+      overlays();
+      error();
+      wake();
+    });
+    // A slow safety net for moves that no event reports.
+    const timer = setInterval(wake, 500);
     const visibility = () => {
       if (document.hidden) {
         void queue(id, async () => {
@@ -75,11 +96,16 @@ export function BrowserPane(props: { tabId: string }) {
         }).catch(() => {});
       }
       last = "";
+      wake();
     };
     document.addEventListener("visibilitychange", visibility);
     onCleanup(() => {
       disposed = true;
       cancelAnimationFrame(frame);
+      clearInterval(timer);
+      observer.disconnect();
+      window.removeEventListener("resize", wake);
+      document.removeEventListener("transitionend", wake);
       document.removeEventListener("visibilitychange", visibility);
       void queue(id, async () => {
         await call("browser_hide", { id });

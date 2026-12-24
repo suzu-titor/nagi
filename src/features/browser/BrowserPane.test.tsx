@@ -10,6 +10,14 @@ vi.mock("../../lib/ipc", () => ({
     cmd === "browser_snapshot" ? "data:image/png;base64,AA==" : null,
   ),
 }));
+// jsdom has no layout, so size changes are not simulated here.
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
 it("hides the native child for overlays and on unmount", async () => {
   const rect = vi
     .spyOn(HTMLElement.prototype, "getBoundingClientRect")
