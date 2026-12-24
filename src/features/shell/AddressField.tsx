@@ -11,11 +11,16 @@ import {
 import { Portal } from "solid-js/web";
 import { runtime, settings, tabs, workspace } from "../../lib/app-state";
 import type { Tab, TabRuntime } from "../../lib/contracts";
+import { call } from "../../lib/ipc";
 import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
-import { keptNote } from "../notebook/keep-selection";
 import { bookmarks } from "./data";
 import { isHttps, isInsecure, isLoopbackHttp, NEW_TAB, siteName } from "./sites";
-import { rankSuggestions, type Suggestion, type SuggestionKind } from "./suggestions";
+import {
+  rankSuggestions,
+  type Suggestion,
+  type SuggestionKind,
+  type SuggestionPage,
+} from "./suggestions";
 
 const KIND_LABEL: Record<SuggestionKind, string> = {
   tab: "Open tab",
@@ -120,29 +125,43 @@ export function AddressField(props: {
   const [typed, setTyped] = createSignal(false);
   const [query, setQuery] = createSignal("");
   const [highlight, setHighlight] = createSignal(-1);
+  const [sources, setSources] = createSignal<SuggestionPage[]>([]);
   const url = () => props.runtime?.url ?? props.tab?.url ?? "";
   const isPage = () => url() !== "" && url() !== NEW_TAB;
   const full = () => (isPage() ? url() : "");
 
   const matches = createMemo(() => {
     if (!typed()) return [];
-    const note = keptNote();
     return rankSuggestions(query(), {
-      tabs: tabs.map((tab) => ({
-        id: tab.id,
-        url: runtime[tab.id]?.url ?? tab.url,
-        title: runtime[tab.id]?.title || tab.title,
-      })),
+      tabs: tabs
+        .filter((tab) => tab.id !== props.tab?.id)
+        .map((tab) => ({
+          id: tab.id,
+          url: runtime[tab.id]?.url ?? tab.url,
+          title: runtime[tab.id]?.title || tab.title,
+        })),
       bookmarks: bookmarks(),
       pinned: settings()?.pinnedSites,
       shortcuts: settings()?.shortcuts,
-      notes:
-        note?.source?.url && note.workspaceId === workspace()?.id
-          ? [{ url: note.source.url, title: note.source.title || note.title }]
-          : [],
+      notes: sources(),
     });
   });
   const open = () => editing() && typed() && matches().length > 0;
+
+  /** Pages this project's notes came from, read once each time the field is used. */
+  const loadSources = async () => {
+    const workspaceId = workspace()?.id;
+    setSources([]);
+    if (!workspaceId) return;
+    // Suggestions are a convenience, so a failure here only means fewer of them.
+    const notes = await call("note_list", { workspaceId }).catch(() => []);
+    if (workspace()?.id !== workspaceId) return;
+    setSources(
+      notes.flatMap((note) =>
+        note.source ? [{ url: note.source.url, title: note.source.title || note.title }] : [],
+      ),
+    );
+  };
 
   const closeList = () => {
     setTyped(false);
@@ -226,6 +245,7 @@ export function AddressField(props: {
           input.select();
           setQuery(full());
           closeList();
+          void loadSources();
         }}
         onBlur={() => {
           setEditing(false);
