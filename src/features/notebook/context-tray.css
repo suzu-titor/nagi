@@ -52,8 +52,14 @@
 .tray-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: calc(var(--space) * 2);
   margin: 2px 0 0;
+}
+
+/* Lines the words up with the title, not the edge of the button. */
+.context-tray .tray-item .text-btn {
+  margin-left: -4px;
 }
 
 .tray-picker {

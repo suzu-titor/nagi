@@ -59,7 +59,7 @@ export function ContextTray(props: {
     if (attachment.kind === "exchange") return "Last request and reply";
     if (attachment.kind === "file") return attachment.path;
     if (attachment.source) return attachment.source.title.trim() || attachment.source.url;
-    return "No source";
+    return "Note";
   }
 
   return (
