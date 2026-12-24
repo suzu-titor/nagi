@@ -31,8 +31,9 @@ export const SINGLE_SURFACE = 900;
 const MIN_TALK = 420;
 /** Files fit beside the editor from this width of tool. */
 const FILES_BESIDE = 760;
-/** The row of tool names needs about this much room. */
+/** The row of tool names needs this much room, a little more beside "Back to conversation". */
 const TOOL_ROW = 640;
+const TOOL_ROW_COVERED = 700;
 const DEFAULTS = defaultSession().panels.build;
 
 /** Build: conversations on the left, the open one in the middle, one tool beside it. */
@@ -85,10 +86,13 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
     closeTool();
     focusComposer();
   };
-  /** Escape leaves a tool for the message box. A terminal needs the key itself. */
+  /**
+   * Escape leaves an open tool, or its button, for the message box. A terminal
+   * needs the key itself, and the conversation has its own use for it.
+   */
   const onToolKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
-    if ((e.target as Element).closest(".xterm, dialog, .ui-menu")) return;
+    if (e.key !== "Escape" || e.defaultPrevented || !tool() || modalOpen()) return;
+    if ((e.target as Element).closest(".xterm, dialog, .ui-menu, .bw-talk")) return;
     e.preventDefault();
     if (single()) closeTool();
     focusComposer();
@@ -127,13 +131,14 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
           />
         </Show>
 
-        <div class="bw-main" hidden={narrow() && narrowPane() === "tabs"}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: hears Escape from the controls inside */}
+        <div class="bw-main" hidden={narrow() && narrowPane() === "tabs"} onKeyDown={onToolKey}>
           <Show when={props.shown}>
             <BuildHead
               shell={props.shell}
               narrow={narrow()}
               covered={covered()}
-              compact={covered() || area() < TOOL_ROW}
+              compact={area() < (covered() ? TOOL_ROW_COVERED : TOOL_ROW)}
               waiting={waiting()}
               git={git()}
               onBack={back}
@@ -185,7 +190,6 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
               aria-label={tool() ? toolLabel(tool() ?? "browser") : "Tool"}
               tabIndex={-1}
               hidden={!toolShown()}
-              onKeyDown={onToolKey}
             >
               {/* Native pages leave the window when hidden. The rest stay, to keep their work. */}
               <Show when={toolShown() && tool() === "browser"}>

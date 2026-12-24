@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { session, setSession, setTabs, setWorkspace, setWorkspaces } from "../../lib/app-state";
 import type { ThreadSummary, Workspace } from "../../lib/contracts";
 import { defaultSession } from "../../lib/session";
+import { MenuHost } from "../../ui";
 import { focusComposer, showWorkspace } from "../conversation";
 import { Shell } from "./Shell";
 import type { ShellActions, ShellPanes } from "./types";
@@ -94,7 +95,12 @@ async function open(width: number, layout: "browse" | "build" = "build") {
     ]),
   );
   setSession(reconcile({ ...defaultSession(), layout, activeTabId: "tab" }));
-  const view = render(() => <Shell panes={panes} actions={actions} onSettings={() => {}} />);
+  const view = render(() => (
+    <>
+      <Shell panes={panes} actions={actions} onSettings={() => {}} />
+      <MenuHost />
+    </>
+  ));
   await showWorkspace();
   return view;
 }
@@ -182,15 +188,21 @@ describe("tools beside the conversation", () => {
     expect(screen.queryByText("The editor")).toBeNull();
   });
 
+  it("shows one button for the tools when their names would not fit", async () => {
+    await open(900);
+    fireEvent.click(tool("Changes"));
+    expect(screen.queryByRole("toolbar", { name: "Tools" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Changes" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Terminal" }));
+    expect(visible(screen.getByText("The terminal"))).toBe(true);
+  });
+
   it("takes the whole window when narrow, and gives the message back afterwards", async () => {
     await open(1024);
     fireEvent.input(message(), { target: { value: "half a thought" } });
     fireEvent.click(tool("Changes"));
     expect(visible(screen.getByText("The changes"))).toBe(true);
     expect(visible(message())).toBe(false);
-    // The row of tools gives way to one button named after the open one.
-    expect(screen.queryByRole("toolbar", { name: "Tools" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Changes" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back to conversation" }));
     expect(visible(message())).toBe(true);
     expect(message().value).toBe("half a thought");
@@ -205,6 +217,13 @@ describe("keys", () => {
     fireEvent.keyDown(screen.getByText("The changes"), { key: "Escape" });
     await waitFor(() => expect(document.activeElement).toBe(message()));
     expect(session.buildTool).toBe("changes");
+  });
+
+  it("Escape on the tool's own button also returns to the message", async () => {
+    await open(1440);
+    fireEvent.click(tool("Changes"));
+    fireEvent.keyDown(tool("Changes"), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(message()));
   });
 
   it("Escape in a narrow window closes the tool and returns to the message", async () => {

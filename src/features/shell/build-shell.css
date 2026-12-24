@@ -61,6 +61,7 @@ button.bw-title:hover {
 .bw-where {
   flex: 0 10 auto;
   display: flex;
+  align-items: baseline;
   gap: 10px;
   min-width: 0;
   overflow: hidden;

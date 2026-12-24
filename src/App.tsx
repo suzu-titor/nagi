@@ -81,7 +81,7 @@ const saving = notebook as unknown as {
     body: string;
     sources: PageSource[];
   }) => Promise<boolean>;
-  SaveToNotebook?: Component;
+  SaveToNotebook?: Component<{ onShow?: () => void }>;
 };
 
 const saveToNotebook = async (request: { title: string; body: string; sources: PageSource[] }) => {
@@ -261,7 +261,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
         </Show>
         <SettingsDialog open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
         <Show when={workspace() && saving.SaveToNotebook}>
-          <Dynamic component={saving.SaveToNotebook} />
+          <Dynamic component={saving.SaveToNotebook} onShow={showNotebook} />
         </Show>
       </Show>
       <MenuHost />
