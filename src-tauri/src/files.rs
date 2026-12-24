@@ -9,7 +9,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     path::{Component, Path, PathBuf},
 };
 use tauri::State;
@@ -234,8 +234,26 @@ fn write(root: &Path, relative: &str, text: &str, base: Option<&str>) -> Result<
     }
     let path = resolve(root, relative)?;
     let parent = path.parent().ok_or_else(outside)?;
-    let on_disk = match fs::read(&path) {
-        Ok(bytes) => Some(hash(&bytes)),
+    let on_disk = match fs::metadata(&path) {
+        Ok(meta) => {
+            if !meta.is_file() {
+                return Err(AppError::Invalid("That is not a file.".into()));
+            }
+            if meta.len() > MAX_TEXT {
+                return Err(AppError::Invalid(
+                    "This file is too large to edit here.".into(),
+                ));
+            }
+            let file = fs::File::open(&path)?;
+            let mut bytes = Vec::with_capacity(meta.len() as usize);
+            file.take(MAX_TEXT + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > MAX_TEXT {
+                return Err(AppError::Invalid(
+                    "This file is too large to edit here.".into(),
+                ));
+            }
+            Some(hash(&bytes))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
     };
@@ -434,5 +452,23 @@ mod tests {
         let (_dir, root) = project();
         fs::write(root.join("x.bin"), [0xff, 0xfe, 0x00]).unwrap();
         assert!(matches!(read(&root, "x.bin"), Err(AppError::Invalid(_))));
+    }
+
+    #[test]
+    fn refuses_writing_over_an_oversized_file() {
+        let (_dir, root) = project();
+        let big = root.join("huge.txt");
+        let file = fs::File::create(&big).unwrap();
+        file.set_len(MAX_TEXT + 1).unwrap();
+        drop(file);
+        assert!(matches!(
+            write(&root, "huge.txt", "small", None),
+            Err(AppError::Invalid(_))
+        ));
+        assert!(matches!(
+            write(&root, "huge.txt", "small", Some("deadbeef")),
+            Err(AppError::Invalid(_))
+        ));
+        assert_eq!(fs::metadata(&big).unwrap().len(), MAX_TEXT + 1);
     }
 }

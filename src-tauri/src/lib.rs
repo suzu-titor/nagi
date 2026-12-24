@@ -210,6 +210,7 @@ pub fn run() {
         .expect("Nagi could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<browser::Browser>().shutdown();
                 app.state::<agent::Agents>().cancel_all();
                 app.state::<preview::Previews>().stop_all();
                 app.state::<terminal::Terminals>().close_all();

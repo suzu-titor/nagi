@@ -31,6 +31,14 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 const MAX_PROMPT: usize = 1024 * 1024;
 const MAX_TRANSCRIPT_SAVE_GAP: Duration = Duration::from_secs(2);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_PROBE_OUTPUT: u64 = 64 * 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+enum ProbeError {
+    TimedOut,
+    Failed,
+}
 
 type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 
@@ -527,6 +535,58 @@ fn close_review(store: &Store, run_id: &str, review: &str) -> Result<()> {
     Ok(())
 }
 
+fn probe_version(program: &Path, timeout: Duration) -> std::result::Result<String, ProbeError> {
+    let mut child = quiet(program)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| ProbeError::Failed)?;
+    crate::job::tie(&child);
+    let pid = child.id();
+    let (out_tx, out_rx) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stdout.take(MAX_PROBE_OUTPUT).read_to_end(&mut buf);
+            let _ = out_tx.send(buf);
+        });
+    }
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break None;
+                }
+                std::thread::sleep(left.min(Duration::from_millis(25)));
+            }
+            Err(_) => {
+                kill_tree(pid);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ProbeError::Failed);
+            }
+        }
+    };
+    let Some(status) = status else {
+        kill_tree(pid);
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(ProbeError::TimedOut);
+    };
+    if !status.success() {
+        return Err(ProbeError::Failed);
+    }
+    let bytes = out_rx
+        .recv_timeout(Duration::from_millis(500))
+        .unwrap_or_default();
+    Ok(String::from_utf8_lossy(&bytes).trim().to_string())
+}
+
 #[tauri::command(async)]
 pub fn agent_providers() -> Vec<ProviderInfo> {
     let check = |p: Provider| {
@@ -541,12 +601,12 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
             let reason = format!("{} is not installed on this computer.", p.name());
             return info(None, Some(reason));
         };
-        match quiet(&program).arg("--version").output() {
-            Ok(o) if o.status.success() => {
-                let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                info(Some(text), None)
+        match probe_version(&program, PROBE_TIMEOUT) {
+            Ok(text) => info(Some(text), None),
+            Err(ProbeError::TimedOut) => {
+                info(None, Some(format!("{} did not respond in time.", p.name())))
             }
-            _ => info(None, Some(format!("{} could not start.", p.name()))),
+            Err(ProbeError::Failed) => info(None, Some(format!("{} could not start.", p.name()))),
         }
     };
     std::thread::scope(|s| {

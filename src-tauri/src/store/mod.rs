@@ -43,6 +43,19 @@ fn user_version(conn: &Connection) -> Result<usize> {
         .map_err(|_| AppError::Unavailable("This database has an invalid version.".into()))
 }
 
+fn backup_database(conn: &Connection, path: &Path, backup: &Path) -> Result<()> {
+    let temp = path.with_added_extension(new_id());
+    let saved = conn
+        .backup("main", &temp, None::<fn(rusqlite::backup::Progress)>)
+        .map_err(AppError::from)
+        .and_then(|()| std::fs::rename(&temp, backup).map_err(AppError::from));
+    if let Err(e) = saved {
+        let _ = std::fs::remove_file(&temp);
+        return Err(e);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn storage_recovery(store: tauri::State<'_, Store>) -> Option<&'static str> {
     store.2
@@ -76,9 +89,7 @@ impl Store {
         let conn = Connection::open(path)?;
         let version = user_version(&conn)?;
         if existing && version < MIGRATIONS.len() && notice.is_none() {
-            let temp = path.with_added_extension(new_id());
-            conn.backup("main", &temp, None::<fn(rusqlite::backup::Progress)>)?;
-            std::fs::rename(temp, backup)?;
+            backup_database(&conn, path, &backup)?;
         }
         let mut store = Self::prepare(conn)?;
         store.1 = path.parent().unwrap_or(Path::new(".")).to_owned();
@@ -192,5 +203,25 @@ mod tests {
             .unwrap()
             .flatten()
             .any(|e| e.file_name().to_string_lossy().contains("damaged")));
+    }
+
+    #[test]
+    fn removes_backup_temp_file_when_backup_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch(MIGRATIONS[0]).unwrap();
+        raw.pragma_update(None, "user_version", 1).unwrap();
+        drop(raw);
+        // A directory at the backup path makes the rename fail after backup writes the temp file.
+        std::fs::create_dir(path.with_added_extension("backup")).unwrap();
+        assert!(Store::open(&path).is_err());
+        let mut names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["test.db", "test.db.backup"]);
     }
 }

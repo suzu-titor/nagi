@@ -5,7 +5,8 @@ use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{
-    System::Com::{STREAM_SEEK_END, STREAM_SEEK_SET},
+    Foundation::S_FALSE,
+    System::Com::{IStream, STREAM_SEEK_END, STREAM_SEEK_SET},
     UI::{Input::KeyboardAndMouse::*, Shell::SHCreateMemStream},
 };
 use windows_core::{w, Interface, BOOL, PWSTR};
@@ -34,13 +35,27 @@ pub(super) enum Action {
     Stop,
     Resume,
 }
+fn set_memory_low(core: &ICoreWebView2, low: bool) {
+    // Older WebView2 runtimes without ICoreWebView2_19 simply keep normal level.
+    if let Ok(wv19) = core.cast::<ICoreWebView2_19>() {
+        let level = if low {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+        } else {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+        };
+        let _ = unsafe { wv19.SetMemoryUsageTargetLevel(level) };
+    }
+}
 pub(super) fn action(w: &Webview, action: Action) -> Result<()> {
     dispatch(w, move |_, core| unsafe {
         match action {
             Action::Back => core.GoBack(),
             Action::Forward => core.GoForward(),
             Action::Stop => core.Stop(),
-            Action::Resume => core.cast::<ICoreWebView2_3>()?.Resume(),
+            Action::Resume => {
+                set_memory_low(&core, false);
+                core.cast::<ICoreWebView2_3>()?.Resume()
+            }
         }
     })
 }
@@ -92,28 +107,78 @@ pub(super) fn snapshot(w: &Webview) -> Result<Option<String>> {
         .ok()
         .map(|bytes| format!("data:image/png;base64,{}", STANDARD.encode(bytes))))
 }
-pub(super) fn suspend(w: &Webview, app: AppHandle, id: String) -> Result<()> {
-    dispatch(w, move |_, core| unsafe {
+unsafe fn read_stream_capped(stream: &IStream, max_bytes: usize) -> Option<Vec<u8>> {
+    let _ = stream.Seek(0, STREAM_SEEK_SET, None);
+    let mut out = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        let want = (max_bytes + 1 - out.len()).min(buf.len()) as u32;
+        let mut read = 0u32;
+        let hr = stream.Read(buf.as_mut_ptr().cast(), want, Some(&mut read));
+        if hr.is_err() {
+            return None;
+        }
+        if read == 0 {
+            break;
+        }
+        let n = (read as usize).min(want as usize);
+        out.extend_from_slice(&buf[..n]);
+        if out.len() > max_bytes {
+            return None;
+        }
+        if hr == S_FALSE {
+            break;
+        }
+    }
+    Some(out)
+}
+pub(super) fn suspend(
+    w: &Webview,
+    app: AppHandle,
+    id: String,
+    instance: u64,
+    generation: u64,
+) -> Result<()> {
+    let cancel_app = app.clone();
+    let cancel_id = id.clone();
+    let res = dispatch(w, move |controller, core| unsafe {
         let mut audio = BOOL::default();
         core.cast::<ICoreWebView2_8>()?
             .IsDocumentPlayingAudio(&mut audio)?;
         if audio.as_bool() {
+            complete_suspend(&app, &id, instance, generation, false);
             return Ok(());
         }
-        core.cast::<ICoreWebView2_3>()?
-            .TrySuspend(&TrySuspendCompletedHandler::create(Box::new(
-                move |result, ok| {
-                    if result.is_ok() && ok {
-                        update(&app, &id, |p| {
-                            if p.hidden.is_some() {
-                                p.live = false
-                            }
-                        })
+        let wv3 = core.cast::<ICoreWebView2_3>()?;
+        let (resume_wv, mem_core) = (wv3.clone(), core.clone());
+        set_memory_low(&core, true);
+        let started = wv3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(
+            move |result, ok| {
+                let (action, visible) =
+                    complete_suspend(&app, &id, instance, generation, result.is_ok() && ok);
+                match action {
+                    SuspendAction::ResumeNeeded => {
+                        set_memory_low(&mem_core, false);
+                        let _ = resume_wv.Resume();
+                        if visible {
+                            let _ = controller.SetIsVisible(true);
+                        }
                     }
-                    Ok(())
-                },
-            )))
-    })
+                    SuspendAction::Noop => set_memory_low(&mem_core, false),
+                    SuspendAction::Suspended => {}
+                }
+                Ok(())
+            },
+        )));
+        if started.is_err() {
+            set_memory_low(&core, false);
+        }
+        started
+    });
+    if res.is_err() {
+        complete_suspend(&cancel_app, &cancel_id, instance, generation, false);
+    }
+    res
 }
 fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String> {
     Some(match (ctrl, shift, alt, key) {
@@ -157,7 +222,7 @@ fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
         _ => error("navigation", "This page could not load."),
     }
 }
-pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
+pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) -> Result<()> {
     let dark = app.state::<Browser>().dark.load(Ordering::Relaxed);
     dispatch(w, move |controller, core| unsafe {
         let mut token = 0;
@@ -186,6 +251,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
         let (handle, tab) = (app.clone(), id.clone());
         core.add_NewWindowRequested(
             &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+                if !is_current(&handle, &tab, instance) {
+                    return Ok(());
+                }
                 if let Some(a) = args {
                     a.SetHandled(true)?;
                     let mut user = BOOL::default();
@@ -209,6 +277,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
         let (handle, tab) = (app.clone(), id.clone());
         controller.add_AcceleratorKeyPressed(
             &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                if !is_current(&handle, &tab, instance) {
+                    return Ok(());
+                }
                 let Some(a) = args else { return Ok(()) };
                 let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
                 a.KeyEventKind(&mut kind)?;
@@ -260,6 +331,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
                         &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
                             let (h, t) = (h.clone(), t.clone());
                             std::thread::spawn(move || {
+                                if !is_current(&h, &t, instance) {
+                                    return;
+                                }
                                 if let Ok(Some(value)) = browser_capture_selection(h.clone(), t) {
                                     let _ = h.emit_to(UI_WEBVIEW, "browser:capture", value);
                                 }
@@ -274,19 +348,68 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
             })),
             &mut token,
         )?;
+        // Older WebView2 runtimes without ICoreWebView2_15 simply keep favicon as null.
+        if let Ok(wv15) = core.cast::<ICoreWebView2_15>() {
+            let (handle, tab) = (app.clone(), id.clone());
+            let _ = wv15.add_FaviconChanged(
+                &FaviconChangedEventHandler::create(Box::new(move |sender, _| {
+                    let Some(sender) = sender else {
+                        return Ok(());
+                    };
+                    let Ok(wv15) = sender.cast::<ICoreWebView2_15>() else {
+                        return Ok(());
+                    };
+                    let Some(req_gen) = begin_favicon(&handle, &tab, instance) else {
+                        return Ok(());
+                    };
+                    let mut uri = PWSTR::null();
+                    let favicon_uri = if wv15.FaviconUri(&mut uri).is_ok() {
+                        take_pwstr(uri)
+                    } else {
+                        String::new()
+                    };
+                    if favicon_uri.is_empty() {
+                        update_favicon(&handle, &tab, instance, req_gen, None);
+                        return Ok(());
+                    }
+                    let (h, t) = (handle.clone(), tab.clone());
+                    let _ = wv15.GetFavicon(
+                        COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
+                        &GetFaviconCompletedHandler::create(Box::new(move |status, stream| {
+                            let icon = if status.is_ok() {
+                                stream
+                                    .as_ref()
+                                    .and_then(|s| read_stream_capped(s, MAX_FAVICON_BYTES))
+                                    .and_then(|bytes| encode_favicon(&bytes))
+                            } else {
+                                None
+                            };
+                            update_favicon(&h, &t, instance, req_gen, icon);
+                            Ok(())
+                        })),
+                    );
+                    Ok(())
+                })),
+                &mut token,
+            );
+        }
         let (handle, tab) = (app.clone(), id.clone());
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 if let Some(a) = args {
                     let mut uri = PWSTR::null();
                     a.Uri(&mut uri)?;
-                    if web_url(&take_pwstr(uri)).is_err() {
+                    let Ok(next) = web_url(&take_pwstr(uri)) else {
                         a.SetCancel(true)?;
                         return Ok(());
-                    }
-                    update(&handle, &tab, |p| {
+                    };
+                    update_instance(&handle, &tab, instance, |p| {
                         p.loading = true;
-                        p.error = None
+                        p.error = None;
+                        if !same_origin(&p.url, next.as_str()) {
+                            p.favicon = None;
+                            p.favicon_gen = p.favicon_gen.wrapping_add(1);
+                        }
                     });
                 }
                 Ok(())
@@ -303,7 +426,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
                     let mut uri = PWSTR::null();
                     s.Source(&mut uri)?;
                     let url = web_url(&take_pwstr(uri));
-                    update(&handle, &tab, |p| {
+                    update_instance(&handle, &tab, instance, |p| {
                         p.can_go_back = back.as_bool();
                         p.can_go_forward = next.as_bool();
                         if let Ok(url) = url {
@@ -322,7 +445,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
                     let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                     a.WebErrorStatus(&mut status)?;
                     let mut scroll = 0.;
-                    update(&handle, &tab, |p| {
+                    update_instance(&handle, &tab, instance, |p| {
                         p.loading = false;
                         if status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN {
                             scroll = std::mem::take(&mut p.restore)
@@ -348,7 +471,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
                         let mut audio = BOOL::default();
                         s.cast::<ICoreWebView2_8>()?
                             .IsDocumentPlayingAudio(&mut audio)?;
-                        update(&handle, &tab, |p| p.audible = audio.as_bool())
+                        update_instance(&handle, &tab, instance, |p| p.audible = audio.as_bool())
                     }
                     Ok(())
                 })),
@@ -364,7 +487,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
                         COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
                             | COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
                     ) {
-                        update(&app, &id, |p| {
+                        update_instance(&app, &id, instance, |p| {
                             p.loading = false;
                             p.error = Some(error("crash", "The page stopped working."))
                         })
@@ -388,5 +511,22 @@ mod tests {
         );
         assert_eq!(shortcut(0x43, true, false, false), None);
         assert_eq!(shortcut(0x4c, true, true, false), None);
+    }
+
+    #[test]
+    fn capped_stream_reader_enforces_hard_limit() {
+        unsafe {
+            let small = vec![42u8; 1024];
+            let stream = SHCreateMemStream(Some(&small)).unwrap();
+            assert_eq!(read_stream_capped(&stream, MAX_FAVICON_BYTES), Some(small));
+
+            let exact = vec![7u8; MAX_FAVICON_BYTES];
+            let stream = SHCreateMemStream(Some(&exact)).unwrap();
+            assert_eq!(read_stream_capped(&stream, MAX_FAVICON_BYTES), Some(exact));
+
+            let oversized = vec![9u8; MAX_FAVICON_BYTES + 1];
+            let stream = SHCreateMemStream(Some(&oversized)).unwrap();
+            assert_eq!(read_stream_capped(&stream, MAX_FAVICON_BYTES), None);
+        }
     }
 }
