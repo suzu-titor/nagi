@@ -11,7 +11,6 @@ export const GUTTER = 6;
 /** Below this width the window shows one pane at a time. */
 export const NARROW = 860;
 const MIN_DOCUMENT = 360;
-const MIN_DOCUMENT_HEIGHT = 160;
 const MIN_SPLIT_PANE = 240;
 
 export function clampSize(key: keyof typeof LIMITS, value: number): number {
@@ -37,11 +36,6 @@ export function largestColumn(key: "rail" | "right", width: number, other: numbe
   const gutters = GUTTER + (other ? GUTTER : 0);
   const room = width - MIN_DOCUMENT - gutters - other;
   return Math.max(LIMITS[key][0], Math.min(LIMITS[key][1], room));
-}
-
-export function fitBottom(height: number, bottom: number): number {
-  const room = height - MIN_DOCUMENT_HEIGHT - GUTTER;
-  return Math.max(LIMITS.bottom[0], Math.min(bottom, room));
 }
 
 export const canSplit = (width: number) => width >= MIN_SPLIT_PANE * 2 + GUTTER;
