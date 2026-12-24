@@ -14,12 +14,42 @@ function queue(id: string, action: () => Promise<void>) {
   next.then(release, release);
   return next;
 }
+/** What to say for the codes the core reports. */
+function problem(code: string, url: string, message: string): [title: string, text: string] {
+  let site = "this site";
+  try {
+    site = new URL(url).host || site;
+  } catch {}
+  switch (code) {
+    case "dns":
+      return [`Can't find ${site}`, "Check the address and your internet connection."];
+    case "offline":
+      return [`Can't reach ${site}`, "The site may be down, or this computer may be offline."];
+    case "tls":
+      return [
+        `The connection to ${site} isn't safe`,
+        "Its security certificate could not be verified, so someone else could be reading or changing the page.",
+      ];
+    case "crash":
+      return [
+        "This page stopped working",
+        "Load it again to carry on. Unsaved typing may be lost.",
+      ];
+    default:
+      return ["This page didn't load", message];
+  }
+}
 export function BrowserPane(props: { tabId: string }) {
   let pane!: HTMLDivElement;
   const [snapshot, setSnapshot] = createSignal<string | null>(null);
   const [failure, setFailure] = createSignal<string>();
   const [attempt, setAttempt] = createSignal(0);
-  const error = () => runtime[props.tabId]?.error?.message ?? failure();
+  const error = () => {
+    const page = runtime[props.tabId];
+    if (page?.error) return problem(page.error.code, page.url, page.error.message);
+    const message = failure();
+    return message ? problem("", "", message) : undefined;
+  };
   createEffect(() => {
     const id = props.tabId;
     attempt();
@@ -125,9 +155,10 @@ export function BrowserPane(props: { tabId: string }) {
     <div ref={pane} class="browser-pane">
       <Show when={!error() && snapshot()}>{(src) => <img src={src()} alt="" />}</Show>
       <Show when={error()}>
-        {(message) => (
+        {(said) => (
           <div role="alert">
-            <p>{message()}</p>
+            <h2>{said()[0]}</h2>
+            <p>{said()[1]}</p>
             <button type="button" onClick={retry}>
               Try again
             </button>

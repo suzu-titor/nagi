@@ -17,10 +17,23 @@
   pointer-events: none;
 }
 .browser-pane [role="alert"] {
-  text-align: center;
-  max-width: 32em;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  width: min(44ch, 100%);
   padding: 24px;
-  font-size: var(--text-l);
+  /* Sits a little above the middle, where the eye lands first. */
+  margin-bottom: 12vh;
+}
+.browser-pane h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.browser-pane p {
+  margin: 0 0 8px;
+  color: var(--ink-2);
 }
 .browser-pane button {
   color: var(--on-accent);

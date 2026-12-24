@@ -21,7 +21,10 @@ export const LAYOUTS = [
 export const tabTitle = (tab: Tab) => {
   const live = runtime[tab.id];
   const url = live?.url ?? tab.url;
-  return url === NEW_TAB ? "New tab" : live?.title || tab.title || siteName(url);
+  if (url === NEW_TAB) return "New tab";
+  // A failed page would otherwise show the engine's own error title.
+  if (live?.error) return siteName(url);
+  return live?.title || tab.title || siteName(url);
 };
 
 function Section(props: {

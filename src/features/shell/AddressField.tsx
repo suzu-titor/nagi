@@ -204,12 +204,15 @@ export function AddressField(props: {
       <span class="sh-address-lead">
         <Show when={isPage() && !editing()} fallback={<Icon name="search" size={14} />}>
           <Show
-            when={isHttps(url())}
+            when={isHttps(url()) && !props.runtime?.error}
             fallback={
               <Show
                 when={isLoopbackHttp(url())}
                 fallback={
-                  <Show when={isInsecure(url())} fallback={<Icon name="search" size={14} />}>
+                  <Show
+                    when={isInsecure(url()) || props.runtime?.error?.code === "tls"}
+                    fallback={<Icon name="search" size={14} />}
+                  >
                     <span class="sh-insecure">Not secure</span>
                   </Show>
                 }
