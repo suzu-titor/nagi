@@ -58,7 +58,7 @@ if (!existsSync(source)) {
         const now = runs.find((r) => r.id === before.id);
         assert.ok(now, `run ${before.id} is missing`);
         assert.equal(now.mode, "build");
-        assert.equal(now.prompt, before.prompt);
+        assert.equal(await ui.prompt(now), before.prompt);
       }
       assert.equal(run.agent("run").length, 0);
     });

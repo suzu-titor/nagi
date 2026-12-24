@@ -8,7 +8,7 @@
  * ?clock=1, and ?open=browse|research|build to start inside a project.
  * ?notebooks=none and ?threads=none start without either, ?asks=1 shows a helper
  * waiting for permission, and ?tool=files|editor|changes|terminal|preview opens
- * that tool in Build.
+ * that tool in Build. mock-pages.ts lists the options for what is on a page.
  */
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
@@ -23,6 +23,7 @@ import type {
 } from "../lib/contracts";
 import { defaultSession } from "../lib/session";
 import { notebookHandlers } from "./mock-notebook";
+import { pageHandlers } from "./mock-pages";
 import { threadHandlers } from "./mock-threads";
 import { type Handlers, HOUR, id, now, start as options } from "./mock-tools";
 
@@ -176,10 +177,12 @@ const browsing: Workspace = {
   lastOpenedAt: now,
 };
 const known = projects.map((p) => p.id);
+const pages = pageHandlers(() => tabs, tabs[1]?.id ?? "");
 
 const handlers: Handlers = {
   ...notebookHandlers(known),
-  ...threadHandlers(known, tabs[1]?.id ?? ""),
+  ...threadHandlers(known, tabs[1]),
+  ...pages.handlers,
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {
@@ -221,7 +224,10 @@ const handlers: Handlers = {
     settings = args.settings;
     return null;
   },
-  tab_list: ({ workspaceId }) => mine(workspaceId),
+  tab_list: ({ workspaceId }) => {
+    pages.load(workspaceId);
+    return mine(workspaceId);
+  },
   tab_create: ({ workspaceId, url }) => {
     const position = Math.max(-1, ...mine(workspaceId).map((t) => t.position)) + 1;
     const added = tab(workspaceId, "", url, position);

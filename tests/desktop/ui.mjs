@@ -77,6 +77,8 @@ export function screen(run) {
       sent = null;
       return found;
     },
+    /** The exact text a run was given. */
+    prompt: (done) => run.app.invoke("run_prompt", { runId: done.id }),
     async thread(workspaceId) {
       const session = await run.app.invoke("session_load", { workspaceId });
       if (!session?.threadId) return null;

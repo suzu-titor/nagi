@@ -3,7 +3,9 @@ import { runtime, saveSession, session, setSession, tabs, workspace } from "../.
 import type { Shortcut } from "../../lib/contracts";
 import { focusComposer } from "../conversation";
 import { attempt, bookmarks, patchPanels, pickFolder, refreshBookmarks } from "./data";
+import { askProjectForBuild } from "./move";
 import { goToBuild } from "./navigate";
+import { createPageActions } from "./page-actions";
 import { neighbour, sortTabs } from "./reorder";
 import { NEW_TAB, siteName } from "./sites";
 import type { ShellActions } from "./types";
@@ -17,6 +19,7 @@ import {
   showTalk,
   uncoverPage,
 } from "./view";
+import { isBrowsing } from "./workspaces";
 
 /** What both arrangements of the shell do with tabs, pages and projects. */
 export function createShell(props: { actions: ShellActions; onSettings: () => void }) {
@@ -163,7 +166,11 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     railOpen,
     toggleRail,
     askNagi,
-    continueInBuild: () => goToBuild(focusComposer),
+    /** What the page can be asked for, from the palette, its menu and the conversation. */
+    page: createPageActions({ actions: () => props.actions, askNagi }),
+    /** For something that is already prepared. Without a project it asks for one first. */
+    continueInBuild: () =>
+      isBrowsing(workspace()) ? askProjectForBuild() : goToBuild(focusComposer),
     openFolder,
     closeProject,
     split,

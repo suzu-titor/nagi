@@ -4,6 +4,7 @@ import { Button, Icon, IconButton, type MenuItem, openMenu } from "../../ui";
 import { conversation, threadId } from "../conversation";
 import type { ShellController } from "./controller";
 import { LAYOUTS } from "./layouts";
+import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
 import { RenameField, renameThread } from "./ThreadList";
 import { TOOLS, toolLabel } from "./tools";
@@ -102,6 +103,15 @@ export function BuildHead(props: {
         hint: "Ctrl+K",
         onSelect: () => props.shell.setPalette(true),
       },
+      ...(canMove()
+        ? [
+            {
+              label: "Move conversation to a project…",
+              icon: "folder" as const,
+              onSelect: () => askMove(),
+            },
+          ]
+        : []),
       "separator",
       { heading: "Layout" },
       ...LAYOUTS.map((l) => ({
