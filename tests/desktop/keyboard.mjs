@@ -1,6 +1,7 @@
 // biome-ignore-all lint/performance/useDomNodeTextContent: hidden text must not count as a name
 // The keyboard alone, and names a screen reader can say. SIMULATED.
 import assert from "node:assert/strict";
+import { until } from "./app.mjs";
 import { part } from "./part.mjs";
 
 /** Visible controls a screen reader would announce without a name. */
@@ -42,17 +43,20 @@ part("keyboard and names", async ({ run, docs, ui, step }) => {
     await ui.box().waitFor();
     await tabTo(ui.box());
     await ui.page().keyboard.type("What are the times?");
+    // Who will answer is still being looked up right after the start.
+    await until(() => ui.send().isEnabled(), "Send");
     await press("Enter");
     await ui.lastRun(project.id);
   });
 
   await step("a citation opens and closes from the keyboard", async () => {
+    const shown = () => ui.marker(1).getAttribute("aria-expanded");
     await ui.marker(1).focus();
     await press("Enter");
-    await ui.sources().locator("li[data-open]").waitFor();
+    await until(async () => (await shown()) === "true", "the passage to be shown");
     await ui.marker(1).focus();
     await press("Escape");
-    await ui.sources().locator("li[data-open]").waitFor({ state: "detached" });
+    await until(async () => (await shown()) === "false", "the passage to be put away");
   });
 
   await step("a permission is answered and changes discarded by keyboard", async () => {
