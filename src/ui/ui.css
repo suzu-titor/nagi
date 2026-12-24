@@ -803,7 +803,7 @@
   .ui-switch,
   .ui-segmented[data-look="inset"],
   .ui-segmented[data-look="float"],
-  .ui-icon-button.ui-float,
+  .ui-icon-button,
   :where(input:not([type="checkbox"], [type="radio"]), textarea) {
     border: 1px solid;
   }

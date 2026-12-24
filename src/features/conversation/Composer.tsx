@@ -111,6 +111,7 @@ export function Composer(props: {
   });
   createEffect(
     on(composerFocus, () => {
+      if (!root.isConnected || root.closest("[hidden]")) return;
       const wanted = takeFocus();
       if (!wanted) return;
       requestAnimationFrame(() => {

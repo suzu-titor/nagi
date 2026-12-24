@@ -129,10 +129,14 @@ export function Notebook(props: {
   // What was chosen is gone from the screen now, so Tab goes on from the notebook and not the window.
   createEffect(
     on(
-      () => session.openNotebookId,
+      [() => session.openNotebookId, () => session.openNoteId],
       () =>
         requestAnimationFrame(() => {
-          if (document.activeElement === document.body) root.focus({ preventScroll: true });
+          if (document.activeElement === document.body) {
+            const current = root.querySelector<HTMLElement>('.nb-row[aria-current="page"]');
+            const target = current && current.offsetParent !== null ? current : root;
+            target.focus({ preventScroll: true });
+          }
         }),
       { defer: true },
     ),

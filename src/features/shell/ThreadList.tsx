@@ -94,6 +94,7 @@ export function ThreadList(props: {
   };
   const remove = async (t: ThreadSummary) => {
     setDeleting(null);
+    const at = conversation.list.findIndex((item) => item.id === t.id);
     const wasOpen = threadId() === t.id;
     await attempt("Couldn't delete the conversation", async () => {
       // Leaving first keeps its unsent message from being saved to a deleted conversation.
@@ -105,6 +106,11 @@ export function ThreadList(props: {
         throw e;
       }
       await refreshList();
+      const next = conversation.list[at] ?? conversation.list[at - 1];
+      requestAnimationFrame(() => {
+        if (next) focusRow(next.id);
+        else list.closest("nav")?.querySelector<HTMLElement>(".bw-new")?.focus();
+      });
     });
   };
 
