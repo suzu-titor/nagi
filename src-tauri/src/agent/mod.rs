@@ -538,7 +538,7 @@ pub fn agent_start(
         );
     }
     let prepared = (|| {
-        let folder = app.state::<crate::DataDir>().0.join("runs");
+        let folder = store.1.join("runs");
         std::fs::create_dir_all(&folder)?;
         let sandbox = git::create_sandbox(&root, &folder.join(&id))?;
         store.conn().execute(

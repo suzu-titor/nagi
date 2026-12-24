@@ -20,9 +20,6 @@ pub const MAIN_WINDOW: &str = "main";
 /// The only webview allowed to call native commands. Pages use other labels.
 pub const UI_WEBVIEW: &str = "ui";
 
-/// Where Nagi keeps its database, page profiles and agent worktrees.
-pub struct DataDir(pub std::path::PathBuf);
-
 /// Second line of defence behind Tauri's capability check: commands from any
 /// webview except the trusted UI are refused before they are dispatched.
 fn guarded(
@@ -46,10 +43,43 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .manage(browser::Browser::default())
         .manage(terminal::Terminals::default())
         .manage(agent::Agents::default())
         .manage(preview::Previews::default())
         .invoke_handler(guarded(tauri::generate_handler![
+            store::storage_recovery,
+            workspace::workspace_list,
+            workspace::workspace_open_folder,
+            workspace::workspace_create_sample,
+            workspace::workspace_touch,
+            workspace::workspace_set_trusted,
+            workspace::workspace_forget,
+            workspace::session_load,
+            workspace::session_save,
+            workspace::settings_load,
+            workspace::settings_save,
+            browser::tab_list,
+            browser::tab_create,
+            browser::tab_close,
+            browser::tab_reopen,
+            browser::tab_reorder,
+            browser::bookmark_list,
+            browser::bookmark_add,
+            browser::bookmark_remove,
+            browser::browser_show,
+            browser::browser_set_bounds,
+            browser::browser_hide,
+            browser::browser_hide_all,
+            browser::browser_snapshot,
+            browser::browser_navigate,
+            browser::browser_back,
+            browser::browser_forward,
+            browser::browser_reload,
+            browser::browser_stop,
+            browser::browser_focus,
+            browser::browser_focus_ui,
+            browser::browser_capture_selection,
             files::file_list,
             files::file_read,
             files::file_write,
@@ -80,8 +110,8 @@ pub fn run() {
             let store = Store::open(&data.join("nagi.db"))?;
             agent::recover(&store)?;
             app.manage(store);
-            app.manage(DataDir(data.clone()));
 
+            browser::start(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
                 .title("nagi")
                 .inner_size(1280.0, 800.0)

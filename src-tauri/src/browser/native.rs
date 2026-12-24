@@ -1,0 +1,374 @@
+use crate::error::Result;
+// WebView2 COM objects stay on the owning window's STA. Command workers
+// receive only owned values, and never pump a nested Windows message loop.
+use super::*;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::Win32::{
+    System::Com::{STREAM_SEEK_END, STREAM_SEEK_SET},
+    UI::{Input::KeyboardAndMouse::*, Shell::SHCreateMemStream},
+};
+use windows_core::{w, Interface, BOOL, PWSTR};
+type Com = windows_core::Result<()>;
+fn dispatch(
+    w: &Webview,
+    f: impl FnOnce(ICoreWebView2Controller, ICoreWebView2) -> Com + Send + 'static,
+) -> Result<()> {
+    let (tx, rx) = mpsc::channel();
+    w.with_webview(move |platform| unsafe {
+        let controller = platform.controller();
+        let result = controller
+            .CoreWebView2()
+            .and_then(|core| f(controller, core));
+        let _ = tx.send(result);
+    })?;
+    rx.recv_timeout(Duration::from_secs(4))
+        .map_err(|_| failed())?
+        .map_err(|e| {
+            AppError::Unavailable(format!("WebView2 could not complete the request ({e})."))
+        })
+}
+pub(super) enum Action {
+    Back,
+    Forward,
+    Stop,
+    Resume,
+}
+pub(super) fn action(w: &Webview, action: Action) -> Result<()> {
+    dispatch(w, move |_, core| unsafe {
+        match action {
+            Action::Back => core.GoBack(),
+            Action::Forward => core.GoForward(),
+            Action::Stop => core.Stop(),
+            Action::Resume => core.cast::<ICoreWebView2_3>()?.Resume(),
+        }
+    })
+}
+pub(super) fn snapshot(w: &Webview) -> Result<Option<String>> {
+    let (tx, rx) = mpsc::channel();
+    dispatch(w, move |_, core| unsafe {
+        let Some(stream) = SHCreateMemStream(None) else {
+            return Ok(());
+        };
+        let output = stream.clone();
+        core.CapturePreview(
+            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+            &stream,
+            &CapturePreviewCompletedHandler::create(Box::new(move |status| {
+                status?;
+                let mut size = 0;
+                output.Seek(0, STREAM_SEEK_END, Some(&mut size))?;
+                if size > 0 && size <= 32 * 1024 * 1024 {
+                    output.Seek(0, STREAM_SEEK_SET, None)?;
+                    let mut bytes = vec![0u8; size as usize];
+                    let mut read = 0;
+                    output
+                        .Read(bytes.as_mut_ptr().cast(), size as u32, Some(&mut read))
+                        .ok()?;
+                    if read as u64 == size {
+                        let _ = tx.send(bytes);
+                    }
+                }
+                Ok(())
+            })),
+        )
+    })?;
+    Ok(rx
+        .recv_timeout(Duration::from_millis(650))
+        .ok()
+        .map(|bytes| format!("data:image/png;base64,{}", STANDARD.encode(bytes))))
+}
+pub(super) fn suspend(w: &Webview, app: AppHandle, id: String) -> Result<()> {
+    dispatch(w, move |_, core| unsafe {
+        let mut audio = BOOL::default();
+        core.cast::<ICoreWebView2_8>()?
+            .IsDocumentPlayingAudio(&mut audio)?;
+        if audio.as_bool() {
+            return Ok(());
+        }
+        core.cast::<ICoreWebView2_3>()?
+            .TrySuspend(&TrySuspendCompletedHandler::create(Box::new(
+                move |result, ok| {
+                    if result.is_ok() && ok {
+                        update(&app, &id, |p| {
+                            if p.hidden.is_some() {
+                                p.live = false
+                            }
+                        })
+                    }
+                    Ok(())
+                },
+            )))
+    })
+}
+fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String> {
+    Some(match (ctrl, shift, alt, key) {
+        (true, false, false, 0x4c | 0x54 | 0x57 | 0x4b | 0x52 | 0x31..=0x39) => {
+            format!("ctrl+{}", char::from_u32(key)?.to_ascii_lowercase())
+        }
+        (true, true, false, 0x54) => "ctrl+shift+t".into(),
+        (true, false, false, 9) => "ctrl+tab".into(),
+        (true, true, false, 9) => "ctrl+shift+tab".into(),
+        (false, false, false, 0x74) => "f5".into(),
+        (false, false, false, 0x75) => "f6".into(),
+        (false, false, true, 0x25) => "alt+left".into(),
+        (false, false, true, 0x27) => "alt+right".into(),
+        _ => return None,
+    })
+}
+fn error(code: &str, message: &str) -> Value {
+    json!({"code":code,"message":message})
+}
+fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
+    match status {
+        COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => {
+            error("dns", "Check the address and your internet connection.")
+        }
+        COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT
+        | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE
+        | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => error(
+            "offline",
+            "Could not connect to this site. Check your internet connection.",
+        ),
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => error(
+            "tls",
+            "The site's security certificate could not be verified.",
+        ),
+        _ => error("navigation", "This page could not load."),
+    }
+}
+pub(super) fn install(w: &Webview, app: AppHandle, id: String) -> Result<()> {
+    dispatch(w, move |controller, core| unsafe {
+        let mut token = 0;
+        core.Settings()?.SetIsWebMessageEnabled(false)?;
+        core.Settings()?.SetAreHostObjectsAllowed(false)?;
+        core.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+                if let Some(a) = args {
+                    a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        core.cast::<ICoreWebView2_18>()?
+            .add_LaunchingExternalUriScheme(
+                &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
+                    if let Some(a) = args {
+                        a.SetCancel(true)?
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        let (handle, tab) = (app.clone(), id.clone());
+        core.add_NewWindowRequested(
+            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+                if let Some(a) = args {
+                    a.SetHandled(true)?;
+                    let mut user = BOOL::default();
+                    a.IsUserInitiated(&mut user)?;
+                    if user.as_bool() {
+                        let mut uri = PWSTR::null();
+                        a.Uri(&mut uri)?;
+                        if let Ok(url) = web_url(&take_pwstr(uri)) {
+                            let _ = handle.emit_to(
+                                UI_WEBVIEW,
+                                "browser:popup",
+                                json!({"tabId":tab,"url":url.as_str()}),
+                            );
+                        }
+                    }
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let (handle, tab) = (app.clone(), id.clone());
+        controller.add_AcceleratorKeyPressed(
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(a) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+                a.KeyEventKind(&mut kind)?;
+                if matches!(
+                    kind,
+                    COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                        | COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+                ) {
+                    let mut key = 0;
+                    a.VirtualKey(&mut key)?;
+                    let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
+                    if !down(VK_LWIN) && !down(VK_RWIN) {
+                        if let Some(combo) =
+                            shortcut(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
+                        {
+                            a.SetHandled(true)?;
+                            let _ = handle.emit_to(
+                                UI_WEBVIEW,
+                                "browser:shortcut",
+                                json!({"tabId":tab,"combo":combo}),
+                            );
+                        }
+                    }
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let (handle, tab) = (app.clone(), id.clone());
+        core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
+            &ContextMenuRequestedEventHandler::create(Box::new(move |sender, args| {
+                let (Some(sender), Some(args)) = (sender, args) else {
+                    return Ok(());
+                };
+                let mut selected = BOOL::default();
+                args.ContextMenuTarget()?.HasSelection(&mut selected)?;
+                if selected.as_bool() {
+                    let env = sender
+                        .cast::<ICoreWebView2_2>()?
+                        .Environment()?
+                        .cast::<ICoreWebView2Environment9>()?;
+                    let item = env.CreateContextMenuItem(
+                        w!("Keep in Notebook"),
+                        None,
+                        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+                    )?;
+                    let (h, t) = (handle.clone(), tab.clone());
+                    item.add_CustomItemSelected(
+                        &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                            let (h, t) = (h.clone(), t.clone());
+                            std::thread::spawn(move || {
+                                if let Ok(Some(value)) = browser_capture_selection(h.clone(), t) {
+                                    let _ = h.emit_to(UI_WEBVIEW, "browser:capture", value);
+                                }
+                            });
+                            Ok(())
+                        })),
+                        &mut 0,
+                    )?;
+                    args.MenuItems()?.InsertValueAtIndex(0, &item)?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let (handle, tab) = (app.clone(), id.clone());
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                if let Some(a) = args {
+                    let mut uri = PWSTR::null();
+                    a.Uri(&mut uri)?;
+                    if web_url(&take_pwstr(uri)).is_err() {
+                        a.SetCancel(true)?;
+                        return Ok(());
+                    }
+                    update(&handle, &tab, |p| {
+                        p.loading = true;
+                        p.error = None
+                    });
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let (handle, tab) = (app.clone(), id.clone());
+        core.add_HistoryChanged(
+            &HistoryChangedEventHandler::create(Box::new(move |sender, _| {
+                if let Some(s) = sender {
+                    let (mut back, mut next) = (BOOL::default(), BOOL::default());
+                    s.CanGoBack(&mut back)?;
+                    s.CanGoForward(&mut next)?;
+                    let mut uri = PWSTR::null();
+                    s.Source(&mut uri)?;
+                    let url = web_url(&take_pwstr(uri));
+                    update(&handle, &tab, |p| {
+                        p.can_go_back = back.as_bool();
+                        p.can_go_forward = next.as_bool();
+                        if let Ok(url) = url {
+                            p.url = url.into()
+                        }
+                    });
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let (handle, tab) = (app.clone(), id.clone());
+        core.add_NavigationCompleted(
+            &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
+                if let (Some(s), Some(a)) = (sender, args) {
+                    let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+                    a.WebErrorStatus(&mut status)?;
+                    let mut scroll = 0.;
+                    update(&handle, &tab, |p| {
+                        p.loading = false;
+                        if status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN {
+                            scroll = std::mem::take(&mut p.restore)
+                        } else if status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+                            p.error = Some(navigation_error(status))
+                        }
+                    });
+                    if scroll > 0. {
+                        let js =
+                            windows_core::HSTRING::from(format!("window.scrollTo(0,{scroll})"));
+                        s.ExecuteScript(&js, None)?;
+                    }
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let (handle, tab) = (app.clone(), id.clone());
+        core.cast::<ICoreWebView2_8>()?
+            .add_IsDocumentPlayingAudioChanged(
+                &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |sender, _| {
+                    if let Some(s) = sender {
+                        let mut audio = BOOL::default();
+                        s.cast::<ICoreWebView2_8>()?
+                            .IsDocumentPlayingAudio(&mut audio)?;
+                        update(&handle, &tab, |p| p.audible = audio.as_bool())
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        core.add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                if let Some(a) = args {
+                    let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                    a.ProcessFailedKind(&mut kind)?;
+                    if matches!(
+                        kind,
+                        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                            | COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+                    ) {
+                        update(&app, &id, |p| {
+                            p.loading = false;
+                            p.error = Some(error("crash", "The page stopped working."))
+                        })
+                    }
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        Ok(())
+    })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shortcuts_leave_page_keys_alone() {
+        assert_eq!(
+            shortcut(0x54, true, true, false).as_deref(),
+            Some("ctrl+shift+t")
+        );
+        assert_eq!(shortcut(0x43, true, false, false), None);
+        assert_eq!(shortcut(0x4c, true, true, false), None);
+    }
+}

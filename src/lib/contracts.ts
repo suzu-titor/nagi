@@ -219,6 +219,8 @@ export interface Commands {
   session_load: [{ workspaceId: string }, SessionState | null];
   session_save: [{ workspaceId: string; state: SessionState }, null];
   settings_load: [undefined, Settings];
+  /** A message to show if saved data had to be repaired at startup. */
+  storage_recovery: [undefined, string | null];
   settings_save: [{ settings: Settings }, null];
 
   tab_list: [{ workspaceId: string }, Tab[]];
