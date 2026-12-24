@@ -14,6 +14,7 @@
     "format": "biome check --write . && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "test": "vitest run",
     "check": "node scripts/check.mjs",
+    "notices": "node scripts/notices.mjs",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "tauri": "tauri"
   },

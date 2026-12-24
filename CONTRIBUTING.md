@@ -10,7 +10,9 @@ pnpm format
 pnpm check
 ```
 
-`pnpm check` runs lint, types, interface tests, Clippy and the Rust tests.
+`pnpm check` runs lint, types, interface tests, Clippy and the Rust tests, and
+checks that the third-party notices are current. After you change a dependency
+or add bundled material, run `pnpm notices` and commit the result.
 
 ## Ground rules
 

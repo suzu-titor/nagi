@@ -17,3 +17,8 @@ pnpm dev
 ```
 
 See [the architecture notes](docs/ARCHITECTURE.md) for how it fits together.
+
+## Licences
+
+Nagi's own licence has not been decided yet. Other people's work that ships in
+the app is listed in [the third-party notices](THIRD_PARTY_NOTICES.md).
