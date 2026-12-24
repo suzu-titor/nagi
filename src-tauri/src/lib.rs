@@ -96,7 +96,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(browser::Browser::default())
         .manage(terminal::Terminals::default())
-        .manage(agent::Agents::default())
         .manage(preview::Previews::default())
         .invoke_handler(guarded(tauri::generate_handler![
             app_ready,
@@ -136,6 +135,8 @@ pub fn run() {
             browser::browser_focus,
             browser::browser_focus_ui,
             browser::browser_capture_selection,
+            browser::browser_read,
+            browser::browser_reveal,
             files::file_list,
             files::file_read,
             files::file_write,
@@ -155,7 +156,8 @@ pub fn run() {
             agent::thread_delete,
             agent::thread_move,
             agent::agent_providers,
-            agent::ask_rules,
+            agent::run_rules,
+            agent::run_prompt,
             agent::ask_start,
             agent::agent_start,
             agent::agent_delegate,
@@ -165,10 +167,17 @@ pub fn run() {
             agent::agent_accept,
             agent::agent_reject,
             agent::run_set_outcome,
+            notes::notebook_list,
+            notes::notebook_create,
+            notes::notebook_update,
+            notes::notebook_delete,
+            notes::notebook_restore,
             notes::note_list,
             notes::note_search,
             notes::note_create,
             notes::note_update,
+            notes::note_remove_source,
+            notes::note_move,
             notes::note_delete,
             notes::note_restore,
             notes::note_export,
@@ -183,6 +192,10 @@ pub fn run() {
             let store = Store::open(&data.join("nagi.db"))?;
             agent::recover(&store)?;
             app.manage(store);
+            app.manage(agent::Agents::new(
+                app.state::<preview::Previews>().inner().clone(),
+                agent::tell_interface(app.handle().clone()),
+            ));
 
             browser::start(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
@@ -223,7 +236,9 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<browser::Browser>().shutdown();
-                app.state::<agent::Agents>().cancel_all();
+                if let Some(agents) = app.try_state::<agent::Agents>() {
+                    agents.close(&app.state::<Store>());
+                }
                 app.state::<preview::Previews>().stop_all();
                 app.state::<terminal::Terminals>().close_all();
             }

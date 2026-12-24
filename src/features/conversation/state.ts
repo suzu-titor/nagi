@@ -502,7 +502,8 @@ function clearSent(id: string, sent: ThreadDraft, provider: AgentProvider["id"])
 async function showStarted(id: string): Promise<void> {
   try {
     await Promise.all([threadId() === id ? load(id) : null, refreshList()]);
-  } catch {
+  } catch (e) {
+    if (!(e instanceof AppError)) console.error(e);
     setNotice("Your message was sent, but the conversation could not be shown again. Reopen it.");
   }
 }

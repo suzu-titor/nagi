@@ -7,6 +7,7 @@
 use crate::error::Result;
 use serde_json::{json, Value};
 use std::{
+    cell::RefCell,
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     sync::{
@@ -20,12 +21,22 @@ pub const FLAG: &str = "--approval-bridge";
 pub const TOOL: &str = "mcp__nagi__approve";
 pub const DELEGATE_TOOL: &str = "mcp__nagi__delegate";
 pub const WAIT_TOOL: &str = "mcp__nagi__wait_for_helpers";
+pub const READ_TOOL: &str = "mcp__nagi__read_helper";
 pub const TAKE_TOOL: &str = "mcp__nagi__take_changes";
+/// Named as the bridge lists them.
+const HELPER_TOOLS: [&str; 4] = [
+    "delegate",
+    "wait_for_helpers",
+    "read_helper",
+    "take_changes",
+];
 
 const ADDRESS: &str = "NAGI_APPROVAL_ADDRESS";
 const TOKEN: &str = "NAGI_APPROVAL_TOKEN";
 const HELPERS: &str = "NAGI_APPROVAL_HELPERS";
 const MAX_LINE: u64 = 2 * 1024 * 1024;
+/// How long the bridge may take to pass a reply on to the agent.
+const RECEIPT: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
 pub struct Question {
@@ -43,97 +54,77 @@ pub enum HelperCall {
     WaitForHelpers {
         task_ids: Vec<String>,
     },
+    ReadHelper {
+        task_id: String,
+        path: Option<String>,
+        offset: usize,
+    },
     TakeChanges {
         task_id: String,
     },
 }
 
+/// What a lead is told.
+pub struct Reply {
+    pub text: String,
+    /// Called once the reply is on its way to the agent.
+    pub delivered: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl From<String> for Reply {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            delivered: None,
+        }
+    }
+}
+
 pub type HelperHandler =
-    Arc<dyn Fn(HelperCall) -> std::result::Result<String, String> + Send + Sync>;
+    Arc<dyn Fn(HelperCall) -> std::result::Result<Reply, String> + Send + Sync>;
 
 /// Listens for one run. Dropping it stops the listener thread automatically.
 pub struct Listener {
     pub address: SocketAddr,
     pub token: String,
     has_helpers: bool,
-    stopped: AtomicBool,
+    stopped: Arc<AtomicBool>,
 }
 
 impl Listener {
     /// `ask` blocks until the person answers and returns whether to allow.
-    pub fn start(ask: impl Fn(Question) -> bool + Send + Sync + 'static) -> Result<Self> {
-        Self::start_with_helpers(ask, None)
-    }
-
-    /// Starts a listener that optionally handles lead delegation calls.
-    /// When `helpers` is `None`, any delegation message is refused even with a valid token.
-    pub fn start_with_helpers(
+    /// Without `helpers`, every helper request is refused, even with a valid token.
+    pub fn start(
         ask: impl Fn(Question) -> bool + Send + Sync + 'static,
         helpers: Option<HelperHandler>,
     ) -> Result<Self> {
         let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        let address = socket.local_addr()?;
-        // Two random UUIDs: 244 bits, never written to disk or logs by Nagi.
-        let token = format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
-        let expected = token.clone();
-        let has_helpers = helpers.is_some();
+        let listener = Self {
+            address: socket.local_addr()?,
+            // Two random UUIDs: 244 bits, never written to disk or logs by Nagi.
+            token: format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4()),
+            has_helpers: helpers.is_some(),
+            stopped: Arc::default(),
+        };
+        let (token, stopped) = (listener.token.clone(), listener.stopped.clone());
         let ask = Arc::new(ask);
         std::thread::spawn(move || {
             for stream in socket.incoming().flatten() {
-                let mut reader = BufReader::new(stream).take(MAX_LINE);
-                let _ = reader
-                    .get_ref()
-                    .get_ref()
-                    .set_read_timeout(Some(Duration::from_secs(5)));
-                let mut line = String::new();
-                if reader.read_line(&mut line).is_err() {
-                    continue;
-                }
-                let Ok(v) = serde_json::from_str::<Value>(&line) else {
-                    continue;
-                };
-                if v["token"] != expected.as_str() {
-                    continue;
-                }
-                if v["stop"] == true {
+                if stopped.load(Ordering::Acquire) {
                     break;
                 }
-                let mut stream = reader.into_inner().into_inner();
-                let ask = ask.clone();
-                let helpers = helpers.clone();
-                std::thread::spawn(move || {
-                    let kind = v["kind"].as_str().unwrap_or("approve");
-                    let reply = match kind {
-                        "approve" => {
-                            let allow = ask(Question {
-                                name: v["name"].as_str().unwrap_or("Unknown tool").into(),
-                                input: v["input"].clone(),
-                            });
-                            json!({ "allow": allow })
-                        }
-                        "delegate" | "wait_for_helpers" | "take_changes" => {
-                            handle_helper_request(kind, &v["input"], helpers.as_ref())
-                        }
-                        _ => json!({ "ok": false, "error": "Unknown request." }),
-                    };
-                    let _ = writeln!(stream, "{reply}");
-                });
+                let (token, ask, helpers) = (token.clone(), ask.clone(), helpers.clone());
+                // On its own thread, so a silent connection holds up nobody.
+                std::thread::spawn(move || serve(stream, &token, &*ask, helpers.as_ref()));
             }
         });
-        Ok(Self {
-            address,
-            token,
-            has_helpers,
-            stopped: AtomicBool::new(false),
-        })
+        Ok(listener)
     }
 
     pub fn stop(&self) {
-        if self.stopped.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        if let Ok(mut s) = TcpStream::connect_timeout(&self.address, Duration::from_secs(1)) {
-            let _ = writeln!(s, "{}", json!({ "token": self.token, "stop": true }));
+        if !self.stopped.swap(true, Ordering::AcqRel) {
+            // Wakes the thread that waits for the next connection.
+            let _ = TcpStream::connect_timeout(&self.address, Duration::from_secs(1));
         }
     }
 
@@ -157,36 +148,87 @@ impl Drop for Listener {
     }
 }
 
-fn handle_helper_request(kind: &str, input: &Value, handler: Option<&HelperHandler>) -> Value {
-    let Some(handler) = handler else {
-        return json!({ "ok": false, "error": "Delegation is not allowed for this run." });
+fn read_message(stream: &TcpStream, wait: Duration) -> Option<Value> {
+    stream.set_read_timeout(Some(wait)).ok()?;
+    let mut line = String::new();
+    BufReader::new(stream.take(MAX_LINE))
+        .read_line(&mut line)
+        .ok()?;
+    serde_json::from_str(&line).ok()
+}
+
+/// Answers one request, or closes the connection without a word.
+fn serve(
+    mut stream: TcpStream,
+    token: &str,
+    ask: &(dyn Fn(Question) -> bool + Send + Sync),
+    helpers: Option<&HelperHandler>,
+) {
+    let Some(request) =
+        read_message(&stream, Duration::from_secs(5)).filter(|v| v["token"] == token)
+    else {
+        return;
     };
-    let call = match kind {
+    let kind = request["kind"].as_str().unwrap_or("");
+    let mut delivered = None;
+    let reply = if kind == "approve" {
+        let allow = ask(Question {
+            name: request["name"].as_str().unwrap_or("Unknown tool").into(),
+            input: request["input"].clone(),
+        });
+        json!({ "allow": allow })
+    } else {
+        match help(kind, &request["input"], helpers) {
+            Ok(reply) => {
+                delivered = reply.delivered;
+                json!({ "ok": true, "text": reply.text })
+            }
+            Err(error) => json!({ "ok": false, "error": error }),
+        }
+    };
+    if writeln!(stream, "{reply}").is_err() {
+        return;
+    }
+    if let Some(delivered) = delivered {
+        if read_message(&stream, RECEIPT).is_some_and(|v| v["received"] == true) {
+            delivered();
+        }
+    }
+}
+
+fn help(
+    kind: &str,
+    input: &Value,
+    handler: Option<&HelperHandler>,
+) -> std::result::Result<Reply, String> {
+    let Some(handler) = handler else {
+        return Err("Delegation is not allowed for this run.".into());
+    };
+    let text = |name: &str| input[name].as_str().unwrap_or("").to_string();
+    handler(match kind {
         "delegate" => HelperCall::Delegate {
-            title: input["title"].as_str().unwrap_or("").into(),
-            task: input["task"].as_str().unwrap_or("").into(),
+            title: text("title"),
+            task: text("task"),
             include_my_changes: input["include_my_changes"].as_bool().unwrap_or(false),
         },
-        "wait_for_helpers" => {
-            let task_ids = input["task_ids"]
+        "wait_for_helpers" => HelperCall::WaitForHelpers {
+            task_ids: input["task_ids"]
                 .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|v| v.as_str().map(String::from))
-                        .collect()
-                })
-                .unwrap_or_default();
-            HelperCall::WaitForHelpers { task_ids }
-        }
-        "take_changes" => HelperCall::TakeChanges {
-            task_id: input["task_id"].as_str().unwrap_or("").into(),
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(Into::into))
+                .collect(),
         },
-        _ => return json!({ "ok": false, "error": "Unknown helper call." }),
-    };
-    match handler(call) {
-        Ok(text) => json!({ "ok": true, "text": text }),
-        Err(error) => json!({ "ok": false, "error": error }),
-    }
+        "read_helper" => HelperCall::ReadHelper {
+            task_id: text("task_id"),
+            path: input["path"].as_str().map(Into::into),
+            offset: input["offset"].as_u64().unwrap_or(0) as usize,
+        },
+        "take_changes" => HelperCall::TakeChanges {
+            task_id: text("task_id"),
+        },
+        _ => return Err("Unknown request.".into()),
+    })
 }
 
 pub fn mcp_config(exe: &str) -> String {
@@ -207,14 +249,16 @@ fn relay(address: &str, token: &str, name: &str, input: &Value) -> Option<bool> 
     serde_json::from_str::<Value>(&line).ok()?["allow"].as_bool()
 }
 
-pub(crate) fn relay_helper(
+/// Asks the app about helpers. A good answer comes with the connection, to say
+/// on it that the agent has the answer.
+pub(super) fn relay_helper(
     address: &str,
     token: &str,
     kind: &str,
     input: &Value,
-) -> std::result::Result<String, String> {
-    let mut stream = TcpStream::connect(address)
-        .map_err(|_| "Could not reach Nagi.".to_string())?;
+) -> std::result::Result<(String, TcpStream), String> {
+    let mut stream =
+        TcpStream::connect(address).map_err(|_| "Could not reach Nagi.".to_string())?;
     writeln!(
         stream,
         "{}",
@@ -222,18 +266,16 @@ pub(crate) fn relay_helper(
     )
     .map_err(|_| "Could not send request to Nagi.".to_string())?;
     let mut line = String::new();
-    BufReader::new(stream)
+    BufReader::new(&stream)
         .read_line(&mut line)
         .map_err(|_| "Nagi closed the connection.".to_string())?;
-    let v = serde_json::from_str::<Value>(&line)
+    let reply: Value = serde_json::from_str(&line)
         .map_err(|_| "Nagi returned an unreadable reply.".to_string())?;
-    if v["ok"] == true {
-        Ok(v["text"].as_str().unwrap_or("").into())
+    let said = |key: &str| reply[key].as_str().map(String::from);
+    if reply["ok"] == true {
+        Ok((said("text").unwrap_or_default(), stream))
     } else {
-        Err(v["error"]
-            .as_str()
-            .unwrap_or("The request was refused.")
-            .into())
+        Err(said("error").unwrap_or_else(|| "The request was refused.".into()))
     }
 }
 
@@ -267,7 +309,7 @@ fn tool_list(helpers: bool) -> Value {
         }));
         tools.push(json!({
             "name": "wait_for_helpers",
-            "description": "Wait for helpers to finish and return each helper's state, report, changed files and diff.",
+            "description": "Wait for helpers to finish and return each helper's state, report, changed files and diff. Without task_ids it waits for every helper you started. What does not fit into one reply is cut and named in cut.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -276,6 +318,19 @@ fn tool_list(helpers: bool) -> Value {
                         "items": { "type": "string" }
                     }
                 }
+            }
+        }));
+        tools.push(json!({
+            "name": "read_helper",
+            "description": "Read more of what one finished helper left. Without a path you get its report and list of changed files, with a path that file's diff. When next_offset is not null, pass it as offset to read on.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task_id": { "type": "string" },
+                    "path": { "type": "string" },
+                    "offset": { "type": "integer", "minimum": 0 }
+                },
+                "required": ["task_id"]
             }
         }));
         tools.push(json!({
@@ -297,8 +352,8 @@ fn tool_list(helpers: bool) -> Value {
 fn answer(
     message: &Value,
     helpers: bool,
-    ask: &(dyn Fn(&str, &Value) -> bool + Send + Sync),
-    helper: &(dyn Fn(&str, &Value) -> std::result::Result<String, String> + Send + Sync),
+    ask: &dyn Fn(&str, &Value) -> bool,
+    helper: &dyn Fn(&str, &Value) -> std::result::Result<String, String>,
 ) -> Option<Value> {
     let id = message.get("id")?.clone();
     let result = match message["method"].as_str().unwrap_or("") {
@@ -322,21 +377,15 @@ fn answer(
                     };
                     json!({ "content": [{ "type": "text", "text": decision.to_string() }] })
                 }
-                "delegate" | "wait_for_helpers" | "take_changes" => {
-                    if !helpers {
-                        json!({
-                            "content": [{ "type": "text", "text": "Delegation is not allowed for this run." }],
-                            "isError": true
-                        })
+                tool if HELPER_TOOLS.contains(&tool) => {
+                    let reply = if helpers {
+                        helper(tool, args)
                     } else {
-                        match helper(tool, args) {
-                            Ok(text) => json!({ "content": [{ "type": "text", "text": text }] }),
-                            Err(err) => json!({
-                                "content": [{ "type": "text", "text": err }],
-                                "isError": true
-                            }),
-                        }
-                    }
+                        Err("Delegation is not allowed for this run.".into())
+                    };
+                    let failed = reply.is_err();
+                    let text = reply.unwrap_or_else(|error| error);
+                    json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
                 }
                 _ => json!({
                     "content": [{ "type": "text", "text": "Unknown tool." }],
@@ -390,13 +439,23 @@ pub(crate) fn run_bridge_io<R: BufRead, W: Write + Send + 'static>(
         }
         let (address, token, out) = (address.clone(), token.clone(), out.clone());
         handles.push(std::thread::spawn(move || {
-            let ask = |name: &str, input: &Value| {
-                relay(&address, &token, name, input).unwrap_or(false)
+            let ask =
+                |name: &str, input: &Value| relay(&address, &token, name, input).unwrap_or(false);
+            let nagi = RefCell::new(None);
+            let helper = |kind: &str, input: &Value| {
+                let (text, stream) = relay_helper(&address, &token, kind, input)?;
+                nagi.replace(Some(stream));
+                Ok(text)
             };
-            let helper = |kind: &str, input: &Value| relay_helper(&address, &token, kind, input);
-            if let Some(reply) = answer(&message, helpers, &ask, &helper) {
+            let Some(reply) = answer(&message, helpers, &ask, &helper) else {
+                return;
+            };
+            let passed_on = {
                 let mut w = out.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = writeln!(w, "{reply}").and_then(|_| w.flush());
+                writeln!(w, "{reply}").and_then(|_| w.flush())
+            };
+            if let (Ok(()), Some(mut nagi)) = (passed_on, nagi.take()) {
+                let _ = writeln!(nagi, "{}", json!({ "received": true }));
             }
         }));
     }
@@ -408,8 +467,9 @@ pub(crate) fn run_bridge_io<R: BufRead, W: Write + Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
 
-    fn call(ask: &(dyn Fn(&str, &Value) -> bool + Send + Sync)) -> Value {
+    fn call(ask: &dyn Fn(&str, &Value) -> bool) -> Value {
         let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "approve",
             "arguments": { "tool_name": "Bash", "input": { "command": "npm test" } }
@@ -420,35 +480,79 @@ mod tests {
         serde_json::from_str(text).unwrap()
     }
 
+    fn told(l: &Listener, kind: &str, input: Value) -> std::result::Result<String, String> {
+        relay_helper(&l.address.to_string(), &l.token, kind, &input).map(|(text, _)| text)
+    }
+
+    #[derive(Clone, Default)]
+    struct Written(Arc<Mutex<Vec<u8>>>);
+    impl Write for Written {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Everything the bridge writes when the agent makes these tool calls.
+    fn bridged(l: &Listener, writer: impl Write + Send + 'static, calls: &[(&str, Value)]) {
+        let lines: String = calls
+            .iter()
+            .enumerate()
+            .map(|(n, (tool, input))| {
+                let params = json!({ "name": tool, "arguments": input });
+                json!({ "jsonrpc": "2.0", "id": n + 1, "method": "tools/call", "params": params })
+                    .to_string()
+                    + "\n"
+            })
+            .collect();
+        run_bridge_io(
+            std::io::Cursor::new(lines),
+            writer,
+            l.address.to_string(),
+            l.token.clone(),
+            true,
+        );
+    }
+
     #[test]
     fn a_persons_answer_reaches_the_agent() {
-        let l = Listener::start(|q| q.name == "Bash" && q.input["command"] == "npm test").unwrap();
+        let ask = |q: Question| q.name == "Bash" && q.input["command"] == "npm test";
+        let l = Listener::start(ask, None).unwrap();
         let address = l.address.to_string();
         let yes = call(&|n, i| relay(&address, &l.token, n, i).unwrap_or(false));
         assert_eq!(yes["behavior"], "allow");
         assert_eq!(yes["updatedInput"]["command"], "npm test");
         let no = call(&|_, i| relay(&address, &l.token, "Write", i).unwrap_or(false));
         assert_eq!(no["behavior"], "deny");
-        l.stop();
     }
 
     #[test]
     fn a_wrong_token_or_missing_app_is_a_refusal() {
-        let l = Listener::start(|_| true).unwrap();
+        let l = Listener::start(|_| true, None).unwrap();
         let input = json!({});
         assert_eq!(relay(&l.address.to_string(), "guess", "Bash", &input), None);
-        l.stop();
         assert_eq!(relay("127.0.0.1:1", "x", "Bash", &input), None);
     }
 
     #[test]
+    fn a_silent_connection_does_not_hold_up_the_next_question() {
+        let l = Listener::start(|_| true, None).unwrap();
+        let _silent = TcpStream::connect(l.address).unwrap();
+        let start = std::time::Instant::now();
+        let answer = relay(&l.address.to_string(), &l.token, "Bash", &json!({}));
+        assert_eq!(answer, Some(true));
+        assert!(start.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
     fn dropping_a_listener_stops_it() {
-        let l = Listener::start(|_| true).unwrap();
-        let address = l.address.to_string();
-        let token = l.token.clone();
+        let l = Listener::start(|_| true, None).unwrap();
+        let (address, token) = (l.address.to_string(), l.token.clone());
         drop(l);
-        let input = json!({});
-        assert_eq!(relay(&address, &token, "Bash", &input), None);
+        assert_eq!(relay(&address, &token, "Bash", &json!({})), None);
     }
 
     #[test]
@@ -459,131 +563,86 @@ mod tests {
     }
 
     #[test]
-    fn listener_without_helpers_refuses_delegation_even_with_valid_token() {
-        let l = Listener::start(|_| true).unwrap();
-        let address = l.address.to_string();
-        for (kind, input) in [
-            ("delegate", json!({ "title": "sub", "task": "do work" })),
-            ("wait_for_helpers", json!({ "task_ids": [] })),
-            ("take_changes", json!({ "task_id": "x" })),
-        ] {
-            let res = relay_helper(&address, &l.token, kind, &input);
-            assert!(res.is_err(), "{kind} should be refused without helpers");
+    fn a_run_without_helpers_is_refused_every_helper_tool_even_with_its_token() {
+        let l = Listener::start(|_| true, None).unwrap();
+        for tool in HELPER_TOOLS {
+            assert!(told(&l, tool, json!({ "task_id": "x" })).is_err(), "{tool}");
         }
-        let list = tool_list(false);
-        assert_eq!(list["tools"].as_array().unwrap().len(), 1);
-        let list_with = tool_list(true);
-        assert_eq!(list_with["tools"].as_array().unwrap().len(), 4);
-        l.stop();
+        let names = |helpers| -> Vec<String> {
+            tool_list(helpers)["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap().into())
+                .collect()
+        };
+        assert_eq!(names(false), ["approve"]);
+        assert_eq!(names(true)[1..], HELPER_TOOLS);
     }
 
     #[test]
-    fn run_bridge_io_answers_concurrent_calls_without_blocking() {
-        let (tx, rx) = std::sync::mpsc::channel::<()>();
-        let rx = Arc::new(Mutex::new(rx));
-        let tx = Arc::new(Mutex::new(tx));
-        let helper_rx = rx.clone();
+    fn a_question_is_answered_while_the_lead_waits_for_helpers() {
+        let (tell, asked) = mpsc::channel::<()>();
+        let asked = Mutex::new(asked);
+        let tell = Mutex::new(tell);
         let handler: HelperHandler = Arc::new(move |call| match call {
-            HelperCall::WaitForHelpers { .. } => {
-                let _ = helper_rx
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(5));
-                Ok("waited".into())
-            }
+            HelperCall::WaitForHelpers { .. } => asked
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .map(|()| "waited".to_string().into())
+                .map_err(|_| "The question never came.".into()),
             _ => Err("unexpected".into()),
         });
-        let ask_tx = tx.clone();
-        let l = Listener::start_with_helpers(
-            move |_| {
-                let _ = ask_tx.lock().unwrap().send(());
-                true
-            },
+        let l = Listener::start(
+            move |_| tell.lock().unwrap().send(()).is_ok(),
             Some(handler),
         )
         .unwrap();
+        // The first call only returns once the second has been answered.
+        let written = Written::default();
+        let question = json!({ "tool_name": "Bash", "input": { "command": "ok" } });
+        bridged(
+            &l,
+            written.clone(),
+            &[("wait_for_helpers", json!({})), ("approve", question)],
+        );
+        let output = String::from_utf8(written.0.lock().unwrap().clone()).unwrap();
+        let mut replies: Vec<Value> = output
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        replies.sort_by_key(|r| r["id"].as_u64());
+        let text = |n: usize| replies[n]["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(replies.len(), 2);
+        assert_eq!(text(0), "waited");
+        assert!(text(1).contains("\"allow\""));
+    }
 
-        // Send wait_for_helpers (id 1) BEFORE approve (id 2) over one bridge stream.
-        // Call 1 blocks until call 2 runs, proving run_bridge handles calls concurrently.
-        let req1 = json!({
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": { "name": "wait_for_helpers", "arguments": {} }
-        });
-        let req2 = json!({
-            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-            "params": { "name": "approve", "arguments": { "tool_name": "Bash", "input": { "command": "ok" } } }
-        });
-        let input = format!("{req1}\n{req2}\n");
-        let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
-        struct SharedBuf(Arc<Mutex<Vec<u8>>>);
-        impl Write for SharedBuf {
-            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(data);
-                Ok(data.len())
+    #[test]
+    fn a_report_counts_as_delivered_only_once_the_agent_has_it() {
+        struct Closed;
+        impl Write for Closed {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
             }
             fn flush(&mut self) -> std::io::Result<()> {
                 Ok(())
             }
         }
-        run_bridge_io(
-            std::io::Cursor::new(input),
-            SharedBuf(buf.clone()),
-            l.address.to_string(),
-            l.token.clone(),
-            true,
-        );
-        l.stop();
-        let output = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
-        let replies: Vec<Value> = output
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(replies.len(), 2);
-        assert!(replies.iter().any(|r| r["id"] == 1
-            && r["result"]["content"][0]["text"] == "waited"));
-        assert!(replies.iter().any(|r| r["id"] == 2
-            && r["result"]["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains("\"allow\"")));
-    }
-
-    #[test]
-    fn listener_handles_approval_while_wait_for_helpers_blocks() {
-        let (tx, rx) = std::sync::mpsc::channel::<()>();
-        let rx = Arc::new(Mutex::new(rx));
-        let tx = Arc::new(Mutex::new(tx));
-        let helper_rx = rx.clone();
-        let handler: HelperHandler = Arc::new(move |call| match call {
-            HelperCall::WaitForHelpers { .. } => {
-                let _ = helper_rx
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(5));
-                Ok("done".into())
-            }
-            _ => Err("unexpected".into()),
+        let (tell, delivered) = mpsc::channel();
+        let tell = Mutex::new(tell);
+        let handler: HelperHandler = Arc::new(move |_| {
+            let tell = tell.lock().unwrap().clone();
+            Ok(Reply {
+                text: "report".into(),
+                delivered: Some(Box::new(move || tell.send(()).unwrap())),
+            })
         });
-        let ask_tx = tx.clone();
-        let l = Listener::start_with_helpers(
-            move |_| {
-                let _ = ask_tx.lock().unwrap().send(());
-                true
-            },
-            Some(handler),
-        )
-        .unwrap();
-        let addr1 = l.address.to_string();
-        let tok1 = l.token.clone();
-        let waiting = std::thread::spawn(move || {
-            relay_helper(&addr1, &tok1, "wait_for_helpers", &json!({}))
-        });
-        // While wait_for_helpers is blocked on the listener, an approval call still succeeds and unblocks it.
-        assert_eq!(
-            relay(&l.address.to_string(), &l.token, "Bash", &json!({})),
-            Some(true)
-        );
-        assert_eq!(waiting.join().unwrap(), Ok("done".into()));
-        l.stop();
+        let l = Listener::start(|_| true, Some(handler)).unwrap();
+        bridged(&l, Closed, &[("wait_for_helpers", json!({}))]);
+        assert!(delivered.recv_timeout(Duration::from_millis(300)).is_err());
+        bridged(&l, Written::default(), &[("wait_for_helpers", json!({}))]);
+        assert!(delivered.recv_timeout(Duration::from_secs(5)).is_ok());
     }
 }

@@ -2,41 +2,61 @@
 :root {
   color-scheme: light;
   --ink: #181818;
-  --ink-2: #434342;
-  --ink-3: #5c5c5a;
-  --ground: #d8d8d6;
-  --chrome: #d8d8d6;
-  --field: #e9e9e6;
-  --surface: #fafaf8;
+  --ink-2: #444443;
+  /* The quietest ink that still reads at 4.5:1 on the chrome, not only on a page. */
+  --ink-3: #636362;
+  /*
+   * Tone separates things first. On the chrome, lighter is nearer: a chosen row and the
+   * address field. On a surface, a field is a shallow well and only what floats is lighter.
+   * The title bar reads --chrome, so it stays a plain six-digit colour.
+   */
+  --ground: #e4e4e2;
+  --chrome: #e4e4e2;
+  --surface: #fafaf9;
+  --field: #eeeeec;
   --raised: #ffffff;
-  --line: rgb(31 31 30 / 0.13);
-  /* Edges of inputs and switches, which need 3:1 against their surroundings. */
-  --control-line: #858581;
-  --hover: rgb(31 31 30 / 0.06);
-  --press: rgb(31 31 30 / 0.11);
-  --track: rgb(31 31 30 / 0.11);
+  --current: #fbfbfa;
+  /* Divides rows inside one surface. Two surfaces need no line between them. */
+  --line: rgb(24 24 24 / 0.08);
+  /* Edges of empty inputs and switches, which need 3:1 against their surroundings. */
+  --control-line: #80807d;
+  --hover: rgb(24 24 24 / 0.05);
+  --press: rgb(24 24 24 / 0.09);
+  --track: rgb(24 24 24 / 0.07);
   --thumb: #ffffff;
-  --current: #f1f1ee;
   /* Nagi's own controls have no hue. Colour belongs to covers, pages, code and states. */
   --accent: #242424;
   --accent-hover: #3a3a3a;
   --accent-press: #111111;
   --on-accent: #ffffff;
   /* A chosen item, a marked stretch of text, and matches in a search. */
-  --selected: rgb(24 24 24 / 0.09);
-  --selection: rgb(24 24 24 / 0.17);
+  --selected: rgb(24 24 24 / 0.08);
+  --selection: rgb(24 24 24 / 0.16);
   --danger: #a3231b;
   --added: #1d6b3a;
   --removed: #a12c23;
 
-  --focus: rgb(24 24 24 / 0.62);
+  /*
+   * Where the keyboard is: a 2px ring of --focus. What is being typed in already has a
+   * caret, so it gets a 1px line of --focus and a soft 4px --halo around it.
+   */
+  --focus: rgb(24 24 24 / 0.55);
+  --halo: 0 0 0 4px rgb(24 24 24 / 0.08);
+
+  /*
+   * Depth, from the ground up. A lift is a hairline of shade, a contact shadow and a little
+   * air, so nothing that rests on a page needs a drawn border.
+   */
+  --lift-small: 0 0 0 0.5px rgb(24 24 24 / 0.06), 0 1px 2px rgb(24 24 24 / 0.07);
+  --lift:
+    0 0 0 1px rgb(24 24 24 / 0.07), 0 1px 2px rgb(24 24 24 / 0.05), 0 6px 20px rgb(24 24 24 / 0.05);
 
   /* A passage that a citation points to. */
   --marked: #ffe08a;
   --marked-ink: #1f1f1e;
   --marked-edge: #9a6a00;
   /* The person's own messages. */
-  --said: #e9e9e6;
+  --said: #ececea;
 
   /* The edge of a notebook's sheets. */
   --paper-edge: #efece2;
@@ -70,22 +90,28 @@
   --cover-teal-mark: #012324;
 
   /*
-   * Floating controls are neutral graphite in both themes: lighter at the top, with
-   * a hairline that catches the light above and fades down the sides.
+   * What comes and goes is graphite glass in both themes: menus, the palette, suggestions,
+   * messages and the small floating controls. A hairline catches the light along the top.
    */
-  --float-top: rgb(66 66 67 / 0.94);
-  --float-bottom: rgb(42 42 43 / 0.94);
+  --float-top: rgb(56 56 57 / 0.92);
+  --float-bottom: rgb(43 43 44 / 0.92);
   --float-ink: #f5f5f5;
   --float-ink-2: #c4c4c5;
-  --float-hover: rgb(255 255 255 / 0.11);
-  --float-raised: linear-gradient(rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.14));
-  --float-line: rgb(255 255 255 / 0.12);
-  --float-focus: rgb(255 255 255 / 0.66);
-  --float-edge: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  --float-hover: rgb(255 255 255 / 0.1);
+  --float-raised: rgb(255 255 255 / 0.16);
+  --float-line: rgb(255 255 255 / 0.09);
+  --float-focus: rgb(255 255 255 / 0.62);
+  --float-edge: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 0 0 1px rgb(255 255 255 / 0.06);
   --float-fill: linear-gradient(var(--float-top), var(--float-bottom));
-  --float-shadow: 0 20px 56px rgb(16 16 17 / 0.22), 0 4px 16px rgb(16 16 17 / 0.11);
-  --float-shadow-small: 0 6px 18px rgb(16 16 17 / 0.15);
-  --float-blur: blur(14px);
+  --float-shadow: 0 16px 48px rgb(16 16 17 / 0.2), 0 3px 10px rgb(16 16 17 / 0.1);
+  --float-shadow-small: 0 4px 14px rgb(16 16 17 / 0.14);
+  --float-blur: blur(20px);
+
+  /* What you stay in, a dialog, is a sheet of the theme's own paper. */
+  --sheet: #fcfcfb;
+  --sheet-edge: 0 0 0 1px rgb(24 24 24 / 0.06);
+  --sheet-shadow: 0 32px 80px rgb(16 16 17 / 0.2), 0 6px 20px rgb(16 16 17 / 0.08);
+  --scrim: rgb(24 24 24 / 0.16);
 
   /* The greeting's sky, from the top down, easing into the page at a soft horizon. */
   --sky-top: #3b8ceb;
@@ -106,42 +132,53 @@
   /* Replies and notes, which are read rather than scanned. */
   --read: 15px / 1.65 var(--font-ui);
   --space: 4px;
-  /* Radii by role. An inner radius is the outer one less the padding between them. */
-  --radius-s: 8px;
+  /*
+   * Radii by role. An inner radius is the outer one less the padding between them, so a menu
+   * of 18 with 6 of padding holds rows of 12. From 12 up, corners use --curve, which bends
+   * into the straight gradually and looks a little tighter than a circle of the same radius.
+   */
+  --radius-s: 9px;
   --radius-m: 12px;
   --radius-l: 18px;
-  --radius-field: 16px;
-  --radius-menu: 16px;
-  --radius-panel: 20px;
-  --radius-dialog: 24px;
-  --toolbar: 44px;
+  --radius-field: 18px;
+  --radius-menu: 18px;
+  --radius-sheet: 20px;
+  --radius-panel: 22px;
+  --radius-dialog: 26px;
+  --curve: superellipse(1.4);
+  /* A native page has square corners. This much margin keeps them inside a panel's curve. */
+  --page-inset: 5px;
+  --toolbar: 48px;
   --control: 30px;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
   --ink: #f5f5f5;
-  --ink-2: #c3c3c2;
+  --ink-2: #c6c6c5;
   --ink-3: #a0a0a0;
-  --ground: #1e1e1d;
-  --chrome: #1e1e1d;
-  --field: #2b2b2a;
-  --surface: #161616;
-  --raised: #2a2a29;
-  --line: rgb(255 255 255 / 0.11);
-  --control-line: #797975;
-  --hover: rgb(255 255 255 / 0.07);
-  --press: rgb(255 255 255 / 0.12);
-  --track: rgb(255 255 255 / 0.12);
-  --thumb: #535352;
+  --ground: #212120;
+  --chrome: #212120;
+  --surface: #181818;
+  --field: #262626;
+  --raised: #292929;
   --current: #353534;
+  --line: rgb(255 255 255 / 0.08);
+  --control-line: #7d7d7a;
+  --hover: rgb(255 255 255 / 0.055);
+  --press: rgb(255 255 255 / 0.1);
+  --track: rgb(255 255 255 / 0.08);
+  --thumb: #4a4a49;
   --accent: #e8e8e8;
   --accent-hover: #ffffff;
   --accent-press: #cfcfcf;
   --on-accent: #181818;
   --selected: rgb(255 255 255 / 0.1);
   --selection: rgb(255 255 255 / 0.22);
-  --focus: rgb(232 232 232 / 0.66);
+  --focus: rgb(232 232 232 / 0.55);
+  --halo: 0 0 0 4px rgb(232 232 232 / 0.1);
+  --lift-small: inset 0 0.5px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.2);
+  --lift: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 6px 20px rgb(0 0 0 / 0.16);
   --marked: #6b5718;
   --marked-ink: #fff6d9;
   --marked-edge: #d9b54a;
@@ -153,8 +190,12 @@
   --danger: #ff9a90;
   --added: #7fd09b;
   --removed: #ff9a90;
-  --float-shadow: 0 20px 56px rgb(0 0 0 / 0.46), 0 4px 16px rgb(0 0 0 / 0.26);
-  --float-shadow-small: 0 6px 18px rgb(0 0 0 / 0.3);
+  --float-shadow: 0 16px 48px rgb(0 0 0 / 0.42), 0 3px 10px rgb(0 0 0 / 0.24);
+  --float-shadow-small: 0 4px 14px rgb(0 0 0 / 0.26);
+  --sheet: #282828;
+  --sheet-edge: inset 0 1px 0 rgb(255 255 255 / 0.1), inset 0 0 0 1px rgb(255 255 255 / 0.05);
+  --sheet-shadow: 0 32px 80px rgb(0 0 0 / 0.5), 0 6px 20px rgb(0 0 0 / 0.24);
+  --scrim: rgb(0 0 0 / 0.42);
 
   --sky-top: #0f1c42;
   --sky: linear-gradient(var(--sky-top), #26345f 42%, #4b4a66 74%, #4a4349 90%, var(--page));
@@ -163,34 +204,27 @@
   --page-field: rgb(255 255 255 / 0.2);
 }
 
-/* Dialogs are graphite too, so whatever they hold uses light ink in both themes. */
+/* A dialog follows the theme, so anything drawn as floating inside one is drawn on its sheet. */
 .ui-dialog {
-  color-scheme: dark;
-  --ink: #f5f5f5;
-  --ink-2: #d4d4d5;
-  --ink-3: #c4c4c5;
-  --surface: #262627;
-  --field: #4d4d4e;
-  --raised: #5a5a5b;
-  --line: rgb(255 255 255 / 0.12);
-  --control-line: #909091;
-  --hover: rgb(255 255 255 / 0.08);
-  --press: rgb(255 255 255 / 0.13);
-  --track: rgb(14 14 14 / 0.4);
-  --thumb: #5e5e5f;
-  --accent: #e8e8e8;
-  --accent-hover: #ffffff;
-  --accent-press: #cfcfcf;
-  --on-accent: #181818;
-  --selected: rgb(255 255 255 / 0.12);
-  --selection: rgb(255 255 255 / 0.26);
-  --focus: rgb(255 255 255 / 0.66);
-  --danger: #ffaca4;
+  --surface: var(--sheet);
+  --float-fill: var(--sheet);
+  --float-edge: var(--sheet-edge);
+  --float-shadow: var(--sheet-shadow);
+  --float-blur: none;
+  --float-ink: var(--ink);
+  --float-ink-2: var(--ink-3);
+  --float-line: var(--line);
+  --float-hover: var(--hover);
+  --float-focus: var(--focus);
+}
+:root[data-theme="dark"] .ui-dialog {
+  --field: #323232;
+  --raised: #343434;
 }
 
 :root[data-solid] {
-  --float-top: #424243;
-  --float-bottom: #2a2a2b;
+  --float-top: #383839;
+  --float-bottom: #2b2b2c;
   --float-blur: none;
   --page-field: light-dark(#ffffff, #636278);
 }
