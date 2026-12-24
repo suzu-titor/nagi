@@ -52,8 +52,14 @@ export function meetProviders(): void {
 }
 
 const [asks, setAsks] = createStore<PageAsk[]>([]);
+/** Freshly started asks whose proposal should be scrolled into view when it appears. */
+const fresh = new Set<string>();
 
 export { asks };
+
+export function takeFresh(id: string): boolean {
+  return fresh.delete(id);
+}
 
 const patch = (id: string, change: Partial<PageAsk>) => setAsks((a) => a.id === id, change);
 const drop = (id: string) => setAsks((all) => all.filter((a) => a.id !== id));
@@ -137,6 +143,7 @@ export function startAsk(note: Note, action: Action, original: string, question 
       target: { noteId: note.id, original, action, outcome: "open" },
     },
   };
+  fresh.add(ask.id);
   setAsks(asks.length, ask);
   void send(ask);
   return ask.id;
@@ -180,4 +187,7 @@ export function replyForPage(
 }
 
 /** For tests. */
-export const resetAsks = () => setAsks(produce((all) => void all.splice(0)));
+export const resetAsks = () => {
+  fresh.clear();
+  setAsks(produce((all) => void all.splice(0)));
+};

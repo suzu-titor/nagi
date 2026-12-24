@@ -1,4 +1,5 @@
 /** Makes Markdown calm to look at while it stays Markdown underneath. */
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, type Range, RangeSet } from "@codemirror/state";
 import {
@@ -12,6 +13,25 @@ import {
 import { tags as t } from "@lezer/highlight";
 import { CITE, PAGE_LINK, sourceTitle } from "../cite";
 import { hostOf, pageData, setPageData } from "./state";
+
+/** A paragraph is read in parts of about this many characters. */
+const PART = 2_000;
+
+/**
+ * Every key reads the paragraph around it again. One without an end, such as a pasted log,
+ * took a long time each time, so a long one is read in parts. The text stays as it is.
+ */
+const language = markdown({
+  base: markdownLanguage,
+  extensions: {
+    parseBlock: [
+      {
+        name: "LongParagraph",
+        endLeaf: (_, _line, leaf) => leaf.content.length > PART,
+      },
+    ],
+  },
+});
 
 const styles = HighlightStyle.define([
   { tag: t.heading1, fontSize: "19px", fontWeight: "600", lineHeight: "1.35" },
@@ -142,6 +162,108 @@ const LAST_WORD = /[^\s[]{0,24}(?:\[\^[a-z0-9]{6,12}\])*$/;
 
 const quote = Decoration.line({ class: "nb-quote" });
 const code = Decoration.line({ class: "nb-code" });
+const hidden = Decoration.replace({});
+
+class Bullet extends WidgetType {
+  override eq(): boolean {
+    return true;
+  }
+  override toDOM(): HTMLElement {
+    const el = document.createElement("span");
+    el.className = "nb-bullet";
+    el.setAttribute("aria-hidden", "true");
+    el.textContent = "•";
+    return el;
+  }
+}
+const bullet = Decoration.replace({ widget: new Bullet() });
+
+/** Lines touched by the caret or selection while the editor holds the keyboard. */
+function activeLines(view: EditorView): Set<number> {
+  const out = new Set<number>();
+  if (!view.hasFocus) return out;
+  const { doc, selection } = view.state;
+  for (const range of selection.ranges) {
+    const first = doc.lineAt(range.from).number;
+    const last = doc.lineAt(range.to).number;
+    for (let n = first; n <= last; n += 1) out.add(n);
+  }
+  return out;
+}
+
+/** Hides Markdown syntax marks on lines without the caret; the document itself never changes. */
+function quietMarks(view: EditorView): DecorationSet {
+  const active = activeLines(view);
+  const { doc } = view.state;
+  const found: { from: number; to: number; deco: Decoration }[] = [];
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(view.state).iterate({
+      from,
+      to,
+      enter: (node) => {
+        const line = doc.lineAt(node.from);
+        if (active.has(line.number)) return true;
+        if (node.name === "HeaderMark" && node.node.parent?.name.startsWith("ATXHeading")) {
+          const leading = doc.sliceString(line.from, node.from).trim() === "";
+          if (leading) {
+            const end = doc.sliceString(node.to, node.to + 1) === " " ? node.to + 1 : node.to;
+            if (end < line.to) found.push({ from: node.from, to: end, deco: hidden });
+          } else {
+            const start =
+              node.from > line.from && doc.sliceString(node.from - 1, node.from) === " "
+                ? node.from - 1
+                : node.from;
+            found.push({ from: start, to: node.to, deco: hidden });
+          }
+          return false;
+        }
+        if (node.name === "EmphasisMark" || node.name === "StrikethroughMark") {
+          found.push({ from: node.from, to: node.to, deco: hidden });
+          return false;
+        }
+        if (node.name === "CodeMark" && node.node.parent?.name === "InlineCode") {
+          found.push({ from: node.from, to: node.to, deco: hidden });
+          return false;
+        }
+        if (node.name === "ListMark") {
+          const raw = doc.sliceString(node.from, node.to);
+          if (raw === "-" || raw === "*" || raw === "+") {
+            found.push({ from: node.from, to: node.to, deco: bullet });
+          }
+          return false;
+        }
+        if (node.name === "QuoteMark") {
+          const end = doc.sliceString(node.to, node.to + 1) === " " ? node.to + 1 : node.to;
+          if (end < line.to) found.push({ from: node.from, to: end, deco: hidden });
+          return false;
+        }
+        return true;
+      },
+    });
+  }
+  found.sort((a, b) => a.from - b.from || a.to - b.to);
+  const out: Range<Decoration>[] = [];
+  let end = -1;
+  for (const item of found) {
+    if (item.from < end || item.from >= item.to) continue;
+    out.push(item.deco.range(item.from, item.to));
+    end = item.to;
+  }
+  return Decoration.set(out, true);
+}
+
+const hiddenMarks = ViewPlugin.fromClass(
+  class {
+    all: DecorationSet;
+    constructor(view: EditorView) {
+      this.all = quietMarks(view);
+    }
+    update(u: ViewUpdate) {
+      if (stale(u) || u.selectionSet || u.focusChanged) this.all = quietMarks(u.view);
+    }
+  },
+  { decorations: (p) => p.all },
+);
 
 function lines(view: EditorView): DecorationSet {
   const out: Range<Decoration>[] = [];
@@ -235,4 +357,10 @@ export function openAtCaret(view: EditorView): boolean {
   return true;
 }
 
-export const marks: Extension = [syntaxHighlighting(styles), lineStyles, inline];
+export const marks: Extension = [
+  language,
+  syntaxHighlighting(styles),
+  lineStyles,
+  hiddenMarks,
+  inline,
+];

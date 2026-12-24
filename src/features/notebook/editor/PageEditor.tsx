@@ -1,5 +1,4 @@
 import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirror/commands";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import {
   EditorSelection,
   EditorState,
@@ -59,7 +58,6 @@ const placed = StateField.define<boolean>({
 
 const extensions: Extension = [
   history(),
-  markdown({ base: markdownLanguage }),
   placed,
   pageData,
   marks,

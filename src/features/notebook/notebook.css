@@ -247,6 +247,11 @@
   font-family: var(--font-code);
   font-variant-ligatures: none;
 }
+.nb-bullet {
+  display: inline-block;
+  color: var(--ink-3);
+  font-weight: 600;
+}
 .nb-link {
   color: inherit;
   text-decoration: underline;

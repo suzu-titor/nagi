@@ -87,6 +87,44 @@ describe("overlay count", () => {
   });
 });
 
+describe("Toast", () => {
+  const shown = () => screen.getByRole("status").querySelector("span")?.textContent;
+
+  it("keeps a message with a way back behind the ones that come in between", () => {
+    vi.useFakeTimers();
+    try {
+      render(() => <ToastHost />);
+      const undo = vi.fn();
+      const usable = showToast("Page deleted", {
+        key: "undo",
+        action: { label: "Undo", run: undo },
+      });
+      showToast("Copied");
+      expect(shown()).toBe("Copied");
+      expect(usable()).toBe(true);
+      vi.advanceTimersByTime(5_000);
+      expect(shown()).toBe("Page deleted");
+      vi.advanceTimersByTime(8_000);
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(undo).toHaveBeenCalledOnce();
+      expect(usable()).toBe(false);
+      expect(shown()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("puts a message in the place of the one with the same key, and of any without", () => {
+    render(() => <ToastHost />);
+    const first = showToast("Page deleted", { key: "undo" });
+    const other = showToast("Copied");
+    const second = showToast("2 pages deleted", { key: "undo" });
+    expect([first(), other(), second()]).toEqual([false, false, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(shown()).toBeUndefined();
+  });
+});
+
 describe("Menu", () => {
   it("moves with arrows, skips disabled rows, and returns focus on Escape", () => {
     render(() => (

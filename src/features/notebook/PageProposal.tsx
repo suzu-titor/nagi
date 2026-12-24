@@ -1,10 +1,10 @@
-import { createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { ContextAttachment, Note, PageSource } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button } from "../../ui";
 import { isActive, replyText, runById } from "../conversation";
 import { MarkdownText } from "../markdown";
-import { askAgain, asks, providerName, recipient, replyForPage } from "./asks";
+import { askAgain, asks, providerName, recipient, replyForPage, takeFresh } from "./asks";
 import { citedIn, lookup, numbered } from "./cite";
 import { nameOf, tell } from "./pages";
 import { REPLY_TITLES } from "./requests";
@@ -27,6 +27,8 @@ export function PageProposal(props: {
   onBuild: (attachment: ContextAttachment) => void;
 }) {
   const [before, setBefore] = createSignal(false);
+  let root!: HTMLElement;
+  const follow = takeFresh(props.id);
   const ask = () => asks.find((a) => a.id === props.id);
   const run = () => {
     const id = ask()?.runId;
@@ -85,8 +87,55 @@ export function PageProposal(props: {
     part: true,
   });
 
+  if (follow) {
+    let manual = false;
+    const bringIn = () => {
+      if (manual || !root?.isConnected) return;
+      const scroller = root.closest<HTMLElement>(".nb-scroll");
+      if (!scroller) {
+        root.scrollIntoView?.({ block: "nearest" });
+        return;
+      }
+      const view = scroller.getBoundingClientRect();
+      const box = root.getBoundingClientRect();
+      if (view.height === 0 && box.height === 0) {
+        root.scrollIntoView?.({ block: "nearest" });
+        return;
+      }
+      const pad = 16;
+      if (box.bottom > view.bottom - pad) {
+        const need = box.bottom - view.bottom + pad;
+        const room = Math.max(0, box.top - view.top - pad);
+        scroller.scrollTop += Math.min(need, room);
+      } else if (box.top < view.top + pad) {
+        scroller.scrollTop -= view.top + pad - box.top;
+      }
+    };
+    onMount(() => {
+      const scroller = root.closest<HTMLElement>(".nb-scroll");
+      const stop = () => {
+        manual = true;
+      };
+      scroller?.addEventListener("wheel", stop, { passive: true });
+      scroller?.addEventListener("pointerdown", stop, { passive: true });
+      const sizes =
+        typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => bringIn()) : null;
+      sizes?.observe(root);
+      const frame = requestAnimationFrame(bringIn);
+      onCleanup(() => {
+        cancelAnimationFrame(frame);
+        sizes?.disconnect();
+        scroller?.removeEventListener("wheel", stop);
+        scroller?.removeEventListener("pointerdown", stop);
+      });
+    });
+    createEffect(() => {
+      if (!writing()) requestAnimationFrame(bringIn);
+    });
+  }
+
   return (
-    <section class="nb-proposal" aria-label={title()} aria-busy={writing()}>
+    <section ref={root} class="nb-proposal" aria-label={title()} aria-busy={writing()}>
       <header>
         <b>{title()}</b>
         <Show when={who()}>{(name) => <span class="nb-from">{name()}</span>}</Show>

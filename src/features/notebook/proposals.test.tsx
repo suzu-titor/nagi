@@ -332,6 +332,46 @@ describe("asking Nagi in a page", () => {
     });
     expect(native.called("agent_start")).toEqual([]);
   });
+
+  it("brings a new proposal into view when it appears below the fold", async () => {
+    const { native } = await open();
+    const scroller = document.querySelector<HTMLElement>(".nb-scroll");
+    expect(scroller).toBeTruthy();
+    if (!scroller) return;
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this === scroller) return new DOMRect(0, 0, 400, 300);
+        if (this.classList.contains("nb-proposal")) return new DOMRect(0, 360, 380, 120);
+        return new DOMRect(0, 0, 0, 0);
+      });
+    try {
+      await ask("Rewrite", native);
+      await waitFor(() => expect(scroller.scrollTop).toBe(196));
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  it("leaves the scroll position alone for a waiting reply from before", async () => {
+    const text = [{ kind: "text" as const, text: "Two tides a day." }];
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains("nb-scroll")) return new DOMRect(0, 0, 400, 300);
+        if (this.classList.contains("nb-proposal")) return new DOMRect(0, 360, 380, 120);
+        return new DOMRect(0, 0, 0, 0);
+      });
+    try {
+      await open([{ transcript: text }]);
+      await button("Replace");
+      await new Promise((done) => requestAnimationFrame(() => done(undefined)));
+      const scroller = document.querySelector<HTMLElement>(".nb-scroll");
+      expect(scroller?.scrollTop).toBe(0);
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
 });
 
 describe("turning a reply into page text", () => {
