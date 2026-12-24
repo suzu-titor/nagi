@@ -471,7 +471,7 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
         let info = |version, reason| ProviderInfo {
             id: p.id(),
             name: p.name(),
-            available: reason == None::<String>,
+            available: Option::is_none(&reason),
             version,
             reason,
         };
