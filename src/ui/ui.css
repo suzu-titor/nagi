@@ -70,12 +70,12 @@
   border-radius: var(--radius-s);
   corner-shape: round;
 }
+/* Out of use is a quiet tone, not a faded slab. */
 .ui-button:disabled {
   color: var(--ink-3);
-  opacity: 0.7;
 }
 .ui-button:is([data-kind="primary"], [data-kind="plain"]):disabled {
-  background: var(--fill);
+  background: var(--hover);
   box-shadow: none;
 }
 .ui-icon-button {
@@ -106,7 +106,7 @@
   color: var(--ink);
 }
 .ui-icon-button:disabled {
-  opacity: 0.4;
+  color: color-mix(in srgb, var(--ink-3) 55%, transparent);
 }
 
 /* Segmented */
@@ -518,6 +518,8 @@
   z-index: 60;
   top: 6px;
   left: 50%;
+  /* Half the window is all it would take by itself, because it starts in the middle. */
+  width: max-content;
   max-width: min(560px, calc(100vw - 24px));
   transform: translateX(-50%);
 }
@@ -576,9 +578,14 @@
   corner-shape: var(--curve);
   background: var(--field);
 }
-/* The ring takes the place of an edge, so it follows the field closely. */
-:is(input:not([type="checkbox"], [type="radio"]), textarea):focus-visible {
+/* The caret already shows the place, so the ring is thin. */
+:where(input:not([type="checkbox"], [type="radio"]), textarea):focus-visible {
+  outline: 1px solid var(--focus);
   outline-offset: -1px;
+}
+/* A field that stands by itself. One inside a larger box leaves the ring to the box. */
+.ui-field:focus-visible {
+  box-shadow: var(--halo);
 }
 :where(textarea) {
   height: auto;
@@ -588,7 +595,6 @@
 }
 :where(input, textarea):disabled {
   color: var(--ink-3);
-  opacity: 0.7;
 }
 /* The browser's own cross is blue. */
 [type="search"]::-webkit-search-cancel-button {
@@ -597,9 +603,9 @@
   height: 14px;
   background:
     linear-gradient(45deg, transparent 46%, var(--ink-3) 46% 54%, transparent 54%) center / 9px 9px
-      no-repeat,
+    no-repeat,
     linear-gradient(-45deg, transparent 46%, var(--ink-3) 46% 54%, transparent 54%) center / 9px 9px
-      no-repeat;
+    no-repeat;
 }
 
 /* Checkboxes and radio buttons */
@@ -623,14 +629,17 @@
 :where([type="checkbox"]:not(.ui-switch), [type="radio"]):active:enabled {
   background: var(--press);
 }
-:where([type="checkbox"]:not(.ui-switch), [type="radio"]):is(:checked, [type="checkbox"]:indeterminate):enabled {
+:where([type="checkbox"]:not(.ui-switch), [type="radio"]):is(
+  :checked,
+  [type="checkbox"]:indeterminate
+):enabled {
   border-color: var(--accent);
   background: var(--accent);
 }
 :where([type="checkbox"]:not(.ui-switch), [type="radio"]):is(
-    :checked,
-    [type="checkbox"]:indeterminate
-  ):hover:enabled {
+  :checked,
+  [type="checkbox"]:indeterminate
+):hover:enabled {
   border-color: var(--accent-hover);
   background: var(--accent-hover);
 }
@@ -662,15 +671,18 @@
 :where([type="checkbox"]:not(.ui-switch), [type="radio"]):disabled {
   opacity: 0.45;
 }
-:where([type="checkbox"]:not(.ui-switch), [type="radio"]):is(:checked, [type="checkbox"]:indeterminate):disabled {
+:where([type="checkbox"]:not(.ui-switch), [type="radio"]):is(
+  :checked,
+  [type="checkbox"]:indeterminate
+):disabled {
   border-color: transparent;
   background: var(--ink-3);
 }
 
 .ui-select {
   flex: none;
-  height: 30px;
-  padding: 0 8px 0 12px;
+  height: 32px;
+  padding: 0 8px 0 13px;
   border: 0;
   border-radius: var(--radius-m);
   corner-shape: var(--curve);
@@ -685,8 +697,8 @@
   background: var(--fill-press);
 }
 .ui-select:disabled {
+  background: var(--hover);
   color: var(--ink-3);
-  opacity: 0.7;
 }
 /* The list that opens is the same menu as everywhere else, not the system's blue one. */
 @supports (appearance: base-select) {
@@ -727,7 +739,7 @@
     min-height: 34px;
     padding: 0 16px 0 11px;
     border-radius: calc(var(--radius-menu) - 6px);
-  corner-shape: var(--curve);
+    corner-shape: var(--curve);
     outline: 0;
   }
   .ui-select option:is(:hover, :focus) {
@@ -755,26 +767,30 @@
   height: 22px;
   margin: 0;
   border-radius: 11px;
-  background: var(--control-line);
+  background: var(--press);
+  box-shadow: inset 0 0 0 1px var(--control-line);
   transition: background var(--quick) var(--ease);
 }
 .ui-switch::after {
   content: "";
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.24);
+  background: light-dark(#fff, #cfcfcd);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.14),
+    0 1px 3px rgb(0 0 0 / 0.24);
   transition: transform var(--quick) var(--ease);
 }
 .ui-switch:hover:enabled {
-  background: color-mix(in srgb, var(--control-line), var(--ink) 16%);
+  background: var(--fill-press);
 }
 .ui-switch:checked {
   background: var(--accent);
+  box-shadow: none;
 }
 .ui-switch:checked:hover:enabled {
   background: var(--accent-hover);
@@ -799,12 +815,22 @@
   .ui-palette-body,
   .ui-toast,
   .ui-switch,
-  .ui-segmented,
+  .ui-segmented[data-look="inset"],
+  .ui-segmented[data-look="float"],
+  .ui-icon-button.ui-float,
   :where(input:not([type="checkbox"], [type="radio"]), textarea) {
     border: 1px solid;
   }
-  .ui-switch::after {
+  .ui-switch::after,
+  .ui-select::picker-icon,
+  .ui-select option::checkmark {
     background: ButtonText;
+  }
+  .ui-switch:checked::after {
+    background: Highlight;
+  }
+  :where(input:not([type="checkbox"], [type="radio"]), textarea):focus-visible {
+    outline: 2px solid Highlight;
   }
   .ui-segmented [aria-checked="true"],
   .ui-icon-button[aria-pressed="true"],
