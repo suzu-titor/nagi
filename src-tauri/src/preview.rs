@@ -23,6 +23,7 @@ use std::{
 use tauri::State;
 
 const START_LIMIT: Duration = Duration::from_secs(45);
+const MAX_OUTPUT_LINE: usize = 16 * 1024;
 
 enum Running {
     Static { stop: Arc<AtomicBool>, port: u16 },
@@ -217,6 +218,41 @@ fn find_url(line: &str) -> Option<String> {
     matches!(url.host_str()?, "localhost" | "127.0.0.1" | "[::1]").then(|| url.to_string())
 }
 
+fn drain_lines(pipe: impl Read, limit: usize, tx: mpsc::Sender<String>) {
+    let mut reader = BufReader::new(pipe);
+    let mut line = Vec::new();
+    loop {
+        let buf = match reader.fill_buf() {
+            Ok([]) => break,
+            Ok(buf) => buf,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        let newline = buf.iter().position(|&b| b == b'\n');
+        let piece = match newline {
+            Some(i) => &buf[..i],
+            None => buf,
+        };
+        let room = limit.saturating_sub(line.len());
+        line.extend_from_slice(&piece[..piece.len().min(room)]);
+        let consumed = newline.map_or(buf.len(), |i| i + 1);
+        reader.consume(consumed);
+        if newline.is_some() {
+            if tx
+                .send(String::from_utf8_lossy(&line).into_owned())
+                .is_err()
+            {
+                let _ = std::io::copy(&mut reader, &mut std::io::sink());
+                return;
+            }
+            line.clear();
+        }
+    }
+    if !line.is_empty() {
+        let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+    }
+}
+
 fn run_command(root: &Path, line: &str) -> Result<(u32, mpsc::Receiver<String>)> {
     let mut c = if cfg!(windows) {
         let mut c = Command::new("cmd.exe");
@@ -248,11 +284,7 @@ fn run_command(root: &Path, line: &str) -> Result<(u32, mpsc::Receiver<String>)>
     for pipe in pipes.into_iter().flatten() {
         let tx = tx.clone();
         // Keeps draining after the address is found, or the server would block.
-        std::thread::spawn(move || {
-            for line in BufReader::new(pipe).split(b'\n').map_while(|l| l.ok()) {
-                let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
-            }
-        });
+        std::thread::spawn(move || drain_lines(pipe, MAX_OUTPUT_LINE, tx));
     }
     let pid = child.id();
     std::thread::spawn(move || child.wait());
@@ -414,5 +446,21 @@ mod tests {
         let (_, lines) = run_command(dir.path(), "echo missing script& exit /b 1").unwrap();
         let e = wait_for_url(&lines).unwrap_err().to_string();
         assert!(e.contains("missing script"), "{e}");
+    }
+
+    #[test]
+    fn caps_dev_server_output_lines_and_keeps_draining() {
+        let mut payload = vec![b'x'; 200 * 1024];
+        payload.extend_from_slice(b"\nready at http://localhost:5173/\n");
+        payload.extend_from_slice(&vec![b'y'; 64 * 1024]);
+        let (tx, rx) = mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            drain_lines(std::io::Cursor::new(payload), 1024, tx);
+        });
+        let first = rx.recv().unwrap();
+        assert_eq!(first.len(), 1024);
+        assert_eq!(wait_for_url(&rx).unwrap(), "http://localhost:5173/");
+        drop(rx);
+        reader.join().unwrap();
     }
 }

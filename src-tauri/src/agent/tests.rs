@@ -147,3 +147,27 @@ fn a_restart_stops_old_runs_without_starting_them() {
     );
     assert!(runs(&store, "other").unwrap().is_empty());
 }
+
+#[cfg(windows)]
+#[test]
+fn version_probe_returns_trimmed_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = fake(dir.path(), "echo 1.2.3");
+    assert_eq!(
+        probe_version(&cli, Duration::from_secs(5)),
+        Ok("1.2.3".into())
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn version_probe_times_out_and_kills_hanging_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = fake(dir.path(), "ping -n 60 127.0.0.1 >nul");
+    let started = Instant::now();
+    assert_eq!(
+        probe_version(&cli, Duration::from_millis(300)),
+        Err(ProbeError::TimedOut)
+    );
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
