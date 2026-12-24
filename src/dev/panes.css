@@ -1,0 +1,111 @@
+.mk-page {
+  position: relative;
+  overflow: auto;
+  background: #fff;
+  color: #222;
+  color-scheme: light;
+}
+.mk-page article {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 56px 28px;
+  font:
+    16px / 1.65 "Segoe UI",
+    sans-serif;
+}
+.mk-page h1 {
+  font-size: 32px;
+  line-height: 1.2;
+}
+.mk-page h2 {
+  margin-top: 28px;
+  font-size: 20px;
+}
+.mk-page p {
+  margin-top: 14px;
+}
+.mk-page small {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  color: #666;
+}
+.mk-curve {
+  display: block;
+  width: 100%;
+  margin-top: 22px;
+  fill: none;
+  stroke: #1d5a7a;
+  stroke-width: 2;
+}
+.mk-curve path:first-child {
+  stroke: #ccc;
+  stroke-width: 1;
+}
+.mk-notes {
+  padding: 8px 14px;
+  overflow: auto;
+}
+.mk-notes article + article {
+  margin-top: 18px;
+}
+.mk-notes h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.mk-notes p {
+  margin-top: 3px;
+  color: var(--ink-2);
+}
+.mk-agent {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px 14px;
+  line-height: 1.55;
+}
+.mk-ask {
+  margin-bottom: 12px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+.mk-agent textarea {
+  height: 72px;
+  padding: 9px 11px;
+  resize: none;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--raised);
+}
+.mk-files li {
+  height: 28px;
+  border-radius: 6px;
+  line-height: 28px;
+}
+.mk-files li[data-current] {
+  background: var(--current);
+}
+.mk-editor {
+  overflow: auto;
+  padding: 10px 0;
+  font: 13px / 1.6 var(--font-code);
+}
+.mk-editor div {
+  display: flex;
+  white-space: pre;
+}
+.mk-editor span {
+  flex: none;
+  width: 44px;
+  padding-right: 14px;
+  text-align: right;
+  color: var(--ink-3);
+}
+.mk-terminal {
+  margin: 0;
+  padding: 6px 14px;
+  overflow: auto;
+  font: 13px / 1.55 var(--font-code);
+}

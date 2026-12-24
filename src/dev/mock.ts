@@ -1,0 +1,290 @@
+/**
+ * MOCK BACKEND. Development only, never shipped.
+ *
+ * Lets `pnpm dev:ui` run in an ordinary browser with made-up data. main.tsx
+ * loads it only when import.meta.env.DEV is true and Tauri is absent.
+ *
+ * Address options: ?state=first (no projects yet), ?theme=dark, ?greeting=plain,
+ * ?clock=1, and ?open=browse|research|build to start inside a project.
+ */
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import type {
+  Bookmark,
+  Commands,
+  Note,
+  SessionState,
+  Settings,
+  Tab,
+  TabRuntime,
+  Workspace,
+} from "../lib/contracts";
+import { defaultSession } from "../lib/session";
+
+export const MOCK_MARKER = "nagi-mock-backend";
+
+const HOUR = 3_600_000;
+const now = Date.now();
+const options = new URLSearchParams(location.search);
+let serial = 0;
+const id = (kind: string) => `mock-${kind}-${++serial}`;
+
+const project = (name: string, folder: string, ago: number, trusted = true): Workspace => ({
+  id: id("project"),
+  name,
+  path: `C:\\Projects\\${folder}`,
+  trusted,
+  createdAt: now - 900 * HOUR,
+  lastOpenedAt: now - ago * HOUR,
+});
+
+const first = options.get("state") === "first";
+let projects: Workspace[] = first
+  ? []
+  : [
+      project("Tide tables", "tide-tables", 14),
+      project("Lantern", "lantern", 30, false),
+      project("Field recorder", "field-recorder", 76),
+      project("Paper weights", "studio\\paper-weights", 200),
+      project("Northbound", "northbound", 420),
+    ];
+const [tide, lantern, recorder] = projects;
+
+const tab = (
+  workspaceId: string,
+  title: string,
+  url: string,
+  position: number,
+  pinned = false,
+): Tab => ({
+  id: id("tab"),
+  workspaceId,
+  url,
+  title,
+  position,
+  pinned,
+  scrollY: 0,
+  lastActiveAt: now - position * HOUR,
+});
+let tabs: Tab[] = tide
+  ? [
+      tab(tide.id, "Harmonic constituents", "https://ocean.example.org/tides/harmonics", 0, true),
+      tab(tide.id, "How tide predictions work", "https://ocean.example.org/tides/predictions", 1),
+      tab(tide.id, "Station data format", "https://data.example.net/stations/format", 2),
+      tab(
+        tide.id,
+        "Canvas line charts, step by step",
+        "https://charts.example.com/canvas/lines",
+        3,
+      ),
+      tab(tide.id, "Tide tables preview", "http://localhost:5173/", 4),
+    ]
+  : [];
+const closed: Tab[] = [];
+
+const note = (workspaceId: string, title: string, body: string, ago: number): Note => ({
+  id: id("note"),
+  workspaceId,
+  title,
+  body,
+  source: null,
+  createdAt: now - (ago + 5) * HOUR,
+  updatedAt: now - ago * HOUR,
+});
+const notes: Note[] =
+  tide && lantern && recorder
+    ? [
+        note(tide.id, "Rounding high water times", "Round to the nearest minute, not down.", 15),
+        note(tide.id, "Stations to test with", "One mixed, one diurnal, one with a gap.", 22),
+        note(lantern.id, "Dimmer curve", "Linear looks wrong below 20%.", 31),
+        note(recorder.id, "Wind noise samples", "Compare the two foam covers.", 80),
+      ]
+    : [];
+
+const bookmark = (
+  workspaceId: string | null,
+  title: string,
+  url: string,
+  ago: number,
+): Bookmark => ({
+  id: id("bookmark"),
+  workspaceId,
+  title,
+  url,
+  createdAt: now - ago * HOUR,
+});
+let bookmarks: Bookmark[] = tide
+  ? [
+      bookmark(
+        tide.id,
+        "How tide predictions work",
+        "https://ocean.example.org/tides/predictions",
+        20,
+      ),
+      bookmark(tide.id, "Station data format", "https://data.example.net/stations/format", 40),
+      bookmark(null, "Colour contrast checker", "https://contrast.example.com/", 90),
+    ]
+  : [];
+
+const site = (title: string, url: string) => ({ id: id("site"), title, url });
+let settings: Settings = {
+  theme: options.get("theme") === "dark" ? "dark" : options.get("theme") ? "light" : "system",
+  greeting: options.get("greeting") === "plain" ? "plain" : "sky",
+  reduceTransparency: false,
+  showClock: options.get("clock") === "1",
+  searchUrl: "https://duckduckgo.com/?q=%s",
+  shortcuts: [
+    site("Reference", "https://reference.example.org/"),
+    site("Packages", "https://packages.example.com/"),
+    site("Type samples", "https://type.example.net/"),
+    site("Weather", "https://weather.example.org/"),
+  ],
+  pinnedSites: [
+    site("Issue board", "https://board.example.com/"),
+    site("Mail", "https://mail.example.com/"),
+  ],
+  suspendAfterMinutes: 30,
+};
+
+const sessions = new Map<string, SessionState>();
+if (tide) {
+  const session = defaultSession();
+  const layout = options.get("open");
+  if (layout === "research" || layout === "build") session.layout = layout;
+  session.activeTabId = tabs[1]?.id ?? null;
+  session.activeFile = session.layout === "build" ? "src/tide.ts" : null;
+  if (options.get("split") === "1") session.splitTabId = tabs[2]?.id ?? null;
+  sessions.set(tide.id, session);
+}
+
+const find = <T extends { id: string }>(list: T[], wanted: string): T => {
+  const item = list.find((i) => i.id === wanted);
+  if (!item) throw { code: "not_found", message: "That item no longer exists." };
+  return item;
+};
+const mine = (workspaceId: string) =>
+  tabs.filter((t) => t.workspaceId === workspaceId).sort((a, b) => a.position - b.position);
+
+const titles = new Map<string, string>();
+/** Pretends to load a page, then reports it the way the core does. */
+function visit(target: Tab, url: string, delay = 500): void {
+  target.url = url;
+  const state = (loading: boolean): TabRuntime => ({
+    id: target.id,
+    url,
+    title: loading ? "" : (titles.get(url) ?? new URL(url).hostname),
+    loading,
+    canGoBack: true,
+    canGoForward: false,
+    live: true,
+    audible: false,
+    error: null,
+  });
+  void emit("browser:tab", state(true));
+  setTimeout(() => void emit("browser:tab", state(false)), delay);
+}
+for (const t of tabs) titles.set(t.url, t.title);
+
+type Handlers = { [K in keyof Commands]?: (args: Commands[K][0]) => Commands[K][1] };
+
+const handlers: Handlers = {
+  workspace_list: () => projects,
+  workspace_open_folder: ({ path }) => {
+    const known = projects.find((p) => p.path === path);
+    if (known) return known;
+    const added = project("Harbour lights", "harbour-lights", 0, false);
+    projects = [added, ...projects];
+    return added;
+  },
+  workspace_create_sample: () => {
+    const sample = project("Sample project", "nagi-sample", 0, false);
+    projects = [sample, ...projects];
+    tabs.push(tab(sample.id, "New tab", "nagi:newtab", 0));
+    return sample;
+  },
+  workspace_touch: ({ id }) => {
+    const target = find(projects, id);
+    target.lastOpenedAt = Date.now();
+    return { ...target };
+  },
+  workspace_set_trusted: ({ id, trusted }) => {
+    projects = projects.map((p) => (p.id === id ? { ...p, trusted } : p));
+    return find(projects, id);
+  },
+  workspace_forget: ({ id }) => {
+    projects = projects.filter((p) => p.id !== id);
+    return null;
+  },
+  session_load: ({ workspaceId }) => sessions.get(workspaceId) ?? null,
+  session_save: ({ workspaceId, state }) => {
+    sessions.set(workspaceId, state);
+    return null;
+  },
+  settings_load: () => settings,
+  settings_save: (args) => {
+    settings = args.settings;
+    return null;
+  },
+  tab_list: ({ workspaceId }) => mine(workspaceId),
+  tab_create: ({ workspaceId, url }) => {
+    const position = Math.max(-1, ...mine(workspaceId).map((t) => t.position)) + 1;
+    const added = tab(workspaceId, "", url, position);
+    added.lastActiveAt = Date.now();
+    tabs.push(added);
+    return added;
+  },
+  tab_close: ({ id }) => {
+    closed.push(find(tabs, id));
+    tabs = tabs.filter((t) => t.id !== id);
+    return null;
+  },
+  tab_reopen: () => {
+    const last = closed.pop();
+    if (last) tabs.push(last);
+    return last ?? null;
+  },
+  tab_reorder: ({ ids }) => {
+    ids.forEach((id, position) => {
+      find(tabs, id).position = position;
+    });
+    return null;
+  },
+  bookmark_list: ({ workspaceId }) =>
+    bookmarks.filter((b) => b.workspaceId === workspaceId || b.workspaceId === null),
+  bookmark_add: ({ workspaceId, url, title }) => {
+    const added = bookmark(workspaceId, title, url, 0);
+    bookmarks = [added, ...bookmarks];
+    return added;
+  },
+  bookmark_remove: ({ id }) => {
+    bookmarks = bookmarks.filter((b) => b.id !== id);
+    return null;
+  },
+  browser_navigate: ({ id, url }) => {
+    visit(find(tabs, id), url);
+    return null;
+  },
+  browser_reload: ({ id }) => {
+    const target = find(tabs, id);
+    visit(target, target.url);
+    return null;
+  },
+  note_list: ({ workspaceId }) => notes.filter((n) => n.workspaceId === workspaceId),
+};
+
+export function installMock(): void {
+  document.title = "nagi (mock data)";
+  document.documentElement.dataset.mock = MOCK_MARKER;
+  mockIPC(
+    (command, args) => {
+      if (command === "plugin:dialog|open") return "C:\\Projects\\harbour-lights";
+      const handler = handlers[command as keyof Commands] as ((a: unknown) => unknown) | undefined;
+      if (handler) return structuredClone(handler(args));
+      // Native surfaces have nothing to do here.
+      if (command.startsWith("browser_")) return null;
+      throw { code: "mock", message: `The mock backend has no answer for ${command}.` };
+    },
+    { shouldMockEvents: true },
+  );
+  console.info("Using the mock backend with made-up data. Nothing is saved.");
+}
