@@ -1,9 +1,18 @@
 import { saveSession, session, setSession, tabs } from "../../lib/app-state";
 import type { Layout } from "../../lib/contracts";
+import { showToast } from "../../ui";
 import { previewFrom } from "../build";
-import { suitMode } from "../conversation";
+import { type RevealProblem, suitMode } from "../conversation";
 import type { ShellActions } from "./types";
-import { openTool, setFocusedSide, setNarrowPane, showTalk, uncoverPage } from "./view";
+import {
+  type NarrowPane,
+  narrowPane,
+  openTool,
+  setFocusedSide,
+  setNarrowPane,
+  showTalk,
+  uncoverPage,
+} from "./view";
 
 export function goToLayout(layout: Layout): void {
   setSession("layout", layout);
@@ -11,6 +20,9 @@ export function goToLayout(layout: Layout): void {
   setNarrowPane("document");
   saveSession();
 }
+
+/** Where the person was reading when a page last took over a narrow window. */
+let cameFrom: NarrowPane = "agent";
 
 /**
  * Brings a page into view in whatever layout is open: Browse and Research show
@@ -26,6 +38,7 @@ export async function showPage(
   if (building) openTool("browser");
   else {
     uncoverPage();
+    if (narrowPane() === "agent" || narrowPane() === "notebook") cameFrom = narrowPane();
     setNarrowPane("document");
   }
   if (url !== null) {
@@ -34,8 +47,32 @@ export async function showPage(
     return;
   }
   if (!tabs.some((t) => t.id === tabId)) return;
-  if (!building && tabId === session.splitTabId) setFocusedSide("side");
-  else if (tabId !== session.activeTabId) await actions.selectTab(tabId as string);
+  const beside = !building && tabId === session.splitTabId;
+  // The toolbar, and Escape in the conversation, belong to the page just shown.
+  setFocusedSide(beside ? "side" : "main");
+  if (!beside && tabId !== session.activeTabId) await actions.selectTab(tabId as string);
+}
+
+const onScreen = (what: string) =>
+  [...document.querySelectorAll(what)].some((el) => !el.closest("[hidden]"));
+
+/**
+ * A page that can't show a cited passage may have covered the saved one, in a
+ * small window or in Build. Then this says so and leads back to it.
+ */
+export function missedPassage(why: RevealProblem): void {
+  if (onScreen(".cv, .nb-page")) return;
+  showToast(
+    why === "changed"
+      ? "This page has changed since it was read."
+      : "The page could not be opened again.",
+    {
+      action: {
+        label: "Show the saved passage",
+        run: () => (session.layout === "build" ? showTalk() : setNarrowPane(cameFrom)),
+      },
+    },
+  );
 }
 
 /** Continues in Build with the message box ready. Nothing is sent or started. */

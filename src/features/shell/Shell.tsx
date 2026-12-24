@@ -1,20 +1,22 @@
 import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { CommandPalette } from "../../ui";
+import { type Command, CommandPalette } from "../../ui";
 import { previewFrom, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
+import { CompareTabs } from "./CompareTabs";
 import { shellCommands } from "./commands";
 import { createShell } from "./controller";
 import { attempt, refreshBookmarks } from "./data";
+import { MoveConversation } from "./MoveConversation";
 import { NARROW } from "./panels";
 import { Keep, useSize } from "./parts";
 import { bindShortcuts } from "./shortcuts";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
-import { resetView } from "./view";
+import { focusedTabId, resetView } from "./view";
 
 /** The window with a project open: Browse and Research, or Build. */
 export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSettings: () => void }) {
@@ -40,6 +42,30 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
   createEffect(() => {
     const id = previewRun();
     if (id && runById(id)?.review !== "open") void previewFrom(null);
+  });
+
+  /** The page that had the keyboard when the palette opened. Closing it unused gives it back. */
+  let openedFrom: string | null = null;
+  const closePalette = () => {
+    shell.setPalette(false);
+    const id = openedFrom;
+    openedFrom = null;
+    // A chosen command runs right after this, and decides about the keyboard itself.
+    let chosen = false;
+    onChosen = () => {
+      chosen = true;
+    };
+    queueMicrotask(() => {
+      if (id && !chosen) void call("browser_focus", { id }).catch(() => {});
+    });
+  };
+  let onChosen = () => {};
+  const noting = (command: Command): Command => ({
+    ...command,
+    run: () => {
+      onChosen();
+      command.run();
+    },
   });
 
   /** F6 moves between the main areas, including into a web page. */
@@ -73,7 +99,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         newTab: () => void shell.newTab(),
         closeTab: () => shell.closeTab(),
         reopenTab: shell.reopenTab,
-        palette: () => {
+        palette: ({ fromPage }) => {
+          openedFrom = fromPage ? focusedTabId() : null;
           shell.setPalette((v) => !v);
         },
         nextTab: () => shell.cycleTab(1),
@@ -107,16 +134,20 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
 
       <CommandPalette
         open={shell.palette()}
-        commands={shellCommands(shell)}
-        fallback={(query) => ({
-          id: "search",
-          group: "Web",
-          label: `Search for “${query}”`,
-          icon: "search",
-          run: () => shell.navigate(query),
-        })}
-        onClose={() => shell.setPalette(false)}
+        commands={shellCommands(shell).map(noting)}
+        fallback={(query) =>
+          noting({
+            id: "search",
+            group: "Web",
+            label: `Search for “${query}”`,
+            icon: "search",
+            run: () => shell.navigate(query),
+          })
+        }
+        onClose={closePalette}
       />
+      <CompareTabs page={shell.page} />
+      <MoveConversation actions={props.actions} />
       <TrustPrompt open={shell.trusting()} workspace={workspace()} onClose={shell.closeTrust} />
     </div>
   );

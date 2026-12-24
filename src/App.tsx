@@ -39,8 +39,10 @@ import {
   bookmarks,
   type ConversationPaneProps,
   Greeting,
+  missedPassage,
   type NotebookPaneProps,
   runCombo,
+  runPageAction,
   SettingsDialog,
   Shell,
   type ShellActions,
@@ -161,12 +163,13 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   createEffect(
     track(projectId, () => void attempt("Couldn't load your conversations", showWorkspace)),
   );
-  onRevealPage((url, tabId) => showPage(url, tabId, actions));
+  onRevealPage((url, tabId) => showPage(url, tabId, actions), missedPassage);
   onMount(async () => {
     const stops = [
       attachBrowserEvents(),
       attachConversationEvents(),
       on("browser:shortcut", ({ combo }) => void runCombo(combo)),
+      on("browser:action", runPageAction),
       on(
         "browser:capture",
         (capture) => void attempt("Couldn't keep that passage", () => keep(capture)),

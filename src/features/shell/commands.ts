@@ -9,11 +9,12 @@ import { conversation, newThread, openThread } from "../conversation";
 import type { ShellController } from "./controller";
 import { attempt, bookmarks, patchPanels } from "./data";
 import { LAYOUTS } from "./layouts";
+import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
-import { closeTool, focusedTabId, narrowPane, openTool, setNarrowPane, showPanel } from "./view";
+import { closeTool, narrowPane, openTool, setNarrowPane, showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
 
 type Source = (shell: ShellController) => Command[];
@@ -48,21 +49,26 @@ const pageCommands: Source = (shell) => [
           { icon: "split", keys: "Ctrl+\\" },
         ),
       ]),
-  ...(shell.live()
-    ? [
-        action(
-          "keep",
-          "Keep selection in Notebook",
-          () => {
-            const id = focusedTabId();
-            if (id)
-              void attempt("Couldn't keep that passage", () => shell.actions.keepSelection(id));
-          },
-          { icon: "notebook" },
-        ),
-      ]
-    : []),
 ];
+
+/** What to do with the page on screen. First in the list, because it is what the person is looking at. */
+const readingCommands: Source = (shell) => {
+  const { page } = shell;
+  const command = (id: string, label: string, run: () => void, extra: Partial<Command> = {}) => ({
+    ...{ id, group: "This page", label, run },
+    ...extra,
+  });
+  if (!page.tabId()) return [];
+  return [
+    command("summarize", "Summarize this page", () => page.ask("summarize"), { icon: "file" }),
+    command("ask-page", "Ask about this page", () => page.ask("ask"), { icon: "agent" }),
+    command("explain", "Explain selection", () => page.ask("explain"), { icon: "research" }),
+    ...(page.others().length > 0
+      ? [command("compare", "Compare tabs…", page.chooseTabs, { icon: "split" })]
+      : []),
+    command("keep", "Keep in notebook", page.keep, { icon: "notebook" }),
+  ];
+};
 
 /** Side panels in Browse and Research, tools in Build. */
 const surfaceCommands: Source = (shell) => {
@@ -98,6 +104,12 @@ const surfaceCommands: Source = (shell) => {
 
 const conversationCommands: Source = (shell) => [
   action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: "Ctrl+J" }),
+  ...(shell.building()
+    ? []
+    : [action("continue", "Continue in Build", shell.page.continueInBuild, { icon: "build" })]),
+  ...(canMove()
+    ? [action("move", "Move conversation to a project…", () => askMove(), { icon: "folder" })]
+    : []),
   action(
     "new-conversation",
     "New conversation",
@@ -167,6 +179,7 @@ const bookmarkCommands: Source = (shell) =>
 
 export function shellCommands(shell: ShellController): Command[] {
   return [
+    readingCommands,
     tabCommands,
     pageCommands,
     surfaceCommands,
