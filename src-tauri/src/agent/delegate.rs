@@ -472,9 +472,7 @@ impl Lead {
         let busy = self.core.agents.is_active(task_id);
         let helper = self.helper(task_id)?;
         match helper.review.as_str() {
-            "none" if !busy => {
-                return Err("That helper made no changes.".into())
-            }
+            "none" if !busy => return Err("That helper made no changes.".into()),
             "continued" => return Err(self.carried_on(task_id)),
             _ => {}
         }

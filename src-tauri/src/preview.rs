@@ -2,11 +2,10 @@
 //! server. Others run the person's own dev command after they trust the
 //! project. Previewed pages open as ordinary, unprivileged web pages.
 use crate::{
-    agent::{review, Agents},
+    agent::{process::Tree, review, Agents},
     error::{AppError, Result},
     files::{plain, project_root, require_trusted, resolve},
     store::Store,
-    terminal::kill_tree,
 };
 use std::{
     collections::HashMap,
@@ -28,7 +27,7 @@ const MAX_OUTPUT_LINE: usize = 16 * 1024;
 
 enum Running {
     Static { stop: Arc<AtomicBool>, port: u16 },
-    Command { pid: u32 },
+    Command(Arc<Tree>),
 }
 
 struct Preview {
@@ -63,8 +62,9 @@ impl Previews {
         self.stop_where(|_, p| p.run_id.as_deref() == Some(run_id));
     }
 
-    fn stop_if_pid(&self, pid: u32) {
-        self.stop_where(|_, p| matches!(p.running, Running::Command { pid: p } if p == pid));
+    /// Leaves a newer preview of the same project alone.
+    fn stop_command(&self, tree: &Arc<Tree>) {
+        self.stop_where(|_, p| matches!(&p.running, Running::Command(t) if Arc::ptr_eq(t, tree)));
     }
 
     pub fn stop_all(&self) {
@@ -86,8 +86,11 @@ impl Previews {
                 (running, Started::Ready(url))
             }
             Some(line) => {
-                let (pid, lines) = run_command(root, line)?;
-                (Running::Command { pid }, Started::Waiting { pid, lines })
+                let (tree, lines) = run_command(root, line)?;
+                (
+                    Running::Command(tree.clone()),
+                    Started::Waiting { tree, lines },
+                )
             }
         };
         let preview = Preview {
@@ -102,8 +105,8 @@ impl Previews {
     fn address(&self, started: Started) -> Result<String> {
         match started {
             Started::Ready(url) => Ok(url),
-            Started::Waiting { pid, lines } => {
-                wait_for_url(&lines).inspect_err(|_| self.stop_if_pid(pid))
+            Started::Waiting { tree, lines } => {
+                wait_for_url(&lines).inspect_err(|_| self.stop_command(&tree))
             }
         }
     }
@@ -112,7 +115,7 @@ impl Previews {
 enum Started {
     Ready(String),
     Waiting {
-        pid: u32,
+        tree: Arc<Tree>,
         lines: mpsc::Receiver<String>,
     },
 }
@@ -124,7 +127,7 @@ fn end(running: Running) {
             // Wakes the blocked accept call so the thread can end.
             let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
         }
-        Running::Command { pid } => kill_tree(pid),
+        Running::Command(tree) => tree.kill(),
     }
 }
 
@@ -311,7 +314,7 @@ fn drain_lines(pipe: impl Read, limit: usize, tx: mpsc::Sender<String>) {
     }
 }
 
-fn run_command(root: &Path, line: &str) -> Result<(u32, mpsc::Receiver<String>)> {
+fn run_command(root: &Path, line: &str) -> Result<(Arc<Tree>, mpsc::Receiver<String>)> {
     let mut c = if cfg!(windows) {
         let mut c = Command::new("cmd.exe");
         #[cfg(windows)]
@@ -333,7 +336,7 @@ fn run_command(root: &Path, line: &str) -> Result<(u32, mpsc::Receiver<String>)>
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    crate::job::tie(&child);
+    let tree = Tree::new(&child);
     let (tx, rx) = mpsc::channel();
     let pipes: [Option<Box<dyn Read + Send>>; 2] = [
         child.stdout.take().map(|p| Box::new(p) as _),
@@ -344,9 +347,9 @@ fn run_command(root: &Path, line: &str) -> Result<(u32, mpsc::Receiver<String>)>
         // Keeps draining after the address is found, or the server would block.
         std::thread::spawn(move || drain_lines(pipe, MAX_OUTPUT_LINE, tx));
     }
-    let pid = child.id();
-    std::thread::spawn(move || child.wait());
-    Ok((pid, rx))
+    let waited = tree.clone();
+    std::thread::spawn(move || waited.wait(child));
+    Ok((tree, rx))
 }
 
 fn wait_for_url(lines: &mpsc::Receiver<String>) -> Result<String> {
@@ -377,7 +380,8 @@ fn wait_for_url(lines: &mpsc::Receiver<String>) -> Result<String> {
     }
 }
 
-fn start(
+/// Starts the preview of a project, or of the files a run proposes for it.
+pub(crate) fn start(
     store: &Store,
     agents: &Agents,
     workspace_id: &str,
@@ -477,16 +481,24 @@ mod tests {
         assert_eq!(find_url("ready"), None);
     }
 
+    #[cfg(windows)]
     #[test]
-    fn stop_if_pid_leaves_a_newer_preview_running() {
+    fn a_command_that_gave_up_does_not_stop_a_newer_preview() {
+        let dir = tempfile::tempdir().unwrap();
         let previews = Previews::default();
-        let newer = Preview {
-            running: Running::Command { pid: 200 },
-            run_id: None,
+        let command = |line| {
+            let started = previews.start("w", None, dir.path(), Some(line)).unwrap();
+            let Started::Waiting { tree, .. } = started else {
+                unreachable!()
+            };
+            tree
         };
-        previews.lock().insert("w".into(), newer);
-        previews.stop_if_pid(100);
+        let older = command("exit /b 1");
+        let newer = command("ping -n 90 127.0.0.1 >nul");
+        previews.stop_command(&older);
         assert!(previews.lock().contains_key("w"));
+        previews.stop_command(&newer);
+        assert!(previews.lock().is_empty());
     }
 
     #[cfg(windows)]
