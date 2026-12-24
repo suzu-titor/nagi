@@ -9,9 +9,16 @@ export {
   writeAttachmentDrag,
 } from "./attachments";
 export { Conversation, type ConversationProps } from "./Conversation";
-export { sourceId, toNote } from "./citations";
-export { readPage, readSelection } from "./read";
-export { onRevealPage, type RevealResult, reveal, stopReveal } from "./reveal";
+export { briefFrom, sourceId, toNote } from "./citations";
+export { askAbout, comparePages, type PageQuestion, readPage } from "./read";
+export {
+  onRevealPage,
+  type RevealProblem,
+  type RevealResult,
+  reveal,
+  samePage,
+  stopReveal,
+} from "./reveal";
 export {
   activeRun,
   addCapture,
@@ -20,6 +27,7 @@ export {
   attachConversationEvents,
   conversation,
   focusComposer,
+  focusSend,
   newThread,
   openThread,
   patchDraft,
@@ -27,6 +35,7 @@ export {
   refreshList,
   runById,
   runs,
+  setNotice,
   setOutcome,
   showWorkspace,
   suitMode,
