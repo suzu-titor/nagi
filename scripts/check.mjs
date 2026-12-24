@@ -28,6 +28,7 @@ const results = await Promise.all([
   run("lint", "pnpm", ["lint"]),
   run("types", "pnpm", ["typecheck"]),
   run("interface tests", "pnpm", ["test"]),
+  run("notices", "pnpm", ["notices", "--check"]),
   rust(),
 ]);
 process.exit(results.flat().every(Boolean) ? 0 : 1);
