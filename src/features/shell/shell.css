@@ -801,7 +801,8 @@
   corner-shape: var(--curve);
   max-width: 320px;
 }
-.gr-buttons [data-kind="plain"] {
+/* Made for the sky. On plain grey it is a button like any other. */
+.gr[data-sky] .gr-buttons [data-kind="plain"] {
   background: var(--page-field);
 }
 .gr-lists {

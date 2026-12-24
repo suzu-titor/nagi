@@ -116,10 +116,10 @@ export function Conversation(props: ConversationProps) {
         <div class="cv-column" ref={(el) => watcher.observe(el)}>
           <Show when={empty()}>
             <h2 class="cv-empty">
-              {props.pageId
-                ? "What do you want to know?"
-                : draft().mode === "build"
-                  ? "What should change?"
+              {draft().mode === "build"
+                ? "What should change?"
+                : props.pageId
+                  ? "What do you want to know?"
                   : "What are you working on?"}
             </h2>
           </Show>

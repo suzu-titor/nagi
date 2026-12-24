@@ -32,12 +32,16 @@
   padding-left: 18px;
 }
 .bw-name {
-  container: bw-name / inline-size;
   flex: 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  /* One line high. What does not fit beside a long title wraps out of sight, whole. */
+  gap: 24px 8px;
+  height: 26px;
   min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: 5px;
 }
 .bw-name h1 {
   flex: 0 1 auto;
@@ -58,9 +62,8 @@
 button.bw-title:hover {
   background: var(--hover);
 }
-/* Gives way long before the title does. */
 .bw-where {
-  flex: 0 10 auto;
+  flex: 0 1 auto;
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -78,12 +81,6 @@ button.bw-title:hover {
   font-family: var(--font-code);
   font-size: 11px;
   font-variant-ligatures: none;
-}
-/* Gone before it is only a few letters. */
-@container bw-name (max-width: 300px) {
-  .bw-where {
-    display: none;
-  }
 }
 .bw-name .bw-rename {
   flex: 0 1 360px;

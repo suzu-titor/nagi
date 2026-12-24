@@ -77,7 +77,8 @@ function MenuSurface(props: { menu: OpenMenu }) {
   const rows = () => [...root.querySelectorAll<HTMLElement>("[data-row]:not(:disabled)")];
 
   onMount(() => {
-    const box = root.getBoundingClientRect();
+    // Not the box on screen, which is smaller while the menu grows into place.
+    const box = { width: root.offsetWidth, height: root.offsetHeight };
     const x = props.menu.right === undefined ? props.menu.x : props.menu.right - box.width;
     const at = {
       x: Math.max(8, Math.min(x, innerWidth - box.width - 8)),

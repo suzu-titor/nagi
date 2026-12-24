@@ -14,9 +14,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 8px 8px 0;
-  padding: 8px 8px 8px 14px;
-  border-radius: var(--radius-m);
+  margin: 10px 10px 0;
+  padding: 9px 9px 9px 14px;
+  border-radius: var(--radius-l);
   corner-shape: var(--curve);
   background: var(--track);
 }
@@ -457,8 +457,10 @@ li[data-showing] blockquote span {
 
 /* An empty notebook */
 .nb-empty {
-  max-width: 46ch;
   padding: 12px 32px 32px clamp(32px, 9cqi, 112px);
+}
+.nb-empty > * {
+  max-width: 46ch;
 }
 .nb-empty h1 {
   font: 500 22px / 1.2 var(--font-serif);
@@ -592,13 +594,14 @@ li[data-showing] blockquote span {
 .nb-bar form {
   flex: 1 0 100%;
   display: flex;
+  align-items: center;
   gap: 4px;
 }
 .nb-bar input {
   flex: 1;
   min-width: 0;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 9px;
   border: 0;
   outline: 0;
   background: none;
@@ -712,9 +715,11 @@ li[data-showing] blockquote span {
     flex-wrap: wrap;
     padding: 0 8px;
   }
+  /* On the text line of the page under it. */
   .nb-unsaved {
     order: 9;
     flex: 1 0 100%;
+    padding: 4px 16px 8px;
   }
   .nb-sheet,
   .nb-empty {

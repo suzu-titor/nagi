@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { overlays, runtime } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
+import { Button } from "../../ui";
 import { settling } from "../../ui/motion";
 import "./browser.css";
 
@@ -15,6 +16,7 @@ function queue(id: string, action: () => Promise<void>) {
   next.then(release, release);
   return next;
 }
+const plain = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** What to say for the codes the core reports. */
 function problem(code: string, url: string, message: string): [title: string, text: string] {
   let site = "this site";
@@ -97,7 +99,7 @@ export function BrowserPane(props: { tabId: string }) {
         last = key;
       })
         .catch((e) => {
-          if (!disposed) setFailure(String(e));
+          if (!disposed) setFailure(plain(e));
         })
         .finally(() => {
           busy = false;
@@ -152,7 +154,7 @@ export function BrowserPane(props: { tabId: string }) {
       if (runtime[id]?.error) await call("browser_reload", { id });
       setAttempt((n) => n + 1);
     } catch (e) {
-      setFailure(String(e));
+      setFailure(plain(e));
     }
   }
   return (
@@ -163,9 +165,9 @@ export function BrowserPane(props: { tabId: string }) {
           <div role="alert">
             <h2>{said()[0]}</h2>
             <p>{said()[1]}</p>
-            <button type="button" onClick={retry}>
+            <Button kind="primary" onClick={retry}>
               Try again
-            </button>
+            </Button>
           </div>
         )}
       </Show>

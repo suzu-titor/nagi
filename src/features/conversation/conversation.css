@@ -435,7 +435,12 @@
 }
 .cv-handover textarea {
   width: 100%;
+  min-height: 76px;
+  max-height: 40vh;
   margin-top: 8px;
+  /* Grows with the task, so it needs no handle in its round corner. */
+  field-sizing: content;
+  resize: none;
   background: var(--track);
 }
 .cv-links {
@@ -486,6 +491,9 @@
 }
 .cv-proposal .cv-hint {
   margin: 12px 0 0;
+}
+.cv-proposal .cv-notice {
+  margin: 12px calc(var(--hang) * -1) 4px;
 }
 .cv-proposal [data-decide] {
   position: sticky;
@@ -604,6 +612,22 @@
   .cv-provider span {
     white-space: normal;
     text-align: left;
+  }
+  /* Neither the task nor how it went is cut off: they take a line each, as in the rail. */
+  .cv-helper > button {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 0 10px;
+    padding-block: 9px;
+  }
+  .cv-helper > button > :is(.cv-glyph, .ui-icon) {
+    grid-row: 1 / span 2;
+  }
+  .cv-helper > button > .ui-icon {
+    grid-column: 3;
+  }
+  .cv-helper small {
+    grid-area: 2 / 2;
   }
 }
 .cv-terms {

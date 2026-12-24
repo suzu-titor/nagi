@@ -1,7 +1,7 @@
 import { createComputed, createEffect, createSignal, on, Show, untrack } from "solid-js";
 import { session } from "../../lib/app-state";
 import { AppError } from "../../lib/ipc";
-import { Button, leave, play, useSwapIn } from "../../ui";
+import { Button, IconButton, leave, play, useSwapIn } from "../../ui";
 import { editorLink } from "./editor-link";
 import { Library } from "./library";
 import { PageView } from "./PageView";
@@ -140,6 +140,22 @@ export function Notebook(props: {
 
   return (
     <section ref={root} class="notebook" aria-label="Notebook" tabIndex={-1}>
+      <Show when={error() && loadedProject() !== props.workspaceId}>
+        <header class="nb-head">
+          <span class="nb-where">Notebooks</span>
+          <Show when={props.onClose}>
+            {(close) => (
+              <IconButton
+                icon="close"
+                size={14}
+                label="Hide notebook"
+                class="nb-close"
+                onClick={() => close()()}
+              />
+            )}
+          </Show>
+        </header>
+      </Show>
       <Show when={error()}>
         {(message) => (
           <p class="nb-error" role="alert">
