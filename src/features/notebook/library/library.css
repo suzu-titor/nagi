@@ -181,12 +181,30 @@
 
 /* The library */
 .nb-library {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   height: 100%;
-  overflow: auto;
   background: var(--surface);
   container-type: inline-size;
+}
+/* The same row as over a page, so that closing is in one place. */
+.lib-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.lib-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.lib-bar + .lib-scroll .lib {
+  padding-top: 4px;
 }
 .lib {
   padding: 40px 48px 64px;
@@ -538,6 +556,16 @@
   }
 }
 
+/* Beside a page, where its header has a line under it too. */
+@container (width < 640px) {
+  .lib-bar {
+    padding: 0 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .lib-bar + .lib-scroll .lib {
+    padding-top: 20px;
+  }
+}
 @container (width < 760px) {
   .lib {
     padding: 28px 24px 48px;

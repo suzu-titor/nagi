@@ -66,13 +66,18 @@ const HARBOUR = () => [
   book("c", "Night watch", { pages: 1, color: "slate", symbol: "star" }),
 ];
 
-async function show(books: Notebook[] = HARBOUR(), notes: Note[] = []) {
+async function show(books: Notebook[] = HARBOUR(), notes: Note[] = [], onClose?: () => void) {
   const side = native(books, notes);
   await loadNotebooks("w1");
   const opened: [string, string | undefined][] = [];
   const view = render(() => (
     <>
-      <Library workspaceId="w1" compact={false} onOpen={(b, n) => opened.push([b, n])} />
+      <Library
+        workspaceId="w1"
+        compact={false}
+        onClose={onClose}
+        onOpen={(b, n) => opened.push([b, n])}
+      />
       <MenuHost />
       <ToastHost />
     </>
@@ -179,6 +184,20 @@ describe("the books", () => {
     closeMenu();
     fireEvent.contextMenu(shelf("Harbour tides, 14 pages"));
     expect(await screen.findByRole("menu", { name: "Notebook: Harbour tides" })).toBeTruthy();
+  });
+});
+
+describe("closing", () => {
+  it("can be hidden where there is something behind it, even with no notebooks", async () => {
+    const close = vi.fn();
+    await show([], [], close);
+    fireEvent.click(screen.getByRole("button", { name: "Hide notebook" }));
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no way to close where there is nothing behind it", async () => {
+    await show();
+    expect(screen.queryByRole("button", { name: "Hide notebook" })).toBeNull();
   });
 });
 

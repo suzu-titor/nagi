@@ -1,6 +1,6 @@
 import { createSignal, Show } from "solid-js";
 import type { Notebook } from "../../../lib/contracts";
-import { Button, Icon, Segmented } from "../../../ui";
+import { Button, Icon, IconButton, Segmented } from "../../../ui";
 import {
   type Cover as CoverChoice,
   createNotebook,
@@ -100,78 +100,87 @@ export function Library(props: {
 
   return (
     <section ref={root} class="nb-library" aria-label="Notebooks">
-      <div class="lib">
-        <header class="lib-head">
-          <h1>Notebooks</h1>
-          <Show when={notebooks.length > 0}>
-            <label class="lib-search">
-              <Icon name="search" size={14} />
-              <input
-                ref={field}
-                type="text"
-                aria-label="Search all pages"
-                placeholder="Search all pages"
-                autocomplete="off"
-                spellcheck={false}
-                maxLength={200}
-                value={search.query()}
-                onInput={(e) => search.setQuery(e.currentTarget.value)}
-                onKeyDown={searchKey}
+      <Show when={props.onClose}>
+        {(close) => (
+          <header class="lib-bar">
+            <IconButton icon="close" size={14} label="Hide notebook" onClick={() => close()()} />
+          </header>
+        )}
+      </Show>
+      <div class="lib-scroll">
+        <div class="lib">
+          <header class="lib-head">
+            <h1>Notebooks</h1>
+            <Show when={notebooks.length > 0}>
+              <label class="lib-search">
+                <Icon name="search" size={14} />
+                <input
+                  ref={field}
+                  type="text"
+                  aria-label="Search all pages"
+                  placeholder="Search all pages"
+                  autocomplete="off"
+                  spellcheck={false}
+                  maxLength={200}
+                  value={search.query()}
+                  onInput={(e) => search.setQuery(e.currentTarget.value)}
+                  onKeyDown={searchKey}
+                />
+              </label>
+              <Segmented
+                label="Show notebooks as"
+                look="text"
+                value={view()}
+                options={[
+                  { value: "covers", label: "Covers" },
+                  { value: "list", label: "List" },
+                ]}
+                onChange={choose}
               />
-            </label>
-            <Segmented
-              label="Show notebooks as"
-              look="text"
-              value={view()}
-              options={[
-                { value: "covers", label: "Covers" },
-                { value: "list", label: "List" },
-              ]}
-              onChange={choose}
-            />
-            <Button kind="primary" icon="plus" onClick={() => setEditing("new")}>
-              New notebook
-            </Button>
-          </Show>
-        </header>
-        <Show
-          when={notebooks.length > 0}
-          fallback={
-            <div class="lib-empty">
-              <div class="lib-blank" aria-hidden="true" />
-              <div>
-                <h2>Make your first notebook</h2>
-                <p>Keep passages, answers and drafts for this project.</p>
-                <Button kind="primary" data-open onClick={() => setEditing("new")}>
-                  New notebook
-                </Button>
-              </div>
-            </div>
-          }
-        >
+              <Button kind="primary" icon="plus" onClick={() => setEditing("new")}>
+                New notebook
+              </Button>
+            </Show>
+          </header>
           <Show
-            when={search.searching()}
+            when={notebooks.length > 0}
             fallback={
-              <Shelf
-                books={notebooks}
-                view={view()}
-                onOpen={(book) => props.onOpen(book.id)}
-                onEdit={setEditing}
-                onDelete={(book, at) => void remove(book, at)}
-                onExport={(book) => void exportPages(book.workspaceId, book.id)}
-                onNew={() => setEditing("new")}
-              />
+              <div class="lib-empty">
+                <div class="lib-blank" aria-hidden="true" />
+                <div>
+                  <h2>Make your first notebook</h2>
+                  <p>Keep passages, answers and drafts for this project.</p>
+                  <Button kind="primary" data-open onClick={() => setEditing("new")}>
+                    New notebook
+                  </Button>
+                </div>
+              </div>
             }
           >
-            <Results
-              found={search.found()}
-              failed={search.failed()}
-              books={notebooks}
-              onOpen={(page) => props.onOpen(page.notebookId, page.id)}
-              onLeave={() => field?.focus()}
-            />
+            <Show
+              when={search.searching()}
+              fallback={
+                <Shelf
+                  books={notebooks}
+                  view={view()}
+                  onOpen={(book) => props.onOpen(book.id)}
+                  onEdit={setEditing}
+                  onDelete={(book, at) => void remove(book, at)}
+                  onExport={(book) => void exportPages(book.workspaceId, book.id)}
+                  onNew={() => setEditing("new")}
+                />
+              }
+            >
+              <Results
+                found={search.found()}
+                failed={search.failed()}
+                books={notebooks}
+                onOpen={(page) => props.onOpen(page.notebookId, page.id)}
+                onLeave={() => field?.focus()}
+              />
+            </Show>
           </Show>
-        </Show>
+        </div>
       </div>
       <Show when={editing()} keyed>
         {(target) => (
