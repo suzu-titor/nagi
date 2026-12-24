@@ -7,13 +7,75 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const MIGRATIONS: &[&str] = &[include_str!("../../migrations/0001_core.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../migrations/0001_core.sql"),
+    include_str!("../../migrations/0002_recovery.sql"),
+];
 
-pub struct Store(Mutex<Connection>);
+pub struct Store(
+    Mutex<Connection>,
+    pub std::path::PathBuf,
+    pub Option<&'static str>,
+);
+
+fn healthy(path: &Path) -> Result<bool> {
+    let check = Connection::open(path)
+        .and_then(|c| c.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)));
+    match check {
+        Ok(result) => Ok(result == "ok"),
+        Err(e)
+            if matches!(
+                e.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[tauri::command]
+pub fn storage_recovery(store: tauri::State<'_, Store>) -> Option<&'static str> {
+    store.2
+}
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        Self::prepare(Connection::open(path)?)
+        let backup = path.with_added_extension("backup");
+        let mut notice = None;
+        let mut existing = path.try_exists()? && path.metadata()?.len() > 0;
+        if existing && !healthy(path)? {
+            let damaged = path.with_added_extension(format!("damaged-{}", new_id()));
+            for suffix in ["-wal", "-shm", "-journal", ""] {
+                let side = |p: &Path| {
+                    let mut name = p.as_os_str().to_owned();
+                    name.push(suffix);
+                    std::path::PathBuf::from(name)
+                };
+                if side(path).try_exists()? {
+                    std::fs::rename(side(path), side(&damaged))?;
+                }
+            }
+            existing = backup.try_exists()? && backup.metadata()?.len() > 0 && healthy(&backup)?;
+            notice = Some(if existing {
+                std::fs::copy(&backup, path)?;
+                "Nagi saved the damaged database separately and restored a backup."
+            } else {
+                "Nagi saved the damaged database separately and started with empty storage."
+            });
+        }
+        let conn = Connection::open(path)?;
+        let version: usize = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if existing && version < MIGRATIONS.len() && notice.is_none() {
+            let temp = path.with_added_extension(new_id());
+            conn.backup("main", &temp, None::<fn(rusqlite::backup::Progress)>)?;
+            std::fs::rename(temp, backup)?;
+        }
+        let mut store = Self::prepare(conn)?;
+        store.1 = path.parent().unwrap_or(Path::new(".")).to_owned();
+        store.2 = notice;
+        Ok(store)
     }
 
     pub fn in_memory() -> Result<Self> {
@@ -40,7 +102,7 @@ impl Store {
             tx.pragma_update(None, "user_version", (index + 1) as i64)?;
             tx.commit()?;
         }
-        Ok(Self(Mutex::new(conn)))
+        Ok(Self(Mutex::new(conn), Default::default(), None))
     }
 
     /// A panic elsewhere must not lock people out of their data, so a poisoned
@@ -87,5 +149,31 @@ mod tests {
         raw.pragma_update(None, "user_version", 999).unwrap();
         drop(raw);
         assert!(matches!(Store::open(&path), Err(AppError::Unavailable(_))));
+    }
+
+    #[test]
+    fn restores_pre_migration_backup_and_preserves_damage() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch(MIGRATIONS[0]).unwrap();
+        raw.execute_batch("PRAGMA user_version=1; INSERT INTO settings VALUES('test','saved')")
+            .unwrap();
+        drop(raw);
+        drop(Store::open(&path).unwrap());
+        std::fs::write(&path, b"damaged").unwrap();
+        let store = Store::open(&path).unwrap();
+        assert!(store.2.unwrap().contains("restored"));
+        assert_eq!(
+            store
+                .conn()
+                .query_row("select value from settings", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "saved"
+        );
+        assert!(std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains("damaged")));
     }
 }
