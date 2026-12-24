@@ -12,6 +12,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0002_recovery.sql"),
     include_str!("../../migrations/0003_agent_runs.sql"),
     include_str!("../../migrations/0004_preview_tabs.sql"),
+    include_str!("../../migrations/0005_threads.sql"),
 ];
 
 pub struct Store(

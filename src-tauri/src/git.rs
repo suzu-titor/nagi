@@ -312,10 +312,8 @@ fn snapshot(root: &Path, head: &str, index: &Path) -> Result<String> {
     made
 }
 
-/// Creates a detached worktree holding HEAD, uncommitted edits and new files.
-/// The user's checkout, index and stash list are left untouched. New files that
-/// look like secrets are not copied.
-pub fn create_sandbox(root: &Path, at: &Path) -> Result<Sandbox> {
+/// Checks that `root` is the top folder of a Git repository with at least one commit.
+pub fn verify_repo(root: &Path) -> Result<String> {
     let head = git_line(root, &["rev-parse", "--verify", "HEAD"]).map_err(|_| {
         AppError::Unavailable("Make a first Git commit so changes can be reviewed.".into())
     })?;
@@ -325,23 +323,59 @@ pub fn create_sandbox(root: &Path, at: &Path) -> Result<Sandbox> {
             "Open the top folder of this Git repository to use the agent.".into(),
         ));
     }
-    let base = snapshot(root, &head, &at.with_extension("index"))?;
+    Ok(head)
+}
+
+/// Creates a detached worktree at `at` starting from an existing commit.
+pub fn create_sandbox_from_commit(root: &Path, at: &Path, base: &str) -> Result<Sandbox> {
     let target = plain(at);
     let target = target.to_string_lossy();
     git(
         root,
         &[
-            "worktree", "add", "--detach", "--quiet", "--", &target, &base,
+            "worktree", "add", "--detach", "--quiet", "--", &target, base,
         ],
     )?;
     Ok(Sandbox {
         root: at.to_path_buf(),
-        base,
+        base: base.into(),
     })
 }
 
-/// Everything the agent changed, including new files.
-pub fn proposal(sandbox: &Sandbox) -> Result<(Vec<GitFile>, String)> {
+/// Creates a detached worktree holding HEAD, uncommitted edits and new files.
+/// The user's checkout, index and stash list are left untouched. New files that
+/// look like secrets are not copied.
+pub fn create_sandbox(root: &Path, at: &Path) -> Result<Sandbox> {
+    let head = verify_repo(root)?;
+    let base = snapshot(root, &head, &at.with_extension("index"))?;
+    create_sandbox_from_commit(root, at, &base)
+}
+
+/// Commits a sandbox's current edits on top of its base without moving any
+/// branch or touching the project's index. Returns `(commit, diff)`.
+pub fn snapshot_sandbox(sandbox: &Sandbox, index: &Path) -> Result<(String, String)> {
+    let commit = snapshot(&sandbox.root, &sandbox.base, index)?;
+    if commit == sandbox.base {
+        return Ok((commit, String::new()));
+    }
+    let patch = git(
+        &sandbox.root,
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--no-color",
+            &sandbox.base,
+            &commit,
+            "--",
+        ],
+    )?;
+    Ok((commit, clip(patch)))
+}
+
+/// Changed files in a sandbox, without producing the full diff text.
+pub fn proposal_files(sandbox: &Sandbox) -> Result<Vec<GitFile>> {
     git(&sandbox.root, &["add", "--all", "--intent-to-add"])?;
     let raw = git(
         &sandbox.root,
@@ -364,6 +398,12 @@ pub fn proposal(sandbox: &Sandbox) -> Result<(Vec<GitFile>, String)> {
             status: format!("{status} "),
         });
     }
+    Ok(files)
+}
+
+/// Everything the agent changed, including new files.
+pub fn proposal(sandbox: &Sandbox) -> Result<(Vec<GitFile>, String)> {
+    let files = proposal_files(sandbox)?;
     let patch = git(
         &sandbox.root,
         &[
@@ -377,6 +417,87 @@ pub fn proposal(sandbox: &Sandbox) -> Result<(Vec<GitFile>, String)> {
         ],
     )?;
     Ok((files, clip(patch)))
+}
+
+/// Checks whether one file's proposed change fits cleanly against the project
+/// checkout, without modifying the project's working tree, index or stash.
+/// Returns `"clean"`, `"changed"` or `"conflict"`.
+pub fn check_fit(root: &Path, sandbox: &Sandbox, path: &str) -> Result<&'static str> {
+    let disk_path = resolve(root, path)?;
+    let patch = git(
+        &sandbox.root,
+        &[
+            "--literal-pathspecs",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--binary",
+            "--full-index",
+            &sandbox.base,
+            "--",
+            path,
+        ],
+    )?;
+    if !patch.is_empty() {
+        let mut child = command(root)
+            .args(["apply", "--check", "--whitespace=nowarn", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(missing)?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(&patch)?;
+        }
+        let status = child.wait()?;
+        if !status.success() {
+            return Ok("conflict");
+        }
+    }
+    let tree_entry = git(
+        root,
+        &[
+            "--literal-pathspecs",
+            "ls-tree",
+            "-z",
+            &sandbox.base,
+            "--",
+            path,
+        ],
+    )?;
+    let entry_text = String::from_utf8_lossy(&tree_entry);
+    let base_oid = entry_text
+        .split('\0')
+        .find(|s| !s.is_empty())
+        .and_then(|line| line.split('\t').next())
+        .and_then(|meta| meta.split_whitespace().nth(2));
+    match base_oid {
+        Some(oid) => {
+            if !disk_path.is_file() {
+                return Ok("changed");
+            }
+            let base_bytes = git(root, &["cat-file", "blob", oid])?;
+            let disk_bytes = std::fs::read(&disk_path)?;
+            if disk_bytes == base_bytes {
+                return Ok("clean");
+            }
+            // Account for repos with line-ending filters without writing to the index or object store.
+            let disk_oid = git_line(root, &["hash-object", "--", path]).ok();
+            if disk_oid.as_deref() == Some(oid) {
+                Ok("clean")
+            } else {
+                Ok("changed")
+            }
+        }
+        None => {
+            if disk_path.exists() {
+                Ok("changed")
+            } else {
+                Ok("clean")
+            }
+        }
+    }
 }
 
 /// Applies the chosen files to the user's checkout. It is all or nothing: if
@@ -443,8 +564,9 @@ pub fn discard(root: &Path, sandbox: &Sandbox) -> Result<()> {
 
 #[tauri::command(async)]
 pub fn git_status(store: State<'_, Store>, workspace_id: String) -> Result<GitStatus> {
+    let root = project_root(&store, &workspace_id)?;
     require_trusted(&store, &workspace_id)?;
-    status(&project_root(&store, &workspace_id)?)
+    status(&root)
 }
 
 #[tauri::command(async)]
@@ -453,8 +575,9 @@ pub fn git_diff(
     workspace_id: String,
     path: Option<String>,
 ) -> Result<String> {
+    let root = project_root(&store, &workspace_id)?;
     require_trusted(&store, &workspace_id)?;
-    diff(&project_root(&store, &workspace_id)?, path.as_deref())
+    diff(&root, path.as_deref())
 }
 
 #[cfg(test)]
