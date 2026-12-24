@@ -1,18 +1,11 @@
 import { createStore, produce, reconcile } from "solid-js/store";
 import type { AgentEvent, AgentItem, AgentRun, AgentRunState } from "../../lib/contracts";
 
-export interface Question {
-  requestId: string;
-  name: string;
-  detail: string;
-}
-
 export interface AgentView {
   runs: AgentRun[];
-  questions: Record<string, Question[]>;
 }
 
-export const [agent, setAgent] = createStore<AgentView>({ runs: [], questions: {} });
+export const [agent, setAgent] = createStore<AgentView>({ runs: [] });
 
 export const isActive = (state: AgentRunState) => state === "running" || state === "waiting";
 
@@ -34,33 +27,32 @@ export function applyAgentEvent(view: AgentView, e: AgentEvent): void {
     case "tool":
       append(run.transcript, { kind: "tool", name: e.name, detail: e.detail });
       break;
-    case "approval": {
-      const open = view.questions[e.runId] ?? [];
-      const { requestId, name, detail } = e;
-      view.questions[e.runId] = [...open, { requestId, name, detail }];
+    case "approval":
+      // A reload may already have brought this one from the core.
+      if (!run.questions.some((q) => q.requestId === e.requestId)) {
+        run.questions.push({ requestId: e.requestId, name: e.name, detail: e.detail });
+      }
       break;
-    }
     case "state":
       run.state = e.state;
       run.message = e.message;
-      if (!isActive(e.state)) delete view.questions[e.runId];
+      if (!isActive(e.state)) run.questions = [];
       break;
   }
 }
 
 export const receive = (e: AgentEvent) => setAgent(produce((view) => applyAgentEvent(view, e)));
 
-/** Replaces the list with saved runs. Questions stay for runs still active. */
+/** Replaces the list with saved runs. */
 export function showRuns(runs: AgentRun[]): void {
   setAgent("runs", reconcile(runs, { key: "id" }));
 }
 
 export function answered(runId: string, requestId: string): void {
   setAgent(
-    produce((view) => {
-      const left = (view.questions[runId] ?? []).filter((q) => q.requestId !== requestId);
-      if (left.length > 0) view.questions[runId] = left;
-      else delete view.questions[runId];
-    }),
+    "runs",
+    (r) => r.id === runId,
+    "questions",
+    (all) => all.filter((q) => q.requestId !== requestId),
   );
 }

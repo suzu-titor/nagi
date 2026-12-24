@@ -4,7 +4,6 @@ import { Terminal } from "@xterm/xterm";
 import { createEffect, createSignal, onCleanup, onMount, Show, on as track } from "solid-js";
 import { settings, workspace } from "../../lib/app-state";
 import { call, on } from "../../lib/ipc";
-import { NeedsTrust } from "./NeedsTrust";
 
 const stopAll = (stops: (() => void)[]) => {
   for (const stop of stops) stop();
@@ -116,13 +115,8 @@ function Shell(props: { workspaceId: string }) {
 export function TerminalPane() {
   return (
     <section class="build-fill" aria-label="Terminal">
-      <Show
-        when={workspace()?.trusted}
-        fallback={<NeedsTrust reason="The terminal runs commands in this project's folder." />}
-      >
-        <Show when={workspace()?.path && workspace()?.id} keyed>
-          {(id) => <Shell workspaceId={id} />}
-        </Show>
+      <Show when={workspace()?.path && workspace()?.id} keyed>
+        {(id) => <Shell workspaceId={id} />}
       </Show>
     </section>
   );

@@ -1,15 +1,17 @@
 import { createSignal } from "solid-js";
-import { session } from "../../lib/app-state";
+import { saveSession, session, setSession } from "../../lib/app-state";
+import type { DocumentView, SessionState } from "../../lib/contracts";
 
-/** What the document area shows in Build. */
-export type DocumentView = "browser" | "editor" | "preview";
+export type { DocumentView };
 export type NarrowPane = "tabs" | "document" | "notebook" | "agent" | "review" | "terminal";
+type BuildView = SessionState["buildView"];
 
 /** `side` is the second half when Build is split. */
-export const [buildView, setBuildView] = createSignal<{
-  main: DocumentView;
-  side: DocumentView | null;
-}>({ main: "browser", side: null });
+export const buildView = () => session.buildView;
+export function setBuildView(change: (now: BuildView) => BuildView): void {
+  setSession("buildView", change({ ...session.buildView }));
+  saveSession();
+}
 
 /** Which half of a split browser the toolbar controls. */
 export const [focusedSide, setFocusedSide] = createSignal<"main" | "side">("main");
@@ -28,9 +30,8 @@ export function showBuildView(view: DocumentView): void {
   setNarrowPane("document");
 }
 
-/** The session has no field for this yet, so start from what was being worked on. */
+/** Runs when a project opens. */
 export function resetView(): void {
-  setBuildView({ main: session.activeFile ? "editor" : "browser", side: null });
   setFocusedSide("main");
   setNarrowPane("document");
 }

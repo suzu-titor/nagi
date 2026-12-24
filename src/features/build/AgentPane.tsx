@@ -17,7 +17,6 @@ import { buildPrompt, ContextTray } from "../notebook";
 import { agent, answered, isActive, receive, showRuns } from "./agent-state";
 import { DiffView } from "./DiffView";
 import { refreshOpenFiles } from "./editor-state";
-import { NeedsTrust } from "./NeedsTrust";
 import { projectChanged } from "./review-state";
 
 const STATE = {
@@ -115,7 +114,7 @@ function Proposal(props: { run: AgentRun; onHandled: () => void }) {
 }
 
 function Run(props: { run: AgentRun; onHandled: () => void }) {
-  const questions = () => agent.questions[props.run.id] ?? [];
+  const questions = () => props.run.questions;
   const answer = async (requestId: string, allow: boolean) => {
     // An expired question is already refused, so it can leave the screen too.
     await call("agent_respond", { runId: props.run.id, requestId, allow }).catch(() => {});
@@ -277,97 +276,90 @@ export function AgentPane(props: { onOpenUrl: (url: string) => void }) {
 
   return (
     <section class="build-fill" aria-label="Agent">
-      <Show
-        when={workspace()?.trusted}
-        fallback={
-          <NeedsTrust reason="An agent reads this project, edits a separate copy, and may ask to run commands." />
-        }
-      >
-        <div ref={scroller} class="build-scroll" role="log" aria-label="Conversation">
-          <Show when={agent.runs.length === 0}>
-            <div class="build-empty">
-              <h2>Ask for a change</h2>
-              <p>The agent works in a separate copy of the project. You decide what to keep.</p>
-            </div>
-          </Show>
-          <For each={agent.runs}>{(run) => <Run run={run} onHandled={handled} />}</For>
-        </div>
-        <div class="build-composer">
-          <Show when={!providers.loading && usable().length === 0}>
-            <div class="build-notice" role="status">
-              <span>
-                No agent is ready. {(providers.latest ?? []).map((p) => p.reason).join(" ")} You can
-                still write notes, edit files and review changes.
-              </span>
-              <button type="button" class="build-link" onClick={() => void refetch()}>
-                Check again
+      <div ref={scroller} class="build-scroll" role="log" aria-label="Conversation">
+        <Show when={agent.runs.length === 0}>
+          <div class="build-empty">
+            <h2>Ask for a change</h2>
+            <p>The agent works in a separate copy of the project. You decide what to keep.</p>
+          </div>
+        </Show>
+        <For each={agent.runs}>{(run) => <Run run={run} onHandled={handled} />}</For>
+      </div>
+      <div class="build-composer">
+        <Show when={!providers.loading && usable().length === 0}>
+          <div class="build-notice" role="status">
+            <span>
+              No agent is ready. {(providers.latest ?? []).map((p) => p.reason).join(" ")} You can
+              still write notes, edit files and review changes.
+            </span>
+            <button type="button" class="build-link" onClick={() => void refetch()}>
+              Check again
+            </button>
+          </div>
+        </Show>
+        <Show when={error()}>
+          <p role="alert" class="build-notice">
+            {error()}
+          </p>
+        </Show>
+        <Show when={workspace()?.id}>
+          {(id) => (
+            <ContextTray
+              workspaceId={id()}
+              text={session.composer.text}
+              attachments={session.composer.attachments}
+              onAttachmentsChange={setAttachments}
+              onOpenUrl={props.onOpenUrl}
+            />
+          )}
+        </Show>
+        <textarea
+          aria-label="What should change?"
+          placeholder="What should change?"
+          rows={3}
+          value={session.composer.text}
+          onInput={(e) => setText(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <div class="build-actions">
+          <select
+            aria-label="Agent"
+            value={selected()?.id ?? ""}
+            disabled={usable().length === 0}
+            onChange={(e) => setProvider(e.currentTarget.value as AgentProvider["id"])}
+          >
+            <For each={usable()}>{(p) => <option value={p.id}>{p.name}</option>}</For>
+          </select>
+          <Show
+            when={active()}
+            fallback={
+              <button
+                type="button"
+                class="build-primary"
+                disabled={!selected() || !session.composer.text.trim() || sending()}
+                onClick={() => void send()}
+              >
+                Send
               </button>
-            </div>
-          </Show>
-          <Show when={error()}>
-            <p role="alert" class="build-notice">
-              {error()}
-            </p>
-          </Show>
-          <Show when={workspace()?.id}>
-            {(id) => (
-              <ContextTray
-                workspaceId={id()}
-                text={session.composer.text}
-                attachments={session.composer.attachments}
-                onAttachmentsChange={setAttachments}
-                onOpenUrl={props.onOpenUrl}
-              />
+            }
+          >
+            {(run) => (
+              <button
+                type="button"
+                class="build-secondary"
+                onClick={() => void call("agent_cancel", { runId: run().id })}
+              >
+                Stop
+              </button>
             )}
           </Show>
-          <textarea
-            aria-label="What should change?"
-            placeholder="What should change?"
-            rows={3}
-            value={session.composer.text}
-            onInput={(e) => setText(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-          />
-          <div class="build-actions">
-            <select
-              aria-label="Agent"
-              value={selected()?.id ?? ""}
-              disabled={usable().length === 0}
-              onChange={(e) => setProvider(e.currentTarget.value as AgentProvider["id"])}
-            >
-              <For each={usable()}>{(p) => <option value={p.id}>{p.name}</option>}</For>
-            </select>
-            <Show
-              when={active()}
-              fallback={
-                <button
-                  type="button"
-                  class="build-primary"
-                  disabled={!selected() || !session.composer.text.trim() || sending()}
-                  onClick={() => void send()}
-                >
-                  Send
-                </button>
-              }
-            >
-              {(run) => (
-                <button
-                  type="button"
-                  class="build-secondary"
-                  onClick={() => void call("agent_cancel", { runId: run().id })}
-                >
-                  Stop
-                </button>
-              )}
-            </Show>
-          </div>
         </div>
-      </Show>
+      </div>
     </section>
   );
 }

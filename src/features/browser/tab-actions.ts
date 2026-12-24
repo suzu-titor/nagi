@@ -72,10 +72,9 @@ export function address(text: string, template: string) {
   const query = encodeURIComponent(input);
   return /%s|\{query\}/.test(template) ? template.replace(/%s|\{query\}/, query) : template + query;
 }
-export async function navigateInput(text: string) {
+export async function navigateInput(text: string, id: string | null = session.activeTabId) {
   const url = address(text, settings()?.searchUrl ?? "https://duckduckgo.com/?q=%s");
   if (!url) return;
-  const id = session.activeTabId;
   if (!id || !tabs.some((t) => t.id === id)) {
     await newTab(url);
     return;

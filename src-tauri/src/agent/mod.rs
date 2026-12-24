@@ -39,7 +39,15 @@ struct Live {
     workspace_id: String,
     pid: Option<u32>,
     cancelled: bool,
-    questions: HashMap<String, mpsc::Sender<bool>>,
+    questions: HashMap<String, (mpsc::Sender<bool>, Question)>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    request_id: String,
+    name: String,
+    detail: String,
 }
 
 #[derive(Clone, Default)]
@@ -65,6 +73,7 @@ pub struct AgentRun {
     pub state: String,
     pub message: Option<String>,
     pub transcript: Vec<Item>,
+    pub questions: Vec<Question>,
     /// "open", "none", "accepted" or "rejected".
     pub review: String,
     pub started_at: i64,
@@ -199,24 +208,30 @@ impl Agents {
             .get_mut(run_id)
             .and_then(|l| l.questions.remove(request_id));
         sender
-            .and_then(|s| s.send(allow).ok())
+            .and_then(|(s, _)| s.send(allow).ok())
             .ok_or_else(|| AppError::NotFound("That question is no longer open.".into()))
     }
 
     fn ask(&self, run_id: &str, q: approval::Question, emit: &Emit) -> bool {
         let request_id = new_id();
         let (tx, rx) = mpsc::channel();
+        let question = Question {
+            request_id: request_id.clone(),
+            detail: protocol::describe(&q.name, &q.input),
+            name: q.name,
+        };
+        let mut event = json!(question);
+        event["runId"] = json!(run_id);
+        event["at"] = json!(now_ms());
+        event["kind"] = json!("approval");
         {
             let mut all = self.lock();
             match all.get_mut(run_id) {
-                Some(live) if !live.cancelled => live.questions.insert(request_id.clone(), tx),
+                Some(live) if !live.cancelled => live.questions.insert(request_id, (tx, question)),
                 _ => return false,
             };
         }
-        emit(json!({
-            "runId": run_id, "at": now_ms(), "kind": "approval", "requestId": request_id,
-            "name": q.name, "detail": protocol::describe(&q.name, &q.input),
-        }));
+        emit(event);
         emit(state_event(run_id, "waiting", None));
         let allow = rx.recv().unwrap_or(false);
         let waiting = self
@@ -420,6 +435,7 @@ fn runs(store: &Store, workspace_id: &str) -> Result<Vec<AgentRun>> {
             state: r.get(4)?,
             message: r.get(5)?,
             transcript: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default(),
+            questions: vec![],
             review: r.get(7)?,
             started_at: r.get(8)?,
         })
@@ -598,8 +614,19 @@ pub fn agent_start(
 }
 
 #[tauri::command(async)]
-pub fn agent_runs(store: State<'_, Store>, workspace_id: String) -> Result<Vec<AgentRun>> {
-    runs(&store, &workspace_id)
+pub fn agent_runs(
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+    workspace_id: String,
+) -> Result<Vec<AgentRun>> {
+    let mut all = runs(&store, &workspace_id)?;
+    let live = agents.lock();
+    for run in &mut all {
+        if let Some(l) = live.get(&run.id) {
+            run.questions = l.questions.values().map(|(_, q)| q.clone()).collect();
+        }
+    }
+    Ok(all)
 }
 
 #[tauri::command(async)]

@@ -91,7 +91,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     };
     for (origin, host) in [("loopback", "127.0.0.1"), ("remote", "nagi-smoke.invalid")] {
         let url = format!("http://{host}:{port}/?token=private#fragment");
-        let t = tab_create(store.clone(), workspace.id.clone(), url.clone())?;
+        let t = tab_create(store.clone(), workspace.id.clone(), url.clone(), None)?;
         let id = t.id;
         let label = format!("tab-{id}");
         put(&format!("{origin}_lazy"), app.get_webview(&label).is_none());

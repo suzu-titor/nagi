@@ -7,17 +7,8 @@ import { render } from "solid-js/web";
 import App from "./App";
 import type { ShellPanes } from "./features/shell";
 
-const nothing = () => null;
-let panes: ShellPanes = {
-  browser: nothing,
-  preview: nothing,
-  notebook: nothing,
-  agent: nothing,
-  review: nothing,
-  files: nothing,
-  editor: nothing,
-  terminal: nothing,
-};
+// Undefined means the real panes. The mock supplies its own.
+let panes: ShellPanes | undefined;
 
 if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
   const [{ installMock }, { mockPanes }] = await Promise.all([

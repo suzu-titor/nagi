@@ -42,6 +42,7 @@ export function defaultSession(): SessionState {
     previewUrl: null,
     composer: { text: "", attachments: [] },
     drafts: {},
+    buildView: { main: "browser", side: null },
     panels: structuredClone(panels),
   };
 }
@@ -77,6 +78,12 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
   };
   if (!(merged.layout in base.panels)) merged.layout = "browse";
   if (merged.splitTabId === merged.activeTabId) merged.splitTabId = null;
+  const views = ["browser", "editor", "preview"];
+  const { main, side } = { ...base.buildView, ...saved.buildView };
+  merged.buildView = {
+    main: views.includes(main) ? main : "browser",
+    side: side && side !== main && views.includes(side) ? side : null,
+  };
   for (const layout of Object.keys(base.panels) as Layout[]) {
     const from = { ...base.panels[layout], ...saved.panels?.[layout] };
     merged.panels[layout] = {

@@ -31,8 +31,9 @@ export interface ShellActions {
   stop: (tabId: string) => Work;
   /** Adds or removes the page's bookmark. The shell reloads its list afterwards. */
   toggleBookmark: (tabId: string) => Work;
+  /** Keeps the page's selected passage in the notebook. */
+  keepSelection: (tabId: string) => Work;
   openWorkspace: (target: Workspace) => Work;
   closeWorkspace: () => Work;
-  /** Optional until the core has a command for it. Pinning is hidden without it. */
-  setTabPinned?: (id: string, pinned: boolean) => Work;
+  setTabPinned: (id: string, pinned: boolean) => Work;
 }

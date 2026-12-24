@@ -4,6 +4,8 @@
  * Change this file only through the integration owner (docs/ARCHITECTURE.md).
  */
 export type Layout = "browse" | "research" | "build";
+/** What a document pane shows in Build. */
+export type DocumentView = "browser" | "editor" | "preview";
 export type RightPanel = "notebook" | "agent" | "review" | null;
 
 export interface Workspace {
@@ -43,6 +45,8 @@ export interface SessionState {
   composer: { text: string; attachments: ContextAttachment[] };
   /** Unsaved editor buffers keyed by project-relative path. */
   drafts: Record<string, { text: string; baseHash: string }>;
+  /** Build's document area. `side` is the second half when split. */
+  buildView: { main: DocumentView; side: DocumentView | null };
   panels: Record<Layout, PanelState>;
 }
 
@@ -183,6 +187,12 @@ export type AgentEvent = { runId: string; at: number } & (
 export type AgentItem =
   { kind: "text"; text: string } | { kind: "tool"; name: string; detail: string };
 
+export interface AgentQuestion {
+  requestId: string;
+  name: string;
+  detail: string;
+}
+
 /** One request and its answer. Saved, and never run again after a restart. */
 export interface AgentRun {
   id: string;
@@ -192,6 +202,8 @@ export interface AgentRun {
   state: AgentRunState;
   message: string | null;
   transcript: AgentItem[];
+  /** Permission requests still waiting for an answer. */
+  questions: AgentQuestion[];
   /** "open" means changes are waiting for a decision. */
   review: "open" | "none" | "accepted" | "rejected";
   startedAt: number;

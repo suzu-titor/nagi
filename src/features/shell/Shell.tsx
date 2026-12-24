@@ -374,6 +374,21 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       keys: "Ctrl+\\",
       run: () => void toggleSplit(),
     },
+    ...(live()
+      ? [
+          {
+            id: "keep",
+            group: "Actions",
+            label: "Keep selection in Notebook",
+            icon: "notebook" as const,
+            run: () => {
+              const id = focusedTabId();
+              if (id)
+                void attempt("Couldn't keep that passage", () => props.actions.keepSelection(id));
+            },
+          },
+        ]
+      : []),
     ...PANELS.filter((p) => p.value !== "review" || building()).map((p) => ({
       id: p.value,
       group: "Actions",

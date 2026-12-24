@@ -10,13 +10,14 @@ const run = (): AgentRun => ({
   state: "running",
   message: null,
   transcript: [],
+  questions: [],
   review: "open",
   startedAt: 1,
 });
 
 describe("applyAgentEvent", () => {
   it("joins streamed text and keeps tool calls in order", () => {
-    const view: AgentView = { runs: [run()], questions: {} };
+    const view: AgentView = { runs: [run()] };
     const base = { runId: "r", at: 1 };
     applyAgentEvent(view, { ...base, kind: "text", text: "Hel" });
     applyAgentEvent(view, { ...base, kind: "text", text: "lo" });
@@ -30,17 +31,17 @@ describe("applyAgentEvent", () => {
   });
 
   it("clears open questions when a run ends", () => {
-    const view: AgentView = { runs: [run()], questions: {} };
+    const view: AgentView = { runs: [run()] };
     const base = { runId: "r", at: 1 };
     applyAgentEvent(view, { ...base, kind: "approval", requestId: "q", name: "Bash", detail: "x" });
-    expect(view.questions.r).toHaveLength(1);
+    expect(view.runs[0]?.questions).toHaveLength(1);
     applyAgentEvent(view, { ...base, kind: "state", state: "cancelled", message: null });
-    expect(view.questions.r).toBeUndefined();
+    expect(view.runs[0]?.questions).toEqual([]);
     expect(view.runs[0]?.state).toBe("cancelled");
   });
 
   it("ignores runs from another project", () => {
-    const view: AgentView = { runs: [run()], questions: {} };
+    const view: AgentView = { runs: [run()] };
     applyAgentEvent(view, { runId: "other", at: 1, kind: "text", text: "secret" });
     expect(view.runs[0]?.transcript).toEqual([]);
   });

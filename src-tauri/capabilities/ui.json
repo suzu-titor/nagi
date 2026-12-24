@@ -3,5 +3,5 @@
   "identifier": "ui",
   "description": "Only the trusted UI webview. Web pages have no capability at all.",
   "webviews": ["ui"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": ["core:default", "core:window:allow-set-theme", "dialog:allow-open"]
 }

@@ -2,7 +2,9 @@ import "../../ui/ui.css";
 import "./shell.css";
 
 export {
+  attempt,
   bookmarks,
+  patchPanels,
   refreshBookmarks,
   reorderTabs,
   saveSettings,

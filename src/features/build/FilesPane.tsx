@@ -6,7 +6,7 @@ import { call } from "../../lib/ipc";
 import { openFile, openPath } from "./editor-state";
 
 /** The project's files, loaded one folder at a time. */
-export function FilesPane() {
+export function FilesPane(props: { onOpen: () => void }) {
   const [folders, setFolders] = createStore<Record<string, FileEntry[]>>({});
   const [open, setOpen] = createStore<Record<string, boolean>>({});
   const [focused, setFocused] = createSignal("");
@@ -48,7 +48,11 @@ export function FilesPane() {
     setOpen(path, next);
     if (next) void load(path);
   };
-  const activate = (e: FileEntry) => (e.kind === "directory" ? toggle(e.path) : openFile(e.path));
+  const activate = (e: FileEntry) => {
+    if (e.kind === "directory") return toggle(e.path);
+    openFile(e.path);
+    props.onOpen();
+  };
 
   const move = (event: KeyboardEvent, entry: FileEntry) => {
     const rows = [...tree.querySelectorAll<HTMLElement>("[role=treeitem]")];

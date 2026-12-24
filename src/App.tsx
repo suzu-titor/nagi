@@ -1,74 +1,81 @@
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import {
+  attachBrowserEvents,
+  BrowserPane,
+  closeTab,
+  navigateInput,
+  newTab,
+  reopenTab,
+  selectTab,
+} from "./features/browser";
+import {
+  AgentPane,
+  EditorPane,
+  FilesPane,
+  PreviewPane,
+  ReviewPane,
+  stopPreview,
+  TerminalPane,
+} from "./features/build";
+import { keepSelection, Notebook } from "./features/notebook";
+import {
+  attempt,
   bookmarks,
   Greeting,
+  patchPanels,
   runCombo,
   SettingsDialog,
   Shell,
   type ShellActions,
   type ShellPanes,
+  showBuildView,
   useAppearance,
 } from "./features/shell";
 import {
   closeWorkspace,
+  flushSession,
   openWorkspace,
   runtime,
-  saveSession,
-  session,
-  setRuntime,
-  setSession,
   setSettings,
   setTabs,
   settings,
   setWorkspaces,
   tabs,
   workspace,
-  workspaces,
 } from "./lib/app-state";
+import type { SelectionCapture } from "./lib/contracts";
+import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
-import { MenuHost, ToastHost } from "./ui";
+import { MenuHost, showToast, ToastHost } from "./ui";
 
-/**
- * TEMPORARY HOST for the shell. The integration owner replaces these actions
- * and supplies the real panes.
- */
-const activate = (id: string | null) => {
-  setSession("activeTabId", id);
-  saveSession();
+const keep = async (capture: SelectionCapture | null) => {
+  if (!capture) {
+    showToast("Select some text on the page first.");
+    return;
+  }
+  // The project may have changed while the page was being read.
+  if (!tabs.some((t) => t.id === capture.tabId)) return;
+  await keepSelection(capture);
+  showToast(
+    capture.truncated ? "Kept the first 20,000 characters in Notebook" : "Kept in Notebook",
+    {
+      action: { label: "Show", run: () => patchPanels({ rightPanel: "notebook" }) },
+    },
+  );
+};
+
+const openUrl = (url: string) => {
+  showBuildView("browser");
+  void attempt("Couldn't open that page", () => newTab(url));
 };
 
 const actions: ShellActions = {
-  newTab: async (url = "nagi:newtab") => {
-    const here = workspace();
-    if (!here) return;
-    const tab = await call("tab_create", { workspaceId: here.id, url });
-    setTabs(tabs.length, tab);
-    activate(tab.id);
-  },
-  closeTab: async (id) => {
-    const at = tabs.findIndex((t) => t.id === id);
-    await call("tab_close", { id });
-    const next = tabs[at + 1] ?? tabs[at - 1];
-    setTabs((all) => all.filter((t) => t.id !== id));
-    if (session.activeTabId === id) activate(next?.id ?? null);
-  },
-  reopenTab: async () => {
-    const here = workspace();
-    const tab = here && (await call("tab_reopen", { workspaceId: here.id }));
-    if (!tab) return;
-    setTabs(tabs.length, tab);
-    activate(tab.id);
-  },
-  selectTab: activate,
-  navigateInput: async (text, tabId) => {
-    const address = /^[a-z]+:\/\//i.test(text)
-      ? text
-      : /^\S+\.\S+$/.test(text)
-        ? `https://${text}`
-        : (settings()?.searchUrl ?? "").replace("%s", encodeURIComponent(text));
-    if (tabId) await call("browser_navigate", { id: tabId, url: address });
-    else await actions.newTab(address);
-  },
+  newTab,
+  closeTab,
+  reopenTab,
+  selectTab,
+  navigateInput,
   back: (id) => call("browser_back", { id }),
   forward: (id) => call("browser_forward", { id }),
   reload: (id) => call("browser_reload", { id }),
@@ -84,46 +91,96 @@ const actions: ShellActions = {
       await call("bookmark_add", { workspaceId: tab.workspaceId, url, title });
     }
   },
-  openWorkspace,
+  setTabPinned: async (id, pinned) => {
+    await call("tab_set_pinned", { id, pinned });
+    setTabs((t) => t.id === id, { pinned });
+  },
+  keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
+  openWorkspace: async (target) => {
+    await stopPreview();
+    await openWorkspace(target);
+  },
   closeWorkspace: async () => {
+    await stopPreview();
     await closeWorkspace();
     setWorkspaces(await call("workspace_list"));
   },
 };
 
-export default function App(props: { panes: ShellPanes }) {
+const realPanes: ShellPanes = {
+  browser: BrowserPane,
+  preview: () => <PreviewPane browser={BrowserPane} />,
+  notebook: () => (
+    <Show when={workspace()?.id}>
+      {(id) => <Notebook workspaceId={id()} onOpenUrl={openUrl} />}
+    </Show>
+  ),
+  agent: () => <AgentPane onOpenUrl={openUrl} />,
+  review: ReviewPane,
+  files: () => <FilesPane onOpen={() => showBuildView("editor")} />,
+  editor: EditorPane,
+  terminal: TerminalPane,
+};
+
+export default function App(props: { panes?: ShellPanes }) {
   const [ready, setReady] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   useAppearance();
+  createEffect(() => {
+    const theme = settings()?.theme;
+    if (!theme || props.panes) return;
+    void getCurrentWindow()
+      .setTheme(theme === "system" ? null : theme)
+      .catch(() => {});
+  });
   onMount(async () => {
-    const stop = [
-      on("browser:tab", (state) => setRuntime(state.id, state)),
+    const stops = [
+      attachBrowserEvents(),
       on("browser:shortcut", ({ combo }) => void runCombo(combo)),
+      on(
+        "browser:capture",
+        (capture) => void attempt("Couldn't keep that passage", () => keep(capture)),
+      ),
+      on("app:closing", () => {
+        void Promise.allSettled([flushAll(), flushSession()]).then(() => call("app_quit"));
+      }),
     ];
     onCleanup(() => {
-      for (const s of stop) void s.then((off) => off());
+      for (const s of stops) void s.then((off) => off());
     });
-    try {
-      const [loaded, projects] = await Promise.all([call("settings_load"), call("workspace_list")]);
+    await attempt("Couldn't load your projects", async () => {
+      const [loaded, projects, repaired] = await Promise.all([
+        call("settings_load"),
+        call("workspace_list"),
+        call("storage_recovery"),
+      ]);
       setSettings(loaded);
       setWorkspaces(projects);
-      const open = import.meta.env.DEV && new URLSearchParams(location.search).has("open");
-      if (open && workspaces()[0]) await openWorkspace(workspaces()[0] as (typeof projects)[0]);
-    } finally {
-      setReady(true);
-    }
+      if (repaired) showToast(repaired, { error: true });
+      if (import.meta.env.DEV && props.panes && new URLSearchParams(location.search).has("open")) {
+        if (projects[0]) await openWorkspace(projects[0]);
+      }
+    });
+    setReady(true);
+    requestAnimationFrame(() => void call("app_ready").catch(() => {}));
   });
   return (
-    <Show when={ready()}>
-      <Show
-        when={workspace()}
-        fallback={<Greeting actions={actions} onSettings={() => setSettingsOpen(true)} />}
-      >
-        <Shell panes={props.panes} actions={actions} onSettings={() => setSettingsOpen(true)} />
+    <>
+      <Show when={ready()}>
+        <Show
+          when={workspace()}
+          fallback={<Greeting actions={actions} onSettings={() => setSettingsOpen(true)} />}
+        >
+          <Shell
+            panes={props.panes ?? realPanes}
+            actions={actions}
+            onSettings={() => setSettingsOpen(true)}
+          />
+        </Show>
+        <SettingsDialog open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
       </Show>
-      <SettingsDialog open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
       <MenuHost />
       <ToastHost />
-    </Show>
+    </>
   );
 }
