@@ -1,10 +1,10 @@
-import type { Layout, PanelState, SessionState } from "./contracts";
+import type { BuildTool, Layout, PanelState, SessionState } from "./contracts";
 
 const panels: Record<Layout, PanelState> = {
   browse: {
     rail: 220,
     railOpen: true,
-    right: 380,
+    right: 420,
     rightPanel: null,
     bottom: 240,
     bottomOpen: false,
@@ -13,7 +13,7 @@ const panels: Record<Layout, PanelState> = {
   research: {
     rail: 220,
     railOpen: true,
-    right: 400,
+    right: 540,
     rightPanel: "notebook",
     bottom: 240,
     bottomOpen: false,
@@ -23,10 +23,10 @@ const panels: Record<Layout, PanelState> = {
     rail: 240,
     railOpen: true,
     right: 420,
-    rightPanel: "agent",
+    rightPanel: null,
     bottom: 260,
-    bottomOpen: true,
-    split: 0.55,
+    bottomOpen: false,
+    split: 0.5,
   },
 };
 
@@ -36,13 +36,15 @@ export function defaultSession(): SessionState {
     layout: "browse",
     activeTabId: null,
     splitTabId: null,
+    threadId: null,
+    openNotebookId: null,
     openNoteId: null,
+    notebookFull: false,
     openFiles: [],
     activeFile: null,
     previewUrl: null,
-    composer: { text: "", attachments: [], detachedRunId: null },
     drafts: {},
-    buildView: { main: "browser", side: null },
+    buildTool: null,
     panels: structuredClone(panels),
   };
 }
@@ -61,34 +63,32 @@ function clamp(value: unknown, key: keyof typeof LIMITS, fallback: number): numb
     : fallback;
 }
 
+const TOOLS: BuildTool[] = ["browser", "files", "editor", "changes", "terminal", "preview"];
+
 /** Restores saved state, repairing anything missing or out of range. */
 export function normalizeSession(saved: Partial<SessionState> | null): SessionState {
   const base = defaultSession();
   if (saved?.version !== 1) return base;
+  const known = Object.keys(base) as (keyof SessionState)[];
   const merged: SessionState = {
     ...base,
-    ...saved,
-    composer: {
-      text: saved.composer?.text ?? "",
-      attachments: saved.composer?.attachments ?? [],
-      detachedRunId: saved.composer?.detachedRunId ?? null,
-    },
+    // Fields from earlier versions are dropped here.
+    ...Object.fromEntries(known.filter((k) => k in saved).map((k) => [k, saved[k]])),
     drafts: saved.drafts ?? {},
     openFiles: saved.openFiles ?? [],
     panels: base.panels,
   };
   if (!(merged.layout in base.panels)) merged.layout = "browse";
   if (merged.splitTabId === merged.activeTabId) merged.splitTabId = null;
-  const views = ["browser", "editor", "preview"];
-  const { main, side } = { ...base.buildView, ...saved.buildView };
-  merged.buildView = {
-    main: views.includes(main) ? main : "browser",
-    side: side && side !== main && views.includes(side) ? side : null,
-  };
+  if (!TOOLS.includes(merged.buildTool as BuildTool)) merged.buildTool = null;
   for (const layout of Object.keys(base.panels) as Layout[]) {
     const from = { ...base.panels[layout], ...saved.panels?.[layout] };
     merged.panels[layout] = {
       ...from,
+      rightPanel:
+        layout !== "build" && (from.rightPanel === "notebook" || from.rightPanel === "agent")
+          ? from.rightPanel
+          : null,
       rail: clamp(from.rail, "rail", base.panels[layout].rail),
       right: clamp(from.right, "right", base.panels[layout].right),
       bottom: clamp(from.bottom, "bottom", base.panels[layout].bottom),

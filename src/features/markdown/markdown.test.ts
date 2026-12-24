@@ -29,3 +29,26 @@ describe("renderMarkdown", () => {
     expect(html).toContain("remote");
   });
 });
+
+describe("citations", () => {
+  const cite = (id: string) =>
+    id === "S1.p2" || id === "abc123" ? { number: 1, label: 'A "quoted" <b>title</b>' } : null;
+
+  it("turns ids that exist into markers and names the ones that do not", () => {
+    const html = renderMarkdown("It closes [S1.p2, S9.p9]. Noted.[^abc123]", cite);
+    expect(html.match(/href="nagi:cite\//g)).toHaveLength(2);
+    expect(html).toContain("unknown source");
+    expect(html).not.toContain("<b>title");
+  });
+
+  it("leaves citations in code alone", () => {
+    expect(renderMarkdown("`a[S1.p2]`", cite)).toContain("a[S1.p2]");
+  });
+
+  it("only allows Nagi's own two kinds of inner link", () => {
+    const html = renderMarkdown("[a](nagi:note/123) [b](nagi:run/123) [c](nagi:cite/../x)");
+    expect(html).toContain('href="nagi:note/123"');
+    expect(html).not.toContain('href="nagi:run');
+    expect(html).not.toContain('href="nagi:cite/..');
+  });
+});

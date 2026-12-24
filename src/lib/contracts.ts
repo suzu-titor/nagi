@@ -43,6 +43,8 @@ export interface SessionState {
   /** Null shows the notebook library. */
   openNotebookId: string | null;
   openNoteId: string | null;
+  /** The notebook covers the page instead of sitting beside it. */
+  notebookFull: boolean;
   openFiles: string[];
   activeFile: string | null;
   previewUrl: string | null;
@@ -102,18 +104,8 @@ export interface PageSource extends NoteSource {
 }
 
 export type CoverSymbol =
-  | "wave"
-  | "leaf"
-  | "lamp"
-  | "compass"
-  | "flask"
-  | "book"
-  | "gear"
-  | "star"
-  | "house"
-  | "pencil";
-export type CoverColor =
-  "sand" | "blue" | "rose" | "green" | "violet" | "amber" | "slate" | "teal";
+  "wave" | "leaf" | "lamp" | "compass" | "flask" | "book" | "gear" | "star" | "house" | "pencil";
+export type CoverColor = "sand" | "blue" | "rose" | "green" | "violet" | "amber" | "slate" | "teal";
 
 export interface Notebook {
   id: string;

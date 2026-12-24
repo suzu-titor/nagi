@@ -1,4 +1,4 @@
-import type { ContextAttachment, Note, NoteSource } from "../../lib/contracts";
+import type { ContextAttachment, Note, PageSource } from "../../lib/contracts";
 import {
   charCount,
   MAX_ATTACHMENT_CHARS,
@@ -7,7 +7,8 @@ import {
   MAX_SOURCE_TITLE_CHARS,
   MAX_SOURCE_URL_CHARS,
   MAX_TITLE_CHARS,
-} from "./limits";
+} from "../notebook/limits";
+import { contextKey } from "./turn";
 
 export const ATTACHMENT_MIME = "application/x-nagi-context-attachment";
 
@@ -19,54 +20,32 @@ function isBoundedString(value: unknown, max: number): value is string {
   return typeof value === "string" && charCount(value) <= max;
 }
 
-function parseSource(value: unknown): NoteSource | null | undefined {
-  if (value === null) return null;
-  if (!isRecord(value)) return undefined;
-  if (!isBoundedString(value.url, MAX_SOURCE_URL_CHARS)) return undefined;
-  if (!isBoundedString(value.title, MAX_SOURCE_TITLE_CHARS)) return undefined;
-  if (typeof value.capturedAt !== "number" || !Number.isFinite(value.capturedAt)) return undefined;
-  return { url: value.url, title: value.title, capturedAt: value.capturedAt };
+function parseSources(value: unknown): PageSource[] | null {
+  if (!Array.isArray(value) || value.length > 200) return null;
+  const sources: PageSource[] = [];
+  for (const s of value) {
+    if (!isRecord(s)) return null;
+    if (typeof s.id !== "string" || !/^[a-z0-9]{6,12}$/.test(s.id)) return null;
+    if (!isBoundedString(s.url, MAX_SOURCE_URL_CHARS)) return null;
+    if (!isBoundedString(s.title, MAX_SOURCE_TITLE_CHARS)) return null;
+    if (typeof s.capturedAt !== "number" || !Number.isFinite(s.capturedAt)) return null;
+    const excerpt = s.excerpt ?? null;
+    if (excerpt !== null && !isBoundedString(excerpt, 2_000)) return null;
+    sources.push({ id: s.id, url: s.url, title: s.title, capturedAt: s.capturedAt, excerpt });
+  }
+  return sources;
 }
 
+/** Notes are the only thing that can be dragged. */
 function parseAttachment(value: unknown): ContextAttachment | null {
-  if (!isRecord(value)) return null;
+  if (!isRecord(value) || value.kind !== "note") return null;
   if (!isBoundedString(value.id, 80) || value.id.length === 0) return null;
   if (!isBoundedString(value.title, MAX_TITLE_CHARS)) return null;
   if (!isBoundedString(value.content, MAX_ATTACHMENT_CHARS)) return null;
-
-  if (value.kind === "note") {
-    const source = parseSource(value.source);
-    if (source === undefined) return null;
-    return {
-      kind: "note",
-      id: value.id,
-      title: value.title,
-      content: value.content,
-      source,
-    };
-  }
-  if (value.kind === "file") {
-    if (!isBoundedString(value.path, 1_024) || value.path.length === 0) return null;
-    return {
-      kind: "file",
-      id: value.id,
-      title: value.title,
-      path: value.path,
-      content: value.content,
-    };
-  }
-  if (value.kind === "selection") {
-    const source = parseSource(value.source);
-    if (!source) return null;
-    return {
-      kind: "selection",
-      id: value.id,
-      title: value.title,
-      content: value.content,
-      source,
-    };
-  }
-  return null;
+  const sources = parseSources(value.sources);
+  if (!sources) return null;
+  const { id, title, content } = value as { id: string; title: string; content: string };
+  return { kind: "note", id, title, content, sources };
 }
 
 export function noteToAttachment(note: Note): ContextAttachment {
@@ -75,7 +54,7 @@ export function noteToAttachment(note: Note): ContextAttachment {
     id: note.id,
     title: note.title.trim() || "Untitled",
     content: note.body,
-    source: note.source,
+    sources: note.sources,
   };
 }
 
@@ -111,9 +90,9 @@ export function withAttachment(
   all: readonly ContextAttachment[],
   next: ContextAttachment,
 ): { attachments: ContextAttachment[]; problem?: string } {
-  const key = attachmentKey(next);
+  const key = contextKey(next);
   // Attaching again brings in the newer text.
-  const at = all.findIndex((item) => attachmentKey(item) === key);
+  const at = all.findIndex((item) => contextKey(item) === key);
   if (at >= 0) return { attachments: all.map((item, i) => (i === at ? next : item)) };
   if (all.length >= MAX_ATTACHMENTS) {
     return {
@@ -122,8 +101,4 @@ export function withAttachment(
     };
   }
   return { attachments: [...all, next] };
-}
-
-export function attachmentKey(attachment: ContextAttachment): string {
-  return `${attachment.kind}:${attachment.id}`;
 }

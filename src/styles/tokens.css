@@ -27,6 +27,28 @@
 
   --focus: #1463e6;
 
+  /* A passage that a citation points to. */
+  --marked: #ffe08a;
+  --marked-ink: #1f1f1e;
+
+  /* Notebook covers, each with an ink that reads on it. The same in both themes. */
+  --cover-sand: #d3ab84;
+  --cover-sand-ink: #3d2813;
+  --cover-blue: #2b72a8;
+  --cover-blue-ink: #eef7ff;
+  --cover-rose: #bd3f61;
+  --cover-rose-ink: #fff0f3;
+  --cover-green: #2f7a53;
+  --cover-green-ink: #ecfbf2;
+  --cover-violet: #745ab0;
+  --cover-violet-ink: #f6f1ff;
+  --cover-amber: #d9992b;
+  --cover-amber-ink: #3a2502;
+  --cover-slate: #56616f;
+  --cover-slate-ink: #f1f5f9;
+  --cover-teal: #1f7777;
+  --cover-teal-ink: #eafbfa;
+
   /*
    * Floating controls are cool graphite in both themes: lighter at the top, with
    * a hairline that catches the light above and fades down the sides.
@@ -54,12 +76,14 @@
 
   --font-ui: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --font-code: "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
-  /* Identity and greetings only. */
+  /* Greetings, notebook titles, and anything quoted from a page. */
   --font-serif: "Newsreader Variable", Georgia, serif;
 
   --text-s: 12px;
   --text-m: 13px;
   --text-l: 15px;
+  /* Replies and notes, which are read rather than scanned. */
+  --read: 15px / 1.65 var(--font-ui);
   --space: 4px;
   --radius-s: 6px;
   --radius-m: 10px;
@@ -92,6 +116,8 @@
   --accent-hover: #2464dd;
   --on-accent: #ffffff;
   --focus: #8ab5ff;
+  --marked: #6b5718;
+  --marked-ink: #fff6d9;
   --danger: #ff9a90;
   --added: #7fd09b;
   --removed: #ff9a90;
