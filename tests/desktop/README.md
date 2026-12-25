@@ -22,7 +22,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `restart.mjs`    | A CLI that reports tools, noise, crashes, sign-out, a killed app                                                               | yes               |
 | `upgrade.mjs`    | A copy of an old database keeps notes and runs (`NAGI_OLD_DB`, default `.local/fixtures/cycle1.db`)                            | no runs           |
 | `keyboard.mjs`   | Keyboard-only use and accessible names at two widths                                                                           | yes               |
-| `failures.mjs`   | Offline, refused addresses, no assistant installed, damaged database                                                           | no runs           |
+| `failures.mjs`   | Offline, a password prompt, refused addresses, no assistant, damaged data                                                       | no runs           |
 | `check-cli.mjs`  | The simulated CLI itself. Needs no app                                                                                         | it is the subject |
 
 Selectors for the window around the conversation are in `ui.mjs`.
