@@ -148,6 +148,31 @@ const SCROLL_TRACKER: &str = r#"(() => {
   }, { passive: true });
 })()"#;
 
+/// How long a page that is still growing is tried again.
+const RETURNING: Duration = Duration::from_secs(5);
+/// Returns a page to where it was left. A page that is still growing is tried
+/// again for a few seconds; a reader who has already moved is left alone.
+fn return_to(scroll: f64) -> String {
+    format!(
+        r#"(() => {{
+  if (scrollY > 0 && !location.hash) return;
+  const until = Date.now() + {};
+  let moved = false;
+  const heard = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  const stop = () => {{ moved = true; for (const e of heard) removeEventListener(e, stop, true); }};
+  for (const e of heard) addEventListener(e, stop, {{ capture: true, passive: true }});
+  const go = () => {{
+    if (moved) return;
+    scrollTo({{ top: {scroll}, behavior: 'instant' }});
+    if (Math.abs(scrollY - {scroll}) > 1 && Date.now() < until) setTimeout(go, 100);
+    else stop();
+  }};
+  go();
+}})()"#,
+        RETURNING.as_millis()
+    )
+}
+
 pub(super) fn set_dark(w: &Webview, dark: bool) -> Result<()> {
     dispatch(w, move |_, core| scheme(&core, dark))
 }
@@ -886,6 +911,14 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
                 if let (Some(s), Some(a)) = (sender, args) {
+                    // A new view opens on about:blank, which may finish after this is
+                    // listening. That is not the page: it must not use up the place to
+                    // return to, nor count as loaded or visited.
+                    let mut uri = PWSTR::null();
+                    s.Source(&mut uri)?;
+                    if web_url(&take_pwstr(uri)).is_err() {
+                        return Ok(());
+                    }
                     let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                     a.WebErrorStatus(&mut status)?;
                     let mut scroll = 0.;
@@ -894,7 +927,8 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         p.loading = false;
                         if status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN {
                             succeeded = true;
-                            scroll = std::mem::take(&mut p.restore)
+                            scroll = std::mem::take(&mut p.restore);
+                            p.returning = (scroll > 0.).then(|| Instant::now() + RETURNING);
                         } else if !matches!(
                             status,
                             COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
@@ -909,8 +943,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         record_history_visit(&handle, &tab, instance);
                     }
                     if scroll > 0. {
-                        let js =
-                            windows_core::HSTRING::from(format!("window.scrollTo(0,{scroll})"));
+                        let js = windows_core::HSTRING::from(return_to(scroll));
                         s.ExecuteScript(&js, None)?;
                     }
                 }

@@ -81,24 +81,51 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
 
   await scenario("a page keeps its place when its tab or Nagi closes", async () => {
     await inProject({ agent: false });
-    const guide = () => run.app.page((p) => p.url() === docs.guide, "the page");
-    const place = (y) =>
-      until(async () => (await (await guide()).evaluate(() => scrollY)) === y, `the page at ${y}`);
-    await ui().locator("#nagi-address").fill(docs.guide);
-    await ui().keyboard.press("Enter");
-    await until(async () => {
-      await (await guide()).evaluate(() => scrollTo(0, 900));
-      return (await guide()).evaluate(() => document.readyState === "complete" && scrollY === 900);
-    }, "the page to load");
-    await ui().locator("#nagi-address").focus();
-    await ui().keyboard.press("Control+w");
-    await until(async () => (await run.app.pages()).every((p) => p.url() !== docs.guide), "closed");
-    await ui().keyboard.press("Control+Shift+t");
-    await place(900);
-    await (await guide()).evaluate(() => scrollTo(0, 1500));
+    const shown = (url) => run.app.page((p) => p.url() === url, "the page");
+    const place = (url, y) =>
+      until(
+        async () => (await (await shown(url)).evaluate(() => scrollY)) === y,
+        `the page at ${y}`,
+      );
+    const scrollTo = (url, y) =>
+      until(async () => {
+        const page = await shown(url);
+        await page.evaluate((to) => window.scrollTo(0, to), y);
+        return page.evaluate((to) => document.readyState === "complete" && scrollY === to, y);
+      }, "the page to scroll");
+    const reopen = async (url) => {
+      await ui().locator("#nagi-address").focus();
+      await ui().keyboard.press("Control+w");
+      await until(async () => (await run.app.pages()).every((p) => p.url() !== url), "closed");
+      await ui().keyboard.press("Control+Shift+t");
+    };
+    const go = async (url) => {
+      await ui().locator("#nagi-address").fill(url);
+      await ui().keyboard.press("Enter");
+      await shown(url);
+    };
+    await go(docs.ferry);
+    await go(docs.guide);
+    // Several times over, since a new page's empty start may or may not be heard.
+    for (const y of [900, 300, 1200, 700]) {
+      await scrollTo(docs.guide, y);
+      await reopen(docs.guide);
+      await place(docs.guide, y);
+    }
+    // The address that is already open, entered again, is a reload.
+    const asked = docs.asked.length;
+    await go(docs.guide);
+    await until(() => docs.asked.length > asked, "the page to be asked for again");
+    await sleep(500);
+    await place(docs.guide, 700);
+    await go(docs.growing);
+    await scrollTo(docs.growing, 1100);
+    await reopen(docs.growing);
+    await place(docs.growing, 1100);
+    await scrollTo(docs.growing, 1500);
     assert.equal(await run.close(), 0);
     await inProject({ agent: false });
-    await place(1500);
+    await place(docs.growing, 1500);
   });
 
   await scenario("a file address is refused", async () => {

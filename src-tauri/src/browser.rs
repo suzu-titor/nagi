@@ -286,6 +286,9 @@ struct Runtime {
     favicon_gen: u64,
     #[serde(skip)]
     restore: f64,
+    /// Until then the page is being returned to its place.
+    #[serde(skip)]
+    returning: Option<Instant>,
     #[serde(skip)]
     last_history_url: Option<String>,
 }
@@ -313,6 +316,7 @@ impl Runtime {
             discardable: false,
             favicon_gen: 0,
             restore: t.scroll_y,
+            returning: None,
             last_history_url: None,
         }
     }
@@ -324,6 +328,11 @@ impl Runtime {
             self.loading || self.audible || self.suspending.is_some(),
             self.discardable && !self.preview,
         )
+    }
+    /// Whether a scroll position is one the reader chose. A page that is loading,
+    /// or still being returned to its place, stands at the top by itself.
+    fn chosen(&self, scroll_y: f64, now: Instant) -> bool {
+        scroll_y > 0. || !(self.loading || self.returning.is_some_and(|end| now < end))
     }
     fn wake(&mut self, show: bool) {
         if show {
@@ -587,9 +596,11 @@ pub(super) fn record_scroll_push(
     let state = app.state::<Browser>();
     let ok = {
         let pages = state.pages();
-        pages
-            .get(id)
-            .is_some_and(|p| p.instance == instance && same_origin(&p.url, &url))
+        pages.get(id).is_some_and(|p| {
+            p.instance == instance
+                && same_origin(&p.url, &url)
+                && p.chosen(scroll_y, Instant::now())
+        })
     };
     if ok {
         state.enqueue_write(
@@ -740,14 +751,21 @@ fn save_scroll(app: &AppHandle, id: &str) -> mpsc::Receiver<()> {
                 return;
             };
             let Ok(url) = web_url(&href) else { return };
-            app.state::<Browser>().enqueue_write(
-                &app,
-                WriteOp::Scroll {
-                    id: id.clone(),
-                    url: url.into(),
-                    scroll_y: y.clamp(0., 1e9),
-                },
-            );
+            let state = app.state::<Browser>();
+            let chosen = state
+                .pages()
+                .get(&id)
+                .is_none_or(|p| p.chosen(y, Instant::now()));
+            if chosen {
+                state.enqueue_write(
+                    &app,
+                    WriteOp::Scroll {
+                        id: id.clone(),
+                        url: url.into(),
+                        scroll_y: y.clamp(0., 1e9),
+                    },
+                );
+            }
             let _ = done.send(());
         });
     }
@@ -1148,6 +1166,16 @@ pub fn browser_navigate(app: AppHandle, id: String, url: String) -> Result<()> {
             page.wake(false);
         }
         native::action(&w, native::Action::Resume)?;
+        // The address that is already open is a reload to the reader, who keeps
+        // their place. An address with a # names a place of its own.
+        if t.url == url.as_str() && url.fragment().is_none() {
+            let _ = save_scroll(&app, &id).recv_timeout(Duration::from_millis(300));
+            b.flush();
+            let place = tab(&store, &id)?.scroll_y;
+            if let Some(page) = b.pages().get_mut(&id) {
+                page.restore = place;
+            }
+        }
         w.navigate(url)?
     } else {
         b.flush();
@@ -1511,8 +1539,7 @@ mod tests {
         assert_eq!(row, ("https://b.invalid/".into(), "B final".into(), 42.0));
     }
 
-    #[test]
-    fn suspend_show_and_close_guard_lifecycle() {
+    fn runtime() -> Runtime {
         let t = Tab {
             id: "t1".into(),
             workspace_id: "w".into(),
@@ -1524,7 +1551,12 @@ mod tests {
             last_active_at: 1,
             preview: false,
         };
-        let mut page = Runtime::new(&t, 1);
+        Runtime::new(&t, 1)
+    }
+
+    #[test]
+    fn suspend_show_and_close_guard_lifecycle() {
+        let mut page = runtime();
         page.loading = false;
         let hidden = page.hidden;
         let g1 = page.begin_suspend(hidden, true).unwrap();
@@ -1558,6 +1590,21 @@ mod tests {
         }
         assert!(!browser.is_closing("t1"));
         assert!(browser.next_instance() < browser.next_instance());
+    }
+
+    #[test]
+    fn a_page_that_is_loading_or_returning_does_not_lose_its_place() {
+        let now = Instant::now();
+        let mut page = runtime();
+        page.loading = true;
+        assert!(!page.chosen(0., now));
+        assert!(page.chosen(40., now));
+        page.loading = false;
+        page.returning = Some(now + Duration::from_secs(1));
+        assert!(!page.chosen(0., now));
+        assert!(page.chosen(0., now + Duration::from_secs(2)));
+        page.returning = None;
+        assert!(page.chosen(0., now));
     }
 
     #[test]

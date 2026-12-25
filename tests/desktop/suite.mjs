@@ -235,6 +235,11 @@ export function site() {
       `<p>A stone sill lies across the harbour mouth.</p><p id="passage">${PASSAGE}</p><p>If the pier gauge disagrees with the timetable, believe the gauge.</p>${filler}`,
     ),
     "/ferry": html("Ferry office", `<p id="passage">${OTHER}</p>${filler}`),
+    // Its length arrives after it has loaded, as on pages that fetch their text.
+    "/growing": html(
+      "Tide tables",
+      `<p>Loading.</p><script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", '${filler}'), 900)</script>`,
+    ),
     "/replaced": html("Harbour notice", `<p id="passage">${REPLACED}</p>`),
     "/tricks": html("Bridge notice", tricks()),
     "/lying": html(
@@ -270,6 +275,7 @@ export function site() {
       done({
         guide: `${origin}/guide`,
         ferry: `${origin}/ferry`,
+        growing: `${origin}/growing`,
         replaced: `${origin}/replaced`,
         lying: `${origin}/lying`,
         locked: `${origin}/locked`,
