@@ -9,9 +9,7 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 /// What the application rail shares with tabs.
-pub(crate) use native::{
-    page_error, read_stream_capped, scheme, set_memory_low, snapshot,
-};
+pub(crate) use native::{page_error, read_stream_capped, scheme, set_memory_low, snapshot};
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

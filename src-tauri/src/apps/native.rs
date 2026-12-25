@@ -480,13 +480,9 @@ pub(super) fn install(
                 if down(VK_LWIN) || down(VK_RWIN) || altgr {
                     return Ok(());
                 }
-                if let Some(combo) = crate::keys::combo_name(
-                    key,
-                    down(VK_CONTROL),
-                    down(VK_SHIFT),
-                    down(VK_MENU),
-                )
-                .filter(|combo| a.state::<crate::keys::Forwarded>().has(combo))
+                if let Some(combo) =
+                    crate::keys::combo_name(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
+                        .filter(|combo| a.state::<crate::keys::Forwarded>().has(combo))
                 {
                     args.SetHandled(true)?;
                     let _ = a.emit_to(
