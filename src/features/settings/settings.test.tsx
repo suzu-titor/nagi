@@ -317,6 +317,13 @@ describe("keyboard shortcuts", () => {
     await waitFor(() => expect(saved()?.keys).toEqual({ closeTab: null, newTab: "ctrl+w" }));
   });
 
+  it("puts one action back and leaves the other changes alone", async () => {
+    start({ keys: { newTab: "f8", closeTab: "f7" } });
+    openSettings("keyboard");
+    fireEvent.click(screen.getByRole("button", { name: "Reset the keys for New tab" }));
+    await waitFor(() => expect(saved()?.keys).toEqual({ closeTab: "f7" }));
+  });
+
   it("refuses keys that typing needs, and resets everything", async () => {
     start({ keys: { newTab: "ctrl+shift+y" } });
     openSettings("keyboard");
