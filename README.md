@@ -28,6 +28,14 @@
 - **Your layout.** Tabs left, right or on top, apps in a rail on either side, two pages side
   by side, and themes you can make and share as plain files.
 
+## You Time
+
+![You Time: a new tab with the time, and in the corner how many agents still work](docs/readme/you-time.webp)
+
+Browse apart from your work, with tabs of its own. Agents and research go on in the
+background. The corner says how many are running, and opens to show what each one is doing
+and which one needs you. One click takes you back to where you were.
+
 ## Research
 
 ![The home of Research, with a question field and three notebooks lying open beside their covers](docs/readme/research.webp)
@@ -58,9 +66,18 @@ and if you choose a place, it rains and snows when it does there.
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
 telemetry of its own. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
-already use. Nagi itself asks only for two things: filter lists for the ad blocker, and the
-weather if you chose a place. Suggestions as you type come from your own history.
+already use. Nagi itself asks only for three things: filter lists for the ad
+blocker, whether a newer version is out, and the weather if you chose a place. Suggestions as you type come from your own history.
 [The security notes](docs/SECURITY.md) say what is and is not protected.
+
+## Install and update
+
+[Download the installer](https://github.com/suzu-titor/nagi/releases/latest) and run it. It is
+not signed with a Windows certificate yet, so Windows asks before it runs: choose
+**More info**, then **Run anyway**. Windows 11 already has the WebView2 runtime it needs.
+
+Nagi asks GitHub once a day whether a newer version is out, and tells you. **Settings**,
+**General** installs it, or turns the question off.
 
 ## Build it yourself
 
@@ -150,7 +167,8 @@ the first start after a reboot will be slower.
   reopen its source after a restart.
 - Notes, conversations and sessions are stored unencrypted in your Windows
   profile.
-- There is no automatic update.
+- A new version is only installed when you choose it, and the agents still working then
+  are stopped.
 
 </details>
 
