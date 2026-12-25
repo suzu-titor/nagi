@@ -703,3 +703,105 @@
     outline: 2px solid Highlight;
   }
 }
+
+/*
+ * A page drawn out from behind its cover. It is a picture, so everything in it is measured in
+ * parts of its own width, the words too.
+ */
+.out {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 100 / 80;
+  container-type: inline-size;
+  text-align: left;
+}
+.out-book {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 51%;
+}
+.out-page {
+  position: absolute;
+  top: 2cqi;
+  right: 0;
+  width: 58cqi;
+  height: 73cqi;
+  padding: 6cqi 4.5cqi 0 14.5cqi;
+  overflow: hidden;
+  border-radius: 1px 3px 3px 1px;
+  background: var(--raised);
+  box-shadow:
+    0 0 0 0.5px var(--paper-line),
+    var(--book-shadow);
+  color: var(--ink-2);
+  font: 400 2.9cqi / 1.5 var(--font-read);
+}
+.out-page[data-font="serif"] {
+  font: 400 3.3cqi / 1.42 var(--font-serif);
+}
+/* The page goes on: its last lines fade and are not cut through a word. */
+.out-ink {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6cqi;
+  height: 100%;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 72%, transparent 97%);
+}
+.out-ink > * {
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.out-ink > b {
+  color: var(--ink);
+  font: 500 5.4cqi / 1.12 var(--font-serif);
+  letter-spacing: -0.01em;
+}
+.out-ink > b:empty {
+  display: none;
+}
+.out-ink > [data-kind="heading"] {
+  margin-top: 1cqi;
+  color: var(--ink);
+  font-weight: 650;
+}
+.out-ink > [data-kind="list"] {
+  position: relative;
+  margin-top: -1cqi;
+  padding-left: 3cqi;
+}
+.out-ink > [data-kind="list"]::before {
+  content: "";
+  position: absolute;
+  top: 1.8cqi;
+  left: 0.6cqi;
+  width: 0.9cqi;
+  height: 0.9cqi;
+  border-radius: 50%;
+  background: currentcolor;
+}
+/* A passage that was kept from somewhere. */
+.out-ink > [data-kind="quote"] {
+  width: fit-content;
+  padding: 0.6cqi 1.4cqi;
+  border-radius: 1cqi;
+  background: var(--mark-amber);
+  color: var(--ink);
+  font-family: var(--font-serif);
+}
+.out-ink > [data-kind="code"] {
+  font-family: var(--font-code);
+}
+:is(a, button):hover .out-page {
+  transform: translate(2cqi, -1cqi);
+}
+:is(a, button):hover .out .book {
+  transform: translateY(-2px);
+}
+@media (forced-colors: active) {
+  .out-page {
+    border: 1px solid;
+  }
+}

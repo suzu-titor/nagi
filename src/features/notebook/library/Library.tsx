@@ -1,17 +1,16 @@
 import { createSignal, Show } from "solid-js";
 import type { Notebook } from "../../../lib/contracts";
-import { Button, Dialog, Icon, IconButton, Segmented } from "../../../ui";
+import { Button, Icon, IconButton, Segmented } from "../../../ui";
 import {
   type Cover as CoverChoice,
   createNotebook,
   deleteNotebook,
   exportPages,
-  nameOf,
   notebooks,
   tell,
   updateNotebook,
 } from "../pages";
-import { count } from "./dates";
+import { DeleteBook } from "./BookDialogs";
 import { NotebookDialog } from "./NotebookDialog";
 import { Results } from "./Results";
 import { Shelf, type View } from "./Shelf";
@@ -192,26 +191,11 @@ export function Library(props: {
       </div>
       <Show when={deleting()} keyed>
         {({ book, at }) => (
-          <Dialog
-            open
-            title="Delete this notebook?"
+          <DeleteBook
+            book={book}
             onClose={() => setDeleting(null)}
-            footer={
-              <>
-                <Button kind="quiet" autofocus onClick={() => setDeleting(null)}>
-                  Keep it
-                </Button>
-                <Button kind="danger" onClick={() => void remove(book, at)}>
-                  Delete notebook
-                </Button>
-              </>
-            }
-          >
-            <p>
-              “{nameOf(book)}” will be deleted with its {count(book.pages)}. You can undo it for a
-              few seconds.
-            </p>
-          </Dialog>
+            onDelete={() => void remove(book, at)}
+          />
         )}
       </Show>
       <Show when={editing()} keyed>
