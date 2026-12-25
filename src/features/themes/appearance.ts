@@ -86,6 +86,7 @@ export function useAppearance(): void {
       motion: now.motion,
       density: now.density,
       solid: solidly(),
+      backdrop: theme.backdrop.length > 0,
       css: rule(themeVars(theme, now, solidly())),
     };
   });
@@ -108,6 +109,7 @@ export function useAppearance(): void {
       root.dataset.motion = next.motion;
       root.dataset.density = next.density;
       root.toggleAttribute("data-solid", next.solid);
+      root.toggleAttribute("data-backdrop", next.backdrop);
       const style = sheet();
       if (style.textContent !== next.css) style.textContent = next.css;
       const computed = getComputedStyle(root);

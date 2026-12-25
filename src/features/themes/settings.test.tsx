@@ -100,6 +100,15 @@ describe("choosing a theme", () => {
     expect(styles()).toContain("--surface:#201915;");
   });
 
+  it("puts a theme's gradient behind the new tab page, and only if it has one", async () => {
+    start();
+    fireEvent.click(radios("When Windows is light").getByRole("radio", { name: "Sakura" }));
+    await waitFor(() => expect(document.documentElement.hasAttribute("data-backdrop")).toBe(true));
+    expect(styles()).toContain("--backdrop:linear-gradient(#bca8cc, #eabcc6, #f8ded5);");
+    fireEvent.click(radios("When Windows is light").getByRole("radio", { name: "Paper" }));
+    await waitFor(() => expect(document.documentElement.hasAttribute("data-backdrop")).toBe(false));
+  });
+
   it("moves with the arrow keys", async () => {
     start();
     const first = radios("When Windows is light").getByRole("radio", { name: "Nagi Light" });

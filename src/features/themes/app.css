@@ -54,3 +54,17 @@
     min-height: calc(28px + var(--row-step) / 2);
   }
 }
+
+/* A theme's gradient on the new tab page. Weighs nothing, so the page's own rules win. */
+:where(:root[data-backdrop]) :where(.nt) {
+  background: var(--backdrop);
+  /* Or it would square off the sheet it lies on. */
+  border-radius: inherit;
+  corner-shape: inherit;
+}
+/* Words lying on it take the one ink that reads on every colour of the gradient. */
+:where(:root[data-backdrop]) :where(.nt-clock, .nt-sites) {
+  --ink: var(--backdrop-ink);
+  --ink-2: var(--backdrop-ink);
+  --ink-3: var(--backdrop-ink);
+}
