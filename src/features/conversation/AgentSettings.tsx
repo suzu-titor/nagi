@@ -188,6 +188,13 @@ export function AgentSettings() {
         </Show>
       </Group>
       <Group title="Conversations">
+        <Toggle
+          label="Tell me when a conversation finishes"
+          note="Also when one fails or needs permission. Never about the one you are looking at. While Nagi is behind other windows, Windows shows it too."
+          also="notification notice alert toast done"
+          on={ai().notices}
+          set={(notices) => save({ notices })}
+        />
         <Choice
           label="Settle quiet conversations"
           note="Never those that are pinned, unread or waiting for you. A new message brings one back."

@@ -33,7 +33,7 @@ export {
   samePage,
   stopReveal,
 } from "./reveal";
-export { keepUnread } from "./seen";
+export { conversationInSight, keepUnread } from "./seen";
 export {
   activeRun,
   addCapture,

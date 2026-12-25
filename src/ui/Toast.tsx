@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { IconButton } from "./Button";
 import { leave } from "./motion";
 
@@ -11,6 +11,8 @@ interface ToastState {
    * same key, and any other message only goes in front of it for a while.
    */
   key?: string;
+  /** While this is true nobody is there to read it, so its time does not run. */
+  hold?: () => boolean;
 }
 
 /** The last one shows. Only messages with a key wait behind it. */
@@ -22,7 +24,7 @@ const SHOWN_LONGER = 9000;
 /** Returns whether the message can still be used. */
 export function showToast(
   message: string,
-  options: { action?: ToastState["action"]; error?: boolean; key?: string } = {},
+  options: Partial<Omit<ToastState, "message">> = {},
 ): () => boolean {
   const next = { ...options, message, error: options.error ?? false };
   setToasts((all) => [...all.filter((t) => t.key && t.key !== next.key), next]);
@@ -38,10 +40,11 @@ function Capsule(props: { toast: ToastState }) {
   const hold = () => clearTimeout(timer);
   const start = () => {
     hold();
+    if (props.toast.hold?.()) return;
     const longer = props.toast.error || props.toast.key;
     timer = setTimeout(dismissToast, longer ? SHOWN_LONGER : SHOWN);
   };
-  start();
+  createEffect(start);
   onCleanup(hold);
   onCleanup(() => leave(root, { opacity: 0, translate: "0 -4px" }));
   return (
