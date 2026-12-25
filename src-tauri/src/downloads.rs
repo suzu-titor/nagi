@@ -576,7 +576,9 @@ mod platform {
                 } else {
                     String::new()
                 };
-                let url = crate::history::clean_history_url(&raw_uri).unwrap_or(raw_uri);
+                // Files a page makes itself have `data:` addresses that can hold the whole file.
+                let url = crate::history::clean_history_url(&raw_uri)
+                    .unwrap_or_else(|_| raw_uri.chars().take(200).collect());
 
                 let mut mime_ptr = PWSTR::null();
                 let mime_type = if op.MimeType(&mut mime_ptr).is_ok() {
@@ -693,37 +695,35 @@ mod platform {
         Cancel,
     }
 
+    fn act(operation: Option<ICoreWebView2DownloadOperation>, action: Control) -> Result<()> {
+        let Some(op) = operation else {
+            return Err(AppError::NotFound(
+                "This download is no longer active.".into(),
+            ));
+        };
+        unsafe {
+            match action {
+                Control::Pause => op.Pause(),
+                Control::Resume => {
+                    let mut can = BOOL::default();
+                    let _ = op.CanResume(&mut can);
+                    if !can.as_bool() {
+                        return Err(AppError::Invalid("This download cannot be resumed.".into()));
+                    }
+                    op.Resume()
+                }
+                Control::Cancel => op.Cancel(),
+            }
+        }
+        .map_err(|e| AppError::Unavailable(format!("Could not update download ({e}).")))
+    }
+
     pub fn control(app: &AppHandle, id: String, action: Control) -> Result<()> {
         let (tx, rx) = mpsc::channel();
         app.run_on_main_thread(move || {
-            let res = ACTIVE.with(|map| {
-                let guard = map.borrow();
-                let Some(entry) = guard.get(&id) else {
-                    return Err(AppError::NotFound(
-                        "This download is no longer active.".into(),
-                    ));
-                };
-                unsafe {
-                    let hr = match action {
-                        Control::Pause => entry.operation.Pause(),
-                        Control::Resume => {
-                            let mut can = BOOL::default();
-                            let _ = entry.operation.CanResume(&mut can);
-                            if !can.as_bool() {
-                                return Err(AppError::Invalid(
-                                    "This download cannot be resumed.".into(),
-                                ));
-                            }
-                            entry.operation.Resume()
-                        }
-                        Control::Cancel => entry.operation.Cancel(),
-                    };
-                    hr.map_err(|e| {
-                        AppError::Unavailable(format!("Could not update download ({e})."))
-                    })
-                }
-            });
-            let _ = tx.send(res);
+            // Copied out first: a state event that fires during the call needs the map itself.
+            let operation = ACTIVE.with(|map| map.borrow().get(&id).map(|e| e.operation.clone()));
+            let _ = tx.send(act(operation, action));
         })?;
         rx.recv_timeout(Duration::from_secs(4))
             .map_err(|_| AppError::Unavailable("Download action timed out.".into()))?
@@ -731,21 +731,17 @@ mod platform {
 
     pub fn cancel_all_pending(app: &AppHandle) {
         let _ = app.run_on_main_thread(|| {
-            PENDING_SAVE.with(|map| {
-                for (_, pending) in map.borrow_mut().drain() {
-                    unsafe {
-                        let _ = pending.args.SetCancel(true);
-                        let _ = pending.deferral.Complete();
-                    }
+            for (_, pending) in PENDING_SAVE.with(|map| std::mem::take(&mut *map.borrow_mut())) {
+                unsafe {
+                    let _ = pending.args.SetCancel(true);
+                    let _ = pending.deferral.Complete();
                 }
-            });
-            ACTIVE.with(|map| {
-                for (_, entry) in map.borrow_mut().drain() {
-                    unsafe {
-                        let _ = entry.operation.Cancel();
-                    }
+            }
+            for (_, entry) in ACTIVE.with(|map| std::mem::take(&mut *map.borrow_mut())) {
+                unsafe {
+                    let _ = entry.operation.Cancel();
                 }
-            });
+            }
         });
     }
 

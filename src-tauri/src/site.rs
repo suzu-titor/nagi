@@ -798,8 +798,6 @@ mod platform {
         )?;
         set_sz(&format!("{caps}\\URLAssociations"), Some("http"), PROG_ID)?;
         set_sz(&format!("{caps}\\URLAssociations"), Some("https"), PROG_ID)?;
-        set_sz(&format!("{caps}\\FileAssociations"), Some(".htm"), PROG_ID)?;
-        set_sz(&format!("{caps}\\FileAssociations"), Some(".html"), PROG_ID)?;
         set_sz(&format!("{client}\\DefaultIcon"), None, &icon)?;
         set_sz(
             &format!("{client}\\shell\\open\\command"),
