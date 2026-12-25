@@ -238,11 +238,21 @@ button.bw-title:hover {
 .bw-threads .sb-row[data-two] {
   height: 48px;
 }
+/* The text of every row starts where it does beside an icon, and only the project stands out. */
 .bw-threads .sb-row-main {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   gap: 1px;
+  padding-left: 33px;
+}
+.bw-threads .sb-row[data-two] .sb-row-main {
+  align-self: stretch;
+  height: auto;
+  padding-block: 5px;
+}
+.bw-threads .sb-empty {
+  padding-left: 33px;
 }
 .bw-row-title,
 .bw-row-state {
@@ -269,7 +279,7 @@ button.bw-title:hover {
 }
 .bw-threads .bw-rename {
   flex: 1;
-  margin: 0 2px;
+  margin: 0 2px 0 26px;
 }
 .bw-projects {
   flex: none;
