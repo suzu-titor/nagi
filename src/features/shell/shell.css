@@ -44,6 +44,12 @@
 .sh[data-sidebar="right"] .sh-toolbar {
   --side: calc(var(--caption-room) + 157px + var(--more));
 }
+/* Equal sides would push the buttons under the window's own while that button is there. */
+@media (max-width: 1040px) {
+  .sh .sh-toolbar:has(.yt-button) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+}
 @media (max-width: 860px) {
   .sh .sh-toolbar {
     grid-template-columns: auto 1fr auto;

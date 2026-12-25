@@ -30,7 +30,7 @@
 
 ## You Time
 
-![You Time: a new tab with the time, and in the corner how many agents still work](docs/readme/you-time.webp)
+![A recipe open in You Time, and in the corner a list of the two agents still at work](docs/readme/you-time.webp)
 
 Browse apart from your work, with tabs of its own. Agents and research go on in the
 background. The corner says how many are running, and opens to show what each one is doing
