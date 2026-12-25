@@ -164,13 +164,22 @@ pub fn in_full(name: &str, input: &Value) -> Option<String> {
     if out.is_empty() {
         out = input.to_string();
     } else {
-        for (other, value) in input.as_object().into_iter().flatten() {
+        let mut rest: Vec<_> = input.as_object().into_iter().flatten().collect();
+        // What goes is read before what comes in its place.
+        rest.sort_by_key(|(other, _)| *other == "new_string");
+        for (other, value) in rest {
             // How the agent describes its own command proves nothing.
             if other == key || (key == "command" && other == "description") {
                 continue;
             }
             let value = value.as_str().map_or(value.to_string(), Into::into);
-            out.push_str(&format!("\n\n{other}: {value}"));
+            let part = match other.as_str() {
+                "old_string" => format!("Replace:\n{value}"),
+                "new_string" => format!("With:\n{value}"),
+                "content" => format!("Write:\n{value}"),
+                _ => format!("{other}: {value}"),
+            };
+            out.push_str(&format!("\n\n{part}"));
         }
     }
     let out = visible(&out);
@@ -385,7 +394,12 @@ mod tests {
         let write = json!({ "file_path": "C:/x.txt", "content": "two\nlines" });
         assert_eq!(
             in_full("Write", &write).unwrap(),
-            "C:/x.txt\n\ncontent: two\nlines"
+            "C:/x.txt\n\nWrite:\ntwo\nlines"
+        );
+        let edit = json!({ "file_path": "a.txt", "new_string": "in", "old_string": "out", "replace_all": true });
+        assert_eq!(
+            in_full("Edit", &edit).unwrap(),
+            "a.txt\n\nReplace:\nout\n\nreplace_all: true\n\nWith:\nin"
         );
         assert_eq!(in_full("Other", &json!({ "a": 1 })).unwrap(), r#"{"a":1}"#);
         // Nothing may hide behind the end of a long request.

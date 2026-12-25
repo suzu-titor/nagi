@@ -4,6 +4,7 @@ import { AppError, call } from "../../lib/ipc";
 import { Icon, IconButton, showToast } from "../../ui";
 import { Glyph } from "./Helpers";
 import { conversation, runs } from "./state";
+import { stepWords } from "./steps";
 import { isActive } from "./turn";
 import { STATE } from "./words";
 
@@ -21,7 +22,9 @@ const clock = (ms: number) => {
 function doing(run: AgentRun): string {
   if (run.state !== "running") return STATE[run.state];
   const last = run.transcript.findLast((i) => i.kind === "tool");
-  return last?.kind === "tool" ? [last.name, last.detail].filter(Boolean).join(" ") : STATE.running;
+  if (last?.kind !== "tool") return STATE.running;
+  const { verb, detail } = stepWords(last, true);
+  return detail ? `${verb} ${detail}` : verb;
 }
 
 /**

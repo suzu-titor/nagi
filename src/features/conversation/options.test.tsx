@@ -238,7 +238,7 @@ describe("who works now", () => {
     await open({ runs: [lead], helpers: [helper("h1", "Tests"), helper("h2", "Docs")] });
     render(() => <Activity />);
     fireEvent.click(screen.getByRole("button", { name: "3 agents working" }));
-    expect(screen.getByText("Edit src/h2.ts")).toBeTruthy();
+    expect(screen.getByText("Editing src/h2.ts")).toBeTruthy();
     expect(screen.getAllByText(/^1:0\d$/).length).toBe(2);
     fireEvent.click(screen.getByRole("button", { name: "Stop Docs" }));
     expect(sent("agent_cancel")).toEqual([{ runId: "h2-run" }]);
