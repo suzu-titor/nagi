@@ -88,6 +88,9 @@ export function PageLine(props: {
       case "left":
         return "Left out of this message";
       case "will":
+        if (draft().text.trim()) {
+          return `Not part of this ${draft().mode === "build" ? "message" : "question"}`;
+        }
         return draft().mode === "build"
           ? "Added when your message is about it"
           : "Added when you ask about it";
@@ -149,7 +152,11 @@ export function PageLine(props: {
               <span class="cv-page-said" role="status">
                 {page().trouble() ? "" : said()}
               </span>
-              <Show when={page().state() === "left"}>
+              <Show
+                when={
+                  page().state() === "left" || (page().state() === "will" && draft().text.trim())
+                }
+              >
                 <button type="button" class="cv-link" onClick={press(() => page().putBack())}>
                   Add it
                 </button>

@@ -210,7 +210,8 @@ export function screen(run) {
     address: () => page().locator("#nagi-address"),
     async go(url) {
       await self.address().fill(url);
-      await page().keyboard.press("Enter");
+      // In the field itself: a new conversation may take the keyboard a moment later.
+      await self.address().press("Enter");
       const web = await run.app.page((p) => p.url() === url, url);
       await web.waitForLoadState();
       return web;

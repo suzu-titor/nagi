@@ -1,7 +1,8 @@
 import { createMemo, createSignal } from "solid-js";
 import { runtime, saveSession, session, setSession, tabs, workspace } from "../../lib/app-state";
 import type { RightPanel, Shortcut } from "../../lib/contracts";
-import { focusComposer } from "../conversation";
+import { movedOn } from "../../ui";
+import { focusComposer, newThread } from "../conversation";
 import { attempt, bookmarks, patchPanels, pickFolder, refreshBookmarks } from "./data";
 import { askProjectForBuild } from "./move";
 import { goToBuild } from "./navigate";
@@ -151,6 +152,18 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     else showPanel("agent");
     focusComposer();
   };
+  /**
+   * Shows the conversation that `work` makes. It has the keyboard, unless the person has
+   * begun to write somewhere else in the meantime.
+   */
+  const askAfter = async (work: () => Promise<unknown>) => {
+    const began = performance.now();
+    await work();
+    if (!movedOn(began)) return askNagi();
+    if (building()) showTalk();
+    else showPanel("agent");
+  };
+  const newTalk = () => askAfter(() => attempt("Couldn't start a conversation", newThread));
 
   const openFolder = async () => {
     const picked = await pickFolder();
@@ -201,6 +214,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     railOpen,
     toggleRail,
     askNagi,
+    askAfter,
+    newTalk,
     /** What the page can be asked for, from the palette, its menu and the conversation. */
     page: createPageActions({ actions: () => props.actions, askNagi }),
     /** For something that is already prepared. Without a project it asks for one first. */

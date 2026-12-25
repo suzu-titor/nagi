@@ -18,7 +18,7 @@ import {
   useAppear,
 } from "../../ui";
 import { apps, setShown } from "../apps";
-import { conversation, newThread, threadId } from "../conversation";
+import { conversation, threadId } from "../conversation";
 import { NewTab } from "../newtab";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
@@ -526,9 +526,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               <IconButton
                 icon="plus"
                 label="New conversation"
-                onClick={() =>
-                  void attempt("Couldn't start a conversation", newThread).then(props.shell.askNagi)
-                }
+                onClick={() => void props.shell.newTalk()}
               />
               <Show when={canMove()}>
                 <IconButton

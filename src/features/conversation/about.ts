@@ -35,7 +35,7 @@ const PART = words(`
 const PASSAGE = `(?:(?:this|the|my) (?:passage|selection|highlight|(?:selected|highlighted) (?:text|part|passage|words?|bit|paragraph|section|code|lines?))|what (?:i|i've|i have) (?:just )?(?:selected|highlighted))`;
 /** A few words may stand between "this" and what it names: "this long article". */
 const FEW = "(?:[\\w'-]+ ){0,2}?";
-const GIST = `summari[sz]e|summary|sum(?:ming)? up|tl;? ?dr|recap|gist|overview|outline|key (?:points?|takeaways?|findings|ideas|facts)|main (?:points?|ideas?|takeaways?|argument)|takeaways|highlights|boil`;
+const GIST = `summ?[ae]r[iy][sz]e|summ?[ae]ry|sum(?:ming)? up|tl;? ?dr|recap|gist|overview|outline|key (?:points?|takeaways?|findings|ideas|facts)|main (?:points?|ideas?|takeaways?|argument)|takeaways|highlights|boil`;
 const ABOUT_IT = `${GIST}|explain|eli5|simplify|translate|paraphrase|rephrase|rewrite|critique|review|analy[sz]e|fact[- ]?check|check|verify|proofread|understand|describe|discuss|define|interpret|quiz me|teach me|walk me through|break(?: \\w+)? down|help me with|unpack|read|quote|cite|extract|list|find|pull|save|keep|clip|turn|convert|make sense of|tell me (?:more )?about|what do you think (?:of|about)`;
 /** After a bare "this", the words that keep it standing on its own. */
 const ALONE =
@@ -45,6 +45,16 @@ const re = (source: string) => new RegExp(source, "i");
 const THIS_PAGE = re(`\\b(?:this|the (?:current|open|active)|the same) (?:${FEW})(?:${PAGE})\\b`);
 /** "The article" is the open one, unless the message is about making it. */
 const THE_PAGE = re(`\\bthe (?:${PAGE})\\b`);
+/** What is done to a page that is there, never to one that is still to be made. */
+const TAKEN_IN = `(?:summ?[ae]r[iy][sz]e|sum up|tl;? ?dr|recap|outline|explain|eli5|simplify|translate|paraphrase|rephrase|critique|review|analy[sz]e|fact[- ]?check|check(?: out)?|proofread|read|see|view|look at|scan|skim|understand|describe|access|quote|cite)`;
+/** Said in a hurry, without "this" or "the": "summarize page", "article summary". */
+const NO_ARTICLE = re(
+  `\\b${TAKEN_IN}(?: me| up)? (?:(?:my|current|open|active|entire|whole|full) )*(?:${PAGE})\\b(?!'s)(?! (?:about|that|which|called|named|titled)\\b)|\\b(?:${PAGE}) (?:${GIST})\\b|\\bwhat(?:'s| is) on (?:my )?(?:${PAGE})\\b`,
+);
+/** Asked back when a page seems not to have come through. */
+const CAN_SEE = re(
+  "^(?:(?:and|so|but|ok|okay|hey|now)[, ]+)*(?:can|could|do|did) you (?:see|read|view|access|get|look at) (?:it|this|that|what i see|what i'm seeing)(?: (?:now|yet|too|again|or not|please))*[\\s.?!]*$",
+);
 const LOOKING = re(
   "\\b(?:what|the (?:thing|page|article|stuff|one)) (?:i'?m|i am|i was|we'?re|we are) (?:currently |now |just )?(?:reading|looking at|viewing|seeing|watching|on)\\b|\\b(?:on|from) (?:my|the) screen\\b|\\bwhat(?:'s| is) (?:open|on (?:the|my) screen)\\b",
 );
@@ -115,7 +125,11 @@ const bringsOwnText = (text: string) =>
 export function aboutPage(message: string, building = false): About | null {
   const text = unquoted(message).trim();
   if (!text) return null;
-  const line = text.replace(/\s+/g, " ");
+  const line = text
+    .replace(/\s+/g, " ")
+    // As people type: "whats this about", "can u see the page".
+    .replace(/\b(what|who|how|where|why)s\b/gi, "$1's")
+    .replace(/\bu\b/gi, "you");
   const find = (what: About["what"], then: About["then"] = null): About => ({
     ...{ what, then, gist: re(`\\b(?:${GIST})\\b`).test(line) },
     all: what === "tabs" && ALL_TABS.test(line),
@@ -135,6 +149,10 @@ export function aboutPage(message: string, building = false): About | null {
   if (OTHER_TAB.test(line) && TOGETHER.test(line)) return find("tabs", then);
   if (THIS_PAGE.test(line) || LOOKING.test(line)) return find("page", then);
   if (THE_PAGE.test(line) && !MAKING.test(line)) return find("page", then);
+  if (CAN_SEE.test(line)) return find("page", then);
+  if (NO_ARTICLE.test(line) && !MAKING.test(line) && !/:\s*\S+\s+\S/.test(line)) {
+    return find("page", then);
+  }
   if (kept) return KEPT.test(line) ? find("page", then) : null;
   if (bringsOwnText(text)) return null;
   if (NAMED_PART.test(line) || BARE.test(line) || HERE.test(line)) return find("this", then);

@@ -1,3 +1,4 @@
+export { movedOn } from "./acts";
 export { Button, IconButton } from "./Button";
 export { type Command, CommandPalette } from "./CommandPalette";
 export { Dialog } from "./Dialog";

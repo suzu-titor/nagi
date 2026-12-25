@@ -216,8 +216,8 @@ This file lists other people's work that ships in the Windows app: production
 npm packages, the Rust crates built for x86_64 Windows (including procedural
 macros, whose output ends up in the app), fonts and other bundled material.
 
-Nagi's own licence has not been decided. Nothing here grants any right to
-Nagi's own code, artwork or name.
+Nagi's own code and artwork are under the MIT licence in the file LICENSE. What is
+listed here keeps its own licence. Names and marks belong to their owners.
 
 ## Licences to look at
 
