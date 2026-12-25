@@ -57,6 +57,9 @@
   padding: 0;
   background: none;
 }
+.md table {
+  border-collapse: collapse;
+}
 .md :is(th, td) {
   padding: 6px 16px 6px 0;
   border-bottom: 1px solid var(--line);
