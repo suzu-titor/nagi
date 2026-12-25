@@ -2,10 +2,10 @@ use super::{
     engine::{looks_like_list, Compiled, Decision},
     http,
     lists::{self, accept_download},
-    set_site_off_store, Shield,
+    load_compiled, rebuild, set_site_off_store, Shield,
 };
 use crate::store::Store;
-use std::time::Instant;
+use std::{fs, path::PathBuf, time::Instant};
 
 fn engine_with(extra: &str) -> Compiled {
     Compiled::from_lists(&[extra.to_owned()])
@@ -245,7 +245,7 @@ fn a_cut_off_update_does_not_replace_a_good_list() {
 #[test]
 fn per_site_off_is_stored_by_origin() {
     let store = Store::in_memory().unwrap();
-    // The table arrives with migration 0014. If it is missing the helper returns empty.
+    // The table arrives with migration 0013. If it is missing the helper returns empty.
     let _ = store.conn().execute_batch(
         "CREATE TABLE IF NOT EXISTS shield_sites_off (
             origin TEXT PRIMARY KEY,
@@ -343,4 +343,60 @@ fn main_document_is_never_blocked_even_on_an_ad_host() {
         ),
         Decision::Allow
     );
+}
+
+#[test]
+fn every_hiding_rule_stands_alone() {
+    let script = engine_with("example.org##.promo\nexample.org##.sponsor\n")
+        .page_script("https://example.org/");
+    assert!(script.contains(".promo{display:none!important}"));
+    assert!(script.contains(".sponsor{display:none!important}"));
+}
+
+/// Asks the real addresses, so it is run by hand:
+/// `NAGI_SHIELD_DATA=<folder> cargo test --release real_lists -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn real_lists_load_and_answer_in_time() {
+    let data = PathBuf::from(std::env::var("NAGI_SHIELD_DATA").expect("NAGI_SHIELD_DATA"));
+    println!("fetched {}", lists::update(&data, false).unwrap());
+    let at = Instant::now();
+    rebuild(&data);
+    println!("build {:?}", at.elapsed());
+    let at = Instant::now();
+    let engine = load_compiled(&data).unwrap();
+    println!(
+        "load {:?} of {} bytes",
+        at.elapsed(),
+        fs::metadata(lists::engine_path(&data)).unwrap().len()
+    );
+    for url in [
+        "about:blank",
+        "https://example.org/",
+        "https://www.theguardian.com/world",
+        "https://www.youtube.com/watch?v=abc",
+    ] {
+        let at = Instant::now();
+        let found = engine.cosmetic(url);
+        let script = engine.page_script(url);
+        println!(
+            "{url}: {:?}, {} selectors, script {} bytes, scriptlets {}, generic {}",
+            at.elapsed(),
+            found.hide_selectors.len(),
+            script.len(),
+            found.injected_script.len(),
+            !found.generichide
+        );
+    }
+    let at = Instant::now();
+    for n in 0..1000 {
+        engine.decide(
+            &format!("https://cdn.example.net/assets/{n}/app.js?v={n}"),
+            "https://example.org/",
+            "script",
+            "GET",
+            false,
+        );
+    }
+    println!("1000 decisions {:?}", at.elapsed());
 }

@@ -18,24 +18,18 @@ export type Name = "bank" | "deck";
 const URLS: Record<Name, string> = { bank: bankUrl, deck: deckUrl };
 const known = new Map<Name, Promise<Painting>>();
 
-async function read(name: Name): Promise<Painting> {
-  const image = new Image();
-  image.src = URLS[name];
-  await image.decode();
-  const { naturalWidth: width, naturalHeight: whole } = image;
-  const height = whole / 2;
-  const canvas = new OffscreenCanvas(width, whole);
-  const ink = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ink) throw new Error("No canvas");
-  ink.drawImage(image, 0, 0);
-  const all = ink.getImageData(0, 0, width, whole).data;
-  const data = new Uint8Array(width * height * 2);
-  const half = width * height * 4;
-  for (let i = 0, o = 0; i < half; i += 4, o += 2) {
-    data[o] = all[i] as number;
-    data[o + 1] = all[half + i] as number;
-  }
-  return { width, height, data };
+function read(name: Name): Promise<Painting> {
+  return new Promise((done, failed) => {
+    const worker = new Worker(new URL("./clouds.worker.ts", import.meta.url), { type: "module" });
+    const end = (found: Painting | null) => {
+      worker.terminate();
+      if (found) done(found);
+      else failed(new Error("The picture could not be read"));
+    };
+    worker.onmessage = ({ data }: MessageEvent<Painting | null>) => end(data);
+    worker.onerror = () => end(null);
+    worker.postMessage(new URL(URLS[name], location.href).href);
+  });
 }
 
 /** Read once, then kept. */

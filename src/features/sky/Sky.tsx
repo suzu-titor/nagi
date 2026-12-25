@@ -20,6 +20,8 @@ const ASK = 1000;
 /** One still moment, for those who want no movement. */
 const STILL = 41.7;
 const MOON = 58;
+/** Clouds that come later than this many milliseconds come up softly. */
+const LATE = 40;
 /** Between two flashes, in seconds. Never closer than the first. */
 const FLASH = { least: 14, more: 36 };
 
@@ -82,6 +84,15 @@ export function Sky(props: {
     out.oncancel = () => old.remove();
   };
 
+  /** Clouds that were not there when the sky was come up out of it. */
+  const arise = (canvas: HTMLCanvasElement) => {
+    if (reducedMotion() || typeof canvas.animate !== "function") return;
+    canvas.animate([{ opacity: 0 }, { opacity: getComputedStyle(canvas).opacity }], {
+      duration: 700,
+      easing: "ease-out",
+    });
+  };
+
   const clouds = createMemo(() => {
     const p = paint();
     return { bank: props.hushed ? p.deck : p.bank, deck: p.deck, cover: scene().cover };
@@ -90,6 +101,7 @@ export function Sky(props: {
   createEffect(
     on(clouds, ({ bank: high, deck: wide, cover }) => {
       const now = paint();
+      const first = before === undefined;
       const jump = before !== undefined && !near(before, now);
       before = now;
       if (jump) {
@@ -108,13 +120,16 @@ export function Sky(props: {
       onCleanup(() => {
         stale = true;
       });
+      const asked = performance.now();
       const draw = async () => {
         const [near, far] = await Promise.all([painting("bank"), painting("deck")]);
         if (stale) return;
         if (jump) for (const c of [bank, deck]) dissolve(c);
+        const late = first && performance.now() - asked > LATE;
         colour(bank, near, high);
         if (cover > 0) colour(deck, far, wide, thickness(cover), 2);
         else deck.width = 0;
+        if (late) for (const c of [bank, deck]) arise(c);
       };
       // Without the pictures there is still a sky.
       void draw().catch(() => {});

@@ -106,14 +106,11 @@ impl Compiled {
     pub fn page_script(&self, url: &str) -> String {
         let cosmetic = self.cosmetic(url);
         let selectors: Vec<&str> = cosmetic.hide_selectors.iter().map(String::as_str).collect();
-        let css = if selectors.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "{}{{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important;}}",
-                selectors.join(",")
-            )
-        };
+        // A rule each: one that this browser cannot read would silence all the others.
+        let css: String = selectors
+            .iter()
+            .map(|one| format!("{one}{{display:none!important}}\n"))
+            .collect();
         let css_json = serde_json::to_string(&css).unwrap_or_else(|_| "\"\"".into());
         let selectors_json =
             serde_json::to_string(&cosmetic.hide_selectors).unwrap_or_else(|_| "[]".into());

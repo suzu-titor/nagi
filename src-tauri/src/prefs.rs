@@ -317,7 +317,11 @@ pub fn apply(app: &AppHandle, store: &Store, saved: &Value) {
         .and_then(|v| v.as_bool())
     {
         if let Some(shield) = app.try_state::<crate::shield::Shield>() {
+            let came_on = on && !shield.on();
             shield.set_on(on);
+            if came_on {
+                crate::shield::start(app.clone());
+            }
         }
         let _ = crate::shield::store_switch(store, on);
     }

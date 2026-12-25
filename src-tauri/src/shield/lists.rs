@@ -138,9 +138,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
     }
-    if path.exists() {
-        fs::remove_file(path)?;
-    }
     fs::rename(&tmp, path)?;
     Ok(())
 }

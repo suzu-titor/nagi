@@ -90,7 +90,6 @@ pub unsafe fn attach(core: &ICoreWebView2, app: AppHandle, id: String) -> window
         })),
         &mut 0,
     )?;
-    inject(&app, &id, core, "about:blank");
     Ok(())
 }
 

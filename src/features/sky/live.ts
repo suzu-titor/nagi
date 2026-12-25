@@ -127,15 +127,16 @@ export function useSky(active: () => boolean, wears = true): LiveSky {
   };
 }
 
-/** Before the first screen: the pictures and the last weather, so nothing changes under your eyes. */
+/**
+ * Before the first screen: the last weather, so the sky does not turn under your eyes. The
+ * clouds are only sent for. They come up out of the sky if they are late, and the window
+ * does not wait for them.
+ */
 export async function prepareSky(): Promise<void> {
   const now = settings();
   if (!now || now.greeting === "plain") return;
-  const ready = Promise.all([
-    painting("bank"),
-    painting("deck"),
-    now.greeting === "sky" ? loadWeather(skyWeather(now), false) : null,
-  ]);
-  const enough = new Promise((done) => setTimeout(done, 600));
-  await Promise.race([ready, enough]).catch(() => {});
+  for (const name of ["bank", "deck"] as const) void painting(name).catch(() => {});
+  if (now.greeting !== "sky") return;
+  const enough = new Promise((done) => setTimeout(done, 300));
+  await Promise.race([loadWeather(skyWeather(now), false), enough]).catch(() => {});
 }

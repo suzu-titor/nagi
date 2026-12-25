@@ -9,10 +9,7 @@ pub mod webview;
 pub use engine::{Compiled, Decision, ListInfo};
 pub use lists::{info as list_info, CATALOG};
 
-use crate::{
-    error::Result,
-    store::{now_ms, Store},
-};
+use crate::{error::Result, store::Store};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -22,7 +19,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, RwLock,
     },
-    time::Instant,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -53,6 +49,10 @@ pub struct Shield {
     engine: RwLock<Option<Arc<Compiled>>>,
     on: AtomicBool,
     ready: AtomicBool,
+    /// Whether the rules came from the lists of an earlier start.
+    cached: AtomicBool,
+    /// Lists are being fetched. One at a time is enough.
+    updating: AtomicBool,
     sites_off: RwLock<HashSet<String>>,
     pages: RwLock<HashMap<String, PageCount>>,
 }
@@ -71,6 +71,8 @@ impl Shield {
             engine: RwLock::new(None),
             on: AtomicBool::new(true),
             ready: AtomicBool::new(false),
+            cached: AtomicBool::new(false),
+            updating: AtomicBool::new(false),
             sites_off: RwLock::new(HashSet::new()),
             pages: RwLock::new(HashMap::new()),
         }
@@ -80,6 +82,8 @@ impl Shield {
         &self.data
     }
 
+    /// The rules. Whoever comes first reads them, and anyone else waits for that one reading:
+    /// a page is never let through because it was quicker than the lists.
     pub fn engine(&self) -> Arc<Compiled> {
         if let Some(engine) = self
             .engine
@@ -93,10 +97,12 @@ impl Shield {
         if let Some(engine) = slot.as_ref() {
             return engine.clone();
         }
-        let compiled = load_compiled(&self.data).unwrap_or_else(Compiled::builtin);
-        let arc = Arc::new(compiled);
-        *slot = Some(arc.clone());
-        arc
+        let saved = load_compiled(&self.data);
+        self.cached.store(saved.is_some(), Ordering::Relaxed);
+        let engine = Arc::new(saved.unwrap_or_else(Compiled::builtin));
+        *slot = Some(engine.clone());
+        self.ready.store(true, Ordering::Relaxed);
+        engine
     }
 
     pub fn set_engine(&self, compiled: Compiled) {
@@ -207,42 +213,24 @@ pub fn forget_in(app: &AppHandle, id: &str) {
     }
 }
 
-/// Loads lists in the background so the window is no slower to appear.
+/// Reads the rules away from the window, then fetches lists that are missing or a day old.
+/// Someone who has turned blocking off asks nobody for anything.
 pub fn start(app: AppHandle) {
-    let data = app.state::<Store>().1.clone();
-    let app_bg = app.clone();
     std::thread::spawn(move || {
-        let started = Instant::now();
-        if app_bg.try_state::<Shield>().is_none() {
+        let Some(shield) = app.try_state::<Shield>() else {
+            return;
+        };
+        if !shield.on() || shield.updating.swap(true, Ordering::AcqRel) {
             return;
         }
-        let _ = fs::create_dir_all(lists::shield_dir(&data));
-        let cached = load_compiled(&data);
-        let had_cache = cached.is_some();
-        if let Some(shield) = app_bg.try_state::<Shield>() {
-            shield.set_engine(cached.unwrap_or_else(Compiled::builtin));
+        shield.engine();
+        let fetched = lists::update(&shield.data, false).unwrap_or(0);
+        if fetched > 0 || !shield.cached.load(Ordering::Relaxed) {
+            shield.set_engine(rebuild(&shield.data));
+            shield.cached.store(true, Ordering::Relaxed);
         }
-        let fetched = lists::update(&data, false).unwrap_or(0);
-        if fetched > 0 || !had_cache {
-            let compiled = rebuild(&data);
-            if let Some(shield) = app_bg.try_state::<Shield>() {
-                shield.set_engine(compiled);
-            }
-        }
-        let ms = started.elapsed().as_millis();
-        let _ = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(lists::shield_dir(&data).join("start.log"))
-            .and_then(|mut file| {
-                use std::io::Write;
-                writeln!(
-                    file,
-                    "background {ms} ms cached={had_cache} fetched={fetched} at {}",
-                    now_ms()
-                )
-            });
-        let _ = app_bg.emit_to(UI_WEBVIEW, "shield:ready", ());
+        shield.updating.store(false, Ordering::Release);
+        let _ = app.emit_to(UI_WEBVIEW, "shield:ready", ());
     });
 }
 
@@ -332,6 +320,7 @@ pub fn shield_set_on(
 ) -> Result<ShieldStatus> {
     shield.set_on(on);
     store_switch(&store, on)?;
+    start(app.clone());
     let mut saved = crate::workspace::preferences(&store)?;
     if let Some(privacy) = saved.get_mut("privacy").and_then(|v| v.as_object_mut()) {
         privacy.insert("shield".into(), serde_json::json!(on));
