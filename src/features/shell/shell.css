@@ -40,19 +40,26 @@
   .sh .sh-toolbar {
     grid-template-columns: auto 1fr auto;
   }
+  /* Only a word stands there on a new tab, and it can keep to the middle. */
+  .sh .sh-toolbar:has(.sh-address[data-receded]) {
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 160px) minmax(max-content, 1fr);
+  }
 }
 /*
- * The application rail, when there is one, stands beside the layout. The bar runs over both, so
- * everything under it starts --bar below the top. Build has no bar.
+ * The desk: the bar, the sidebar and the application rail lie on it, and sheets lie between
+ * them. Its own padding is the margin, so no sheet has to know what stands beside it.
  */
 .sh-frame {
-  --bar: 0px;
-  /* The rail keeps its place in every workspace. */
-  --rail-top: max(var(--bar), var(--toolbar));
+  /* What the shell keeps along the top. Sheets begin under it. */
+  --bar: var(--toolbar);
   position: relative;
   flex: 1;
   display: flex;
   min-height: 0;
+  padding: var(--bar) var(--desk) var(--desk);
+}
+.sh-frame:has(> .sh-layout > .sh-strip) {
+  --bar: calc(var(--toolbar) + var(--strip));
 }
 .sh-layout {
   flex: 1;
@@ -60,19 +67,6 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-.sh-frame:has(> .sh-layout > .sh-toolbar) {
-  --bar: var(--toolbar);
-}
-.sh-frame:has(> .sh-layout > .sh-strip) {
-  --bar: calc(var(--toolbar) + var(--strip));
-}
-:root[data-fullscreen] .sh .sh-frame,
-.sh[data-page-fullscreen] .sh-frame.sh-frame {
-  --bar: 0px;
-}
-.sh-layout:has(> .sh-toolbar) {
-  padding-top: var(--bar);
 }
 .sh-body {
   flex: 1;
@@ -98,35 +92,22 @@
 }
 
 /*
- * Pages and panels are sheets lying on the chrome. A sheet bends only the top corners that
- * have chrome beside them, and stays flush with the window's edge, where scrollbars belong.
+ * A sheet: whatever holds content. A page, a panel, a conversation, each half of a split.
+ * All four corners are the same and the desk shows all the way round, --desk wide.
  */
-.sh-half,
-.sh-right,
-.bw-main {
-  --left: 0px;
-  --right: 0px;
+.sheet {
   background: var(--surface);
-  border-radius: var(--left) var(--right) 0 0;
+  border-radius: var(--radius-sheet);
   corner-shape: var(--curve);
   box-shadow: var(--lift-small);
+  /* What reaches an edge bends with it. Clip, so that nothing can scroll the sheet itself. */
+  overflow: clip;
 }
-.ui-splitter + .sh-center .sh-half:first-child,
-.ui-splitter + :is(.sh-half, .sh-right, .bw-main),
-.sh-body:has(> .sb) .sh-right[data-full] {
-  --left: var(--radius-sheet);
-}
-.sh-half:has(+ .ui-splitter),
-.sh-center:has(+ .ui-splitter) .sh-half:last-child {
-  --right: var(--radius-sheet);
-}
-/* What fills a sheet from its top edge bends with it. */
-.sh-half-body:first-child,
-.sh-panel-body:first-child,
-.sh-panel-body:first-child > .sh-keep,
-.sh-panel-body:first-child > .sh-keep > * {
-  border-radius: inherit;
-  corner-shape: inherit;
+/* In the dark a sheet is nearly as deep as the desk, so a thread of light draws all of its bends. */
+:root[data-theme="dark"] .sheet:not(:has(.browser-pane)) {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.06),
+    var(--lift-small);
 }
 /* A native page is square; the core rounds its corners to the sheet's. */
 .sh-half[data-page] {
@@ -210,16 +191,13 @@
   padding: 0 8px 0 24px;
 }
 /* A head has no line until something has scrolled under it. */
-.sh-right,
-.bw-main {
+.sh-right {
   timeline-scope: --talk;
 }
-.sh-right .cv-scroll,
-.bw-talk .cv-scroll {
+.sh-right .cv-scroll {
   scroll-timeline: --talk block;
 }
-.sh-panel-bar[data-talk],
-.bw-head {
+.sh-panel-bar[data-talk] {
   /* Longhand: the minifier folds a shorthand and its timeline into something browsers reject. */
   animation-name: sh-under;
   animation-timing-function: linear;
@@ -237,7 +215,12 @@
 }
 .sh-switcher {
   flex: none;
-  padding: 6px 10px 8px;
+  padding-top: var(--desk);
+}
+.sh-switcher > .ui-segmented {
+  display: flex;
+  max-width: 440px;
+  margin: 0 auto;
 }
 .sh-gate {
   display: flex;
@@ -298,6 +281,19 @@
   padding: 0 8px;
   font-size: var(--text-s);
 }
+.sh-address-zoom {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.sh-address-zoom:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
 .sh-address-engine {
   flex: none;
   margin-inline: 2px 4px;
@@ -318,7 +314,7 @@
   max-width: min(560px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow: auto;
-  padding: 6px;
+  padding: var(--menu-pad);
   border: 0;
   border-radius: var(--radius-menu);
   corner-shape: var(--curve);
@@ -331,10 +327,11 @@
 .sh-suggest-row {
   display: flex;
   align-items: center;
-  gap: 13px;
-  height: 34px;
-  padding: 0 14px 0 11px;
-  border-radius: calc(var(--radius-menu) - 6px);
+  gap: var(--menu-gap);
+  height: var(--menu-row);
+  padding: 0 14px 0 var(--menu-inset);
+  border-radius: var(--menu-row-radius);
+  corner-shape: var(--curve);
   outline: 0;
 }
 .sh-suggest-row .ui-icon {
@@ -377,6 +374,34 @@
   height: 28px;
   border-radius: calc(var(--radius-field) - 4px);
 }
+.sh-shield {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+/* The number stands beside the shield, inside its button. */
+.sh-shield:has(.sh-shield-count) .ui-icon-button {
+  justify-content: flex-start;
+  width: auto;
+  padding: 0 calc(var(--digits) * 1ch + 13px) 0 7px;
+  font-size: 11px;
+}
+.sh-shield-count {
+  position: absolute;
+  right: 7px;
+  /* Figures stand high in their line. */
+  translate: 0 1px;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .sh-shield-count {
+    color: CanvasText;
+    background: Canvas;
+  }
+}
 /* A filled star is a large dark shape, so it takes a lighter ink. */
 .sh-address .ui-icon[fill="currentColor"] {
   color: var(--ink-3);
@@ -409,7 +434,7 @@
   height: 16px;
   border-radius: 5px;
   background: var(--press);
-  color: var(--ink-2);
+  color: var(--ink);
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
@@ -439,11 +464,9 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 0 2px 10px 8px;
 }
 .sh[data-narrow] .sb {
   flex: 1;
-  padding-right: 8px;
 }
 .sb-project {
   flex: none;
@@ -639,31 +662,6 @@
 .sb-foot {
   flex: none;
 }
-/* Build's rail reaches the top. On the right, or filling a narrow window, the window's buttons
-   would lie over it, so it starts below them with a strip to drag by. */
-.sh[data-narrow] .bw-rail::before,
-.sh[data-sidebar="right"] .bw-rail::before {
-  content: "";
-  flex: none;
-  height: var(--toolbar);
-  -webkit-app-region: drag;
-  app-region: drag;
-}
-.bw-rail {
-  padding-top: 6px;
-}
-.sh[data-narrow] .bw-rail,
-.sh[data-sidebar="right"] .bw-rail {
-  padding-top: 0;
-}
-.sh .bw-head {
-  min-height: var(--toolbar);
-  padding-right: calc(var(--caption-room) + 9px);
-}
-.sh[data-sidebar="right"]:not([data-narrow]) .bw-head {
-  padding-right: 9px;
-}
-
 /* The bar for panes already floats below it, and one dark bar is enough. */
 :is(.sh, .bw)[data-narrow] .sb-foot .ui-segmented {
   background: var(--track);
@@ -687,7 +685,6 @@
   background: var(--ground);
 }
 .gr[data-sky] {
-  --ink: var(--page-ink);
   color: var(--ink);
   background: var(--page);
 }
@@ -698,33 +695,6 @@
   position: absolute;
   inset: 0 0 auto;
   height: var(--sky-height);
-  overflow: hidden;
-  background: var(--sky);
-}
-/* Paper grain, which also keeps the long gradient from banding. */
-.gr-sky::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: url("../../../assets/sky/grain.png");
-  mask-image: linear-gradient(#000 60%, transparent);
-}
-.gr:not([data-sky]) .gr-sky {
-  display: none;
-}
-.gr-sky img {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  /* Twice as wide as tall, anchored to the corner at any window size. */
-  height: min(100%, 52vw);
-}
-.gr-dusk,
-:root[data-theme="dark"] .gr-day {
-  display: none;
-}
-:root[data-theme="dark"] .gr-dusk {
-  display: block;
 }
 /* A strip to drag the window by, which stays at the top and fills in once the page scrolls. */
 .gr-drag {
@@ -786,6 +756,9 @@
   min-height: calc(var(--sky-height) - 90px - 72px);
   max-width: 520px;
 }
+.gr-hello:has(.sky-sprig) {
+  max-width: 680px;
+}
 .gr[data-first] .gr-hello {
   min-height: 0;
   margin-top: 21vh;
@@ -818,6 +791,25 @@
 /* Made for the sky. On plain grey it is a button like any other. */
 .gr[data-sky] .gr-buttons [data-kind="plain"] {
   background: var(--page-field);
+}
+.gr h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+.gr-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+}
+.gr-hello .gr-offer {
+  margin-top: 16px;
+  font-size: var(--text-m);
+}
+.gr-offer span {
+  margin-right: 6px;
 }
 .gr-lists {
   display: grid;
@@ -921,12 +913,6 @@
   .gr h1 {
     font-size: 56px;
   }
-  .gr-sky img {
-    top: 6%;
-    bottom: auto;
-    height: min(47%, 204px);
-    mask-image: linear-gradient(90deg, transparent 50%, #000 62%);
-  }
   .gr-lists {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1005,13 +991,13 @@
 
 /* The system's own colours drop every fill and shadow, so edges and choices are drawn. */
 @media (forced-colors: active) {
-  .sh-half,
-  .sh-right,
-  .bw-main,
-  .sh-address {
+  .sheet,
+  .sh-address:not([data-receded]),
+  .sh-suggest {
     border: 1px solid;
   }
-  .sb-row[data-current] {
+  .sb-row[data-current],
+  .sh-suggest-row[aria-selected="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

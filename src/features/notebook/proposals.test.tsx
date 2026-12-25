@@ -13,7 +13,7 @@ import { setSession, setWorkspace } from "../../lib/app-state";
 import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { flushAll } from "../../lib/flush";
 import { call } from "../../lib/ipc";
-import { conversation, openThread, showWorkspace } from "../conversation";
+import { conversation, openThread, showWorkspace, startTask } from "../conversation";
 import { receive, setConversation, setProviders } from "../conversation/state";
 import { replyForPage, resetAsks } from "./asks";
 import { liveEditor } from "./editor/PageEditor";
@@ -43,7 +43,7 @@ async function open(
   }
   vi.mocked(call).mockImplementation(native.call as unknown as typeof call);
   setWorkspace(project("w1"));
-  setSession({ openNotebookId: book, openNoteId: id, threadId: "t1" });
+  setSession({ openNotebookId: book, openNoteId: id });
   await openThread("t1");
   render(() => (
     <Notebook
@@ -325,7 +325,10 @@ describe("asking Nagi in a page", () => {
     // The selection bar is gone, so this is the proposal's own button.
     fireEvent.click(await button("Build from this"));
     expect(built).toHaveBeenCalledOnce();
-    expect(conversation.open?.draft.mode).toBe("build");
+    expect(conversation.open?.draft.mode).toBe("ask");
+    setSession("layout", "build");
+    await startTask();
+    await waitFor(() => expect(conversation.open?.draft.mode).toBe("build"));
     expect(conversation.open?.draft.attachments[0]).toMatchObject({
       title: `Brief from ${id}`,
       content: "**Goal**\n\nShow both tides.",

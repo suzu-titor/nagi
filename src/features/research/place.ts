@@ -4,9 +4,9 @@ import { saveSession, session, setSession, workspace } from "../../lib/app-state
 import type { Place, Research } from "../../lib/commands/research";
 import type { ResearchPlace } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
-import { conversation, newThread, openThread, suitMode } from "../conversation";
+import { conversation, newThread, openThread } from "../conversation";
 import { loadNotebooks, notebooks, openPage } from "../notebook/pages";
-import { setNarrowPane, setSidePanel } from "../shell/view";
+import { closePanels, setNarrowPane } from "../shell/view";
 import {
   all,
   attempt,
@@ -35,18 +35,23 @@ export const [spot, setSpot] = createSignal<Spot | null>(null);
 function go(place: Partial<ResearchPlace>): void {
   setSession("research", place);
   setSession({ layout: "research", notebookFull: false });
-  suitMode();
   setNarrowPane("document");
   saveSession();
 }
 
-export function goHome(): void {
+/** What the home shows in place of itself: every source, or what was starred. */
+export const [shelf, setShelf] = createSignal<"sources" | "favorites" | null>(null);
+export function showShelf(what: "sources" | "favorites" | null): void {
+  // First of all, so that a notebook covering the home goes back into it and is no side panel.
+  if (session.research.id === null) closePanels();
+  setShelf(what);
   setSpot(null);
   chooseNone();
   go({ id: null, view: "desk", sourceId: null, beside: [], list: "sources" });
-  setSidePanel(null);
+  closePanels();
   refresh();
 }
+export const goHome = () => showShelf(null);
 /** The start of the open research. */
 export const openStart = () => go({ view: "desk" });
 
@@ -84,7 +89,7 @@ async function bringConversation({ threadId }: Research): Promise<void> {
   if (threadId === open) return;
   if (!threadId) return newThread();
   try {
-    await openThread(threadId);
+    await openThread(threadId, { keep: true });
   } catch (cause) {
     if (!isGone(cause)) throw cause;
     await newThread();
@@ -117,6 +122,7 @@ function follow(): void {
           clearAll();
           chooseNone();
           setSpot(null);
+          setShelf(null);
           since = Date.now();
         }
         if (!id) return;
@@ -148,6 +154,8 @@ function follow(): void {
     const research = current();
     if (!thread || !research || session.layout !== "research" || thread.parentThreadId) return;
     if (research.threadId === thread.id || thread.createdAt < since) return;
+    // One from Browse or Build is only being read here.
+    if (thread.origin !== "research") return;
     const { id, workspaceId } = research;
     if (thread.workspaceId !== workspaceId) return;
     setAll((r) => r.id === id, { threadId: thread.id });

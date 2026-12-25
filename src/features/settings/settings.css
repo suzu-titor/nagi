@@ -92,11 +92,10 @@
 /* The sheet and its column ---------------------------------------- */
 .se-sheet {
   min-width: 0;
+  margin: 0 var(--desk) var(--desk) 0;
+}
+.se-sheet.sheet {
   overflow: auto;
-  border-radius: var(--radius-sheet) 0 0 0;
-  corner-shape: var(--curve);
-  background: var(--surface);
-  box-shadow: var(--lift-small);
 }
 .se-column {
   /* Holds the row highlights above the paper and below the words. */
@@ -195,6 +194,11 @@
 .se-column[data-searching] [data-hit] ~ .st-row[data-hit] {
   border-top: 1px solid var(--line);
 }
+/* The mark is round, so no line runs along its edge. */
+.se-column [data-setting]:is([data-active], [data-found]) + .st-row,
+.se-column .st-row:is([data-active], [data-found]) {
+  border-top-color: transparent;
+}
 .se-column[data-searching] .st-name {
   cursor: pointer;
 }
@@ -255,6 +259,18 @@
   color: var(--danger);
 }
 
+.st-rules {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: var(--field);
+  color: var(--ink);
+  font: 400 12px / 1.55 var(--font-code);
+  resize: vertical;
+}
+
 /* Sites the person keeps */
 .se-sites li {
   display: flex;
@@ -284,6 +300,12 @@
   min-width: 0;
   color: var(--ink-3);
   font-size: var(--text-s);
+}
+
+/* What a list last did, at the right as every other row's state. */
+.se-sites li > .se-when {
+  margin-right: 0;
+  text-align: right;
 }
 
 /* Shortcuts */
@@ -448,12 +470,28 @@
   .se-nav {
     flex-direction: row;
     padding: 4px 9px 8px;
+    scrollbar-width: none;
+    scroll-padding-inline: 32px;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--more-before),
+      #000 calc(100% - var(--more-after)),
+      transparent
+    );
+    animation-name: more-before, more-after;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0px 24px,
+      calc(100% - 24px) 100%;
   }
   .se-nav button {
     white-space: nowrap;
   }
   .se-sheet {
-    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    margin-left: var(--desk);
   }
   .se-search {
     margin-left: 12px;

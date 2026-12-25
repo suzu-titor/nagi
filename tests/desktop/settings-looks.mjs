@@ -108,10 +108,10 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
 
     const sky = page().locator(".gr[data-sky]");
     for (const [name, count] of [
-      ["Plain grey", 0],
-      ["Sky", 1],
+      ["Plain", 0],
+      ["Follows the time", 1],
     ]) {
-      await ui.pick("Appearance", "Greeting background", name);
+      await ui.choose("Appearance", "Sky", name);
       await ui.closeSettings();
       await ui.command("close project");
       await page().locator(".gr").waitFor();
@@ -239,6 +239,7 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     await ui.stop().click();
     await ui.lastRun(project.id, "cancelled");
     await ui.layout("Build").click();
+    await ui.railShow("All");
     await ui.railRow("[simulate: wait] First.").click();
     await ui.stop().click();
     await ui.button("Send", ui.composer()).waitFor();

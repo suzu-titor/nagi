@@ -186,7 +186,9 @@ describe("a citation on a notebook page", () => {
   const keep = (url: string, excerpt: string) => {
     const when = { createdAt: 1, updatedAt: 1 };
     const book = { id: "book", workspaceId: "harbour", title: "Tides", pages: 1, ...when };
-    core.books = [{ ...book, color: "blue", symbol: "wave", texture: "cloth", picture: null }];
+    core.books = [
+      { ...book, color: "blue", symbol: "wave", favorite: false, texture: "cloth", picture: null },
+    ];
     const source = { id: "abc123", url, title: "The harbour sill", capturedAt: 1, excerpt };
     const note = { id: "note", workspaceId: "harbour", notebookId: "book", title: "Sills" };
     core.notes = [{ ...note, ...when, body: "It dries.[^abc123]", sources: [source], position: 0 }];

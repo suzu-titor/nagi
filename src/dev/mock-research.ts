@@ -2,6 +2,7 @@
 import type {
   Highlight,
   Place,
+  QuestionDraft,
   Research,
   ResearchFolder,
   ResearchSource,
@@ -73,6 +74,7 @@ export function researchHandlers(workspaces: string[], books: Handlers): Handler
   const folders: Kept<ResearchFolder>[] = [];
   const sources: Source[] = [];
   const marks: Kept<Highlight>[] = [];
+  const written = new Map<string, QuestionDraft | null>();
   const live = <T extends { deleted: boolean }>(list: T[]) => list.filter((x) => !x.deleted);
   const find = <T extends { id: string }>(list: T[], wanted: string): T =>
     list.find((x) => x.id === wanted) ?? missing();
@@ -83,7 +85,7 @@ export function researchHandlers(workspaces: string[], books: Handlers): Handler
     const made: Kept<Research> = {
       ...{ id: id("research"), workspaceId, title, question, status: "ongoing" },
       ...{ notebookId: null, threadId: null, sources: 0, unread: 0, highlights: 0 },
-      ...{ lastRead: null, archived: false, deleted: false },
+      ...{ lastRead: null, archived: false, favorite: ago === 50, deleted: false },
       ...{ createdAt: now - (ago + 90) * HOUR, updatedAt: Date.now() - ago * HOUR },
       openedAt: Date.now() - ago * HOUR,
     };
@@ -235,6 +237,15 @@ export function researchHandlers(workspaces: string[], books: Handlers): Handler
     },
     research_delete: ({ id }) => {
       find(live(all), id).deleted = true;
+      return null;
+    },
+    research_set_favorite: ({ id, favorite }) => {
+      find(live(all), id).favorite = favorite;
+      return null;
+    },
+    research_draft: ({ workspaceId }) => written.get(workspaceId) ?? null,
+    research_save_draft: ({ workspaceId, draft }) => {
+      written.set(workspaceId, draft);
       return null;
     },
     research_restore: ({ id }) => shown(Object.assign(find(all, id), { deleted: false })),

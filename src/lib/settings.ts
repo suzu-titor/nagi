@@ -5,7 +5,9 @@ import { fill, oneOf, within } from "./prefs/fill";
 import { FRAME, normalizeFrame } from "./prefs/frame";
 import { LOOK, normalizeLook } from "./prefs/look";
 import { NEW_TAB, normalizeNewTab } from "./prefs/newtab";
+import { normalizePages, PAGES } from "./prefs/pages";
 import { normalizeSearch, SEARCH } from "./prefs/search";
+import { greetingSky, normalizeSky, SKY } from "./prefs/sky";
 import {
   GENERAL,
   normalizeGeneral,
@@ -20,6 +22,7 @@ import { normalizeThemes } from "./theme";
 export const SETTINGS: Settings = {
   theme: "system",
   greeting: "sky",
+  sky: SKY,
   reduceTransparency: false,
   showClock: true,
   searchUrl: "https://duckduckgo.com/?q=%s",
@@ -30,6 +33,7 @@ export const SETTINGS: Settings = {
   search: SEARCH,
   look: LOOK,
   frame: FRAME,
+  pages: PAGES,
   newTab: NEW_TAB,
   apps: APPS,
   ai: AI,
@@ -55,12 +59,14 @@ export function normalizeSettings(saved: unknown): Settings {
   return {
     ...plain,
     theme: oneOf(["system", "light", "dark"], plain.theme, SETTINGS.theme),
-    greeting: oneOf(["sky", "plain"], plain.greeting, SETTINGS.greeting),
+    greeting: greetingSky(plain.greeting),
+    sky: normalizeSky(from.sky),
     suspendAfterMinutes: within(0, 525_600, plain.suspendAfterMinutes),
     general: normalizeGeneral(from.general),
     search: normalizeSearch(from.search),
     look: normalizeLook(from.look),
-    frame: normalizeFrame(from.frame),
+    frame: normalizeFrame(from.frame, from.apps),
+    pages: normalizePages(from.pages),
     newTab,
     apps: normalizeApps(from.apps),
     customThemes: normalizeThemes(from.customThemes),

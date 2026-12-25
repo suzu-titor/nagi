@@ -57,6 +57,11 @@ agent. This page says what keeps them apart, and what does not.
   before each change to a file if Settings say so. The request shows everything
   the agent asks for, spells out invisible characters, and is refused when it is
   too long to read. Codex cannot ask, so it is off while edits need permission.
+- **Rights belong to a message, not to a place.** A conversation from Browse or
+  Research stays in Ask when you open it in Build. Only choosing Build for a
+  message lets it change files, in a trusted project, in a copy. The core checks
+  this for every run. A copied conversation takes its messages along and nothing
+  else: no permission you gave, no undecided changes, no work that is under way.
 - **Helpers get no more than their lead.** Work that an agent hands over runs in a
   copy of its own. A helper asks you for permission itself, and cannot hand work
   on. What a lead was allowed to do does not carry over.
@@ -64,12 +69,37 @@ agent. This page says what keeps them apart, and what does not.
   repeats a command.
 - **Agents and previews end with Nagi.** Windows stops them even if Nagi is
   killed. A terminal's programs are closed when Nagi exits normally.
+- **Notices name the conversation.** While Nagi is behind other windows, a notice
+  that a conversation has finished goes through Windows, which shows its title and
+  may keep it in the notification centre. The interface webview may show
+  notifications for this and is given no other permission by it. The switch is in
+  Settings, AI and agents.
+- **Zoom names sites.** The sizes you choose are stored with the site's address on
+  this computer, also while history is off. Clearing the history clears them.
 - **Themes hold no code.** A theme file is checked field by field and can only set
   names and colours. It cannot hold CSS, an address or a script.
-- **No telemetry.** Nagi has no accounts and no analytics. The one service Nagi
-  itself asks is Open-Meteo, for the weather widget: it gets the place name you
-  type and that place's coordinates. Suggestions as you type come from your own
-  history and are not sent anywhere.
+- **No telemetry.** Nagi has no accounts and no analytics. Suggestions as you
+  type come from your own history and are not sent anywhere.
+- **Ads and trackers are blocked in Nagi itself.** The engine is Brave's
+  `adblock` crate. A small list written for Nagi ships with the program, so the
+  first start still blocks when there is no network. Fuller lists are fetched
+  later from their official addresses, at most once a day, or when you choose
+  Update now, and never while blocking is off:
+  - EasyList and EasyPrivacy from `easylist.to`
+  - uBlock Origin's own filters from `raw.githubusercontent.com/uBlockOrigin/uAssets`
+  - Peter Lowe's list from `pgl.yoyo.org`
+
+  Those requests carry no cookies, no page address, and nothing about you or
+  the pages you open. Nagi asks only those hosts. `$redirect` uses Nagi's own
+  MIT stubs. Brave's `adblock-resources` files are not fetched yet. Sign-in
+  pages of Google, Microsoft and Apple, and payment pages of PayPal and
+  Stripe, stay open.
+- **Weather and the start screen's sky** ask Open-Meteo only when you choose a
+  place: place search sends the name you type, and the forecast request sends
+  those coordinates, your chosen units, `timezone=auto`, and requests current
+  temperature, apparent temperature, humidity, wind speed, weather code,
+  day/night flag, and five days of daily highs, lows and weather codes. Nagi
+  never asks Windows or an IP address where you are.
 
 ## What Nagi does not protect against
 

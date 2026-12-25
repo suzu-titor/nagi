@@ -1,8 +1,10 @@
 use crate::error::{Result, Unread};
 // WebView2 COM objects stay on the owning window's STA. Command workers
 // receive only owned values, and never pump a nested Windows message loop.
+use super::tools::{heard_zoom, note_zoom, zoom_for};
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use std::{cell::Cell, rc::Rc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{
     Foundation::S_FALSE,
@@ -79,6 +81,179 @@ pub(crate) fn scheme(core: &ICoreWebView2, dark: bool) -> Com {
             })
     }
 }
+pub(super) fn set_zoom(w: &Webview, factor: f64) -> Result<()> {
+    dispatch(w, move |controller, _| unsafe {
+        controller.SetZoomFactor(factor)
+    })
+}
+
+const NO_FIND: &str = "Finding words on a page needs a newer WebView2. Windows Update installs it.";
+
+fn finder(core: &ICoreWebView2) -> windows_core::Result<ICoreWebView2Find> {
+    unsafe { core.cast::<ICoreWebView2_28>()?.Find() }
+}
+
+/// Runs something with the page's own search. Older runtimes have none to offer.
+fn with_finder(
+    w: &Webview,
+    f: impl FnOnce(&ICoreWebView2, &ICoreWebView2Find) -> Com + Send + 'static,
+) -> Result<()> {
+    let (tx, rx) = mpsc::channel();
+    dispatch(w, move |_, core| {
+        let find = finder(&core);
+        let _ = tx.send(find.is_ok());
+        find.map_or(Ok(()), |find| f(&core, &find))
+    })?;
+    if rx.recv().unwrap_or(false) {
+        Ok(())
+    } else {
+        Err(AppError::Unavailable(NO_FIND.into()))
+    }
+}
+
+unsafe fn tell_found(app: &AppHandle, tab: &str, find: &ICoreWebView2Find) {
+    let (mut count, mut at) = (0, 0);
+    if find.MatchCount(&mut count).is_ok() && find.ActiveMatchIndex(&mut at).is_ok() {
+        let _ = app.emit_to(
+            UI_WEBVIEW,
+            "browser:find",
+            json!({ "tabId": tab, "count": count.max(0), "at": at.max(0) }),
+        );
+    }
+}
+
+pub(super) fn find(
+    w: &Webview,
+    app: &AppHandle,
+    id: &str,
+    text: String,
+    match_case: bool,
+) -> Result<()> {
+    let (app, id) = (app.clone(), id.to_owned());
+    with_finder(w, move |core, find| unsafe {
+        let options = core
+            .cast::<ICoreWebView2_2>()?
+            .Environment()?
+            .cast::<ICoreWebView2Environment15>()?
+            .CreateFindOptions()?;
+        options.SetFindTerm(&windows_core::HSTRING::from(text))?;
+        options.SetIsCaseSensitive(match_case)?;
+        options.SetShouldHighlightAllMatches(true)?;
+        // Nagi has a field of its own for it.
+        options.SetSuppressDefaultFindDialog(true)?;
+        let done = find.clone();
+        find.Start(
+            &options,
+            &FindStartCompletedHandler::create(Box::new(move |_| {
+                tell_found(&app, &id, &done);
+                Ok(())
+            })),
+        )
+    })
+}
+
+pub(super) fn find_next(w: &Webview, back: bool) -> Result<()> {
+    with_finder(w, move |_, find| unsafe {
+        if back {
+            find.FindPrevious()
+        } else {
+            find.FindNext()
+        }
+    })
+}
+
+pub(super) fn end_find(w: &Webview) -> Result<()> {
+    with_finder(w, |_, find| unsafe { find.Stop() })
+}
+
+/// Follows a page's size and what is found on it.
+unsafe fn watch_tools(
+    controller: &ICoreWebView2Controller,
+    core: &ICoreWebView2,
+    app: &AppHandle,
+    id: &str,
+    instance: u64,
+) -> Com {
+    let mut token = 0;
+    core.Settings()?.SetIsZoomControlEnabled(true)?;
+    let (handle, tab) = (app.clone(), id.to_owned());
+    controller.add_ZoomFactorChanged(
+        &ZoomFactorChangedEventHandler::create(Box::new(move |sender, _| {
+            let Some(controller) = sender else {
+                return Ok(());
+            };
+            let mut factor = 1.0;
+            controller.ZoomFactor(&mut factor)?;
+            // Set by Nagi it lasts, set by the person only until the next page.
+            match heard_zoom(&handle, &tab, instance, factor) {
+                Some(factor) => controller.SetZoomFactor(factor),
+                None => Ok(()),
+            }
+        })),
+        &mut token,
+    )?;
+    // The first moment that the new page is there and the one before is not.
+    let (handle, tab, keep) = (app.clone(), id.to_owned(), controller.clone());
+    core.add_ContentLoading(
+        &ContentLoadingEventHandler::create(Box::new(move |sender, _| {
+            let Some(core) = sender else { return Ok(()) };
+            let mut uri = PWSTR::null();
+            core.Source(&mut uri)?;
+            let Ok(url) = web_url(&take_pwstr(uri)) else {
+                return Ok(());
+            };
+            if !is_current(&handle, &tab, instance) {
+                return Ok(());
+            }
+            let factor = zoom_for(&handle, url.as_str());
+            note_zoom(&handle, &tab, instance, factor);
+            keep.SetZoomFactor(factor)
+        })),
+        &mut token,
+    )?;
+    if let Ok(find) = finder(core) {
+        let (handle, tab) = (app.clone(), id.to_owned());
+        find.add_MatchCountChanged(
+            &FindMatchCountChangedEventHandler::create(Box::new(move |sender, _| {
+                if let Some(find) = sender {
+                    tell_found(&handle, &tab, &find);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let (handle, tab) = (app.clone(), id.to_owned());
+        find.add_ActiveMatchIndexChanged(
+            &FindActiveMatchIndexChangedEventHandler::create(Box::new(move |sender, _| {
+                if let Some(find) = sender {
+                    tell_found(&handle, &tab, &find);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
+}
+
+/// Notes whether the page that has loaded is a PDF. The browser says so, not the page.
+unsafe fn note_kind(core: &ICoreWebView2, app: &AppHandle, id: &str, instance: u64) -> Com {
+    let (app, id) = (app.clone(), id.to_owned());
+    core.CallDevToolsProtocolMethod(
+        w!("Page.getFrameTree"),
+        w!("{}"),
+        &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |status, raw| {
+            if status.is_ok() {
+                let tree: Value = serde_json::from_str(&raw).unwrap_or_default();
+                let kind = tree.pointer("/frameTree/frame/mimeType");
+                let pdf = kind.and_then(Value::as_str) == Some("application/pdf");
+                update_instance(&app, &id, instance, |p| p.pdf = pdf);
+            }
+            Ok(())
+        })),
+    )
+}
+
 pub(super) fn with_core(
     w: &Webview,
     f: impl FnOnce(&ICoreWebView2) -> Com + Send + 'static,
@@ -476,8 +651,64 @@ fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
         _ => error("navigation", "This page could not load."),
     }
 }
+/// The navigation a page is on. WebView2 also reports the end of one that was left for another,
+/// after the other has begun, and its trouble is not the new page's.
+#[derive(Clone, Default)]
+pub(crate) struct Course(Rc<Cell<(u64, bool)>>);
+
+impl Course {
+    pub(crate) unsafe fn follow(core: &ICoreWebView2) -> windows_core::Result<Self> {
+        let course = Self::default();
+        let on = course.clone();
+        core.add_ContentLoading(
+            &ContentLoadingEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut id = 0;
+                    args.NavigationId(&mut id)?;
+                    on.arrived(id);
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        Ok(course)
+    }
+    pub(crate) unsafe fn begins(
+        &self,
+        args: &ICoreWebView2NavigationStartingEventArgs,
+    ) -> windows_core::Result<()> {
+        let mut id = 0;
+        args.NavigationId(&mut id)?;
+        self.set_out(id);
+        Ok(())
+    }
+    /// Nothing when this is about a page that was left. Otherwise what to say, if anything:
+    /// a page that is there stays there, even if the rest of it never came.
+    pub(crate) unsafe fn ends(
+        &self,
+        args: &ICoreWebView2NavigationCompletedEventArgs,
+    ) -> windows_core::Result<Option<Option<Value>>> {
+        let (mut id, mut status) = (0, COREWEBVIEW2_WEB_ERROR_STATUS::default());
+        args.NavigationId(&mut id)?;
+        args.WebErrorStatus(&mut status)?;
+        Ok(self.outcome(id, status))
+    }
+    fn set_out(&self, id: u64) {
+        self.0.set((id, false));
+    }
+    fn arrived(&self, id: u64) {
+        if self.0.get().0 == id {
+            self.0.set((id, true));
+        }
+    }
+    fn outcome(&self, id: u64, status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Option<Value>> {
+        let (now, there) = self.0.get();
+        let broken_off = there && status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
+        (now == id).then(|| if broken_off { None } else { page_error(status) })
+    }
+}
 /// What to say when a page did not load, or nothing when it did or was only interrupted.
-pub(crate) fn page_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Value> {
+fn page_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Value> {
     (!matches!(
         status,
         COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN
@@ -487,6 +718,11 @@ pub(crate) fn page_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Value>
             | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED
     ))
     .then(|| navigation_error(status))
+}
+fn is_pdf(app: &AppHandle, id: &str) -> bool {
+    let browser = app.state::<Browser>();
+    let pdf = browser.pages().get(id).is_some_and(|p| p.pdf);
+    pdf
 }
 struct MenuTarget<'a> {
     app: &'a AppHandle,
@@ -535,9 +771,12 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         }
         crate::frame::watch_page(&core, app.clone(), id.clone())?;
         crate::apps::watch_focus(&controller, app.clone())?;
+        watch_tools(&controller, &core, &app, &id, instance)?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         crate::downloads::attach_download_handler(&core, app.clone())?;
+        #[cfg(windows)]
+        crate::shield::webview::attach(&core, app.clone(), id.clone())?;
 
         // Continuous isolated-world scroll reporting so a busy close cannot lose scroll place.
         if let Ok(receiver) = core.GetDevToolsProtocolEventReceiver(w!("Runtime.bindingCalled")) {
@@ -711,8 +950,12 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                             down(VK_SHIFT),
                             down(VK_MENU),
                         )
-                        .filter(|combo| handle.state::<crate::keys::Forwarded>().has(combo))
-                        {
+                        .filter(|combo| {
+                            let keys = handle.state::<crate::keys::Forwarded>();
+                            // A PDF comes with a search and sizes of its own.
+                            let own = keys.is_tool(combo) && is_pdf(&handle, &tab);
+                            keys.has(combo) && !own
+                        }) {
                             a.SetHandled(true)?;
                             let _ = handle.emit_to(
                                 UI_WEBVIEW,
@@ -780,6 +1023,10 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         "summarize",
                     )?;
                 }
+                // Nagi draws these, its own rows among them, as it draws every menu.
+                if is_current(&handle, &tab, instance) {
+                    crate::menu::ask(&handle, Some(tab.clone()), &sender, &args)?;
+                }
                 Ok(())
             })),
             &mut token,
@@ -830,6 +1077,8 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             );
         }
         let (handle, tab) = (app.clone(), id.clone());
+        let course = Course::follow(&core)?;
+        let going = course.clone();
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 if let Some(a) = args {
@@ -845,6 +1094,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         return Ok(());
                     };
                     crate::site::cancel_prompts_for_tab(&handle, &tab);
+                    going.begins(&a)?;
                     update_instance(&handle, &tab, instance, |p| {
                         p.loading = true;
                         p.error = None;
@@ -903,6 +1153,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     if web_url(&take_pwstr(uri)).is_err() {
                         return Ok(());
                     }
+                    let Some(trouble) = course.ends(&a)? else {
+                        return Ok(());
+                    };
                     let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                     a.WebErrorStatus(&mut status)?;
                     let mut scroll = 0.;
@@ -913,17 +1166,12 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                             succeeded = true;
                             scroll = std::mem::take(&mut p.restore);
                             p.returning = (scroll > 0.).then(|| Instant::now() + RETURNING);
-                        } else if !matches!(
-                            status,
-                            COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
-                                // The empty page behind a password prompt.
-                                | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED
-                                | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED
-                        ) {
-                            p.error = Some(navigation_error(status))
+                        } else if trouble.is_some() {
+                            p.error = trouble;
                         }
                     });
                     if succeeded {
+                        note_kind(&s, &handle, &tab, instance)?;
                         record_history_visit(&handle, &tab, instance);
                     }
                     if scroll > 0. {
@@ -984,6 +1232,24 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_end_of_a_page_that_was_left_says_nothing_about_the_next() {
+        let aborted = COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
+        let course = Course::default();
+        course.set_out(1);
+        course.arrived(1);
+        course.set_out(2);
+        assert_eq!(course.outcome(1, aborted), None);
+        // The new one is on its own.
+        assert!(course.outcome(2, aborted).unwrap().is_some());
+        // Once it is there, an image that never came does not take it away.
+        course.arrived(2);
+        assert_eq!(course.outcome(2, aborted), Some(None));
+        assert_eq!(
+            course.outcome(2, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN),
+            Some(None)
+        );
+    }
     #[test]
     fn capped_stream_reader_enforces_hard_limit() {
         unsafe {

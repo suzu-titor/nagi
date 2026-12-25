@@ -29,7 +29,7 @@ it("hides the native child for overlays and on unmount", async () => {
     await waitFor(() =>
       expect(call).toHaveBeenCalledWith("browser_show", {
         id: "page",
-        bounds: { x: 7, y: 12, width: 440, height: 332 },
+        bounds: { x: 7, y: 12, width: 440, height: 332, scale: 1 },
       }),
     );
     setOverlays(1);
@@ -88,7 +88,7 @@ it("keeps a page where it is until a closing panel has gone, then moves it once"
     await waitFor(() => expect(moves()).toHaveLength(1));
     expect(moves()[0]?.[1]).toEqual({
       id: "beside",
-      bounds: { x: 0, y: 40, width: 960, height: 400 },
+      bounds: { x: 0, y: 40, width: 960, height: 400, scale: 1 },
     });
   } finally {
     mounted.unmount();

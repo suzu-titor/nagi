@@ -21,7 +21,7 @@ await Promise.all([import("../conversation/Conversation"), import("../notebook/N
 const { openWorkspace, session, setPreviewTabId, setRuntime, setSession, workspace } = await import(
   "../../lib/app-state"
 );
-const { draft } = await import("../conversation/state");
+const { draft, threadId } = await import("../conversation/state");
 
 // The whole window is drawn here, which takes a while on a busy computer.
 vi.setConfig({ testTimeout: 30_000 });
@@ -217,23 +217,24 @@ describe("a conversation without a project", () => {
     fireEvent.click(button("Move conversation"));
     await waitFor(() => expect(workspace()?.id).toBe(lights.id));
     expect(core.named("thread_move")).toEqual([{ threadId: id, workspaceId: "lights" }]);
-    await waitFor(() => expect(session.threadId).toBe(id));
+    await waitFor(() => expect(session.talks.browse.threadId).toBe(id));
     expect(await screen.findByText(/Tides add up/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "More for this conversation" })).toBeNull();
+    fireEvent.click(button("More for this conversation"));
+    await screen.findByRole("menuitem", { name: "Move to…" });
+    expect(screen.queryByRole("menuitem", { name: "Move to a project…" })).toBeNull();
   });
 
-  it("is offered a project on the way to Build, and takes its answer along unsent", async () => {
+  it("is offered a project on the way to Build, and is still a question there", async () => {
     const id = await talk();
     await command("Continue in Build");
     fireEvent.click(await screen.findByRole("radio", { name: /Harbour tides/ }));
     fireEvent.click(button("Move and go to Build"));
     await waitFor(() => expect(session.layout).toBe("build"));
-    await waitFor(() => expect(draft().mode).toBe("build"));
+    await waitFor(() => expect(threadId()).toBe(id));
     expect(workspace()?.id).toBe("harbour");
-    expect(session.threadId).toBe(id);
-    expect(draft().attachments).toMatchObject([
-      { kind: "note", sources: [{ excerpt: "A tide is a sum of waves." }] },
-    ]);
+    expect(draft()).toMatchObject({ mode: "ask", attachments: [] });
+    // Browse still comes back to it, and Build has none of its own yet.
+    expect(session.talks.build.threadId).toBeNull();
     expect(core.named("agent_start")).toEqual([]);
   });
 

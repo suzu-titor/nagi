@@ -28,11 +28,15 @@ part("keyboard and names", async ({ run, docs, ui, step }) => {
   const press = (key) => ui.page().keyboard.press(key);
   /** Presses Tab until `target` has the keyboard. */
   const tabTo = async (target) => {
+    const seen = [];
     for (let i = 0; i < 120; i += 1) {
       if (await target.evaluate((el) => el === document.activeElement)) return;
+      if (i >= 115) {
+        seen.push(await ui.page().evaluate(() => document.activeElement?.outerHTML.slice(0, 80)));
+      }
       await press("Tab");
     }
-    assert.fail(`Tab never reaches ${target}`);
+    assert.fail(`Tab never reaches ${target} (last: ${seen.join(" -> ")})`);
   };
 
   await step("a question is written and sent without the mouse", async () => {

@@ -1,9 +1,13 @@
 import { createEffect, Show } from "solid-js";
 import { saveSession, session } from "../../lib/app-state";
+import { sidebarSide } from "../../lib/prefs/frame";
 import { defaultSession } from "../../lib/session";
-import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useSwapIn } from "../../ui";
+import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useAppear } from "../../ui";
+import { panel as appPanel, apps, dockWidth } from "../apps";
+import { RAIL } from "../apps/model";
 import { createGitSummary } from "../build";
-import { conversation, focusComposer } from "../conversation";
+import { conversation, focusComposer, startTask, threadId } from "../conversation";
+import { look } from "../themes/appearance";
 import { BrowserTool, shownPage } from "./BrowserTool";
 import { BuildHead } from "./BuildHead";
 import { BuildRail } from "./BuildRail";
@@ -12,7 +16,7 @@ import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { EdgeRail } from "./EdgeRail";
 import { previewProposal, showPage } from "./navigate";
-import { clampSize, fitColumns, GUTTER, LIMITS, largestColumn, NARROW } from "./panels";
+import { clampSize, fitColumns, GUTTER, LIMITS, largestColumn, NARROW, railGap } from "./panels";
 import { Guarded, Keep, useSize } from "./parts";
 import { waitingCount } from "./threads";
 import { toolLabel } from "./tools";
@@ -29,29 +33,45 @@ import {
 } from "./view";
 
 /** Below this much room beside the rail, an open tool takes all of it. */
-export const SINGLE_SURFACE = 900;
+export const SINGLE_SURFACE = 884;
 const MIN_TALK = 420;
 /** Files fit beside the editor from this width of tool. */
 const FILES_BESIDE = 760;
-/** The row of tool names needs this much room, a little more beside "Back to conversation". */
-const TOOL_ROW = 640;
-const TOOL_ROW_COVERED = 700;
+/**
+ * The row of tool names needs a window this wide, for the window's own buttons and the name of
+ * the conversation beside it. "Back to conversation" takes a little more.
+ */
+const TOOL_ROW = 860;
+const TOOL_ROW_COVERED = 900;
 const DEFAULTS = defaultSession().panels.build;
 
 /** Build: conversations on the left, the open one in the middle, one tool beside it. */
 export function BuildShell(props: { shell: ShellController; panes: ShellPanes; shown: boolean }) {
   let root!: HTMLDivElement;
   const size = useSize(() => root);
+  /** The bar runs over the application rail and its panel too. */
+  const frame = useSize(() => root.closest<HTMLElement>(".sh-frame") ?? root);
   const panels = () => session.panels.build;
   const tool = () => session.buildTool;
   const narrow = () => size().width < NARROW;
-  const mirrored = () => arrangement().sidebar === "right";
+  const side = () => sidebarSide(arrangement());
+  const mirrored = () => side() === "right";
+  /** What the sidebar keeps from a bare application rail on its own side. */
+  const gap = () =>
+    railGap(apps().shown && !apps().autoHide && !appPanel() ? arrangement().apps : null, side());
   const compact = () => arrangement().compact && !narrow();
   const rail = () =>
     narrow() || compact() || !panels().railOpen
       ? 0
-      : fitColumns(size().width, panels().rail, 0).rail;
-  const area = () => size().width - (rail() ? rail() + GUTTER : 0);
+      : fitColumns(size().width, panels().rail, [], gap()).rail;
+  const area = () => size().width - (rail() ? rail() + GUTTER + gap() : 0);
+  /** Where the first sheet begins, for the name in the bar above it. */
+  const sheetAt = () => {
+    const start = arrangement().apps === "left" ? dockWidth(frame().width) - GUTTER : GUTTER;
+    if (mirrored() || !rail()) return start;
+    // A sidebar keeps clear of a bare rail, where a sheet would touch it.
+    return start + (start === RAIL ? GUTTER : 0) + rail() + GUTTER;
+  };
   const single = () => narrow() || area() < SINGLE_SURFACE;
 
   /** The tool has taken the conversation's place. */
@@ -72,15 +92,15 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
     active: slides,
     el: () => root?.querySelector<HTMLElement>(".bw-row > .sb"),
     get edge() {
-      return arrangement().sidebar;
+      return side();
     },
   });
   panelMotion({ open: () => split(), active: slides, el: () => toolPane, edge: "right" });
-  useSwapIn(
-    () => toolPane,
+  useAppear(
+    () => toolPane.children,
     () => session.buildTool,
-    [{ opacity: 0.3 }, { opacity: 1 }],
   );
+  useAppear(() => root.querySelectorAll(".bw-talk .cv-scroll"), threadId);
 
   const talkRange = () => [MIN_TALK, Math.floor((area() - GUTTER) / 2)] as const;
   const talkWidth = () => {
@@ -111,7 +131,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
    */
   const onToolKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || !tool() || modalOpen()) return;
-    if ((e.target as Element).closest(".xterm, dialog, .ui-menu, .bw-talk")) return;
+    if ((e.target as Element).closest(".xterm, dialog, .ui-menu, .bw-talk, .sb")) return;
     e.preventDefault();
     if (single()) closeTool();
     focusComposer();
@@ -131,10 +151,23 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
   };
 
   return (
-    <div class="bw" ref={root} data-narrow={narrow() ? "" : undefined}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: hears Escape from the controls inside
+    <div class="bw" ref={root} data-narrow={narrow() ? "" : undefined} onKeyDown={onToolKey}>
+      <Show when={props.shown}>
+        <BuildHead
+          shell={props.shell}
+          narrow={narrow()}
+          covered={covered()}
+          compact={frame().width < (covered() ? TOOL_ROW_COVERED : TOOL_ROW) * look().textSize}
+          sheet={sheetAt()}
+          waiting={waiting()}
+          git={git()}
+          onBack={back}
+        />
+      </Show>
       <div class="bw-row">
         <Show when={props.shown && compact()}>
-          <EdgeRail side={arrangement().sidebar} width={clampSize("rail", panels().rail)}>
+          <EdgeRail side={side()} width={clampSize("rail", panels().rail)}>
             <BuildRail shell={props.shell} width={null} />
           </EdgeRail>
         </Show>
@@ -149,29 +182,17 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
             invert={mirrored()}
             value={rail()}
             min={LIMITS.rail[0]}
-            max={largestColumn("rail", size().width, 0)}
+            max={largestColumn("rail", size().width - gap(), [])}
             onInput={(v) => patchPanels({ rail: clampSize("rail", v) }, false)}
             onCommit={saveSession}
             onReset={() => patchPanels({ rail: DEFAULTS.rail })}
           />
         </Show>
 
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: hears Escape from the controls inside */}
-        <div class="bw-main" hidden={narrow() && narrowPane() === "tabs"} onKeyDown={onToolKey}>
-          <Show when={props.shown}>
-            <BuildHead
-              shell={props.shell}
-              narrow={narrow()}
-              covered={covered()}
-              compact={area() < (covered() ? TOOL_ROW_COVERED : TOOL_ROW)}
-              waiting={waiting()}
-              git={git()}
-              onBack={back}
-            />
-          </Show>
+        <div class="bw-main" hidden={narrow() && narrowPane() === "tabs"}>
           <div class="bw-surfaces">
             <section
-              class="bw-talk"
+              class="bw-talk sheet"
               data-region="document"
               data-beside={split() ? "" : undefined}
               aria-label="Conversation"
@@ -187,7 +208,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
                   onTrust={props.shell.askTrust}
                   onBuild={() => {
                     showTalk();
-                    focusComposer();
+                    void startTask().then(focusComposer);
                   }}
                   onPreview={previewProposal}
                 />
@@ -208,7 +229,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
             </Show>
             <section
               ref={toolPane}
-              class="bw-tool"
+              class="bw-tool sheet"
               data-region="tool"
               data-page={
                 toolShown() && tool() === "browser" ? (shownPage() ?? undefined) : undefined

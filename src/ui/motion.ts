@@ -24,6 +24,19 @@ export function duration(name: string): number {
   return value.endsWith("ms") ? number : number * 1000;
 }
 
+/**
+ * New words on paper that stays: the parts fade in where they are, from as far as an earlier
+ * fade had got. A part with a native page is left alone, since the page draws over it.
+ */
+export function appear(parts: Iterable<Element | null | undefined>, time = "--t-tab"): void {
+  if (reducedMotion()) return;
+  for (const part of parts) {
+    if (!part || holdsPage(part)) continue;
+    const running = part.getAnimations?.().length ? getComputedStyle(part).opacity : 0;
+    play(part, [{ opacity: Number(running) < 1 ? running : 0 }, { opacity: 1 }], time);
+  }
+}
+
 const MOVES = ["transform", "translate", "scale", "rotate"];
 
 /** With reduced motion only the fade is left. */
@@ -123,7 +136,7 @@ function place(el: HTMLElement, styles: Record<string, string>) {
 }
 
 /** Runs once, when the movement ends or is cut short, even if frames stop coming. */
-function after(animation: Animation, done: () => void) {
+export function after(animation: Animation, done: () => void) {
   let ran = false;
   const once = () => {
     if (ran) return;
@@ -203,31 +216,86 @@ export function leave(
   });
 }
 
+/**
+ * A copy of an element, standing where the element is now, for a movement between two
+ * places that are never on screen together. Whoever asks for it takes it away again.
+ */
+export function stand(el: HTMLElement): HTMLElement | undefined {
+  if (typeof el.animate !== "function" || !el.isConnected || reducedMotion()) return undefined;
+  const { transform, borderRadius } = getComputedStyle(el);
+  for (const running of el.getAnimations()) running.cancel();
+  const box = el.getBoundingClientRect();
+  if (!box.width || !box.height) return undefined;
+  const copy = ghostOf(el);
+  place(copy, {
+    ...boxStyle(box),
+    display: "flex",
+    transform,
+    "transform-origin": "0 0",
+    "border-radius": borderRadius,
+  });
+  (el.closest(".sh") ?? document.body).append(copy);
+  keepScroll(el, copy);
+  return copy;
+}
+
 /** The panel copies on their way out, so one that comes straight back starts from there. */
 const panels = new Map<string, { inner: HTMLElement; done: () => void }>();
+/** Two panels can share a side, such as the sidebar and Ask Nagi, so a side is not enough. */
+const keyOf = (el: Element, edge: "left" | "right") =>
+  `${edge} ${el.getAttribute("data-panel") ?? el.classList[0]}`;
 
 /**
  * A native page is placed by measuring, so a panel holding one must not move:
  * the page would be put wherever the panel happened to be.
  */
-const holdsPage = (el: Element) => el.querySelector(".browser-pane") !== null;
+const holdsPage = (el: Element) =>
+  el.matches(".browser-pane") || el.querySelector(".browser-pane") !== null;
+
+/**
+ * How far a panel is from where it goes to: under an application beside it, the rail at its
+ * side, or out past the window's edge.
+ */
+function beyond(el: HTMLElement, box: DOMRect, edge: "left" | "right"): number {
+  const end = edge === "left" ? 0 : innerWidth;
+  const ends = [...document.querySelectorAll(`:is(.ap-rail, .ap-panel)[data-side="${edge}"]`)]
+    .filter((other) => other !== el)
+    .map((other) => other.getBoundingClientRect())
+    .filter((other) => other.width > 0)
+    .map((other) => (edge === "left" ? other.right : other.left));
+  const far =
+    edge === "left" ? box.left - Math.max(end, ...ends) : Math.min(end, ...ends) - box.right;
+  return Math.max(0, far);
+}
 
 function slideAway(el: HTMLElement, edge: "left" | "right") {
   if (typeof el.animate !== "function" || !el.isConnected || holdsPage(el)) return;
+  if (reducedMotion()) return;
   const box = el.getBoundingClientRect();
   if (!box.width || !box.height) return;
+  const far = beyond(el, box, edge);
   const clip = document.createElement("div");
   clip.dataset.leaving = "";
   clip.setAttribute("aria-hidden", "true");
-  place(clip, { ...boxStyle(box), overflow: "hidden", "z-index": "40" });
+  // A little room above and below for the sheet's own shadow.
+  place(clip, {
+    ...boxStyle(box),
+    top: `${box.top - 4}px`,
+    height: `${box.height + 8}px`,
+    left: `${edge === "left" ? box.left - far : box.left}px`,
+    width: `${box.width + far}px`,
+    padding: edge === "left" ? `4px 0 4px ${far}px` : `4px ${far}px 4px 0`,
+    overflow: "hidden",
+    "z-index": "40",
+  });
   const inner = ghostOf(el);
   inner.hidden = false;
-  place(inner, { width: "100%", height: "100%" });
+  place(inner, { width: "100%", height: "100%", margin: "0" });
   clip.append(inner);
   (el.closest(".sh") ?? document.body).append(clip);
   keepScroll(el, inner);
 
-  const away = `${edge === "left" ? "-" : ""}100% 0`;
+  const away = `${edge === "left" ? "-" : ""}${box.width + far}px 0`;
   const animation = play(
     inner,
     [
@@ -242,20 +310,24 @@ function slideAway(el: HTMLElement, edge: "left" | "right") {
     return;
   }
   setLeaving((n) => n + 1);
+  const key = keyOf(el, edge);
   const done = after(animation, () => {
     clip.remove();
-    if (panels.get(edge)?.inner === inner) panels.delete(edge);
+    if (panels.get(key)?.inner === inner) panels.delete(key);
     setLeaving((n) => Math.max(0, n - 1));
   });
-  panels.set(edge, { inner, done });
+  panels.set(key, { inner, done });
 }
 
-function slideIn(el: HTMLElement, edge: "left" | "right") {
+/** Brings a part in from one side, from wherever its own copy had got to on its way out. */
+export function slideIn(el: HTMLElement, edge: "left" | "right") {
+  // The paper and the page are there at once, and only the words around the page come in.
   if (holdsPage(el)) {
-    play(el, [{ opacity: 0 }, { opacity: 1 }], "--t-side");
+    appear(el.children);
     return;
   }
-  const interrupted = panels.get(edge);
+  if (reducedMotion()) return;
+  const interrupted = panels.get(keyOf(el, edge));
   const from = interrupted
     ? {
         translate: getComputedStyle(interrupted.inner).translate,
@@ -434,6 +506,20 @@ export function useSwapIn(
       () => {
         const target = el();
         if (target) play(target, frames, time);
+      },
+      { defer: true },
+    ),
+  );
+}
+
+/** Another of the same kind in a place that stays: its parts fade in. */
+export function useAppear(parts: () => Iterable<Element | null | undefined>, key: () => unknown) {
+  createEffect(
+    on(
+      key,
+      (_, before) => {
+        // From nothing, it is the place itself that comes in, or a first message being sent.
+        if (before) appear(parts());
       },
       { defer: true },
     ),

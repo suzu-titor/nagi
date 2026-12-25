@@ -1,10 +1,53 @@
 # nagi
 
-A quiet, local-first desktop workspace for people who build things. Opening a
-project brings back its browser tabs, notes, code, agent conversations and
-preview in one place.
+A calm browser for Windows 11 that keeps your work together. Open a project and
+its tabs, notes, research, code and conversations are back where you left them,
+in one quiet window.
 
-Early development. Windows 11 first.
+![The start screen at night, with a full moon over a bank of clouds](docs/screenshots/start-sky.png)
+
+The sky on the start screen is the sky outside: it turns to dusk and night with
+your clock, and if you choose a place it rains and snows when it does there.
+
+## Browse
+
+![An article with a question about it beside the page, answered with numbered sources](docs/screenshots/browse.png)
+
+- **Ask about the page.** The answer cites the passages it used, and a click takes
+  you to them. You see what will be sent before it goes, and you can take it off.
+- **Ads and trackers are blocked** from the first start, in Nagi itself and not in
+  an extension. Turn it off for a site from the shield in the address field.
+- **Your layout.** Tabs left, right or on top, apps in a rail on either side, two
+  pages side by side, and themes you can make and share as plain files.
+- Find on a page, a zoom for each site, downloads, history, and a new tab page of
+  your own.
+
+## Research
+
+![The home of Research, with a question field and three notebooks lying open beside their covers](docs/screenshots/research.png)
+
+Start from a question. Collect pages, PDFs and files, highlight what matters, ask
+across all of it, and keep the answers in notebooks with their sources.
+
+## Build
+
+![A finished change waiting to be added to the project, with its lines shown](docs/screenshots/build.png)
+
+Hand a task to Claude Code or Grok. It works in a copy of your project, asks before
+it runs commands, and nothing reaches your files until you add it. Files, an editor,
+a terminal, changes and a live preview are in the same window.
+
+Browse, Research and Build each keep their own conversations. Moving one to another
+place is always your choice, and looking at one never lets it change code.
+
+## What stays on your computer
+
+Everything Nagi keeps is in your Windows profile. It has no account, no server
+and no telemetry of its own. A page is only sent to an assistant when your question is about it, or
+when you choose to send pages with every question, and it goes through the assistant
+you already use. Nagi itself asks only for two things: filter lists for the ad blocker,
+and the weather if you chose a place. Suggestions as you type come from your own history.
+[The security notes](docs/SECURITY.md) say what is and is not protected.
 
 ## Run it
 
@@ -20,8 +63,8 @@ pnpm dev
 installer in `src-tauri/target/release/bundle/nsis`. The installer is not signed,
 so Windows warns before it runs.
 
-See [the architecture notes](docs/ARCHITECTURE.md) for how it fits together, and
-[the security notes](docs/SECURITY.md) for what is and is not protected.
+[The architecture notes](docs/ARCHITECTURE.md) say how it fits together, and
+[CONTRIBUTING.md](CONTRIBUTING.md) how to work on it.
 
 ## Try it with a sample
 
@@ -34,7 +77,7 @@ stay untrusted until you allow them.
    choose **Start preview**.
 2. Follow **Read the harbour guide** at the foot of the page. Press **Ctrl+K**,
    choose **Summarize this page**, check what will be sent, and choose **Send**.
-   This needs Claude Code installed and signed in.
+   This needs Claude Code or Grok installed and signed in.
 3. Choose **Save to notebook** under the reply to keep it with its sources. Then
    choose **Build from this**, ask for the sill crossing times to be added, and
    choose **Send**.
@@ -70,6 +113,8 @@ the first start after a reboot will be slower.
 - An agent's copy leaves out ignored files (including installed dependencies),
   submodule contents, and new files that are locked, over 5 MB or look like
   secrets, such as `.env` or `credentials.json`.
+- The ad blocker hides and blocks by public lists. A site that sends its ads from its
+  own address can still show some.
 - Asking questions needs Claude Code or Grok, and leading helpers needs Claude
   Code. Codex can only run builds. It runs commands in a sandbox of its own
   without asking you first, and has not been tested against the real service.

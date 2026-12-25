@@ -5,6 +5,7 @@ import { copyFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { until } from "./app.mjs";
 import { part } from "./part.mjs";
 
 const source = resolve(
@@ -77,5 +78,32 @@ if (!existsSync(source)) {
       await ui.messages().getByRole("article").first().waitFor();
       await run.shot("upgraded");
     });
+
+    await step(
+      "conversations from before are earlier ones until the person files them",
+      async () => {
+        const [first] = old.runs;
+        const project = old.workspaces.find((w) => w.id === first?.workspace_id);
+        if (!project) return;
+        const list = () => run.app.invoke("thread_list", { workspaceId: project.id });
+        const before = await list();
+        // A build run alone does not say where a conversation belongs.
+        assert.ok(before.length > 0 && before.every((t) => t.origin === null));
+        await ui.layout("Build").click();
+        const earlier = ui.page().getByRole("list", { name: "Earlier conversations" });
+        const [{ id, title }] = before;
+        await ui.railRow(title, earlier).first().waitFor();
+        await run.shot("earlier conversations");
+        await ui.railRow(title, earlier).first().click({ button: "right" });
+        await ui.menu("File under…").click();
+        await ui.menu("Build").click();
+        const origin = async () => (await list()).find((t) => t.id === id).origin;
+        await until(async () => (await origin()) === "build", "it to be filed");
+        const own = ui.page().getByRole("list", { name: `Conversations in ${project.name}` });
+        await ui.railRow(title, own).first().waitFor();
+        await ui.button("Undo").click();
+        await until(async () => (await origin()) === null, "that to be undone");
+      },
+    );
   });
 }

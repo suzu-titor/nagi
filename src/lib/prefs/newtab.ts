@@ -32,7 +32,8 @@ export interface Widget {
 }
 
 export interface Backdrop {
-  kind: "theme" | "color" | "gradient" | "picture";
+  /** "sky" is the start screen's, with the time and the weather. */
+  kind: "theme" | "sky" | "color" | "gradient" | "picture";
   /** One "#rrggbb", or two or three for a gradient. */
   colors: string[];
   angle: number;
@@ -90,7 +91,7 @@ function layout(saved: unknown, base: NewTabLayout): NewTabLayout {
     name: from.name.slice(0, 60),
     backdrop: {
       ...backdrop,
-      kind: oneOf(["theme", "color", "gradient", "picture"], backdrop.kind, "theme"),
+      kind: oneOf(["theme", "sky", "color", "gradient", "picture"], backdrop.kind, "theme"),
       colors: backdrop.colors.filter((c) => /^#[\da-f]{6}$/i.test(c)).slice(0, 3),
       picture: typeof picture === "string" && /^[\w-]+\.\w+$/.test(picture) ? picture : null,
       blur: within(0, 40, backdrop.blur),

@@ -176,14 +176,20 @@ pub fn set_buttons(parent: HWND, size: (i32, i32)) {
 
 /// Sends the interface what changed about the window itself.
 fn announce(hwnd: HWND, focused: Option<bool>) {
-    if unsafe { IsIconic(hwnd) }.as_bool() {
-        return;
-    }
     let before = super::SHOWN.with(Cell::get);
-    let now = FrameState {
-        maximized: is_maximized(hwnd),
-        fullscreen: is_fullscreen(hwnd),
-        focused: focused.unwrap_or(before.focused),
+    let now = if unsafe { IsIconic(hwnd) }.as_bool() {
+        // A minimised window keeps its size for later, and nobody is looking at it. Windows may
+        // say that it is active just before it is back.
+        FrameState {
+            focused: focused.unwrap_or(false),
+            ..before
+        }
+    } else {
+        FrameState {
+            maximized: is_maximized(hwnd),
+            fullscreen: is_fullscreen(hwnd),
+            focused: focused.unwrap_or(before.focused),
+        }
     };
     if now != before {
         super::SHOWN.with(|s| s.set(now));

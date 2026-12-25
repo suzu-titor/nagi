@@ -46,11 +46,13 @@ function Card(props: { request: PermissionRequest }) {
 
   const place = () => {
     const field = document.querySelector(".sh-address")?.getBoundingClientRect();
+    // Tabs along the top lie between the address and the page.
+    const strip = document.querySelector(".sh-strip")?.getBoundingClientRect();
     const width = root.offsetWidth;
     const x = (field?.width ? field.left + field.right : innerWidth) / 2 - width / 2;
     setSpot({
       x: Math.max(8, Math.min(x, innerWidth - width - 8)),
-      y: field?.width ? field.bottom + 8 : 56,
+      y: field?.width ? Math.max(field.bottom, strip?.bottom ?? 0) + 8 : 56,
     });
   };
   onMount(() => {

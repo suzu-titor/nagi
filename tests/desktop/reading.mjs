@@ -178,7 +178,8 @@ part("reading", async ({ run, docs, ui, step }) => {
     await ui.newConversation();
     await ui.go(docs.guide);
     await line("Added when you ask about it");
-    await ui.say("What is this page about?");
+    // As someone asked it, and was answered that no page had come through.
+    await ui.say("summarize page");
     const done = await ui.lastRun(workspaceId);
     assert.deepEqual(
       pagesOf(done).map((c) => c.source.url),

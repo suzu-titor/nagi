@@ -26,6 +26,7 @@ mod asking;
 mod helping;
 mod limits;
 mod marking;
+mod origins;
 mod previewing;
 mod restarting;
 mod reviewing;
@@ -150,7 +151,7 @@ impl World {
     /* Conversations and saved runs */
 
     fn thread(&self) -> String {
-        threads::create_thread(&self.store, &self.project)
+        threads::create_thread(&self.store, &self.project, Origin::Build)
             .unwrap()
             .id
     }

@@ -53,6 +53,7 @@ pub struct PrivacyPrefs {
     pub history_days: u32,
     pub tracking: TrackingLevel,
     pub clear_on_close: bool,
+    pub shield: bool,
 }
 
 impl Default for PrivacyPrefs {
@@ -62,6 +63,7 @@ impl Default for PrivacyPrefs {
             history_days: DEFAULT_HISTORY_DAYS,
             tracking: TrackingLevel::Balanced,
             clear_on_close: false,
+            shield: true,
         }
     }
 }
@@ -88,6 +90,8 @@ pub struct Prefs {
     pub general: GeneralPrefs,
     pub privacy: PrivacyPrefs,
     pub performance: PerformancePrefs,
+    /// How large pages are unless the person chose otherwise for a site, in percent.
+    pub page_zoom: u32,
 }
 
 impl Default for Prefs {
@@ -97,6 +101,7 @@ impl Default for Prefs {
             general: GeneralPrefs::default(),
             privacy: PrivacyPrefs::default(),
             performance: PerformancePrefs::default(),
+            page_zoom: 100,
         }
     }
 }
@@ -164,6 +169,7 @@ impl Prefs {
                     _ => TrackingLevel::Balanced,
                 },
                 clear_on_close: bool_or(p.get("clearOnClose"), false),
+                shield: bool_or(p.get("shield"), true),
             },
             None => PrivacyPrefs::default(),
         };
@@ -176,11 +182,20 @@ impl Prefs {
             None => PerformancePrefs::default(),
         };
 
+        let page_zoom = root
+            .get("pages")
+            .and_then(|pages| pages.get("zoom"))
+            .and_then(Value::as_f64)
+            .map_or(100, |z| {
+                (crate::browser::whole(z / 100.0) * 100.0).round() as u32
+            });
+
         Self {
             suspend_after_minutes,
             general,
             privacy,
             performance,
+            page_zoom,
         }
     }
 
@@ -296,12 +311,29 @@ pub fn apply(app: &AppHandle, store: &Store, saved: &Value) {
     if prev.privacy.tracking != next.privacy.tracking {
         let _ = crate::site::apply_tracking_if_live(app, next.privacy.tracking);
     }
+    if let Some(on) = saved
+        .get("privacy")
+        .and_then(|p| p.get("shield"))
+        .and_then(|v| v.as_bool())
+    {
+        if let Some(shield) = app.try_state::<crate::shield::Shield>() {
+            let came_on = on && !shield.on();
+            shield.set_on(on);
+            if came_on {
+                crate::shield::start(app.clone());
+            }
+        }
+        let _ = crate::shield::store_switch(store, on);
+    }
     if prev.general.downloads != next.general.downloads {
         let _ =
             crate::downloads::apply_default_folder_if_live(app, next.general.downloads.as_deref());
     }
     if prev.performance.save_memory != next.performance.save_memory {
         crate::browser::apply_save_memory(app, next.performance.save_memory);
+    }
+    if prev.page_zoom != next.page_zoom {
+        crate::browser::set_usual_zoom(app, next.page_zoom);
     }
 }
 
@@ -382,7 +414,8 @@ mod tests {
             "suspendAfterMinutes": 999_999_999,
             "general": { "startup": "invalid", "restoreTabs": "yes", "downloads": "   ", "askWhereToSave": 1 },
             "privacy": { "history": 1, "historyDays": 99_999, "tracking": "turbo", "clearOnClose": "no" },
-            "performance": { "saveMemory": "off", "hardwareAcceleration": null }
+            "performance": { "saveMemory": "off", "hardwareAcceleration": null },
+            "pages": { "zoom": 9000 }
         }));
         assert_eq!(repaired.suspend_after_minutes, MAX_SUSPEND_MINUTES);
         assert_eq!(repaired.general, GeneralPrefs::default());
@@ -391,6 +424,9 @@ mod tests {
         assert_eq!(repaired.privacy.tracking, TrackingLevel::Balanced);
         assert!(!repaired.privacy.clear_on_close);
         assert_eq!(repaired.performance, PerformancePrefs::default());
+        assert_eq!(repaired.page_zoom, 500);
+        let text = Prefs::from_json(&json!({ "pages": { "zoom": "big" } }));
+        assert_eq!(text.page_zoom, 100);
     }
 
     #[test]

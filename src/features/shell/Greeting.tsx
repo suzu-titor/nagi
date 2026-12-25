@@ -1,10 +1,10 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import cloudDay from "../../../assets/sky/cloud-day.webp";
-import cloudDusk from "../../../assets/sky/cloud-dusk.webp";
-import { saveSession, setSession, settings, setWorkspaces, workspaces } from "../../lib/app-state";
+import { saveSession, setSession, setWorkspaces, workspaces } from "../../lib/app-state";
 import type { Bookmark, Note, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu, showToast } from "../../ui";
+import { Offer, Sky, Sprig, useSky } from "../sky";
+import { setOverSky } from "../themes/appearance";
 import { Wordmark } from "./Brand";
 import { FullscreenNotice } from "./CaptionButtons";
 import { attempt, createSample, pickFolder, setTrusted } from "./data";
@@ -134,20 +134,51 @@ export function Greeting(props: {
       { label: "Remove from list", icon: "close", onSelect: () => void forget(target) },
     ]);
 
+  const live = useSky(() => true);
+  const sky = () => (live.shown() ? live.paint() : null);
+  createEffect(() => {
+    const now = sky();
+    setOverSky(now && { bar: now.sky[0], ink: now.ink, tone: now.tone });
+  });
+  onCleanup(() => setOverSky(null));
+  let screen!: HTMLElement;
+  let words!: HTMLDivElement;
+  /** Where the words lie on the sky, which has its own corner at the top left of the screen. */
+  const quiet = () => {
+    const [box, from] = [words.getBoundingClientRect(), screen.getBoundingClientRect()];
+    const top = box.top - from.top + screen.scrollTop;
+    return [box.left - from.left, top, box.right - from.left, top + box.height] as const;
+  };
+
   const first = () => workspaces().length === 0;
   return (
     <main
+      ref={screen}
       class="gr"
       data-first={first() ? "" : undefined}
-      data-sky={(settings()?.greeting ?? "sky") === "sky" ? "" : undefined}
+      data-sky={sky()?.tone}
+      style={
+        sky()
+          ? {
+              ...Object.fromEntries(
+                Object.entries(live.vars() ?? {}).map(([name, value]) => [`--${name}`, value]),
+              ),
+              "--ink": sky()?.ink,
+              "--page": sky()?.page,
+              "--page-field": sky()?.field,
+              "color-scheme": live.worn().base,
+            }
+          : undefined
+      }
     >
       {/* The window is dragged by its top edge; the sky runs up under it. */}
       <div class="gr-drag" aria-hidden="true" />
       <FullscreenNotice floating />
-      <div class="gr-sky" aria-hidden="true">
-        <img class="gr-day" src={cloudDay} alt="" draggable={false} />
-        <img class="gr-dusk" src={cloudDusk} alt="" draggable={false} />
-      </div>
+      <Show when={sky()}>
+        <div class="gr-sky">
+          <Sky live={live} words={quiet} />
+        </div>
+      </Show>
       <div class="gr-page">
         <header class="gr-top">
           <Wordmark height={34} />
@@ -158,8 +189,13 @@ export function Greeting(props: {
             onClick={() => props.onSettings()}
           />
         </header>
-        <div class="gr-hello">
-          <h1>{hello(hour())}</h1>
+        <div ref={words} class="gr-hello">
+          <h1>
+            {hello(hour())}
+            <Show when={live.festive() && sky()}>
+              <Sprig />
+            </Show>
+          </h1>
           <Show
             when={last()}
             fallback={
@@ -201,6 +237,7 @@ export function Greeting(props: {
               </>
             )}
           </Show>
+          <Offer />
         </div>
         <Show when={!first()}>
           <div class="gr-lists" data-one={notes().length + marks().length === 0 ? "" : undefined}>

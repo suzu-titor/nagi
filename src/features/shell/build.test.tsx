@@ -48,7 +48,15 @@ const lights = project("lights", "Pier lights", "/projects/lights");
 const browsing = project("browsing", "Browsing", null);
 
 const thread = (id: string, workspaceId: string, title: string) =>
-  ({ id, workspaceId, title, state: null, reviewOpen: false, activeAt: 1 }) as ThreadSummary;
+  ({
+    id,
+    workspaceId,
+    title,
+    origin: "build",
+    state: null,
+    reviewOpen: false,
+    activeAt: 1,
+  }) as ThreadSummary;
 const threads = [
   thread("t1", "harbour", "Show sill times"),
   thread("t2", "harbour", "Print the week"),
@@ -195,8 +203,9 @@ describe("tools beside the conversation", () => {
   });
 
   it("shows one button for the tools when their names would not fit", async () => {
-    await open(900);
-    fireEvent.click(tool("Changes"));
+    await open(850);
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Changes" }));
     expect(screen.queryByRole("toolbar", { name: "Tools" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Changes" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Terminal" }));

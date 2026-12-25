@@ -983,6 +983,7 @@ pub fn clear_browsing_data(
                 crate::history::clear_all(store)?;
             }
         }
+        crate::browser::clear_zoom(app, since)?;
     }
     if kinds.contains(&BrowsingDataKind::Downloads) {
         crate::downloads::clear_list(store, since)?;

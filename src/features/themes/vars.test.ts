@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LOOK, type Look } from "../../lib/prefs/look";
 import { COLOUR_NAMES, repairTheme, type Theme } from "../../lib/theme";
 import { colour, readingProblems } from "../../styles/readable-pairs";
-import { NAGI_DARK, NAGI_LIGHT, PRESETS, themeFor } from "./presets";
+import { HOLIDAY, NAGI_DARK, NAGI_LIGHT, PRESETS, themeFor } from "./presets";
 import { FULL_MOTION, LESS_MOTION, themeVars, usableAccent } from "./vars";
 
 // @ts-expect-error: the app has no Node types, and only this test reads files.
@@ -96,7 +96,7 @@ describe("presets", () => {
     expect(new Set(PRESETS.map((t) => t.id)).size).toBe(10);
   });
 
-  it.each(PRESETS.map((t) => [t.name, t] as const))(
+  it.each([...PRESETS, ...HOLIDAY].map((t) => [t.name, t] as const))(
     "%s keeps words, focus and control edges readable",
     (_name, theme) => {
       expect(repairTheme(theme).notices).toEqual([]);
@@ -107,7 +107,7 @@ describe("presets", () => {
     },
   );
 
-  it.each(PRESETS.map((t) => [t.name, t] as const))(
+  it.each([...PRESETS, ...HOLIDAY].map((t) => [t.name, t] as const))(
     "%s keeps code readable on fields and pages",
     (_name, theme) => {
       const css = read("src/features/build/build.css");
@@ -123,7 +123,7 @@ describe("presets", () => {
     },
   );
 
-  it.each(PRESETS.map((t) => [t.name, t] as const))(
+  it.each([...PRESETS, ...HOLIDAY].map((t) => [t.name, t] as const))(
     "%s keeps its greeting and new tab words readable",
     (_name, theme) => {
       const all = tokens(theme);
@@ -219,6 +219,10 @@ describe("the look", () => {
     expect(pale).not.toBe("#ffe27a");
     expect(ratio(pale, NAGI_LIGHT.colors.chrome)).toBeGreaterThanOrEqual(3);
     expect(usableAccent(NAGI_LIGHT, null)).toBe(NAGI_LIGHT.colors.accent);
+  });
+
+  it("keeps a holiday theme for whoever wears it", () => {
+    for (const theme of HOLIDAY) expect(themeFor(theme.base, theme.id, [])).toBe(theme);
   });
 
   it("falls back to Nagi's theme when the chosen one is gone", () => {

@@ -20,6 +20,12 @@ export type ShortcutId =
   | "back"
   | "forward"
   | "history"
+  | "find"
+  | "findNext"
+  | "findPrevious"
+  | "zoomIn"
+  | "zoomOut"
+  | "zoomReset"
   | "palette"
   | "ask"
   | "split"
@@ -53,6 +59,12 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   action("forward", "Forward", "Pages", "alt+right"),
   action("reload", "Reload the page", "Pages", "ctrl+r", "f5"),
   action("history", "Open history", "Pages", "ctrl+h"),
+  action("find", "Find in page", "Pages", "ctrl+f"),
+  action("findNext", "Next match", "Pages", "f3"),
+  action("findPrevious", "Previous match", "Pages", "shift+f3"),
+  action("zoomIn", "Zoom in", "Pages", "ctrl+=", "ctrl+shift+="),
+  action("zoomOut", "Zoom out", "Pages", "ctrl+-"),
+  action("zoomReset", "Reset zoom", "Pages", "ctrl+0"),
   action("newTab", "New tab", "Tabs", "ctrl+t"),
   action("closeTab", "Close tab", "Tabs", "ctrl+w"),
   action("reopenTab", "Reopen closed tab", "Tabs", "ctrl+shift+t"),
@@ -79,10 +91,23 @@ export type KeyOverrides = Readonly<Record<string, string | null>>;
 /** The window's own keys. Pages hand them over too, and they can't be changed. */
 export const WINDOW_KEYS = ["f11", "alt+space"] as const;
 
-/** `fromPage` is true when a web page had the keyboard. Return false to leave the key alone. */
+/** Finding and zooming, which an app and a PDF do with WebView2's own keys. */
+export const PAGE_TOOLS: ReadonlySet<ShortcutId> = new Set([
+  "find",
+  "findNext",
+  "findPrevious",
+  "zoomIn",
+  "zoomOut",
+  "zoomReset",
+]);
+
+/**
+ * `fromPage` is true when a web page had the keyboard, and `tabId` names it if it was a tab's.
+ * Return false to leave the key alone.
+ */
 export type ShortcutHandlers = Record<
   Exclude<ShortcutId, `tab${number}` | `app${number}`>,
-  (from: { fromPage: boolean }) => unknown
+  (from: { fromPage: boolean; tabId: string | null }) => unknown
 > & {
   /** 1 to 8 count from the first tab. 9 is always the last. */
   tabNumber: (n: number) => void;
@@ -102,6 +127,7 @@ const TAKES_FOCUS = new Set<ShortcutId>([
   "ask",
   "settings",
   "history",
+  "find",
 ]);
 
 const ORDER = ["ctrl", "alt", "shift", "meta"];
@@ -127,12 +153,13 @@ const BY_POSITION: Record<string, string> = {
   Minus: "-",
   Equal: "=",
   Backquote: "`",
-  NumpadAdd: "numpad",
-  NumpadSubtract: "numpad",
   NumpadMultiply: "numpad",
   NumpadDivide: "numpad",
   NumpadDecimal: "numpad",
 };
+
+/** Plus is the key of "=" and minus its own, wherever a layout or the number pad has them. */
+const BY_SIGN: Record<string, string> = { "+": "=", "-": "-" };
 
 /** Lowercase, modifiers in a fixed order, so "Shift+Ctrl+T" equals "ctrl+shift+t". */
 export function normalizeCombo(combo: string): string {
@@ -152,7 +179,8 @@ export function comboFromEvent(e: KeyPress): string {
   const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1];
   // A layout without Latin letters still has the letter keys where they are.
   const letter = /^[a-z]$/i.test(e.key) ? undefined : /^Key([A-Z])$/.exec(e.code)?.[1];
-  const key = digit ?? BY_POSITION[e.code] ?? letter ?? (e.key === " " ? "space" : e.key);
+  const key =
+    digit ?? BY_SIGN[e.key] ?? BY_POSITION[e.code] ?? letter ?? (e.key === " " ? "space" : e.key);
   const mods = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "meta"];
   return normalizeCombo([...mods.filter(Boolean), key].join("+"));
 }
@@ -311,7 +339,7 @@ function handlerFor(id: ShortcutId): Partial<ShortcutHandlers> | undefined {
   return [...bound].reverse().find((handlers) => handlers[name]);
 }
 
-function dispatch(id: ShortcutId, fromPage: boolean): boolean {
+function dispatch(id: ShortcutId, fromPage: boolean, tabId: string | null = null): boolean {
   const handlers = handlerFor(id);
   if (!handlers) return false;
   // Behind Settings or a dialog, tabs and pages must not change unseen.
@@ -322,7 +350,10 @@ function dispatch(id: ShortcutId, fromPage: boolean): boolean {
   else if (kind === "app") return handlers.appNumber?.(Number(number)) !== false;
   else
     return (
-      handlers[id as Exclude<ShortcutId, `tab${number}` | `app${number}`>]?.({ fromPage }) !== false
+      handlers[id as Exclude<ShortcutId, `tab${number}` | `app${number}`>]?.({
+        fromPage,
+        tabId,
+      }) !== false
     );
   return true;
 }
@@ -331,10 +362,10 @@ function dispatch(id: ShortcutId, fromPage: boolean): boolean {
  * Runs a combo such as "ctrl+l". The native side forwards these when a page has
  * the keyboard. Returns false when nothing handles it.
  */
-export function runCombo(combo: string): boolean {
+export function runCombo(combo: string, tabId: string | null = null): boolean {
   if (windowCombo(normalizeCombo(combo))) return true;
   const id = shortcutFor(combo);
-  return id ? dispatch(id, true) : false;
+  return id ? dispatch(id, true, tabId) : false;
 }
 
 /** Combos a shell or command-line program needs for itself. */
@@ -358,6 +389,8 @@ function listen(e: KeyboardEvent): void {
   // A notebook page asks about the text right there, and does so itself.
   const writing = target?.closest(".cm-editor") && !target.closest(".build-code");
   if (writing && id === "ask") return;
+  // The code editor finds in the file, and has its own keys for it.
+  if (target?.closest(".build-code") && /^find/.test(id)) return;
   if (!dispatch(id, false)) return;
   e.preventDefault();
   e.stopPropagation();

@@ -88,11 +88,11 @@ describe("the panel's width", () => {
   });
 
   it("starts narrow enough to leave the window beside it in its full arrangement", () => {
-    expect(panelFit(1280)).toMatchObject({ width: 1280 - 48 - 6 - 860, alone: false });
+    expect(panelFit(1280)).toMatchObject({ width: 1280 - 48 - 8 - 8 - 844, alone: false });
   });
 
   it("can still be dragged wider, for a site that needs the room", () => {
-    expect(panelFit(1280)).toMatchObject({ most: 1280 - 48 - 6 - 520 });
+    expect(panelFit(1280)).toMatchObject({ most: 1280 - 48 - 8 - 8 - 520 });
     expect(panelFit(1280, 640)).toMatchObject({ width: 640, alone: false });
   });
 
@@ -109,7 +109,6 @@ describe("the saved rail", () => {
   it("starts on screen and empty", () => {
     expect(normalizeApps(undefined)).toEqual({
       shown: true,
-      side: "left",
       autoHide: false,
       items: [],
     });
@@ -118,7 +117,6 @@ describe("the saved rail", () => {
   it("drops what is not an app and repairs the rest", () => {
     const good = { id: "a", title: "A", url: "https://a.example/" };
     const saved = normalizeApps({
-      side: "top",
       items: [
         good,
         { ...good },
@@ -128,7 +126,6 @@ describe("the saved rail", () => {
         null,
       ],
     });
-    expect(saved.side).toBe("left");
     expect(names(saved.items)).toEqual(["a", "d"]);
     expect(saved.items[1]).toMatchObject({ width: APP_WIDTH.min, icon: null, muted: false });
   });

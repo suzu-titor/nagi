@@ -1,4 +1,12 @@
-import { createMemo, createRoot, createSignal } from "solid-js";
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createRoot,
+  createSignal,
+  untrack,
+  on as when,
+} from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
 import { saveSession, session, setSession, settings, workspace } from "../../lib/app-state";
 import type {
@@ -8,9 +16,12 @@ import type {
   AgentRun,
   ApprovalAnswer,
   ContextAttachment,
+  Layout,
   NoteTarget,
   PageCapture,
   RunMode,
+  TalkState,
+  Thread,
   ThreadContent,
   ThreadDraft,
   ThreadSummary,
@@ -42,15 +53,26 @@ export const emptyDraft = (): ThreadDraft => ({
   withReading: false,
 });
 
-/** The open conversation, shared by every surface, and the list it is in. */
+const eachMode = <T>(make: (mode: Layout) => T): Record<Layout, T> => ({
+  browse: make("browse"),
+  research: make("research"),
+  build: make("build"),
+});
+
+/**
+ * The open conversation and the list it is in. Browse, Research and Build each have one of
+ * their own, and going from one to another brings that one back.
+ */
 export const [conversation, setConversation] = createStore<{
+  /** Whose conversation this is. New ones belong here. */
+  mode: Layout;
   open: ThreadContent | null;
   /** Used until a first message or attachment makes a thread. */
-  loose: ThreadDraft;
+  loose: Record<Layout, ThreadDraft>;
   list: ThreadSummary[];
   /** Replies meant for a note, from conversations that are no longer open. */
   aside: AgentRun[];
-}>({ open: null, loose: emptyDraft(), list: [], aside: [] });
+}>({ mode: session.layout, open: null, loose: eachMode(emptyDraft), list: [], aside: [] });
 
 export const [providers, setProviders] = createSignal<AgentProvider[] | null>(null);
 export const [sending, setSending] = createSignal(false);
@@ -89,7 +111,8 @@ export function takeFocus(): "box" | "send" | null {
 
 export const threadId = () => conversation.open?.thread.id ?? null;
 export const runs = () => conversation.open?.runs ?? [];
-export const draft = () => conversation.open?.draft ?? conversation.loose;
+const looseDraft = () => conversation.loose[conversation.mode];
+export const draft = () => conversation.open?.draft ?? looseDraft();
 export const activeRun = () => runs().find((r) => isActive(r.state));
 
 const everyRun = () => [
@@ -177,9 +200,28 @@ export async function refreshList(): Promise<void> {
   if (workspace()?.id === workspaceId) setConversation("list", reconcile(list, { key: "id" }));
 }
 
-function remember(id: string | null): void {
-  setSession("threadId", id);
+const lastOf = (mode: Layout) => session.talks[mode].threadId;
+function remember(id: string | null, mode = conversation.mode): void {
+  if (lastOf(mode) === id) return;
+  setSession("talks", mode, "threadId", id);
   saveSession();
+}
+
+/**
+ * Whether a place comes back to this conversation. One that belongs to another place is
+ * only a visitor here. One that nobody has filed yet is at home everywhere.
+ */
+const belongs = ({ origin }: Pick<Thread, "origin">, mode: Layout) =>
+  origin === null || origin === mode;
+
+/** The person filed this conversation, so only the place it belongs to now goes on with it. */
+export function filed(thread: Thread): void {
+  for (const mode of ["browse", "research", "build"] as const) {
+    if (lastOf(mode) === thread.id && !belongs(thread, mode)) remember(null, mode);
+  }
+  if (threadId() !== thread.id) return;
+  setConversation("open", "thread", thread);
+  if (belongs(thread, conversation.mode)) remember(thread.id);
 }
 
 /** Keeps replies that a note still waits for, and saves the draft. Never stops the person. */
@@ -198,11 +240,18 @@ async function leave(): Promise<void> {
   );
 }
 
-/** Opens a conversation on every surface. */
-export async function openThread(id: string): Promise<void> {
+/**
+ * Opens a conversation where the person is. It stays filed where it was. `keep` is for one
+ * that this place comes back to although it is filed elsewhere, as a research does.
+ */
+export async function openThread(id: string, { keep = false } = {}): Promise<void> {
+  here();
   if (threadId() !== id) {
     place += 1;
+    const mine = place;
     await leave();
+    // Another conversation, or another place, was chosen meanwhile.
+    if (place !== mine) return;
   }
   going = id;
   try {
@@ -210,41 +259,53 @@ export async function openThread(id: string): Promise<void> {
   } finally {
     if (going === id) going = null;
   }
-  if (threadId() === id && !conversation.open?.thread.parentThreadId) remember(id);
+  const thread = threadId() === id && conversation.open?.thread;
+  if (thread && !thread.parentThreadId && (keep || belongs(thread, conversation.mode))) {
+    remember(id);
+  }
 }
 
 /** An empty conversation. Nothing is saved until something is written. */
 export async function newThread(): Promise<void> {
+  const mode = here();
   place += 1;
+  const mine = place;
   await leave();
+  if (place !== mine) return;
   loads += 1;
   going = null;
-  setConversation({ open: null, loose: { ...emptyDraft(), ...choices(), mode: usualMode() } });
+  setConversation("open", null);
+  setConversation("loose", mode, freshDraft(mode));
   remember(null);
 }
 
+/** Building is for a project, so only a new message in Build starts out as a change. */
+const usualMode = (mode: Layout): RunMode =>
+  mode === "build" && workspace()?.path ? "build" : "ask";
+
 /**
- * What a new conversation starts with: the choices from the settings or, where
- * there are none, the ones made last. Its content does not carry over.
+ * What a new conversation starts with: the choices from the settings or, where there
+ * are none, the ones made last in the same place.
  */
-const choices = (): Partial<ThreadDraft> => {
-  if (usual(usualMode()).provider) return {};
-  const { provider, model, effort } = draft();
-  return { provider, model, effort };
+const freshDraft = (mode: Layout): ThreadDraft => {
+  const run = usualMode(mode);
+  const { provider, model, effort } = session.talks[mode];
+  const last = usual(run).provider ? {} : { provider, model, effort };
+  return { ...emptyDraft(), ...last, mode: run };
 };
 
-/** Build is for changing a project, so a message there starts out as a change. */
-const usualMode = (): RunMode =>
-  session.layout === "build" && workspace()?.path ? "build" : "ask";
-
-/** Fits an untouched conversation to the layout it is shown in. */
-export function suitMode(): void {
-  const { text, attachments, mode } = draft();
-  if (runs().length || text || attachments.length || mode === usualMode()) return;
-  patchDraft({ mode: usualMode() });
+let opening: Promise<void> | null = null;
+/** Messages wait until the conversation they are meant for is here. */
+function open(work: Promise<void>): Promise<void> {
+  const mine = work.finally(() => {
+    if (opening === mine) opening = null;
+  });
+  opening = mine;
+  return mine;
 }
 
-let opening: Promise<void> | null = null;
+/** The project whose conversations these are. */
+let owner: string | undefined;
 /** Runs when a project opens or closes. */
 export function showWorkspace(): Promise<void> {
   loads += 1;
@@ -252,39 +313,83 @@ export function showWorkspace(): Promise<void> {
   going = null;
   held = [];
   setNotice(null);
-  const loose = { ...emptyDraft(), mode: usualMode() };
-  setConversation({ open: null, loose, list: [], aside: [] });
+  owner = workspace()?.id;
+  left.clear();
+  setConversation({ mode: session.layout, open: null, list: [], aside: [] });
+  setConversation("loose", eachMode(freshDraft));
   opening = null;
-  if (!workspace()) return Promise.resolve();
-  const work = restore().finally(() => {
-    if (opening === work) opening = null;
-  });
-  opening = work;
-  return work;
+  if (!owner) return Promise.resolve();
+  return open(Promise.all([refreshList(), restore()]).then(bringLoose));
 }
 
+/** Brings back the conversation that was open here last. */
 async function restore(): Promise<void> {
-  const id = session.threadId;
-  const last = async () => {
-    if (!id) return;
-    try {
-      await load(id);
-    } catch (e) {
-      // It was temporary, or was deleted.
-      if (!(e instanceof AppError && e.code === "not_found")) throw e;
-      remember(null);
-    }
-  };
-  await Promise.all([refreshList(), last()]);
-  bringLoose();
+  const { mode } = conversation;
+  const id = lastOf(mode);
+  if (!id) return;
+  try {
+    await load(id);
+  } catch (e) {
+    // It was temporary, or was deleted.
+    if (!(e instanceof AppError && e.code === "not_found")) throw e;
+    remember(null, mode);
+    if (threadId() === id && conversation.mode === mode) setConversation("open", null);
+    return;
+  }
+  const thread = conversation.open?.thread;
+  if (thread?.id !== id || conversation.mode !== mode) return;
+  // Research keeps what a project of its own is linked to, wherever that is filed.
+  if (mode === "research" || belongs(thread, mode)) return;
+  // It was filed somewhere else while another project was open.
+  remember(null, mode);
+  setConversation("open", null);
 }
+
+/** What the other places had open, so that going back shows it at once. */
+const left = new Map<Layout, ThreadContent>();
+
+/**
+ * Goes to the conversation of another place. The one that was open is put down as it is
+ * and nothing is written into the one that takes over.
+ */
+function enter(mode: Layout): void {
+  place += 1;
+  loads += 1;
+  going = null;
+  void leave();
+  const from = conversation.open;
+  if (from) left.set(conversation.mode, unwrap(from));
+  else left.delete(conversation.mode);
+  const id = lastOf(mode);
+  const known = left.get(mode);
+  batch(() => {
+    setConversation({ mode, open: null });
+    if (known && known.thread.id === id) {
+      const typed = unsaved.get(id);
+      setConversation("open", typed ? { ...known, draft: structuredClone(typed) } : known);
+    }
+  });
+  open(restore().then(bringLoose)).catch(() =>
+    setNotice("This conversation could not be loaded. Open it from the list to try again."),
+  );
+}
+
+/** The place the person is in now, with its own conversation on screen. */
+export const here = (): Layout =>
+  untrack(() => {
+    const { layout } = session;
+    if (layout !== conversation.mode && owner && owner === workspace()?.id) enter(layout);
+    return conversation.mode;
+  });
+createRoot(() => createEffect(when(() => session.layout, here)));
 
 /** What was typed before the saved conversation had loaded belongs in it. */
 function bringLoose(): void {
-  const { text, attachments } = unwrap(conversation.loose);
+  const { mode } = conversation;
+  const { text, attachments } = unwrap(looseDraft());
   if (!conversation.open || !(text || attachments.length)) return;
   const typed = structuredClone({ text, attachments });
-  setConversation("loose", emptyDraft());
+  setConversation("loose", mode, freshDraft(mode));
   const now = draft();
   const more = typed.attachments.filter(
     (a) => !now.attachments.some((b) => contextKey(a) === contextKey(b)),
@@ -295,30 +400,34 @@ function bringLoose(): void {
   });
 }
 
-let creating: Promise<string> | null = null;
-/** The open conversation, made now if there is none. */
+const creating = new Map<Layout, Promise<string>>();
+/** The open conversation, made now if there is none. It belongs to the place it is made in. */
 export function ensureThread(): Promise<string> {
-  const open = threadId();
-  if (open) return Promise.resolve(open);
-  creating ??= (async () => {
+  const mode = here();
+  const known = threadId();
+  if (known) return Promise.resolve(known);
+  const under = creating.get(mode);
+  if (under) return under;
+  const work = (async () => {
     const workspaceId = workspace()?.id;
     if (!workspaceId) throw new AppError("invalid", "Open a project first.");
+    const at = place;
     await opening?.catch(() => {});
-    const restored = threadId();
+    const restored = place === at && threadId();
     if (restored) return restored;
-    const here = place;
-    const thread = await call("thread_create", { workspaceId });
+    const thread = await call("thread_create", { workspaceId, origin: mode });
     if (workspace()?.id !== workspaceId) throw new AppError("invalid", "The project was closed.");
-    const made = structuredClone(unwrap(conversation.loose));
-    if (place !== here) {
-      // Another conversation was opened meanwhile. This one keeps its draft in the list.
-      setConversation("loose", emptyDraft());
+    const made = structuredClone(unwrap(conversation.loose[mode]));
+    setConversation("loose", mode, freshDraft(mode));
+    if (place !== at) {
+      // Another conversation was opened meanwhile. This one keeps its draft in the list,
+      // and its own place still comes back to it.
+      if (conversation.mode !== mode && lastOf(mode) === null) remember(thread.id, mode);
       queueDraft(thread.id, made);
     } else {
       loads += 1;
-      setConversation({
-        open: { thread, draft: made, runs: [], helpers: [] },
-        loose: emptyDraft(),
+      setConversation("open", {
+        ...{ thread, draft: made, runs: [], helpers: [], copiedFrom: null },
       });
       remember(thread.id);
       queueDraft();
@@ -326,9 +435,10 @@ export function ensureThread(): Promise<string> {
     void refreshList().catch(() => {});
     return thread.id;
   })().finally(() => {
-    creating = null;
+    creating.delete(mode);
   });
-  return creating;
+  creating.set(mode, work);
+  return work;
 }
 
 /* Drafts --------------------------------------------------------------- */
@@ -371,11 +481,12 @@ onFlush(flushDraft);
 
 /** Changes the unsent message. The first change makes the conversation. */
 export function patchDraft(patch: Partial<ThreadDraft>): void {
+  here();
   if (conversation.open) {
     setConversation("open", "draft", patch);
     queueDraft();
   } else {
-    setConversation("loose", patch);
+    setConversation("loose", here(), patch);
     // A command such as "/new" is not a message, so it makes no conversation.
     const text = patch.text && !/^\/[a-z]*$/i.test(patch.text);
     if (text || patch.attachments?.length) void ensureThread().catch(() => {});
@@ -477,23 +588,26 @@ function usual(mode: RunMode) {
   return { provider: provider ?? null, model: model ?? null, effort: ai?.effort ?? null };
 }
 
+/** Who answers a message. The home of Research has one that is in no conversation yet. */
+export type Choice = Pick<ThreadDraft, "mode" | "provider" | "model" | "effort">;
+
 /** The chosen provider. Never another one in its place. */
-export function chosenProvider(): AgentProvider | undefined {
+export function chosenProvider(from: Choice = draft()): AgentProvider | undefined {
   const all = providers() ?? [];
-  const { mode } = draft();
-  const wanted = draft().provider ?? usual(mode).provider;
+  const { mode } = from;
+  const wanted = from.provider ?? usual(mode).provider;
   if (wanted) return all.find((p) => p.id === wanted);
   return all.find((p) => canUse(p, mode));
 }
 
 /** The model that answers. Null is the provider's own default. */
-export function chosenModel(): string | null {
-  const using = chosenProvider();
-  const { provider, model, mode } = draft();
+export function chosenModel(from: Choice = draft()): string | null {
+  const using = chosenProvider(from);
+  const { provider, model, mode } = from;
   if (provider) return model;
-  const from = usual(mode);
+  const set = usual(mode);
   // A model belongs to one provider, so it only counts with the one it was chosen for.
-  return from.provider && using?.models.some((m) => m.id === from.model) ? from.model : null;
+  return set.provider && using?.models.some((m) => m.id === set.model) ? set.model : null;
 }
 
 /** How hard it can be told to think with this model. */
@@ -516,16 +630,36 @@ export function fullName(p: AgentProvider, model: string | null): string {
 }
 
 /** Null is what the model does by itself. */
-export function chosenEffort(): string | null {
-  const { provider, effort, mode } = draft();
+export function chosenEffort(from: Choice = draft()): string | null {
+  const { provider, effort, mode } = from;
   const wanted = provider ? effort : usual(mode).effort;
-  return wanted && effortsOf(chosenProvider(), chosenModel()).includes(wanted) ? wanted : null;
+  const known = effortsOf(chosenProvider(from), chosenModel(from));
+  return wanted && known.includes(wanted) ? wanted : null;
 }
 
+export type ChoicePatch = Partial<Omit<Choice, "mode">>;
+/** One choice along with the ones it depends on. */
+export const withChoice = (from: Choice, patch: ChoicePatch): Omit<Choice, "mode"> => ({
+  provider: chosenProvider(from)?.id ?? null,
+  model: chosenModel(from),
+  effort: chosenEffort(from),
+  ...patch,
+});
+
 /** Puts one choice in the draft along with the ones it depends on. */
-export function choose(patch: Partial<Pick<ThreadDraft, "provider" | "model" | "effort">>): void {
-  const now = { provider: chosenProvider()?.id ?? null, model: chosenModel() };
-  patchDraft({ ...now, effort: chosenEffort(), ...patch });
+export function choose(patch: ChoicePatch): void {
+  const chosen = withChoice(draft(), patch);
+  patchDraft(chosen);
+  prefer(chosen);
+}
+
+/** The next new conversation in this place starts with the same choices. */
+function prefer(
+  chosen: Pick<TalkState, "provider" | "model" | "effort">,
+  mode = conversation.mode,
+): void {
+  setSession("talks", mode, chosen);
+  saveSession();
 }
 
 /** How many helpers may work at once in the settings, which a message can only lower. */
@@ -571,8 +705,9 @@ function clearSent(
   sent: ThreadDraft,
   used: Pick<ThreadDraft, "provider" | "model" | "effort">,
 ): void {
-  const here = threadId() === id;
-  const now = here ? unwrap(draft()) : (unsaved.get(id) ?? sent);
+  const shown = threadId() === id ? conversation.open : null;
+  const now = shown ? unwrap(draft()) : (unsaved.get(id) ?? sent);
+  const origin = shown?.thread.origin ?? conversation.list.find((t) => t.id === id)?.origin;
   const keys = new Set(sent.attachments.map(contextKey));
   const next: ThreadDraft = {
     ...now,
@@ -582,8 +717,10 @@ function clearSent(
     left: now.left.filter((key) => !key.startsWith(OFF)),
     // From here on this conversation belongs with one provider until the person changes it.
     ...(now.provider ? {} : used),
+    // Building was chosen for that one message. Only Build's own conversations go on with it.
+    ...(origin !== "build" ? { mode: "ask" as const } : {}),
   };
-  if (here) setConversation("open", "draft", next);
+  if (shown) setConversation("open", "draft", next);
   queueDraft(id, next);
 }
 
@@ -600,17 +737,19 @@ async function showStarted(id: string): Promise<void> {
 export async function send(): Promise<void> {
   if (activeRun() || sending()) return;
   setSending(true);
-  const here = place;
+  here();
+  const mine = place;
   try {
     await deciding;
     // Another conversation has its own message.
-    if (place === here) await sendNow();
+    if (place === mine) await sendNow();
   } finally {
     setSending(false);
   }
 }
 
 async function sendNow(): Promise<void> {
+  const { mode } = conversation;
   const using = chosenProvider();
   const next = turn();
   const sent = structuredClone(unwrap(draft()));
@@ -638,6 +777,7 @@ async function sendNow(): Promise<void> {
       });
     }
     clearSent(id, sent, used);
+    prefer(used, mode);
     await showStarted(id);
   } catch (e) {
     // What was typed stays in the box, so nothing needs to be written again.
@@ -655,6 +795,7 @@ export async function askNow(request: {
   attachments: ContextAttachment[];
   target: NoteTarget;
 }): Promise<string> {
+  here();
   if (!providers()) await loadProviders();
   const from = draft().provider ? draft() : usual("ask");
   const using = (providers() ?? []).find((p) =>
@@ -730,8 +871,43 @@ export function decide(runId: string, add: string[] | null): Promise<void> {
   return work;
 }
 
-/** Puts something into an unsent build request. Nothing runs. */
-export function prepareBuild(items: ContextAttachment[]): void {
+/** What waits for the person to arrive in Build. */
+let prepared: { items: ContextAttachment[]; fresh: boolean } | null = null;
+/**
+ * Puts something into an unsent build request. Nothing runs. Build's own conversation takes
+ * it at once. Anywhere else it waits for `startTask`, so the conversation there stays as it is.
+ */
+export function prepareBuild(items: ContextAttachment[], { fresh = false } = {}): void {
+  const ownBuild =
+    here() === "build" && (!threadId() || conversation.open?.thread.origin === "build");
+  if (ownBuild && !fresh) intoRequest(items);
+  else prepared = { items, fresh: fresh || !ownBuild };
+}
+/** Takes out what was prepared, for whoever has to ask for a project first. */
+export function takePrepared(): ContextAttachment[] {
+  const { items } = prepared ?? { items: [] };
+  prepared = null;
+  return items;
+}
+
+/**
+ * Makes a Build conversation of what was prepared. A request that is still being put together,
+ * with nothing written yet, takes it as well. Without anything prepared this does nothing.
+ */
+export async function startTask(): Promise<void> {
+  const task = prepared;
+  prepared = null;
+  if (!task) return;
+  here();
+  await opening?.catch(() => {});
+  const { text, attachments } = draft();
+  const own = conversation.open?.thread.origin === "build";
+  const gathering = own && !runs().length && !text && attachments.length > 0;
+  if (threadId() && (task.fresh || !gathering)) await newThread();
+  intoRequest(task.items);
+}
+
+function intoRequest(items: ContextAttachment[]): void {
   const kept = draft().attachments.filter((a) => !isSource(a));
   const reading = draft().attachments.length - kept.length;
   patchDraft({ mode: "build", withReading: false, attachments: kept });

@@ -11,6 +11,8 @@ export interface EditorLink {
   hasCaret(noteId: string): boolean;
   /** Forgets undo history, for example when the project changes. */
   clear(): void;
+  /** Opens the question box on what is selected in the editor around this element, if any. */
+  asker(inside: Element): (() => void) | undefined;
 }
 
 let link: EditorLink | null = null;

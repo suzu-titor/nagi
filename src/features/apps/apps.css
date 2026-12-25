@@ -18,20 +18,11 @@
   gap: 4px;
   width: var(--ap-rail);
   min-height: 0;
-  /* The first mark sits on the line of the first row in the sidebar. */
-  margin-top: calc(var(--rail-top) - 4px);
-  padding-bottom: 8px;
+  /* It reaches the window's edge, and the first mark sits on the line of the sidebar's first row. */
+  margin: -4px calc(-1 * var(--desk)) 0 0;
 }
-.ap-edge {
-  margin-top: var(--rail-top);
-}
-/* Where no bar runs over the rail, the place above it is a piece of the bar. */
-:is(.sh[data-layout="build"] .ap-rail, .ap-rail:has(~ .ap-panel[data-alone]))::before,
-.sh:not([data-layout="build"]) .ap-panel[data-alone] + .ap-rail::before {
-  content: "";
-  position: absolute;
-  inset: calc(4px - var(--rail-top)) 0 100%;
-  background: var(--chrome);
+.ap-rail[data-side="left"] {
+  margin-inline: calc(-1 * var(--desk)) 0;
 }
 :root[data-fullscreen] .ap-rail,
 :root[data-fullscreen] .ap-edge {
@@ -151,7 +142,12 @@
 .ap-edge {
   flex: none;
   position: relative;
-  width: 6px;
+  width: var(--desk);
+  /* The sliver is the desk's own margin, not one more. */
+  margin-right: calc(-1 * var(--desk));
+}
+.ap-edge[data-side="left"] {
+  margin-inline: calc(-1 * var(--desk)) 0;
 }
 .ap-peek {
   width: 100%;
@@ -166,20 +162,17 @@
   display: flex;
   background: var(--chrome);
   box-shadow: var(--float-shadow);
-  border-radius: 0 var(--radius-sheet) 0 0;
+  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
   corner-shape: var(--curve);
 }
 .ap-edge[data-side="right"] .ap-out {
   right: 0;
   left: auto;
-  border-radius: var(--radius-sheet) 0 0 0;
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
 }
 .ap-out > .ap-rail {
-  margin-top: 6px;
+  margin: 6px 0;
   background: none;
-}
-.ap-out > .ap-rail::before {
-  display: none;
 }
 
 /* The panel: a sheet like the pages beside it, and as high as they are. */
@@ -189,26 +182,16 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin-top: var(--bar);
-}
-.ap-panel[data-tall] {
-  margin-top: 0;
 }
 .ap-sheet {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: hidden;
-  background: var(--surface);
-  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-  corner-shape: var(--curve);
-  box-shadow: var(--lift-small);
 }
 .ap-splitter {
   flex: none;
   display: flex;
-  margin-top: var(--bar);
 }
 .ap-bar {
   flex: none;
@@ -218,22 +201,18 @@
   height: 38px;
   padding: 0 7px 0 13px;
 }
-/* Here it is a piece of the window's own bar: as high, and it drags the window. */
-.ap-panel[data-tall] .ap-bar {
+/* Alone in a small window it is the window's own bar: as high, on the desk, and it drags. */
+.ap-panel[data-alone] .ap-bar {
+  position: absolute;
+  inset: 0 0 auto;
   height: var(--toolbar);
+  padding-right: calc(var(--caption-room) + 7px);
   -webkit-app-region: drag;
   app-region: drag;
 }
-.ap-panel[data-tall] .ap-bar button {
+.ap-panel[data-alone] .ap-bar button {
   -webkit-app-region: no-drag;
   app-region: no-drag;
-}
-/* The window's buttons lie over its end, less what they cover of the rail. */
-.ap-panel[data-tall]:last-child .ap-bar {
-  padding-right: calc(var(--caption-room) + 7px);
-}
-.ap-panel[data-tall]:has(+ .ap-rail) .ap-bar {
-  padding-right: calc(var(--caption-room) - var(--ap-rail) + 7px);
 }
 .ap-bar h2 {
   flex: 1;
@@ -245,8 +224,12 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* Its title and words stand where those of the other panels do. */
+.ap-add > .ap-bar {
+  height: 44px;
+}
 .ap-add > .ap-bar h2 {
-  margin-left: 3px;
+  margin-left: 11px;
 }
 .ap-bar .ui-icon-button {
   width: 26px;
@@ -299,17 +282,18 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 2px 8px 16px;
+  padding: 2px 14px 16px;
 }
 .ap-about {
   margin: 0;
-  padding: 0 8px 12px;
+  padding: 0 10px 12px;
   color: var(--ink-2);
+  text-wrap: balance;
 }
 .ap-form {
   display: flex;
   gap: 6px;
-  padding: 2px 8px 8px;
+  padding: 2px 10px 8px;
 }
 .ap-form input {
   flex: 1;
@@ -317,7 +301,7 @@
 }
 .ap-wrong {
   margin: 0;
-  padding: 0 8px 8px;
+  padding: 0 10px 8px;
   color: var(--danger);
 }
 .ap-choices {
@@ -353,59 +337,56 @@
 }
 .ap-hint {
   margin: 10px 10px 0;
+  text-wrap: balance;
 }
 
-/*
- * A sheet beside the rail or the panel has chrome there, so that corner bends too, as it does
- * beside any other divider.
- */
-:is(.ap-rail[data-side="left"], .ap-edge[data-side="left"], .ap-splitter)
-  ~ .sh-layout
-  :is(
-    .sh-body > .sh-center:first-child .sh-half:first-child,
-    .sh-body > .sh-right:first-child,
-    .bw-main:first-child
-  ) {
-  --left: var(--radius-sheet);
-}
-.sh-layout:has(~ :is(.ap-rail[data-side="right"], .ap-edge[data-side="right"], .ap-splitter))
-  :is(
-    .sh-body > .sh-center:last-child .sh-half:last-child,
-    .sh-body > .sh-right:last-child,
-    .bw-main:last-child
-  ) {
-  --right: var(--radius-sheet);
-}
-
-/*
- * One frame. In Browse and Research the bar runs over the rail and the panel too. Build has no
- * bar: its columns reach the top, and only the sidebar button takes its place above the rail.
- */
+/* Beside a rail on the left, the bar's buttons stand on the lines of what is below them. */
 .sh-frame:has(> .ap-rail[data-side="left"]) .sh-tools:first-child > [aria-controls="nagi-rail"] {
   /* Back stands on the line of the sidebar's words. */
   margin-right: 16px;
 }
-.sh-frame:has(> .ap-edge[data-side="left"]) > .sh-layout > :is(.sh-toolbar, .sh-strip) {
-  left: 6px;
-}
+/* A sidebar beside the rail keeps clear of it, in every workspace. */
 .sh[data-sidebar="left"]
-  .sh-frame:has(> .ap-rail[data-side="left"])
-  .bw-head
-  > [aria-controls="nagi-rail"] {
-  position: absolute;
-  z-index: 2;
-  top: calc((var(--toolbar) - var(--control)) / 2);
-  left: 9px;
+  .sh-frame:not(:has(> .ap-panel)):has(> .ap-rail[data-side="left"])
+  > .sh-layout
+  :is(.sh-body, .bw-row)
+  > .sb {
+  margin-left: var(--desk);
 }
-/* With the rail on the right, the window's buttons lie over it and over the panel's end. */
-:root:not([data-fullscreen]) .sh-frame:has(> .ap-rail[data-side="right"]) .bw {
-  --caption-room: calc(var(--caption-button) * 3 - var(--ap-rail));
+.sh[data-sidebar="right"]
+  .sh-frame:not(:has(> .ap-panel)):has(> .ap-rail[data-side="right"])
+  > .sh-layout
+  :is(.sh-body, .bw-row)
+  > .sb {
+  margin-right: var(--desk);
 }
-:root:not([data-fullscreen]) .sh-frame:has(> .ap-rail[data-side="right"]):has(> .ap-panel) .bw {
-  --caption-room: 0px;
+
+/*
+ * The rail at the window's edge, then its panel and the bar that sizes it, on the chosen side.
+ * The layout stands between.
+ * Note: reading-flow: flex-visual is omitted because Chromium skips descendants of
+ * tabindex="-1" flex items (such as .ap-panel) during Tab traversal.
+ */
+.sh-frame > :is(.ap-rail, .ap-edge)[data-side="left"] {
+  order: 1;
 }
-.sh[data-sidebar="right"] .sh-frame:has(> .ap-splitter + .ap-panel + .ap-rail) .bw-rail::before {
-  display: none;
+.sh-frame > .ap-panel[data-side="left"] {
+  order: 2;
+}
+.sh-frame > .ap-splitter[data-side="left"] {
+  order: 3;
+}
+.sh-frame > .sh-layout {
+  order: 5;
+}
+.sh-frame > .ap-splitter[data-side="right"] {
+  order: 7;
+}
+.sh-frame > .ap-panel[data-side="right"] {
+  order: 8;
+}
+.sh-frame > :is(.ap-rail, .ap-edge)[data-side="right"] {
+  order: 9;
 }
 
 /* A small window holds the panel or the layout, not both. */
@@ -426,10 +407,6 @@
 .sh[data-page-fullscreen] .ap-panel[data-filling] {
   flex: 1;
 }
-.sh[data-page-fullscreen] .ap-panel[data-filling] .ap-sheet {
-  border-radius: 0;
-  box-shadow: none;
-}
 .sh[data-page-fullscreen] .sh-frame:has(> .ap-panel[data-filling]) > .sh-layout {
   display: none;
 }
@@ -443,7 +420,6 @@
     background: CanvasText;
     forced-color-adjust: none;
   }
-  .ap-sheet,
   .ap-out {
     border: 1px solid;
   }

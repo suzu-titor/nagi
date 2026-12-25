@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aboutPage } from "./about";
+import { aboutPage, namesPage } from "./about";
 
 const what = (text: string, building = false) => aboutPage(text, building)?.what ?? null;
 
@@ -216,5 +216,28 @@ describe("in a message that asks for a change", () => {
     "Translate the site to German",
   ])("is about the project: %s", (text) => {
     expect(aboutPage(text, true)).toBeNull();
+  });
+});
+
+describe("questions in the page's own words", () => {
+  it.each([
+    ["When can I cross, and what if there is swell?", "Crossing the harbour sill"],
+    ["how high do tides get", "Tide - Wikipedia"],
+    ["is the macbook worth it", "MacBook Air review: thinner again | The Verge"],
+    ["who won the marathon?", "Berlin Marathon 2026 – results"],
+  ])("%s beside %s", (question, title) => {
+    expect(namesPage(question, title)).toBe(true);
+  });
+  it.each([
+    ["what should I cook tonight?", "Crossing the harbour sill"],
+    ["is wikipedia free?", "Tide - Wikipedia"],
+    ["write a poem about tides", "Tide - Wikipedia"],
+    ["how do I make a website?", "Home page"],
+    ["what is the best way to learn this language?", "Best tools for learning online"],
+    ["hello there", "Inbox (3) - Mail"],
+    ["", "Tide"],
+    ["anything", ""],
+  ])("not: %s beside %s", (question, title) => {
+    expect(namesPage(question, title)).toBe(false);
   });
 });

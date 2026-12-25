@@ -7,8 +7,10 @@ import { sortTabs } from "../shell/reorder";
 import { NEW_TAB } from "../shell/sites";
 import { studying } from "../shell/view";
 import { addSelection, addTabs } from "./collect";
+import { saved } from "./state";
 
-export type AddFrom = "address" | "tabs" | "file" | "note";
+/** "saved" only for a question on the home. */
+export type AddFrom = "address" | "tabs" | "file" | "note" | "saved";
 export const [adding, setAdding] = createSignal<AddFrom | null>(null);
 export const [editing, setEditing] = createSignal<Research | "new" | null>(null);
 export const [editingSource, setEditingSource] = createSignal<ResearchSource | null>(null);
@@ -17,6 +19,9 @@ export const [naming, setNaming] = createSignal<{
   folder: ResearchFolder | null;
   made?: (folder: ResearchFolder) => void;
 } | null>(null);
+
+/** Looking for something by name, from the sidebar of the home. */
+export const [searching, setSearching] = createSignal(false);
 
 /** The sources a summary was asked of. The dialog says what goes along before anything does. */
 export const [summarizing, setSummarizing] = createSignal<ResearchSource[] | null>(null);
@@ -59,3 +64,30 @@ export function addMenu(): MenuItem[] {
     { label: "Notebook page…", icon: "notebook", onSelect: () => setAdding("note") },
   ];
 }
+
+/** What can go along with a question that is in no research yet. */
+export const questionMenu = (): MenuItem[] => [
+  {
+    label: "Open tabs…",
+    icon: "rail",
+    disabled: openPages().length === 0,
+    onSelect: () => setAdding("tabs"),
+  },
+  { label: "Address…", icon: "search", onSelect: () => setAdding("address") },
+  ...(hasFiles()
+    ? [
+        {
+          label: "File from this project…",
+          icon: "file" as const,
+          onSelect: () => setAdding("file"),
+        },
+      ]
+    : []),
+  { label: "Notebook…", icon: "notebook", onSelect: () => setAdding("note") },
+  {
+    label: "Saved source…",
+    icon: "research",
+    disabled: !saved.some((s) => s.characters > 0),
+    onSelect: () => setAdding("saved"),
+  },
+];

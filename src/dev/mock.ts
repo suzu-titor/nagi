@@ -4,13 +4,17 @@
  * Lets `pnpm dev:ui` run in an ordinary browser with made-up data. main.tsx
  * loads it only when import.meta.env.DEV is true and Tauri is absent.
  *
- * Address options: ?state=first (no projects yet), ?theme=dark, ?greeting=plain,
+ * Address options: ?state=first (no projects yet), ?theme=dark, ?greeting=plain, time or day,
+ * ?now=2026-12-25T22:30 for the clock, ?weather=clear|cloudy|overcast|fog|rain|heavy|snow|thunder
+ * with ?wind=30 for the sky over a chosen place,
  * ?clock=1, and ?open=browse|research|build to start inside a project.
  * ?notebooks=none, ?research=none and ?threads=none start without them, ?asks=1 shows a helper
  * waiting for permission, and ?tool=files|editor|changes|terminal|preview opens
  * that tool in Build. ?look=sakura, or any built-in theme, chooses that theme for light
  * and dark, and ?tab=filled opens a new tab page with several widgets on it. ?tabs=top puts tabs along the top.
- * ?sidebar=right and ?compact=1 arrange the sidebar, and ?face=stacked, or any other, chooses the clock.
+ * ?tabs=left|right and ?compact=1 arrange the sidebar, ?apps=, ?ask= and ?notebook= take a side,
+ * ?small=1 makes tabs compact, ?panels=agent,notebook opens them, and ?face=stacked, or any other,
+ * chooses the clock. ?wall=sky puts the start screen's sky behind the new tab page.
  * mock-pages.ts lists the options for what is on a page.
  */
 import { emit } from "@tauri-apps/api/event";
@@ -18,16 +22,20 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
   Bookmark,
   Commands,
+  NativeMenu,
+  NativeMenuItem,
   SessionState,
   Settings,
   Tab,
   TabRuntime,
   Workspace,
 } from "../lib/contracts";
+import { normalizeFrame } from "../lib/prefs/frame";
+import { greetingSky, SKY } from "../lib/prefs/sky";
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
-import { FILLED, newtabHandlers, withFace } from "./mock-newtab";
+import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
 import { researchHandlers } from "./mock-research";
@@ -126,13 +134,25 @@ let settings: Settings = {
   look: { ...SETTINGS.look, lightTheme: look, darkTheme: look },
   frame: {
     ...SETTINGS.frame,
-    tabs: options.get("tabs") === "top" ? "top" : SETTINGS.frame.tabs,
-    sidebar: options.get("sidebar") === "right" ? "right" : SETTINGS.frame.sidebar,
-    compact: options.get("compact") === "1",
+    ...normalizeFrame({
+      ...SETTINGS.frame,
+      // ?tabs=left|top|right, and &sidebar=right with the tabs on top.
+      tabs: options.get("tabs") ?? undefined,
+      sidebar: options.get("sidebar") ?? "left",
+      apps: options.get("apps") ?? SETTINGS.frame.apps,
+      ask: options.get("ask") ?? SETTINGS.frame.ask,
+      notebook: options.get("notebook") ?? SETTINGS.frame.notebook,
+      compact: options.get("compact") === "1",
+      compactTabs: options.get("small") === "1",
+    }),
   },
-  newTab: withFace(options.get("tab") === "filled" ? FILLED : SETTINGS.newTab, options.get("face")),
+  newTab: withSky(
+    withFace(options.get("tab") === "filled" ? FILLED : SETTINGS.newTab, options.get("face")),
+    options.get("wall") === "sky",
+  ),
   theme: options.get("theme") === "dark" ? "dark" : options.get("theme") ? "light" : "system",
-  greeting: options.get("greeting") === "plain" ? "plain" : "sky",
+  greeting: greetingSky(options.get("greeting")),
+  sky: { ...SKY, place: options.get("weather") ? HARBOUR : null },
   reduceTransparency: false,
   showClock: options.get("clock") === "1",
   searchUrl: "https://duckduckgo.com/?q=%s",
@@ -164,6 +184,14 @@ if (tide) {
   session.activeFile = session.layout === "build" ? "src/tide.ts" : null;
   session.buildTool = (options.get("tool") as SessionState["buildTool"]) ?? null;
   if (options.get("split") === "1") session.splitTabId = tabs[2]?.id ?? null;
+  // ?panels=agent,notebook opens those, the first one last.
+  const panels = options.get("panels")?.split(",");
+  if (panels) {
+    for (const layout of [session.panels.browse, session.panels.research]) {
+      layout.rightPanel = panels[0] as "agent" | "notebook";
+      layout.otherPanel = (panels[1] as "agent" | "notebook" | undefined) ?? null;
+    }
+  }
   sessions.set(tide.id, session);
 }
 
@@ -189,6 +217,7 @@ function visit(target: Tab, url: string, delay = 500): void {
     canGoForward: false,
     live: true,
     audible: false,
+    zoom: 1,
     error: null,
   });
   void emit("browser:tab", state(true));
@@ -299,6 +328,7 @@ const handlers: Handlers = {
     bookmarks = bookmarks.filter((b) => b.id !== id);
     return null;
   },
+  menu_done: () => null,
   browser_navigate: ({ id, url }) => {
     visit(find(tabs, id), url);
     return null;
@@ -309,6 +339,46 @@ const handlers: Handlers = {
     return null;
   },
 };
+
+/** Stands in for WebView2, which asks Nagi to draw each right click it has not taken. */
+function rightClick(event: MouseEvent): void {
+  if (event.defaultPrevented) return;
+  event.preventDefault();
+  const target = event.target as HTMLElement;
+  const editable = !!target.closest("input, textarea, [contenteditable=true]");
+  const selection = String(window.getSelection() ?? "");
+  const row = (name: string, label: string, enabled = true): NativeMenuItem => ({
+    ...{ id: 1, name, label, shortcut: "", checked: false, children: [] },
+    kind: "command",
+    enabled,
+  });
+  const spelling = target.matches("textarea")
+    ? [row("spellcheck", "harbour"), row("spellcheck", "harbours")]
+    : [];
+  const items = editable
+    ? [
+        ...spelling,
+        row("undo", "Undo", false),
+        row("redo", "Redo", false),
+        row("cut", "Cut"),
+        row("copy", "Copy"),
+        row("paste", "Paste"),
+        row("selectAll", "Select all"),
+      ]
+    : [row("copy", "Copy")];
+  const asked: NativeMenu = {
+    token: 1,
+    page: null,
+    items: [...items, row("inspectElement", "Inspect")],
+    x: event.clientX,
+    y: event.clientY,
+    editable,
+    selection,
+    link: target.closest("a")?.href ?? null,
+    still: null,
+  };
+  void emit("menu:open", asked);
+}
 
 export function installMock(): void {
   document.title = "nagi (mock data)";
@@ -324,5 +394,6 @@ export function installMock(): void {
     },
     { shouldMockEvents: true },
   );
+  window.addEventListener("contextmenu", rightClick);
   console.info("Using the mock backend with made-up data. Nothing is saved.");
 }

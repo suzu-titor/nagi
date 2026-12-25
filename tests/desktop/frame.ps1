@@ -2,6 +2,7 @@
 # Prints one line of JSON. Coordinates are physical pixels of the window's client area.
 #   info    rectangles, styles, scale, whether it is maximized or minimized, and where the
 #           page corners are
+#   watch   for some milliseconds, whether the corners stay on the pages while those move
 #   hit     what WM_NCHITTEST answers at each point, following HTTRANSPARENT as Windows does
 #   place   move and size it without activating it; top keeps it above other windows
 #   sys     a system command, such as maximize
@@ -254,6 +255,41 @@ public static class NagiFrame {
     }
   }
 
+  // Looks again and again for a while: at how many places a page has been, and for how long at
+  // most a corner lay anywhere but on a corner of a page.
+  public static string Watch(IntPtr window, int ms) {
+    Rect client;
+    GetClientRect(window, out client);
+    var places = new HashSet<string>();
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    double since = -1, longest = 0;
+    int looks = 0, loose = 0;
+    while (clock.ElapsedMilliseconds < ms) {
+      var pages = new List<Rect>();
+      var corners = new List<Rect>();
+      for (var child = GetWindow(window, 5); child != IntPtr.Zero; child = GetWindow(child, 2)) {
+        if (!IsWindowVisible(child)) continue;
+        var name = ClassName(child);
+        if (name != "NAGI_CORNER" && name != "WRY_WEBVIEW") continue;
+        Rect r;
+        GetWindowRect(child, out r);
+        if (name == "NAGI_CORNER") corners.Add(r);
+        else if (r.Right - r.Left < client.Right) { pages.Add(r); places.Add(Box(r)); }
+      }
+      var astray = corners.Exists(c => !pages.Exists(p =>
+        (c.Left == p.Left || c.Right == p.Right) && (c.Top == p.Top || c.Bottom == p.Bottom)));
+      looks++;
+      var now = clock.Elapsed.TotalMilliseconds;
+      if (astray) {
+        loose++;
+        if (since < 0) since = now;
+        longest = Math.Max(longest, now - since);
+      } else since = -1;
+      Thread.Sleep(1);
+    }
+    return "{\"looks\":" + looks + ",\"loose\":" + loose + ",\"longest\":" + (int)longest + ",\"places\":" + places.Count + "}";
+  }
+
   public static uint Idle() {
     var last = new LastInput { Size = 8 };
     GetLastInputInfo(ref last);
@@ -292,6 +328,7 @@ if ($window -eq [IntPtr]::Zero) {
 
 switch ($Do) {
   'info' { [NagiFrame]::Info($window) }
+  'watch' { [NagiFrame]::Watch($window, [int]$a.ms) }
   'hit' { [NagiFrame]::Hit($window, [int[]]$a.points) }
   'place' { [NagiFrame]::Place($window, $a.x, $a.y, $a.width, $a.height, [bool]$a.top); '{}' }
   'sys' { [NagiFrame]::Sys($window, $a.command); '{}' }

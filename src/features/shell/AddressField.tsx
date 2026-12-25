@@ -14,8 +14,11 @@ import type { Tab, TabRuntime } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { engineByKeyword, SEARCH, type SearchEngine, searchWith } from "../../lib/prefs/search";
 import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
+import { zoomed, zoomPage } from "../browser/zoom";
 import { searchFieldFor } from "../newtab/search-field";
 import { bookmarks } from "./data";
+import { ShieldButton } from "./ShieldButton";
+import { keysOf } from "./shortcuts";
 import { isHttps, isInsecure, isLoopbackHttp, NEW_TAB, siteName } from "./sites";
 import {
   rankSuggestions,
@@ -333,13 +336,7 @@ export function AddressField(props: {
         aria-expanded={open()}
         aria-controls={open() ? listId : undefined}
         aria-activedescendant={open() && highlight() >= 0 ? `${listId}-${highlight()}` : undefined}
-        placeholder={
-          engine()
-            ? `Search ${engine()?.name}`
-            : props.page
-              ? "Search the web or enter an address"
-              : "Search or enter an address"
-        }
+        placeholder={engine() ? `Search ${engine()?.name}` : "Search or enter an address"}
         spellcheck={false}
         autocomplete="off"
         title={isPage() ? url() : undefined}
@@ -434,6 +431,26 @@ export function AddressField(props: {
           }
         }}
       />
+      <Show when={isPage() && !editing() && zoomed(props.tab?.id)}>
+        {(size) => (
+          <button
+            type="button"
+            class="sh-address-zoom"
+            aria-label={`Zoomed to ${size()}. Reset zoom`}
+            title={`Reset zoom${keysOf("zoomReset") ? ` (${keysOf("zoomReset")})` : ""}`}
+            onClick={() => zoomPage("reset", props.tab?.id)}
+          >
+            {size()}
+          </button>
+        )}
+      </Show>
+      <Show when={isPage() && !props.page}>
+        <ShieldButton
+          tabId={props.tab?.id}
+          url={url()}
+          onReload={() => props.tab && void call("browser_reload", { id: props.tab.id })}
+        />
+      </Show>
       <Show
         when={isPage() && arrangement().toolbar.includes("bookmark")}
         fallback={<span class="sh-address-lead" />}

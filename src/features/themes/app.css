@@ -26,17 +26,8 @@
     min-height: calc(32px + var(--row-step));
     line-height: calc(32px + var(--row-step));
   }
-  .ui-menu button {
-    height: calc(34px + var(--row-step));
-  }
-  .ui-select option {
-    min-height: calc(34px + var(--row-step));
-  }
   .ui-palette-row {
     height: calc(36px + var(--row-step));
-  }
-  .sh-suggest-row {
-    height: calc(34px + var(--row-step));
   }
   .gr-row {
     min-height: calc(36px + var(--row-step));

@@ -28,6 +28,7 @@ export const notebook = (id: string, workspaceId = "w1", title = id): Notebook =
   texture: "cloth",
   picture: null,
   pages: 0,
+  favorite: false,
   createdAt: 1,
   updatedAt: 1,
 });
@@ -137,13 +138,21 @@ export function backend(books: Notebook[], notes: Note[]) {
       })),
     thread_create: (a) => {
       threads += 1;
-      return { id: `t${threads}`, workspaceId: a.workspaceId, parentThreadId: null };
+      return {
+        ...{
+          id: `t${threads}`,
+          workspaceId: a.workspaceId,
+          parentThreadId: null,
+          origin: a.origin,
+        },
+      };
     },
     thread_open: (a) => ({
-      thread: { id: a.threadId, workspaceId: a.workspaceId, parentThreadId: null },
+      thread: { id: a.threadId, workspaceId: a.workspaceId, parentThreadId: null, origin: null },
       draft: { text: "", attachments: [], mode: "ask", provider: null, model: null, left: [] },
       runs: runs.filter((r) => threadOf(r) === a.threadId),
       helpers: [],
+      copiedFrom: null,
     }),
     ask_start: (a) => {
       serial += 1;

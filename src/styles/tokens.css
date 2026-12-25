@@ -8,7 +8,7 @@
   --ink: #181818;
   --ink-2: #444443;
   /* The quietest ink that still reads at 4.5:1 on the chrome, not only on a page. */
-  --ink-3: #636362;
+  --ink-3: #5f5f5f;
   /*
    * Tone separates things first. On the chrome, lighter is nearer: a chosen row and the
    * address field. On a surface, a field is a shallow well and only what floats is lighter.
@@ -119,6 +119,9 @@
   --float-raised: rgb(255 255 255 / 0.16);
   --float-line: rgb(255 255 255 / 0.09);
   --float-focus: rgb(255 255 255 / 0.62);
+  /* What deletes or discards, on the glass: coral words, and a red row under the pointer. */
+  --float-danger: #ff9d93;
+  --float-danger-fill: #a8342c;
   --float-edge: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 0 0 1px rgb(255 255 255 / 0.06);
   --float-fill: linear-gradient(var(--float-top), var(--float-bottom));
   --float-shadow: 0 16px 48px rgb(16 16 17 / 0.2), 0 3px 10px rgb(16 16 17 / 0.1);
@@ -131,14 +134,13 @@
   --sheet-shadow: 0 32px 80px rgb(16 16 17 / 0.2), 0 6px 20px rgb(16 16 17 / 0.08);
   --scrim: rgb(24 24 24 / 0.16);
 
-  /* The greeting's sky, from the top down, easing into the page at a soft horizon. */
-  --sky-top: #3b8ceb;
-  --sky: linear-gradient(var(--sky-top), #74b3ef 42%, #bfdcf2 74%, #e6edef 90%, var(--page));
+  /* The ground under the greeting. The sky over it is painted by features/sky. */
   --page: #f6f4ee;
   /* A theme's own picture for the new tab page, and the ink that reads on it. */
   --backdrop: var(--surface);
   --backdrop-ink: var(--ink);
-  /* Near-black, for contrast against the deepest blue. */
+  --backdrop-quiet: var(--ink-3);
+  /* Near-black, so it reads on a theme's own picture too. */
   --page-ink: #141413;
   --page-field: rgb(255 255 255 / 0.66);
 
@@ -184,6 +186,8 @@
   --radius-panel: 22px;
   --radius-dialog: 26px;
   --curve: superellipse(1.4);
+  /* The desk that shows around every sheet and between two of them. */
+  --desk: 8px;
   --toolbar: 44px;
   --control: 30px;
 }
@@ -243,8 +247,6 @@
   --sheet-shadow: 0 32px 80px rgb(0 0 0 / 0.5), 0 6px 20px rgb(0 0 0 / 0.24);
   --scrim: rgb(0 0 0 / 0.42);
 
-  --sky-top: #0f1c42;
-  --sky: linear-gradient(var(--sky-top), #26345f 42%, #4b4a66 74%, #4a4349 90%, var(--page));
   --page: #252322;
   --page-ink: #f0efeb;
   --page-field: rgb(255 255 255 / 0.2);
@@ -262,6 +264,7 @@
   --float-line: var(--line);
   --float-hover: var(--hover);
   --float-focus: var(--focus);
+  --float-danger: var(--danger);
 }
 :root[data-theme="dark"] .ui-dialog {
   --field: var(--dialog-field);

@@ -1,17 +1,22 @@
-import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { type Command, CommandPalette, modalOpen, play } from "../../ui";
-import { AppDock, apps, dockWidth } from "../apps";
+import { sidebarSide } from "../../lib/prefs/frame";
+import { appear, type Command, CommandPalette, modalOpen, openMenu, slideIn } from "../../ui";
+import { AppDock, dockWidth } from "../apps";
+import { findStep, openFind } from "../browser/find";
+import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
+import { starting } from "./between";
 import { FullscreenNotice } from "./CaptionButtons";
 import { CompareTabs } from "./CompareTabs";
 import { shellCommands } from "./commands";
 import { createShell } from "./controller";
 import { attempt, refreshBookmarks } from "./data";
+import { layoutMenu } from "./layout-menu";
 import { MoveConversation } from "./MoveConversation";
 import { NARROW } from "./panels";
 import { Keep, useSize } from "./parts";
@@ -20,6 +25,9 @@ import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
 import { arrangement, focusedTabId, resetView } from "./view";
 import { pageFullscreen } from "./window-frame";
+
+/** Only for who asks for it, so the first screen does not wait for Research. */
+const StartResearch = lazy(() => import("./StartResearch"));
 
 /** The window with a project open: Browse and Research, or Build. */
 export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSettings: () => void }) {
@@ -34,24 +42,68 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     onSettings: () => props.onSettings(),
   });
 
-  /** Browse and Research share a frame. Build has its own, which settles into place. */
-  const arrive = () => {
-    const layout = root.querySelector(".sh-layout:not([hidden])");
-    if (!layout) return;
-    play(layout, [{ opacity: 0.3 }, { opacity: 1 }], "--t-space");
-    const rail = layout.querySelector(".sb");
-    if (rail) play(rail, [{ translate: "-12px 0" }, { translate: "0 0" }], "--t-space");
-    // A part holding a native page only fades: moving it would move the page.
-    for (const part of layout.querySelectorAll(".sh-center, .bw-surfaces")) {
-      if (part.querySelector(".browser-pane")) continue;
-      play(part, [{ translate: "0 8px" }, { translate: "0 0" }], "--t-space");
-    }
+  /**
+   * Another workspace: the desk, the bar, the sidebar and the sheets keep their places, and only
+   * what is written on them is new. The switch between them glides by itself.
+   */
+  const SHEETS = ".sheet > *";
+  const AROUND = ".sb > :not(.sb-foot), .sh-address, .bw-name, .bw-tools, .sh-strip-scroll";
+  const arrive = (parts: string) => {
+    // A workspace that was never open is made in this same turn, just after this.
+    queueMicrotask(() => {
+      const layout = root.querySelector(".sh-layout:not([hidden])");
+      if (layout) appear(layout.querySelectorAll(parts));
+    });
   };
-  const building = createMemo(() => shell.building());
-  createEffect(on(building, arrive, { defer: true }));
+  const place = createMemo(() => session.layout);
+  createEffect(
+    on(
+      place,
+      (now, before) => {
+        // Browse and Research share all but the sheet.
+        const apart = now === "build" || before === "build";
+        arrive(apart ? `${SHEETS}, ${AROUND}` : SHEETS);
+      },
+      { defer: true },
+    ),
+  );
+  const places = createMemo(() => {
+    const { tabs, apps, ask, notebook } = arrangement();
+    return { tabs, sidebar: sidebarSide(arrangement()), apps, ask, notebook };
+  });
+  /**
+   * What is moved to another side comes in once from there. The page is already in its place:
+   * nothing is made again, so its scroll and the keyboard stay where they were.
+   */
+  createEffect(
+    on(places, (now, before) => {
+      // A native page may have moved without changing size. It measures again when this does.
+      document.documentElement.dataset.arrangement = Object.values(now).join(" ");
+      if (!before) return;
+      const come = (what: string, from: "left" | "right") => {
+        for (const el of root.querySelectorAll<HTMLElement>(what)) {
+          if (el.checkVisibility?.() !== false && !el.dataset.leaving) slideIn(el, from);
+        }
+      };
+      const shown = ".sh-layout:not([hidden])";
+      if (now.sidebar !== before.sidebar) come(`${shown} .sb`, now.sidebar);
+      else if (now.tabs !== before.tabs) appear(root.querySelectorAll(`${shown} .sb-section`));
+      if (now.tabs === "top" && before.tabs !== "top") appear(root.querySelectorAll(".sh-strip"));
+      if (now.apps !== before.apps) come(":scope .sh-frame > [data-side]", now.apps);
+      if (now.ask !== before.ask) come(`${shown} [data-panel="agent"]`, now.ask);
+      if (now.notebook !== before.notebook) come(`${shown} [data-panel="notebook"]`, now.notebook);
+    }),
+  );
+  /** A right click or Shift+F10 where the tabs are, on nothing that has a menu of its own. */
+  const arrangeAt = (e: MouseEvent) => {
+    const at = e.target as Element;
+    if (e.defaultPrevented || !at.closest('.sb, .sh-strip, [aria-controls="nagi-rail"]')) return;
+    if (at.closest(".sb-row, input, textarea, [contenteditable='true']")) return;
+    openMenu(e, "Layout", layoutMenu(shell));
+  };
   onMount(() => {
     // Opening a project eases in. The first screen of a launch is just there.
-    if (performance.now() > 3000) arrive();
+    if (performance.now() > 3000) arrive(`${SHEETS}, ${AROUND}`);
   });
 
   // Trusting a project replaces its record, so watch which project it is.
@@ -149,6 +201,12 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           openedFrom = fromPage ? focusedTabId() : null;
           shell.setPalette((v) => !v);
         },
+        find: ({ tabId }) => openFind(tabId ?? focusedTabId()),
+        findNext: ({ tabId }) => findStep(tabId ?? focusedTabId(), false),
+        findPrevious: ({ tabId }) => findStep(tabId ?? focusedTabId(), true),
+        zoomIn: ({ tabId }) => zoomPage("in", tabId ?? focusedTabId()),
+        zoomOut: ({ tabId }) => zoomPage("out", tabId ?? focusedTabId()),
+        zoomReset: ({ tabId }) => zoomPage("reset", tabId ?? focusedTabId()),
         nextTab: () => shell.cycleTab(1),
         previousTab: () => shell.cycleTab(-1),
         reload: () => shell.onTab("reload"),
@@ -164,32 +222,27 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     );
   });
 
-  /** The application rail and its panel, on whichever side the person keeps them. */
-  const dock = (side: "left" | "right") => (
-    <Show when={apps().side === side}>
-      <AppDock side={side} width={size().width} filling={pageFullscreen()} />
-    </Show>
-  );
-
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: hears the menu key from what it holds
     <div
       ref={root}
       class="sh"
       data-layout={session.layout}
       data-narrow={narrow() ? "" : undefined}
-      data-sidebar={arrangement().sidebar}
+      data-sidebar={sidebarSide(arrangement())}
+      data-compact-tabs={arrangement().compactTabs ? "" : undefined}
+      onContextMenu={arrangeAt}
       data-page-fullscreen={pageFullscreen() ? "" : undefined}
     >
       <FullscreenNotice />
       <div class="sh-frame">
-        {dock("left")}
+        <AppDock side={arrangement().apps} width={size().width} filling={pageFullscreen()} />
         <Keep when={!shell.building()} class="sh-layout">
           <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />
         </Keep>
         <Keep when={shell.building()} class="sh-layout">
           <BuildShell shell={shell} panes={props.panes} shown={shell.building()} />
         </Keep>
-        {dock("right")}
       </div>
 
       <CommandPalette
@@ -208,6 +261,13 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       />
       <CompareTabs page={shell.page} />
       <MoveConversation actions={props.actions} />
+      <Show when={starting()} keyed>
+        {(talk) => (
+          <Suspense>
+            <StartResearch talk={talk} />
+          </Suspense>
+        )}
+      </Show>
       <TrustPrompt open={shell.trusting()} workspace={workspace()} onClose={shell.closeTrust} />
     </div>
   );

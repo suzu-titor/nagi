@@ -41,8 +41,8 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use threads::{
-    AgentProposal, ContextAttachment, ModelInfo, NoteTarget, ProviderInfo, Thread, ThreadContent,
-    ThreadDraft, ThreadSummary,
+    AgentProposal, ContextAttachment, ModelInfo, NoteTarget, Origin, ProviderInfo, Thread,
+    ThreadContent, ThreadDraft, ThreadSummary,
 };
 
 pub(crate) const MAX_PROMPT: usize = 1024 * 1024;
@@ -389,8 +389,40 @@ pub fn thread_find(store: State<'_, Store>, query: String) -> Result<Vec<String>
 }
 
 #[tauri::command(async)]
-pub fn thread_create(store: State<'_, Store>, workspace_id: String) -> Result<Thread> {
-    threads::create_thread(&store, &workspace_id)
+pub fn thread_create(
+    store: State<'_, Store>,
+    workspace_id: String,
+    origin: Origin,
+) -> Result<Thread> {
+    threads::create_thread(&store, &workspace_id, origin)
+}
+
+/// Files a conversation under Browse, Research or Build. This is the only way its
+/// origin changes, and only the person asks for it.
+#[tauri::command(async)]
+pub fn thread_set_origin(
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+    thread_id: String,
+    origin: Option<Origin>,
+) -> Result<Thread> {
+    let filed = threads::set_origin(&store, &thread_id, origin)?;
+    agents.changed(&filed.workspace_id, &filed.id);
+    Ok(filed)
+}
+
+/// Makes a new conversation with the messages that this one has so far.
+#[tauri::command(async)]
+pub fn thread_copy(
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+    thread_id: String,
+    origin: Origin,
+    workspace_id: Option<String>,
+) -> Result<Thread> {
+    let copy = threads::copy_thread(&store, &thread_id, origin, workspace_id.as_deref())?;
+    agents.changed(&copy.workspace_id, &copy.id);
+    Ok(copy)
 }
 
 #[tauri::command(async)]

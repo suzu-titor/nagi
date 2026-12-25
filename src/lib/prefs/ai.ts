@@ -29,6 +29,8 @@ export interface Ai {
   approvals: "all" | "edits";
   /** Conversations settle by themselves after this many days without activity. 0 is never. */
   settleAfterDays: number;
+  /** Says so when a conversation that is not on screen finishes, fails or needs the person. */
+  notices: boolean;
 }
 
 export const AI: Ai = {
@@ -45,6 +47,7 @@ export const AI: Ai = {
   helpersAtOnce: 2,
   approvals: "edits",
   settleAfterDays: 0,
+  notices: true,
 };
 
 export function normalizeAi(saved: unknown): Ai {

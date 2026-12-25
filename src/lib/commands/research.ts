@@ -2,7 +2,14 @@
  * Research projects, their sources and highlights. Command name -> [arguments, result],
  * as in `../contracts.ts`, which includes these.
  */
-import type { CoverColor, CoverSymbol, CoverTexture, Notebook, PageCapture } from "../contracts";
+import type {
+  AgentProvider,
+  CoverColor,
+  CoverSymbol,
+  CoverTexture,
+  Notebook,
+  PageCapture,
+} from "../contracts";
 
 export type ResearchStatus = "ongoing" | "done";
 export interface Research {
@@ -19,6 +26,7 @@ export interface Research {
   highlights: number;
   lastRead: { id: string; title: string } | null;
   archived: boolean;
+  favorite: boolean;
   createdAt: number;
   updatedAt: number;
   openedAt: number;
@@ -62,6 +70,23 @@ export interface NewSource {
   noteId: string | null;
   title: string;
   text: SourceText;
+}
+/** Something chosen for a question, with its texts as they were read. */
+export interface Chosen {
+  id: string;
+  from: SourceKind | "notebook";
+  title: string;
+  /** One, or each page of a notebook. */
+  sources: NewSource[];
+}
+/** The question being written on the home. Nothing of it was sent. */
+export interface QuestionDraft {
+  text: string;
+  chosen: Chosen[];
+  /** Null follows the settings, and then `model` and `effort` do too. */
+  provider: AgentProvider["id"] | null;
+  model: string | null;
+  effort: string | null;
 }
 export interface SourceMatch {
   sourceId: string;
@@ -119,6 +144,11 @@ export interface ResearchCommands {
   /** Leaves its notebook alone. */
   research_delete: [One, null];
   research_restore: [One, Research];
+  research_set_favorite: [One & { favorite: boolean }, null];
+  /** As it was saved, or null. */
+  research_draft: [Within, QuestionDraft | null];
+  /** Null forgets it. */
+  research_save_draft: [Within & { draft: QuestionDraft | null }, null];
 
   research_folder_list: [InResearch, ResearchFolder[]];
   research_folder_create: [InResearch & { name: string }, ResearchFolder];

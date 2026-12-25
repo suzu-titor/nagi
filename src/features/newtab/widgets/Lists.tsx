@@ -67,7 +67,7 @@ function Row(props: {
       onClick={() => props.onOpen()}
     >
       {props.mark}
-      <span>{props.name}</span>
+      <span dir="auto">{props.name}</span>
       <small>{props.detail}</small>
     </button>
   );
@@ -179,8 +179,8 @@ export function Agents() {
     await attempt("Couldn't open that conversation", async () => {
       if (agent.project.id !== workspace()?.id)
         await page.shell.actions.openWorkspace(agent.project);
-      await openThread(agent.thread.id);
       goToBuild(focusComposer);
+      await openThread(agent.thread.id);
     });
   };
 
@@ -211,6 +211,7 @@ export function Bookmarks() {
         <Row
           name={mark.title || siteName(mark.url)}
           detail={siteName(mark.url)}
+          under
           title={mark.url}
           onOpen={() => void page.shell.navigate(mark.url, page.tabId())}
         />

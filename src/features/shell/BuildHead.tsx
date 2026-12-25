@@ -1,19 +1,19 @@
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
+import { sidebarSide } from "../../lib/prefs/frame";
 import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../../ui";
 import { apps, setShown } from "../apps";
 import { conversation, threadId } from "../conversation";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import type { ShellController } from "./controller";
-import { LAYOUTS } from "./layouts";
-import { askMove, canMove } from "./move";
+import { LAYOUTS, layoutOf } from "./layouts";
 import { goToLayout } from "./navigate";
 import { RenameField } from "./RenameField";
 import { openSummary } from "./rail";
 import { keysOf } from "./shortcuts";
-import { markThread, renameThread } from "./thread-actions";
+import { markThread, renameThread, useThreadActions } from "./thread-actions";
 import { TOOLS, toolLabel } from "./tools";
-import { toggleTool } from "./view";
+import { arrangement, toggleTool } from "./view";
 import { isBrowsing } from "./workspaces";
 
 interface GitSummary {
@@ -98,14 +98,24 @@ export function BuildHead(props: {
   /** Set when the row of tools would not fit. */
   compact: boolean;
   narrow: boolean;
+  /** Where the conversation's sheet begins, so its name stands over it. */
+  sheet: number;
   waiting: number;
   git: GitSummary | null;
   onBack: () => void;
 }) {
-  const [renaming, setRenaming] = createSignal(false);
+  let root!: HTMLElement;
   const title = () => conversation.open?.thread.title ?? "New conversation";
 
+  const actions = useThreadActions({
+    actions: () => props.shell.actions,
+    root: () => root,
+    rows: () => [],
+    empty: () => name,
+  });
   const more = (e: MouseEvent & { currentTarget: HTMLElement }) => {
+    const at = e.currentTarget;
+    const summary = openSummary();
     const items: MenuItem[] = [
       {
         label: "Search commands",
@@ -113,12 +123,12 @@ export function BuildHead(props: {
         hint: keysOf("palette"),
         onSelect: () => props.shell.setPalette(true),
       },
-      ...(canMove()
+      ...(summary
         ? [
             {
-              label: "Move conversation to a project…",
-              icon: "folder" as const,
-              onSelect: () => askMove(),
+              label: "This conversation…",
+              icon: "agent" as const,
+              onSelect: () => actions.menu(at, summary),
             },
           ]
         : []),
@@ -147,9 +157,27 @@ export function BuildHead(props: {
     openMenu(e.currentTarget, "More", items, "end");
   };
 
+  const mirrored = () => sidebarSide(arrangement()) === "right";
+  /** At the sidebar's own end of the bar, as in Browse. */
+  const RailButton = () => (
+    <IconButton
+      icon="rail"
+      label={props.shell.railOpen() ? "Hide sidebar" : "Show sidebar"}
+      keys={keysOf("rail")}
+      aria-expanded={props.shell.railOpen()}
+      aria-controls="nagi-rail"
+      onClick={props.shell.toggleRail}
+    />
+  );
+
   let name: HTMLButtonElement | undefined;
+  const [naming, setNaming] = createSignal(false);
+  /** Asked for by pressing the name, or from the menu. */
+  const renaming = () => naming() || (threadId() !== null && actions.renaming() === threadId());
   const endRename = () => {
-    setRenaming(false);
+    setNaming(false);
+    const t = openSummary();
+    if (t && actions.renaming()) actions.renamed(t, null);
     // Enter and Escape drop the keyboard with the field. A click elsewhere keeps it.
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) name?.focus();
@@ -172,13 +200,21 @@ export function BuildHead(props: {
         }
       >
         <h1>
-          <Show when={threadId()} fallback={<span class="bw-title">{title()}</span>}>
+          <Show
+            when={threadId()}
+            fallback={
+              <span class="bw-title" dir="auto">
+                {title()}
+              </span>
+            }
+          >
             <button
               ref={name}
               type="button"
               class="bw-title"
+              dir="auto"
               title={`${title()}. Press to rename.`}
-              onClick={() => setRenaming(true)}
+              onClick={() => setNaming(true)}
             >
               {title()}
             </button>
@@ -186,7 +222,12 @@ export function BuildHead(props: {
         </h1>
       </Show>
       <p class="bw-where">
-        <span>{workspace()?.name}</span>
+        <span dir="auto">{workspace()?.name}</span>
+        <Show
+          when={conversation.open?.thread.origin !== "build" && conversation.open?.thread.origin}
+        >
+          {(origin) => <span>From {layoutOf(origin()).label}</span>}
+        </Show>
         <Show when={props.git?.branch}>
           {(branch) => <span class="bw-branch">{branch()}</span>}
         </Show>
@@ -210,17 +251,16 @@ export function BuildHead(props: {
   );
 
   return (
-    <header class="bw-head" data-region="toolbar">
-      <Show when={!props.narrow}>
-        <IconButton
-          icon="rail"
-          label={props.shell.railOpen() ? "Hide sidebar" : "Show sidebar"}
-          keys={keysOf("rail")}
-          aria-expanded={props.shell.railOpen()}
-          aria-controls="nagi-rail"
-          onClick={props.shell.toggleRail}
-        />
+    <header
+      ref={root}
+      class="bw-head"
+      data-region="toolbar"
+      style={{ "--sheet": `${props.sheet}px` }}
+    >
+      <Show when={!props.narrow && !mirrored()}>
+        <RailButton />
       </Show>
+      <span class="bw-lead" />
       <Show when={props.covered} fallback={<Name />}>
         <Button kind="quiet" icon="back" class="bw-back" onClick={() => props.onBack()}>
           {props.waiting > 0
@@ -234,7 +274,11 @@ export function BuildHead(props: {
           <ToolBar changed={props.git?.changed ?? 0} />
         </Show>
         <IconButton icon="more" label="More" aria-haspopup="menu" onClick={more} />
+        <Show when={!props.narrow && mirrored()}>
+          <RailButton />
+        </Show>
       </div>
+      <actions.Confirm />
     </header>
   );
 }

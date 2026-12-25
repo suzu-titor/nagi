@@ -98,6 +98,10 @@
 .ui-menu {
   animation: ui-pop-in var(--t-pop) var(--ease);
 }
+/* A picker's list is a menu too. */
+.ui-select::picker(select) {
+  animation: ui-pop-in var(--t-pop) var(--ease);
+}
 .cv-slash {
   transform-origin: bottom left;
   animation: ui-pop-in var(--t-pop) var(--ease);
@@ -289,6 +293,16 @@
 }
 .book-light {
   transition: opacity var(--t-tab) var(--ease);
+}
+
+/* A notebook grows out of its picture on the home of Research, over the desk it was on. */
+.out-page {
+  transition: transform var(--t-tab) var(--ease);
+}
+[data-growing] {
+  position: relative;
+  z-index: 1;
+  transform-origin: 0 0;
 }
 
 /* Light and dark change as one. Clicks go through while they do. */

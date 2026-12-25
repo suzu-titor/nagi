@@ -12,6 +12,7 @@ import {
 import { useApps } from "./features/apps";
 import {
   attachBrowserEvents,
+  attachFind,
   BrowserPane,
   closeTab,
   navigateInput,
@@ -29,6 +30,7 @@ import {
   refreshOpenFiles,
   TerminalPane,
 } from "./features/build";
+import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
 import {
   keepSelection,
@@ -54,8 +56,10 @@ import {
   type ShellPanes,
   showNotebook,
   showPage,
+  useNotices,
   useWindowFrame,
 } from "./features/shell";
+import { prepareSky } from "./features/sky";
 import { useAppearance } from "./features/themes/appearance";
 import {
   closeWorkspace,
@@ -192,6 +196,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   };
   useAppearance();
   useWindowFrame();
+  useNotices(actions);
   useApps({
     openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
   });
@@ -210,10 +215,12 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   onRevealPage((url, tabId) => showPage(url, tabId, actions), missedPassage);
   showCitedInResearch();
   onMount(async () => {
+    onCleanup(attachContextMenu());
     const stops = [
       attachBrowserEvents(),
       attachConversationEvents(),
-      on("browser:shortcut", ({ combo }) => void runCombo(combo)),
+      attachFind(),
+      on("browser:shortcut", ({ combo, tabId }) => void runCombo(combo, tabId)),
       on("browser:action", runPageAction),
       on(
         "browser:capture",
@@ -244,6 +251,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
     });
     // Before the first screen, so the greeting does not flash past.
     await attempt("Couldn't pick up where you left off", () => startUp(actions));
+    if (!workspace()) await prepareSky();
     setReady(true);
     requestAnimationFrame(() => {
       void call("app_ready").catch(() => {});

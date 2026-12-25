@@ -2,7 +2,7 @@
 import { createSignal } from "solid-js";
 import type { Place, Weather } from "../../lib/commands/newtab";
 import { AppError, call } from "../../lib/ipc";
-import { field } from "../../lib/prefs/fill";
+import { readPlace } from "../../lib/prefs/sky";
 
 export interface WeatherOptions {
   place: Place | null;
@@ -10,14 +10,8 @@ export interface WeatherOptions {
 }
 
 export function weatherOptions(raw: Record<string, unknown> = {}): WeatherOptions {
-  const place = raw.place;
-  const [name, latitude, longitude] = ["name", "latitude", "longitude"].map((k) => field(place, k));
-  const area = field(place, "area");
   return {
-    place:
-      typeof name === "string" && typeof latitude === "number" && typeof longitude === "number"
-        ? { name, latitude, longitude, area: typeof area === "string" ? area : "" }
-        : null,
+    place: readPlace(raw.place),
     fahrenheit:
       typeof raw.fahrenheit === "boolean" ? raw.fahrenheit : navigator.language === "en-US",
   };

@@ -30,6 +30,7 @@ const thread = (id: string) => ({
   workspaceId: "w1",
   title: id,
   temporary: false,
+  origin: null,
   parentThreadId: null,
   parentRunId: null,
   createdAt: 1,

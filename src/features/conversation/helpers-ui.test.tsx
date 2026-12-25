@@ -43,6 +43,7 @@ const thread = (id: string, patch: Partial<Thread> = {}): Thread => ({
   workspaceId: "w1",
   title: id,
   temporary: false,
+  origin: null,
   parentThreadId: null,
   parentRunId: null,
   createdAt: 1,

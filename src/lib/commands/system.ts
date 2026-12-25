@@ -16,9 +16,10 @@ export interface FrameState {
 
 /** The sheet's corners over a page, as they are styled. */
 export interface Sheet {
-  /** Radius of the top corners in CSS pixels. */
-  left: number;
-  right: number;
+  /** Radii in CSS pixels, clockwise from the top left. */
+  radii: [number, number, number, number];
+  /** Pixels of the screen to one of CSS. */
+  scale: number;
   /** The power of the curve: 2 is a circle's. */
   exponent: number;
   /** What lies behind the sheet, as #rrggbb. */
@@ -109,6 +110,32 @@ export interface StartupInfo {
   recovered: boolean;
 }
 
+export interface ShieldList {
+  id: string;
+  title: string;
+  source: string;
+  licence: string;
+  fetchedAt: number | null;
+  bytes: number;
+  shipped: boolean;
+}
+
+export interface ShieldStatus {
+  on: boolean;
+  ready: boolean;
+  lists: ShieldList[];
+  custom: string;
+  sitesOff: string[];
+}
+
+export interface PageShield {
+  tabId: string;
+  url: string;
+  blocked: number;
+  on: boolean;
+  siteOn: boolean;
+}
+
 export interface DefaultBrowserStatus {
   /** Nagi's HKCU capability keys are registered with Windows. */
   registered: boolean;
@@ -123,13 +150,15 @@ export interface SystemCommands {
   /** The size of one caption button on screen, in physical pixels. */
   frame_buttons: [{ width: number; height: number }, null];
   frame_state: [undefined, FrameState];
+  /** Whether any of the window can be seen: not minimized, nor covered by other windows. */
+  frame_seen: [undefined, boolean];
   frame_action: [{ action: CaptionPart }, null];
   /** The window's system menu, at a point of the interface in physical pixels. */
   frame_menu: [{ x?: number; y?: number }, null];
   frame_fullscreen: [{ on: boolean }, null];
   /** Asks a tab's page to leave its own fullscreen. */
   frame_end_page_fullscreen: [{ id: string }, null];
-  /** Rounds a page's top corners as its sheet is, or with no sheet squares them. */
+  /** Says how a page's sheet is rounded, before or while it is on screen. None is square. */
   frame_corners: [{ id: string; sheet: Sheet | null }, null];
 
   // --- Native browser services (K) ---
@@ -182,6 +211,13 @@ export interface SystemCommands {
   default_browser_unregister: [undefined, DefaultBrowserStatus];
   /** Opens Windows' Default apps settings page for Nagi. */
   default_browser_open_settings: [undefined, null];
+
+  shield_status: [undefined, ShieldStatus];
+  shield_page: [{ tabId: string }, PageShield];
+  shield_set_on: [{ on: boolean }, ShieldStatus];
+  shield_set_site: [{ origin: string; on: boolean }, ShieldStatus];
+  shield_set_custom: [{ text: string }, ShieldStatus];
+  shield_update: [undefined, ShieldStatus];
 }
 
 export interface SystemEvents {
@@ -200,4 +236,7 @@ export interface SystemEvents {
   "download:updated": Download;
   /** Another Nagi invocation (e.g. a link clicked in another app) asked to open this http(s) URL. */
   "app:open-url": { url: string };
+  "shield:page": PageShield;
+  "shield:ready": null;
+  "shield:changed": ShieldStatus;
 }

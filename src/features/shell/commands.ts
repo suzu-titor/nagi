@@ -6,19 +6,22 @@ import { runtime, session, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
 import type { Command } from "../../ui";
 import { addAnApp, apps, openApp, setShown } from "../apps";
+import { openFind } from "../browser/find";
+import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { conversation, openThread } from "../conversation";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
 import { attempt, bookmarks } from "./data";
-import { LAYOUTS } from "./layouts";
+import { layoutCommands } from "./layout-menu";
+import { LAYOUTS, layoutOf } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
 import { keysOf, type ShortcutId } from "./shortcuts";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
-import { arrangement, closeTool, openTool, setNarrowPane, setSidePanel, showPanel } from "./view";
+import { arrangement, closeTool, openTool, setNarrowPane, setPanelOpen, showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
 
 type Source = (shell: ShellController) => Command[];
@@ -75,6 +78,20 @@ const readingCommands: Source = (shell) => {
     ...(page.others().length > 0
       ? [command("compare", "Compare tabs…", page.chooseTabs, { icon: "split" })]
       : []),
+    command("find", "Find in page", () => openFind(tabId), {
+      icon: "search",
+      keys: keysOf("find"),
+    }),
+    command("zoom-in", "Zoom in", () => zoomPage("in", tabId), { keys: keysOf("zoomIn") }),
+    command("zoom-out", "Zoom out", () => zoomPage("out", tabId), { keys: keysOf("zoomOut") }),
+    ...(zoomed(tabId)
+      ? [
+          command("zoom-reset", "Reset zoom", () => zoomPage("reset", tabId), {
+            detail: zoomOf(tabId),
+            keys: keysOf("zoomReset"),
+          }),
+        ]
+      : []),
     command("keep", "Keep in notebook", page.keep, { icon: "notebook" }),
     ...(research
       ? [
@@ -103,14 +120,14 @@ const surfaceCommands: Source = (shell) => {
       { panel: "agent", name: "Ask Nagi", icon: "agent" },
     ] as const
   ).map((p) => {
-    const shown = shell.side.shown() === p.panel;
+    const shown = shell.side.shown(p.panel);
     return action(
       p.panel,
       `${shown ? "Hide" : "Show"} ${p.name}`,
       () => {
         if (!shown) return showPanel(p.panel);
         setNarrowPane("document");
-        setSidePanel(null);
+        setPanelOpen(p.panel, false);
       },
       { icon: p.icon },
     );
@@ -130,9 +147,10 @@ const conversationCommands: Source = (shell) => [
     id: t.id,
     group: "Conversations",
     label: t.title,
+    detail: t.origin ? layoutOf(t.origin).label : "Earlier",
     icon: "agent" as const,
     run: () => {
-      void attempt("Couldn't open that conversation", () => openThread(t.id)).then(shell.askNagi);
+      void shell.askAfter(() => attempt("Couldn't open that conversation", () => openThread(t.id)));
     },
   })),
 ];
@@ -215,6 +233,7 @@ export function shellCommands(shell: ShellController): Command[] {
     surfaceCommands,
     conversationCommands,
     appCommands,
+    layoutCommands,
     projectCommands,
     bookmarkCommands,
   ].flatMap((source) => source(shell));

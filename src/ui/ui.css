@@ -4,6 +4,22 @@
   --fill: color-mix(in srgb, var(--ink) 8%, transparent);
   --fill-hover: color-mix(in srgb, var(--ink) 12%, transparent);
   --fill-press: color-mix(in srgb, var(--ink) 17%, transparent);
+  --menu-pad: 6px;
+  --menu-row: calc(34px + var(--row-step, 0px));
+  --menu-row-radius: calc(var(--radius-menu) - var(--menu-pad));
+  --menu-inset: 11px;
+  --menu-gap: 13px;
+  /*
+   * The menu's material, read here so that a list which opens inside a dialog, where the
+   * floating colours are the sheet's, is still the same graphite as every other menu.
+   */
+  --menu-fill: var(--float-fill);
+  --menu-ink: var(--float-ink);
+  --menu-ink-2: var(--float-ink-2);
+  --menu-hover: var(--float-hover);
+  --menu-focus: var(--float-focus);
+  --menu-blur: var(--float-blur);
+  --menu-shadow: var(--float-edge), var(--float-shadow);
   /* A drawn tick. Lines made of borders lose their fractions of a pixel. */
   --tick: polygon(4% 53%, 16% 41%, 38% 63%, 84% 12%, 97% 23%, 39% 88%);
 }
@@ -165,6 +181,14 @@
 .ui-segmented[data-look="float"][data-stacked] {
   border-radius: 24px;
 }
+/* Something waits for the person behind an option. */
+.ui-segment-mark {
+  flex: none;
+  /* A border, because forced colours take a background away. */
+  border: 2.5px solid;
+  margin: 0 -1px;
+  border-radius: 50%;
+}
 .ui-segmented[data-stacked] button {
   flex: 1 1 0;
   flex-direction: column;
@@ -190,20 +214,19 @@
   color: var(--ink);
 }
 
-/* Splitter: 6 px of real space with a hairline in the middle */
+/* Splitter: the desk between two sheets, drawn only when it is wanted */
 .ui-splitter {
   position: relative;
   flex: none;
-  background: var(--chrome);
   touch-action: none;
   outline: 0;
 }
 .ui-splitter[aria-orientation="vertical"] {
-  width: 6px;
+  width: var(--desk);
   cursor: col-resize;
 }
 .ui-splitter[aria-orientation="horizontal"] {
-  height: 6px;
+  height: var(--desk);
   cursor: row-resize;
 }
 .ui-splitter::after {
@@ -213,10 +236,10 @@
   background: transparent;
 }
 .ui-splitter[aria-orientation="vertical"]::after {
-  inset: 0 2px;
+  inset: var(--radius-sheet) 3px;
 }
 .ui-splitter[aria-orientation="horizontal"]::after {
-  inset: 2px 0;
+  inset: 3px var(--radius-sheet);
 }
 .ui-splitter:hover::after {
   background: var(--control-line);
@@ -256,43 +279,69 @@
   color: #fff;
   filter: brightness(1.12);
 }
+/* A right click puts the keyboard on the menu itself, which needs no ring around it. */
+.ui-menu:focus-visible {
+  outline: none;
+}
 .ui-menu :focus-visible,
 .ui-palette :focus-visible,
 .ui-toast :focus-visible {
   outline-color: var(--float-focus);
 }
+/*
+ * Menus. Every list that floats takes these measures: menus, pickers, suggestions,
+ * commands and the notebook's completions.
+ */
 .ui-menu {
   position: fixed;
   z-index: 50;
+  width: max-content;
   max-width: min(340px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
-  overflow: auto;
-  padding: 6px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: var(--menu-pad);
   border-radius: var(--radius-menu);
   corner-shape: var(--curve);
   outline: 0;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--float-ink) 34%, transparent) transparent;
 }
 .ui-menu button {
   display: flex;
   align-items: center;
-  gap: 13px;
+  gap: var(--menu-gap);
   width: 100%;
-  height: 34px;
-  padding: 0 14px 0 11px;
-  border-radius: calc(var(--radius-menu) - 6px);
+  height: var(--menu-row);
+  padding: 0 14px 0 var(--menu-inset);
+  border-radius: var(--menu-row-radius);
   corner-shape: var(--curve);
   text-align: left;
   outline: 0;
 }
-.ui-menu button:focus {
+.ui-menu button:focus,
+.ui-menu button[aria-expanded="true"] {
   background: var(--float-hover);
 }
-.ui-menu button:focus-visible {
+.ui-menu:not([data-pointed]) button:focus-visible {
   outline: 2px solid var(--float-focus);
   outline-offset: -2px;
 }
 .ui-menu button:active:enabled {
   background: color-mix(in srgb, var(--float-ink) 18%, transparent);
+}
+.ui-menu button[data-danger] {
+  color: var(--float-danger);
+}
+.ui-menu button[data-danger]:focus {
+  background: var(--float-danger-fill);
+  color: #fff;
+}
+.ui-menu button[data-danger]:active:enabled {
+  background: color-mix(in srgb, var(--float-danger-fill) 82%, #000);
+}
+.ui-menu button[data-danger]:focus .ui-menu-hint {
+  color: #fff;
 }
 .ui-menu button:disabled {
   color: var(--float-ink-2);
@@ -301,7 +350,7 @@
 /* A reason why something can't be chosen is a sentence, and is read whole. */
 .ui-menu button:disabled {
   height: auto;
-  min-height: 34px;
+  min-height: var(--menu-row);
   padding-block: 7px;
 }
 .ui-menu button:disabled .ui-menu-label {
@@ -309,15 +358,19 @@
 }
 .ui-menu hr {
   height: 1px;
-  margin: 6px 11px;
+  margin: var(--menu-pad) var(--menu-inset);
   border: 0;
   background: var(--float-line);
 }
 .ui-menu button > .ui-menu-icon {
   color: var(--float-ink-2);
 }
-.ui-menu button:focus > .ui-menu-icon {
+.ui-menu button:focus > .ui-menu-icon,
+.ui-menu button[aria-expanded="true"] > .ui-menu-icon {
   color: var(--float-ink);
+}
+.ui-menu button[data-danger] > .ui-menu-icon {
+  color: inherit;
 }
 .ui-menu-icon {
   flex: none;
@@ -336,12 +389,18 @@
   color: var(--float-ink-2);
   font-size: var(--text-s);
 }
-.ui-menu button:is(:focus, :active) .ui-menu-hint,
+/* The arrow of a submenu ends where the shortcuts do. */
+.ui-menu-more {
+  flex: none;
+  margin: 0 -3px 0 8px;
+  color: var(--float-ink-2);
+}
+.ui-menu button:is(:focus, :active, [aria-expanded="true"]) :is(.ui-menu-hint, .ui-menu-more),
 .ui-palette-row:is([aria-selected="true"], :active) :is(.ui-menu-hint, .ui-palette-detail) {
   color: var(--float-ink);
 }
 .ui-menu-heading {
-  padding: 8px 11px 4px;
+  padding: 8px var(--menu-inset) 4px;
   color: var(--float-ink-2);
   font-size: var(--text-s);
 }
@@ -725,25 +784,28 @@
     clip-path: polygon(0 17%, 11% 0, 50% 64%, 89% 0, 100% 17%, 50% 100%);
   }
   .ui-select::picker(select) {
+    --float-ink: var(--menu-ink);
+    --float-hover: var(--menu-hover);
+    --float-focus: var(--menu-focus);
     margin-block: 6px;
-    padding: 6px;
+    padding: var(--menu-pad);
     border: 0;
     border-radius: var(--radius-menu);
     corner-shape: var(--curve);
-    background: var(--float-fill);
+    background: var(--menu-fill);
     color: var(--float-ink);
     font-weight: 400;
-    -webkit-backdrop-filter: var(--float-blur);
-    backdrop-filter: var(--float-blur);
-    box-shadow: var(--float-edge), var(--float-shadow);
+    -webkit-backdrop-filter: var(--menu-blur);
+    backdrop-filter: var(--menu-blur);
+    box-shadow: var(--menu-shadow);
   }
   .ui-select option {
     display: flex;
     align-items: center;
-    gap: 11px;
-    min-height: 34px;
-    padding: 0 16px 0 11px;
-    border-radius: calc(var(--radius-menu) - 6px);
+    gap: var(--menu-gap);
+    min-height: var(--menu-row);
+    padding: 0 16px 0 var(--menu-inset);
+    border-radius: var(--menu-row-radius);
     corner-shape: var(--curve);
     outline: 0;
   }
@@ -845,6 +907,7 @@
   .ui-icon-button[aria-pressed="true"],
   .ui-switch:checked,
   .ui-menu button:focus,
+  .ui-menu button[aria-expanded="true"],
   .ui-palette-row[aria-selected="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;

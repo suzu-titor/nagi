@@ -45,7 +45,7 @@ export const [reading, setReading] = createStore<Record<string, boolean>>({});
 
 /* Adding --------------------------------------------------------------- */
 
-const fromCapture = ({ scope, source, blocks, omitted }: PageCapture): NewSource => ({
+export const fromCapture = ({ scope, source, blocks, omitted }: PageCapture): NewSource => ({
   ...{ kind: scope, url: source.url, path: null, noteId: null },
   title: source.title.trim() || siteName(source.url),
   text: { capturedAt: source.capturedAt, blocks, omitted },
@@ -57,7 +57,7 @@ interface Added {
   added: boolean;
 }
 
-async function add(research: Research, source: NewSource): Promise<Added> {
+export async function add(research: Research, source: NewSource): Promise<Added> {
   const { id: researchId, workspaceId } = research;
   const done = await call("research_source_add", { workspaceId, researchId, source });
   if (loaded() === researchId) placeSource(done.source);
@@ -96,7 +96,7 @@ const openResearch = (id?: string): Research => {
 };
 
 /** Why a page gave no text, to follow its name. */
-function whyNot(cause: unknown, tabId: string): string {
+export function whyNot(cause: unknown, tabId: string): string {
   const code = cause instanceof AppError ? cause.code : "";
   if (runtime[tabId]?.error) return "did not load";
   if (code === "unreadable") return "has no text that Nagi can read";
@@ -160,16 +160,27 @@ export async function addSelection(tabId: string): Promise<void> {
   });
 }
 
+/** A file of the project, as a source. */
+export async function fromFile(workspaceId: string, path: string): Promise<NewSource> {
+  const { text } = await call("file_read", { workspaceId, path });
+  const kept = keptText(text, textKind(path));
+  if (!kept.blocks.length) throw new AppError("invalid", "This file has no text.");
+  const title = path.split("/").at(-1) ?? path;
+  return { kind: "file", url: null, path, noteId: null, title, text: kept };
+}
+/** A page of a notebook, as a source. */
+export function fromNote(note: Note): NewSource {
+  const text = keptText(note.body, "markdown");
+  if (!text.blocks.length) throw new AppError("invalid", "This page has no text yet.");
+  const title = note.title.trim() || "Untitled";
+  return { kind: "note", url: null, path: null, noteId: note.id, title, text };
+}
+
 /** Text of the project's own files. */
 export async function addFile(path: string): Promise<boolean> {
   const done = await attempt("The file could not be added.", async () => {
     const research = openResearch();
-    const { text } = await call("file_read", { workspaceId: research.workspaceId, path });
-    const file = { kind: "file", url: null, path, noteId: null } as const;
-    const title = path.split("/").at(-1) ?? path;
-    const kept = keptText(text, textKind(path));
-    if (!kept.blocks.length) throw new AppError("invalid", "This file has no text.");
-    sayAdded(research, await add(research, { ...file, title, text: kept }));
+    sayAdded(research, await add(research, await fromFile(research.workspaceId, path)));
     return true;
   });
   return done === true;
@@ -178,11 +189,7 @@ export async function addFile(path: string): Promise<boolean> {
 export async function addNote(note: Note): Promise<boolean> {
   const done = await attempt("The page could not be added.", async () => {
     const research = openResearch();
-    const text = keptText(note.body, "markdown");
-    if (!text.blocks.length) throw new AppError("invalid", "This page has no text yet.");
-    const page = { kind: "note", url: null, path: null, noteId: note.id } as const;
-    const title = note.title.trim() || "Untitled";
-    sayAdded(research, await add(research, { ...page, title, text }));
+    sayAdded(research, await add(research, fromNote(note)));
     return true;
   });
   return done === true;
@@ -204,7 +211,7 @@ export async function openLive(url: string): Promise<string | null> {
 }
 
 /** Waits for a page that was just opened, and reads it once its text is there. */
-async function readLoaded(workspaceId: string, tabId: string): Promise<PageCapture> {
+export async function readLoaded(workspaceId: string, tabId: string): Promise<PageCapture> {
   const end = Date.now() + LOAD_LIMIT;
   let best: PageCapture | null = null;
   let last: unknown = new AppError("unavailable", "");

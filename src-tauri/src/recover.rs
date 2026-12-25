@@ -66,6 +66,7 @@ pub fn watch(ui: &Webview) -> tauri::Result<()> {
 fn bring_back(app: &AppHandle) {
     let open = browser::open_workspace(app);
     let again = app.state::<Recovery>().lost(open, Instant::now());
+    crate::menu::dismiss(app);
     // They would lie over an interface that does not know of them yet.
     let _ = browser::browser_hide_all(app.clone());
     apps::hide_panels(app);

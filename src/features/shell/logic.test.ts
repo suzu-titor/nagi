@@ -65,6 +65,11 @@ describe("shortcuts", () => {
     );
     expect(comboFromEvent(event("&", "Digit1", { ctrlKey: true }))).toBe("ctrl+1");
     expect(comboFromEvent(event("#", "Backslash", { ctrlKey: true }))).toBe("ctrl+\\");
+    // Plus and minus, on the number pad and where a German keyboard has them.
+    for (const code of ["NumpadAdd", "BracketRight", "Equal"])
+      expect(comboFromEvent(event("+", code, { ctrlKey: true }))).toBe("ctrl+=");
+    for (const code of ["NumpadSubtract", "Slash", "Minus"])
+      expect(comboFromEvent(event("-", code, { ctrlKey: true }))).toBe("ctrl+-");
   });
 
   it("reports an unhandled combo when no shell is mounted", () => {
@@ -87,27 +92,34 @@ describe("panels", () => {
   });
 
   it("leaves sizes alone when they fit", () => {
-    expect(fitColumns(1280, 220, 400)).toEqual({ rail: 220, right: 400 });
-    expect(fitColumns(1280, 0, 0)).toEqual({ rail: 0, right: 0 });
+    expect(fitColumns(1280, 220, [400])).toEqual({ rail: 220, panels: [400] });
+    expect(fitColumns(1280, 0, [])).toEqual({ rail: 0, panels: [] });
   });
 
-  it("shrinks the right panel first, then the rail, and never the document below 360", () => {
-    expect(fitColumns(1000, 240, 600)).toEqual({ rail: 240, right: 388 });
-    const tight = fitColumns(880, 360, 900);
-    expect(tight.right).toBe(300);
-    expect(880 - tight.rail - tight.right - 12).toBeGreaterThanOrEqual(360);
+  it("shrinks a side panel first, then the rail, and never the document below 360", () => {
+    expect(fitColumns(1000, 240, [600])).toEqual({ rail: 240, panels: [384] });
+    const tight = fitColumns(880, 360, [900]);
+    expect(tight.panels).toEqual([300]);
+    expect(880 - tight.rail - 300 - 16).toBeGreaterThanOrEqual(360);
+  });
+
+  it("takes from two panels as much as each has to spare", () => {
+    const { rail, panels } = fitColumns(1400, 240, [600, 400]);
+    expect(rail).toBe(240);
+    // 224 too much, from 300 spare on one side and 100 on the other.
+    expect(panels).toEqual([432, 344]);
   });
 
   it("limits a drag to the room that is left", () => {
-    expect(largestColumn("right", 1280, 220)).toBe(688);
-    expect(largestColumn("rail", 1920, 0)).toBe(360);
-    expect(largestColumn("right", 700, 300)).toBe(300);
+    expect(largestColumn("right", 1280, [220])).toBe(684);
+    expect(largestColumn("rail", 1920, [])).toBe(360);
+    expect(largestColumn("right", 700, [300])).toBe(300);
   });
 
   it("keeps both halves of a split usable", () => {
-    expect(canSplit(486)).toBe(true);
-    expect(canSplit(485)).toBe(false);
-    expect(fitSplit(606, 0.2)).toBeCloseTo(0.4);
+    expect(canSplit(488)).toBe(true);
+    expect(canSplit(487)).toBe(false);
+    expect(fitSplit(608, 0.2)).toBeCloseTo(0.4);
     expect(splitRange(2000)).toEqual([0.2, 0.8]);
   });
 });

@@ -10,12 +10,15 @@ pub mod git;
 pub mod history;
 pub mod job;
 pub mod keys;
+pub mod menu;
 pub mod newtab;
 pub mod notes;
+pub mod notices;
 pub mod prefs;
 pub mod preview;
 pub mod recover;
 pub mod research;
+pub mod shield;
 pub mod site;
 pub mod store;
 pub mod terminal;
@@ -94,6 +97,7 @@ fn app_ready() {
 #[tauri::command(async)]
 fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
     browser::set_dark(&app, dark);
+    apps::follow_theme(&app);
     #[cfg(windows)]
     if let Some(Ok(hwnd)) = app.get_window(MAIN_WINDOW).map(|w| w.hwnd()) {
         use windows::Win32::{Foundation::HWND, Graphics::Dwm::*};
@@ -106,12 +110,18 @@ fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
     }
 }
 
+/// The last things to write down and tidy, however Nagi closes.
+fn leave(app: &AppHandle) {
+    apps::note_windows(app);
+    browser::save_open(app);
+    site::clear_on_close_if_enabled(app);
+    browser::close_profile_host(app);
+}
+
 /// Called by the interface once everything is saved.
 #[tauri::command(async)]
 fn app_quit(app: AppHandle) {
-    browser::save_open(&app);
-    site::clear_on_close_if_enabled(&app);
-    browser::close_profile_host(&app);
+    leave(&app);
     app.exit(0);
 }
 
@@ -119,9 +129,7 @@ fn app_quit(app: AppHandle) {
 /// read at a start. Call only after everything is saved.
 #[tauri::command(async)]
 fn app_restart(app: AppHandle) {
-    browser::save_open(&app);
-    site::clear_on_close_if_enabled(&app);
-    browser::close_profile_host(&app);
+    leave(&app);
     app.restart();
 }
 
@@ -212,6 +220,8 @@ pub fn run() {
             agent::thread_list,
             agent::thread_find,
             agent::thread_create,
+            agent::thread_set_origin,
+            agent::thread_copy,
             agent::thread_open,
             agent::thread_rename,
             agent::thread_save_draft,
@@ -238,6 +248,8 @@ pub fn run() {
             notes::notebook_update,
             notes::notebook_delete,
             notes::notebook_restore,
+            notes::notebook_previews,
+            notes::notebook_set_favorite,
             notes::note_list,
             notes::note_search,
             notes::note_create,
@@ -255,6 +267,12 @@ pub fn run() {
             site::browsing_data_clear,
             site::privacy_tracking_get,
             site::privacy_tracking_set,
+            shield::shield_status,
+            shield::shield_page,
+            shield::shield_set_on,
+            shield::shield_set_site,
+            shield::shield_set_custom,
+            shield::shield_update,
             site::permissions_list,
             site::permissions_set,
             site::permission_respond,
@@ -275,6 +293,8 @@ pub fn run() {
             // Settings.
             app_restart,
             keys::keys_forward,
+            // The right click.
+            menu::menu_done,
             newtab::newtab_locale,
             newtab::newtab_closed,
             newtab::newtab_list_read,
@@ -294,6 +314,9 @@ pub fn run() {
             research::research_notebook,
             research::research_delete,
             research::research_restore,
+            research::research_set_favorite,
+            research::research_draft,
+            research::research_save_draft,
             research::research_folder_list,
             research::research_folder_create,
             research::research_folder_rename,
@@ -316,6 +339,7 @@ pub fn run() {
             // The window's frame.
             frame::frame_buttons,
             frame::frame_state,
+            frame::frame_seen,
             frame::frame_action,
             frame::frame_menu,
             frame::frame_fullscreen,
@@ -334,6 +358,12 @@ pub fn run() {
             apps::apps_pop_out,
             apps::apps_pop_in,
             apps::apps_notification_clicked,
+            // Finding on a page, its size, and notices.
+            browser::browser_zoom,
+            browser::browser_find,
+            browser::browser_find_next,
+            browser::browser_find_end,
+            notices::app_to_front,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -368,8 +398,12 @@ pub fn run() {
                 agent::tell_interface(app.handle().clone()),
             );
             agents.follow(&workspace::preferences(&store)?);
+            let shield = shield::Shield::open(&data);
+            shield::load_prefs(&store, &shield);
             app.manage(store);
             app.manage(agents);
+            app.manage(shield);
+            shield::start(app.handle().clone());
 
             browser::start(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
@@ -392,9 +426,7 @@ pub fn run() {
                 std::thread::spawn(move || {
                     std::thread::sleep(CLOSE_LIMIT);
                     if app.state::<Closing>().still(attempt) {
-                        browser::save_open(&app);
-                        site::clear_on_close_if_enabled(&app);
-                        browser::close_profile_host(&app);
+                        leave(&app);
                         app.exit(0);
                     }
                 });
@@ -416,6 +448,8 @@ pub fn run() {
             )?;
             app.manage(recover::Recovery::default());
             recover::watch(&ui)?;
+            notices::allow(&ui)?;
+            menu::watch_interface(&ui)?;
             // After the webview, so that it follows the frame.
             frame::install(&window)?;
             Ok(())

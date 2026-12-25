@@ -39,3 +39,102 @@
   margin: 0 0 8px;
   color: var(--ink-2);
 }
+
+/* Finding on a page: a strip of the sheet, and the instrument at its right end. */
+div.browser-find {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 6px 8px;
+  animation: browser-find-in var(--t-pop) var(--ease);
+}
+@keyframes browser-find-in {
+  from {
+    opacity: 0;
+  }
+}
+.browser-find search {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: min(392px, 100%);
+  height: 36px;
+  padding: 0 5px 0 4px;
+  border-radius: var(--radius-field);
+  corner-shape: var(--curve);
+  /* A wide shadow would stop dead where the page begins. */
+  box-shadow:
+    var(--float-edge),
+    0 2px 6px rgb(16 16 17 / 0.18);
+}
+.browser-find input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px 0 12px;
+  background: none;
+  color: inherit;
+  outline: 0;
+}
+.browser-find input::placeholder {
+  color: var(--float-ink-2);
+}
+/* The caret says where the keyboard is; the hairline says it for the whole instrument. */
+.browser-find search:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.browser-find-count {
+  flex: none;
+  padding: 0 6px;
+  color: var(--float-ink-2);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.browser-find search :is(.ui-icon-button, .browser-find-case) {
+  flex: none;
+  width: 28px;
+  height: 26px;
+  border-radius: 13px;
+  color: var(--float-ink-2);
+}
+.browser-find-case {
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.browser-find search button:hover:enabled {
+  background: var(--float-hover);
+  color: var(--float-ink);
+}
+.browser-find search button[aria-pressed="true"] {
+  background: var(--float-raised);
+  color: var(--float-ink);
+}
+.browser-find search button:disabled {
+  color: color-mix(in srgb, var(--float-ink-2) 45%, transparent);
+}
+.browser-find search button:focus-visible {
+  outline-color: var(--float-focus);
+}
+.browser-find p {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  text-align: right;
+}
+@media (forced-colors: active) {
+  .browser-find search {
+    border: 1px solid CanvasText;
+  }
+  .browser-find search .browser-find-case[aria-pressed="true"]:enabled {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

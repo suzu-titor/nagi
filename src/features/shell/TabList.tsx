@@ -18,12 +18,16 @@ import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 import { tabTitle } from "./tab-title";
 import type { ShellActions } from "./types";
-import { focusedTabId } from "./view";
+import { arrangement, focusedTabId } from "./view";
 
 const ROW = 32;
 /** Between two tabs along the top. */
 const GAP = 4;
 const DRAG_START = 5;
+/** The least a tab along the top keeps its title in, as arrangement.css draws it. */
+const NARROWEST = 120;
+/** The strip's own padding and the two buttons after the tabs. */
+const BESIDE_TABS = 18 + 2 * 34;
 
 /** The project's tabs: down the sidebar, or with `across` along the top. */
 export function TabList(props: {
@@ -88,7 +92,8 @@ export function TabList(props: {
     const axis = props.across ? "clientX" : "clientY";
     const from = e[axis];
     // Rows along the top share the width, so one step is as wide as they are now.
-    const size = props.across ? (row.parentElement?.offsetWidth ?? ROW) + GAP : ROW;
+    const item = row.parentElement;
+    const size = props.across ? (item?.offsetWidth ?? ROW) + GAP : item?.offsetHeight || ROW;
     const onMove = (m: PointerEvent) => {
       const by = m[axis] - from;
       if (!dragged && Math.abs(by) < DRAG_START) return;
@@ -209,7 +214,9 @@ export function TabList(props: {
                       />
                     </Show>
                   </Show>
-                  <span class="sb-label">{tabTitle(tab)}</span>
+                  <span class="sb-label" dir="auto">
+                    {tabTitle(tab)}
+                  </span>
                   <Show when={runtime[tab.id]?.audible}>
                     <Icon name="sound" size={14} />
                   </Show>
@@ -249,11 +256,19 @@ export function TabStrip(props: {
   onNewTab: () => void;
   actions: ShellActions;
 }) {
+  let strip!: HTMLDivElement;
   let scroller!: HTMLDivElement;
   const [over, setOver] = createSignal(false);
-  const measure = () => setOver(scroller.scrollWidth > scroller.clientWidth + 1);
+  /** No room left to show every title, so compact tabs go down to their icons. */
+  const [full, setFull] = createSignal(false);
+  const measure = () => {
+    setFull(tabs.length * (NARROWEST + GAP) > strip.clientWidth - BESIDE_TABS);
+    // Once the tabs have taken the widths that follow from that.
+    requestAnimationFrame(() => setOver(scroller.scrollWidth > scroller.clientWidth + 1));
+  };
   onMount(() => {
     const watcher = new ResizeObserver(measure);
+    watcher.observe(strip);
     watcher.observe(scroller);
     onCleanup(() => watcher.disconnect());
   });
@@ -263,7 +278,7 @@ export function TabStrip(props: {
       inline: "nearest",
     });
   createEffect(
-    on([() => tabs.length, focusedTabId], () =>
+    on([() => tabs.length, focusedTabId, () => arrangement().compactTabs], () =>
       queueMicrotask(() => {
         measure();
         reveal();
@@ -287,9 +302,10 @@ export function TabStrip(props: {
     );
   return (
     <div
+      ref={strip}
       class="sh-strip"
       data-region="tabs"
-      data-drag
+      data-full={full() ? "" : undefined}
       data-over={over() ? "" : undefined}
       style={{ "--tabs": tabs.length || 1 }}
     >

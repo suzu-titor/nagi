@@ -280,7 +280,9 @@ pub(super) fn install(
         crate::frame::watch_page(&core, app.clone(), id.clone())?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
+        core.Settings()?.SetIsZoomControlEnabled(true)?;
         crate::downloads::attach_download_handler(&core, app.clone())?;
+        crate::shield::webview::attach(&core, app.clone(), id.clone())?;
         if muted {
             core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
         }
@@ -343,6 +345,8 @@ pub(super) fn install(
             &mut token,
         )?;
         let (a, i) = (app.clone(), id.clone());
+        let course = browser::Course::follow(&core)?;
+        let going = course.clone();
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 if let Some(args) = args {
@@ -355,6 +359,7 @@ pub(super) fn install(
                         return args.SetCancel(true);
                     }
                     crate::site::cancel_prompts_for_tab(&a, &i);
+                    going.begins(&args)?;
                     update(&a, &i, instance, |p| {
                         p.state.loading = true;
                         p.state.error = None;
@@ -389,9 +394,9 @@ pub(super) fn install(
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
                 if let Some(args) = args {
-                    let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
-                    args.WebErrorStatus(&mut status)?;
-                    let error = browser::page_error(status);
+                    let Some(error) = course.ends(&args)? else {
+                        return Ok(());
+                    };
                     update(&a, &i, instance, |p| {
                         p.state.loading = false;
                         // A failed one has Nagi's own words to show instead.
@@ -429,6 +434,19 @@ pub(super) fn install(
                 &mut token,
             )?;
         }
+        let (a, i) = (app.clone(), id.clone());
+        core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
+            &ContextMenuRequestedEventHandler::create(Box::new(move |sender, args| {
+                if let (Some(sender), Some(args)) = (sender, args) {
+                    // In a window of its own there is no interface to draw the menu.
+                    if is_current(&a, &i, instance) && !state_of(&a, &i).popped {
+                        crate::menu::ask(&a, Some(i.clone()), &sender, &args)?;
+                    }
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
         let (a, i) = (app.clone(), id.clone());
         core.add_ProcessFailed(
             &ProcessFailedEventHandler::create(Box::new(move |_, args| {
@@ -495,7 +513,11 @@ pub(super) fn install(
                 }
                 if let Some(combo) =
                     crate::keys::combo_name(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
-                        .filter(|combo| a.state::<crate::keys::Forwarded>().has(combo))
+                        .filter(|combo| {
+                            // An app searches and zooms with WebView2's own keys.
+                            let keys = a.state::<crate::keys::Forwarded>();
+                            keys.has(combo) && !keys.is_tool(combo)
+                        })
                 {
                     args.SetHandled(true)?;
                     let _ = a.emit_to(
@@ -527,6 +549,7 @@ pub(super) fn install_popup(window: &WebviewWindow, app: &AppHandle) {
             let _ = settings.SetAreHostObjectsAllowed(false);
         }
         let _ = crate::downloads::attach_download_handler(&core, handle.clone());
+        let _ = crate::shield::webview::attach(&core, handle.clone(), label.clone());
         if let Ok(wv18) = core.cast::<ICoreWebView2_18>() {
             let _ = wv18.add_LaunchingExternalUriScheme(
                 &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
@@ -541,6 +564,7 @@ pub(super) fn install_popup(window: &WebviewWindow, app: &AppHandle) {
         let (a, l) = (handle.clone(), label.clone());
         let _ = core.add_WindowCloseRequested(
             &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                crate::shield::forget_in(&a, &l);
                 if let Some(window) = a.get_webview_window(&l) {
                     let _ = window.destroy();
                 }

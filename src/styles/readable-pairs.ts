@@ -44,6 +44,8 @@ const pairs: Pair[] = [
     ["focus", [s], 3],
   ]),
   ["ink-3", ["surface", "hover"], 4.5],
+  ["ink-3", ["chrome", "hover"], 4.5],
+  ["ink", ["chrome", "press"], 4.5],
   ["ink-2", ["chrome", "press"], 4.5],
   ["ink", ["surface", "selection"], 4.5],
   ["ink", ["surface", "selected"], 4.5],

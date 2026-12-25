@@ -549,3 +549,33 @@ fn existing_notebooks_are_left_as_they_were() {
     );
     assert!(list(&store, "w").unwrap().is_empty());
 }
+
+#[test]
+fn a_favourite_stays_one_and_was_not_changed_by_it() {
+    let store = store_with(&["w", "other"]);
+    let tides = research(&store, "w", "Tides");
+    assert!(!tides.favorite);
+    set_favorite(&store, "w", &tides.id, true).unwrap();
+    let kept = &list(&store, "w").unwrap()[0];
+    assert!(kept.favorite);
+    assert_eq!(kept.updated_at, tides.updated_at);
+    assert!(set_favorite(&store, "other", &tides.id, false).is_err());
+    assert!(open(&store, "w", &tides.id).unwrap().favorite);
+}
+
+#[test]
+fn a_question_being_written_is_kept_for_its_project() {
+    let store = store_with(&["w", "other"]);
+    assert_eq!(draft(&store, "w").unwrap(), None);
+    let first = serde_json::json!({ "text": "Why do tides differ?" });
+    save_draft(&store, "w", Some(&first)).unwrap();
+    let second = serde_json::json!({ "text": "When does it dry?", "chosen": [1] });
+    save_draft(&store, "w", Some(&second)).unwrap();
+    assert_eq!(draft(&store, "w").unwrap(), Some(second));
+    assert_eq!(draft(&store, "other").unwrap(), None);
+    let long = serde_json::json!("x".repeat(9_000_000));
+    assert!(save_draft(&store, "w", Some(&long)).is_err());
+    save_draft(&store, "w", None).unwrap();
+    assert_eq!(draft(&store, "w").unwrap(), None);
+    assert!(save_draft(&store, "nowhere", None).is_err());
+}

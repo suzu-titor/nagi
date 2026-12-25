@@ -3,8 +3,10 @@
  * crosses IPC serialises as camelCase and must match these shapes.
  * Change this file only through the integration owner (docs/ARCHITECTURE.md).
  */
+
 import type { AppCommands, AppEvents } from "./commands/apps";
 import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
+import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
 import type { SettingsCommands } from "./commands/settings";
 import type { SystemCommands, SystemEvents } from "./commands/system";
@@ -15,7 +17,9 @@ import type { Apps } from "./prefs/apps";
 import type { Frame } from "./prefs/frame";
 import type { Look } from "./prefs/look";
 import type { NewTabPrefs } from "./prefs/newtab";
+import type { Pages } from "./prefs/pages";
 import type { Search } from "./prefs/search";
+import type { GreetingSky, SkyPrefs } from "./prefs/sky";
 import type { General, Performance, Privacy, Writing } from "./prefs/use";
 import type { Theme } from "./theme";
 
@@ -40,8 +44,14 @@ export interface Workspace {
 export interface PanelState {
   rail: number;
   railOpen: boolean;
+  /** Width of a side panel on the right of the page. */
   right: number;
+  /** Width of a side panel on the left of the page. */
+  left: number;
+  /** The side panel opened last. The name is older than panels on the left. */
   rightPanel: RightPanel;
+  /** The other one, when it is open too, on the other side. */
+  otherPanel: RightPanel;
   bottom: number;
   bottomOpen: boolean;
   /** Fraction of the document area given to the first pane, 0.2 to 0.8. */
@@ -62,14 +72,31 @@ export interface ResearchPlace {
   list: "sources" | "highlights" | "tabs";
 }
 
+/** Where a conversation was made, or was filed by the person. It gives no rights. */
+export type Origin = Layout;
+
+/** Which conversations a list shows. The first five say from where, the others in what state. */
+export type TalkFilter =
+  "mode" | "all" | Origin | "needs" | "working" | "unread" | "favorites" | "settled" | "archived";
+
+/** What Browse, Research and Build each remember about their own conversations. */
+export interface TalkState {
+  /** The one that was open last. Null is a new one. */
+  threadId: string | null;
+  filter: TalkFilter;
+  /** What the next new conversation starts with. Null follows the settings. */
+  provider: AgentProvider["id"] | null;
+  model: string | null;
+  effort: string | null;
+}
+
 export interface SessionState {
   version: 1;
   layout: Layout;
   activeTabId: string | null;
   /** Second document pane, when split. */
   splitTabId: string | null;
-  /** The conversation shown on every surface. */
-  threadId: string | null;
+  talks: Record<Layout, TalkState>;
   /** Null shows the notebook library. */
   openNotebookId: string | null;
   openNoteId: string | null;
@@ -109,6 +136,8 @@ export interface TabRuntime {
   /** False until first shown after launch, and after idle suspension. */
   live: boolean;
   audible: boolean;
+  /** 1 is the size the site made it. */
+  zoom: number;
   error: { code: string; message: string } | null;
 }
 
@@ -117,6 +146,8 @@ export interface Bounds {
   y: number;
   width: number;
   height: number;
+  /** Pixels of the screen to one of these. Without it the window's own scale is used. */
+  scale?: number;
 }
 
 export interface NoteSource {
@@ -150,8 +181,17 @@ export interface Notebook {
   /** Changes with the picture. `notebook_picture` has the picture itself. */
   picture: string | null;
   pages: number;
+  favorite: boolean;
   createdAt: number;
   updatedAt: number;
+}
+
+/** The start of the page of a notebook that changed last, as Markdown. */
+export interface NotebookPreview {
+  notebookId: string;
+  noteId: string;
+  title: string;
+  text: string;
 }
 
 /** One page of a notebook. */
@@ -249,7 +289,8 @@ export interface Shortcut {
 
 export interface Settings {
   theme: "system" | "light" | "dark";
-  greeting: "sky" | "plain";
+  greeting: GreetingSky;
+  sky: SkyPrefs;
   reduceTransparency: boolean;
   showClock: boolean;
   searchUrl: string;
@@ -262,6 +303,7 @@ export interface Settings {
   search: Search;
   look: Look;
   frame: Frame;
+  pages: Pages;
   newTab: NewTabPrefs;
   apps: Apps;
   ai: Ai;
@@ -331,9 +373,11 @@ export type AgentRunState =
 
 /**
  * "open" waits for a decision. "merged" went into the lead's own changes.
- * "continued" was carried on by a later turn in the same conversation.
+ * "continued" was carried on by a later turn in the same conversation. "elsewhere" is
+ * a copied message, whose changes belong to the conversation it was copied from.
  */
-export type ReviewState = "none" | "open" | "accepted" | "rejected" | "merged" | "continued";
+export type ReviewState =
+  "none" | "open" | "accepted" | "rejected" | "merged" | "continued" | "elsewhere";
 
 export type AgentEvent = {
   runId: string;
@@ -437,6 +481,8 @@ export interface Thread {
   parentThreadId: string | null;
   /** The lead's run, or null when a person handed the work over by hand. */
   parentRunId: string | null;
+  /** Null is a conversation from before origins that nobody has filed. */
+  origin: Origin | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -473,6 +519,8 @@ export interface ThreadSummary extends Thread {
 
 export interface ThreadContent {
   thread: Thread;
+  /** Set on a copy, while the conversation it was made from exists. */
+  copiedFrom: { threadId: string; workspaceId: string; title: string } | null;
   draft: ThreadDraft;
   /** Oldest first. */
   runs: AgentRun[];
@@ -507,7 +555,8 @@ export interface Commands
     NewTabCommands,
     SystemCommands,
     ThemeCommands,
-    SettingsCommands {
+    SettingsCommands,
+    PageToolCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
   app_appearance: [{ dark: boolean; bar: number; ink: number }, null];
@@ -515,6 +564,8 @@ export interface Commands
   app_quit: [undefined, null];
   /** Something needs an answer before Nagi can close. Ends the four seconds. */
   app_stay: [undefined, null];
+  /** Answers a right click: the row of WebView2's list that was chosen, or none. */
+  menu_done: [{ token: number; command: number | null }, null];
   workspace_list: [undefined, Workspace[]];
   workspace_open_folder: [{ path: string }, Workspace];
   workspace_create_sample: [undefined, Workspace];
@@ -614,6 +665,9 @@ export interface Commands
   /** Also hides its pages. Both come back with notebook_restore. */
   notebook_delete: [{ workspaceId: string; id: string }, null];
   notebook_restore: [{ workspaceId: string; id: string }, Notebook];
+  /** One for each notebook with something in it, changed last first. */
+  notebook_previews: [{ workspaceId: string }, NotebookPreview[]];
+  notebook_set_favorite: [{ workspaceId: string; id: string; favorite: boolean }, null];
 
   /** All pages of a project when notebookId is null, newest first. Otherwise in page order. */
   note_list: [{ workspaceId: string; notebookId: string | null }, Note[]];
@@ -677,7 +731,7 @@ export interface Commands
   /** Conversations in which all of these words were written. */
   thread_find: [{ query: string }, string[]];
   /** Temporary in the browsing workspace, saved everywhere else. */
-  thread_create: [{ workspaceId: string }, Thread];
+  thread_create: [{ workspaceId: string; origin: Origin }, Thread];
   thread_open: [{ workspaceId: string; threadId: string }, ThreadContent];
   thread_rename: [{ threadId: string; title: string }, Thread];
   thread_save_draft: [{ threadId: string; draft: ThreadDraft }, null];
@@ -751,15 +805,46 @@ export interface Commands
   run_set_outcome: [{ runId: string; outcome: NoteTarget["outcome"] }, null];
 }
 
+/** A row of the menu WebView2 would have drawn. */
+export interface NativeMenuItem {
+  id: number;
+  /** WebView2's own name for it, the same in every language. */
+  name: string;
+  label: string;
+  shortcut: string;
+  kind: "command" | "separator" | "submenu" | "checkbox" | "radio";
+  enabled: boolean;
+  checked: boolean;
+  children: NativeMenuItem[];
+}
+
+/** A right click that waits for Nagi to draw its menu. Answered with `menu_done`. */
+export interface NativeMenu {
+  token: number;
+  /** The tab or app whose page was clicked. Null for the interface itself. */
+  page: string | null;
+  items: NativeMenuItem[];
+  /** Where, counted from the corner of the clicked webview. */
+  x: number;
+  y: number;
+  editable: boolean;
+  selection: string;
+  link: string | null;
+  /** A picture of the page, since a menu cannot lie over the page itself. */
+  still: string | null;
+}
+
 /** Events emitted only to the trusted UI webview. */
 export interface Events
   extends AppEvents,
     ResearchEvents,
     ThreadEvents,
     NewTabEvents,
-    SystemEvents {
+    SystemEvents,
+    PageToolEvents {
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;
+  "menu:open": NativeMenu;
   "browser:tab": TabRuntime;
   /** The user chose "Keep in Notebook" from a page's context menu. */
   "browser:capture": SelectionCapture;

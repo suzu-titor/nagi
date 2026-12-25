@@ -12,7 +12,7 @@ import {
   openPage,
   pages,
 } from "../notebook/pages";
-import { showPanel, sidePanel } from "../shell/view";
+import { openPanels, showPanel } from "../shell/view";
 import { isBrowsing } from "../shell/workspaces";
 import { askAcross, turnIntoTask } from "./ask";
 import { many } from "./collect";
@@ -59,7 +59,8 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
   );
   const documents = () => (loadedNotebook() === r().notebookId ? pages : []);
   /** Its notebook lies open in the panel, so the cover here would say it again. */
-  const openBeside = () => sidePanel() === "notebook" && session.openNotebookId === r().notebookId;
+  const openBeside = () =>
+    openPanels().includes("notebook") && session.openNotebookId === r().notebookId;
   const next = () => nextToRead(sources);
   /** The ticked ones, or all of them. */
   const meant = () => (chosen().length ? chosen() : [...sources]);
@@ -94,7 +95,10 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
                 </button>
               }
             >
-              <p class="rs-question">{r().question}</p>
+              {/* A research begun from its question is named after it. Once is enough. */}
+              <Show when={r().question !== r().title}>
+                <p class="rs-question">{r().question}</p>
+              </Show>
             </Show>
             <p class="rs-state">
               <Show when={r().status === "done"}>

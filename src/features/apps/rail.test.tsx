@@ -7,6 +7,7 @@ import type { AppState } from "../../lib/commands/apps";
 import type { Settings, Workspace } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { normalizeApps } from "../../lib/prefs/apps";
+import { FRAME } from "../../lib/prefs/frame";
 import { dismissToast, MenuHost, ToastHost } from "../../ui";
 import { AppDock } from "./AppDock";
 import { AppsSettings } from "./AppsSettings";
@@ -302,7 +303,10 @@ describe("what an app says", () => {
 
 describe("in Settings", () => {
   it("changes and keeps what each app may do", async () => {
-    setSettings({ apps: normalizeApps({ shown: true, items: [app("chat", "Chat")] }) } as Settings);
+    setSettings({
+      apps: normalizeApps({ shown: true, items: [app("chat", "Chat")] }),
+      frame: { ...FRAME, apps: "left" },
+    } as Settings);
     render(() => <AppsSettings />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Notifications" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Keep running" }));
@@ -313,10 +317,10 @@ describe("in Settings", () => {
     await waitFor(() =>
       expect(apps()).toMatchObject({
         autoHide: true,
-        side: "right",
         items: [{ notify: false, background: true }],
       }),
     );
+    expect(settings()?.frame.apps).toBe("right");
     await waitFor(() => expect(commands("settings_save").length).toBeGreaterThan(0));
   });
 });

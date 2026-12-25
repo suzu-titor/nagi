@@ -10,7 +10,7 @@ import { showToast } from "../../ui";
 import { saveSection } from "../shell/data";
 import { GUTTER } from "../shell/panels";
 import { bindShortcuts, keysOf, runCombo, shortcutFor } from "../shell/shortcuts";
-import { canAdd, EDGE, moved, panelFit, RAIL, saysUnread } from "./model";
+import { canAdd, moved, panelFit, RAIL, saysUnread } from "./model";
 
 export const apps = (): Apps => settings()?.apps ?? APPS;
 export const appById = (id: string | null) => apps().items.find((app) => app.id === id);
@@ -27,10 +27,11 @@ export const openId = (): string | null => {
   return shown && shown !== "add" ? shown.app : null;
 };
 
-/** How much of the window's width the rail and its panel take from the layout beside them. */
+/** What the desk's margins, the rail and its panel take of the window's width from the layout. */
 export function dockWidth(window: number): number {
-  if (!apps().shown) return 0;
-  const rail = apps().autoHide && !panel() ? EDGE : RAIL;
+  // A rail out of sight leaves only its sliver, which is the margin itself.
+  if (!apps().shown || (apps().autoHide && !panel())) return GUTTER * 2;
+  const rail = RAIL + GUTTER;
   if (!panel()) return rail;
   const sized = panelFit(window, appById(openId())?.width);
   return sized.alone ? rail : rail + sized.width + GUTTER;

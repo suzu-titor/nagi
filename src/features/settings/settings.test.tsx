@@ -184,7 +184,7 @@ describe("opening and moving around", () => {
     start();
     openSettings("general");
     for (const [words, category, row] of [
-      ["compact", "Layout", "Compact mode"],
+      ["compact", "Layout", "Hide sidebar automatically"],
       ["helpers at once", "AI and agents", "Helpers at once"],
       ["selected text", "AI and agents", "Use selected text"],
       ["line width", "Research and notebooks", "Line width"],

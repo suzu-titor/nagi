@@ -2,6 +2,7 @@ mod native;
 pub mod pdf;
 mod read;
 mod tabs;
+mod tools;
 use crate::{
     error::{AppError, Result},
     store::{now_ms, Store},
@@ -9,7 +10,7 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 /// What the application rail shares with tabs.
-pub(crate) use native::{page_error, read_stream_capped, scheme, set_memory_low, snapshot};
+pub(crate) use native::{read_stream_capped, scheme, set_memory_low, snapshot, Course};
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -24,8 +25,11 @@ use std::{
 pub use tabs::*;
 use tauri::{
     webview::{NewWindowResponse, ScrollBarStyle, WebviewBuilder},
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, State, Webview, WebviewUrl,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
+    Rect, State, Webview, WebviewUrl,
 };
+pub use tools::*;
+pub(crate) use tools::{clear_zoom, set_usual_zoom, whole};
 use url::Url;
 
 fn missing() -> AppError {
@@ -74,6 +78,10 @@ pub struct Bounds {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// Physical pixels to one of these. The interface knows its own, which a moment after a
+    /// move to another screen need not be the window's.
+    #[serde(default)]
+    pub scale: Option<f64>,
 }
 impl Bounds {
     pub(crate) fn rect(self) -> Result<Rect> {
@@ -84,6 +92,16 @@ impl Bounds {
             || self.height < 1.0
         {
             return Err(AppError::Invalid("Invalid page bounds.".into()));
+        }
+        if let Some(scale) = self.scale {
+            if !(0.25..=8.0).contains(&scale) {
+                return Err(AppError::Invalid("Invalid page bounds.".into()));
+            }
+            let at = |v: f64| (v * scale).round();
+            return Ok(Rect {
+                position: PhysicalPosition::new(at(self.x) as i32, at(self.y) as i32).into(),
+                size: PhysicalSize::new(at(self.width) as u32, at(self.height) as u32).into(),
+            });
         }
         Ok(Rect {
             position: LogicalPosition::new(self.x, self.y).into(),
@@ -131,6 +149,11 @@ enum WriteOp {
         url: String,
         title: String,
     },
+    /// Without a factor the site has the usual size again.
+    Zoom {
+        site: String,
+        factor: Option<f64>,
+    },
     Flush(mpsc::Sender<()>),
 }
 fn apply_write(store: &Store, op: WriteOp) {
@@ -156,6 +179,9 @@ fn apply_write(store: &Store, op: WriteOp) {
         }
         WriteOp::HistoryTitle { url, title } => {
             let _ = crate::history::update_title(store, &url, &title);
+        }
+        WriteOp::Zoom { site, factor } => {
+            let _ = tools::write_zoom(store, &site, factor);
         }
         WriteOp::Flush(ack) => {
             let _ = ack.send(());
@@ -261,6 +287,11 @@ struct Runtime {
     can_go_forward: bool,
     live: bool,
     audible: bool,
+    /// 1 is the size the site made it.
+    zoom: f64,
+    /// WebView2 shows these itself, and answers the keys for finding and zooming in them.
+    #[serde(skip)]
+    pdf: bool,
     error: Option<Value>,
     #[serde(skip)]
     workspace_id: String,
@@ -302,6 +333,8 @@ impl Runtime {
             can_go_forward: false,
             live: true,
             audible: false,
+            zoom: 1.0,
+            pdf: false,
             error: None,
             workspace_id: t.workspace_id.clone(),
             preview: t.preview,
@@ -409,8 +442,12 @@ pub struct Browser {
     next_instance: AtomicU64,
     writer: TabWriter,
     dark: AtomicBool,
+    zooms: Mutex<tools::Zooms>,
 }
 impl Browser {
+    fn zooms(&self) -> MutexGuard<'_, tools::Zooms> {
+        self.zooms.lock().unwrap_or_else(|e| e.into_inner())
+    }
     fn gate(&self) -> MutexGuard<'_, Option<String>> {
         self.active.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -711,7 +748,9 @@ fn view(app: &AppHandle, id: &str) -> Result<Webview> {
 }
 fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     crate::site::cancel_prompts_for_tab(app, id);
+    crate::shield::forget_in(app, id);
     app.state::<Browser>().pages().remove(id);
+    crate::frame::drop_corners(app, id);
     if let Ok(w) = view(app, id) {
         let _ = w.hide();
         w.close()?;
@@ -792,6 +831,7 @@ pub(crate) fn save_open(app: &AppHandle) {
 fn hide(app: &AppHandle, id: &str) -> Result<()> {
     if let Ok(w) = view(app, id) {
         w.hide()?;
+        crate::frame::drop_corners(app, id);
         let audible = {
             let state = app.state::<Browser>();
             let mut pages = state.pages();
@@ -857,7 +897,8 @@ pub fn browser_set_bounds(app: AppHandle, id: String, bounds: Bounds) -> Result<
     let _gate = b.gate();
     let visible = b.pages().get(&id).is_some_and(|p| p.hidden.is_none());
     if visible {
-        view(&app, &id)?.set_bounds(bounds.rect()?)?
+        view(&app, &id)?.set_bounds(bounds.rect()?)?;
+        crate::frame::fit_corners(&app, &id);
     }
     Ok(())
 }
@@ -1125,7 +1166,11 @@ pub fn browser_show(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
     };
     let shown = native::action(&w, native::Action::Resume)
         .and_then(|()| Ok(w.set_bounds(rect)?))
-        .and_then(|()| Ok(w.show()?));
+        .and_then(|()| {
+            // Before the page, which would otherwise be square for a moment.
+            crate::frame::fit_corners(&app, &id);
+            Ok(w.show()?)
+        });
     if let Err(e) = shown {
         if created {
             let _ = destroy(&app, &id);
@@ -1140,6 +1185,8 @@ pub fn browser_show(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
         let _ = destroy(&app, &id);
         return Err(missing());
     }
+    // Another page of its site may have been given another size meanwhile.
+    tools::fit_zoom(&app, &id);
     let snapshot = b.pages().get(&id).cloned();
     if let Some(snapshot) = snapshot {
         let _ = app.emit_to(UI_WEBVIEW, "browser:tab", snapshot);
@@ -1269,6 +1316,7 @@ fn suspend_policy(minutes: u64, env_seconds: Option<&str>) -> (Duration, Option<
 
 pub fn start(app: AppHandle) {
     tabs::forget_previews(&app.state::<Store>());
+    tools::start_zoom(&app);
     let env_seconds = std::env::var("NAGI_SUSPEND_AFTER_SECONDS").ok();
     let (poll, _) = suspend_policy(0, env_seconds.as_deref());
     std::thread::spawn(move || {

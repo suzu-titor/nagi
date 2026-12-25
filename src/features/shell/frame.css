@@ -111,7 +111,13 @@
   ) {
   display: none;
 }
-.sh[data-page-fullscreen] :is(.sh-half, .bw-main, .bw-tool) {
+/* With the bar away there is no desk: what is left reaches the screen's edges, all square. */
+:root[data-fullscreen] .sh-frame.sh-frame,
+.sh[data-page-fullscreen] .sh-frame.sh-frame {
+  padding: 0;
+}
+:root[data-fullscreen] .sh .sheet,
+.sh[data-page-fullscreen] .sheet {
   border-radius: 0;
   box-shadow: none;
 }

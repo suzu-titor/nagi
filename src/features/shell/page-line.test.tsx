@@ -421,9 +421,11 @@ describe("what comes after the answer", () => {
     type("Turn this documentation into an implementation plan");
     await send();
     await answer(await sent(), "First read the tables [S1.p1].");
-    fireEvent.click(await screen.findByRole("button", { name: "Continue in Build" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Build from this" }));
     await waitFor(() => expect(session.layout).toBe("build"));
-    expect(draft()).toMatchObject({ mode: "build", attachments: [{ kind: "note" }] });
+    await waitFor(() =>
+      expect(draft()).toMatchObject({ mode: "build", attachments: [{ kind: "note" }] }),
+    );
     expect(core.named("agent_start")).toEqual([]);
     setSession("layout", "browse");
   });
@@ -433,7 +435,7 @@ describe("what comes after the answer", () => {
     type("Summarize this page");
     await send();
     await answer(await sent());
-    expect(within(document.body).queryByText("Continue in Build")).toBeNull();
+    expect(document.querySelector(".cv-offer")).toBeNull();
     expect(screen.queryByText("Save somewhere else…")).toBeNull();
   });
 });

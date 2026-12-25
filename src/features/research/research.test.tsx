@@ -114,7 +114,8 @@ describe("starting", () => {
   it("invites to a first research, which gets a notebook of its own", async () => {
     await open(false);
     await screen.findByRole("heading", { name: "What do you want to find out?" });
-    await press("Start research");
+    await press("Start with");
+    await pick("Without a question…");
     type(await screen.findByLabelText("Title"), "The harbour sill");
     type(screen.getByLabelText("Question"), "When does it dry?");
     fireEvent.submit(document.querySelector("dialog form") as HTMLFormElement);
@@ -124,6 +125,18 @@ describe("starting", () => {
     await waitFor(() => expect(session.openNotebookId).not.toBeNull());
     const [book] = ask<{ id: string; title: string }[]>("notebook_list", inHarbour);
     expect(book).toMatchObject({ id: session.openNotebookId, title: "The harbour sill" });
+  });
+
+  it("says a question once when the research is named after it", async () => {
+    await open(false);
+    await press("Start with");
+    await pick("Without a question…");
+    type(await screen.findByLabelText("Title"), "When does the sill dry?");
+    type(screen.getByLabelText("Question"), "When does the sill dry?");
+    fireEvent.submit(document.querySelector("dialog form") as HTMLFormElement);
+    await screen.findByRole("heading", { name: "When does the sill dry?", level: 1 });
+    expect(document.querySelector(".rs-question")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Write down the question" })).toBeNull();
   });
 
   it("shows what is under way, what is done and what was collected", async () => {
@@ -164,7 +177,8 @@ describe("starting", () => {
 describe("collecting", () => {
   it("keeps the text of open tabs, in order, once each", async () => {
     await open(false);
-    await press("Start research");
+    await press("Start with");
+    await pick("Without a question…");
     type(await screen.findByLabelText("Title"), "The sill");
     fireEvent.submit(document.querySelector("dialog form") as HTMLFormElement);
     await press("Choose open tabs");
@@ -426,6 +440,7 @@ describe("working with chosen sources", () => {
     await openSample();
     await press(/^Turn into a Build task/);
     await waitFor(() => expect(session.layout).toBe("build"));
+    await waitFor(() => expect(draft().attachments).toHaveLength(1));
     const [brief] = draft().attachments as { content: string; sources: unknown[] }[];
     expect(brief?.content).toContain("# Why tides differ");
     expect(brief?.content).toContain("> The sea at any harbour rises");

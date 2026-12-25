@@ -32,6 +32,8 @@ export function ProjectGroup(props: {
   onMore: () => void;
   onFewer: (() => void) | null;
   actions: Pick<ShellActions, "closeWorkspace">;
+  /** Said when the list has nothing of this project. */
+  nothing: string;
   children: (t: ThreadSummary) => JSX.Element;
 }) {
   const project = () => props.group.project;
@@ -116,7 +118,9 @@ export function ProjectGroup(props: {
             <ProjectTile project={project()} />
           </Show>
           <span class="bw-project-text">
-            <span class="bw-project-name">{project().name}</span>
+            <span class="bw-project-name" dir="auto">
+              {project().name}
+            </span>
             <Show when={look()?.branch}>
               {(branch) => <span class="bw-branch">{branch()}</span>}
             </Show>
@@ -169,7 +173,7 @@ export function ProjectGroup(props: {
           </div>
         </Show>
         <ul class="bw-threads" aria-label={`Conversations in ${project().name}`}>
-          <For each={props.rows} fallback={<li class="sb-empty">No conversations yet.</li>}>
+          <For each={props.rows} fallback={<li class="sb-empty">{props.nothing}</li>}>
             {props.children}
           </For>
           <Show when={hidden() > 0 || props.onFewer}>

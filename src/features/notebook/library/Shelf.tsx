@@ -57,6 +57,7 @@ export function Shelf(props: {
     {
       label: "Delete notebook",
       icon: "trash",
+      danger: true,
       hint: "Delete",
       onSelect: () => props.onDelete(book, props.books.indexOf(book)),
     },

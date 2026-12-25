@@ -8,7 +8,9 @@ use script::*;
 fn a_question_runs_in_an_empty_folder_without_bridge_or_tools() {
     let w = World::new();
     let browsing = workspace::browsing(&w.store).unwrap().id;
-    let t = threads::create_thread(&w.store, &browsing).unwrap().id;
+    let t = threads::create_thread(&w.store, &browsing, Origin::Browse)
+        .unwrap()
+        .id;
     let proof = w.at("proof.txt");
     let cli = w.script(&[
         "setlocal",

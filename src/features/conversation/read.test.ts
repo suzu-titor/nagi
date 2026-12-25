@@ -1,6 +1,7 @@
 import { reconcile } from "solid-js/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageCapture, Tab, TabRuntime, Workspace } from "../../lib/contracts";
+import { defaultSession } from "../../lib/session";
 
 type Page = Partial<PageCapture> & { texts?: string[]; url?: string; title?: string };
 const core = vi.hoisted(() => ({
@@ -59,7 +60,14 @@ const tab = (id: string, url = `https://${id}.example.com/`): Tab => ({
 });
 const live = (id: string, patch: Partial<TabRuntime> = {}) => ({
   ...{ id, url: `https://${id}.example.com/`, title: `Page ${id}`, favicon: null, loading: false },
-  ...{ canGoBack: false, canGoForward: false, live: true, audible: false, error: null },
+  ...{
+    canGoBack: false,
+    canGoForward: false,
+    live: true,
+    audible: false,
+    zoom: 1,
+    error: null,
+  },
   ...patch,
 });
 const project = (id: string, name: string) =>
@@ -94,8 +102,8 @@ beforeEach(async () => {
   setWorkspace(project("w1", "Harbour"));
   setTabs(reconcile([tab("a"), tab("b"), tab("c")]));
   setRuntime(reconcile({ a: live("a"), b: live("b"), c: live("c") }));
-  setSession({ activeTabId: "a", splitTabId: null, threadId: null });
-  await state.newThread();
+  setSession({ activeTabId: "a", splitTabId: null, talks: defaultSession().talks });
+  await state.showWorkspace();
   core.reads.length = 0;
 });
 

@@ -1,16 +1,50 @@
 /* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by arrangement */
-/* The window arranged the person's way: sidebar side, tabs on top, compact, split in rows. */
+/* The window arranged the person's way: sides, tabs on top, compact, split in rows. */
 
-/* Sidebar on the right ------------------------------------------------- */
-.sh[data-sidebar="right"]:not([data-narrow]) :is(.sh-body, .bw-row) {
-  flex-direction: row-reverse;
+/*
+ * Sides ----------------------------------------------------------------
+ * Nothing moves in the document, so a panel keeps its scroll and the keyboard when it changes
+ * sides: CSS places it. From the left: the edge or the sidebar and its bar, a panel and its
+ * bar, the page, the other panel's bar and the panel, then the sidebar.
+ * Note: reading-flow: flex-visual is omitted because Chromium skips descendants of
+ * tabindex="-1" flex items (such as the Ask Nagi and Notebook panels) during Tab traversal.
+ */
+.sh-body > .sb,
+.bw-row > .sb {
+  order: 1;
 }
-/* --left and --right are told apart by what comes first, which is now on the other side. */
-.sh[data-sidebar="right"]:not([data-narrow]) :is(.sh-half, .sh-right, .bw-main) {
-  border-radius: var(--right) var(--left) 0 0;
+.sh-body > .sb + .ui-splitter,
+.bw-row > .sb + .ui-splitter {
+  order: 2;
 }
-.sh[data-sidebar="right"]:not([data-narrow]) .sb {
-  padding: 0 8px 10px 2px;
+.sh-body > .sh-right[data-side="left"] {
+  order: 3;
+}
+.sh-body > .ui-splitter[data-side="left"] {
+  order: 4;
+}
+.sh-center,
+.sh-right[data-full],
+.bw-main {
+  order: 5;
+}
+.sh-body > .ui-splitter[data-side="right"] {
+  order: 6;
+}
+.sh-body > .sh-right[data-side="right"] {
+  order: 7;
+}
+.sh[data-sidebar="right"] :is(.sh-body, .bw-row) > .sb + .ui-splitter {
+  order: 8;
+}
+.sh[data-sidebar="right"] :is(.sh-body, .bw-row) > .sb,
+.sh-edge[data-side="right"] {
+  order: 9;
+}
+
+/* Compact tabs: shorter rows, and the pinned sites keep the same rhythm --- */
+.sh[data-compact-tabs] .sb-section .sb-row {
+  height: 28px;
 }
 
 /* Tabs along the top --------------------------------------------------- */
@@ -28,10 +62,6 @@
   height: var(--strip);
   padding: 0 9px 4px;
 }
-/* Tabs that run on past the strip fade out rather than being cut. */
-.sh-strip[data-over] .sh-strip-scroll {
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-}
 .sh-strip-scroll {
   flex: 0 1 auto;
   min-width: 0;
@@ -40,6 +70,22 @@
   /* Room for focus rings. */
   margin: 0 -2px;
   padding: 2px;
+  /* Tabs that run on past an end fade out there. The one in use is brought clear of that. */
+  scroll-padding-inline: 28px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--more-before),
+    #000 calc(100% - var(--more-after)),
+    transparent
+  );
+  animation-name: more-before, more-after;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(self inline);
+  animation-range:
+    0px 24px,
+    calc(100% - 24px) 100%;
 }
 .sh-strip .sb-list {
   display: flex;
@@ -56,12 +102,57 @@
 .sh-strip > .ui-icon-button {
   flex: none;
 }
+/* Compact tabs along the top: a lower strip, and icons once the titles no longer fit. */
+.sh[data-compact-tabs] {
+  --strip: 36px;
+}
+.sh[data-compact-tabs] .sh-strip .sb-row {
+  height: 28px;
+}
+.sh[data-compact-tabs] .sh-strip[data-full] .sb-row {
+  width: 34px;
+}
+.sh[data-compact-tabs] .sh-strip[data-full] .sb-row .sb-row-main {
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+/* The words stay for those who hear the tab rather than see it. */
+.sh[data-compact-tabs]
+  .sh-strip[data-full]
+  .sb-row:not([data-current])
+  .sb-row-main
+  > :not(:first-child) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.sh[data-compact-tabs] .sh-strip[data-full] .sb-row:not([data-current]) > .ui-icon-button {
+  display: none;
+}
+/* The one in use keeps its name, so the eye has something to hold on to. */
+.sh[data-compact-tabs] .sh-strip[data-full] .sb-row[data-current] {
+  width: clamp(150px, 18vw, 220px);
+}
+.sh[data-compact-tabs] .sh-strip[data-full] .sb-row[data-current] .sb-row-main {
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 0 8px;
+}
 
 /* Compact: a sliver at the edge, and the sidebar over the page when asked --------- */
 .sh-edge {
   position: relative;
   flex: none;
-  width: 6px;
+  width: var(--desk);
+  /* The sliver is the desk's own margin, not one more. */
+  margin-left: calc(-1 * var(--desk));
+}
+.sh-edge[data-side="right"] {
+  margin-right: calc(-1 * var(--desk));
+  margin-left: 0;
 }
 .sh-peek {
   position: absolute;
@@ -72,43 +163,189 @@
   display: flex;
   background: var(--chrome);
   box-shadow: var(--float-shadow);
-  border-radius: 0 var(--radius-sheet) 0 0;
+  padding: 0 var(--desk);
+  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
   corner-shape: var(--curve);
 }
 .sh-edge[data-side="right"] .sh-peek {
   right: 0;
   left: auto;
-  border-radius: var(--radius-sheet) 0 0 0;
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
 }
 .sh-peek > .sb {
   flex: 1;
   min-width: 0;
 }
-.sh-edge + .sh-center .sh-half:first-child,
-.sh-edge + .bw-main {
-  --left: var(--radius-sheet);
-}
-.sh-body:has(> .sh-edge) .sh-right[data-full] {
-  --left: var(--radius-sheet);
-}
-
 /* Split, one above the other ------------------------------------------- */
 .sh-documents[data-rows] {
   flex-direction: column;
-}
-/* Both halves reach the sides of the page area, so both bend where there is chrome. */
-.ui-splitter + .sh-center [data-rows] .sh-half,
-.sh-edge + .sh-center [data-rows] .sh-half {
-  --left: var(--radius-sheet);
-}
-.sh-center:has(+ .ui-splitter) [data-rows] .sh-half {
-  --right: var(--radius-sheet);
 }
 .sh-documents[data-rows] .sh-half {
   min-height: 0;
 }
 
+/* The window in miniature, at the top of Settings, Layout ----------------- */
+.lp {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(100%, 360px);
+  aspect-ratio: 16 / 9.4;
+  margin: 2px auto 8px;
+  padding: 0 4px 4px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--chrome);
+  box-shadow: var(--lift);
+}
+.lp i,
+.lp b {
+  display: block;
+  flex: none;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+}
+.lp-bar {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 18px;
+}
+.lp-address {
+  width: 34%;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--current);
+}
+.lp-caption {
+  position: absolute;
+  right: 2px;
+  display: flex;
+  gap: 6px;
+}
+.lp .lp-caption i {
+  width: 4px;
+  height: 4px;
+  background: var(--ink-3);
+}
+.lp-strip {
+  display: flex;
+  gap: 4px;
+  height: 11px;
+  margin-bottom: 1px;
+}
+.lp .lp-strip i {
+  width: 38px;
+}
+.lp-strip i[data-on],
+.lp-side i[data-on] {
+  background: var(--current);
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.lp[data-compact-tabs] .lp-strip {
+  height: 8px;
+}
+.lp[data-compact-tabs] .lp-strip i:not([data-on]) {
+  width: 8px;
+}
+.lp-body {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+  min-height: 0;
+}
+.lp-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 11px;
+  padding-top: 2px;
+}
+.lp .lp-rail i {
+  width: 8px;
+  height: 8px;
+}
+.lp-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 17%;
+  padding-top: 2px;
+}
+.lp .lp-side i {
+  height: 9px;
+}
+.lp[data-compact-tabs] .lp-side i {
+  height: 6px;
+}
+.lp-foot {
+  height: 9px;
+  margin-top: auto;
+  border-radius: 5px;
+  background: var(--ink);
+  opacity: 0.75;
+}
+/* A sidebar that hides leaves only the edge it comes back from. */
+.lp-away {
+  width: 2px;
+  margin-block: 12px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--ink) 34%, transparent);
+}
+.lp-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px;
+  overflow: hidden;
+  border-radius: calc(7px * var(--corner-scale, 1));
+  corner-shape: var(--curve);
+  background: var(--surface);
+  box-shadow: var(--lift-small);
+}
+.lp-page {
+  flex: 1;
+}
+.lp-panel {
+  width: 21%;
+}
+.lp-sheet b {
+  width: 60%;
+  height: 7px;
+}
+.lp-panel b {
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--ink-3);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.lp .lp-sheet i {
+  height: 4px;
+  opacity: 0.7;
+}
+.lp .lp-sheet i:nth-of-type(2) {
+  width: 82%;
+}
+.lp .lp-sheet i:nth-of-type(3) {
+  width: 55%;
+}
+
 @media (forced-colors: active) {
+  .lp,
+  .lp-sheet,
+  .lp-strip i,
+  .lp-side i,
+  .lp-rail i,
+  .lp-foot,
+  .lp-away {
+    border: 1px solid CanvasText;
+  }
   .sh-peek {
     border: 1px solid CanvasText;
   }

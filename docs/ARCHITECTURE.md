@@ -18,23 +18,24 @@ native WebView2 surface, positioned beside the interface by the core.
 
 Each area has one owner at a time. Shared files change through integration.
 
-| Area                   | Interface                                              | Native core                                         |
-| ---------------------- | ------------------------------------------------------ | --------------------------------------------------- |
-| Shell, greeting, brand | `src/features/shell`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `recover.rs`                   |
-| New tab                | `src/features/newtab`                                  | `newtab/`                                           |
-| Side rail of apps      | `src/features/apps`                                    | `apps*`                                             |
-| Themes                 | `src/features/themes`, `src/lib/theme.ts`              | `themes.rs`                                         |
-| Settings               | `src/features/settings`                                | `prefs.rs`, `site.rs`                               |
-| Browser and storage    | `src/features/browser`                                 | `browser*`, `store/`, `workspace.rs`, `migrations/` |
-| Conversation           | `src/features/conversation`, `src/features/markdown`   | `agent/`                                            |
-| Notebook               | `src/features/notebook`                                | `notes/`                                            |
-| Research               | `src/features/research`                                | `research/`                                         |
-| Build tools            | `src/features/build`                                   | `files`, `git`, `terminal`, `preview`, `job.rs`     |
-| Integration            | `src/lib`, `src/App.tsx`, manifests, CI                | `lib.rs`, `error.rs`, `main.rs`                     |
+| Area                 | Interface                                                                  | Native core                                                    |
+| -------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Shell, greeting, sky | `src/features/shell`, `src/features/sky`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `menu.rs`, `recover.rs`                   |
+| New tab              | `src/features/newtab`                                                      | `newtab/`                                                      |
+| Side rail of apps    | `src/features/apps`                                                        | `apps*`                                                        |
+| Themes               | `src/features/themes`, `src/lib/theme.ts`                                  | `themes.rs`                                                    |
+| Settings             | `src/features/settings`                                                    | `prefs.rs`, `site.rs`                                          |
+| Browser and shield   | `src/features/browser`                                                     | `browser*`, `shield/`, `store/`, `workspace.rs`, `migrations/` |
+| Conversation         | `src/features/conversation`, `src/features/markdown`                       | `agent/`                                                       |
+| Notebook             | `src/features/notebook`                                                    | `notes/`                                                       |
+| Research             | `src/features/research`                                                    | `research/`                                                    |
+| Build tools          | `src/features/build`                                                       | `files`, `git`, `terminal`, `preview`, `job.rs`                |
+| Integration          | `src/lib`, `src/App.tsx`, manifests, CI                                    | `lib.rs`, `error.rs`, `main.rs`                                |
 
 `src/lib/contracts.ts` lists every command and event that crosses the boundary.
 Interface colour, typography, corner radii and motion come from
-`src/styles/tokens.css`, `src/styles/base.css` and `src/styles/motion.css`.
+`src/styles/tokens.css`, `src/styles/base.css`, `src/styles/motion.css`, and
+shared menu tokens in `src/ui/ui.css`.
 
 ## The window
 
@@ -45,8 +46,29 @@ edge and the three caption buttons. The interface paints those buttons and says
 where they are. Windows does the hit testing, so holding the pointer on maximize
 offers Snap layouts.
 
-Pages are native surfaces, so CSS cannot round them. `frame/corners.rs` clips
-each one to the shape the interface reports.
+The window is a desk with sheets on it. The title bar, the sidebar and the app
+rail lie on the desk. Every surface with content has the class `sheet`, which
+gives it its paper, its four round corners and its shadow. The gap between sheets
+is `--desk`, and it belongs to the desk, so no sheet knows what stands beside it.
+Splitters lie inside that gap. Fullscreen has no desk and square sheets.
+
+Pages are native surfaces, so CSS cannot round them. `frame/corners.rs` lays four
+small windows in the desk's colour over a page's corners, cut to the curve the
+interface reports. They are placed together with the page, so they stay on it
+while a panel is dragged.
+
+## Layout and menus
+
+Tabs (left, right or top), the app rail (left or right), Ask Nagi and Notebook
+can each be positioned independently (`src/lib/prefs/frame.ts`, `LayoutSettings`,
+and the right-click menu on the sidebar or tab strip in `layout-menu.ts`). Ask
+and Notebook open together when placed on opposite sides; the page keeps its
+minimum width first.
+
+Nagi draws one unified menu family (`src/ui/Menu.tsx`, `src/ui/ui.css`,
+`src-tauri/src/menu.rs`) for toolbar menus, tab/sidebar context menus, selects,
+submenus, and right-clicks on web pages while preserving website-owned menus and
+native OS dialogs.
 
 If WebView2 loses the process that draws the interface, `recover.rs` hides the
 pages and loads the interface again, at most three times in a minute. Pages,
@@ -60,22 +82,47 @@ sleeps soon after its panel closes and is closed a few minutes later, unless you
 chose to keep it running. Nagi changes nothing on these sites. What a site does
 not support in WebView2 does not work here either.
 
-## New tab and themes
+An app moved to a window of its own is there again after a restart, where it was
+and without taking the keyboard. If that screen is gone, it opens in the middle
+of the first one (`apps/places.rs`).
 
-The new tab is a grid of widgets you choose. Its layout, clock and backdrop are
-settings like any other, and Customize changes the real page as you look at it. Weather
-comes from Open-Meteo, asked by the core and only when you add that widget and
-name a place.
+## Finding on a page and zoom
+
+WebView2 searches the page and marks what it finds; Nagi draws the field
+(`features/browser/find.ts`). A page is a native window that nothing in the
+interface can be drawn over while it stays live, so the field gets a strip above
+the page instead of lying on it. Runtimes without that search say so in the field.
+
+A size belongs to a site, which is a host and its port, and is kept in the table
+`site_zoom`. It is set again as each page arrives, because WebView2 forgets it
+there. Turning the wheel with Ctrl held is WebView2's own, and Nagi remembers
+what came of it (`browser/tools.rs`). While an app or a PDF has the keyboard,
+the keys for finding and zooming go to WebView2.
+
+## Start screen, new tab and themes
+
+The start screen carries a living sky (`src/features/sky/`) that follows dawn,
+day, dusk, night (with stars and the moon phase), and local weather when a place
+is chosen. `frame/seen.rs` pauses animation when the window is hidden or
+minimized.
+
+The new tab is a grid of widgets you choose. Its layout, clock and backdrop
+(including the living sky) are settings like any other, and Customize changes
+the real page as you look at it. Weather for both the new-tab widget and the
+start screen comes from Open-Meteo, asked by the core only when you name a
+place.
 
 A theme is a small JSON file: a name, light or dark, eleven colours and up to
 three more for the new tab. It holds no CSS, addresses or scripts.
 `src/lib/theme.ts` refuses a file with anything else in it, and corrects colours
 that would make text too pale to read. The core only opens the one file you pick,
-up to 64 KB.
+up to 64 KB. Seasonal holiday presets (Christmas Morning and Christmas Eve) are
+offered in the theme picker from 1 December to 6 January without switching
+anyone automatically.
 
-## One conversation, three places
+## One conversation, three modes
 
-A conversation (a thread) belongs to a project and is the same one beside a web
+A conversation (a thread) belongs to a project and is the same thing beside a web
 page, in the notebook and in Build. It is a list of runs. A run is one message
 and its reply, in one of two modes:
 
@@ -93,10 +140,41 @@ The core stores what was sent with the run and never runs it again.
 Unsent text is a draft, saved per conversation. Conversations held without a
 project are temporary and end with Nagi, unless you move them into a project.
 
+**Where a conversation is from.** A conversation is stored with the mode it was
+made in: `browse`, `research` or `build` (`threads.origin`). Opening it, writing
+in it or switching modes never changes that. Only you do, with **Move to**. The
+ones from before this was kept have no origin unless a research was linked to them.
+Nagi does not guess: they are listed under **Earlier** in every mode until you
+file them.
+
+Each mode keeps its own last conversation, provider, model, effort, filter and
+unsent beginning, per project (`talks` in the session, `conversation/state.ts`).
+Entering a mode shows its own conversation and writes nothing into it. One from
+another mode that you open there is a visitor: it is on screen until you leave,
+and the mode does not come back to it.
+
+What a message may do goes with the message, not with the mode. A conversation
+from Browse or Research starts in Ask in Build too, and choosing Build there
+counts for one message.
+
+| Action                   | What happens                                                                                        |
+| ------------------------ | --------------------------------------------------------------------------------------------------- |
+| Continue in              | The same conversation opens in that mode. Its origin stays                                          |
+| Copy to                  | A new conversation with the earlier messages and a link back. No draft, permissions or changes      |
+| Move to, File under      | The origin changes, with Undo                                                                       |
+| Start research from this | A research with the pages it was given, as they were read then. Nagi asks first and fetches nothing |
+| Make a Build task        | A new Build conversation with an unsent brief: question, findings, last answer and citations        |
+
 ## The list of conversations
 
-Build lists the conversations of every project. One command, `rail_load`, reads
-them all, and the interface reads them again when a run changes. What a row says
+Build lists the conversations of every project, its own at first. The filter
+shows those of another mode or all of them, and a search looks everywhere. A row
+from another mode has that mode's icon. Whatever needs you is listed wherever it
+is from, and a dot on the mode switch says so in the other modes. Browse and
+Research have a short list of their own under the name of the conversation.
+
+One command, `rail_load`, reads them all, and the interface reads them again when
+a run changes. What a row says
 is worked out from the runs each time, never stored:
 
 | Word on the row   | When                                                              |
@@ -114,12 +192,17 @@ before a last tool call counts, and a reply to a question of yours never does.
 It is a rule about punctuation, so it can miss a question that ends otherwise.
 The rule is `ends_with_question` in `agent/protocol.rs`.
 
-What you decide is stored with the conversation: pinned, **settled** (done for
+What you decide is stored with the conversation: **favorite**, **settled** (done for
 now, in a section of its own), **archived** (out of the list, still found by
 search) and when you last saw it. Whatever ended after that is unread. Settings
-can settle conversations after some quiet days. That leaves out the pinned, the
+can settle conversations after some quiet days. That leaves out favorites, the
 unread, and those with work or changes that wait. A new message brings a settled
 or archived conversation back.
+
+When a conversation that is not on screen finishes, fails or needs you, a line in
+the toolbar says so, with a way to it (`shell/notices.ts`). It is worked out from
+the same list, so helpers never speak for themselves, and several make one line.
+While Nagi is behind other windows, Windows shows it too.
 
 ## Reading a page
 
@@ -219,6 +302,18 @@ apart from the list so that listing never loads it. Highlights name a block and
 offsets in it. When a source is read again, each highlight moves to where its
 words are now. One whose words are gone keeps them and says so.
 
+The home of Research starts from a question. What goes along with it is read when
+it is added, kept with the unsent question (`research_draft`), and shown exactly
+as it will be sent. Asking makes the research, takes those texts in as its
+sources, begins its conversation and sends the question as an ordinary message.
+If any part of that fails before the message, what was made is taken back and the
+question stays in its field. The assistant has no tools there, so it answers from
+what was added and does not search the web.
+
+The pictures of notebooks on the home come from one command,
+`notebook_previews`, which reads the first characters of the page changed last in
+each notebook and nothing else.
+
 Chosen sources go into a message as ordinary attachments, so the same limits,
 labels and preview apply. When they do not all fit, long ones are shortened to
 their first part and the notice says which. A file or a notebook page has no web
@@ -228,11 +323,19 @@ in Nagi and is never sent to an assistant.
 A picture on a cover is made small in the interface and stored as a file under
 a name of Nagi's own. The place it came from is not kept.
 
+## Ads and trackers
+
+Nagi blocks ads and trackers in its own core (`src-tauri/src/shield/`), with
+Brave's `adblock` crate. A small MIT list ships with the program. Fuller lists
+are fetched later from their official addresses. The page's own main document
+is never blocked. The address field shows a quiet shield with the count for
+this page.
+
 ## Storage
 
 Projects, tabs, notebooks and conversations live in one SQLite database in your
-Windows profile (schema version 9, append-only migrations `0001` through `0009`
-in `src-tauri/migrations/`). Writes made while you browse go through a
+Windows profile (append-only migrations in `src-tauri/migrations/`; the
+schema version is their number). Writes made while you browse go through a
 background queue, so the interface does not wait for the disk. A damaged
 database is set aside, never deleted, and Nagi starts with a new one.
 

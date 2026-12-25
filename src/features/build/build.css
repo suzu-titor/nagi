@@ -94,6 +94,8 @@
 }
 
 .build-tree {
+  /* The first row keeps clear of the sheet's bend. */
+  padding: 8px;
   overflow: auto;
 }
 .build-file {

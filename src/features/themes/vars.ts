@@ -145,6 +145,7 @@ export function themeVars(theme: Theme, look: Look, solidly = false): Record<str
   const pressAlpha = dark ? 0.1 : 0.09;
   const hovered = on(shade, hoverAlpha, c.surface);
   const pressed = on(shade, pressAlpha, c.chrome);
+  const hoveredRow = on(shade, hoverAlpha, c.chrome);
   const ink2 = settle(
     own(["ink", "surface", "chrome", "field"], dark ? "#c6c6c5" : "#444443", () =>
       mix(c.ink, c.surface, 0.2),
@@ -156,7 +157,7 @@ export function themeVars(theme: Theme, look: Look, solidly = false): Record<str
     own(["ink", "surface", "chrome", "field"], dark ? "#a0a0a0" : "#636362", () =>
       mix(c.ink, c.surface, 0.37),
     ),
-    [...surfaces, hovered],
+    [...surfaces, hovered, hoveredRow],
     4.5,
   );
 
@@ -287,6 +288,7 @@ function floating(c: ThemeColors, look: Look, solidly: boolean): Record<string, 
     "float-raised": film(0.16),
     "float-line": film(0.09),
     "float-focus": lightWords ? ring("#ffffff", 0.62, under, 3) : readable(ink, under, 3),
+    "float-danger": settle(lightWords ? "#ff9d93" : "#a3231b", under, 4.5),
     "float-blur": glass === 0 ? "none" : `blur(${px(10 + 25 * glass)})`,
   };
   if (!lightWords) {
@@ -295,7 +297,7 @@ function floating(c: ThemeColors, look: Look, solidly: boolean): Record<string, 
   return vars;
 }
 
-/** What is behind the new tab page and the greeting. */
+/** What is behind the new tab page and under the greeting. */
 function backdrops(theme: Theme, solidly: boolean): Record<string, string> {
   const c = theme.colors;
   const ref = theme.base === "dark" ? NAGI_DARK.colors : NAGI_LIGHT.colors;
@@ -316,17 +318,10 @@ function backdrops(theme: Theme, solidly: boolean): Record<string, string> {
         : mix(c.page, "#ffffff", lightInk ? 0.2 : 1)
       : `rgb(255 255 255 / ${lightInk ? 0.2 : 0.66})`,
   };
-  // Nagi's own two keep the greeting's sky that tokens.css draws.
-  if (nagi) return vars;
-  const top = stops[0] ?? c.page;
-  const middle = stops
-    .slice(1)
-    .map((stop, i) => `${stop} ${Math.round(((i + 1) * 80) / stops.length)}%`);
-  vars["sky-top"] = top;
-  vars.sky = `linear-gradient(${["var(--sky-top)", ...middle, "var(--page)"].join(", ")})`;
   if (stops.length) {
     vars.backdrop = `linear-gradient(${stops.join(", ")})`;
     vars["backdrop-ink"] = ink;
+    vars["backdrop-quiet"] = readable(mix(ink, stops.at(-1) ?? c.page, 0.3), stops, 4.55);
   }
   return vars;
 }

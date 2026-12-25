@@ -2,6 +2,7 @@
 // addresses and a damaged database. Failed runs are in restart.mjs.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -63,6 +64,36 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
     await ui().keyboard.press("Enter");
     await run.app.page((p) => p.url() === docs.guide, "the local page");
     await alert.waitFor({ state: "detached" });
+  });
+
+  await scenario("leaving a page that is still loading does not spoil the next", async () => {
+    await inProject({ agent: false });
+    // Its picture never comes, so it is never done.
+    const slow = createServer((req, res) => {
+      if (req.url === "/never.png") return;
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<!doctype html><title>Slow</title><h1>Slow</h1><img src='/never.png'>");
+    });
+    await new Promise((done) => slow.listen(0, "127.0.0.1", done));
+    try {
+      const alert = ui().locator(".browser-pane [role=alert]");
+      for (let n = 0; n < 4; n += 1) {
+        const at = `http://127.0.0.1:${slow.address().port}/${n}`;
+        await ui().locator("#nagi-address").fill(at);
+        await ui().keyboard.press("Enter");
+        await run.app.page((p) => p.url() === at, "the slow page");
+        await sleep(400);
+        assert.equal(await alert.count(), 0, "the slow page was called broken");
+      }
+      await ui().locator("#nagi-address").fill(docs.guide);
+      await ui().keyboard.press("Enter");
+      await run.app.page((p) => p.url() === docs.guide, "the next page");
+      await sleep(1000);
+      assert.equal(await alert.count(), 0, "the next page was called broken");
+    } finally {
+      slow.closeAllConnections();
+      slow.close();
+    }
   });
 
   await scenario("a site that asks for a password is not called broken", async () => {

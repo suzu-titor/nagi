@@ -1,12 +1,13 @@
 import { createMemo, createSignal } from "solid-js";
 import { runtime, saveSession, session, setSession, tabs, workspace } from "../../lib/app-state";
-import type { RightPanel, Shortcut } from "../../lib/contracts";
+import type { Shortcut } from "../../lib/contracts";
 import { movedOn } from "../../ui";
-import { focusComposer, newThread } from "../conversation";
+import { focusComposer, newThread, takePrepared } from "../conversation";
 import { attempt, bookmarks, patchPanels, pickFolder, refreshBookmarks } from "./data";
 import { askProjectForBuild } from "./move";
 import { goToBuild } from "./navigate";
 import { createPageActions } from "./page-actions";
+import type { PanelName } from "./panels";
 import { neighbour, sortTabs } from "./reorder";
 import { NEW_TAB, siteName } from "./sites";
 import type { ShellActions } from "./types";
@@ -133,8 +134,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     isOpen: () => panels().railOpen,
     toggle: () => patchPanels({ railOpen: !panels().railOpen }),
   };
-  /** What Browse and Research show beside the page. In a narrow window it is not what is saved. */
-  const side = { shown: (): RightPanel => null };
+  /** Whether Browse and Research show a panel. In a narrow window it is not what is saved. */
+  const side = { shown: (_panel: PanelName): boolean => false };
   const railOpen = () => {
     if (arrangement().compact) return peek() !== null;
     return building() ? panels().railOpen : rail.isOpen();
@@ -220,7 +221,7 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     page: createPageActions({ actions: () => props.actions, askNagi }),
     /** For something that is already prepared. Without a project it asks for one first. */
     continueInBuild: () =>
-      isBrowsing(workspace()) ? askProjectForBuild() : goToBuild(focusComposer),
+      isBrowsing(workspace()) ? askProjectForBuild(takePrepared()) : goToBuild(focusComposer),
     openFolder,
     closeProject,
     split,
