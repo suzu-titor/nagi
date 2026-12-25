@@ -19,6 +19,7 @@ public static class NagiDialog {
   [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr h, int id);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessage")] static extern IntPtr ReadText(IntPtr h, uint m, IntPtr w, StringBuilder l);
 
   static string Kind(IntPtr h) { var s = new StringBuilder(64); GetClassName(h, s, 64); return s.ToString(); }
 
@@ -36,7 +37,7 @@ public static class NagiDialog {
   public static void Cancel(IntPtr dialog) { PostMessage(dialog, 0x0010, IntPtr.Zero, IntPtr.Zero); }
 
   // The box for the file name is the edit field inside a combo box. The address
-  // bar's has the same shape but is not shown.
+  // bar's has the same shape but is not shown. True if the path was already there.
   public static bool Name(IntPtr dialog, string path) {
     var box = IntPtr.Zero;
     EnumChildWindows(dialog, (h, p) => {
@@ -45,8 +46,11 @@ public static class NagiDialog {
       return false;
     }, IntPtr.Zero);
     if (box == IntPtr.Zero) return false;
+    var now = new StringBuilder(1024);
+    ReadText(box, 0x000D, (IntPtr)1024, now);
+    if (now.ToString() == path) return true;
     SendMessage(box, 0x000C, IntPtr.Zero, path);
-    return true;
+    return false;
   }
   public static void Confirm(IntPtr dialog) { PostMessage(GetDlgItem(dialog, 1), 0x00F5, IntPtr.Zero, IntPtr.Zero); }
 }
@@ -63,13 +67,14 @@ if (-not $File) {
   Write-Output $title
   exit 0
 }
-# The dialog fills itself in after it is shown, which would undo an early answer.
-Start-Sleep -Milliseconds 600
-for ($i = 0; $i -lt 50; $i++) {
-  if ([NagiDialog]::Name($dialog, $File)) { break }
+# The dialog fills in its own name some time after it is shown, later on a slow machine.
+# So the path is written again until it has stayed for a second.
+$stayed = 0
+for ($i = 0; $i -lt 150 -and $stayed -lt 10; $i++) {
   Start-Sleep -Milliseconds 100
+  if ([NagiDialog]::Name($dialog, $File)) { $stayed++ } else { $stayed = 0 }
 }
-Start-Sleep -Milliseconds 200
+if ($stayed -lt 10) { Write-Error "The dialog '$title' did not keep the file name."; exit 1 }
 [NagiDialog]::Confirm($dialog)
 for ($i = 0; $i -lt 100; $i++) {
   Start-Sleep -Milliseconds 100
