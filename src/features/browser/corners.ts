@@ -13,6 +13,10 @@ function exponent(shape: string): number {
  * window, so the core rounds it to match.
  */
 export function sheetAround(pane: Element): Sheet | null {
+  // High contrast draws its own edges and colours, so a patch of chrome would stand out.
+  if (typeof matchMedia === "function" && matchMedia("(forced-colors: active)").matches) {
+    return null;
+  }
   const page = pane.getBoundingClientRect();
   const meets = (a: number, b: number) => Math.abs(a - b) < 1;
   for (let el = pane.parentElement; el; el = el.parentElement) {

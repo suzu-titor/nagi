@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sheetAround } from "./corners";
 
 type Box = [left: number, top: number, right: number];
@@ -22,6 +22,7 @@ function inside(sheet: Box, page: Box) {
 }
 
 describe("sheetAround", () => {
+  afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     document.body.replaceChildren();
     document.documentElement.style.setProperty("--chrome", "#212120");
@@ -42,5 +43,12 @@ describe("sheetAround", () => {
 
   it("leaves a page under a bar square", () => {
     expect(inside([10, 44, 500], [10, 82, 500])).toBeNull();
+  });
+
+  it("leaves a page square in high contrast", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(forced-colors: active)",
+    }));
+    expect(inside([10, 44, 500], [10, 44, 500])).toBeNull();
   });
 });

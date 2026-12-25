@@ -25,6 +25,8 @@ const HT = {
   topLeft: 13,
   topRight: 14,
   bottom: 15,
+  bottomLeft: 16,
+  bottomRight: 17,
   close: 20,
 };
 const SC = { maximize: 0xf030, restore: 0xf120 };
@@ -135,12 +137,15 @@ for (const scale of [1, 1.25, 1.5, 2]) {
         [-3, height / 2],
         [width + 2, height / 2],
         [width / 2, height + 3],
+        [-3, height + 3],
+        [width + 2, height + 3],
         [width / 2, height / 2],
       ]);
       assert.deepEqual(answers, [
         ...[HT.topLeft, HT.top, HT.topRight],
         ...[HT.minimize, HT.maximize, HT.close],
         ...[HT.left, HT.right, HT.bottom],
+        ...[HT.bottomLeft, HT.bottomRight],
         HT.client,
       ]);
     });
@@ -187,6 +192,20 @@ for (const scale of [1, 1.25, 1.5, 2]) {
       await until(() => w.info().minimized, "the button to minimize");
       w.ask("sys", { command: SC.restore });
       await until(() => !w.info().minimized, "the window to come back");
+    });
+
+    await t.test("F6 reaches the window buttons and Enter presses one", async () => {
+      const { ui } = w.app;
+      const focused = () =>
+        ui.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+      for (let i = 0; i < 8 && (await focused()) !== "Minimize"; i++) await ui.keyboard.press("F6");
+      assert.equal(await focused(), "Minimize");
+      await ui.keyboard.press("Tab");
+      assert.equal(await focused(), "Maximize");
+      await ui.keyboard.press("Enter");
+      await until(() => w.info().maximized, "Enter to maximize");
+      await ui.getByRole("button", { name: "Restore" }).press("Enter");
+      await until(() => !w.info().maximized, "Enter to restore");
     });
 
     await t.test("F11 covers the screen and gives the bar back", async () => {
@@ -254,6 +273,22 @@ test("a page's top corners are rounded to its sheet", { timeout: 240_000 }, asyn
   const both = await count(2, "a corner on each side of a page between two panels");
   await sleep(600);
   near(Math.max(...both.map((corner) => corner[2])), (await page()).right);
+
+  // The corners take whatever the sheet's radius is, which themes and the corner setting change.
+  const sheets = (value) =>
+    ui.evaluate((v) => document.documentElement.style.setProperty("--radius-sheet", v), value);
+  const sized = (css) =>
+    until(() => {
+      const { corners } = w.info();
+      const px = Math.round(css * w.dpr);
+      return corners.length === 2 && corners.every((c) => c[2] - c[0] === px);
+    }, `corners of ${css}px`);
+  await sheets("28px");
+  await sized(28);
+  await sheets("0px");
+  await count(0, "no patches on square sheets");
+  await sheets("");
+  await sized(20);
 
   await ui.getByRole("button", { name: "Split view" }).click();
   await count(0, "square corners under a bar");
