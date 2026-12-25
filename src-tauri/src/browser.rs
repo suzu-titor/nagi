@@ -2,6 +2,10 @@ mod native;
 pub mod pdf;
 mod read;
 mod tabs;
+/// What the application rail shares with tabs.
+pub(crate) use native::{
+    page_error, read_stream_capped, scheme, set_memory_low, shortcut, snapshot,
+};
 use crate::{
     error::{AppError, Result},
     store::{now_ms, Store},
@@ -74,7 +78,7 @@ pub struct Bounds {
     pub height: f64,
 }
 impl Bounds {
-    fn rect(self) -> Result<Rect> {
+    pub(crate) fn rect(self) -> Result<Rect> {
         if ![self.x, self.y, self.width, self.height]
             .into_iter()
             .all(|v| (0.0..=65536.0).contains(&v))
@@ -89,10 +93,10 @@ impl Bounds {
         })
     }
 }
-pub(super) const MAX_FAVICON_BYTES: usize = 32 * 1024;
+pub(crate) const MAX_FAVICON_BYTES: usize = 32 * 1024;
 /// Checks untrusted PNG bytes (signature, IHDR dimensions <= 256x256, <= 32 KiB)
 /// before encoding as a data URL for `<img src>`.
-pub(super) fn encode_favicon(bytes: &[u8]) -> Option<String> {
+pub(crate) fn encode_favicon(bytes: &[u8]) -> Option<String> {
     if bytes.len() < 33
         || bytes.len() > MAX_FAVICON_BYTES
         || &bytes[..8] != b"\x89PNG\r\n\x1a\n"
@@ -425,7 +429,7 @@ impl Browser {
             Box::new(move |item| apply_write(&app.state::<Store>(), item))
         });
     }
-    pub(super) fn claim_profile_init(&self) -> bool {
+    pub(crate) fn claim_profile_init(&self) -> bool {
         !self.profile_initialized.swap(true, Ordering::AcqRel)
     }
     pub fn flush(&self) {
@@ -440,10 +444,14 @@ const PROFILE_HOST: &str = "pages-profile";
 fn find_live_pages_webview(app: &AppHandle) -> Option<Webview> {
     app.webviews()
         .into_values()
-        .find(|w| w.label().starts_with("tab-") || w.label() == PROFILE_HOST)
+        // Apps live in the same profile, so any of them answers for it.
+        .find(|w| {
+            let label = w.label();
+            label.starts_with("tab-") || label.starts_with("app-") || label == PROFILE_HOST
+        })
 }
 
-fn hardware_acceleration_args(app: &AppHandle) -> Option<String> {
+pub(crate) fn hardware_acceleration_args(app: &AppHandle) -> Option<String> {
     let hw = app
         .try_state::<crate::prefs::PrefsState>()
         .is_none_or(|p| p.hardware_acceleration_active());
@@ -533,7 +541,7 @@ pub fn apply_save_memory(app: &AppHandle, save_memory: bool) {
     }
 }
 
-fn save_memory_enabled(app: &AppHandle) -> bool {
+pub(crate) fn save_memory_enabled(app: &AppHandle) -> bool {
     app.try_state::<crate::prefs::PrefsState>()
         .is_none_or(|p| p.get().performance.save_memory)
 }
@@ -595,6 +603,10 @@ pub(super) fn record_scroll_push(
     }
 }
 
+/// Whether pages are told that Nagi is dark.
+pub(crate) fn is_dark(app: &AppHandle) -> bool {
+    app.state::<Browser>().dark.load(Ordering::Relaxed)
+}
 /// Tells pages which theme Nagi uses, as sites with their own dark style expect.
 pub fn set_dark(app: &AppHandle, dark: bool) {
     app.state::<Browser>().dark.store(dark, Ordering::Relaxed);
