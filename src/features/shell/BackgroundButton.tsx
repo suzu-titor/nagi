@@ -78,7 +78,9 @@ export function BackgroundButton(props: { actions: ShellActions }) {
         onClick={() => setOpen((v) => !v)}
       >
         <Show when={most()}>
-          {(key) => <StateGlyph state={SIGN[key()]} unread={key() === "finished" || key() === "stopped"} />}
+          {(key) => (
+            <StateGlyph state={SIGN[key()]} unread={key() === "finished" || key() === "stopped"} />
+          )}
         </Show>
         {inShort(all())}
       </button>
