@@ -17,6 +17,8 @@ export interface Editing {
   selected: string | null;
   select: (id: string) => void;
   say: (words: string) => void;
+  /** The id of the sentence that says which keys work. */
+  keys: string;
 }
 
 const where = (w: Widget) => `column ${w.x + 1}, row ${w.y + 1}`;
@@ -128,7 +130,7 @@ function Handle(props: { widget: Widget; editing: Editing }) {
         class="nt-grab"
         data-grab={widget().id}
         aria-label={`${name()}, ${where(widget())}, ${size(widget())}`}
-        aria-describedby="nt-keys"
+        aria-describedby={props.editing.keys}
         aria-pressed={props.editing.selected === widget().id}
         onPointerDown={(e) => drag(e, "move")}
         onKeyDown={keys}

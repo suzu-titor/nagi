@@ -26,11 +26,15 @@ export function createNow(seconds: () => boolean): () => Date {
 
 const REMEMBERED = "nagi.locale";
 
+const isLocale = (value: unknown): value is LocaleInfo =>
+  typeof (value as LocaleInfo | null)?.hour12 === "boolean" &&
+  typeof (value as LocaleInfo).firstDay === "number";
+
 /** Last answer from Windows, so the first paint is already right. */
 function guess(): LocaleInfo {
   try {
     const saved = JSON.parse(localStorage.getItem(REMEMBERED) ?? "null");
-    if (typeof saved?.hour12 === "boolean" && typeof saved.firstDay === "number") return saved;
+    if (isLocale(saved)) return saved;
   } catch {
     // Nothing remembered yet.
   }
@@ -47,6 +51,7 @@ export function useLocale(): () => LocaleInfo {
     asked = true;
     void call("newtab_locale").then(
       (answer) => {
+        if (!isLocale(answer)) return;
         setLocale(answer);
         try {
           localStorage.setItem(REMEMBERED, JSON.stringify(answer));

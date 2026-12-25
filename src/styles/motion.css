@@ -59,7 +59,8 @@
  */
 :root[data-motion="less"] .sb-loading,
 :root[data-motion="less"] .cv-glyph[data-shape="turning"],
-:root[data-motion="less"] .cv-state[data-turning]::before {
+:root[data-motion="less"] .cv-state[data-turning]::before,
+:root[data-motion="less"] .nt-state[data-shape="turning"] {
   animation: none;
 }
 :root[data-motion="less"] .sh-address[data-loading]::after {

@@ -445,8 +445,11 @@ describe("typing right after Ctrl+T", () => {
     fireEvent.input(field(), { target: { value: "tides" } });
     arrive();
     await settle();
-    expect(field().value).toBe("tides");
-    expect(document.activeElement).toBe(field());
+    // The new page has a search field of its own, which takes over what was typed.
+    const page = screen.getByLabelText<HTMLInputElement>("Search the web or enter an address");
+    expect(page.value).toBe("tides");
+    expect(document.activeElement).toBe(page);
+    expect(field().value).toBe("New tab");
   });
 
   it("opens the address in the new tab, never in the old one", async () => {

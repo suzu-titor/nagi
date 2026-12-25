@@ -2,6 +2,7 @@ import { createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { Settings, Shortcut } from "../../lib/contracts";
 import { Button, Dialog, IconButton, Segmented } from "../../ui";
+import { NewTabSettings } from "../newtab";
 import { LookSettings, ThemeSettings } from "../themes";
 import { removeSite, saveSettings } from "./data";
 import { SiteDialog, type SiteEdit, type SiteList, SiteMark } from "./SiteDialog";
@@ -34,23 +35,6 @@ function Row(props: { label: string; for?: string; note?: string; children: JSX.
       </div>
       {props.children}
     </div>
-  );
-}
-
-function Toggle(props: { label: string; note?: string; on: boolean; set: (on: boolean) => void }) {
-  const id = createUniqueId();
-  return (
-    <Row label={props.label} for={id} note={props.note}>
-      <input
-        id={id}
-        class="ui-switch"
-        type="checkbox"
-        role="switch"
-        checked={props.on}
-        aria-checked={props.on}
-        onChange={(e) => props.set(e.currentTarget.checked)}
-      />
-    </Row>
   );
 }
 
@@ -204,12 +188,7 @@ function Content(props: { settings: Settings; edit: (edit: SiteEdit) => void }) 
         </Row>
       </section>
       <section>
-        <h3>New tab</h3>
-        <Toggle
-          label="Show the time"
-          on={props.settings.showClock}
-          set={(showClock) => void saveSettings({ showClock })}
-        />
+        <NewTabSettings />
         <span>Shortcuts</span>
         <Sites
           list="shortcuts"

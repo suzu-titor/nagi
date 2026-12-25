@@ -1,5 +1,5 @@
 /** The floating panel of edit mode: widgets, backdrop, layouts and the chosen widget. */
-import { createEffect, createSignal, For, Match, on, onMount, Show, Switch } from "solid-js";
+import { For, Match, onMount, Show, Switch } from "solid-js";
 import { WIDGETS } from "../../lib/prefs/newtab";
 import { Button, Icon, Segmented } from "../../ui";
 import { BackdropSettings } from "./BackdropSettings";
@@ -21,14 +21,6 @@ export function Tray(props: {
   let root!: HTMLElement;
   const chosen = () => widgets().find((w) => w.id === props.selected);
   const part = () => (props.part === "widget" && !chosen() ? "widgets" : props.part);
-  const [folded, setFolded] = createSignal(false);
-  createEffect(
-    on(
-      () => [props.part, props.selected],
-      () => setFolded(false),
-      { defer: true },
-    ),
-  );
   onMount(() => root.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
 
   return (
@@ -70,7 +62,7 @@ export function Tray(props: {
           </div>
         )}
       </Show>
-      <div class="nt-tray-body" data-folded={folded() ? "" : undefined}>
+      <div class="nt-tray-body">
         <Switch>
           <Match when={part() === "widgets"}>
             <ul class="nt-kinds" aria-label="Widgets">

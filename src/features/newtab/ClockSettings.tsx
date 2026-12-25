@@ -1,5 +1,5 @@
 /** Everything about the clock, previewed on the page as it is chosen. */
-import { For, Show } from "solid-js";
+import { createUniqueId, For, Show } from "solid-js";
 import { FONTS } from "../../lib/prefs/look";
 import type { Widget } from "../../lib/prefs/newtab";
 import { Segmented } from "../../ui";
@@ -31,6 +31,8 @@ const PLACE_NAMES = {
 export function ClockSettings(props: { widget: Widget }) {
   const options = () => clockOptions(props.widget.options);
   const locale = useLocale();
+  // Radios of one name are one choice, and two pages can be open side by side.
+  const group = createUniqueId();
   const set = (patch: Partial<ClockOptions>) => void setOptions(props.widget.id, patch);
   const show = (patch: Partial<ClockOptions>) => showOptions(props.widget.id, patch);
   const analog = () => options().preset === "dial";
@@ -55,7 +57,7 @@ export function ClockSettings(props: { widget: Widget }) {
               <label class="nt-preset">
                 <input
                   type="radio"
-                  name="nt-preset"
+                  name={`nt-preset-${group}`}
                   checked={options().preset === preset}
                   onChange={() => pick(preset)}
                 />
@@ -132,7 +134,7 @@ export function ClockSettings(props: { widget: Widget }) {
           <label class="nt-swatch" data-plain title="Same as the text">
             <input
               type="radio"
-              name="nt-clock-colour"
+              name={`nt-clock-colour-${group}`}
               aria-label="Same as the text"
               checked={!options().color}
               onChange={() => set({ color: null })}
@@ -143,7 +145,7 @@ export function ClockSettings(props: { widget: Widget }) {
               <label class="nt-swatch" style={{ "--swatch": colour }}>
                 <input
                   type="radio"
-                  name="nt-clock-colour"
+                  name={`nt-clock-colour-${group}`}
                   aria-label={`Colour ${colour}`}
                   checked={options().color === colour}
                   onChange={() => set({ color: colour })}
@@ -180,7 +182,7 @@ export function ClockSettings(props: { widget: Widget }) {
                   <label>
                     <input
                       type="radio"
-                      name="nt-position"
+                      name={`nt-position-${group}`}
                       aria-label={`${PLACE_NAMES[y][1]} ${PLACE_NAMES[x][0]}`}
                       checked={options().alignX === x && options().alignY === y}
                       onChange={() => set({ alignX: x, alignY: y })}

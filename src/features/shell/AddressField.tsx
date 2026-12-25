@@ -199,7 +199,9 @@ export function AddressField(props: {
 
   // Follow the page, but never replace what someone is typing.
   createEffect(() => {
-    const shown = editing() ? null : isPage() ? siteName(url()) : beside() ? "New tab" : "";
+    // The field on the new tab page has no page to follow, and keeps its words.
+    const shown =
+      editing() || props.page ? null : isPage() ? siteName(url()) : beside() ? "New tab" : "";
     if (shown !== null) input.value = shown;
   });
   createEffect((before: string | undefined) => {
@@ -272,9 +274,11 @@ export function AddressField(props: {
           const to = beside();
           if (to) return handOver(to);
           setEditing(true);
-          input.value = full();
-          input.select();
-          setQuery(full());
+          if (!props.page) {
+            input.value = full();
+            input.select();
+          }
+          setQuery(input.value);
           closeList();
           void loadSources();
         }}

@@ -1,4 +1,4 @@
-import { createSignal, For, Match, Switch } from "solid-js";
+import { createSignal, createUniqueId, For, Match, Switch } from "solid-js";
 import { AppError, call } from "../../lib/ipc";
 import type { Backdrop } from "../../lib/prefs/newtab";
 import { Button, Segmented, showToast } from "../../ui";
@@ -12,6 +12,7 @@ export function BackdropSettings() {
   const backdrop = () => layout().backdrop;
   const [busy, setBusy] = createSignal(false);
   let file!: HTMLInputElement;
+  const group = createUniqueId();
 
   const kind = (kind: Backdrop["kind"]) => {
     const now = backdrop();
@@ -96,7 +97,7 @@ export function BackdropSettings() {
                 <label class="nt-swatch" data-large style={{ "--swatch": colour }}>
                   <input
                     type="radio"
-                    name="nt-wall"
+                    name={`nt-wall-${group}`}
                     aria-label={`Colour ${colour}`}
                     checked={backdrop().colors[0] === colour}
                     onChange={() => void setBackdrop({ colors: [colour] })}
@@ -122,7 +123,7 @@ export function BackdropSettings() {
                 <label>
                   <input
                     type="radio"
-                    name="nt-gradient"
+                    name={`nt-gradient-${group}`}
                     checked={backdrop().colors.join() === g.colors.join()}
                     onChange={() => void setBackdrop({ colors: [...g.colors], angle: g.angle })}
                   />
