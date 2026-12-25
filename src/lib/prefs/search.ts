@@ -51,3 +51,28 @@ export function normalizeSearch(saved: unknown): Search {
     ),
   };
 }
+
+/** The built-in engines, with the person's keywords for them, then the person's own. */
+export function allEngines(search: Search): SearchEngine[] {
+  return [
+    ...ENGINES.map((e) => ({ ...e, keyword: search.keywords[e.id] ?? e.keyword })),
+    ...search.engines,
+  ];
+}
+
+export function engineByKeyword(search: Search, word: string): SearchEngine | undefined {
+  const typed = word.toLowerCase();
+  return typed ? allEngines(search).find((e) => e.keyword.toLowerCase() === typed) : undefined;
+}
+
+/** The address that searches for `words`. */
+export function searchWith(url: string, words: string): string {
+  return url.replace("%s", () => encodeURIComponent(words.trim()));
+}
+
+/** "g tides" searches Google for tides. Null when the text does not start with a keyword. */
+export function keywordSearch(search: Search, text: string): string | null {
+  const [, word = "", words = ""] = /^(\S+)\s+(\S[\s\S]*)$/.exec(text.trim()) ?? [];
+  const engine = engineByKeyword(search, word);
+  return engine ? searchWith(engine.url, words) : null;
+}
