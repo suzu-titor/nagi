@@ -262,12 +262,12 @@
 .st-rules {
   width: 100%;
   min-height: 96px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 0;
-  border-radius: var(--radius-field);
-  background: var(--current);
+  border-radius: var(--radius-m);
+  background: var(--field);
   color: var(--ink);
-  font: inherit;
+  font: 400 12px / 1.55 var(--font-code);
   resize: vertical;
 }
 
@@ -300,6 +300,12 @@
   min-width: 0;
   color: var(--ink-3);
   font-size: var(--text-s);
+}
+
+/* What a list last did, at the right as every other row's state. */
+.se-sites li > .se-when {
+  margin-right: 0;
+  text-align: right;
 }
 
 /* Shortcuts */

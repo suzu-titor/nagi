@@ -59,7 +59,9 @@ export function PrivacySettings() {
       .catch(() => setProblem("Couldn't save that."));
   onMount(loadShield);
   const when = (ms: number | null) =>
-    ms ? new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "Not yet";
+    ms
+      ? new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" })
+      : "Not fetched yet";
   const kept = () =>
     KEPT.some((k) => k.value === privacy().historyDays)
       ? KEPT
@@ -114,7 +116,9 @@ export function PrivacySettings() {
           note="These sites load ads until you turn blocking back on."
           also="allowlist exceptions per site"
         >
-          <span />
+          <Show when={shield()?.sitesOff.length === 0}>
+            <span class="se-state">None</span>
+          </Show>
         </Row>
         <Show when={(shield()?.sitesOff.length ?? 0) > 0}>
           <ul class="se-sites">
@@ -141,7 +145,9 @@ export function PrivacySettings() {
             {(list) => (
               <li>
                 <span>{list.title}</span>
-                <small>{list.shipped ? "Ships with Nagi" : when(list.fetchedAt)}</small>
+                <small class="se-when">
+                  {list.shipped ? "Ships with Nagi" : when(list.fetchedAt)}
+                </small>
               </li>
             )}
           </For>
