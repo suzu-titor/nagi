@@ -206,6 +206,7 @@ describe("opening and moving around", () => {
   it("leads from Performance to the apps that may run in the background", () => {
     const app = {
       known: null,
+      icon: null,
       pinned: false,
       background: false,
       notify: true,
