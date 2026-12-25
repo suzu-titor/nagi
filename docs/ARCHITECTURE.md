@@ -37,9 +37,9 @@ A conversation (a thread) belongs to a project and is the same one beside a web
 page, in the notebook and in Build. It is a list of runs. A run is one message
 and its reply, in one of two modes:
 
-- **Ask** (Claude Code only) answers from what you attach. The provider gets no
-  tools at all: it cannot read files, run commands or open pages, and Nagi stops
-  it unless it confirms that at startup.
+- **Ask** (Claude Code and Grok) answers from what you attach. The provider gets
+  no tools: it cannot read files, run commands or open pages, and Nagi stops it
+  unless its first line confirms that.
 - **Build** changes a separate copy of the project.
 
 Every run starts a fresh provider process. The interface builds the whole
@@ -50,6 +50,34 @@ The core stores what was sent with the run and never runs it again.
 
 Unsent text is a draft, saved per conversation. Conversations held without a
 project are temporary and end with Nagi, unless you move them into a project.
+
+## The list of conversations
+
+Build lists the conversations of every project. One command, `rail_load`, reads
+them all, and the interface reads them again when a run changes. What a row says
+is worked out from the runs each time, never stored:
+
+| Word on the row   | When                                                              |
+| ----------------- | ----------------------------------------------------------------- |
+| Needs permission  | A request of the conversation or a helper waits for an answer     |
+| Has a question    | See the rule below                                                |
+| Working, Waiting  | A run is live, or waits for a free place                          |
+| Changes to review | A finished build has changes that are neither added nor discarded |
+| Failed, Cut off   | The last run failed, or Nagi closed while it worked               |
+
+**The question rule.** A conversation has a question if its last run is a build
+that ended well, and the last thing the agent said ends in a question mark.
+Closing quotes, brackets and Markdown marks after it do not count. Nothing said
+before a last tool call counts, and a reply to a question of yours never does.
+It is a rule about punctuation, so it can miss a question that ends otherwise.
+The rule is `ends_with_question` in `agent/protocol.rs`.
+
+What you decide is stored with the conversation: pinned, **settled** (done for
+now, in a section of its own), **archived** (out of the list, still found by
+search) and when you last saw it. Whatever ended after that is unread. Settings
+can settle conversations after some quiet days. That leaves out the pinned, the
+unread, and those with work or changes that wait. A new message brings a settled
+or archived conversation back.
 
 ## Reading a page
 
@@ -75,10 +103,12 @@ passage, its address and the date are kept with the page.
 1. The core makes a Git worktree outside the project and starts your own
    installed agent there. It holds the last commit, your uncommitted edits and
    new files, except those that look like secrets.
-2. When Claude Code wants to do something it has not been allowed to do, it asks
-   through a small local bridge and waits for your answer. No answer means no.
-   Codex builds run under Codex's own workspace-write sandbox and do not use
-   that bridge.
+2. When the agent wants to do something it has not been allowed to do, it asks
+   and waits for your answer. No answer means no. Claude Code asks through a
+   small local bridge, Grok over the Agent Client Protocol. By default they ask
+   before commands. With **Commands and changes to files** in Settings they ask
+   before each edit too. Codex builds run under Codex's own workspace-write
+   sandbox and cannot ask, so that setting turns them off.
 3. The result is a diff. You can preview the copy, add all or some of its files,
    or discard it. Adding checks first whether each file still fits. It never
    touches your index or stashes.
@@ -86,8 +116,20 @@ passage, its address and the date are kept with the page.
 A build can hand work to **helpers** through the same bridge (`delegate`,
 `wait_for_helpers`, `read_helper`, `take_changes`). A helper is an ordinary run
 in its own copy, with its own permission questions, shown under the message that
-started it. Helpers cannot have helpers. Two builds, two helpers and three
-questions can run at once; the rest wait in line.
+started it. Only Claude Code can lead helpers. Helpers cannot have helpers.
+Settings say how many builds and how many helpers run at once, from one to four
+and two of each at first. A message can ask for fewer helpers, not more. Three
+questions can run at once. The rest wait in line.
+
+| Agent       | Ask | Build | Lead helpers | Ask before edits |
+| ----------- | --- | ----- | ------------ | ---------------- |
+| Claude Code | Yes | Yes   | Yes          | Yes              |
+| Grok        | Yes | Yes   | No           | Yes              |
+| Codex       | No  | Yes   | No           | No               |
+| Kimi Code   | No  | No    | No           | No               |
+
+Kimi Code is named in the list with the reason: Nagi cannot turn off its tools or
+pass on its questions yet.
 
 Every change to a run is one numbered event. The core changes the saved run and
 hands out the event under one lock, so the interface can tell which events a
@@ -116,7 +158,7 @@ records alongside the text.
 ## Storage
 
 Projects, tabs, notebooks and conversations live in one SQLite database in your
-Windows profile (schema version 6, append-only migrations `0001` through `0006`
+Windows profile (schema version 9, append-only migrations `0001` through `0009`
 in `src-tauri/migrations/`). Writes made while you browse go through a
 background queue, so the interface does not wait for the disk. A damaged
 database is set aside, never deleted, and Nagi starts with a new one.

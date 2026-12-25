@@ -56,6 +56,20 @@ export function screen(run) {
       sent = text.trim();
       await self.send().click();
     },
+    /** The list of all conversations, in Build. */
+    rail: () => page().getByRole("navigation", { name: "Conversations" }),
+    railRow: (title, within = self.rail()) =>
+      within.getByRole("button", { name: title, exact: true }),
+    /** What a screen reader hears after the name of a row. */
+    async railSays(title) {
+      const id = await self.railRow(title).getAttribute("aria-describedby");
+      return page().evaluate((id) => document.getElementById(id)?.textContent, id);
+    },
+    /** Something from the menu of a conversation in the rail. */
+    async railDo(title, what) {
+      await self.railRow(title).click({ button: "right" });
+      await self.menu(what).click();
+    },
     /** Adds the page beside the conversation to the next message. */
     async addPage(what = "The whole page") {
       await self.add().click();

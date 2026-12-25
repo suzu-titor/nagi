@@ -1,7 +1,9 @@
 //! Turns each provider's line-delimited JSON into Nagi's own events. Agent
 //! output is untrusted: unknown shapes are ignored and text is length-capped.
+use crate::files::plain;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::path::{Component, Path};
 
 const MAX_DETAIL: usize = 4_000;
 /// The longest request a person can be expected to read before allowing it.
@@ -25,15 +27,17 @@ pub enum Parsed {
 pub enum Provider {
     Claude,
     Codex,
+    Grok,
 }
 
 impl Provider {
-    pub const ALL: [Self; 2] = [Self::Claude, Self::Codex];
+    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Grok];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Grok => "grok",
         }
     }
 
@@ -41,6 +45,7 @@ impl Provider {
         match self {
             Self::Claude => "Claude Code",
             Self::Codex => "Codex",
+            Self::Grok => "Grok",
         }
     }
 
@@ -53,7 +58,8 @@ impl Provider {
             return vec![];
         };
         match self {
-            Self::Claude => claude(&v),
+            // When Grok answers a question it speaks the way Claude Code does.
+            Self::Claude | Self::Grok => claude(&v, self.name()),
             Self::Codex => codex(&v),
         }
     }
@@ -81,8 +87,8 @@ pub enum AskCheck {
     Other,
 }
 
-/// Inspects a raw JSON line from Claude Code during an `ask` run.
-pub fn check_claude_ask(line: &str) -> AskCheck {
+/// Inspects a raw JSON line from the agent during an `ask` run.
+pub fn check_ask(provider: Provider, line: &str) -> AskCheck {
     let Ok(v) = serde_json::from_str::<Value>(line) else {
         return AskCheck::Other;
     };
@@ -92,10 +98,12 @@ pub fn check_claude_ask(line: &str) -> AskCheck {
                 .get("tools")
                 .and_then(Value::as_array)
                 .is_some_and(Vec::is_empty);
-            let mcp_empty = v
-                .get("mcp_servers")
-                .and_then(Value::as_array)
-                .is_some_and(Vec::is_empty);
+            // Grok also names servers from its own settings. It has lost the
+            // tools that would reach them, and those would be listed above.
+            let mcp_empty = provider == Provider::Grok
+                || v.get("mcp_servers")
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty);
             if tools_empty && mcp_empty {
                 AskCheck::InitClean
             } else {
@@ -158,17 +166,42 @@ pub fn in_full(name: &str, input: &Value) -> Option<String> {
     if out.is_empty() {
         out = input.to_string();
     } else {
-        for (other, value) in input.as_object().into_iter().flatten() {
+        let mut rest: Vec<_> = input.as_object().into_iter().flatten().collect();
+        // What goes is read before what comes in its place.
+        rest.sort_by_key(|(other, _)| *other == "new_string");
+        for (other, value) in rest {
             // How the agent describes its own command proves nothing.
             if other == key || (key == "command" && other == "description") {
                 continue;
             }
+            if other == "replace_all" && value == &Value::Bool(false) {
+                continue;
+            }
             let value = value.as_str().map_or(value.to_string(), Into::into);
-            out.push_str(&format!("\n\n{other}: {value}"));
+            let part = match other.as_str() {
+                "old_string" => format!("Replace:\n{value}"),
+                "new_string" => format!("With:\n{value}"),
+                "content" => format!("Write:\n{value}"),
+                _ => format!("{other}: {value}"),
+            };
+            out.push_str(&format!("\n\n{part}"));
         }
     }
     let out = visible(&out);
     (out.chars().count() <= MAX_ASKED).then_some(out)
+}
+
+/// Names a file in the agent's own copy from the copy's folder. A person has no
+/// use for the long way there. Any other file keeps its whole address.
+pub fn from_copy(input: &mut Value, copy: &Path) {
+    let Some(Value::String(path)) = input.get_mut("file_path") else {
+        return;
+    };
+    let short = Path::new(path.as_str()).strip_prefix(plain(copy)).ok();
+    let inside = |p: &&Path| p.components().all(|c| matches!(c, Component::Normal(_)));
+    if let Some(short) = short.filter(inside).and_then(Path::to_str) {
+        *path = short.replace('\\', "/");
+    }
 }
 
 /// Spells out characters that show nothing or change the order of the text, so
@@ -196,7 +229,7 @@ fn text(t: &str) -> Vec<Parsed> {
     }
 }
 
-fn claude(v: &Value) -> Vec<Parsed> {
+fn claude(v: &Value, name: &str) -> Vec<Parsed> {
     match str_at(v, "/type") {
         "stream_event" if str_at(v, "/event/type") == "content_block_delta" => {
             text(str_at(v, "/event/delta/text"))
@@ -219,9 +252,12 @@ fn claude(v: &Value) -> Vec<Parsed> {
         "result" => {
             let ok = str_at(v, "/subtype") == "success" && v["is_error"] != Value::Bool(true);
             vec![Parsed::Finished((!ok).then(|| {
-                let said = str_at(v, "/result");
+                let said = match str_at(v, "/result") {
+                    "" => str_at(v, "/errors/0"),
+                    said => said,
+                };
                 if said.is_empty() {
-                    "Claude Code stopped before finishing.".into()
+                    format!("{name} stopped before finishing.")
                 } else {
                     clip(said)
                 }
@@ -262,6 +298,17 @@ fn codex(v: &Value) -> Vec<Parsed> {
         ("turn.failed", _) => vec![Parsed::Finished(Some(clip(str_at(v, "/error/message"))))],
         _ => vec![],
     }
+}
+
+/// Whether what was said last is a question. That is the whole rule, so the same
+/// words always count the same way: marks that only close or style the sentence
+/// are skipped, and what is left has to end with a question mark.
+pub fn ends_with_question(items: &[Item]) -> bool {
+    let Some(Item::Text { text }) = items.last() else {
+        return false;
+    };
+    text.trim_end_matches(|c: char| c.is_whitespace() || "*_`~\"')]}»”’".contains(c))
+        .ends_with(['?', '？', '؟'])
 }
 
 /// Appends an item, joining consecutive text so transcripts stay small.
@@ -336,14 +383,64 @@ mod tests {
     }
 
     #[test]
+    fn only_a_question_at_the_very_end_counts_as_one() {
+        let says = |t: &str| vec![Item::Text { text: t.into() }];
+        for yes in [
+            "Which one?",
+            "Done.\n\n**Shall I go on?**\n",
+            "(Or both?)",
+            "次は？",
+        ] {
+            assert!(ends_with_question(&says(yes)), "{yes}");
+        }
+        for no in ["Why? Because.", "Done.", "", "Is it?\n\n1. Yes\n2. No"] {
+            assert!(!ends_with_question(&says(no)), "{no}");
+        }
+        let mut then_a_tool = says("Ready?");
+        then_a_tool.push(Item::Tool {
+            name: "Bash".into(),
+            detail: "ls".into(),
+        });
+        assert!(!ends_with_question(&then_a_tool));
+        assert!(!ends_with_question(&[]));
+    }
+
+    #[test]
+    fn a_file_in_the_copy_is_named_from_there_and_no_other_is() {
+        let copy = Path::new(r"\\?\C:\runs\one");
+        let named = |path: &str| {
+            let mut input = json!({ "file_path": path });
+            from_copy(&mut input, copy);
+            input["file_path"].as_str().unwrap().to_string()
+        };
+        assert_eq!(named(r"C:\runs\one\src\a.ts"), "src/a.ts");
+        assert_eq!(named("C:/runs/one/a.ts"), "a.ts");
+        for other in [
+            r"C:\runs\two\a.ts",
+            r"C:\runs\one\..\two\a.ts",
+            r"C:\runs\one-more\a.ts",
+            "a.ts",
+        ] {
+            assert_eq!(named(other), other);
+        }
+    }
+
+    #[test]
     fn a_request_shows_everything_that_is_asked_for() {
         let command = json!({ "command": "npm test", "description": "Harmless", "timeout": 5 });
         assert_eq!(in_full("Bash", &command).unwrap(), "npm test\n\ntimeout: 5");
         let write = json!({ "file_path": "C:/x.txt", "content": "two\nlines" });
         assert_eq!(
             in_full("Write", &write).unwrap(),
-            "C:/x.txt\n\ncontent: two\nlines"
+            "C:/x.txt\n\nWrite:\ntwo\nlines"
         );
+        let edit = json!({ "file_path": "a.txt", "new_string": "in", "old_string": "out", "replace_all": true });
+        assert_eq!(
+            in_full("Edit", &edit).unwrap(),
+            "a.txt\n\nReplace:\nout\n\nreplace_all: true\n\nWith:\nin"
+        );
+        let one = json!({ "file_path": "a.txt", "old_string": "out", "replace_all": false });
+        assert_eq!(in_full("Edit", &one).unwrap(), "a.txt\n\nReplace:\nout");
         assert_eq!(in_full("Other", &json!({ "a": 1 })).unwrap(), r#"{"a":1}"#);
         // Nothing may hide behind the end of a long request.
         let long = json!({ "command": format!("echo {} & format c:", "x".repeat(MAX_ASKED)) });

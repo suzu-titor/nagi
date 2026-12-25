@@ -365,6 +365,20 @@ fn common_dir(project: &Path) -> PathBuf {
     }
 }
 
+/// The branch a project is on. None when it is on none, or is no repository.
+/// Reads one small file, so a list of projects can ask for each of them.
+pub fn branch_name(project: &Path) -> Option<String> {
+    let project = plain(project);
+    let dot = project.join(".git");
+    let dir = match std::fs::read_to_string(&dot) {
+        Ok(link) => project.join(link.trim().trim_start_matches("gitdir:").trim()),
+        Err(_) => dot,
+    };
+    let head = std::fs::read_to_string(dir.join("HEAD")).ok()?;
+    let name = head.trim().strip_prefix("ref: refs/heads/")?;
+    Some(name.chars().filter(|c| !c.is_control()).take(200).collect())
+}
+
 const MAX_NEW_FILES: usize = 2_000;
 const MAX_NEW_FILE: u64 = 5 * 1024 * 1024;
 

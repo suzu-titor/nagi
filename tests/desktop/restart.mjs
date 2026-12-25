@@ -118,6 +118,64 @@ part(
       await sleep(1_500);
       assert.equal(run.agent("run").length, started);
       assert.equal(git(project.path, "status", "--porcelain"), "");
+      await ui.button("Discard changes").click();
+    });
+
+    await step("what was settled, archived, pinned or not read is so after a restart", async () => {
+      const title = {
+        settled: "Say what a sill is.",
+        archived: "Say what a pier is.",
+        pinned: "[simulate: question] Tidy the footer.",
+        unread: "Say what a tide is.",
+      };
+      for (const text of Object.values(title)) {
+        await fresh(text, text.includes("footer") ? "Build" : "Ask");
+        const done = await ui.lastRun(project.id);
+        const list = () => run.app.invoke("thread_list", { workspaceId: project.id });
+        await until(
+          async () => (await list()).find((t) => t.id === done.threadId)?.unread === false,
+          "a reply that ended on screen to count as read",
+        );
+      }
+      await ui.command("switch to build");
+      await ui.railRow(title.pinned).waitFor();
+      assert.match(await ui.railSays(title.pinned), /^Has a question, /);
+      await ui.railDo(title.settled, "Settle");
+      await ui.railDo(title.archived, "Archive");
+      await ui.railDo(title.pinned, "Pin");
+      await ui.railDo(title.unread, "Mark as unread");
+      await until(async () => /Not read yet/.test(await ui.railSays(title.unread)), "unread");
+      await run.shot("rail before the restart");
+      await run.kill();
+      await run.start();
+      await ui.openProject(project.name);
+      if (!(await ui.rail().isVisible())) await ui.command("switch to build");
+      await ui.railRow(title.pinned).waitFor();
+      assert.match(await ui.railSays(title.pinned), /^Has a question, Pinned, /);
+      // It was left open and unread, and is on screen again: now it has been read.
+      await until(async () => !/Not read/.test(await ui.railSays(title.unread)), "it to be read");
+      assert.equal(await ui.railRow(title.settled).count(), 0);
+      assert.equal(await ui.railRow(title.archived).count(), 0);
+
+      const search = ui.page().getByLabel("Search conversations");
+      await search.fill("pier");
+      const archived = ui.page().getByRole("list", { name: "Archived conversations" });
+      await ui.railRow(title.archived, archived).waitFor();
+      await run.shot("search finds an archived one");
+      await search.fill("");
+
+      await ui
+        .page()
+        .getByRole("button", { name: /^Settled/ })
+        .click();
+      await ui.railRow(title.settled).click();
+      await ui.button("Restore").waitFor();
+      // Writing in a settled conversation is enough to bring it back.
+      await ui.say("And how deep is it?", "Ask");
+      await ui.lastRun(project.id);
+      const here = ui.page().getByRole("list", { name: `Conversations in ${project.name}` });
+      await ui.railRow(title.settled, here).waitFor();
+      await run.shot("a new message reopened it");
     });
   },
   { inOrder: false },

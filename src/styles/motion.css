@@ -57,6 +57,7 @@
  * Settings > Appearance > Motion "Less", for those whose Windows says nothing. The
  * durations come with the theme; these are the loops, and the crossfade between themes.
  */
+:root[data-motion="less"] .bw-glyph[data-shape="arc"],
 :root[data-motion="less"] .sb-loading,
 :root[data-motion="less"] .cv-glyph[data-shape="turning"],
 :root[data-motion="less"] .cv-state[data-turning]::before {
@@ -101,6 +102,10 @@
 
 /* Menus grow from where they were asked for. The component sets the origin. */
 .ui-menu {
+  animation: ui-pop-in var(--t-pop) var(--ease-out);
+}
+.cv-slash {
+  transform-origin: bottom left;
   animation: ui-pop-in var(--t-pop) var(--ease-out);
 }
 .sh-suggest {
@@ -172,7 +177,15 @@
 
 /* Hover, focus and press */
 
-:is(.ui-button, .ui-toast-action, .bw-new, .bw-menu, .browser-pane button) {
+:is(
+  .ui-button,
+  .ui-toast-action,
+  .bw-new,
+  .bw-open,
+  .bw-menu,
+  .bw-find button,
+  .browser-pane button
+) {
   transition:
     background var(--t-hover) var(--ease),
     color var(--t-hover) var(--ease),
@@ -228,8 +241,11 @@
 }
 
 /* Rows */
-.sb-row {
+:is(.sb-row, .bw-group > header, .cv-slash-row, .cv-activity > button) {
   transition: background var(--t-hover) var(--ease);
+}
+.bw-row-actions {
+  transition: opacity var(--t-hover) var(--ease);
 }
 .sb-row > .ui-icon-button {
   transition:

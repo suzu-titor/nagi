@@ -17,9 +17,11 @@ agent. This page says what keeps them apart, and what does not.
   will be sent when it matters. It removes credentials and known secret parameters from the address,
   and wraps attached text in `NAGI_UNTRUSTED_REFERENCE` fences. Reading a page
   does not send it anywhere.
-- **Asking has no tools.** A question about a page goes to Claude Code with
-  every tool turned off, and Nagi stops it unless it confirms that at startup.
-  Codex cannot ask. Instructions hidden in a page cannot run a command, open a
+- **Asking has no tools.** A question about a page goes to Claude Code or Grok
+  with its tools turned off, and Nagi stops it unless its first line confirms
+  that. Grok keeps one tool that only writes a list for itself. Grok would also
+  attach any file named after an `@`, so Nagi puts an invisible mark behind each
+  `@` in what it gets. Codex cannot answer questions here. Instructions hidden in a page cannot run a command, open a
   file, hand out work or give permission.
 - **Files stay inside the project.** Paths are resolved through symlinks and
   junctions first. Git's internal folder is off limits. The static preview
@@ -36,6 +38,10 @@ agent. This page says what keeps them apart, and what does not.
   above it and the earlier messages named there. You can read the exact text and
   remove any part. Nagi never adds other tabs, cookies or notes. When you change
   the provider, it gets the earlier part of the conversation only after you agree.
+- **Agents ask first.** Claude Code and Grok ask before they run a command, and
+  before each change to a file if Settings say so. The request shows everything
+  the agent asks for, spells out invisible characters, and is refused when it is
+  too long to read. Codex cannot ask, so it is off while edits need permission.
 - **Helpers get no more than their lead.** Work that an agent hands over runs in a
   copy of its own. A helper asks you for permission itself, and cannot hand work
   on. What a lead was allowed to do does not carry over.
@@ -52,6 +58,10 @@ agent. This page says what keeps them apart, and what does not.
 - If you allow a Claude Code command, it runs as you and can reach outside the
   copy. Read each command before you allow it. Codex builds never ask:
   Codex runs commands in a sandbox of its own, which Nagi does not control.
+- Grok follows your own Grok settings. A command you chose to always allow there
+  runs without asking here. Nagi stops a build whose edits were not asked for,
+  but only after the first one, and in the copy. Grok also keeps its own record
+  of each session in your Windows profile.
 - Text on a page can still mislead a reply, or an agent that you give it to.
   Attachments are marked as reference material, which lowers the risk without
   removing it. Check the sources, and read each command.

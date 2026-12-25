@@ -366,7 +366,12 @@ pub fn settings_load(store: State<'_, Store>) -> Result<Value> {
     preferences(&store)
 }
 #[tauri::command(async)]
-pub fn settings_save(app: AppHandle, store: State<'_, Store>, settings: Value) -> Result<()> {
+pub fn settings_save(
+    app: AppHandle,
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+    settings: Value,
+) -> Result<()> {
     let raw = settings.to_string();
     validate(raw.as_bytes(), false)?;
     store.conn().execute(
@@ -374,6 +379,7 @@ pub fn settings_save(app: AppHandle, store: State<'_, Store>, settings: Value) -
         [raw],
     )?;
     crate::prefs::apply(&app, &store, &settings);
+    agents.follow(&settings);
     Ok(())
 }
 #[cfg(test)]

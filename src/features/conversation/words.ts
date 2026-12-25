@@ -20,6 +20,17 @@ export const REVIEW: Record<AgentRun["review"], string | null> = {
   none: null,
 };
 
+const EFFORTS: Record<string, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Very high",
+  max: "Highest",
+};
+/** How hard a model thinks. Null leaves it to the model. */
+export const EFFORT = (effort: string | null): string =>
+  effort === null ? "Its own default" : (EFFORTS[effort] ?? effort);
+
 export const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 
 /** The first line, cut at a word. */

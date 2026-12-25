@@ -26,11 +26,11 @@ const project = (id: string, name: string, path: string | null): Workspace => ({
 });
 const provider = (id: AgentProvider["id"], name: string): AgentProvider => ({
   ...{ id, name, available: true, version: "1", reason: null },
-  ...{ readingReason: null, helpersReason: null, models: [] },
+  ...{ readingReason: null, helpersReason: null, asksEdits: true, efforts: [], models: [] },
 });
 const writing = (): ThreadDraft => ({
   ...{ text: "", attachments: [], mode: "ask", provider: null, model: null },
-  ...{ helpers: true, left: [], withReading: false },
+  ...{ effort: null, helpers: true, helpersAtOnce: null, left: [], withReading: false },
 });
 
 export const harbour = project("harbour", "Harbour tides", "C:/projects/harbour");
@@ -43,6 +43,14 @@ export const NOTICE = "https://notices.example.com/today";
 
 type Entry = { thread: Thread; draft: ThreadDraft; runs: AgentRun[] };
 type Args = Record<string, unknown> & { id: string; workspaceId: string; threadId: string };
+
+/** What the list says about it. */
+const summary = ({ thread, runs }: Entry) => ({
+  ...{ ...thread, state: runs.at(-1)?.state ?? null, needsAnswer: false, helpersActive: 0 },
+  ...{ reviewOpen: false, asks: false, activeAt: 1, pinned: false, settled: false },
+  ...{ archived: false, unread: false, mode: null, provider: null, model: null },
+  ...{ branch: null, helpers: 0 },
+});
 
 class Core {
   calls: { command: string; args: Args }[] = [];
@@ -196,7 +204,14 @@ class Core {
       case "thread_list":
         return this.threads
           .filter((t) => t.thread.workspaceId === args.workspaceId)
-          .map((t) => ({ ...t.thread, state: null, reviewOpen: false }));
+          .map((t) => summary(t));
+      case "rail_load":
+        return {
+          projects: [harbour, lights].map(({ id }) => ({
+            ...{ workspaceId: id, branch: "main", logo: null, folded: false },
+          })),
+          threads: this.threads.filter((t) => !t.thread.temporary).map((t) => summary(t)),
+        };
       case "thread_create":
         return this.thread(args.workspaceId).thread;
       case "thread_open":

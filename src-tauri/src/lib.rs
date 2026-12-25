@@ -210,6 +210,10 @@ pub fn run() {
             agent::agent_accept,
             agent::agent_reject,
             agent::run_set_outcome,
+            agent::rail::rail_load,
+            agent::rail::thread_mark,
+            agent::rail::project_fold,
+            agent::rail::project_set_logo,
             notes::notebook_list,
             notes::notebook_create,
             notes::notebook_update,
@@ -277,11 +281,13 @@ pub fn run() {
                 merged
             };
             app.manage(prefs::PrefsState::new(initial_prefs, launch_urls));
-            app.manage(store);
-            app.manage(agent::Agents::new(
+            let agents = agent::Agents::new(
                 app.state::<preview::Previews>().inner().clone(),
                 agent::tell_interface(app.handle().clone()),
-            ));
+            );
+            agents.follow(&workspace::preferences(&store)?);
+            app.manage(store);
+            app.manage(agents);
 
             browser::start(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)

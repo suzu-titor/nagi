@@ -55,7 +55,7 @@ export async function until(work, what, ms = 15_000) {
 export function pathWithoutAgents() {
   const dirs = (process.env.PATH ?? "").split(delimiter).filter((dir) => {
     if (!dir) return false;
-    return !["claude", "codex"].some((name) =>
+    return !["claude", "codex", "grok", "kimi"].some((name) =>
       ["exe", "cmd"].some((extension) => existsSync(join(dir, `${name}.${extension}`))),
     );
   });
@@ -63,7 +63,7 @@ export function pathWithoutAgents() {
   try {
     execFileSync("git", ["--version"], { env: environment(path), stdio: "ignore" });
   } catch {
-    throw new Error("Git must be on PATH, in a folder that does not also hold claude or codex.");
+    throw new Error("Git must be on PATH, in a folder that does not also hold a coding agent.");
   }
   return path;
 }

@@ -11,6 +11,7 @@ export {
 } from "./attachments";
 export type { ConversationProps } from "./Conversation";
 export { briefFrom, sourceId, toNote } from "./citations";
+export { ProviderMark } from "./ProviderMark";
 export { askAbout, comparePages, type PageQuestion, readPage } from "./read";
 export {
   onRevealPage,
@@ -20,6 +21,7 @@ export {
   samePage,
   stopReveal,
 } from "./reveal";
+export { keepUnread } from "./seen";
 export {
   activeRun,
   addCapture,
@@ -29,6 +31,7 @@ export {
   conversation,
   focusComposer,
   focusSend,
+  modelName,
   newThread,
   openThread,
   patchDraft,

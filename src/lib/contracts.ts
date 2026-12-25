@@ -272,7 +272,7 @@ export interface GitStatus {
 }
 
 export interface AgentProvider {
-  id: "claude" | "codex";
+  id: "claude" | "codex" | "grok" | "kimi";
   name: string;
   /** Can be used to build. */
   available: boolean;
@@ -283,8 +283,12 @@ export interface AgentProvider {
   readingReason: string | null;
   /** Null when a build can hand work to helpers. Otherwise says why not. */
   helpersReason: string | null;
+  /** Can ask before it changes a file in its copy. */
+  asksEdits: boolean;
+  /** How hard it can be told to think with its own default model. Empty when it can't be told. */
+  efforts: string[];
   /** Choices besides the account's own default. */
-  models: { id: string; name: string }[];
+  models: { id: string; name: string; efforts: string[] }[];
 }
 
 /**
@@ -351,6 +355,7 @@ export interface AgentRun {
   mode: RunMode;
   provider: AgentProvider["id"];
   model: string | null;
+  effort: string | null;
   /** What the person typed, or the task a lead handed over. */
   text: string;
   context: ContextAttachment[];
@@ -379,10 +384,14 @@ export interface ThreadDraft {
   text: string;
   attachments: ContextAttachment[];
   mode: RunMode;
+  /** Null follows the settings, and then `model` and `effort` do too. */
   provider: AgentProvider["id"] | null;
   model: string | null;
+  effort: string | null;
   /** Lets the lead hand work to helpers. */
   helpers: boolean;
+  /** Null is as many as the settings allow. */
+  helpersAtOnce: number | null;
   /** Ids of earlier runs and sources the person took off the next message. */
   left: string[];
   /** Sends earlier reading along with a build request. Off unless chosen. */
@@ -412,6 +421,25 @@ export interface ThreadSummary extends Thread {
   helpersActive: number;
   /** Changes from this thread or its helpers wait for a decision. */
   reviewOpen: boolean;
+  /** The latest build ended by asking the person something. */
+  asks: boolean;
+  /** When something last happened in it. */
+  activeAt: number;
+  pinned: boolean;
+  /** The person is done with it for now. A new message brings it back. */
+  settled: boolean;
+  /** Out of the list, but still found by searching. */
+  archived: boolean;
+  /** It ended after the person last looked. */
+  unread: boolean;
+  /** Of the latest run. Null before the first. */
+  mode: RunMode | null;
+  provider: AgentProvider["id"] | null;
+  model: string | null;
+  /** The branch the latest build started from. */
+  branch: string | null;
+  /** How many helpers it ever had. */
+  helpers: number;
 }
 
 export interface ThreadContent {
@@ -597,7 +625,7 @@ export interface Commands
 
   agent_providers: [undefined, AgentProvider[]];
   /** The fixed instructions Nagi sends with every message like this, for showing to the person. */
-  run_rules: [{ mode: RunMode; helpers: boolean }, string];
+  run_rules: [{ mode: RunMode; helpers: boolean; provider?: AgentProvider["id"] }, string];
   /** Exactly what a run was sent, including its context and earlier messages. */
   run_prompt: [{ runId: string }, string];
   /** Works without a folder, Git or trust. Never has tools. */
@@ -606,6 +634,7 @@ export interface Commands
       threadId: string;
       provider: AgentProvider["id"];
       model: string | null;
+      effort?: string | null;
       text: string;
       /** Exactly the text the person was shown. */
       prompt: string;
@@ -621,6 +650,7 @@ export interface Commands
       threadId: string;
       provider: AgentProvider["id"];
       model: string | null;
+      effort?: string | null;
       text: string;
       prompt: string;
       context: ContextAttachment[];
@@ -628,6 +658,8 @@ export interface Commands
       /** Carries on in the copy of a run whose changes were not decided yet. */
       continueRunId: string | null;
       helpers: boolean;
+      /** Fewer helpers at once than the settings allow. */
+      helpersAtOnce?: number | null;
     },
     string,
   ];
@@ -640,6 +672,7 @@ export interface Commands
       task: string;
       provider: AgentProvider["id"];
       model: string | null;
+      effort?: string | null;
       /** Puts this run's undecided changes into the helper's copy to start from. */
       shareRunId: string | null;
     },

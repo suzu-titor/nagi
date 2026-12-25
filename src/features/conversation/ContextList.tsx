@@ -81,7 +81,11 @@ export function ContextList(props: {
     // Codex has no place for instructions of Nagi's own.
     () =>
       props.exact &&
-      chosenProvider()?.id !== "codex" && { mode: draft().mode, helpers: draft().helpers },
+      chosenProvider()?.id !== "codex" && {
+        mode: draft().mode,
+        helpers: draft().helpers && !chosenProvider()?.helpersReason,
+        provider: chosenProvider()?.id,
+      },
     (about) => call("run_rules", about),
   );
   const toggle = (key: string) => setOpen((now) => (now === key ? null : key));
