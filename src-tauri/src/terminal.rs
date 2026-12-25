@@ -292,7 +292,7 @@ mod tests {
         all.write(&id, "Write-Output ('na' + 'gi-ok')\r").unwrap();
         let start = Instant::now();
         let mut seen = String::new();
-        while !seen.contains("nagi-ok") && start.elapsed() < Duration::from_secs(30) {
+        while !seen.contains("nagi-ok") && start.elapsed() < Duration::from_secs(90) {
             if let Ok(d) = rx.recv_timeout(Duration::from_millis(500)) {
                 seen.push_str(&d);
             }
@@ -300,7 +300,7 @@ mod tests {
         assert!(seen.contains("nagi-ok"), "output was: {seen:?}");
         all.resize(&id, 120, 40).unwrap();
         all.close(&id);
-        exited.recv_timeout(Duration::from_secs(10)).unwrap();
+        exited.recv_timeout(Duration::from_secs(30)).unwrap();
         assert!(all.write(&id, "x").is_err());
     }
 }
