@@ -110,7 +110,7 @@ test("an app has its own page, keeps its sign-in and reaches nothing of Nagi's",
   await t.test("the rail appears with its list, and takes any address", async () => {
     await ui.getByRole("button", { name: "Try a sample project" }).click();
     await ui.waitForSelector(".sh-toolbar");
-    await ui.keyboard.press("Control+Alt+0");
+    await ui.getByRole("button", { name: "Add an app" }).click();
     await ui.getByRole("textbox", { name: "Web address" }).fill(`${origin}/app`);
     await ui.getByRole("textbox", { name: "Web address" }).press("Enter");
     await panel().getByRole("heading", { name: "127.0.0.1" }).waitFor();
