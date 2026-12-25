@@ -137,12 +137,14 @@ const EVERYDAY = new Set(
 );
 const telling = (text: string) =>
   (text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((word) => !EVERYDAY.has(word));
-/** "cross" and "crossing", "tides" and "tide". Short words only match as they are. */
-const sameWord = (a: string, b: string) => {
-  const [short, long] = a.length < b.length ? [a, b] : [b, a];
-  if (short === long || long === `${short}s`) return true;
-  return short.length >= 5 && long.startsWith(short.replace(/(?:e|s|es|ed|ing)$/, ""));
-};
+/**
+ * "crossing" and "crossed" are "cross", and "tides" is "tide". Only endings of grammar come off:
+ * "press" is not "pressure", and "state" is not "statement".
+ */
+const root = (word: string) =>
+  word
+    .replace(/^(\p{L}{3,})(?:ing|ed|(?<=ss|sh|ch|x|z)es|(?<!s)s)$/u, "$1")
+    .replace(/^(\p{L}{3,})e$/u, "$1");
 /** Something new to be written needs no page, even if it is about the same thing. */
 const NEW_WORK =
   /^(?:(?:please|can you|could you|help me|i want to|let's) )*(?:write|draft|compose|generate|create|make|build|code|imagine|invent|come up with|brainstorm)\b/i;
@@ -156,7 +158,8 @@ export function namesPage(message: string, title: string): boolean {
   if (!text || NEW_WORK.test(text) || bringsOwnText(text)) return false;
   const parts = title.split(/\s+[-|·•—–:]\s+/);
   const names = telling((parts.length > 1 ? parts.slice(0, -1) : parts).join(" "));
-  return names.length > 0 && telling(text).some((word) => names.some((n) => sameWord(word, n)));
+  const called = new Set(names.map(root));
+  return telling(text).some((word) => called.has(root(word)));
 }
 
 export function aboutPage(message: string, building = false): About | null {

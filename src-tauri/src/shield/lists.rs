@@ -267,13 +267,17 @@ pub fn store_list(data: &Path, id: &str, text: &str) -> Result<()> {
 }
 
 /// Fetches lists that are missing or a day old. A failure leaves the previous copy.
-pub fn update(data: &Path, force: bool) -> Result<usize> {
+/// `wanted` is asked before each list, so that turning blocking off ends the asking.
+pub fn update(data: &Path, force: bool, wanted: impl Fn() -> bool) -> Result<usize> {
     if offline() {
         return Ok(0);
     }
     let mut fetched = 0usize;
     let mut last_error = None;
     for entry in CATALOG {
+        if !wanted() {
+            break;
+        }
         if !force && !stale(data, entry.id) && text_path(data, entry.id).exists() {
             continue;
         }

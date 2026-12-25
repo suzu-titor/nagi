@@ -138,7 +138,13 @@ export function PrivacySettings() {
           label="Lists"
           note="Fetched from their official addresses. Nothing about you goes along."
         >
-          <Button onClick={() => keep(call("shield_update"))}>Update now</Button>
+          <Button
+            disabled={shield()?.on === false}
+            title={shield()?.on === false ? "Turn blocking on to fetch lists" : undefined}
+            onClick={() => keep(call("shield_update"))}
+          >
+            Update now
+          </Button>
         </Row>
         <ul class="se-sites">
           <For each={shield()?.lists ?? []}>

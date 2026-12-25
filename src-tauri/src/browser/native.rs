@@ -654,7 +654,18 @@ fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
 /// The navigation a page is on. WebView2 also reports the end of one that was left for another,
 /// after the other has begun, and its trouble is not the new page's.
 #[derive(Clone, Default)]
-pub(crate) struct Course(Rc<Cell<(u64, bool)>>);
+pub(crate) struct Course(Rc<Cell<(u64, Shown)>>);
+
+/// What a navigation has put on screen so far. One that ends as a download, without content
+/// or because it was stopped never puts anything there, and the page before it stays.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Shown {
+    #[default]
+    Nothing,
+    Page,
+    /// The browser's own page about what went wrong.
+    Trouble,
+}
 
 impl Course {
     pub(crate) unsafe fn follow(core: &ICoreWebView2) -> windows_core::Result<Self> {
@@ -663,9 +674,17 @@ impl Course {
         core.add_ContentLoading(
             &ContentLoadingEventHandler::create(Box::new(move |_, args| {
                 if let Some(args) = args {
-                    let mut id = 0;
+                    let (mut id, mut trouble) = (0, BOOL::default());
                     args.NavigationId(&mut id)?;
-                    on.arrived(id);
+                    args.IsErrorPage(&mut trouble)?;
+                    on.arrived(
+                        id,
+                        if trouble.as_bool() {
+                            Shown::Trouble
+                        } else {
+                            Shown::Page
+                        },
+                    );
                 }
                 Ok(())
             })),
@@ -694,16 +713,17 @@ impl Course {
         Ok(self.outcome(id, status))
     }
     fn set_out(&self, id: u64) {
-        self.0.set((id, false));
+        self.0.set((id, Shown::Nothing));
     }
-    fn arrived(&self, id: u64) {
+    fn arrived(&self, id: u64, shown: Shown) {
         if self.0.get().0 == id {
-            self.0.set((id, true));
+            self.0.set((id, shown));
         }
     }
     fn outcome(&self, id: u64, status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Option<Value>> {
-        let (now, there) = self.0.get();
-        let broken_off = there && status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
+        let (now, shown) = self.0.get();
+        let broken_off =
+            shown != Shown::Trouble && status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
         (now == id).then(|| if broken_off { None } else { page_error(status) })
     }
 }
@@ -1237,13 +1257,16 @@ mod tests {
         let aborted = COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
         let course = Course::default();
         course.set_out(1);
-        course.arrived(1);
+        course.arrived(1, Shown::Page);
         course.set_out(2);
         assert_eq!(course.outcome(1, aborted), None);
-        // The new one is on its own.
+        // A download, or a page that was stopped, leaves what was on screen as it was.
+        assert_eq!(course.outcome(2, aborted), Some(None));
+        // A line that broke puts the browser's own page there, and that is trouble.
+        course.arrived(2, Shown::Trouble);
         assert!(course.outcome(2, aborted).unwrap().is_some());
         // Once it is there, an image that never came does not take it away.
-        course.arrived(2);
+        course.arrived(2, Shown::Page);
         assert_eq!(course.outcome(2, aborted), Some(None));
         assert_eq!(
             course.outcome(2, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN),

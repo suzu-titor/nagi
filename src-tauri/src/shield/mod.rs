@@ -9,7 +9,10 @@ pub mod webview;
 pub use engine::{Compiled, Decision, ListInfo};
 pub use lists::{info as list_info, CATALOG};
 
-use crate::{error::Result, store::Store};
+use crate::{
+    error::{AppError, Result},
+    store::Store,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -17,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, RwLock,
+        Arc, Mutex, RwLock,
     },
 };
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -53,6 +56,8 @@ pub struct Shield {
     cached: AtomicBool,
     /// Lists are being fetched. One at a time is enough.
     updating: AtomicBool,
+    /// New rules are made one after another, each from what is on disk by then.
+    making: Mutex<()>,
     sites_off: RwLock<HashSet<String>>,
     pages: RwLock<HashMap<String, PageCount>>,
 }
@@ -73,6 +78,7 @@ impl Shield {
             ready: AtomicBool::new(false),
             cached: AtomicBool::new(false),
             updating: AtomicBool::new(false),
+            making: Mutex::new(()),
             sites_off: RwLock::new(HashSet::new()),
             pages: RwLock::new(HashMap::new()),
         }
@@ -103,6 +109,13 @@ impl Shield {
         *slot = Some(engine.clone());
         self.ready.store(true, Ordering::Relaxed);
         engine
+    }
+
+    /// Makes the rules again from the saved lists and the person's own rules.
+    pub fn remake(&self) {
+        let _turn = self.making.lock().unwrap_or_else(|e| e.into_inner());
+        self.set_engine(rebuild(&self.data));
+        self.cached.store(true, Ordering::Relaxed);
     }
 
     pub fn set_engine(&self, compiled: Compiled) {
@@ -224,10 +237,9 @@ pub fn start(app: AppHandle) {
             return;
         }
         shield.engine();
-        let fetched = lists::update(&shield.data, false).unwrap_or(0);
+        let fetched = lists::update(&shield.data, false, || shield.on()).unwrap_or(0);
         if fetched > 0 || !shield.cached.load(Ordering::Relaxed) {
-            shield.set_engine(rebuild(&shield.data));
-            shield.cached.store(true, Ordering::Relaxed);
+            shield.remake();
         }
         shield.updating.store(false, Ordering::Release);
         let _ = app.emit_to(UI_WEBVIEW, "shield:ready", ());
@@ -365,7 +377,7 @@ pub fn shield_set_custom(
     text: String,
 ) -> Result<ShieldStatus> {
     lists::save_custom(shield.data(), &text)?;
-    shield.set_engine(rebuild(shield.data()));
+    shield.remake();
     Ok(shield_status(store, shield).tap_emit(&app))
 }
 
@@ -375,8 +387,13 @@ pub fn shield_update(
     store: State<'_, Store>,
     shield: State<'_, Shield>,
 ) -> Result<ShieldStatus> {
-    lists::update(shield.data(), true)?;
-    shield.set_engine(rebuild(shield.data()));
+    if !shield.on() {
+        return Err(AppError::Invalid(
+            "Turn blocking on before fetching its lists.".into(),
+        ));
+    }
+    lists::update(shield.data(), true, || shield.on())?;
+    shield.remake();
     Ok(shield_status(store, shield).tap_emit(&app))
 }
 

@@ -22,10 +22,13 @@ function read(name: Name): Promise<Painting> {
   return new Promise((done, failed) => {
     const worker = new Worker(new URL("./clouds.worker.ts", import.meta.url), { type: "module" });
     const end = (found: Painting | null) => {
+      clearTimeout(late);
       worker.terminate();
       if (found) done(found);
       else failed(new Error("The picture could not be read"));
     };
+    // One that never answers would keep a thread for as long as Nagi is open.
+    const late = setTimeout(() => end(null), 15_000);
     worker.onmessage = ({ data }: MessageEvent<Painting | null>) => end(data);
     worker.onerror = () => end(null);
     worker.postMessage(new URL(URLS[name], location.href).href);
