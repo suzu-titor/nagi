@@ -1,7 +1,9 @@
 import "../../ui/ui.css";
 import "./shell.css";
 import "./build-shell.css";
+import "./frame.css";
 
+export { CaptionButtons } from "./CaptionButtons";
 export {
   attempt,
   bookmarks,
@@ -26,3 +28,4 @@ export type {
   ShellPanes,
 } from "./types";
 export { focusedTabId, showNotebook, showPanel } from "./view";
+export { useWindowFrame } from "./window-frame";

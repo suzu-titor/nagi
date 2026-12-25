@@ -46,6 +46,7 @@ import {
   setFocusedSide,
   setNarrowPane,
 } from "./view";
+import { pageFullscreen } from "./window-frame";
 import { isBrowsing } from "./workspaces";
 
 const DEFAULTS = defaultSession().panels;
@@ -259,6 +260,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         class="sh-half"
         data-region="document"
         data-page={page()}
+        data-filling={page() && page() === pageFullscreen() ? "" : undefined}
         data-controlled={showSplit() && focusedSide() === p.side ? "" : undefined}
         tabIndex={-1}
         aria-label="Page"

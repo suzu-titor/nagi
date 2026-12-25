@@ -27,6 +27,7 @@ import { notebookHandlers } from "./mock-notebook";
 import { pageHandlers } from "./mock-pages";
 import { threadHandlers } from "./mock-threads";
 import { type Handlers, HOUR, id, now, start as options } from "./mock-tools";
+import { windowHandlers } from "./mock-window";
 
 export const MOCK_MARKER = "nagi-mock-backend";
 
@@ -185,6 +186,7 @@ const handlers: Handlers = {
   ...notebookHandlers(known),
   ...threadHandlers(known, tabs[1]),
   ...pages.handlers,
+  ...windowHandlers(),
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {

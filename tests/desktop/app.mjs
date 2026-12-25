@@ -133,8 +133,9 @@ function released(data) {
  * @param options.path    PATH the app sees
  * @param options.env     further variables, inherited by the app's children
  * @param options.online  lets pages reach the internet
+ * @param options.browser further WebView2 switches, such as a forced scale
  */
-export async function launch({ data, output, path, env = {}, online = false }) {
+export async function launch({ data, output, path, env = {}, online = false, browser = "" }) {
   // Lets whoever shares this computer hold launches back, for example while
   // performance is being measured.
   const hold = process.env.NAGI_TEST_HOLD;
@@ -154,7 +155,8 @@ export async function launch({ data, output, path, env = {}, online = false }) {
     env: environment(path, {
       ...env,
       NAGI_DATA_DIR: data,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: online ? ONLINE_ARGUMENTS : BROWSER_ARGUMENTS,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+        `${online ? ONLINE_ARGUMENTS : BROWSER_ARGUMENTS} ${browser}`.trim(),
     }),
     stdio: ["ignore", log, log],
   });

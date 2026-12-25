@@ -6,6 +6,7 @@ import type { Bookmark, Note, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu, showToast } from "../../ui";
 import { Wordmark } from "./Brand";
+import { FullscreenNotice } from "./CaptionButtons";
 import { attempt, createSample, pickFolder, setTrusted } from "./data";
 import { SiteMark } from "./SiteDialog";
 import { siteName, when } from "./sites";
@@ -140,6 +141,9 @@ export function Greeting(props: {
       data-first={first() ? "" : undefined}
       data-sky={(settings()?.greeting ?? "sky") === "sky" ? "" : undefined}
     >
+      {/* The window is dragged by its top edge; the sky runs up under it. */}
+      <div class="gr-drag" aria-hidden="true" />
+      <FullscreenNotice floating />
       <div class="gr-sky" aria-hidden="true">
         <img class="gr-day" src={cloudDay} alt="" draggable={false} />
         <img class="gr-dusk" src={cloudDusk} alt="" draggable={false} />

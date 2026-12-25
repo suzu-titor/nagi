@@ -7,9 +7,11 @@
   background: var(--chrome);
 }
 .sh-toolbar {
+  /* Equal sides keep the address in the middle of the window, whatever the sides hold. */
+  --side: calc(var(--caption-room) + 125px);
   flex: none;
   display: grid;
-  grid-template-columns: 1fr minmax(200px, 560px) 1fr;
+  grid-template-columns: minmax(var(--side), 1fr) minmax(200px, 560px) minmax(var(--side), 1fr);
   align-items: center;
   gap: 12px;
   height: var(--toolbar);
@@ -22,12 +24,21 @@
 }
 .sh-tools[data-end] {
   justify-content: flex-end;
+  /* Room for the window's own buttons, which lie over the end of the bar. */
+  padding-right: max(0px, var(--caption-room) - 1px);
 }
 .sh[data-narrow] .sh-toolbar {
   grid-template-columns: auto 1fr auto;
 }
+/* The application rail, when there is one, stands beside the layout. */
+.sh-frame {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
 .sh-layout {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -568,6 +579,31 @@
 .sb-foot {
   flex: none;
 }
+/* Build's rail reaches the top. On the right, or filling a narrow window, the window's buttons
+   would lie over it, so it starts below them with a strip to drag by. */
+.sh[data-narrow] .bw-rail::before,
+.sh[data-sidebar="right"] .bw-rail::before {
+  content: "";
+  flex: none;
+  height: var(--toolbar);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.bw-rail {
+  padding-top: 6px;
+}
+.sh[data-narrow] .bw-rail,
+.sh[data-sidebar="right"] .bw-rail {
+  padding-top: 0;
+}
+.sh .bw-head {
+  min-height: var(--toolbar);
+  padding-right: calc(var(--caption-room) + 9px);
+}
+.sh[data-sidebar="right"]:not([data-narrow]) .bw-head {
+  padding-right: 9px;
+}
+
 /* The bar for panes already floats below it, and one dark bar is enough. */
 :is(.sh, .bw)[data-narrow] .sb-foot .ui-segmented {
   background: var(--track);
@@ -745,6 +781,30 @@
 :root[data-theme="dark"] .gr-dusk {
   display: block;
 }
+/* A strip to drag the window by, which stays at the top and fills in once the page scrolls. */
+.gr-drag {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  height: var(--toolbar);
+  margin-bottom: calc(-1 * var(--toolbar));
+  animation-name: gr-under;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(nearest);
+  animation-range: 0px 24px;
+}
+@keyframes gr-under {
+  from {
+    background: transparent;
+  }
+  to {
+    background: var(--page);
+  }
+}
+.gr:not([data-sky]) .gr-drag {
+  --page: var(--ground);
+}
 .gr-page {
   position: relative;
   display: flex;
@@ -757,7 +817,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 26px 0 0;
+  padding: calc(var(--toolbar) + 12px) 0 0;
 }
 .sh-wordmark {
   display: block;
@@ -770,7 +830,7 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  min-height: calc(var(--sky-height) - 60px - 72px);
+  min-height: calc(var(--sky-height) - 90px - 72px);
   max-width: 520px;
 }
 .gr[data-first] .gr-hello {

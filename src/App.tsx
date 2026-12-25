@@ -39,6 +39,7 @@ import {
 import {
   attempt,
   bookmarks,
+  CaptionButtons,
   type ConversationPaneProps,
   Greeting,
   missedPassage,
@@ -52,6 +53,7 @@ import {
   showNotebook,
   showPage,
   useAppearance,
+  useWindowFrame,
 } from "./features/shell";
 import {
   closeWorkspace,
@@ -176,6 +178,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
     await call("app_stay");
   };
   useAppearance();
+  useWindowFrame();
   createEffect(() => {
     const theme = settings()?.theme;
     if (!theme || props.panes) return;
@@ -266,6 +269,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
           Quitting now loses it.
         </p>
       </Dialog>
+      <CaptionButtons />
       <MenuHost />
       <ToastHost />
     </>

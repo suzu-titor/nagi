@@ -6,6 +6,7 @@ import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
+import { FullscreenNotice } from "./CaptionButtons";
 import { CompareTabs } from "./CompareTabs";
 import { shellCommands } from "./commands";
 import { createShell } from "./controller";
@@ -17,6 +18,7 @@ import { bindShortcuts } from "./shortcuts";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
 import { focusedTabId, resetView } from "./view";
+import { pageFullscreen } from "./window-frame";
 
 /** The window with a project open: Browse and Research, or Build. */
 export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSettings: () => void }) {
@@ -106,7 +108,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
   /** F6 moves between the main areas, including into a web page. */
   const cycleRegion = (by: 1 | -1, fromPage: boolean) => {
     const all = [...document.querySelectorAll<HTMLElement>("[data-region]")].filter(
-      (r) => r.offsetParent !== null,
+      // The window's own buttons are fixed, which leaves them without an offset parent.
+      (r) => r.offsetParent !== null || r.getClientRects().length > 0,
     );
     const at = fromPage
       ? all.findIndex((r) => r.dataset.page)
@@ -162,13 +165,18 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       class="sh"
       data-layout={session.layout}
       data-narrow={size().width < NARROW ? "" : undefined}
+      data-page-fullscreen={pageFullscreen() ? "" : undefined}
     >
-      <Keep when={!shell.building()} class="sh-layout">
-        <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />
-      </Keep>
-      <Keep when={shell.building()} class="sh-layout">
-        <BuildShell shell={shell} panes={props.panes} shown={shell.building()} />
-      </Keep>
+      <FullscreenNotice />
+      <div class="sh-frame">
+        {/* The application rail takes this place, beside the layout. */}
+        <Keep when={!shell.building()} class="sh-layout">
+          <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />
+        </Keep>
+        <Keep when={shell.building()} class="sh-layout">
+          <BuildShell shell={shell} panes={props.panes} shown={shell.building()} />
+        </Keep>
+      </div>
 
       <CommandPalette
         open={shell.palette()}

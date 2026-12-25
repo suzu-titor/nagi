@@ -3,6 +3,7 @@ pub mod agent;
 pub mod browser;
 pub mod error;
 pub mod files;
+pub mod frame;
 pub mod git;
 pub mod job;
 pub mod notes;
@@ -210,6 +211,13 @@ pub fn run() {
             notes::note_delete,
             notes::note_restore,
             notes::note_export,
+            // The window's frame.
+            frame::frame_buttons,
+            frame::frame_state,
+            frame::frame_action,
+            frame::frame_menu,
+            frame::frame_fullscreen,
+            frame::frame_end_page_fullscreen,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -261,6 +269,8 @@ pub fn run() {
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1280.0, 800.0),
             )?;
+            // After the webview, so that it follows the frame.
+            frame::install(&window)?;
             Ok(())
         })
         .build(tauri::generate_context!())

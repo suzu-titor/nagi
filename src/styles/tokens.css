@@ -33,6 +33,9 @@
   --selected: rgb(24 24 24 / 0.08);
   --selection: rgb(24 24 24 / 0.16);
   --danger: #a3231b;
+  /* The close button of the window, as Windows paints it. */
+  --close: #c42b1c;
+  --on-close: #ffffff;
   --added: #1d6b3a;
   --removed: #a12c23;
 
@@ -151,7 +154,7 @@
   --curve: superellipse(1.4);
   /* A native page has square corners. This much margin keeps them inside a panel's curve. */
   --page-inset: 5px;
-  --toolbar: 48px;
+  --toolbar: 44px;
   --control: 30px;
 }
 

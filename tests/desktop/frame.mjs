@@ -1,0 +1,241 @@
+// The real window's frame: what Windows is told is under the pointer, maximize, minimize,
+// fullscreen and the caption buttons, at four interface scales. The window is asked and sent
+// messages; the pointer and keyboard are only touched with NAGI_REAL_INPUT=1.
+//
+// The scales are forced on the interface (--force-device-scale-factor). The window's own scale
+// stays that of the screen; the frame's arithmetic for other scales is unit tested in Rust.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { launch, pathWithoutAgents, repo, sleep, until } from "./app.mjs";
+
+/** What WM_NCHITTEST answers. */
+const HT = {
+  client: 1,
+  caption: 2,
+  minimize: 8,
+  maximize: 9,
+  left: 10,
+  right: 11,
+  top: 12,
+  topLeft: 13,
+  topRight: 14,
+  bottom: 15,
+  close: 20,
+};
+const SC = { maximize: 0xf030, restore: 0xf120 };
+const WM = { down: 0xa1, up: 0xa2 };
+
+const output = join(process.env.NAGI_TEST_OUTPUT ?? resolve(repo, ".local/desktop"), "frame");
+mkdirSync(output, { recursive: true });
+
+/** Starts the app on an empty folder, with a way to ask its window about itself. */
+async function start(t, scale) {
+  const data = mkdtempSync(join(tmpdir(), "nagi-desktop-frame-"));
+  const app = await launch({
+    data,
+    output,
+    path: pathWithoutAgents(),
+    browser: scale ? `--force-device-scale-factor=${scale}` : "",
+  });
+  t.after(async () => {
+    await app.kill().catch(() => {});
+    rmSync(data, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 });
+  });
+  const ask = (action, args = {}) =>
+    JSON.parse(
+      execFileSync(
+        "powershell",
+        [
+          ...["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"],
+          ...["-File", join(import.meta.dirname, "frame.ps1")],
+          ...["-ProcessId", String(app.child.pid), "-Do", action],
+          ...["-With", Buffer.from(JSON.stringify(args)).toString("base64")],
+        ],
+        { encoding: "utf8", windowsHide: true },
+      ),
+    );
+  const info = () => ask("info");
+  const size = () => {
+    const { client } = info();
+    return [client[2] - client[0], client[3] - client[1]];
+  };
+  /** The code at each of some client points, in physical pixels. */
+  const hits = (points) =>
+    ask("hit", { points: points.flat().map(Math.round) }).map((answer) => answer.code);
+  const press = (x, y, hit) => {
+    ask("post", { x: Math.round(x), y: Math.round(y), message: WM.down, hit });
+    ask("post", { x: Math.round(x), y: Math.round(y), message: WM.up, hit });
+  };
+  const dpr = await app.ui.evaluate(() => devicePixelRatio);
+  // The interface says how big its buttons are once it has drawn them.
+  await until(() => {
+    const { overlay } = info();
+    return overlay && overlay.rect[3] - overlay.rect[1] === Math.round(44 * dpr);
+  }, "the frame to learn the size of the buttons");
+  const middle = (part) => {
+    const nth = { close: 0, maximize: 1, minimize: 2 }[part];
+    return [size()[0] - (nth + 0.5) * 46 * dpr, 22 * dpr];
+  };
+  return { app, ask, info, size, hits, press, middle, dpr };
+}
+
+/** Client points of the toolbar: each shown button, and a stretch with nothing on it. */
+const toolbar = (ui) =>
+  ui.evaluate(() => {
+    const bar = document.querySelector(".sh-toolbar");
+    const buttons = [...bar.querySelectorAll("button:not(:disabled)")]
+      .filter((el) => el.checkVisibility())
+      .map((el) => {
+        const box = el.getBoundingClientRect();
+        return [box.x + box.width / 2, box.y + box.height / 2];
+      });
+    const y = bar.getBoundingClientRect().height / 2;
+    let empty = null;
+    for (let x = 4; x < innerWidth - 150 && !empty; x += 3) {
+      const under = document.elementFromPoint(x, y);
+      if (under && getComputedStyle(under).getPropertyValue("app-region") === "drag") {
+        empty = [x, y];
+      }
+    }
+    return { buttons, empty };
+  });
+
+for (const scale of [1, 1.25, 1.5, 2]) {
+  test(`one bar, hit tested at ${scale * 100}%`, { timeout: 240_000 }, async (t) => {
+    const w = await start(t, scale);
+    assert.equal(w.dpr, scale);
+
+    await t.test("Windows draws no title bar above the interface", () => {
+      const { window, client, style, title } = w.info();
+      assert.equal(client[1], window[1]);
+      assert.ok(client[0] > window[0] && client[2] < window[2] && client[3] < window[3]);
+      // Still an ordinary window, so it keeps its shadow, corners, Snap and animations.
+      assert.ok(style & 0x00040000, "sizing frame");
+      assert.equal(style & 0x00c00000, 0x00c00000, "caption style");
+      assert.equal(title, "nagi");
+    });
+
+    await t.test("the edges resize and the three buttons are Windows buttons", () => {
+      const [width, height] = w.size();
+      const answers = w.hits([
+        [1, 1],
+        [width / 2, 1],
+        [width - 2, 1],
+        w.middle("minimize"),
+        w.middle("maximize"),
+        w.middle("close"),
+        [-3, height / 2],
+        [width + 2, height / 2],
+        [width / 2, height + 3],
+        [width / 2, height / 2],
+      ]);
+      assert.deepEqual(answers, [
+        ...[HT.topLeft, HT.top, HT.topRight],
+        ...[HT.minimize, HT.maximize, HT.close],
+        ...[HT.left, HT.right, HT.bottom],
+        HT.client,
+      ]);
+    });
+
+    await t.test("the bar drags the window where it is empty, and only there", async () => {
+      assert.deepEqual(w.hits([[w.size()[0] / 2, 30 * scale]]), [HT.caption], "greeting");
+      await w.app.ui.getByRole("button", { name: "Try a sample project" }).click();
+      await w.app.ui.waitForSelector(".sh-toolbar");
+      await sleep(600);
+      const { buttons, empty } = await toolbar(w.app.ui);
+      const points = [...buttons, empty].map(([x, y]) => [x * scale, y * scale]);
+      // Back, forward and reload are off on an empty tab; a narrow bar is left with More.
+      assert.ok(buttons.length >= 1, `${buttons.length} buttons`);
+      assert.deepEqual(w.hits(points), [...buttons.map(() => HT.client), HT.caption]);
+      await w.app.ui.screenshot({ path: join(output, `bar-${scale * 100}.png`) });
+    });
+
+    await t.test("maximize fills the work area and restore puts it back", async () => {
+      const before = w.info().window;
+      w.ask("sys", { command: SC.maximize });
+      await until(() => w.info().maximized, "the window to maximize");
+      const { client, work } = w.info();
+      assert.deepEqual(client, work, "nothing hangs over the screen or under the taskbar");
+      const [width] = w.size();
+      // The screen's corner closes, and there is no edge left to drag.
+      const [corner, top] = w.hits([
+        [width - 1, 0],
+        [width / 2, 1],
+      ]);
+      assert.equal(corner, HT.close);
+      assert.notEqual(top, HT.top);
+      await w.app.ui.getByRole("button", { name: "Restore" }).waitFor();
+      w.ask("sys", { command: SC.restore });
+      await until(() => !w.info().maximized, "the window to be restored");
+      assert.deepEqual(w.info().window, before);
+    });
+
+    await t.test("pressing maximize and minimize does what they say", async () => {
+      w.press(...w.middle("maximize"), HT.maximize);
+      await until(() => w.info().maximized, "the button to maximize");
+      w.press(...w.middle("maximize"), HT.maximize);
+      await until(() => !w.info().maximized, "the button to restore");
+      w.press(...w.middle("minimize"), HT.minimize);
+      await until(() => w.info().minimized, "the button to minimize");
+      w.ask("sys", { command: SC.restore });
+      await until(() => !w.info().minimized, "the window to come back");
+    });
+
+    await t.test("F11 covers the screen and gives the bar back", async () => {
+      // Windows brings a window that was off the screen back onto it, so start on it.
+      w.ask("place", { x: 200, y: 100, width: 1200, height: 800 });
+      await sleep(300);
+      const before = w.info().window;
+      await w.app.ui.keyboard.press("F11");
+      const full = await until(() => {
+        const now = w.info();
+        return !now.overlay.visible && now;
+      }, "fullscreen");
+      assert.deepEqual(full.client, full.monitor);
+      assert.equal(await w.app.ui.locator(".ui-caption").isVisible(), false);
+      await w.app.ui.keyboard.press("F11");
+      await until(() => w.info().overlay.visible, "the window to come back");
+      assert.deepEqual(w.info().window, before);
+      assert.deepEqual(w.hits([w.middle("maximize")]), [HT.maximize]);
+    });
+
+    await t.test("the close button closes after saving", async () => {
+      const gone = new Promise((done) => w.app.child.once("exit", done));
+      w.press(...w.middle("close"), HT.close);
+      assert.equal(await Promise.race([gone, sleep(15_000).then(() => "still running")]), 0);
+    });
+    assert.deepEqual(w.app.errors, []);
+  });
+}
+
+test("real input: drag, double-click and Snap with the arrows", { timeout: 240_000 }, async (t) => {
+  if (process.env.NAGI_REAL_INPUT !== "1") {
+    return t.skip("moves the real pointer; set NAGI_REAL_INPUT=1 when nobody is at the computer");
+  }
+  const w = await start(t);
+  if (w.ask("idle") < 60_000) return t.skip("someone is using the computer");
+  w.ask("place", { x: 200, y: 100, width: 1200, height: 800, top: true });
+  const { dpr } = w;
+  const bar = [w.size()[0] / 2, 30 * dpr];
+  const drag = [...bar, 0, ...bar, 1, bar[0] + 100, bar[1] + 60, 0, bar[0] + 100, bar[1] + 60, 2];
+  const before = w.info().window;
+  assert.equal(w.ask("mouse", { steps: drag.map(Math.round), delay: 120 }).refused, false);
+  await until(() => w.info().window[0] === before[0] + 100, "the window to follow the pointer");
+
+  const twice = [1, 2, 1, 2].flatMap((what) => [...bar, what]);
+  w.ask("mouse", { steps: twice.map(Math.round), delay: 40 });
+  await until(() => w.info().maximized, "a double click to maximize");
+  w.ask("sys", { command: SC.restore });
+  await until(() => !w.info().maximized, "the window to be restored");
+
+  // Windows key and an arrow.
+  assert.equal(w.ask("keys", { keys: [0x5b, 0x25] }).refused, false);
+  await until(() => {
+    const { frame, work } = w.info();
+    return frame[0] === work[0] && frame[2] - frame[0] <= (work[2] - work[0]) / 2 + 2;
+  }, "Win+Left to snap to the left half");
+});
