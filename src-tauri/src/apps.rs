@@ -1,6 +1,7 @@
 //! The application rail: websites with a page of their own. Each page is a webview labelled
 //! `app-*` in the tabs' profile, so one sign-in serves both, and with no capability at all.
 mod native;
+mod places;
 
 use crate::{
     browser::{self, web_url, Bounds},
@@ -21,11 +22,12 @@ use std::{
 use tauri::{
     webview::{NewWindowFeatures, NewWindowResponse, ScrollBarStyle, WebviewBuilder},
     window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, Theme, Url, Webview,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
+    Rect, Theme, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 pub(crate) use native::watch_focus;
+pub(crate) use places::note_windows;
 
 /// How long a page whose panel is closed stays awake, and how long it stays at all.
 const SLEEP_AFTER: Duration = Duration::from_secs(30);
@@ -107,8 +109,11 @@ pub struct SideApps {
     pages: Mutex<HashMap<String, Page>>,
     /// Where a closed page was, to open it there again.
     left_at: Mutex<HashMap<String, String>>,
+    /// Where the windows were when last written down.
+    places: Mutex<HashMap<String, places::Place>>,
     next: AtomicU64,
     watching: Once,
+    restoring: Once,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -259,7 +264,10 @@ fn is_current(app: &AppHandle, id: &str, instance: u64) -> bool {
 fn destroy(app: &AppHandle, id: &str) {
     crate::site::cancel_prompts_for_tab(app, id);
     native::forget(app, id);
-    let had = lock(&app.state::<SideApps>().pages).remove(id).is_some();
+    let had = lock(&app.state::<SideApps>().pages).remove(id);
+    if had.as_ref().is_some_and(|page| page.state.popped) {
+        places::forget_window(app, id);
+    }
     if let Ok(w) = view(app, id) {
         let _ = w.hide();
         let _ = w.close();
@@ -267,7 +275,7 @@ fn destroy(app: &AppHandle, id: &str) {
     if let Some(window) = app.get_window(&window_label(id)) {
         let _ = window.destroy();
     }
-    if had {
+    if had.is_some() {
         tell(app, state_of(app, id));
     }
 }
@@ -482,6 +490,7 @@ fn watch(app: &AppHandle) {
             loop {
                 std::thread::sleep(poll);
                 settle(&app, limits);
+                note_windows(&app);
             }
         });
     });
@@ -536,6 +545,8 @@ pub fn apps_sync(app: AppHandle, apps: Vec<AppEntry>) -> Result<Vec<AppState>> {
             destroy(&app, id);
         }
     }
+    // Before the pages in the background, which would keep these waiting.
+    side.restoring.call_once(|| places::restore_windows(&app));
     for (id, entry) in &next {
         if before.get(id).is_some_and(|old| old.muted != entry.muted) {
             if let Ok(w) = view(&app, id) {
@@ -667,29 +678,58 @@ pub fn apps_focus(app: AppHandle, id: String) -> Result<()> {
 pub fn apps_pop_out(app: AppHandle, id: String) -> Result<()> {
     let side = app.state::<SideApps>();
     let _gate = lock(&side.gate);
-    let entry = lock(&side.entries).get(&id).cloned().ok_or_else(missing)?;
-    let w = page_or_new(&app, &id)?;
-    if let Some(window) = app.get_window(&window_label(&id)) {
+    pop(&app, &id, None)?;
+    note_windows(&app);
+    Ok(())
+}
+
+fn theme(app: &AppHandle) -> Theme {
+    if browser::is_dark(app) {
+        Theme::Dark
+    } else {
+        Theme::Light
+    }
+}
+
+/// The frames of the windows follow the interface's theme.
+pub(crate) fn follow_theme(app: &AppHandle) {
+    let theme = theme(app);
+    for (label, window) in app.windows() {
+        if label.starts_with(&window_label("")) {
+            let _ = window.set_theme(Some(theme));
+        }
+    }
+}
+
+/// Moves a page to a window of its own: one the person asked for now, in front, or one that
+/// was open before, back in its place and behind whatever they are doing. The caller holds
+/// the gate.
+fn pop(app: &AppHandle, id: &str, before: Option<(places::Place, f64)>) -> Result<()> {
+    let side = app.state::<SideApps>();
+    let entry = lock(&side.entries).get(id).cloned().ok_or_else(missing)?;
+    let w = page_or_new(app, id)?;
+    if let Some(window) = app.get_window(&window_label(id)) {
         window.set_focus()?;
         return Ok(());
     }
-    let title = state_of(&app, &id).title;
-    let window = WindowBuilder::new(&app, window_label(&id))
+    let title = state_of(app, id).title;
+    let builder = WindowBuilder::new(app, window_label(id))
         .title(if title.is_empty() {
             &entry.title
         } else {
             &title
         })
-        .inner_size(960.0, 720.0)
         .min_inner_size(360.0, 420.0)
-        .theme(Some(if browser::is_dark(&app) {
-            Theme::Dark
-        } else {
-            Theme::Light
-        }))
-        .center()
-        .build()?;
-    let (closing, closed) = (app.clone(), id.clone());
+        .theme(Some(theme(app)));
+    let window = match before {
+        None => builder.inner_size(960.0, 720.0).center(),
+        Some((at, scale)) => builder
+            .inner_size(f64::from(at.width) / scale, f64::from(at.height) / scale)
+            .position(f64::from(at.x) / scale, f64::from(at.y) / scale)
+            .focused(false),
+    }
+    .build()?;
+    let (closing, closed) = (app.clone(), id.to_owned());
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
@@ -700,7 +740,9 @@ pub fn apps_pop_out(app: AppHandle, id: String) -> Result<()> {
             });
         }
     });
-    let moved = wake(&app, &id, &w)
+    let moved = before
+        .map_or(Ok(()), |(at, _)| places::put(&window, at))
+        .and_then(|()| wake(app, id, &w))
         .and_then(|()| Ok(w.reparent(&window)?))
         .and_then(|()| {
             let size = window.inner_size()?;
@@ -708,17 +750,19 @@ pub fn apps_pop_out(app: AppHandle, id: String) -> Result<()> {
             w.set_size(size)?;
             w.set_auto_resize(true)?;
             w.show()?;
-            w.set_focus()?;
+            if before.is_none() {
+                w.set_focus()?;
+            }
             Ok(())
         });
     if let Err(e) = moved {
-        destroy(&app, &id);
+        destroy(app, id);
         return Err(e);
     }
-    if let Some(page) = lock(&side.pages).get_mut(&id) {
+    if let Some(page) = lock(&side.pages).get_mut(id) {
         page.state.popped = true;
     }
-    tell(&app, state_of(&app, &id));
+    tell(app, state_of(app, id));
     Ok(())
 }
 
@@ -741,6 +785,7 @@ pub fn apps_pop_in(app: AppHandle, id: String) -> Result<()> {
         page.state.popped = false;
         page.hidden = Some(Instant::now());
     }
+    places::forget_window(&app, &id);
     tell(&app, state_of(&app, &id));
     Ok(())
 }

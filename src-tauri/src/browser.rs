@@ -2,6 +2,7 @@ mod native;
 pub mod pdf;
 mod read;
 mod tabs;
+mod tools;
 use crate::{
     error::{AppError, Result},
     store::{now_ms, Store},
@@ -26,6 +27,8 @@ use tauri::{
     webview::{NewWindowResponse, ScrollBarStyle, WebviewBuilder},
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, State, Webview, WebviewUrl,
 };
+pub use tools::*;
+pub(crate) use tools::{clear_zoom, set_usual_zoom, whole};
 use url::Url;
 
 fn missing() -> AppError {
@@ -131,6 +134,11 @@ enum WriteOp {
         url: String,
         title: String,
     },
+    /// Without a factor the site has the usual size again.
+    Zoom {
+        site: String,
+        factor: Option<f64>,
+    },
     Flush(mpsc::Sender<()>),
 }
 fn apply_write(store: &Store, op: WriteOp) {
@@ -156,6 +164,9 @@ fn apply_write(store: &Store, op: WriteOp) {
         }
         WriteOp::HistoryTitle { url, title } => {
             let _ = crate::history::update_title(store, &url, &title);
+        }
+        WriteOp::Zoom { site, factor } => {
+            let _ = tools::write_zoom(store, &site, factor);
         }
         WriteOp::Flush(ack) => {
             let _ = ack.send(());
@@ -261,6 +272,10 @@ struct Runtime {
     can_go_forward: bool,
     live: bool,
     audible: bool,
+    /// 1 is the size the site made it.
+    zoom: f64,
+    /// WebView2 shows these itself, with its own way to search them.
+    pdf: bool,
     error: Option<Value>,
     #[serde(skip)]
     workspace_id: String,
@@ -302,6 +317,8 @@ impl Runtime {
             can_go_forward: false,
             live: true,
             audible: false,
+            zoom: 1.0,
+            pdf: false,
             error: None,
             workspace_id: t.workspace_id.clone(),
             preview: t.preview,
@@ -409,8 +426,12 @@ pub struct Browser {
     next_instance: AtomicU64,
     writer: TabWriter,
     dark: AtomicBool,
+    zooms: Mutex<tools::Zooms>,
 }
 impl Browser {
+    fn zooms(&self) -> MutexGuard<'_, tools::Zooms> {
+        self.zooms.lock().unwrap_or_else(|e| e.into_inner())
+    }
     fn gate(&self) -> MutexGuard<'_, Option<String>> {
         self.active.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -1140,6 +1161,8 @@ pub fn browser_show(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
         let _ = destroy(&app, &id);
         return Err(missing());
     }
+    // Another page of its site may have been given another size meanwhile.
+    tools::fit_zoom(&app, &id);
     let snapshot = b.pages().get(&id).cloned();
     if let Some(snapshot) = snapshot {
         let _ = app.emit_to(UI_WEBVIEW, "browser:tab", snapshot);
@@ -1269,6 +1292,7 @@ fn suspend_policy(minutes: u64, env_seconds: Option<&str>) -> (Duration, Option<
 
 pub fn start(app: AppHandle) {
     tabs::forget_previews(&app.state::<Store>());
+    tools::start_zoom(&app);
     let env_seconds = std::env::var("NAGI_SUSPEND_AFTER_SECONDS").ok();
     let (poll, _) = suspend_policy(0, env_seconds.as_deref());
     std::thread::spawn(move || {

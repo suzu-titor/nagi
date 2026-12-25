@@ -12,6 +12,7 @@ pub mod job;
 pub mod keys;
 pub mod newtab;
 pub mod notes;
+pub mod notices;
 pub mod prefs;
 pub mod preview;
 pub mod recover;
@@ -94,6 +95,7 @@ fn app_ready() {
 #[tauri::command(async)]
 fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
     browser::set_dark(&app, dark);
+    apps::follow_theme(&app);
     #[cfg(windows)]
     if let Some(Ok(hwnd)) = app.get_window(MAIN_WINDOW).map(|w| w.hwnd()) {
         use windows::Win32::{Foundation::HWND, Graphics::Dwm::*};
@@ -106,12 +108,18 @@ fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
     }
 }
 
+/// The last things to write down and tidy, however Nagi closes.
+fn leave(app: &AppHandle) {
+    apps::note_windows(app);
+    browser::save_open(app);
+    site::clear_on_close_if_enabled(app);
+    browser::close_profile_host(app);
+}
+
 /// Called by the interface once everything is saved.
 #[tauri::command(async)]
 fn app_quit(app: AppHandle) {
-    browser::save_open(&app);
-    site::clear_on_close_if_enabled(&app);
-    browser::close_profile_host(&app);
+    leave(&app);
     app.exit(0);
 }
 
@@ -119,9 +127,7 @@ fn app_quit(app: AppHandle) {
 /// read at a start. Call only after everything is saved.
 #[tauri::command(async)]
 fn app_restart(app: AppHandle) {
-    browser::save_open(&app);
-    site::clear_on_close_if_enabled(&app);
-    browser::close_profile_host(&app);
+    leave(&app);
     app.restart();
 }
 
@@ -334,6 +340,12 @@ pub fn run() {
             apps::apps_pop_out,
             apps::apps_pop_in,
             apps::apps_notification_clicked,
+            // Finding on a page, its size, and notices.
+            browser::browser_zoom,
+            browser::browser_find,
+            browser::browser_find_next,
+            browser::browser_find_end,
+            notices::app_to_front,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -392,9 +404,7 @@ pub fn run() {
                 std::thread::spawn(move || {
                     std::thread::sleep(CLOSE_LIMIT);
                     if app.state::<Closing>().still(attempt) {
-                        browser::save_open(&app);
-                        site::clear_on_close_if_enabled(&app);
-                        browser::close_profile_host(&app);
+                        leave(&app);
                         app.exit(0);
                     }
                 });
@@ -416,6 +426,7 @@ pub fn run() {
             )?;
             app.manage(recover::Recovery::default());
             recover::watch(&ui)?;
+            notices::allow(&ui)?;
             // After the webview, so that it follows the frame.
             frame::install(&window)?;
             Ok(())

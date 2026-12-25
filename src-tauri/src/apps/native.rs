@@ -280,6 +280,7 @@ pub(super) fn install(
         crate::frame::watch_page(&core, app.clone(), id.clone())?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
+        core.Settings()?.SetIsZoomControlEnabled(true)?;
         crate::downloads::attach_download_handler(&core, app.clone())?;
         if muted {
             core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
@@ -495,7 +496,11 @@ pub(super) fn install(
                 }
                 if let Some(combo) =
                     crate::keys::combo_name(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
-                        .filter(|combo| a.state::<crate::keys::Forwarded>().has(combo))
+                        .filter(|combo| {
+                            // An app searches and zooms with WebView2's own keys.
+                            let keys = a.state::<crate::keys::Forwarded>();
+                            keys.has(combo) && !keys.is_tool(combo)
+                        })
                 {
                     args.SetHandled(true)?;
                     let _ = a.emit_to(
