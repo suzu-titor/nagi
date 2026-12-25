@@ -146,7 +146,7 @@ const appCommands: Source = (shell) => [
     keys: keysOf("settings"),
   }),
   action("history", "Open history", () => openSettings("privacy", "history"), {
-    icon: "file",
+    icon: "history",
     keys: keysOf("history"),
   }),
   action("downloads", "Show downloads", () => openSettings("general", "downloads"), {

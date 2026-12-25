@@ -260,6 +260,16 @@
   padding: 0 8px;
   font-size: var(--text-s);
 }
+.sh-address-engine {
+  flex: none;
+  margin-inline: 2px 4px;
+  padding: 3px 10px;
+  border-radius: var(--radius-s);
+  background: var(--track);
+  font-size: var(--text-s);
+  font-weight: 500;
+  white-space: nowrap;
+}
 .sh-local {
   display: grid;
   place-items: center;
