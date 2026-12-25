@@ -205,7 +205,8 @@
 }
 .rs-question-box .cv-box {
   padding: 14px;
-  border-radius: 22px;
+  border-radius: var(--radius-panel);
+  corner-shape: var(--curve);
 }
 .rs-question-box textarea {
   min-height: 78px;
@@ -1549,7 +1550,8 @@
   }
   .rs-bar,
   .rs-chosen,
-  .rs-spread {
+  .rs-spread,
+  .rs-question-box .cv-box {
     border: 1px solid;
   }
   .rs-row[data-current],

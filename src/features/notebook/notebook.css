@@ -533,8 +533,12 @@ li[data-showing] blockquote span {
   position: fixed;
   width: min(300px, calc(100cqi - 16px));
   padding: var(--menu-pad);
+  border-radius: var(--radius-menu);
+  corner-shape: var(--curve);
   background: var(--float-fill);
   color: var(--float-ink);
+  box-shadow: var(--menu-shadow);
+  backdrop-filter: var(--menu-blur);
   animation: none;
 }
 .nb-layer .cm-tooltip.cm-tooltip-autocomplete.nb-menu > ul {
@@ -758,8 +762,13 @@ li[data-showing] blockquote span {
 /* A lift is gone with forced colours, so the box gets its edge back. */
 @media (forced-colors: active) {
   .nb-proposal,
-  .nb-bar {
+  .nb-bar,
+  .nb-layer .cm-tooltip.cm-tooltip-autocomplete.nb-menu {
     border: 1px solid;
+  }
+  .nb-layer .cm-tooltip.cm-tooltip-autocomplete.nb-menu > ul > li[aria-selected] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 

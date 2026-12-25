@@ -212,10 +212,9 @@
   outline: 1px dashed var(--control-line);
 }
 .th-label {
-  max-width: 92px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 108px;
+  line-height: 1.25;
+  text-wrap: balance;
 }
 
 /* Your own ---------------------------------------------------------- */

@@ -1,10 +1,40 @@
 # nagi
 
-A quiet, local-first desktop workspace for people who build things. Opening a
-project brings back its browser tabs, notes, code, agent conversations and
-preview in one place.
+A quiet, local-first desktop browser and workspace for Windows 11. Opening a
+project brings back its browser tabs, notes, research, code, agent conversations
+and live preview in one window.
 
-Early development. Windows 11 first.
+![Nagi start screen with a living night sky](docs/screenshots/start-sky.png)
+
+## What is inside
+
+- **Browse:** Native WebView2 tabs on the left, right or top, an independent
+  side rail for web apps, split view, per-site zoom, find in page, unified
+  menus, and a built-in ad and tracker blocker.
+- **Research:** Start from a question with open tabs, local files or notebooks,
+  highlight passages with citations, and keep recent notebooks with live page
+  previews on the Research home.
+- **Build:** Run Claude Code or Grok against an isolated Git worktree copy of
+  your project with explicit permission prompts, diff review, partial accept,
+  terminal, editor and live preview.
+- **Separate histories by mode:** Browse, Research and Build each keep their
+  own conversation history, last active thread, drafts and provider settings,
+  with explicit actions to continue, copy, move or promote between modes.
+- **Calm, adaptable shell:** Neutral light, dark and custom themes, a living
+  start-screen sky that follows time of day and chosen-place weather, and a
+  limited-time seasonal holiday theme.
+
+### Browse and Ask
+
+![Nagi Browse workspace with an article and Ask Nagi side panel](docs/screenshots/browse.png)
+
+### Research
+
+![Nagi Research home with prompt composer and Recent notebooks](docs/screenshots/research.png)
+
+### Build
+
+![Nagi Build workspace](docs/screenshots/build.png)
 
 ## Run it
 
@@ -34,7 +64,7 @@ stay untrusted until you allow them.
    choose **Start preview**.
 2. Follow **Read the harbour guide** at the foot of the page. Press **Ctrl+K**,
    choose **Summarize this page**, check what will be sent, and choose **Send**.
-   This needs Claude Code installed and signed in.
+   This needs Claude Code or Grok installed and signed in.
 3. Choose **Save to notebook** under the reply to keep it with its sources. Then
    choose **Build from this**, ask for the sill crossing times to be added, and
    choose **Send**.

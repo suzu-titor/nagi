@@ -21,11 +21,13 @@ pnpm build
 pnpm test:desktop
 ```
 
-These drive the built app on Windows across eight suites (journey, reading,
-delegation, review, restart, upgrade, keyboard, and failures), with no agent
-account. They use disposable folders, keep their windows off-screen, and leave
-screenshots and logs in `.local/desktop`. Set `NAGI_EXE` to test another
-build. The agent in these tests is a simulation
+These drive the built app on Windows across the desktop suites listed in
+[tests/desktop/README.md](tests/desktop/README.md) (including journey, modes,
+layout, reading, research, home, new tab, apps, delegation, review, restart,
+upgrade, keyboard, failures, settings, everyday, page tools, sky and shield),
+with no agent account. They use disposable folders, keep their windows
+off-screen, and leave screenshots and logs in `.local/desktop`. Set `NAGI_EXE`
+to test another build. The agent in these tests is a simulation
 (`tests/desktop/simulated-claude-cli`), so they do not prove that a real
 provider works.
 

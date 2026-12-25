@@ -18,23 +18,24 @@ native WebView2 surface, positioned beside the interface by the core.
 
 Each area has one owner at a time. Shared files change through integration.
 
-| Area                   | Interface                                              | Native core                                         |
-| ---------------------- | ------------------------------------------------------ | --------------------------------------------------- |
-| Shell, greeting, brand | `src/features/shell`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `recover.rs`                   |
-| New tab                | `src/features/newtab`                                  | `newtab/`                                           |
-| Side rail of apps      | `src/features/apps`                                    | `apps*`                                             |
-| Themes                 | `src/features/themes`, `src/lib/theme.ts`              | `themes.rs`                                         |
-| Settings               | `src/features/settings`                                | `prefs.rs`, `site.rs`                               |
-| Browser and storage    | `src/features/browser`                                 | `browser*`, `store/`, `workspace.rs`, `migrations/` |
-| Conversation           | `src/features/conversation`, `src/features/markdown`   | `agent/`                                            |
-| Notebook               | `src/features/notebook`                                | `notes/`                                            |
-| Research               | `src/features/research`                                | `research/`                                         |
-| Build tools            | `src/features/build`                                   | `files`, `git`, `terminal`, `preview`, `job.rs`     |
-| Integration            | `src/lib`, `src/App.tsx`, manifests, CI                | `lib.rs`, `error.rs`, `main.rs`                     |
+| Area                 | Interface                                                                  | Native core                                                    |
+| -------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Shell, greeting, sky | `src/features/shell`, `src/features/sky`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `menu.rs`, `recover.rs`                   |
+| New tab              | `src/features/newtab`                                                      | `newtab/`                                                      |
+| Side rail of apps    | `src/features/apps`                                                        | `apps*`                                                        |
+| Themes               | `src/features/themes`, `src/lib/theme.ts`                                  | `themes.rs`                                                    |
+| Settings             | `src/features/settings`                                                    | `prefs.rs`, `site.rs`                                          |
+| Browser and shield   | `src/features/browser`                                                     | `browser*`, `shield/`, `store/`, `workspace.rs`, `migrations/` |
+| Conversation         | `src/features/conversation`, `src/features/markdown`                       | `agent/`                                                       |
+| Notebook             | `src/features/notebook`                                                    | `notes/`                                                       |
+| Research             | `src/features/research`                                                    | `research/`                                                    |
+| Build tools          | `src/features/build`                                                       | `files`, `git`, `terminal`, `preview`, `job.rs`                |
+| Integration          | `src/lib`, `src/App.tsx`, manifests, CI                                    | `lib.rs`, `error.rs`, `main.rs`                                |
 
 `src/lib/contracts.ts` lists every command and event that crosses the boundary.
 Interface colour, typography, corner radii and motion come from
-`src/styles/tokens.css`, `src/styles/base.css` and `src/styles/motion.css`.
+`src/styles/tokens.css`, `src/styles/base.css`, `src/styles/motion.css`, and
+shared menu tokens in `src/ui/ui.css`.
 
 ## The window
 
@@ -55,6 +56,19 @@ Pages are native surfaces, so CSS cannot round them. `frame/corners.rs` lays fou
 small windows in the desk's colour over a page's corners, cut to the curve the
 interface reports. They are placed together with the page, so they stay on it
 while a panel is dragged.
+
+## Layout and menus
+
+Tabs (left, right or top), the app rail (left or right), Ask Nagi and Notebook
+can each be positioned independently (`src/lib/prefs/frame.ts`, `LayoutSettings`,
+and the right-click menu on the sidebar or tab strip in `layout-menu.ts`). Ask
+and Notebook open together when placed on opposite sides; the page keeps its
+minimum width first.
+
+Nagi draws one unified menu family (`src/ui/Menu.tsx`, `src/ui/ui.css`,
+`src-tauri/src/menu.rs`) for toolbar menus, tab/sidebar context menus, selects,
+submenus, and right-clicks on web pages while preserving website-owned menus and
+native OS dialogs.
 
 If WebView2 loses the process that draws the interface, `recover.rs` hides the
 pages and loads the interface again, at most three times in a minute. Pages,
@@ -85,18 +99,26 @@ there. Turning the wheel with Ctrl held is WebView2's own, and Nagi remembers
 what came of it (`browser/tools.rs`). While an app or a PDF has the keyboard,
 the keys for finding and zooming go to WebView2.
 
-## New tab and themes
+## Start screen, new tab and themes
 
-The new tab is a grid of widgets you choose. Its layout, clock and backdrop are
-settings like any other, and Customize changes the real page as you look at it. Weather
-comes from Open-Meteo, asked by the core and only when you add that widget and
-name a place.
+The start screen carries a living sky (`src/features/sky/`) that follows dawn,
+day, dusk, night (with stars and the moon phase), and local weather when a place
+is chosen. `frame/seen.rs` pauses animation when the window is hidden or
+minimized.
+
+The new tab is a grid of widgets you choose. Its layout, clock and backdrop
+(including the living sky) are settings like any other, and Customize changes
+the real page as you look at it. Weather for both the new-tab widget and the
+start screen comes from Open-Meteo, asked by the core only when you name a
+place.
 
 A theme is a small JSON file: a name, light or dark, eleven colours and up to
 three more for the new tab. It holds no CSS, addresses or scripts.
 `src/lib/theme.ts` refuses a file with anything else in it, and corrects colours
 that would make text too pale to read. The core only opens the one file you pick,
-up to 64 KB.
+up to 64 KB. Seasonal holiday presets (Christmas Morning and Christmas Eve) are
+offered in the theme picker from 1 December to 6 January without switching
+anyone automatically.
 
 ## One conversation, three modes
 

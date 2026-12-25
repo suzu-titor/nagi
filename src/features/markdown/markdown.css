@@ -118,6 +118,17 @@
 .md-cite[data-open] {
   box-shadow: inset 0 -2px 0 var(--marked-edge);
 }
+
+@media (forced-colors: active) {
+  .md a:not(.md-cite) {
+    color: LinkText;
+  }
+  .md code,
+  .md pre,
+  .md-cite {
+    border: 1px solid;
+  }
+}
 .md .md-cite-missing {
   color: var(--ink-3);
   font-size: var(--text-s);

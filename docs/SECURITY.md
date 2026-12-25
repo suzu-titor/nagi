@@ -94,9 +94,11 @@ agent. This page says what keeps them apart, and what does not.
     pages of Google, Microsoft and Apple, and payment pages of PayPal and
     Stripe, stay open.
 - **Weather and the start screen's sky** ask Open-Meteo only when you choose a
-  place: it gets the place name you type and that place's coordinates, the units
-  you chose, and returns the current weather and five days of highs and lows.
-  Nagi never asks Windows or an IP address where you are.
+  place: place search sends the name you type, and the forecast request sends
+  those coordinates, your chosen units, `timezone=auto`, and requests current
+  temperature, apparent temperature, humidity, wind speed, weather code,
+  day/night flag, and five days of daily highs, lows and weather codes. Nagi
+  never asks Windows or an IP address where you are.
 
 ## What Nagi does not protect against
 

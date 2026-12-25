@@ -981,10 +981,12 @@
 /* The system's own colours drop every fill and shadow, so edges and choices are drawn. */
 @media (forced-colors: active) {
   .sheet,
-  .sh-address:not([data-receded]) {
+  .sh-address:not([data-receded]),
+  .sh-suggest {
     border: 1px solid;
   }
-  .sb-row[data-current] {
+  .sb-row[data-current],
+  .sh-suggest-row[aria-selected="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
