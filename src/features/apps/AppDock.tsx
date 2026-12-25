@@ -7,6 +7,7 @@ import { AddApp } from "./AddApp";
 import { AppPanel } from "./AppPanel";
 import { AppRail } from "./AppRail";
 import "./apps.css";
+import { knownApp } from "./catalogue";
 import { panelFit } from "./model";
 import { appById, apps, changeApp, closePanel, openId, panel } from "./state";
 
@@ -85,7 +86,7 @@ export function AppDock(props: {
             if (chosen !== undefined && open) changeApp(open, { width: Math.round(chosen) });
             setDragging(undefined);
           }}
-          onReset={() => setDragging(APP_WIDTH.start)}
+          onReset={() => setDragging(knownApp(app()?.known ?? null)?.width ?? APP_WIDTH.start)}
         />
       </div>
     </Show>

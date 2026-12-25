@@ -15,8 +15,10 @@ const fresh = (id: string, known: string | null, title: string, url: string): Si
   icon: null,
 });
 
-export const fromCatalogue = (app: KnownApp, id: string): SideApp =>
-  fresh(id, app.key, app.title, app.url);
+export const fromCatalogue = (app: KnownApp, id: string): SideApp => ({
+  ...fresh(id, app.key, app.title, app.url),
+  width: app.width ?? APP_WIDTH.start,
+});
 
 /** An app from an address someone typed, or null when it is not a web address. */
 export function fromAddress(text: string, id: string): SideApp | null {

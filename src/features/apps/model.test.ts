@@ -106,9 +106,9 @@ describe("the panel's width", () => {
 });
 
 describe("the saved rail", () => {
-  it("starts hidden and empty", () => {
+  it("starts on screen and empty", () => {
     expect(normalizeApps(undefined)).toEqual({
-      shown: false,
+      shown: true,
       side: "left",
       autoHide: false,
       items: [],

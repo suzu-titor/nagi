@@ -30,7 +30,7 @@ export interface Apps {
   items: SideApp[];
 }
 
-export const APPS: Apps = { shown: false, side: "left", autoHide: false, items: [] };
+export const APPS: Apps = { shown: true, side: "left", autoHide: false, items: [] };
 
 export const APP_WIDTH = { min: 320, max: 900, start: 420 } as const;
 /** The rail holds this many, so that each keeps a readable target and Ctrl+Alt+digits mean something. */
