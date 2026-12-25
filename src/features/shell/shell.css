@@ -88,7 +88,7 @@
 }
 /* A native page is always square, so it is inset just enough to stay inside the bend. */
 .sh-half[data-page] {
-  background: light-dark(var(--raised), var(--surface));
+  background: light-dark(var(--raised), var(--chrome));
 }
 .sh-half[data-page] > .sh-half-body:first-child {
   padding: min(var(--page-inset), max(var(--left), var(--right)))

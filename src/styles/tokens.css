@@ -131,7 +131,8 @@
   --text-m: 13px;
   --text-l: 15px;
   /* Replies and notes, which are read rather than scanned. */
-  --read: 15px / 1.65 var(--font-ui);
+  --read-weight: 400;
+  --read: var(--read-weight) 15px / 1.65 var(--font-ui);
   --space: 4px;
   /*
    * Radii by role. An inner radius is the outer one less the padding between them, so a menu
@@ -184,6 +185,8 @@
   --marked-ink: #fff6d9;
   --marked-edge: #d9b54a;
   --said: #2b2b2a;
+  /* Light letters on a dark page spread, so the same weight reads heavier. */
+  --read-weight: 360;
   --paper-edge: #b9b5aa;
   --paper-line: #7d796f;
   --book-shadow: 0 1px 1px rgb(0 0 0 / 0.5), 0 3px 6px rgb(0 0 0 / 0.35);
