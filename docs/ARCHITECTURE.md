@@ -57,13 +57,13 @@ Build lists the conversations of every project. One command, `rail_load`, reads
 them all, and the interface reads them again when a run changes. What a row says
 is worked out from the runs each time, never stored:
 
-| Word on the row   | When                                                            |
-| ----------------- | --------------------------------------------------------------- |
-| Needs permission  | A request of the conversation or a helper waits for an answer   |
-| Has a question    | See the rule below                                              |
-| Working, Waiting  | A run is live, or waits for a free place                        |
+| Word on the row   | When                                                              |
+| ----------------- | ----------------------------------------------------------------- |
+| Needs permission  | A request of the conversation or a helper waits for an answer     |
+| Has a question    | See the rule below                                                |
+| Working, Waiting  | A run is live, or waits for a free place                          |
 | Changes to review | A finished build has changes that are neither added nor discarded |
-| Failed, Cut off   | The last run failed, or Nagi closed while it worked             |
+| Failed, Cut off   | The last run failed, or Nagi closed while it worked               |
 
 **The question rule.** A conversation has a question if its last run is a build
 that ended well, and the last thing the agent said ends in a question mark.
