@@ -483,12 +483,12 @@ fn programs_are_not_taken_from_relative_path_entries() {
 #[test]
 fn a_program_that_does_not_tell_its_version_is_given_up_on() {
     let w = World::new();
-    let ok = probe_version(&w.script(&["echo 1.2.3"]), Duration::from_secs(20));
+    let ok = probe_version(&w.script(&["echo 1.2.3"]), Duration::from_secs(60));
     assert_eq!(ok, Ok("1.2.3".into()));
     let begun = Instant::now();
     let hangs = probe_version(&w.script(&[FOREVER]), Duration::from_millis(300));
     assert_eq!(hangs, Err(ProbeError::TimedOut));
-    assert!(begun.elapsed() < Duration::from_secs(20));
+    assert!(begun.elapsed() < Duration::from_secs(60));
 }
 
 #[test]

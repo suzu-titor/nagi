@@ -680,6 +680,15 @@ fn written_by<'a>(into: impl Into<Checkout<'a>>, patch: &[u8]) -> Result<HashSet
         .collect())
 }
 
+/// Whether a patch moves a project inside the project, such as a submodule, to another commit.
+fn moves_inner_project(patch: &[u8]) -> bool {
+    let heads: [&[u8]; 3] = [b"index ", b"new file mode ", b"deleted file mode "];
+    // Lines of a file's text start with a space, "+" or "-".
+    patch
+        .split(|b| *b == b'\n')
+        .any(|line| line.ends_with(b" 160000") && heads.iter().any(|h| line.starts_with(h)))
+}
+
 /// Both sides already have the same file, or both have none.
 fn same_file(a: &Path, b: &Path) -> bool {
     let size = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.is_file(), m.len()));
@@ -911,6 +920,14 @@ pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String
     };
     if open.is_empty() {
         return Ok(());
+    }
+    // Git says that it applied this and changes nothing.
+    if moves_inner_project(&patch) {
+        let inner = |p: &&&str| copy.root.join(p).is_dir() || root.join(p).is_dir();
+        let name = open.iter().find(inner).unwrap_or(&"One of these");
+        return Err(AppError::Unavailable(format!(
+            "{name} is a Git project of its own, which Nagi cannot add. Leave it out and add the rest."
+        )));
     }
     // A setting Nagi does not know of could name other files in the patch, and
     // Git would write to those without a word.
@@ -1421,6 +1438,39 @@ mod tests {
         accept(&r.root, &s, &["src/a.txt".into()]).unwrap();
         assert_eq!(text(r.root.join("a.txt")), "same-original\n");
         assert_eq!(text(r.root.join("src/a.txt")), "nested-agent\n");
+    }
+
+    #[test]
+    fn a_project_inside_the_project_is_refused_by_name() {
+        let r = repo();
+        let start = |at: &Path, words: &str| {
+            fs::create_dir_all(at).unwrap();
+            fs::write(at.join("c.txt"), words).unwrap();
+            git(at, &["init", "-q"]).unwrap();
+            git(at, &["add", "."]).unwrap();
+            let who = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
+            git(at, &[&who[..], &["commit", "-qm", "inner"]].concat()).unwrap();
+        };
+        start(&r.root.join("inner"), "old\n");
+        git(&r.root, &["add", "inner"]).unwrap();
+        git(&r.root, &["commit", "-qm", "with a submodule"]).unwrap();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        start(&s.root.join("inner"), "new\n");
+        // Text that only looks like Git's words about one.
+        let looks = "index 1..2 160000\n";
+        fs::write(s.root.join("a.txt"), looks).unwrap();
+
+        let listed = proposal_files(&s).unwrap();
+        assert_eq!(
+            listed.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+            ["a.txt", "inner"]
+        );
+        let both = ["a.txt", "inner"].map(String::from);
+        let e = accept(&r.root, &s, &both).unwrap_err().to_string();
+        assert!(e.starts_with("inner is a Git project of its own"), "{e}");
+        assert_eq!(text(r.root.join("a.txt")), "one\ntwo\nthree\n");
+        accept(&r.root, &s, &both[..1]).unwrap();
+        assert_eq!(text(r.root.join("a.txt")), looks);
     }
 
     /// Settings a person or a project may have, one at a time.
