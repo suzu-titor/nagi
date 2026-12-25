@@ -198,6 +198,7 @@ part("modes", async ({ run, docs, ui, step }) => {
   await step("a research becomes a Build task that is not sent", async () => {
     const started = run.agent("run").length;
     const before = (await list()).length;
+    const earlier = (await ui.thread(project.id, "build"))?.thread.id;
     await ui.talkDo("Make a Build task");
     await ui.box("Build").waitFor();
     await ui
@@ -206,7 +207,10 @@ part("modes", async ({ run, docs, ui, step }) => {
       .waitFor();
     assert.equal(run.agent("run").length, started);
     await until(async () => (await list()).length === before + 1, "a conversation of its own");
-    const made = await ui.thread(project.id, "build");
+    const made = await until(async () => {
+      const open = await ui.thread(project.id, "build");
+      return open && open.thread.id !== earlier && open;
+    }, "Build's new conversation to be saved");
     assert.equal(made.thread.origin, "build");
     assert.equal(made.runs.length, 0);
     const brief = await until(
