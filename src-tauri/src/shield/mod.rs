@@ -154,10 +154,8 @@ impl Shield {
     pub fn note_page(&self, tab_id: &str, url: &str) {
         let mut pages = self.pages.write().unwrap_or_else(|e| e.into_inner());
         let entry = pages.entry(tab_id.to_owned()).or_default();
-        if entry.url != url {
-            entry.url = url.to_owned();
-            entry.blocked = 0;
-        }
+        entry.url = url.to_owned();
+        entry.blocked = 0;
     }
 
     pub fn note_block(&self, tab_id: &str) -> u32 {

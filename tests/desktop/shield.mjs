@@ -72,9 +72,17 @@ part("shield", async ({ run, ui, step }) => {
         workspaceId: (await run.app.invoke("workspace_list"))[0].id,
       });
       const tab = tabs.find((t) => t.url.startsWith(siteOrigin) || t.url.startsWith(site.origin));
-      await run.app.invoke("browser_reload", { id: tab.id });
-      const page = await run.app.page(async (p) => (await p.title()) === "News", "the news page");
-      await until(async () => page.evaluate(() => window.adLoaded === true), "the ad script");
+      await run.app.invoke("browser_navigate", { id: tab.id, url: `${siteOrigin}/?again=1` });
+      await until(async () => {
+        for (const p of await run.app.pages()) {
+          try {
+            if (await p.evaluate(() => window.adLoaded === true)) return true;
+          } catch {
+            /* the page may still be loading */
+          }
+        }
+        return false;
+      }, "the ad script");
     });
   } finally {
     ads.close();

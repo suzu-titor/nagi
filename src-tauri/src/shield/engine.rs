@@ -121,11 +121,13 @@ impl Compiled {
   var css = {css_json};
   var apply = function(){{
     if (!css) return;
-    var s = document.getElementById("css");
+    var root = document.documentElement;
+    if (!root) return;
+    var s = document.getElementById("css-hide");
     if (!s) {{
       s = document.createElement("style");
-      s.id = "css";
-      (document.documentElement || document.head || document).appendChild(s);
+      s.id = "css-hide";
+      (document.head || root).appendChild(s);
     }}
     s.textContent = css;
   }};

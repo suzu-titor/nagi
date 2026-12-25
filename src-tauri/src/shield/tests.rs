@@ -286,6 +286,7 @@ fn cosmetic_script_hides_ad_frames_and_names_nobody() {
     assert!(script.contains("iframe[src*=\"doubleclick.net\"]") || script.contains("doubleclick"));
     assert!(!script.to_lowercase().contains("nagi"));
     assert!(!script.contains("postMessage"));
+    assert!(!script.contains("postMessage"));
     assert!(!script.contains("chrome.webview"));
 }
 

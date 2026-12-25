@@ -58,6 +58,10 @@ unsafe fn inject(app: &AppHandle, id: &str, core: &ICoreWebView2, url: &str) {
     let Some(shield) = app.try_state::<Shield>() else {
         return;
     };
+    if let Some(old) = SCRIPTS.with(|m| m.borrow_mut().remove(id)) {
+        let wide = HSTRING::from(old);
+        let _ = core.RemoveScriptToExecuteOnDocumentCreated(PCWSTR(wide.as_ptr()));
+    }
     if !shield.on() {
         return;
     }
@@ -67,10 +71,6 @@ unsafe fn inject(app: &AppHandle, id: &str, core: &ICoreWebView2, url: &str) {
         }
     }
     let script = shield.engine().page_script(url);
-    if let Some(old) = SCRIPTS.with(|m| m.borrow_mut().remove(id)) {
-        let wide = HSTRING::from(old);
-        let _ = core.RemoveScriptToExecuteOnDocumentCreated(PCWSTR(wide.as_ptr()));
-    }
     let core = core.clone();
     let id = id.to_owned();
     let wide = HSTRING::from(script);
@@ -118,8 +118,17 @@ unsafe fn decide(
         return Ok(());
     }
 
-    let origin = crate::site::normalize_origin(if source.is_empty() { &url } else { &source })
-        .unwrap_or_default();
+    let page_url = {
+        let noted = shield.page(id).url;
+        if !noted.is_empty() {
+            noted
+        } else if !source.is_empty() {
+            source.clone()
+        } else {
+            url.clone()
+        }
+    };
+    let origin = crate::site::normalize_origin(&page_url).unwrap_or_default();
     if !origin.is_empty() && !shield.site_blocked(&origin) {
         return Ok(());
     }
@@ -193,7 +202,7 @@ unsafe fn answer(
     let env = core.cast::<ICoreWebView2_2>()?.Environment()?;
     let stream = SHCreateMemStream(Some(body));
     let headers = HSTRING::from(format!(
-        "Content-Type: {mime}\r\nAccess-Control-Allow-Origin: *"
+        "Content-Type: {mime}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *"
     ));
     let response =
         env.CreateWebResourceResponse(stream.as_ref(), status, w!("OK"), PCWSTR(headers.as_ptr()))?;
