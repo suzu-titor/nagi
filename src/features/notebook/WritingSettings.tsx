@@ -74,7 +74,7 @@ export function WritingSettings() {
       </Show>
       <Group title="Pages">
         <Choice
-          label="Font"
+          label="Notebook font"
           also="typeface serif sans editor writing"
           value={writing().font}
           options={FONTS}

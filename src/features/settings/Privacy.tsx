@@ -45,7 +45,7 @@ export function PrivacySettings() {
   const level = () => LEVELS.find((l) => l.value === privacy().tracking) ?? LEVELS[2];
   return (
     <>
-      <Group title="History">
+      <Group title="Browsing data">
         <Toggle
           label="Keep history"
           note="The pages you visit in tabs are listed on this computer."
@@ -64,8 +64,6 @@ export function PrivacySettings() {
         <Row label="Your history" also="visited pages search delete">
           <Button onClick={() => openSettings("privacy", "history")}>Show history</Button>
         </Row>
-      </Group>
-      <Group title="Clearing">
         <Row
           label="Clear browsing data"
           also="delete remove cookies cache history downloads"
@@ -81,7 +79,7 @@ export function PrivacySettings() {
           set={(clearOnClose) => void saveSection("privacy", { clearOnClose })}
         />
       </Group>
-      <Group title="Tracking">
+      <Group title="Sites">
         <Choice
           label="Tracking prevention"
           note={level()?.note}
@@ -90,8 +88,6 @@ export function PrivacySettings() {
           options={LEVELS}
           set={(tracking) => void saveSection("privacy", { tracking })}
         />
-      </Group>
-      <Group title="Permissions">
         <Row
           label="Site permissions"
           note="What sites may do, such as use the camera or show notifications."

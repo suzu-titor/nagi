@@ -153,6 +153,7 @@ export function KeyboardSettings() {
                 </Button>
               </Show>
               <Button
+                kind="quiet"
                 data-change
                 data-size="small"
                 aria-label={`Change the keys for ${props.action.label}`}

@@ -103,47 +103,47 @@ export function ThemeSettings() {
         <WindowPreview theme={shownTheme()} look={look()} words />
         <Side base="light" />
         <Side base="dark" />
-      </Group>
-      <Group title="Your themes">
-        <ul class="th-own">
-          <For
-            each={customThemes()}
-            fallback={
-              <li class="th-empty">
-                None yet. Start from the theme you are wearing, or import a file.
-              </li>
-            }
-          >
-            {(theme) => (
-              <li data-setting={`${theme.name} own theme`}>
-                <button type="button" class="th-own-name" onClick={() => void chooseTheme(theme)}>
-                  <WindowPreview theme={theme} look={look()} />
-                  <span>{theme.name}</span>
-                  <small>{theme.base === "dark" ? "Dark" : "Light"}</small>
-                </button>
-                <For
-                  each={[
-                    { word: "Edit", run: () => edit(theme) },
-                    { word: "Duplicate", run: () => void duplicateTheme(theme) },
-                    { word: "Export", run: () => void report(() => exportTheme(theme)) },
-                    { word: "Delete", run: () => void deleteTheme(theme) },
-                  ]}
-                >
-                  {(action) => (
-                    <Button
-                      kind="quiet"
-                      data-size="small"
-                      aria-label={`${action.word} ${theme.name}`}
-                      onClick={action.run}
+        <Show when={customThemes().length}>
+          <div class="st-row" data-wide>
+            <span class="st-name">Your themes</span>
+            <ul class="th-own" aria-label="Your themes">
+              <For each={customThemes()}>
+                {(theme) => (
+                  <li data-setting={`${theme.name} own theme`}>
+                    <button
+                      type="button"
+                      class="th-own-name"
+                      onClick={() => void chooseTheme(theme)}
                     >
-                      {action.word}
-                    </Button>
-                  )}
-                </For>
-              </li>
-            )}
-          </For>
-        </ul>
+                      <WindowPreview theme={theme} look={look()} />
+                      <span>{theme.name}</span>
+                      <small>{theme.base === "dark" ? "Dark" : "Light"}</small>
+                    </button>
+                    <For
+                      each={[
+                        { word: "Edit", run: () => edit(theme) },
+                        { word: "Duplicate", run: () => void duplicateTheme(theme) },
+                        { word: "Export", run: () => void report(() => exportTheme(theme)) },
+                        { word: "Delete", run: () => void deleteTheme(theme) },
+                      ]}
+                    >
+                      {(action) => (
+                        <Button
+                          kind="quiet"
+                          data-size="small"
+                          aria-label={`${action.word} ${theme.name}`}
+                          onClick={action.run}
+                        >
+                          {action.word}
+                        </Button>
+                      )}
+                    </For>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        </Show>
         <div class="th-actions" data-setting="make create import export share theme file nagitheme">
           <Button
             icon="edit"
@@ -155,9 +155,12 @@ export function ThemeSettings() {
           <Button icon="folder" onClick={() => void report(importTheme)}>
             Import a theme
           </Button>
-          <Button kind="quiet" onClick={() => void report(() => exportTheme(chosenTheme()))}>
-            Export {chosenTheme().name}
-          </Button>
+          {/* A theme of your own has this word in the list above. */}
+          <Show when={!customThemes().some((t) => t.id === chosenTheme().id)}>
+            <Button kind="quiet" onClick={() => void report(() => exportTheme(chosenTheme()))}>
+              Export {chosenTheme().name}
+            </Button>
+          </Show>
         </div>
         <Show when={outcome()}>
           {(o) => (

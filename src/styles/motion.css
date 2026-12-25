@@ -121,9 +121,14 @@
   animation: ui-drop-in var(--t-pop) var(--ease);
 }
 
+/* Cards that hang from the bar grow from what they hang from. */
 .se-ask {
-  transform-origin: top left;
-  animation: ui-pop-in var(--t-pop) var(--ease-out);
+  transform-origin: top center;
+  animation: ui-pop-in var(--t-pop) var(--ease);
+}
+.dl-pop {
+  transform-origin: top right;
+  animation: ui-pop-in var(--t-pop) var(--ease);
 }
 /* The mark on the setting a search led to fades away. */
 .se-column [data-setting]::before {

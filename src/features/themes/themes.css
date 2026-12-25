@@ -177,6 +177,10 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* The little windows and their names begin where the words above them begin. */
+.th-themes {
+  margin-left: -4px;
+}
 .th-themes button {
   display: flex;
   flex-direction: column;
@@ -209,7 +213,6 @@
 }
 .th-label {
   max-width: 92px;
-  padding-left: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -231,6 +234,7 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
+  margin-left: -4px;
   padding: 6px 4px;
   border-radius: var(--radius-s);
   text-align: left;
@@ -270,10 +274,6 @@
   white-space: nowrap;
 }
 .th-own-name small {
-  color: var(--ink-3);
-  font-size: var(--text-s);
-}
-.th-empty {
   color: var(--ink-3);
   font-size: var(--text-s);
 }
