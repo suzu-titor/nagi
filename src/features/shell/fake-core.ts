@@ -136,6 +136,7 @@ class Core {
     this.made += 1;
     const thread = { id: `thread-${this.made}`, workspaceId, title } as Thread;
     Object.assign(thread, { temporary: workspaceId === "browsing", parentThreadId: null, origin });
+    thread.createdAt = 1;
     const entry: Entry = { thread, draft: writing(), runs: [], copiedFrom: null };
     this.threads.push(entry);
     return entry;
@@ -279,7 +280,7 @@ class Core {
       ...{ provider: args.provider, model: null, text: args.text, context: args.context },
       ...{ workspaceId: entry.thread.workspaceId, earlier: args.earlier, state: "running" },
       ...{ message: null, transcript: [], approvals: [], seq: 0, review: "none" },
-      ...{ reported: false, acceptedPaths: [], queuedAt: 1, startedAt: 1, endedAt: null },
+      ...{ reported: false, acceptedPaths: [], queuedAt: 2, startedAt: 2, endedAt: null },
     } as unknown as AgentRun;
     entry.runs.push(run);
     return run.id;

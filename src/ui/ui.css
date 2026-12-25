@@ -168,11 +168,10 @@
 /* Something waits for the person behind an option. */
 .ui-segment-mark {
   flex: none;
-  width: 5px;
-  height: 5px;
-  margin: 0 -1px 0 -1px;
+  /* A border, because forced colours take a background away. */
+  border: 2.5px solid;
+  margin: 0 -1px;
   border-radius: 50%;
-  background: currentColor;
 }
 .ui-segmented[data-stacked] button {
   flex: 1 1 0;

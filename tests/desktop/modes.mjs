@@ -120,6 +120,8 @@ part("modes", async ({ run, docs, ui, step }) => {
     await goes("Browse");
     await heading(ASKED).waitFor();
     await goes("Research");
+    // The home of Research always starts without a panel beside it.
+    await ui.showConversation();
     await heading(RESEARCHED).waitFor();
     await until(async () => (await ui.box().inputValue()) === "Not sent yet", "the draft");
     assert.equal(run.agent("run").length, started, "nothing runs by itself");
@@ -189,7 +191,7 @@ part("modes", async ({ run, docs, ui, step }) => {
       [docs.guide],
     );
     assert.equal(docs.asked.length, asked, "no page was fetched");
-    await heading(ASKED).waitFor();
+    await button(ASKED, page().getByRole("complementary", { name: "Ask Nagi" })).waitFor();
     await run.shot("the research it became");
   });
 

@@ -436,6 +436,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
           })),
       );
       const { id: source, title, workspaceId: place } = from.thread;
+      made.thread.createdAt = Date.now();
       made.copiedFrom = { threadId: source, workspaceId: place, title };
       changed(made.thread.id);
       return made.thread;

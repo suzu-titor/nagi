@@ -135,6 +135,9 @@ describe("copying, moving and starting something from it", () => {
     const back = () => document.querySelector<HTMLButtonElement>(".cv-copied button");
     await waitFor(() => expect(back()?.textContent).toBe("Why tides differ"));
     expect(core.named("ask_start")).toEqual([]);
+    // The line stands where the copied messages end.
+    const last = [...document.querySelectorAll(".cv-run")].at(-1);
+    expect(last?.nextElementSibling?.className).toBe("cv-copied");
     fireEvent.click(back() as HTMLButtonElement);
     await waitFor(() => expect(threadId()).toBe(id));
     expect(session.layout).toBe("research");
