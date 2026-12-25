@@ -18,19 +18,19 @@ native WebView2 surface, positioned beside the interface by the core.
 
 Each area has one owner at a time. Shared files change through integration.
 
-| Area                            | Interface                                              | Native core                                         |
-| ------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
-| Shell, greeting, brand          | `src/features/shell`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `recover.rs`                   |
-| New tab                         | `src/features/newtab`                                  | `newtab/`                                           |
-| Side rail of apps               | `src/features/apps`                                    | `apps*`                                             |
-| Themes                          | `src/features/themes`, `src/lib/theme.ts`              | `themes.rs`                                         |
-| Settings                        | `src/features/settings`                                | `prefs.rs`, `site.rs`                               |
-| Browser and storage             | `src/features/browser`                                 | `browser*`, `store/`, `workspace.rs`, `migrations/` |
-| Conversation                    | `src/features/conversation`, `src/features/markdown`   | `agent/`                                            |
-| Notebook                        | `src/features/notebook`                                | `notes/`                                            |
-| Research                        | `src/features/research`                                | `research/`                                         |
-| Build tools                     | `src/features/build`                                   | `files`, `git`, `terminal`, `preview`, `job.rs`     |
-| Integration                     | `src/lib`, `src/App.tsx`, manifests, CI                | `lib.rs`, `error.rs`, `main.rs`                     |
+| Area                   | Interface                                              | Native core                                         |
+| ---------------------- | ------------------------------------------------------ | --------------------------------------------------- |
+| Shell, greeting, brand | `src/features/shell`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `recover.rs`                   |
+| New tab                | `src/features/newtab`                                  | `newtab/`                                           |
+| Side rail of apps      | `src/features/apps`                                    | `apps*`                                             |
+| Themes                 | `src/features/themes`, `src/lib/theme.ts`              | `themes.rs`                                         |
+| Settings               | `src/features/settings`                                | `prefs.rs`, `site.rs`                               |
+| Browser and storage    | `src/features/browser`                                 | `browser*`, `store/`, `workspace.rs`, `migrations/` |
+| Conversation           | `src/features/conversation`, `src/features/markdown`   | `agent/`                                            |
+| Notebook               | `src/features/notebook`                                | `notes/`                                            |
+| Research               | `src/features/research`                                | `research/`                                         |
+| Build tools            | `src/features/build`                                   | `files`, `git`, `terminal`, `preview`, `job.rs`     |
+| Integration            | `src/lib`, `src/App.tsx`, manifests, CI                | `lib.rs`, `error.rs`, `main.rs`                     |
 
 `src/lib/contracts.ts` lists every command and event that crosses the boundary.
 Interface colour, typography, corner radii and motion come from
