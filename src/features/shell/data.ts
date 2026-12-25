@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createSignal } from "solid-js";
 import { reconcile } from "solid-js/store";
 import {
   saveSession,
@@ -16,7 +16,6 @@ import {
 import type { Bookmark, PanelState, Settings, Shortcut, Workspace } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
-import { crossfade } from "../../ui/motion";
 import { endPreview } from "../build";
 import { sortTabs } from "./reorder";
 
@@ -154,46 +153,4 @@ export async function setTrusted(target: Workspace, trusted: boolean): Promise<b
   // The core has stopped the preview with the project's builds, so its page goes too.
   if (!trusted && workspace()?.id === updated.id) await endPreview();
   return true;
-}
-
-/** Keeps the document's theme and transparency in step with settings and Windows. */
-export function useAppearance(): void {
-  const dark = matchMedia("(prefers-color-scheme: dark)");
-  const solid = matchMedia("(prefers-reduced-transparency: reduce)");
-  const [system, setSystem] = createSignal({ dark: dark.matches, solid: solid.matches });
-  const update = () => setSystem({ dark: dark.matches, solid: solid.matches });
-  dark.addEventListener("change", update);
-  solid.addEventListener("change", update);
-  onCleanup(() => {
-    dark.removeEventListener("change", update);
-    solid.removeEventListener("change", update);
-  });
-  let apply = () => {};
-  /** The theme on screen, once the settings have said what it is. */
-  let shown: string | undefined;
-  createEffect(() => {
-    const root = document.documentElement;
-    const choice = settings()?.theme ?? "system";
-    const theme = choice === "system" ? (system().dark ? "dark" : "light") : choice;
-    const solidly = settings()?.reduceTransparency || system().solid;
-    // The title bar continues whatever is at the top of the window.
-    const sky = (settings()?.greeting ?? "sky") === "sky";
-    const [bar, ink] = workspace()
-      ? ["--chrome", "--ink"]
-      : [sky ? "--sky-top" : "--page", "--page-ink"];
-    // A crossfade calls back later, by when this may have run again.
-    apply = () => {
-      root.dataset.theme = theme;
-      root.toggleAttribute("data-solid", solidly);
-      const style = getComputedStyle(root);
-      const colour = (name: string) =>
-        Number.parseInt(style.getPropertyValue(name).trim().slice(1), 16);
-      const dark = theme === "dark";
-      void call("app_appearance", { dark, bar: colour(bar), ink: colour(ink) }).catch(() => {});
-    };
-    const changed = shown !== undefined && shown !== theme;
-    if (settings()) shown = theme;
-    if (changed) crossfade(() => apply());
-    else apply();
-  });
 }

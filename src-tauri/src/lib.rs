@@ -13,6 +13,7 @@ pub mod preview;
 pub mod site;
 pub mod store;
 pub mod terminal;
+pub mod themes;
 pub mod workspace;
 
 use std::{
@@ -223,7 +224,6 @@ pub fn run() {
             notes::note_delete,
             notes::note_restore,
             notes::note_export,
-            // Native browser services (K)
             prefs::app_startup,
             history::history_list,
             history::history_suggest,
@@ -247,6 +247,8 @@ pub fn run() {
             site::default_browser_register,
             site::default_browser_unregister,
             site::default_browser_open_settings,
+            themes::theme_import,
+            themes::theme_export,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.

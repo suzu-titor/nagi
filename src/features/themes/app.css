@@ -1,0 +1,70 @@
+/*
+ * The little a theme and a look change inside parts that other features draw.
+ */
+.sb {
+  background: var(--sidebar);
+}
+
+/*
+ * Compact and roomy. Rows and lists take or give --row-step on top of their usual
+ * height. Nothing here applies at the usual density, so each part keeps its own
+ * numbers. A test fails if one of these classes is no longer used anywhere.
+ */
+:root[data-density]:not([data-density="regular"]) {
+  .sb-row,
+  .nb-back {
+    height: calc(32px + var(--row-step));
+  }
+  .bw-threads .sb-row[data-two] {
+    height: auto;
+    min-height: calc(48px + var(--row-step));
+  }
+  .nb-back {
+    min-height: calc(32px + var(--row-step));
+  }
+  .nb-row {
+    min-height: calc(32px + var(--row-step));
+    line-height: calc(32px + var(--row-step));
+  }
+  .ui-menu button {
+    height: calc(34px + var(--row-step));
+  }
+  .ui-select option {
+    min-height: calc(34px + var(--row-step));
+  }
+  .ui-palette-row {
+    height: calc(36px + var(--row-step));
+  }
+  .sh-suggest-row {
+    height: calc(34px + var(--row-step));
+  }
+  .gr-row {
+    min-height: calc(36px + var(--row-step));
+  }
+  .pa-row {
+    min-height: calc(34px + var(--row-step));
+  }
+  .lib-row {
+    height: calc(60px + var(--row-step) * 2);
+  }
+  .build-file {
+    height: calc(28px + var(--row-step) / 2);
+  }
+  .diff summary {
+    min-height: calc(28px + var(--row-step) / 2);
+  }
+}
+
+/* A theme's gradient on the new tab page. Weighs nothing, so the page's own rules win. */
+:where(:root[data-backdrop]) :where(.nt) {
+  background: var(--backdrop);
+  /* Or it would square off the sheet it lies on. */
+  border-radius: inherit;
+  corner-shape: inherit;
+}
+/* Words lying on it take the one ink that reads on every colour of the gradient. */
+:where(:root[data-backdrop]) :where(.nt-clock, .nt-sites) {
+  --ink: var(--backdrop-ink);
+  --ink-2: var(--backdrop-ink);
+  --ink-3: var(--backdrop-ink);
+}

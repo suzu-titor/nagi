@@ -26,6 +26,7 @@ import { SETTINGS } from "../lib/settings";
 import { notebookHandlers } from "./mock-notebook";
 import { pageHandlers } from "./mock-pages";
 import { systemHandlers } from "./mock-system";
+import { themeHandlers } from "./mock-themes";
 import { threadHandlers } from "./mock-threads";
 import { type Handlers, HOUR, id, now, start as options } from "./mock-tools";
 
@@ -187,6 +188,7 @@ const handlers: Handlers = {
   ...threadHandlers(known, tabs[1]),
   ...pages.handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
+  ...themeHandlers,
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {

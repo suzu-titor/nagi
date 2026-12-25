@@ -51,8 +51,8 @@ import {
   type ShellPanes,
   showNotebook,
   showPage,
-  useAppearance,
 } from "./features/shell";
+import { useAppearance } from "./features/themes/appearance";
 import {
   closeWorkspace,
   flushSession,

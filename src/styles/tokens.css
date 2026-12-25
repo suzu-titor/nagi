@@ -1,4 +1,8 @@
-/* Design tokens. Components use these names, never raw colours. */
+/*
+ * Design tokens. Components use these names, never raw colours. These are Nagi Light
+ * and Nagi Dark; another theme or a changed look overrides them in one step, see
+ * features/themes/vars.ts, which a test keeps in step with this file.
+ */
 :root {
   color-scheme: light;
   --ink: #181818;
@@ -12,6 +16,7 @@
    */
   --ground: #e4e4e2;
   --chrome: #e4e4e2;
+  --sidebar: #e4e4e2;
   --surface: #fafaf9;
   --field: #eeeeec;
   --raised: #ffffff;
@@ -119,6 +124,9 @@
   --sky-top: #3b8ceb;
   --sky: linear-gradient(var(--sky-top), #74b3ef 42%, #bfdcf2 74%, #e6edef 90%, var(--page));
   --page: #f6f4ee;
+  /* A theme's own picture for the new tab page, and the ink that reads on it. */
+  --backdrop: var(--surface);
+  --backdrop-ink: var(--ink);
   /* Near-black, for contrast against the deepest blue. */
   --page-ink: #141413;
   --page-field: rgb(255 255 255 / 0.66);
@@ -127,19 +135,27 @@
   --font-code: "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
   /* Greetings, notebook titles, and anything quoted from a page. */
   --font-serif: "Newsreader Variable", Georgia, "Yu Mincho", serif;
+  /* Replies and notes. The same as --font-ui unless the person chooses another. */
+  --font-read: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif;
 
+  /* The build multiplies every written font size by this. */
+  --text-scale: 1;
   --text-s: 12px;
   --text-m: 13px;
   --text-l: 15px;
   /* Replies and notes, which are read rather than scanned. */
   --read-weight: 400;
-  --read: var(--read-weight) 15px / 1.65 var(--font-ui);
+  --read: var(--read-weight) 15px / 1.65 var(--font-read);
   --space: 4px;
+  /* Added to the height of rows: less when compact, more when roomy. */
+  --row-step: 0px;
   /*
    * Radii by role. An inner radius is the outer one less the padding between them, so a menu
    * of 18 with 6 of padding holds rows of 12. From 12 up, corners use --curve, which bends
    * into the straight gradually and looks a little tighter than a circle of the same radius.
    */
+  /* The build multiplies every written corner by this. The names below are exact. */
+  --corner-scale: 1;
   --radius-s: 9px;
   --radius-m: 12px;
   --radius-l: 18px;
@@ -162,6 +178,7 @@
   --ink-3: #a0a0a0;
   --ground: #212120;
   --chrome: #212120;
+  --sidebar: #212120;
   --surface: #181818;
   --field: #262626;
   --raised: #292929;
@@ -199,6 +216,8 @@
   --float-shadow: 0 16px 48px rgb(0 0 0 / 0.42), 0 3px 10px rgb(0 0 0 / 0.24);
   --float-shadow-small: 0 4px 14px rgb(0 0 0 / 0.26);
   --sheet: #282828;
+  --dialog-field: #323232;
+  --dialog-raised: #343434;
   --sheet-edge: inset 0 1px 0 rgb(255 255 255 / 0.1), inset 0 0 0 1px rgb(255 255 255 / 0.05);
   --sheet-shadow: 0 32px 80px rgb(0 0 0 / 0.5), 0 6px 20px rgb(0 0 0 / 0.24);
   --scrim: rgb(0 0 0 / 0.42);
@@ -224,8 +243,8 @@
   --float-focus: var(--focus);
 }
 :root[data-theme="dark"] .ui-dialog {
-  --field: #323232;
-  --raised: #343434;
+  --field: var(--dialog-field);
+  --raised: var(--dialog-raised);
 }
 
 :root[data-solid] {
