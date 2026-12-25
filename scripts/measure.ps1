@@ -714,6 +714,22 @@ function Wait-ServerHit {
     throw "Timed out waiting for Nagi to load $Path from loopback server."
 }
 
+# While another window is in front, a press through UI Automation can focus the
+# button and still never reach the page, so it is repeated until the page loads.
+function Open-Page {
+    param([IntPtr]$WindowHandle, [string]$ButtonName, [NagiBenchServer]$Server, [string]$Path)
+    for ($try = 1; $try -le 6; $try++) {
+        if ($Server.HitCount($Path) -gt 0) { return }
+        try {
+            $null = Invoke-UiaButton -WindowHandle $WindowHandle -ButtonName $ButtonName
+            $null = Wait-ServerHit -Server $Server -Path $Path -TimeoutSec 3
+            return
+        } catch {
+            if ($try -eq 6) { throw }
+        }
+    }
+}
+
 function Seed-Database {
     param(
         [string]$DbPath,
@@ -822,15 +838,13 @@ try {
     $hwnd = Wait-MainWindowHandle -Process $activeProc
 
     # Open the seeded workspace via UI Automation (no mouse movement or global SendKeys).
-    $null = Invoke-UiaButton -WindowHandle $hwnd -ButtonName 'Resume Bench'
-    $null = Wait-ServerHit -Server $server -Path '/page/1'
+    Open-Page -WindowHandle $hwnd -ButtonName 'Resume Bench' -Server $server -Path '/page/1'
     Start-Sleep -Seconds $SettleSeconds
     $memOneTab = Measure-TreeMemory -RootPid $activeProc.Id
 
     # Activate tabs 2..10 so every tab instantiates its WebView2 surface and loads its synthetic page.
     for ($t = 2; $t -le 10; $t++) {
-        $null = Invoke-UiaButton -WindowHandle $hwnd -ButtonName "Page $t"
-        $null = Wait-ServerHit -Server $server -Path "/page/$t"
+        Open-Page -WindowHandle $hwnd -ButtonName "Page $t" -Server $server -Path "/page/$t"
         Start-Sleep -Milliseconds 150
     }
     $tenTabsReadySw = [System.Diagnostics.Stopwatch]::StartNew()
