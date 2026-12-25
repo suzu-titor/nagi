@@ -4,6 +4,47 @@ import { aboutPage } from "./about";
 const what = (text: string, building = false) => aboutPage(text, building)?.what ?? null;
 
 describe("questions about the page", () => {
+  // The first one was really asked, and went out without the page.
+  it.each([
+    "summarize page",
+    "Summarize page",
+    "summarise article pls",
+    "sumarize page",
+    "summerize the page",
+    "page summary",
+    "quick article summary",
+    "explain page",
+    "translate page to arabic",
+    "read page",
+    "summarize my page",
+    "summarize whole page",
+    "can u see the page",
+    "can you see my page?",
+    "can you see it?",
+    "can u see it now",
+    "whats this page about",
+    "whats on page",
+    "fact check article",
+    "summarize page for me in 3 lines",
+  ])("in a hurry: %s", (text) => {
+    expect(what(text)).toBe("page");
+  });
+  it.each([
+    "write a page about humanoid androids and how we can create robots",
+    "make a summary page",
+    "read an article about bees",
+    "find pages about tides",
+    "add a page to the site map",
+    "summarize article: The tide rises twice a day.",
+    "hey claude",
+    "what is a landing page?",
+    "review pull requests",
+    "can you see why it fails when the sun sets?",
+    "how do I translate a website?",
+    "u there?",
+  ])("not about it: %s", (text) => {
+    expect(what(text)).toBeNull();
+  });
   it.each([
     "Summarize this page.",
     "summarise this page",

@@ -356,7 +356,7 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
     const sources = turn().context.filter(isSource);
     if (!here()) {
       if (wants.what === "this" || sources.length) return true;
-      setTrouble({ text: "No page is open here.", actions: [], paste: true, url: "" });
+      setTrouble({ ...nowhere(), url: "" });
       return false;
     }
     if (access() === "never") {
@@ -371,6 +371,24 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
     if (!wants.asked && trouble()) return true;
     return readFor("sending");
   }
+
+  /** No page is beside this conversation, as in Build. The tab that was open last is one press away. */
+  const nowhere = (): Trouble => {
+    const last = tabs.find((t) => t.id === session.activeTabId && /^https?:/.test(t.url));
+    if (!last) return { text: "No page is open here.", actions: [], paste: true };
+    const use = async () => {
+      await readPage(last.id, "page");
+      // It is in the message now, or the notice above it says why not.
+      setTrouble(null);
+    };
+    const title = tabTitle(last);
+    const name = title.length > 40 ? `${title.slice(0, 39).trimEnd()}…` : title;
+    return {
+      text: "No page is beside this conversation.",
+      actions: [{ label: `Add “${name}”`, run: () => void use() }],
+      paste: true,
+    };
+  };
 
   const explainOff = (): Trouble => {
     const at = here() as { id: string; url: string };

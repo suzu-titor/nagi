@@ -1,7 +1,8 @@
 // Every Appearance, AI and notebook setting changes something a person can see or
 // something that is sent. Theme files go through Windows' own dialog. SIMULATED agent.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { sleep, until } from "./app.mjs";
@@ -140,6 +141,20 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     await ui.button("Export Tide", shown.getByRole("listitem")).click();
     await ui.answerDialog(file);
     await shown.getByText("Saved Tide as a theme file.").waitFor();
+    if (!existsSync(file)) {
+      // Where Windows' dialog put it instead says what went wrong with the answer.
+      const places = [
+        run.root,
+        homedir(),
+        join(homedir(), "Documents"),
+        join(homedir(), "Desktop"),
+      ];
+      const found = places
+        .filter((folder) => existsSync(folder))
+        .flatMap((folder) => readdirSync(folder).map((name) => join(folder, name)))
+        .filter((path) => /nagitheme/i.test(path));
+      assert.fail(`saved elsewhere: ${found.join(", ") || "not found"}`);
+    }
     assert.equal(JSON.parse(readFileSync(file, "utf8")).theme.colors.chrome, "#ffeedd");
     await ui.button("Duplicate Tide", shown).click();
     await ui.button("Delete Tide copy", shown).click();

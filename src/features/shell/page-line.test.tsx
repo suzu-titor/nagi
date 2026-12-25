@@ -150,12 +150,28 @@ describe("a question that was typed", () => {
     expect(reads()).toEqual([]);
   });
 
+  // Sent as those two words alone, and answered with "no page came through".
+  it("takes the page along for a question typed in a hurry", async () => {
+    await open();
+    type("summarize page");
+    await send();
+    expect((await sent()).context).toHaveLength(1);
+  });
+
+  it("says when the page is not part of the question, and adds it on request", async () => {
+    await open();
+    type("How many people live in Oslo?");
+    await says("Not part of this questionAdd it");
+    fireEvent.click(screen.getByRole("button", { name: "Add it" }));
+    await says("Whole page");
+  });
+
   it("lets go of the page when the words change their subject", async () => {
     await open();
     type("Summarize this page");
     await says("Whole page");
     type("Write a page about tides");
-    await says("Added when you ask about it");
+    await says("Not part of this questionAdd it");
     expect(draft().attachments).toEqual([]);
   });
 
