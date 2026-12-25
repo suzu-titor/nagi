@@ -3,7 +3,7 @@ import { session, setSession } from "../../lib/app-state";
 import type { Research, ResearchSource } from "../../lib/commands/research";
 import type { Notebook } from "../../lib/contracts";
 import { Button, Icon, IconButton, openMenu } from "../../ui";
-import { MiniCover, NotebookCover } from "../notebook/library";
+import { Cover, MiniCover, NotebookCover } from "../notebook/library";
 import { count, day } from "../notebook/library/dates";
 import { loadedProject, nameOf, notebooks, openPage } from "../notebook/pages";
 import { showPanel } from "../shell/view";
@@ -186,22 +186,23 @@ export function Home() {
         <Show
           when={all.length > 0}
           fallback={
-            <div class="rs-home">
-              <section class="rs-desk" aria-label="Start here">
-                <div class="rs-spread">
-                  <div class="rs-leaf">
-                    <h1>What do you want to find out?</h1>
-                    <p class="rs-question">
-                      Start with a question. Pages, files and notes you collect stay with it.
-                    </p>
-                    <div class="rs-leaf-end">
-                      <Button kind="primary" onClick={() => setEditing("new")}>
-                        Start research
-                      </Button>
-                    </div>
+            <div class="rs-home" data-empty="">
+              {/* As one research will look: its words, and the book that waits for a title. */}
+              <section class="rs-lead" aria-label="Start here">
+                <div>
+                  <h1>What do you want to find out?</h1>
+                  <p class="rs-question">
+                    Start with a question. Pages, files and notes you collect stay with it.
+                  </p>
+                  <div class="rs-do">
+                    <Button kind="primary" onClick={() => setEditing("new")}>
+                      Start research
+                    </Button>
                   </div>
-                  <div class="rs-leaf" data-blank="" aria-hidden="true" />
                 </div>
+                <span class="rs-cover" aria-hidden="true">
+                  <Cover title="" color="teal" symbol="leaf" />
+                </span>
               </section>
               <Books books={books()} />
             </div>

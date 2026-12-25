@@ -25,7 +25,7 @@ import { dropPreview, layout, TITLES, widgets } from "./model";
 import { type Part, Tray } from "./Tray";
 
 /** Narrower than this and the grid is one column. The stylesheet says the same. */
-const ONE_COLUMN = 600;
+const ONE_COLUMN = 620;
 
 export function NewTab(props: { shell: ShellController; tabId?: string | null }) {
   let root!: HTMLDivElement;

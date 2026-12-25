@@ -13,7 +13,7 @@ import {
 } from "../../lib/prefs/newtab";
 import { showToast } from "../../ui";
 import { saveSection } from "../shell/data";
-import { freeSpot, SIZES, settle } from "./grid";
+import { join, SIZES, settle } from "./grid";
 
 export const TITLES: Record<WidgetKind, string> = {
   clock: "Clock",
@@ -79,8 +79,8 @@ export function addWidget(kind: WidgetKind): string {
   if (known) return known.id;
   const id = crypto.randomUUID();
   const size = SIZES[kind].start;
-  const added: Widget = { id, kind, ...freeSpot(widgets(), size), ...size, fill: 0, options: {} };
-  void commit({ widgets: [...widgets(), added] });
+  const added: Widget = { id, kind, x: 0, y: 0, ...size, fill: 0, options: {} };
+  void commit({ widgets: join(widgets(), added) });
   return id;
 }
 

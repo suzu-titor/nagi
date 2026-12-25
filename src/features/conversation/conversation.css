@@ -64,8 +64,8 @@
   padding-bottom: 18px;
 }
 .cv[data-empty]:not([data-compact]) {
-  justify-content: center;
-  padding-bottom: 14vh;
+  /* Held from the top, so it only ever grows downwards and the words being typed stay put. */
+  padding-top: 25vh;
 }
 .cv[data-empty]:not([data-compact]) .cv-scroll {
   flex: none;
@@ -347,11 +347,8 @@
   justify-content: space-between;
   min-height: 32px;
 }
-.cv-helper {
+.cv-helper + .cv-helper {
   border-top: 1px solid var(--line);
-}
-.cv-helper:last-child {
-  border-bottom: 1px solid var(--line);
 }
 .cv-helper > button {
   display: flex;
@@ -661,8 +658,7 @@
   margin-top: 20px;
 }
 .cv-proposal > h3 {
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line);
+  padding-bottom: 2px;
 }
 .cv-proposal .cv-hint {
   margin: 12px 0 0;
@@ -780,6 +776,15 @@
 }
 .cv-provider:disabled {
   color: var(--ink-3);
+}
+/* Looking for agents is quick, and only worth a word when it is not. */
+.cv-provider[data-waiting] {
+  animation: cv-late 0s 1.5s both;
+}
+@keyframes cv-late {
+  from {
+    visibility: hidden;
+  }
 }
 @container (max-width: 440px) {
   .cv-wide {

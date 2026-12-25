@@ -1,4 +1,4 @@
-import { createMemo, Show } from "solid-js";
+import { Show } from "solid-js";
 import type { AgentProvider } from "../../lib/contracts";
 import { Icon, type MenuItem, openMenu } from "../../ui";
 import {
@@ -50,6 +50,7 @@ export function ProviderPicker() {
         type="button"
         class="cv-provider"
         aria-haspopup="menu"
+        data-waiting={providers() ? undefined : ""}
         disabled={!providers()}
         onClick={(e) => openMenu(e.currentTarget, "Provider", providerItems())}
       >
@@ -93,8 +94,8 @@ const upTo = (n: number) => (n === 1 ? "one at a time" : `up to ${n} at once`);
 /** What a build may do and where it starts from. */
 export function BuildOptions() {
   const using = chosenProvider;
-  const canHand = () => !using()?.helpersReason;
-  const hands = createMemo(() => canHand() && draft().helpers);
+  /** Offered only by an agent that can do it. */
+  const canHand = () => !!using() && !using()?.helpersReason;
   const chooseCount = (e: MouseEvent & { currentTarget: HTMLElement }) =>
     openMenu(
       e.currentTarget,
@@ -108,22 +109,23 @@ export function BuildOptions() {
     );
   return (
     <>
-      <span class="cv-hands">
-        <label title={using()?.helpersReason ?? undefined}>
-          <input
-            type="checkbox"
-            disabled={!canHand()}
-            checked={hands()}
-            onChange={(e) => patchDraft({ helpers: e.currentTarget.checked })}
-          />
-          Can hand work to helpers
-        </label>
-        <Show when={hands() && mostHelpers() > 1}>
-          <button type="button" class="cv-link" aria-haspopup="menu" onClick={chooseCount}>
-            {upTo(helpersAtOnce())}
-          </button>
-        </Show>
-      </span>
+      <Show when={canHand()}>
+        <span class="cv-hands">
+          <label>
+            <input
+              type="checkbox"
+              checked={draft().helpers}
+              onChange={(e) => patchDraft({ helpers: e.currentTarget.checked })}
+            />
+            Can hand work to helpers
+          </label>
+          <Show when={draft().helpers && mostHelpers() > 1}>
+            <button type="button" class="cv-link" aria-haspopup="menu" onClick={chooseCount}>
+              {upTo(helpersAtOnce())}
+            </button>
+          </Show>
+        </span>
+      </Show>
       <Show when={runs().some((r) => r.mode === "ask" && !isActive(r.state))}>
         <label>
           <input

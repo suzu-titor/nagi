@@ -1,5 +1,5 @@
 import { createEffect, For, on, Show } from "solid-js";
-import { workspace } from "../../lib/app-state";
+import { session, workspace } from "../../lib/app-state";
 import type { Research, ResearchSource } from "../../lib/commands/research";
 import { Button, Icon, IconButton, openMenu } from "../../ui";
 import { NotebookCover } from "../notebook/library";
@@ -12,7 +12,7 @@ import {
   openPage,
   pages,
 } from "../notebook/pages";
-import { showPanel } from "../shell/view";
+import { showPanel, sidePanel } from "../shell/view";
 import { isBrowsing } from "../shell/workspaces";
 import { askAcross, turnIntoTask } from "./ask";
 import { many } from "./collect";
@@ -58,6 +58,8 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
     ),
   );
   const documents = () => (loadedNotebook() === r().notebookId ? pages : []);
+  /** Its notebook lies open in the panel, so the cover here would say it again. */
+  const openBeside = () => sidePanel() === "notebook" && session.openNotebookId === r().notebookId;
   const next = () => nextToRead(sources);
   /** The ticked ones, or all of them. */
   const meant = () => (chosen().length ? chosen() : [...sources]);
@@ -127,7 +129,7 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
               />
             </div>
           </div>
-          <Show when={book()}>
+          <Show when={!openBeside() && book()}>
             {(b) => (
               <button
                 type="button"

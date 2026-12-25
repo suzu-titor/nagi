@@ -5,7 +5,9 @@
 .diff-file {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  border-bottom: 1px solid var(--line);
+}
+.diff-file + .diff-file {
+  border-top: 1px solid var(--line);
 }
 .diff[data-choose] .diff-file {
   grid-template-columns: 24px minmax(0, 1fr);

@@ -1,8 +1,11 @@
 import type { BuildTool, Layout, PanelState, ResearchPlace, SessionState } from "./contracts";
 
+/** One width for every workspace, so nothing in the sidebar moves when changing between them. */
+const RAIL = 236;
+
 const panels: Record<Layout, PanelState> = {
   browse: {
-    rail: 220,
+    rail: RAIL,
     railOpen: true,
     right: 420,
     rightPanel: null,
@@ -11,7 +14,7 @@ const panels: Record<Layout, PanelState> = {
     split: 0.5,
   },
   research: {
-    rail: 220,
+    rail: RAIL,
     railOpen: true,
     right: 540,
     rightPanel: "notebook",
@@ -20,7 +23,7 @@ const panels: Record<Layout, PanelState> = {
     split: 0.5,
   },
   build: {
-    rail: 240,
+    rail: RAIL,
     railOpen: true,
     right: 420,
     rightPanel: null,
@@ -113,5 +116,7 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
       split: clamp(from.split, "split", base.panels[layout].split),
     };
   }
+  const { rail } = merged.panels[merged.layout];
+  for (const panel of Object.values(merged.panels)) panel.rail = rail;
   return merged;
 }
