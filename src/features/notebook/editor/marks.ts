@@ -7,6 +7,7 @@ import {
   type Range,
   RangeSet,
   StateEffect,
+  type Text,
 } from "@codemirror/state";
 import {
   Decoration,
@@ -197,6 +198,11 @@ function activeLines(view: EditorView): Set<number> {
   return out;
 }
 
+/** Emphasis right next to a letter or digit, which is more often a sum or a formula. */
+const insideWord = (doc: Text, { name, from, to }: { name: string; from: number; to: number }) =>
+  name === "Emphasis" &&
+  /[a-z\d]/i.test(doc.sliceString(from - 1, from) + doc.sliceString(to, to + 1));
+
 /** Hides Markdown syntax marks on lines without the caret; the document itself never changes. */
 function quietMarks(view: EditorView, active: ReadonlySet<number>): DecorationSet {
   const { doc } = view.state;
@@ -223,6 +229,8 @@ function quietMarks(view: EditorView, active: ReadonlySet<number>): DecorationSe
           return false;
         }
         if (node.name === "EmphasisMark" || node.name === "StrikethroughMark") {
+          // Without its marks, 2*3*4 would read as 234.
+          if (node.node.parent && insideWord(doc, node.node.parent)) return false;
           found.push({ from: node.from, to: node.to, deco: hidden });
           return false;
         }

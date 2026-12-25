@@ -25,6 +25,9 @@ function mount(doc: string): EditorView {
   return view;
 }
 
+const lineTexts = (view: EditorView) =>
+  [...view.contentDOM.querySelectorAll(".cm-line")].map((el) => el.textContent ?? "");
+
 describe("reading Markdown", () => {
   const paragraphs = (doc: string) => {
     const state = EditorState.create({ doc, extensions: marks });
@@ -49,9 +52,6 @@ describe("quiet Markdown marks", () => {
     "> Believe the pier gauge",
     "1. Check `tide.csv` first",
   ].join("\n");
-
-  const lineTexts = (view: EditorView) =>
-    [...view.contentDOM.querySelectorAll(".cm-line")].map((el) => el.textContent ?? "");
 
   it("hides heading hashes, bold marks, quote marks and shows bullets when unfocused without changing the Markdown", () => {
     const view = mount(SAMPLE);
@@ -86,6 +86,20 @@ describe("quiet Markdown marks", () => {
       "1. Check tide.csv first",
     ]);
     expect(view.state.doc.toString()).toBe(SAMPLE);
+  });
+});
+
+describe("stars and underscores that belong to the words", () => {
+  it.each([
+    ["2*3*4 = 24", "2*3*4 = 24"],
+    ["*2*3", "*2*3"],
+    ["a * b * c", "a * b * c"],
+    ["snake_case_word", "snake_case_word"],
+    ["very *old* bridge", "very old bridge"],
+    ["古い*橋*です", "古い橋です"],
+    ["half**way** there", "halfway there"],
+  ])("shows %s as %s", (written, shown) => {
+    expect(lineTexts(mount(written))).toEqual([shown]);
   });
 });
 
