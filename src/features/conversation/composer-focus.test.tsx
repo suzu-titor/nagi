@@ -23,7 +23,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const claude: AgentProvider = {
   ...{ id: "claude", name: "Claude Code", available: true, version: "1", reason: null },
-  ...{ readingReason: null, helpersReason: null, models: [] },
+  ...{ readingReason: null, helpersReason: null, asksEdits: true, efforts: [], models: [] },
 };
 const show = () =>
   render(() => <Composer compact pageId="t1" onOpenUrl={() => {}} onTrust={() => {}} />);

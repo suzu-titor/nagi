@@ -7,6 +7,7 @@ import { hasAttachmentDrag, noteToAttachment, readDroppedAttachment } from "./at
 import { ContextList } from "./ContextList";
 import { readPage } from "./read";
 import { BuildOptions, ProviderPicker } from "./SendOptions";
+import { SlashMenu } from "./SlashMenu";
 import {
   activeRun,
   addContext,
@@ -29,6 +30,7 @@ import {
   takeFocus,
   turn,
   unready,
+  whyNot,
 } from "./state";
 import { contextKey, isActive } from "./turn";
 
@@ -161,8 +163,8 @@ export function Composer(props: {
         action: { label: "Check again", run: () => void loadProviders().catch(() => {}) },
       };
     }
-    if (!p.available) return { text: p.reason ?? `${p.name} is not ready.` };
-    if (!building() && p.readingReason) return { text: p.readingReason };
+    const why = whyNot(p, draft().mode);
+    if (why) return { text: why };
     return turn().problem ? { text: turn().problem as string } : null;
   };
   const ready = () =>
@@ -363,6 +365,7 @@ export function Composer(props: {
             }
           }}
         />
+        <SlashMenu box={() => box} />
         <div class="cv-bar">
           <button
             type="button"

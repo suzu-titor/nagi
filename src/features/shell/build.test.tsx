@@ -17,6 +17,7 @@ vi.mock("../../lib/ipc", () => ({
     calls.push({ command, args });
     if (command === "thread_list")
       return threads.filter((t) => t.workspaceId === args?.workspaceId);
+    if (command === "rail_load") return { projects: looks, threads };
     if (command === "git_status") return { repository: true, branch: "main", files: [] };
     return command.endsWith("_list") ? [] : null;
   }),
@@ -47,12 +48,16 @@ const lights = project("lights", "Pier lights", "/projects/lights");
 const browsing = project("browsing", "Browsing", null);
 
 const thread = (id: string, workspaceId: string, title: string) =>
-  ({ id, workspaceId, title, state: null, reviewOpen: false }) as ThreadSummary;
+  ({ id, workspaceId, title, state: null, reviewOpen: false, activeAt: 1 }) as ThreadSummary;
 const threads = [
   thread("t1", "harbour", "Show sill times"),
   thread("t2", "harbour", "Print the week"),
   thread("t3", "lights", "Dim the lamps"),
 ];
+
+const looks = ["harbour", "lights"].map((workspaceId) => ({
+  ...{ workspaceId, branch: "main", logo: null, folded: false },
+}));
 
 const panes: ShellPanes = {
   browser: () => <div>The page</div>,
@@ -136,15 +141,14 @@ afterEach(() => {
 });
 
 describe("the Build rail", () => {
-  it("lists this project's conversations and offers the others as projects", async () => {
+  it("lists the conversations of every project under its own name", async () => {
     await open(1440);
     const list = screen.getByRole("list", { name: "Conversations in Harbour tides" });
-    expect(within(list).getByRole("button", { name: "Show sill times" })).toBeTruthy();
+    expect(await within(list).findByRole("button", { name: "Show sill times" })).toBeTruthy();
     expect(within(list).getByRole("button", { name: "Print the week" })).toBeTruthy();
-    expect(screen.queryByText("Dim the lamps")).toBeNull();
-    const others = screen.getByRole("list", { name: "Other projects" });
-    expect(within(others).getByRole("button", { name: "Pier lights" })).toBeTruthy();
-    expect(within(others).queryByText("Browsing")).toBeNull();
+    const other = screen.getByRole("list", { name: "Conversations in Pier lights" });
+    expect(within(other).getByRole("button", { name: "Dim the lamps" })).toBeTruthy();
+    expect(screen.queryByText("Browsing")).toBeNull();
   });
 
   it("is hidden and shown with Ctrl+B", async () => {

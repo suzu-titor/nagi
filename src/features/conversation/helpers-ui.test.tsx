@@ -71,6 +71,8 @@ const provider = (): AgentProvider => ({
   reason: null,
   readingReason: null,
   helpersReason: null,
+  asksEdits: true,
+  efforts: [],
   models: [],
 });
 const surface = {

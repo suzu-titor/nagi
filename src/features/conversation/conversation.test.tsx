@@ -44,7 +44,7 @@ const open = async (patch: Partial<ThreadContent>) => {
 };
 const provider = (id: AgentProvider["id"], patch: Partial<AgentProvider> = {}): AgentProvider => ({
   ...{ id, name: id, available: true, version: "1", reason: null, models: [] },
-  ...{ readingReason: null, helpersReason: null },
+  ...{ readingReason: null, helpersReason: null, asksEdits: true, efforts: [] },
   ...patch,
 });
 const surface = { compact: false, pageId: null, onOpenUrl: () => {}, onTrust: () => {} };

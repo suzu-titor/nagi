@@ -1,9 +1,11 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { AgentRun, PageSource } from "../../lib/contracts";
+import { Activity } from "./Activity";
 import { Composer } from "./Composer";
 import { HelperList } from "./Helpers";
 import { Permissions } from "./Permissions";
 import { RunView } from "./RunView";
+import { useSeen } from "./seen";
 import { conversation, draft, runById, runs, threadId } from "./state";
 import { isActive } from "./turn";
 import { STATE } from "./words";
@@ -93,6 +95,7 @@ export function Conversation(props: ConversationProps) {
     if (following && performance.now() - touched > 600) toNewest();
   });
   onCleanup(() => watcher.disconnect());
+  useSeen(() => scroller);
   /** Read out once, when a reply ends. */
   const [ended, setEnded] = createSignal("");
   let working: string | null = null;
@@ -182,6 +185,7 @@ export function Conversation(props: ConversationProps) {
         </Show>
       </div>
       <div class="cv-foot">
+        <Activity />
         <Permissions />
         <Composer
           compact={props.compact}

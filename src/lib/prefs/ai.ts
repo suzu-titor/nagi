@@ -25,8 +25,10 @@ export interface Ai {
   /** How many builds, and how many helpers, may work at once. 1 to 4. */
   builds: number;
   helpersAtOnce: number;
-  /** "all": every command waits for you. "edits": only commands do, changes to the copy don't. */
+  /** "all": commands and changes to files wait for you. "edits": only commands do. */
   approvals: "all" | "edits";
+  /** Conversations settle by themselves after this many days without activity. 0 is never. */
+  settleAfterDays: number;
 }
 
 export const AI: Ai = {
@@ -42,6 +44,7 @@ export const AI: Ai = {
   builds: 2,
   helpersAtOnce: 2,
   approvals: "edits",
+  settleAfterDays: 0,
 };
 
 export function normalizeAi(saved: unknown): Ai {
@@ -65,6 +68,7 @@ export function normalizeAi(saved: unknown): Ai {
     builds: count(ai.builds),
     helpersAtOnce: count(ai.helpersAtOnce),
     approvals: oneOf(["all", "edits"], ai.approvals, AI.approvals),
+    settleAfterDays: Math.min(365, Math.max(0, Math.round(ai.settleAfterDays))),
   };
 }
 
