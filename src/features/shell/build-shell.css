@@ -23,10 +23,13 @@
 .bw-head {
   flex: none;
   display: flex;
+  /* Large text gives the tools a row of their own, so none of them is cut off. */
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 9px;
+  align-content: center;
+  gap: 4px 8px;
+  min-height: 48px;
+  padding: 4px 9px;
 }
 .bw[data-narrow] .bw-head {
   padding-left: 18px;
@@ -39,7 +42,7 @@
   /* One line high. What does not fit beside a long title wraps out of sight, whole. */
   gap: 24px 8px;
   height: max(26px, 1lh + 7px);
-  /* The tools give way first, so there is always enough of the name to know it by. */
+  /* Always enough of the name to know it by. */
   min-width: 112px;
   overflow: clip;
   overflow-clip-margin: 5px;
@@ -97,7 +100,7 @@ button.bw-title:hover {
   min-width: 0;
   margin-left: auto;
 }
-/* Scrolls when words are larger than there is room for, so More never leaves the window. */
+/* Scrolls when even a whole row is too short, so More never leaves the window. */
 .bw-tools {
   display: flex;
   gap: 2px;

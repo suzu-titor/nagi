@@ -519,6 +519,8 @@
 .cv-proposal [data-decide] {
   position: sticky;
   bottom: 0;
+  /* Above the file rows, which stick to the top while they are open. */
+  z-index: 2;
   margin-top: 4px;
   padding: 10px 0;
   background: var(--surface);
