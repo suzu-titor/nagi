@@ -4,7 +4,7 @@ import { call } from "../../lib/ipc";
 import { IconButton } from "../../ui";
 import { siteName } from "../shell/sites";
 import { chosenProvider, draft, removeContext, turn } from "./state";
-import { contextHead, contextKey, contextText, isSource } from "./turn";
+import { contextHead, contextKey, contextText, isKept, isSource } from "./turn";
 
 const size = (n: number) => `${n.toLocaleString()} characters`;
 
@@ -33,7 +33,12 @@ function extent(item: ContextAttachment): string {
   return frames > 0 ? `${frames} ${frames === 1 ? "frame" : "frames"} left out` : "whole page";
 }
 
+/** The page something was read on. Files and notes in Research have none. */
+const pageOf = (item: ContextAttachment) =>
+  isSource(item) && !isKept(item.source.url) && item.source.url;
+
 const kind = (item: ContextAttachment) => {
+  if (isSource(item) && isKept(item.source.url)) return "Kept in Research";
   if (item.kind === "page") return `Page on ${siteName(item.source.url)}`;
   if (item.kind === "selection") return `Selected on ${siteName(item.source.url)}`;
   if (item.kind === "note") return item.part ? "Part of a notebook page" : "Notebook page";
@@ -163,7 +168,7 @@ export function ContextList(props: {
             <p>
               {kind(item())}. {size(text(item()).length)}, for{" "}
               {chosenProvider()?.name ?? "the provider"}.{" "}
-              <Show when={isSource(item()) && (item() as { source: { url: string } }).source.url}>
+              <Show when={pageOf(item())}>
                 {(url) => (
                   <button type="button" class="cv-link" onClick={() => props.onOpenUrl(url())}>
                     Open the page

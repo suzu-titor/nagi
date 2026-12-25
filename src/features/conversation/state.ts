@@ -425,9 +425,12 @@ export function carryOn(yes: boolean): void {
 
 /** The highest label given in this conversation, also to sources that are just being sent. */
 let labelled = { place: -1, highest: 0 };
-export function addCapture(capture: PageCapture): boolean {
+export function nextSourceLabel(): number {
   const free = Number(nextLabel(runs(), draft()).slice(1));
-  const highest = Math.max(free, labelled.place === place ? labelled.highest + 1 : 1);
+  return Math.max(free, labelled.place === place ? labelled.highest + 1 : 1);
+}
+export function addCapture(capture: PageCapture): boolean {
+  const highest = nextSourceLabel();
   const again = draft().attachments.filter(
     (a) => a.kind === "page" && capture.scope === "page" && a.source.url === capture.source.url,
   );

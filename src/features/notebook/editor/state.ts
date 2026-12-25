@@ -41,11 +41,19 @@ export interface PageData {
   titles: ReadonlyMap<string, string>;
   /** The source whose passage is showing. */
   active: string | null;
+  /** Citations read as titles instead of numbers. */
+  named: boolean;
 }
 export const setPageData = StateEffect.define<PageData>();
 
 export const pageData = StateField.define<PageData & { numbers: Map<string, number> }>({
-  create: () => ({ sources: [], titles: new Map(), active: null, numbers: new Map() }),
+  create: () => ({
+    sources: [],
+    titles: new Map(),
+    active: null,
+    named: false,
+    numbers: new Map(),
+  }),
   update(value, tr) {
     let next = value;
     for (const e of tr.effects) if (e.is(setPageData)) next = { ...next, ...e.value };

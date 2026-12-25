@@ -34,12 +34,15 @@ it("repairs values that make no sense", () => {
     newTab: {
       current: { widgets: [{ id: "w", kind: "clock", x: 11, w: 6, h: 0 }, { kind: "?" }] },
     },
+    writing: { font: "comic", width: "wide", defaultNotebooks: { w1: "b1", w2: 7 } },
     ai: { builds: 90, sites: { "a.example": "never", "b.example": "sometimes" } },
   });
   expect(now.theme).toBe("system");
   expect(now.look).toMatchObject({ corners: 1.4, accent: null, density: "regular" });
   expect(now.apps.items).toEqual([]);
   expect(now.newTab.current.widgets).toMatchObject([{ kind: "clock", x: 6, w: 6, h: 1 }]);
+  expect(now.writing).toMatchObject({ font: "sans", width: "wide" });
+  expect(now.writing.defaultNotebooks).toEqual({ w1: "b1" });
   expect(now.ai).toMatchObject({ builds: 4, sites: { "a.example": "never" } });
   expect(normalizeSettings(null)).toEqual(SETTINGS);
 });

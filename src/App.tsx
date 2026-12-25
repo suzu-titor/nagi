@@ -36,6 +36,7 @@ import {
   saveToNotebook,
   unsavedPages,
 } from "./features/notebook";
+import { showCitedInResearch } from "./features/research";
 import {
   attempt,
   bookmarks,
@@ -79,6 +80,15 @@ const Conversation = lazy(async () => ({
 }));
 const Notebook = lazy(async () => ({
   default: (await import("./features/notebook/Notebook")).Notebook,
+}));
+const Research = lazy(async () => ({
+  default: (await import("./features/research/Research")).Research,
+}));
+const ResearchSide = lazy(async () => ({
+  default: (await import("./features/research/Side")).ResearchSide,
+}));
+const ResearchDialogs = lazy(async () => ({
+  default: (await import("./features/research/Dialogs")).Dialogs,
 }));
 
 const keep = async (capture: SelectionCapture | null) => {
@@ -155,6 +165,8 @@ const realPanes: ShellPanes = {
   preview: () => <PreviewPane browser={BrowserPane} />,
   notebook: NotebookPane,
   conversation: ConversationPane,
+  research: Research,
+  researchList: ResearchSide,
   changes: ReviewPane,
   files: () => <FilesPane onOpen={() => setSession("buildTool", "editor")} />,
   editor: EditorPane,
@@ -189,6 +201,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
     track(projectId, () => void attempt("Couldn't load your conversations", showWorkspace)),
   );
   onRevealPage((url, tabId) => showPage(url, tabId, actions), missedPassage);
+  showCitedInResearch();
   onMount(async () => {
     const stops = [
       attachBrowserEvents(),
@@ -244,6 +257,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
         <SettingsDialog open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
+          <ResearchDialogs />
         </Show>
       </Show>
       <Dialog

@@ -107,6 +107,8 @@ const Nothing = () => <div />;
 const panes: ShellPanes = {
   browser: Nothing,
   preview: Nothing,
+  research: () => <p>Research desk</p>,
+  researchList: () => <p>Research list</p>,
   notebook: () => <textarea aria-label="Page text" />,
   changes: Nothing,
   files: Nothing,

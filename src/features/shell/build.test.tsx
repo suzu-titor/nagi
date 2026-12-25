@@ -62,6 +62,8 @@ const looks = ["harbour", "lights"].map((workspaceId) => ({
 const panes: ShellPanes = {
   browser: () => <div>The page</div>,
   preview: () => <div>The preview</div>,
+  research: () => <p>Research desk</p>,
+  researchList: () => <p>Research list</p>,
   notebook: () => <div>The notebook</div>,
   changes: () => <div>The changes</div>,
   files: () => <div>The files</div>,

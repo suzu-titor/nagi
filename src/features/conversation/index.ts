@@ -15,12 +15,21 @@ export type { ConversationProps } from "./Conversation";
 export { briefFrom, sourceId, toNote } from "./citations";
 export { ProviderMark } from "./ProviderMark";
 export { onPages } from "./page";
-export { askAbout, comparePages, type PageQuestion, readPage } from "./read";
 export {
+  askAbout,
+  comparePages,
+  fitCaptures,
+  type PageQuestion,
+  prepareCaptures,
+  readPage,
+} from "./read";
+export {
+  onRevealKept,
   onRevealPage,
   type RevealProblem,
   type RevealResult,
   reveal,
+  revealLive,
   samePage,
   stopReveal,
 } from "./reveal";
@@ -36,6 +45,7 @@ export {
   focusSend,
   modelName,
   newThread,
+  nextSourceLabel,
   openThread,
   patchDraft,
   prepareBuild,

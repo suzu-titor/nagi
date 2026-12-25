@@ -136,6 +136,7 @@ pub fn workspace_forget(
     // Asked again with the database held, so that no run slips in.
     crate::agent::require_idle(&agents, &id)?;
     conn.execute("DELETE FROM workspaces WHERE id=?", [id])?;
+    crate::notes::sweep(&store, &conn);
     Ok(())
 }
 #[tauri::command(async)]

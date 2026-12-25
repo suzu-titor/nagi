@@ -12,8 +12,22 @@ export const [narrowPane, setNarrowPane] = createSignal<NarrowPane>("document");
 /** Set when the conversation must be on screen, which only Build's layout can tell. */
 export const [talkWanted, setTalkWanted] = createSignal(false);
 
+/** Research shows its own work where the page would be. */
+export const studying = () => session.layout === "research" && session.research.view !== "page";
+const atHome = () => studying() && session.research.id === null;
+/** The home of Research has room of its own, so a panel beside it is opened for now only. */
+const [homePanel, setHomePanel] = createSignal<RightPanel>(null);
+/** The panel beside the page, and what opens or closes it. */
+export const sidePanel = (): RightPanel =>
+  atHome() ? homePanel() : session.panels[session.layout].rightPanel;
+export function setSidePanel(panel: RightPanel): void {
+  if (atHome()) setHomePanel(panel);
+  else patchPanels({ rightPanel: panel });
+}
+
 /** The tab that the toolbar and shortcuts act on. */
 export function focusedTabId(): string | null {
+  if (studying()) return null;
   const onSide = session.layout !== "build" && focusedSide() === "side" && session.splitTabId;
   return onSide ? session.splitTabId : session.activeTabId;
 }
@@ -43,7 +57,7 @@ export function showTalk(): void {
 
 /** Opens a side panel in Browse or Research, at any window width. */
 export function showPanel(panel: Exclude<RightPanel, null>): void {
-  patchPanels({ rightPanel: panel });
+  setSidePanel(panel);
   setNarrowPane(panel);
 }
 
@@ -53,9 +67,10 @@ export function showNotebook(): void {
   showPanel("notebook");
 }
 
-/** A notebook covering the page gives way when the person asks to see a page. */
+/** A notebook covering the page, or Research, gives way when the person asks to see a page. */
 export function uncoverPage(): void {
-  if (!session.notebookFull) return;
+  if (!session.notebookFull && !studying()) return;
+  if (studying()) setSession("research", "view", "page");
   setSession("notebookFull", false);
   saveSession();
 }
@@ -65,4 +80,5 @@ export function resetView(): void {
   setFocusedSide("main");
   setNarrowPane("document");
   setTalkWanted(false);
+  setHomePanel(null);
 }

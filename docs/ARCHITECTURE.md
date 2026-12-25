@@ -24,6 +24,7 @@ Each area has one owner at a time. Shared files change through integration.
 | Browser and storage             | `src/features/browser`                                 | `browser*`, `store/`, `workspace.rs`, `migrations/` |
 | Conversation                    | `src/features/conversation`, `src/features/markdown`   | `agent/`                                            |
 | Notebook                        | `src/features/notebook`                                | `notes/`                                            |
+| Research                        | `src/features/research`                                | `research/`                                         |
 | Build tools                     | `src/features/build`                                   | `files`, `git`, `terminal`, `preview`, `job.rs`     |
 | Integration                     | `src/lib`, `src/App.tsx`, manifests, CI                | `lib.rs`, `error.rs`, `main.rs`                     |
 
@@ -165,6 +166,26 @@ and each notebook holds ordered Markdown pages. Every query is scoped to its
 project. Keeping a passage from a web page or choosing **Save to notebook** on a
 reply creates or appends to a page and stores its cited sources as `[^id]`
 records alongside the text.
+
+## Research
+
+A research project has a title, a question, sources, highlights, a notebook and
+a conversation. The last two are ordinary ones: deleting the research leaves
+them where they are, and deleting either leaves the research.
+
+A source keeps the text as it was read, in the same blocks a page is read into,
+apart from the list so that listing never loads it. Highlights name a block and
+offsets in it. When a source is read again, each highlight moves to where its
+words are now. One whose words are gone keeps them and says so.
+
+Chosen sources go into a message as ordinary attachments, so the same limits,
+labels and preview apply. When they do not all fit, long ones are shortened to
+their first part and the notice says which. A file or a notebook page has no web
+address, so its citation is `nagi:source/<id>`. That address opens the kept text
+in Nagi and is never sent to an assistant.
+
+A picture on a cover is made small in the interface and stored as a file under
+a name of Nagi's own. The place it came from is not kept.
 
 ## Storage
 

@@ -6,7 +6,7 @@
  *
  * Address options: ?state=first (no projects yet), ?theme=dark, ?greeting=plain,
  * ?clock=1, and ?open=browse|research|build to start inside a project.
- * ?notebooks=none and ?threads=none start without either, ?asks=1 shows a helper
+ * ?notebooks=none, ?research=none and ?threads=none start without them, ?asks=1 shows a helper
  * waiting for permission, and ?tool=files|editor|changes|terminal|preview opens
  * that tool in Build. mock-pages.ts lists the options for what is on a page.
  */
@@ -25,6 +25,7 @@ import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
+import { researchHandlers } from "./mock-research";
 import { systemHandlers } from "./mock-system";
 import { themeHandlers } from "./mock-themes";
 import { threadHandlers } from "./mock-threads";
@@ -184,8 +185,10 @@ const browsing: Workspace = {
 const known = projects.map((p) => p.id);
 const pages = pageHandlers(() => tabs, tabs[1]?.id ?? "");
 
+const books = notebookHandlers(known);
 const handlers: Handlers = {
-  ...notebookHandlers(known),
+  ...books,
+  ...researchHandlers(known, books),
   ...threadHandlers(known, tabs[1]),
   ...pages.handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),

@@ -62,6 +62,11 @@
   --marked: #ffe08a;
   --marked-ink: #1f1f1e;
   --marked-edge: #9a6a00;
+  /* The colours someone marks a text with. The words keep their own ink. */
+  --mark-amber: #ffe39a;
+  --mark-green: #c6e9c9;
+  --mark-rose: #fbd0da;
+  --mark-violet: #dfd4f8;
   /* The person's own messages. */
   --said: #ececea;
 
@@ -70,6 +75,9 @@
   --paper-line: #c9c4b5;
   --book-shadow: 0 1px 1px rgb(20 20 18 / 0.2), 0 3px 6px rgb(20 20 18 / 0.12);
   --book-shadow-up: 0 2px 2px rgb(20 20 18 / 0.16), 0 8px 14px rgb(20 20 18 / 0.14);
+  /* The label on a paper cover. */
+  --cover-label: #f6f2e6;
+  --cover-label-ink: #2a251b;
   /* Notebook covers: cloth, an ink for the title and a dye for the drawing. The same in both themes. */
   --cover-sand: #d3ab84;
   --cover-sand-ink: #3d2813;
@@ -203,6 +211,10 @@
   --marked: #6b5718;
   --marked-ink: #fff6d9;
   --marked-edge: #d9b54a;
+  --mark-amber: #66521a;
+  --mark-green: #2a5638;
+  --mark-rose: #6e3142;
+  --mark-violet: #5b4070;
   --said: #2b2b2a;
   /* Light letters on a dark page spread, so the same weight reads heavier. */
   --read-weight: 360;

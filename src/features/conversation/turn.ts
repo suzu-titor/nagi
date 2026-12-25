@@ -54,9 +54,13 @@ const plainIds = (text: string) => text.replace(/\[(S\d+\.p\d+)/g, "($1");
 /** Titles and addresses stay on the line Nagi puts them on. */
 const oneLine = (text: string) => plainIds(text.replace(/\s+/g, " ").trim());
 
-function sourceLine(source: NoteSource): string {
-  return `Source: ${oneLine(source.title) || "Untitled page"} <${oneLine(source.url)}>`;
-}
+/** Text that Research kept from a file or a notebook page. Its address means nothing outside Nagi. */
+export const isKept = (url: string) => url.startsWith("nagi:source/");
+const named = ({ title, url }: Pick<NoteSource, "title" | "url">, none = "") => {
+  const name = oneLine(title) || none;
+  return isKept(url) ? name : `${name} <${oneLine(url)}>`;
+};
+const sourceLine = (source: NoteSource) => `Source: ${named(source, "Untitled page")}`;
 
 /** The exact text one attachment contributes. */
 export function contextText(item: ContextAttachment): string {
@@ -75,7 +79,11 @@ export function contextHead(item: ContextAttachment): string[] {
     case "page":
     case "selection": {
       const lines = [
-        item.kind === "page" ? "Kind: web page" : "Kind: passage selected on a web page",
+        isKept(item.source.url)
+          ? "Kind: text the user kept from a file or a note"
+          : item.kind === "page"
+            ? "Kind: web page"
+            : "Kind: passage selected on a web page",
         sourceLine(item.source),
         `Captured: ${new Date(item.source.capturedAt).toISOString()}`,
       ];
@@ -89,9 +97,7 @@ export function contextHead(item: ContextAttachment): string[] {
       return [
         item.part ? "Kind: selected part of the user's note" : "Kind: the user's note",
         `Title: ${oneLine(item.title)}`,
-        ...item.sources.map(
-          (s) => `Cited in it as [^${s.id}]: ${oneLine(s.title)} <${oneLine(s.url)}>`,
-        ),
+        ...item.sources.map((s) => `Cited in it as [^${s.id}]: ${named(s)}`),
       ];
     case "file":
       return [

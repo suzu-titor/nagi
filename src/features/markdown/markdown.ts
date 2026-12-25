@@ -19,6 +19,8 @@ export interface CiteMark {
   number: number;
   /** Read out and shown on hover. */
   label: string;
+  /** Shown instead of the number. */
+  text?: string;
 }
 /** Looks up an id such as "S1.p4" or a note's own source id. Null when it does not exist. */
 export type CiteLookup = (id: string) => CiteMark | null;
@@ -40,7 +42,7 @@ md.inline.ruler.before("link", "cite", (state, silent) => {
       const mark = cite(id);
       const { escapeHtml } = md.utils;
       state.push("html_inline", "", 0).content = mark
-        ? `\u2060<a class="md-cite" href="nagi:cite/${id}" title="${escapeHtml(mark.label)}" aria-label="Source ${mark.number}: ${escapeHtml(mark.label)}">${mark.number}</a>`
+        ? `\u2060<a class="md-cite${mark.text ? " md-cite-named" : ""}" href="nagi:cite/${id}" title="${escapeHtml(mark.label)}" aria-label="Source ${mark.number}: ${escapeHtml(mark.label)}">${escapeHtml(mark.text ?? String(mark.number))}</a>`
         : `<span class="md-cite-missing" title="The reply names a source that was not sent">source missing</span>`;
     }
   }

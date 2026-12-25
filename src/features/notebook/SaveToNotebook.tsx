@@ -19,6 +19,7 @@ import {
   saveStatus,
   withLatest,
 } from "./pages";
+import { usualNotebook } from "./writing";
 
 export interface SaveRequest {
   title: string;
@@ -65,7 +66,7 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
   const openNow = () => props.asking.pages.find((p) => p.id === session.openNoteId);
   const caret = () => editorLink()?.hasCaret(openNow()?.id ?? "") ?? false;
   const usual = () =>
-    openNow() ? "here" : `in:${session.openNotebookId ?? notebooks[0]?.id ?? NEW_BOOK}`;
+    openNow() ? "here" : `in:${usualNotebook(notebooks) ?? notebooks[0]?.id ?? NEW_BOOK}`;
   /** "here", "in:" and a notebook, or "end:" and a page. */
   const [place, setPlace] = createSignal(usual());
   const [query, setQuery] = createSignal("");
@@ -113,6 +114,7 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
         title: bookTitle().trim() || "Notes",
         color: "sand",
         symbol: "book",
+        texture: "cloth",
       } as const;
       into = (await createNotebook(workspaceId, cover)).id;
       // Trying again must not make a second one.

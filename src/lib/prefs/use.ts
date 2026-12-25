@@ -57,15 +57,15 @@ export interface Performance {
 export const PERFORMANCE: Performance = { saveMemory: true, hardwareAcceleration: true };
 
 export interface Writing {
-  /** Where "Save to notebook" puts things. Null is the notebook changed last. */
-  defaultNotebook: string | null;
+  /** Where kept passages and "Save to notebook" go, by project. Without one, the open notebook. */
+  defaultNotebooks: Record<string, string>;
   citations: "numbers" | "titles";
   font: "sans" | "serif";
   width: "narrow" | "regular" | "wide";
   exportSources: "footnotes" | "list" | "none";
 }
 export const WRITING: Writing = {
-  defaultNotebook: null,
+  defaultNotebooks: {},
   citations: "numbers",
   font: "sans",
   width: "regular",
@@ -73,8 +73,9 @@ export const WRITING: Writing = {
 };
 export function normalizeWriting(saved: unknown): Writing {
   const w = fill(WRITING, saved);
+  const chosen = Object.entries(field(saved, "defaultNotebooks") ?? {});
   return {
-    defaultNotebook: textOrNull(field(saved, "defaultNotebook")),
+    defaultNotebooks: Object.fromEntries(chosen.filter(([, id]) => textOrNull(id))),
     citations: oneOf(["numbers", "titles"], w.citations, WRITING.citations),
     font: oneOf(["sans", "serif"], w.font, WRITING.font),
     width: oneOf(["narrow", "regular", "wide"], w.width, WRITING.width),

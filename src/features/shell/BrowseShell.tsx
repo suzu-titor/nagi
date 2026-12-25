@@ -45,12 +45,18 @@ import {
   narrowPane,
   setFocusedSide,
   setNarrowPane,
+  setSidePanel,
+  sidePanel,
+  studying,
+  uncoverPage,
 } from "./view";
 import { isBrowsing } from "./workspaces";
 
 const DEFAULTS = defaultSession().panels;
 /** From this width the tabs and a side panel fit beside a page. */
 const BOTH_SIDES = 1100;
+/** A kept text reflows and its list is half the work, so Research holds on to both for longer. */
+const BOTH_SIDES_READING = 940;
 const PANEL_NAMES = { notebook: "Notebook", agent: "Ask Nagi" } as const;
 
 /** Browse and Research: the toolbar, tabs, the page and whatever sits beside it. */
@@ -63,7 +69,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
 
   const rightPanel = createMemo<RightPanel>(() => {
     if (!props.shown) return null;
-    if (!narrow()) return panels().rightPanel;
+    if (!narrow()) return sidePanel();
     const open = narrowPane();
     return open === "notebook" || open === "agent" ? open : null;
   });
@@ -71,7 +77,9 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
    * A small window has room for the page and one side. The tabs step aside while
    * a panel is open, and come back with it closed or when asked for.
    */
-  const tight = () => !narrow() && !!rightPanel() && size().width < BOTH_SIDES;
+  const reading = () => studying() && session.research.id !== null;
+  const tight = () =>
+    !narrow() && !!rightPanel() && size().width < (reading() ? BOTH_SIDES_READING : BOTH_SIDES);
   const [railAnyway, setRailAnyway] = createSignal(false);
   createEffect(() => {
     if (!tight()) setRailAnyway(false);
@@ -138,6 +146,10 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     setFocusedSide("main");
   };
   const toggleSplit = async () => {
+    if (studying()) {
+      uncoverPage();
+      if (splitOn()) return;
+    }
     if (splitOn()) {
       closeSplit();
       return;
@@ -166,11 +178,11 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
 
   const togglePanel = (next: Exclude<RightPanel, null>) => {
     if (narrow()) setNarrowPane(narrowPane() === next ? "document" : next);
-    else patchPanels({ rightPanel: panels().rightPanel === next ? null : next });
+    else setSidePanel(sidePanel() === next ? null : next);
   };
   const closePanel = () => {
     setNarrowPane("document");
-    patchPanels({ rightPanel: null });
+    setSidePanel(null);
   };
   const toggleAsk = () => {
     if (rightPanel() === "agent") closePanel();
@@ -290,7 +302,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         </Show>
         <div class="sh-half-body">
           {/* Native surfaces leave the page when hidden. */}
-          <Show when={showDocument()}>
+          <Show when={showDocument() && !studying()}>
             <BrowserView id={id()} />
           </Show>
         </div>
@@ -332,6 +344,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             onLayout={goToLayout}
             onTrust={props.shell.askTrust}
             onOpenProject={() => void props.shell.openFolder()}
+            research={layout() === "research" ? props.panes.researchList : undefined}
           />
         </Show>
         <Show when={showRail() && !narrow()}>
@@ -349,7 +362,17 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         </Show>
 
         <div class="sh-center" hidden={!showDocument()}>
-          <div class="sh-documents">
+          {/* Research's own work, where the page would be. */}
+          <Show when={props.shown && studying()}>
+            <div class="sh-documents">
+              <section class="sh-half" data-region="document" tabIndex={-1} aria-label="Research">
+                <div class="sh-half-body">
+                  <props.panes.research onBuild={props.shell.continueInBuild} />
+                </div>
+              </section>
+            </div>
+          </Show>
+          <div class="sh-documents" hidden={studying()}>
             <Half side="main" />
             <Show when={showSplit()}>
               <Splitter

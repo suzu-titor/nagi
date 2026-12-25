@@ -1,4 +1,4 @@
-import type { CoverColor, CoverSymbol, Notebook } from "../../../lib/contracts";
+import type { CoverColor, CoverSymbol, CoverTexture, Notebook } from "../../../lib/contracts";
 import { SYMBOLS } from "./symbols";
 
 /** In the order they are offered. The first notebook is the calm sea. */
@@ -26,6 +26,11 @@ export const SYMBOL_NAMES: Record<CoverSymbol, string> = {
   pencil: "Pencil",
 };
 
+export const TEXTURES: { value: CoverTexture; label: string }[] = [
+  { value: "cloth", label: "Cloth" },
+  { value: "paper", label: "Paper" },
+];
+
 /** The one used by the fewest notebooks, so that new books do not look like the old ones. */
 function rarest<T>(offered: T[], used: T[]): T {
   const times = (value: T) => used.filter((u) => u === value).length;
@@ -42,5 +47,7 @@ export function freshCover(books: readonly Notebook[]) {
       Object.keys(SYMBOLS) as CoverSymbol[],
       books.map((b) => b.symbol),
     ),
+    texture: "cloth" as const,
+    picture: null,
   };
 }
