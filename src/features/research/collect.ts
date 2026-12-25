@@ -85,7 +85,6 @@ function sayAdded(research: Research, { source, added }: Added): void {
   const words = added ? "Added" : "Already here:";
   const where = added ? ` to ${quoted(research.title)}` : "";
   showToast(`${words} ${quoted(source.title)}${where}`, {
-    key: "research",
     ...(session.research.id === research.id ? { action: show(research, source.id) } : {}),
   });
 }
@@ -138,9 +137,7 @@ export async function addTabs(tabIds: string[], into?: string): Promise<void> {
       const reasons = bare.map((d) => `${quoted(d.source.title)} ${d.why}`);
       const kept =
         bare.length === 1 ? "only its address was kept" : "only their addresses were kept";
-      showToast(`${listed(reasons)}, so ${kept}. Open it from the list to read it.`, {
-        key: "research",
-      });
+      showToast(`${listed(reasons)}, so ${kept}. Open it from the list to read it.`);
     } else if (done.length === 1 && only) sayAdded(research, only);
     else {
       const fresh = done.filter((d) => d.added).length;
@@ -148,7 +145,6 @@ export async function addTabs(tabIds: string[], into?: string): Promise<void> {
         fresh
           ? `Added ${many(fresh, "source")} to ${quoted(research.title)}`
           : "These pages were already in the list",
-        { key: "research" },
       );
     }
   });
@@ -252,7 +248,6 @@ async function readLive(source: ResearchSource): Promise<void> {
     await setText(source.id, named ? source.title : title, text);
     const kept = sourceOf(source.id)?.title ?? title;
     showToast(`Kept the text of ${quoted(kept)}`, {
-      key: "research",
       action: show(research, source.id),
     });
   } catch (cause) {
@@ -262,7 +257,6 @@ async function readLive(source: ResearchSource): Promise<void> {
     showToast(
       `${name} ${why}. ${source.characters ? "The text from before is still kept." : "Only its address is kept."}`,
       {
-        key: "research",
         error: true,
       },
     );
@@ -309,7 +303,7 @@ export async function readAgain(source: ResearchSource): Promise<void> {
       return true;
     });
     if (!done) return;
-    showToast(`Kept the text of ${quoted(source.title)} as it is now`, { key: "research" });
+    showToast(`Kept the text of ${quoted(source.title)} as it is now`);
   }
   const gone = lost(source.id) - before;
   if (gone > 0) {

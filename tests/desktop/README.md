@@ -9,7 +9,7 @@ Build once with `pnpm build` (or set `NAGI_EXE`), then run one part:
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,reading,delegation,review,restart,upgrade,keyboard,failures}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,reading,research,delegation,review,restart,upgrade,keyboard,failures}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -17,6 +17,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | ---------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------- |
 | `journey.mjs`    | Article to summary, follow-up, note, Build draft, two concurrent helpers, partial accept, return and restart         | yes               |
 | `reading.mjs`    | Asking without Git or trust, citations, changed pages, unknown ids, two tabs, navigation during a read, hidden words | yes               |
+| `research.mjs`   | Collecting pages and files, highlights, asking across sources, a cited summary, side by side, a brief, and a restart | yes               |
 | `delegation.mjs` | Simultaneous permission questions, one cancelled helper                                                              | yes               |
 | `review.mjs`     | Stale and overlapping changes, the project left alone                                                                | yes               |
 | `restart.mjs`    | A CLI that reports tools, noise, crashes, sign-out, a killed app                                                     | yes               |

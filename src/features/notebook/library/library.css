@@ -139,6 +139,11 @@
   object-fit: cover;
   box-shadow: 0 -1px 0 rgb(0 0 0 / 0.2);
 }
+/* The label ends above the picture. */
+.book[data-texture="paper"]:has(.book-picture) .book-title {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
 /* Lies over the picture too, and comes up under the hand. */
 .book-light {
   position: absolute;
@@ -174,6 +179,9 @@
 @container (width < 132px) {
   .book-title {
     font-size: 15px;
+  }
+  .book[data-texture="paper"] .book-title {
+    font-size: 13px;
   }
 }
 @container (width >= 160px) {

@@ -12,7 +12,14 @@ import { attempt } from "./state";
 
 /** Where a source is from, in a word or two. */
 export const originOf = (source: ResearchSource): string =>
-  source.url ? siteName(source.url) : (source.path ?? "Notebook page");
+  source.url
+    ? siteName(source.url)
+    : source.path
+      ? // At the top of the project the path is only the name again.
+        source.path.includes("/")
+        ? source.path
+        : "Project file"
+      : "Notebook page";
 
 /** How much was kept, and what was not. */
 export function extentOf({ characters, omitted }: ResearchSource): string {

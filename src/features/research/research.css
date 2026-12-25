@@ -332,6 +332,7 @@
   gap: 48px;
 }
 .rs-lead > div {
+  flex: 1;
   min-width: 0;
 }
 .rs-lead h1 {
