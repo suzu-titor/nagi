@@ -38,10 +38,11 @@
 
   /*
    * Where the keyboard is: a 2px ring of --focus. What is being typed in already has a
-   * caret, so it gets a soft 4px --halo and a 1px line of --typing where the two meet.
+   * caret, so it gets a soft 4px --halo and, just inside its edge, a 1px line of --typing,
+   * the lightest that still makes 3:1.
    */
   --focus: rgb(24 24 24 / 0.55);
-  --typing: color-mix(in srgb, var(--focus) 55%, transparent);
+  --typing: rgb(24 24 24 / 0.475);
   --halo: 0 0 0 4px rgb(24 24 24 / 0.08);
 
   /*
@@ -178,6 +179,7 @@
   --selected: rgb(255 255 255 / 0.1);
   --selection: rgb(255 255 255 / 0.22);
   --focus: rgb(232 232 232 / 0.55);
+  --typing: rgb(232 232 232 / 0.42);
   --halo: 0 0 0 4px rgb(232 232 232 / 0.1);
   --lift-small: inset 0 0.5px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.2);
   --lift: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 6px 20px rgb(0 0 0 / 0.16);

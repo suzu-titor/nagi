@@ -232,6 +232,7 @@
 }
 .sh-address[data-editing] {
   outline: 1px solid var(--typing);
+  outline-offset: -1px;
   box-shadow: var(--halo);
 }
 .sh-address input {
