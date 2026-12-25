@@ -592,7 +592,17 @@
     no-repeat;
 }
 
-/* Checkboxes and radio buttons */
+/*
+ * Checkboxes and radio buttons. Where being ticked is the usual state, a column of solid
+ * boxes would outweigh the one dark button, so there the tick is ink on a quiet fill.
+ */
+:is(.diff[data-choose], .cv-terms, .cv-check) {
+  --check: var(--fill);
+  --check-over: var(--fill-hover);
+  --check-edge: var(--control-line);
+  --check-edge-over: var(--ink-2);
+  --check-ink: var(--ink);
+}
 :where([type="checkbox"]:not(.ui-switch), [type="radio"]) {
   flex: none;
   display: inline-grid;
@@ -617,15 +627,15 @@
   :checked,
   [type="checkbox"]:indeterminate
 ):enabled {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--check-edge, var(--accent));
+  background: var(--check, var(--accent));
 }
 :where([type="checkbox"]:not(.ui-switch), [type="radio"]):is(
   :checked,
   [type="checkbox"]:indeterminate
 ):hover:enabled {
-  border-color: var(--accent-hover);
-  background: var(--accent-hover);
+  border-color: var(--check-edge-over, var(--accent-hover));
+  background: var(--check-over, var(--accent-hover));
 }
 :where([type="checkbox"]:not(.ui-switch), [type="radio"]):focus-visible {
   outline-offset: 2px;
@@ -634,7 +644,7 @@
   content: "";
   width: 10px;
   height: 10px;
-  background: var(--on-accent);
+  background: var(--check-ink, var(--on-accent));
   clip-path: var(--tick);
 }
 :where([type="checkbox"]:not(.ui-switch)):indeterminate::before {
@@ -642,7 +652,7 @@
   width: 8px;
   height: 2px;
   border-radius: 1px;
-  background: var(--on-accent);
+  background: var(--check-ink, var(--on-accent));
   clip-path: none;
 }
 :where([type="radio"]):checked::before {

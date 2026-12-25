@@ -647,6 +647,18 @@
   min-height: 24px;
   color: var(--ink-2);
 }
+/* Among words, what can be pressed stands out from what is only said. In a sentence it has a line. */
+.cv-terms :is(span > .cv-link, .cv-exact:not(:only-child)) {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.cv-terms span > .cv-link {
+  text-decoration-color: var(--control-line);
+}
+.cv-terms .cv-link.cv-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
 .cv-check {
   margin: 4px;
   font-size: var(--text-s);
@@ -710,6 +722,9 @@
   padding: 0 2px 0 8px;
   border-radius: inherit;
 }
+.cv-chip small:empty {
+  display: none;
+}
 .cv-chip span {
   max-width: 200px;
   overflow: hidden;
@@ -768,7 +783,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cv-exact {
+/* Alone it stands under Send. Among other words it starts where they do. */
+.cv-exact:only-child {
   margin-left: auto;
 }
 .cv-paste {
