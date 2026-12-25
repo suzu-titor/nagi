@@ -288,6 +288,7 @@ function floating(c: ThemeColors, look: Look, solidly: boolean): Record<string, 
     "float-raised": film(0.16),
     "float-line": film(0.09),
     "float-focus": lightWords ? ring("#ffffff", 0.62, under, 3) : readable(ink, under, 3),
+    "float-danger": settle(lightWords ? "#ff9d93" : "#a3231b", under, 4.5),
     "float-blur": glass === 0 ? "none" : `blur(${px(10 + 25 * glass)})`,
   };
   if (!lightWords) {
