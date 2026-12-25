@@ -21,7 +21,7 @@ import { writing } from "../writing";
 import { asked, askedAt, askedField, placeAsk, showAsks } from "./asked";
 import { marks, openAtCaret } from "./marks";
 import { menus } from "./menus";
-import { askHere, closeBar, pointer, selectionBar } from "./selection-bar";
+import { askHere, closeBar, openAskBox, pointer, selectionBar } from "./selection-bar";
 import { hostOf, type PageHost, pageData, setHost, setPageData, withSources } from "./state";
 
 /** Undo history, caret and followed passages of every page opened since launch. */
@@ -128,6 +128,13 @@ const stateOf = (noteId: string) =>
 setEditorLink({
   hasCaret: (noteId) => stateOf(noteId)?.field(placed) ?? false,
   clear: () => states.clear(),
+  asker(inside) {
+    const view = shown?.view;
+    if (!view?.dom.contains(inside)) return;
+    const { from, to } = view.state.selection.main;
+    const span = trimmed(view.state.doc.toString(), { from, to });
+    if (span.to > span.from) return () => openAskBox(view, span);
+  },
   insert(note, text, sources, where) {
     const live = shown?.noteId === note.id ? shown.view : null;
     const state = stateOf(note.id);

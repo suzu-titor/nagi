@@ -30,6 +30,8 @@ interface OpenMenu {
   anchor: Anchor;
   minWidth: number;
   back: HTMLElement | null;
+  /** Opened by a right click: no row is picked until the pointer or a key picks one. */
+  quiet: boolean;
   onClose?: () => void;
 }
 
@@ -52,7 +54,7 @@ const inMenu = (el: EventTarget | Element | null | undefined) =>
  * `onClose` runs once when it goes away, whether or not something was chosen.
  */
 export function openMenu(
-  at: HTMLElement | MouseEvent | { x: number; y: number },
+  at: HTMLElement | MouseEvent | { x: number; y: number; quiet?: boolean },
   label: string,
   items: MenuItem[],
   align: "start" | "end" = "start",
@@ -64,6 +66,7 @@ export function openMenu(
   const back = open && inMenu(active) ? open.back : active;
   let anchor: Anchor;
   let minWidth = 0;
+  let quiet = false;
   if (at instanceof HTMLElement) {
     anchor = { kind: "under", box: at.getBoundingClientRect(), align };
     if (align === "start") minWidth = Math.min(at.getBoundingClientRect().width, 320);
@@ -72,16 +75,18 @@ export function openMenu(
     // The keyboard's menu key reports no pointer position.
     const box = (at.target as HTMLElement).getBoundingClientRect();
     const keyed = at.clientX === 0 && at.clientY === 0;
+    quiet = at.button === 2;
     anchor = {
       kind: "point",
       x: keyed ? box.left + 12 : at.clientX,
       y: keyed ? box.bottom : at.clientY,
     };
   } else {
+    quiet = !!at.quiet;
     anchor = { kind: "point", x: at.x, y: at.y };
   }
   const before = open?.onClose;
-  setMenu({ items, label, anchor, minWidth, back, onClose });
+  setMenu({ items, label, anchor, minWidth, back, quiet, onClose });
   before?.();
 }
 
@@ -138,6 +143,8 @@ function Panel(props: {
     root.style.transformOrigin = next.origin;
     if (props.focusFirst) {
       (rows().find((r) => r.getAttribute("aria-checked") === "true") ?? rows()[0] ?? root).focus();
+    } else if (props.depth === 0) {
+      root.focus({ preventScroll: true });
     }
   });
 
@@ -331,7 +338,7 @@ function MenuSurface(props: { menu: OpenMenu }) {
         anchor={() => props.menu.anchor}
         minWidth={props.menu.minWidth}
         depth={0}
-        focusFirst
+        focusFirst={!props.menu.quiet}
         opened={() => subs()[0]?.row}
         open={(row, item, focus) => open(0, row, item, focus)}
         shut={() => shut(0)}

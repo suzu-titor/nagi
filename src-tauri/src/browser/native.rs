@@ -780,6 +780,10 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         "summarize",
                     )?;
                 }
+                // Nagi draws these, its own rows among them, as it draws every menu.
+                if is_current(&handle, &tab, instance) {
+                    crate::menu::ask(&handle, Some(tab.clone()), &sender, &args)?;
+                }
                 Ok(())
             })),
             &mut token,

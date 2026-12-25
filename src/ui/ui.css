@@ -261,6 +261,10 @@
   color: #fff;
   filter: brightness(1.12);
 }
+/* A right click puts the keyboard on the menu itself, which needs no ring around it. */
+.ui-menu:focus-visible {
+  outline: none;
+}
 .ui-menu :focus-visible,
 .ui-palette :focus-visible,
 .ui-toast :focus-visible {

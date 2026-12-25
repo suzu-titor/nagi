@@ -10,6 +10,7 @@ pub mod git;
 pub mod history;
 pub mod job;
 pub mod keys;
+pub mod menu;
 pub mod newtab;
 pub mod notes;
 pub mod prefs;
@@ -275,6 +276,8 @@ pub fn run() {
             // Settings.
             app_restart,
             keys::keys_forward,
+            // The right click.
+            menu::menu_done,
             newtab::newtab_locale,
             newtab::newtab_closed,
             newtab::newtab_list_read,
@@ -416,6 +419,7 @@ pub fn run() {
             )?;
             app.manage(recover::Recovery::default());
             recover::watch(&ui)?;
+            menu::watch_interface(&ui)?;
             // After the webview, so that it follows the frame.
             frame::install(&window)?;
             Ok(())

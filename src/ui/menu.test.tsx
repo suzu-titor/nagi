@@ -42,6 +42,17 @@ const NESTED: MenuItem[] = [
   row("Delete", { danger: true }),
 ];
 
+it("picks no row after a right click, and the first after the menu key", () => {
+  render(() => <MenuHost />);
+  openMenu({ x: 5, y: 5, quiet: true }, "Right click", [row("Copy"), row("Paste")]);
+  expect(document.activeElement?.getAttribute("role")).toBe("menu");
+  press("ArrowUp");
+  expect(focused()).toBe("Paste");
+  closeMenu();
+  openMenu({ x: 5, y: 5 }, "Menu key", [row("Copy"), row("Paste")]);
+  expect(focused()).toBe("Copy");
+});
+
 describe("a submenu", () => {
   it("opens with the right arrow and closes with the left arrow or Escape", () => {
     show(NESTED);

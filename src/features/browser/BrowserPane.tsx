@@ -1,9 +1,10 @@
-import { createEffect, createSignal, type JSX, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { overlays, runtime } from "../../lib/app-state";
 import type { Bounds } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { Button } from "../../ui";
+import { Button, closeMenu } from "../../ui";
 import { settling } from "../../ui/motion";
+import { pageStill } from "../../ui/overlay";
 import "./browser.css";
 import { roundPage, sheetAround } from "./corners";
 
@@ -120,11 +121,14 @@ export function BrowserPane(props: {
         if (disposed) return;
         if (!show) {
           if (covered) {
-            const png = await own.snapshot(id).catch(() => null);
+            const still = untrack(pageStill);
+            const png = still?.id === id ? still.src : await own.snapshot(id).catch(() => null);
             if (!disposed) setSnapshot(png);
+            // The picture is on screen before the page leaves, or the sheet would blink.
+            const shown = pane.querySelector("img");
+            if (shown?.decode) await shown.decode().catch(() => {});
           }
-          await roundPage(id, null);
-          await own.hide(id);
+          await Promise.all([roundPage(id, null), own.hide(id)]);
         } else {
           await (visible ? own.move : own.show)(id, { x, y, width, height });
           await roundPage(id, sheet);
@@ -156,7 +160,9 @@ export function BrowserPane(props: {
       settling();
       error();
       own.page(id)?.ready;
-      wake();
+      // With its picture already taken, the page need not wait a frame to step aside.
+      if (pageStill()?.id === id) untrack(tick);
+      else wake();
     });
     // A change of theme or corners moves nothing, but the page's corners follow it.
     const themed = new MutationObserver(wake);
@@ -177,6 +183,8 @@ export function BrowserPane(props: {
     document.addEventListener("visibilitychange", visibility);
     onCleanup(() => {
       disposed = true;
+      // A page's own menu goes with the page, as when another tab is chosen.
+      if (untrack(pageStill)?.id === id) closeMenu(false);
       cancelAnimationFrame(frame);
       clearInterval(timer);
       observer.disconnect();
@@ -200,7 +208,7 @@ export function BrowserPane(props: {
     }
   }
   return (
-    <div ref={pane} class="browser-pane">
+    <div ref={pane} class="browser-pane" data-page-id={props.tabId}>
       <Show when={!error() && !snapshot()}>{props.children}</Show>
       <Show when={!error() && snapshot()}>{(src) => <img src={src()} alt="" />}</Show>
       <Show when={error()}>
