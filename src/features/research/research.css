@@ -1322,7 +1322,10 @@
     font-size: 23px;
   }
   .rs-lead {
-    gap: 28px;
+    gap: 18px;
+  }
+  .rs-do {
+    gap: 6px;
   }
   .rs-lead h1 {
     font-size: 28px;

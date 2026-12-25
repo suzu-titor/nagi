@@ -124,7 +124,9 @@
 }
 .book[data-texture="paper"] .book-title {
   inset: 9cqi 9cqi auto 18cqi;
-  padding: 5px 7px 6px;
+  /* A border, not padding: a line that is cut off would show in the padding. */
+  border: solid var(--cover-label);
+  border-width: 5px 7px 6px;
   border-radius: 2px;
   background: var(--cover-label);
   box-shadow: 0 0 0 0.5px rgb(20 20 18 / 0.24);
