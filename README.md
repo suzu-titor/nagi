@@ -1,55 +1,68 @@
-# nagi
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/banner-dark.webp"><img src="docs/readme/banner-light.webp" alt="Nagi. Not just a browser" width="100%"></picture>
+</p>
 
-A calm browser for Windows 11 that keeps your work together. Open a project and
-its tabs, notes, research, code and conversations are back where you left them,
-in one quiet window.
+<p align="center">
+  A browser for Windows 11 that keeps your work together. Open a project, and its tabs,
+  notes, research, code and conversations are back where you left them.
+</p>
 
-![The start screen at night, with a full moon over a bank of clouds](docs/screenshots/start-sky.png)
+<p align="center">
+  <a href="https://github.com/suzu-titor/nagi/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/download-dark.png"><img src="docs/readme/download-light.png" alt="Download for Windows" height="44"></picture></a>
+  &nbsp;
+  <a href="#build-it-yourself"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/source-dark.png"><img src="docs/readme/source-light.png" alt="Build it yourself" height="44"></picture></a>
+  &nbsp;
+  <a href="docs/ARCHITECTURE.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/how-dark.png"><img src="docs/readme/how-light.png" alt="How it works" height="44"></picture></a>
+</p>
 
-The sky on the start screen is the sky outside: it turns to dusk and night with
-your clock, and if you choose a place it rains and snows when it does there.
+<br>
 
 ## Browse
 
-![An article with a question about it beside the page, answered with numbered sources](docs/screenshots/browse.png)
+![An article with a question about it beside the page, answered with numbered sources](docs/readme/browse.webp)
 
-- **Ask about the page.** The answer cites the passages it used, and a click takes
-  you to them. You see what will be sent before it goes, and you can take it off.
-- **Ads and trackers are blocked** from the first start, in Nagi itself and not in
-  an extension. Turn it off for a site from the shield in the address field.
-- **Your layout.** Tabs left, right or on top, apps in a rail on either side, two
-  pages side by side, and themes you can make and share as plain files.
-- Find on a page, a zoom for each site, downloads, history, and a new tab page of
-  your own.
+- **Ask about the page.** The answer cites the passages it used, and a click takes you to
+  them. You see what will be sent before it goes, and you can take it off.
+- **Ads and trackers are blocked** from the first start, by Nagi itself and not by an
+  extension. The shield in the address field turns it off for a site.
+- **Your layout.** Tabs left, right or on top, apps in a rail on either side, two pages side
+  by side, and themes you can make and share as plain files.
 
 ## Research
 
-![The home of Research, with a question field and three notebooks lying open beside their covers](docs/screenshots/research.png)
+![The home of Research, with a question field and three notebooks lying open beside their covers](docs/readme/research.webp)
 
-Start from a question. Collect pages, PDFs and files, highlight what matters, ask
-across all of it, and keep the answers in notebooks with their sources.
+Start from a question. Collect pages, PDFs and files, highlight what matters, ask across all
+of it, and keep the answers in notebooks with their sources.
 
 ## Build
 
-![A finished change waiting to be added to the project, with its lines shown](docs/screenshots/build.png)
+![A finished change waiting to be added to the project](docs/readme/build.webp)
 
-Hand a task to Claude Code or Grok. It works in a copy of your project, asks before
-it runs commands, and nothing reaches your files until you add it. Files, an editor,
-a terminal, changes and a live preview are in the same window.
+Hand a task to Claude Code or Grok. It works in a copy of your project, asks before it runs
+commands, and nothing reaches your files until you add it. Files, an editor, a terminal,
+changes and a live preview are in the same window.
 
-Browse, Research and Build each keep their own conversations. Moving one to another
-place is always your choice, and looking at one never lets it change code.
+Browse, Research and Build each keep their own conversations. Moving one to another place is
+always your choice, and looking at one never lets it change code.
 
-## What stays on your computer
+## A sky that keeps your time
 
-Everything Nagi keeps is in your Windows profile. It has no account, no server
-and no telemetry of its own. A page is only sent to an assistant when your question is about it, or
-when you choose to send pages with every question, and it goes through the assistant
-you already use. Nagi itself asks only for two things: filter lists for the ad blocker,
-and the weather if you chose a place. Suggestions as you type come from your own history.
+![One bank of clouds passing from dawn through day, dusk and evening to night](docs/readme/sky.webp)
+
+The sky on the start screen is the sky outside. It turns to dusk and night with your clock,
+and if you choose a place, it rains and snows when it does there.
+
+## Yours, and on your computer
+
+Everything Nagi keeps is in your Windows profile. It has no account, no server and no
+telemetry of its own. A page is only sent to an assistant when your question is about it, or
+when you choose to send pages with every question, and it goes through the assistant you
+already use. Nagi itself asks only for two things: filter lists for the ad blocker, and the
+weather if you chose a place. Suggestions as you type come from your own history.
 [The security notes](docs/SECURITY.md) say what is and is not protected.
 
-## Run it
+## Build it yourself
 
 You need Node 24, pnpm 10, Rust 1.92 or newer, and the Visual Studio C++ build
 tools. Windows 11 includes the WebView2 runtime.
@@ -66,7 +79,10 @@ so Windows warns before it runs.
 [The architecture notes](docs/ARCHITECTURE.md) say how it fits together, and
 [CONTRIBUTING.md](CONTRIBUTING.md) how to work on it.
 
-## Try it with a sample
+## More
+
+<details>
+<summary><b>Try it with a sample project</b></summary>
 
 With Git installed, choose **Try a sample project** on the first screen. It is a
 tide timetable for an invented harbour, with one small feature left to add. The
@@ -87,9 +103,12 @@ stay untrusted until you allow them.
 To make a copy in a folder of your own, run
 `node scripts/sample.mjs <new folder>` and open it with **Open folder**.
 
-## Speed and memory
+</details>
 
-Two runs of one release build, measured on 25 December 2026 with
+<details>
+<summary><b>Speed and memory</b></summary>
+
+Two runs of one release build of version 0.3.0, measured on 25 December 2026 with
 `scripts/measure.ps1 -Long` on an Intel i7-13620H with 16 GB of memory, Windows
 11 and WebView2 159, with light use of the machine by other programs.
 
@@ -107,7 +126,10 @@ The tabs were small local test pages, so real sites will use more. The sleep
 delay was shortened for the test. Windows had already read the app from disk, so
 the first start after a reboot will be slower.
 
-## Known limits
+</details>
+
+<details>
+<summary><b>Known limits</b></summary>
 
 - Windows 11 only.
 - An agent's copy leaves out ignored files (including installed dependencies),
@@ -129,6 +151,8 @@ the first start after a reboot will be slower.
 - Notes, conversations and sessions are stored unencrypted in your Windows
   profile.
 - There is no automatic update.
+
+</details>
 
 ## Licences
 
