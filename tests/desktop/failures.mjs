@@ -149,6 +149,16 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
     await run.app.page((p) => p.url() === docs.ferry, "the next page");
   });
 
+  await scenario("a link clicked in another program opens when Nagi starts with it", async () => {
+    await run.start({ agent: false, args: [docs.guide, "file:///C:/private.txt"] });
+    mode = "";
+    await run.app.page((p) => p.url() === docs.guide, "the page of the link");
+    await until(async () => /127\.0\.0\.1/.test(await view.address().inputValue()), "its address");
+    const urls = (await run.app.pages()).map((p) => p.url());
+    assert.ok(!urls.some((url) => url.startsWith("file:")), urls.join(", "));
+    await run.shot("started with a link");
+  });
+
   await scenario("a file address is refused", async () => {
     await inProject({ agent: false });
     const file = join(run.root, "private.txt");

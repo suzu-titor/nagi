@@ -138,11 +138,20 @@ function released(data) {
  * @param options.data    disposable data folder (NAGI_DATA_DIR)
  * @param options.output  folder for logs and screenshots
  * @param options.path    PATH the app sees
+ * @param options.args    addresses to open, as Windows hands over a clicked link
  * @param options.env     further variables, inherited by the app's children
  * @param options.online  lets pages reach the internet
  * @param options.browser further WebView2 switches, such as a forced scale
  */
-export async function launch({ data, output, path, env = {}, online = false, browser = "" }) {
+export async function launch({
+  data,
+  output,
+  path,
+  args = [],
+  env = {},
+  online = false,
+  browser = "",
+}) {
   // Lets whoever shares this computer hold launches back, for example while
   // performance is being measured.
   const hold = process.env.NAGI_TEST_HOLD;
@@ -158,7 +167,7 @@ export async function launch({ data, output, path, env = {}, online = false, bro
   }
 
   const log = openSync(join(output, "app.log"), "a");
-  const child = spawn(exe, [], {
+  const child = spawn(exe, args, {
     env: environment(path, {
       ...env,
       NAGI_DATA_DIR: data,
