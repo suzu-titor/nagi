@@ -247,14 +247,16 @@ export function TabStrip(props: {
     watcher.observe(scroller);
     onCleanup(() => watcher.disconnect());
   });
+  const reveal = () =>
+    scroller.querySelector("[aria-current]")?.scrollIntoView?.({
+      block: "nearest",
+      inline: "nearest",
+    });
   createEffect(
     on([() => tabs.length, focusedTabId], () =>
       queueMicrotask(() => {
         measure();
-        scroller.querySelector("[aria-current]")?.scrollIntoView?.({
-          block: "nearest",
-          inline: "nearest",
-        });
+        reveal();
       }),
     ),
   );
@@ -265,7 +267,11 @@ export function TabStrip(props: {
       sortTabs(tabs).map((tab) => ({
         label: tabTitle(tab),
         checked: tab.id === focusedTabId(),
-        onSelect: () => props.onSelect(tab.id),
+        onSelect: () => {
+          props.onSelect(tab.id);
+          // Choosing the current tab changes nothing, but it may be scrolled out of sight.
+          queueMicrotask(reveal);
+        },
       })),
       "end",
     );
