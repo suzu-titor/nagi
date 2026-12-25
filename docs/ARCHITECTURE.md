@@ -18,19 +18,60 @@ native WebView2 surface, positioned beside the interface by the core.
 
 Each area has one owner at a time. Shared files change through integration.
 
-| Area                            | Interface                                              | Native core                                         |
-| ------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
-| Shell, greeting, new tab, brand | `src/features/shell`, `src/styles`, `src/ui`, `assets` | none                                                |
-| Browser and storage             | `src/features/browser`                                 | `browser*`, `store/`, `workspace.rs`, `migrations/` |
-| Conversation                    | `src/features/conversation`, `src/features/markdown`   | `agent/`                                            |
-| Notebook                        | `src/features/notebook`                                | `notes/`                                            |
-| Research                        | `src/features/research`                                | `research/`                                         |
-| Build tools                     | `src/features/build`                                   | `files`, `git`, `terminal`, `preview`, `job.rs`     |
-| Integration                     | `src/lib`, `src/App.tsx`, manifests, CI                | `lib.rs`, `error.rs`, `main.rs`                     |
+| Area                   | Interface                                              | Native core                                         |
+| ---------------------- | ------------------------------------------------------ | --------------------------------------------------- |
+| Shell, greeting, brand | `src/features/shell`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `recover.rs`                   |
+| New tab                | `src/features/newtab`                                  | `newtab/`                                           |
+| Side rail of apps      | `src/features/apps`                                    | `apps*`                                             |
+| Themes                 | `src/features/themes`, `src/lib/theme.ts`              | `themes.rs`                                         |
+| Settings               | `src/features/settings`                                | `prefs.rs`, `site.rs`                               |
+| Browser and storage    | `src/features/browser`                                 | `browser*`, `store/`, `workspace.rs`, `migrations/` |
+| Conversation           | `src/features/conversation`, `src/features/markdown`   | `agent/`                                            |
+| Notebook               | `src/features/notebook`                                | `notes/`                                            |
+| Research               | `src/features/research`                                | `research/`                                         |
+| Build tools            | `src/features/build`                                   | `files`, `git`, `terminal`, `preview`, `job.rs`     |
+| Integration            | `src/lib`, `src/App.tsx`, manifests, CI                | `lib.rs`, `error.rs`, `main.rs`                     |
 
 `src/lib/contracts.ts` lists every command and event that crosses the boundary.
 Interface colour, typography, corner radii and motion come from
 `src/styles/tokens.css`, `src/styles/base.css` and `src/styles/motion.css`.
+
+## The window
+
+Nagi draws its own title bar, but the window stays an ordinary Windows one, so
+its shadow, corners, Snap and side resizing are Windows' own. `frame.rs` takes the
+caption out of the frame and lays a child window that draws nothing over the top
+edge and the three caption buttons. The interface paints those buttons and says
+where they are. Windows does the hit testing, so holding the pointer on maximize
+offers Snap layouts.
+
+Pages are native surfaces, so CSS cannot round them. `frame/corners.rs` clips
+each one to the shape the interface reports.
+
+If WebView2 loses the process that draws the interface, `recover.rs` hides the
+pages and loads the interface again, at most three times in a minute. Pages,
+apps and agents live elsewhere and carry on.
+
+## Apps in the side rail
+
+An app is a web page with a place of its own in the rail. It uses the tabs'
+profile, so one sign-in serves both. Its page is made when you first open it,
+sleeps soon after its panel closes and is closed a few minutes later, unless you
+chose to keep it running. Nagi changes nothing on these sites. What a site does
+not support in WebView2 does not work here either.
+
+## New tab and themes
+
+The new tab is a grid of widgets you choose. Its layout, clock and backdrop are
+settings like any other, and Customize changes the real page as you look at it. Weather
+comes from Open-Meteo, asked by the core and only when you add that widget and
+name a place.
+
+A theme is a small JSON file: a name, light or dark, eleven colours and up to
+three more for the new tab. It holds no CSS, addresses or scripts.
+`src/lib/theme.ts` refuses a file with anything else in it, and corrects colours
+that would make text too pale to read. The core only opens the one file you pick,
+up to 64 KB.
 
 ## One conversation, three places
 
