@@ -3,6 +3,7 @@ import { saveSession, session, setSession, settings } from "../../lib/app-state"
 import type { BuildTool, RightPanel } from "../../lib/contracts";
 import { FRAME, type Frame } from "../../lib/prefs/frame";
 import { patchPanels } from "./data";
+import { type PanelName, panelsOpen, withPanel } from "./panels";
 
 /** Which single pane a narrow window shows. `tool` is the tool open in Build. */
 export type NarrowPane = "tabs" | "document" | "notebook" | "agent" | "tool";
@@ -26,13 +27,27 @@ export const [talkWanted, setTalkWanted] = createSignal(false);
 export const studying = () => session.layout === "research" && session.research.view !== "page";
 const atHome = () => studying() && session.research.id === null;
 /** The home of Research has room of its own, so a panel beside it is opened for now only. */
-const [homePanel, setHomePanel] = createSignal<RightPanel>(null);
-/** The panel beside the page, and what opens or closes it. */
-export const sidePanel = (): RightPanel =>
-  atHome() ? homePanel() : session.panels[session.layout].rightPanel;
-export function setSidePanel(panel: RightPanel): void {
-  if (atHome()) setHomePanel(panel);
-  else patchPanels({ rightPanel: panel });
+const [home, setHome] = createSignal<{ rightPanel: RightPanel; otherPanel: RightPanel }>({
+  rightPanel: null,
+  otherPanel: null,
+});
+/** Which side of the page each panel is on. */
+export const panelSides = () => ({ agent: arrangement().ask, notebook: arrangement().notebook });
+/** The panels beside the page, the one opened last first. */
+export function openPanels(): PanelName[] {
+  const { rightPanel, otherPanel } = atHome() ? home() : session.panels[session.layout];
+  return panelsOpen(rightPanel, otherPanel, panelSides());
+}
+/** Opens or closes one panel. On the same side as the other, it takes its place. */
+export function setPanelOpen(name: PanelName, open: boolean): void {
+  const [rightPanel = null, otherPanel = null] = withPanel(openPanels(), name, open, panelSides());
+  if (atHome()) setHome({ rightPanel, otherPanel });
+  else patchPanels({ rightPanel, otherPanel });
+}
+export function closePanels(): void {
+  const closed = { rightPanel: null, otherPanel: null };
+  if (atHome()) setHome(closed);
+  else patchPanels(closed);
 }
 
 /** The tab that the toolbar and shortcuts act on. */
@@ -66,8 +81,8 @@ export function showTalk(): void {
 }
 
 /** Opens a side panel in Browse or Research, at any window width. */
-export function showPanel(panel: Exclude<RightPanel, null>): void {
-  setSidePanel(panel);
+export function showPanel(panel: PanelName): void {
+  setPanelOpen(panel, true);
   setNarrowPane(panel);
 }
 
@@ -91,5 +106,5 @@ export function resetView(): void {
   setFocusedSide("main");
   setNarrowPane("document");
   setTalkWanted(false);
-  setHomePanel(null);
+  setHome({ rightPanel: null, otherPanel: null });
 }

@@ -10,7 +10,9 @@
  * waiting for permission, and ?tool=files|editor|changes|terminal|preview opens
  * that tool in Build. ?look=sakura, or any built-in theme, chooses that theme for light
  * and dark, and ?tab=filled opens a new tab page with several widgets on it. ?tabs=top puts tabs along the top.
- * ?sidebar=right and ?compact=1 arrange the sidebar, and ?face=stacked, or any other, chooses the clock.
+ * ?tabs=left|right and ?compact=1 arrange the sidebar, ?apps=, ?ask= and ?notebook= take a side,
+ * ?small=1 makes tabs compact, ?panels=agent,notebook opens them, and ?face=stacked, or any other,
+ * chooses the clock.
  * mock-pages.ts lists the options for what is on a page.
  */
 import { emit } from "@tauri-apps/api/event";
@@ -24,6 +26,7 @@ import type {
   TabRuntime,
   Workspace,
 } from "../lib/contracts";
+import { normalizeFrame } from "../lib/prefs/frame";
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
@@ -126,9 +129,17 @@ let settings: Settings = {
   look: { ...SETTINGS.look, lightTheme: look, darkTheme: look },
   frame: {
     ...SETTINGS.frame,
-    tabs: options.get("tabs") === "top" ? "top" : SETTINGS.frame.tabs,
-    sidebar: options.get("sidebar") === "right" ? "right" : SETTINGS.frame.sidebar,
-    compact: options.get("compact") === "1",
+    ...normalizeFrame({
+      ...SETTINGS.frame,
+      // ?tabs=left|top|right, and &sidebar=right with the tabs on top.
+      tabs: options.get("tabs") ?? undefined,
+      sidebar: options.get("sidebar") ?? "left",
+      apps: options.get("apps") ?? SETTINGS.frame.apps,
+      ask: options.get("ask") ?? SETTINGS.frame.ask,
+      notebook: options.get("notebook") ?? SETTINGS.frame.notebook,
+      compact: options.get("compact") === "1",
+      compactTabs: options.get("small") === "1",
+    }),
   },
   newTab: withFace(options.get("tab") === "filled" ? FILLED : SETTINGS.newTab, options.get("face")),
   theme: options.get("theme") === "dark" ? "dark" : options.get("theme") ? "light" : "system",
@@ -164,6 +175,14 @@ if (tide) {
   session.activeFile = session.layout === "build" ? "src/tide.ts" : null;
   session.buildTool = (options.get("tool") as SessionState["buildTool"]) ?? null;
   if (options.get("split") === "1") session.splitTabId = tabs[2]?.id ?? null;
+  // ?panels=agent,notebook opens those, the first one last.
+  const panels = options.get("panels")?.split(",");
+  if (panels) {
+    for (const layout of [session.panels.browse, session.panels.research]) {
+      layout.rightPanel = panels[0] as "agent" | "notebook";
+      layout.otherPanel = (panels[1] as "agent" | "notebook" | undefined) ?? null;
+    }
+  }
   sessions.set(tide.id, session);
 }
 

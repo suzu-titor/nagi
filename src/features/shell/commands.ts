@@ -13,6 +13,7 @@ import { collecting } from "../research";
 import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
 import { attempt, bookmarks } from "./data";
+import { layoutCommands } from "./layout-menu";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
@@ -20,7 +21,7 @@ import { keysOf, type ShortcutId } from "./shortcuts";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
-import { arrangement, closeTool, openTool, setNarrowPane, setSidePanel, showPanel } from "./view";
+import { arrangement, closeTool, openTool, setNarrowPane, setPanelOpen, showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
 
 type Source = (shell: ShellController) => Command[];
@@ -119,14 +120,14 @@ const surfaceCommands: Source = (shell) => {
       { panel: "agent", name: "Ask Nagi", icon: "agent" },
     ] as const
   ).map((p) => {
-    const shown = shell.side.shown() === p.panel;
+    const shown = shell.side.shown(p.panel);
     return action(
       p.panel,
       `${shown ? "Hide" : "Show"} ${p.name}`,
       () => {
         if (!shown) return showPanel(p.panel);
         setNarrowPane("document");
-        setSidePanel(null);
+        setPanelOpen(p.panel, false);
       },
       { icon: p.icon },
     );
@@ -231,6 +232,7 @@ export function shellCommands(shell: ShellController): Command[] {
     surfaceCommands,
     conversationCommands,
     appCommands,
+    layoutCommands,
     projectCommands,
     bookmarkCommands,
   ].flatMap((source) => source(shell));

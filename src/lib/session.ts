@@ -8,7 +8,9 @@ const panels: Record<Layout, PanelState> = {
     rail: RAIL,
     railOpen: true,
     right: 420,
+    left: 420,
     rightPanel: null,
+    otherPanel: null,
     bottom: 240,
     bottomOpen: false,
     split: 0.5,
@@ -17,7 +19,9 @@ const panels: Record<Layout, PanelState> = {
     rail: RAIL,
     railOpen: true,
     right: 540,
+    left: 540,
     rightPanel: "notebook",
+    otherPanel: null,
     bottom: 240,
     bottomOpen: false,
     split: 0.5,
@@ -26,7 +30,9 @@ const panels: Record<Layout, PanelState> = {
     rail: RAIL,
     railOpen: true,
     right: 420,
+    left: 420,
     rightPanel: null,
+    otherPanel: null,
     bottom: 260,
     bottomOpen: false,
     split: 0.5,
@@ -104,12 +110,13 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
   if (!TOOLS.includes(merged.buildTool as BuildTool)) merged.buildTool = null;
   for (const layout of Object.keys(base.panels) as Layout[]) {
     const from = { ...base.panels[layout], ...saved.panels?.[layout] };
+    const panel = (value: unknown) =>
+      layout !== "build" && (value === "notebook" || value === "agent") ? value : null;
     merged.panels[layout] = {
       ...from,
-      rightPanel:
-        layout !== "build" && (from.rightPanel === "notebook" || from.rightPanel === "agent")
-          ? from.rightPanel
-          : null,
+      rightPanel: panel(from.rightPanel),
+      otherPanel: panel(from.otherPanel) === panel(from.rightPanel) ? null : panel(from.otherPanel),
+      left: clamp(from.left, "right", base.panels[layout].left),
       rail: clamp(from.rail, "rail", base.panels[layout].rail),
       right: clamp(from.right, "right", base.panels[layout].right),
       bottom: clamp(from.bottom, "bottom", base.panels[layout].bottom),

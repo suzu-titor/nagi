@@ -1,7 +1,9 @@
 import { For, Show } from "solid-js";
 import { Button } from "../../ui";
 import { Choice, Group, Row, Toggle } from "../settings/parts";
+import { saveSection } from "../shell/data";
 import { keysOf } from "../shell/shortcuts";
+import { arrangement } from "../shell/view";
 import { apps, changeApp, removeApp, saveApps, setShown } from "./state";
 
 const host = (url: string) => {
@@ -27,12 +29,12 @@ export function AppsSettings() {
         <Choice
           label="Side of the window"
           also="rail left right"
-          value={apps().side}
+          value={arrangement().apps}
           options={[
             { value: "left", label: "Left" },
             { value: "right", label: "Right" },
           ]}
-          set={(side) => void saveApps({ side })}
+          set={(apps) => void saveSection("frame", { apps })}
         />
         <Toggle
           label="Hide until the mouse is at the edge"

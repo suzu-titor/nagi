@@ -346,7 +346,9 @@ for (const scale of scales) {
         await arrange();
         await ask.do(ui);
         await until(() => window("info").corners.length === 4, "the page and its corners");
-        const bar = await ui.getByRole("separator", { name: "Side panel width" }).boundingBox();
+        const bar = await ui
+          .getByRole("separator", { name: /^(Ask Nagi|Notebook) width$/ })
+          .boundingBox();
         const [x, y] = [bar.x + bar.width / 2, bar.y + bar.height / 2];
         await ui.mouse.move(x, y);
         await ui.mouse.down();

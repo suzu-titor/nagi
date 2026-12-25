@@ -1,7 +1,9 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Side } from "../../lib/prefs/frame";
 import { Icon, IconButton, openMenu, useGlide, useListMotion } from "../../ui";
+import { saveSection } from "../shell/data";
 import { keysOf, type ShortcutId } from "../shell/shortcuts";
+import { arrangement } from "../shell/view";
 import { AppMark } from "./AppMark";
 import { appMenu } from "./menu";
 import {
@@ -119,13 +121,13 @@ export function AppRail(props: { side: Side }) {
     openMenu(from, "App rail", [
       {
         label: "Rail on the left",
-        checked: apps().side === "left",
-        onSelect: () => void saveApps({ side: "left" }),
+        checked: arrangement().apps === "left",
+        onSelect: () => void saveSection("frame", { apps: "left" }),
       },
       {
         label: "Rail on the right",
-        checked: apps().side === "right",
-        onSelect: () => void saveApps({ side: "right" }),
+        checked: arrangement().apps === "right",
+        onSelect: () => void saveSection("frame", { apps: "right" }),
       },
       "separator",
       {

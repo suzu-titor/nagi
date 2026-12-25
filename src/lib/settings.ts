@@ -62,7 +62,7 @@ export function normalizeSettings(saved: unknown): Settings {
     general: normalizeGeneral(from.general),
     search: normalizeSearch(from.search),
     look: normalizeLook(from.look),
-    frame: normalizeFrame(from.frame),
+    frame: normalizeFrame(from.frame, from.apps),
     pages: normalizePages(from.pages),
     newTab,
     apps: normalizeApps(from.apps),

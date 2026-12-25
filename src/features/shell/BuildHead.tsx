@@ -1,5 +1,6 @@
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
+import { sidebarSide } from "../../lib/prefs/frame";
 import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../../ui";
 import { apps, setShown } from "../apps";
 import { conversation, threadId } from "../conversation";
@@ -149,7 +150,7 @@ export function BuildHead(props: {
     openMenu(e.currentTarget, "More", items, "end");
   };
 
-  const mirrored = () => arrangement().sidebar === "right";
+  const mirrored = () => sidebarSide(arrangement()) === "right";
   /** At the sidebar's own end of the bar, as in Browse. */
   const RailButton = () => (
     <IconButton

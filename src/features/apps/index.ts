@@ -1,3 +1,3 @@
 export { AppDock } from "./AppDock";
 export { AppsSettings } from "./AppsSettings";
-export { addAnApp, apps, dockWidth, openApp, setShown, useApps } from "./state";
+export { addAnApp, apps, dockWidth, openApp, panel, setShown, useApps } from "./state";

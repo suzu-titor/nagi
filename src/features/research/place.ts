@@ -6,7 +6,7 @@ import type { ResearchPlace } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { conversation, newThread, openThread, suitMode } from "../conversation";
 import { loadNotebooks, notebooks, openPage } from "../notebook/pages";
-import { setNarrowPane, setSidePanel } from "../shell/view";
+import { closePanels, setNarrowPane } from "../shell/view";
 import {
   all,
   attempt,
@@ -44,7 +44,7 @@ export function goHome(): void {
   setSpot(null);
   chooseNone();
   go({ id: null, view: "desk", sourceId: null, beside: [], list: "sources" });
-  setSidePanel(null);
+  closePanels();
   refresh();
 }
 /** The start of the open research. */

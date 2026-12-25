@@ -43,8 +43,14 @@ export interface Workspace {
 export interface PanelState {
   rail: number;
   railOpen: boolean;
+  /** Width of a side panel on the right of the page. */
   right: number;
+  /** Width of a side panel on the left of the page. */
+  left: number;
+  /** The side panel opened last. The name is older than panels on the left. */
   rightPanel: RightPanel;
+  /** The other one, when it is open too, on the other side. */
+  otherPanel: RightPanel;
   bottom: number;
   bottomOpen: boolean;
   /** Fraction of the document area given to the first pane, 0.2 to 0.8. */

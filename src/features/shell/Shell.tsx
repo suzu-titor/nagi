@@ -1,8 +1,9 @@
-import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { appear, type Command, CommandPalette, modalOpen, slideIn } from "../../ui";
-import { AppDock, apps, dockWidth } from "../apps";
+import { sidebarSide } from "../../lib/prefs/frame";
+import { appear, type Command, CommandPalette, modalOpen, openMenu, slideIn } from "../../ui";
+import { AppDock, dockWidth } from "../apps";
 import { findStep, openFind } from "../browser/find";
 import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
@@ -14,6 +15,7 @@ import { CompareTabs } from "./CompareTabs";
 import { shellCommands } from "./commands";
 import { createShell } from "./controller";
 import { attempt, refreshBookmarks } from "./data";
+import { layoutMenu } from "./layout-menu";
 import { MoveConversation } from "./MoveConversation";
 import { NARROW } from "./panels";
 import { Keep, useSize } from "./parts";
@@ -61,19 +63,40 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       { defer: true },
     ),
   );
-  // Moved to another side, the sidebar comes in from there. The page is already in its place.
+  const places = createMemo(() => {
+    const { tabs, apps, ask, notebook } = arrangement();
+    return { tabs, sidebar: sidebarSide(arrangement()), apps, ask, notebook };
+  });
+  /**
+   * What is moved to another side comes in once from there. The page is already in its place:
+   * nothing is made again, so its scroll and the keyboard stay where they were.
+   */
   createEffect(
-    on(
-      () => [arrangement().sidebar, arrangement().tabs] as const,
-      ([side, tabs], before) => {
-        const rail = root.querySelector<HTMLElement>(".sh-layout:not([hidden]) .sb");
-        if (rail && before && before[0] !== side) slideIn(rail, side);
-        const strip = root.querySelector(".sh-strip");
-        if (strip && before && before[1] !== tabs) appear([strip]);
-      },
-      { defer: true },
-    ),
+    on(places, (now, before) => {
+      // A native page may have moved without changing size. It measures again when this does.
+      document.documentElement.dataset.arrangement = Object.values(now).join(" ");
+      if (!before) return;
+      const come = (what: string, from: "left" | "right") => {
+        for (const el of root.querySelectorAll<HTMLElement>(what)) {
+          if (el.checkVisibility?.() !== false && !el.dataset.leaving) slideIn(el, from);
+        }
+      };
+      const shown = ".sh-layout:not([hidden])";
+      if (now.sidebar !== before.sidebar) come(`${shown} .sb`, now.sidebar);
+      else if (now.tabs !== before.tabs) appear(root.querySelectorAll(`${shown} .sb-section`));
+      if (now.tabs === "top" && before.tabs !== "top") appear(root.querySelectorAll(".sh-strip"));
+      if (now.apps !== before.apps) come(":scope .sh-frame > [data-side]", now.apps);
+      if (now.ask !== before.ask) come(`${shown} [data-panel="agent"]`, now.ask);
+      if (now.notebook !== before.notebook) come(`${shown} [data-panel="notebook"]`, now.notebook);
+    }),
   );
+  /** A right click or Shift+F10 where the tabs are, on nothing that has a menu of its own. */
+  const arrangeAt = (e: MouseEvent) => {
+    const at = e.target as Element;
+    if (e.defaultPrevented || !at.closest('.sb, .sh-strip, [aria-controls="nagi-rail"]')) return;
+    if (at.closest(".sb-row, input, textarea, [contenteditable='true']")) return;
+    openMenu(e, "Layout", layoutMenu(shell));
+  };
   onMount(() => {
     // Opening a project eases in. The first screen of a launch is just there.
     if (performance.now() > 3000) arrive(`${SHEETS}, ${AROUND}`);
@@ -195,32 +218,27 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     );
   });
 
-  /** The application rail and its panel, on whichever side the person keeps them. */
-  const dock = (side: "left" | "right") => (
-    <Show when={apps().side === side}>
-      <AppDock side={side} width={size().width} filling={pageFullscreen()} />
-    </Show>
-  );
-
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: hears the menu key from what it holds
     <div
       ref={root}
       class="sh"
       data-layout={session.layout}
       data-narrow={narrow() ? "" : undefined}
-      data-sidebar={arrangement().sidebar}
+      data-sidebar={sidebarSide(arrangement())}
+      data-compact-tabs={arrangement().compactTabs ? "" : undefined}
+      onContextMenu={arrangeAt}
       data-page-fullscreen={pageFullscreen() ? "" : undefined}
     >
       <FullscreenNotice />
       <div class="sh-frame">
-        {dock("left")}
+        <AppDock side={arrangement().apps} width={size().width} filling={pageFullscreen()} />
         <Keep when={!shell.building()} class="sh-layout">
           <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />
         </Keep>
         <Keep when={shell.building()} class="sh-layout">
           <BuildShell shell={shell} panes={props.panes} shown={shell.building()} />
         </Keep>
-        {dock("right")}
       </div>
 
       <CommandPalette

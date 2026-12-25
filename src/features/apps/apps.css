@@ -341,19 +341,47 @@
 }
 /* A sidebar beside the rail keeps clear of it, in every workspace. */
 .sh[data-sidebar="left"]
-  .sh-frame:not(:has(> .ap-panel))
-  > .ap-rail[data-side="left"]
-  ~ .sh-layout
+  .sh-frame:not(:has(> .ap-panel)):has(> .ap-rail[data-side="left"])
+  > .sh-layout
   :is(.sh-body, .bw-row)
-  > .sb:first-child {
+  > .sb {
   margin-left: var(--desk);
 }
 .sh[data-sidebar="right"]
-  .sh-frame:not(:has(> .ap-panel))
-  > .sh-layout:has(~ .ap-rail[data-side="right"])
+  .sh-frame:not(:has(> .ap-panel)):has(> .ap-rail[data-side="right"])
+  > .sh-layout
   :is(.sh-body, .bw-row)
-  > .sb:first-child {
+  > .sb {
   margin-right: var(--desk);
+}
+
+/*
+ * The rail at the window's edge, then its panel and the bar that sizes it, on the chosen side.
+ * The layout stands between. Tab follows what is seen.
+ */
+.sh-frame {
+  reading-flow: flex-visual;
+}
+.sh-frame > :is(.ap-rail, .ap-edge)[data-side="left"] {
+  order: 1;
+}
+.sh-frame > .ap-panel[data-side="left"] {
+  order: 2;
+}
+.sh-frame > .ap-splitter[data-side="left"] {
+  order: 3;
+}
+.sh-frame > .sh-layout {
+  order: 5;
+}
+.sh-frame > .ap-splitter[data-side="right"] {
+  order: 7;
+}
+.sh-frame > .ap-panel[data-side="right"] {
+  order: 8;
+}
+.sh-frame > :is(.ap-rail, .ap-edge)[data-side="right"] {
+  order: 9;
 }
 
 /* A small window holds the panel or the layout, not both. */

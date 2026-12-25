@@ -1,7 +1,7 @@
-import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js";
 import { runtime, saveSession, session, setSession, tabs } from "../../lib/app-state";
-import type { RightPanel } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
+import { type Side, sidebarSide } from "../../lib/prefs/frame";
 import { defaultSession } from "../../lib/session";
 import {
   IconButton,
@@ -17,7 +17,7 @@ import {
   showToast,
   useAppear,
 } from "../../ui";
-import { apps, setShown } from "../apps";
+import { apps, panel, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { conversation, threadId } from "../conversation";
@@ -31,12 +31,13 @@ import { goToLayout, previewProposal, showPage } from "./navigate";
 import {
   canSplit,
   clampSize,
-  fitColumns,
   fitSplit,
-  GUTTER,
   LIMITS,
   largestColumn,
   NARROW,
+  type PanelName,
+  planColumns,
+  railGap,
   splitRange,
 } from "./panels";
 import { Keep, useSize } from "./parts";
@@ -53,12 +54,13 @@ import {
   focusedTabId,
   type NarrowPane,
   narrowPane,
+  openPanels,
+  panelSides,
   peek,
   setFocusedSide,
   setNarrowPane,
+  setPanelOpen,
   setPeek,
-  setSidePanel,
-  sidePanel,
   studying,
   uncoverPage,
 } from "./view";
@@ -66,10 +68,7 @@ import { pageFullscreen } from "./window-frame";
 import { isBrowsing } from "./workspaces";
 
 const DEFAULTS = defaultSession().panels;
-/** From this width the tabs and a side panel fit beside a page. */
-const BOTH_SIDES = 1084;
-/** A kept text reflows and its list is half the work, so Research holds on to both for longer. */
-const BOTH_SIDES_READING = 924;
+const PANELS: PanelName[] = ["agent", "notebook"];
 const PANEL_NAMES = { notebook: "Notebook", agent: "Ask Nagi" } as const;
 
 /** Browse and Research: the toolbar, tabs, the page and whatever sits beside it. */
@@ -79,38 +78,62 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   const panels = () => props.shell.panels();
   const narrow = () => size().width < NARROW;
   const layout = () => session.layout;
-  const side = () => arrangement().sidebar;
-  const mirrored = () => side() === "right";
+  const side = () => sidebarSide(arrangement());
   /** A compact sidebar takes no room: it comes out over the page when asked. */
   const compact = () => arrangement().compact && !narrow();
   const tabsAbove = () => arrangement().tabs === "top" && !narrow();
   /** Halves of a split one above the other, not side by side. */
   const rows = () => arrangement().split === "rows" && !narrow();
 
-  const rightPanel = createMemo<RightPanel>(() => {
-    if (!props.shown) return null;
-    if (!narrow()) return sidePanel();
+  /** The panels asked for, the one opened last first. A narrow window shows one pane. */
+  const wanted = createMemo<PanelName[]>(() => {
+    if (!props.shown) return [];
+    if (!narrow()) return openPanels();
     const open = narrowPane();
-    return open === "notebook" || open === "agent" ? open : null;
+    return open === "notebook" || open === "agent" ? [open] : [];
   });
+  /** The notebook covers the page, which stays exactly as it was underneath. */
+  const covered = () => !narrow() && wanted().includes("notebook") && session.notebookFull;
+  const reading = () => studying() && session.research.id !== null;
+  const sideOf = (name: PanelName) => panelSides()[name];
+  /** A panel keeps the width of the side it is on. */
+  const savedWidth = (on: Side) => (on === "left" ? panels().left : panels().right);
+  /** What the sidebar keeps from a bare application rail on its own side. */
+  const gap = () =>
+    railGap(apps().shown && !apps().autoHide && !panel() ? arrangement().apps : null, side());
+  const [railAnyway, setRailAnyway] = createSignal(false);
+  const plan = createMemo(() =>
+    planColumns({
+      width: size().width,
+      sidebar: compact() || !panels().railOpen ? null : { side: side(), width: panels().rail },
+      panels: wanted()
+        .filter((name) => !(name === "notebook" && covered()))
+        .map((name) => ({ name, side: sideOf(name), width: savedWidth(sideOf(name)) })),
+      gap: gap(),
+      reading: reading(),
+      insist: railAnyway(),
+    }),
+  );
   /**
    * A small window has room for the page and one side. The tabs step aside while
    * a panel is open, and come back with it closed or when asked for.
    */
-  const reading = () => studying() && session.research.id !== null;
-  const tight = () =>
-    !narrow() && !!rightPanel() && size().width < (reading() ? BOTH_SIDES_READING : BOTH_SIDES);
-  const [railAnyway, setRailAnyway] = createSignal(false);
+  const tight = () => !narrow() && plan().crowded;
   createEffect(() => {
     if (!tight()) setRailAnyway(false);
   });
   const railOpen = () => panels().railOpen && (!tight() || railAnyway());
   const showRail = () =>
     props.shown && (narrow() ? narrowPane() === "tabs" : !compact() && railOpen());
-  /** The sidebar's share of the width. A compact one only ever lies over it. */
-  const railWidth = () => (compact() ? 0 : panels().rail);
+  /** Whether a panel is on screen. One opened before the other may have no room. */
+  const visible = (name: PanelName) => {
+    if (narrow()) return wanted().includes(name);
+    return (name === "notebook" && covered()) || plan().panels.some((p) => p.name === name);
+  };
+  const widthOf = (name: PanelName) =>
+    plan().panels.find((p) => p.name === name)?.width ?? savedWidth(sideOf(name));
   props.shell.rail.isOpen = railOpen;
-  props.shell.side.shown = rightPanel;
+  props.shell.side.shown = visible;
   props.shell.rail.toggle = () => {
     if (tight() && panels().railOpen) setRailAnyway((v) => !v);
     else {
@@ -118,25 +141,15 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       setRailAnyway(true);
     }
   };
-  /** The notebook covers the page, which stays exactly as it was underneath. */
-  const covered = () => !narrow() && rightPanel() === "notebook" && session.notebookFull;
   const showDocument = () =>
     props.shown &&
     !covered() &&
     (!narrow() || narrowPane() === "document" || narrowPane() === "tool");
 
-  const columns = createMemo(() =>
-    fitColumns(size().width, railOpen() ? railWidth() : 0, rightPanel() ? panels().right : 0),
-  );
-  const documentWidth = () => {
-    if (narrow()) return size().width;
-    const { rail, right } = columns();
-    const gutters = (rail ? GUTTER : 0) + (right ? GUTTER : 0);
-    return size().width - rail - right - gutters;
-  };
+  const documentWidth = () => (narrow() ? size().width : plan().page);
   /** The length a split divides. */
   const documentLength = () => (rows() ? size().height : documentWidth());
-  let aside!: HTMLElement;
+  const asides: Partial<Record<PanelName, HTMLElement>> = {};
   const slides = () => props.shown && !narrow();
   panelMotion({
     open: () => !!showRail(),
@@ -146,24 +159,17 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       return side();
     },
   });
-  panelMotion({
-    open: () => !!rightPanel(),
-    active: slides,
-    el: () => aside,
-    get edge() {
-      return mirrored() ? ("left" as const) : ("right" as const);
-    },
-  });
 
-  useAppear(() => aside.querySelectorAll(".cv-scroll"), threadId);
+  useAppear(() => asides.agent?.querySelectorAll(".cv-scroll") ?? [], threadId);
   // The notebook grows over the page from where it lies beside it.
   createEffect(
     on(
       covered,
       (full, before) => {
+        const aside = asides.notebook;
         if (!full || before !== false || !aside || reducedMotion()) return;
-        const from = Math.max(0, aside.clientWidth - columns().right);
-        const cut = mirrored() ? `0 ${from}px 0 0` : `0 0 0 ${from}px`;
+        const from = Math.max(0, aside.clientWidth - savedWidth(sideOf("notebook")));
+        const cut = sideOf("notebook") === "left" ? `0 ${from}px 0 0` : `0 0 0 ${from}px`;
         const round = getComputedStyle(aside).borderTopLeftRadius;
         play(
           aside,
@@ -235,16 +241,16 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   props.shell.split.isOn = splitOn;
   props.shell.split.toggle = () => void toggleSplit();
 
-  const togglePanel = (next: Exclude<RightPanel, null>) => {
+  const togglePanel = (next: PanelName) => {
     if (narrow()) setNarrowPane(narrowPane() === next ? "document" : next);
-    else setSidePanel(sidePanel() === next ? null : next);
+    else setPanelOpen(next, !visible(next));
   };
-  const closePanel = () => {
+  const closePanel = (name: PanelName) => {
     setNarrowPane("document");
-    setSidePanel(null);
+    setPanelOpen(name, false);
   };
   const toggleAsk = () => {
-    if (rightPanel() === "agent") closePanel();
+    if (visible("agent")) closePanel("agent");
     else props.shell.askNagi();
   };
 
@@ -256,10 +262,10 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     else requestAnimationFrame(() => region()?.focus());
   };
   const onPanelKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || rightPanel() !== "agent" || modalOpen()) return;
+    if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
     if ((e.target as Element).closest("dialog, .ui-menu")) return;
     e.preventDefault();
-    closePanel();
+    closePanel("agent");
     focusPage();
   };
 
@@ -401,6 +407,69 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     );
   };
 
+  /**
+   * A panel and the bar that sizes it. They stay where they are written and CSS places them by
+   * their side, so moving one leaves its scroll and the keyboard alone.
+   */
+  const Beside = (p: { name: PanelName; children: JSX.Element }) => {
+    let aside!: HTMLElement;
+    const at = () => sideOf(p.name);
+    const full = () => p.name === "notebook" && covered();
+    const resize = (v: number, save: boolean) =>
+      patchPanels(at() === "left" ? { left: v } : { right: v }, save);
+    panelMotion({
+      open: () => visible(p.name),
+      active: slides,
+      el: () => aside,
+      get edge() {
+        return at();
+      },
+    });
+    return (
+      <>
+        <Show when={visible(p.name) && !narrow() && !full()}>
+          <Splitter
+            label={`${PANEL_NAMES[p.name]} width`}
+            controls={`nagi-panel-${p.name}`}
+            orientation="vertical"
+            side={at()}
+            invert={at() === "right"}
+            value={widthOf(p.name)}
+            min={LIMITS.right[0]}
+            max={largestColumn("right", size().width - gap(), [
+              plan().sidebar,
+              ...plan()
+                .panels.filter((other) => other.name !== p.name)
+                .map((other) => other.width),
+            ])}
+            onInput={(v) => resize(clampSize("right", v), false)}
+            onCommit={saveSession}
+            onReset={() => resize(DEFAULTS[layout()].right, true)}
+          />
+        </Show>
+        <aside
+          ref={(el) => {
+            aside = el;
+            asides[p.name] = el;
+          }}
+          id={props.shown ? `nagi-panel-${p.name}` : undefined}
+          class="sh-right sheet"
+          hidden={!visible(p.name)}
+          data-panel={p.name}
+          data-side={full() ? undefined : at()}
+          data-full={full() ? "" : undefined}
+          aria-label={PANEL_NAMES[p.name]}
+          data-region="panel"
+          tabIndex={-1}
+          style={narrow() || full() ? undefined : { width: `${widthOf(p.name)}px` }}
+          onKeyDown={(e) => p.name === "agent" && onPanelKey(e)}
+        >
+          {p.children}
+        </aside>
+      </>
+    );
+  };
+
   const switcher = (): Segment<NarrowPane>[] => [
     { value: "tabs", label: "Tabs", icon: "rail" },
     { value: "document", label: "Page", icon: "browse" },
@@ -416,7 +485,8 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
           narrow={narrow()}
           railOpen={compact() ? peek() !== null : railOpen()}
           splitOn={splitOn()}
-          panel={rightPanel()}
+          askOpen={visible("agent")}
+          notebookOpen={visible("notebook")}
           onSplit={() => void toggleSplit()}
           onNotebook={() => togglePanel("notebook")}
           onAsk={toggleAsk}
@@ -459,7 +529,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         </Show>
         <Show when={showRail()}>
           <Sidebar
-            width={narrow() ? null : columns().rail}
+            width={narrow() ? null : plan().sidebar}
             tabsAbove={tabsAbove()}
             actions={props.shell.actions}
             onSelectTab={props.shell.selectTab}
@@ -476,10 +546,14 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             label="Sidebar width"
             controls="nagi-rail"
             orientation="vertical"
-            invert={mirrored()}
-            value={columns().rail}
+            invert={side() === "right"}
+            value={plan().sidebar}
             min={LIMITS.rail[0]}
-            max={largestColumn("rail", size().width, columns().right)}
+            max={largestColumn(
+              "rail",
+              size().width - gap(),
+              plan().panels.map((p) => p.width),
+            )}
             onInput={(v) => patchPanels({ rail: clampSize("rail", v) }, false)}
             onCommit={saveSession}
             onReset={() => patchPanels({ rail: DEFAULTS[layout()].rail })}
@@ -521,81 +595,67 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
           </div>
         </div>
 
-        <Show when={rightPanel() && !narrow() && !covered()}>
-          <Splitter
-            label="Side panel width"
-            controls="nagi-panel"
-            orientation="vertical"
-            invert={!mirrored()}
-            value={columns().right}
-            min={LIMITS.right[0]}
-            max={largestColumn("right", size().width, columns().rail)}
-            onInput={(v) => patchPanels({ right: clampSize("right", v) }, false)}
-            onCommit={saveSession}
-            onReset={() => patchPanels({ right: DEFAULTS[layout()].right })}
-          />
-        </Show>
-        <aside
-          ref={aside}
-          id={props.shown ? "nagi-panel" : undefined}
-          class="sh-right sheet"
-          hidden={!rightPanel()}
-          data-full={covered() ? "" : undefined}
-          aria-label={PANEL_NAMES[rightPanel() ?? "notebook"]}
-          data-region="panel"
-          tabIndex={-1}
-          style={narrow() || covered() ? undefined : { width: `${columns().right}px` }}
-          onKeyDown={onPanelKey}
-        >
-          <Show when={rightPanel() === "agent"}>
-            <header class="sh-panel-bar" data-talk>
-              <h2 title={conversationTitle()}>{conversationTitle()}</h2>
-              <IconButton
-                icon="plus"
-                label="New conversation"
-                onClick={() => void props.shell.newTalk()}
-              />
-              <Show when={canMove()}>
-                <IconButton
-                  icon="more"
-                  label="More for this conversation"
-                  aria-haspopup="menu"
-                  onClick={talkMenu}
-                />
+        <For each={PANELS}>
+          {(name) => (
+            <Beside name={name}>
+              <Show when={name === "agent" && visible("agent")}>
+                <header class="sh-panel-bar" data-talk>
+                  <h2 title={conversationTitle()}>{conversationTitle()}</h2>
+                  <IconButton
+                    icon="plus"
+                    label="New conversation"
+                    onClick={() => void props.shell.newTalk()}
+                  />
+                  <Show when={canMove()}>
+                    <IconButton
+                      icon="more"
+                      label="More for this conversation"
+                      aria-haspopup="menu"
+                      onClick={talkMenu}
+                    />
+                  </Show>
+                  <Show when={!narrow()}>
+                    <IconButton
+                      icon="close"
+                      size={14}
+                      label="Close Ask Nagi"
+                      onClick={() => closePanel("agent")}
+                    />
+                  </Show>
+                </header>
               </Show>
-              <Show when={!narrow()}>
-                <IconButton icon="close" size={14} label="Close Ask Nagi" onClick={closePanel} />
-              </Show>
-            </header>
-          </Show>
-          <div class="sh-panel-body">
-            <Keep when={rightPanel() === "notebook"}>
-              <props.panes.notebook
-                full={covered()}
-                onFull={(full) => {
-                  setSession("notebookFull", full);
-                  saveSession();
-                }}
-                onClose={narrow() || covered() ? undefined : closePanel}
-                onOpenUrl={openUrl}
-                onBuild={props.shell.continueInBuild}
-              />
-            </Keep>
-            {/* One conversation is on screen at a time: Build has its own. */}
-            <Show when={props.shown}>
-              <Keep when={rightPanel() === "agent"}>
-                <props.panes.conversation
-                  compact
-                  pageId={pageId()}
-                  onOpenUrl={openUrl}
-                  onTrust={props.shell.askTrust}
-                  onBuild={props.shell.continueInBuild}
-                  onPreview={previewProposal}
-                />
-              </Keep>
-            </Show>
-          </div>
-        </aside>
+              <div class="sh-panel-body">
+                <Show when={name === "notebook"}>
+                  <Keep when={visible("notebook")}>
+                    <props.panes.notebook
+                      full={covered()}
+                      onFull={(full) => {
+                        setSession("notebookFull", full);
+                        saveSession();
+                      }}
+                      onClose={narrow() || covered() ? undefined : () => closePanel("notebook")}
+                      onOpenUrl={openUrl}
+                      onBuild={props.shell.continueInBuild}
+                    />
+                  </Keep>
+                </Show>
+                {/* One conversation is on screen at a time: Build has its own. */}
+                <Show when={name === "agent" && props.shown}>
+                  <Keep when={visible("agent")}>
+                    <props.panes.conversation
+                      compact
+                      pageId={pageId()}
+                      onOpenUrl={openUrl}
+                      onTrust={props.shell.askTrust}
+                      onBuild={props.shell.continueInBuild}
+                      onPreview={previewProposal}
+                    />
+                  </Keep>
+                </Show>
+              </div>
+            </Beside>
+          )}
+        </For>
       </div>
 
       <Show when={props.shown && narrow()}>
