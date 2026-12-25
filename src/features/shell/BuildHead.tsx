@@ -2,10 +2,12 @@ import { createSignal, For, type JSX, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../../ui";
 import { conversation, threadId } from "../conversation";
+import { DownloadsButton } from "../settings";
 import type { ShellController } from "./controller";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
+import { keysOf } from "./shortcuts";
 import { RenameField, renameThread } from "./ThreadList";
 import { TOOLS, toolLabel } from "./tools";
 import { toggleTool } from "./view";
@@ -105,7 +107,7 @@ export function BuildHead(props: {
       {
         label: "Search commands",
         icon: "search",
-        hint: "Ctrl+K",
+        hint: keysOf("palette"),
         onSelect: () => props.shell.setPalette(true),
       },
       ...(canMove()
@@ -187,7 +189,7 @@ export function BuildHead(props: {
         <IconButton
           icon="rail"
           label={props.shell.panels().railOpen ? "Hide sidebar" : "Show sidebar"}
-          keys="Ctrl+B"
+          keys={keysOf("rail")}
           aria-expanded={props.shell.panels().railOpen}
           aria-controls="nagi-rail"
           onClick={props.shell.toggleRail}
@@ -201,6 +203,7 @@ export function BuildHead(props: {
         </Button>
       </Show>
       <div class="bw-end">
+        <DownloadsButton />
         <Show when={!props.compact} fallback={<ToolMenu changed={props.git?.changed ?? 0} />}>
           <ToolBar changed={props.git?.changed ?? 0} />
         </Show>

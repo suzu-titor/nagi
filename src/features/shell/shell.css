@@ -927,60 +927,8 @@
   }
 }
 
-/* Settings, sites and trust ----------------------------------------- */
-.sh-settings section + section {
-  margin-top: 30px;
-}
-.sh-settings section {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-}
-.sh-settings h3 {
-  color: var(--ink-3);
-  font-size: var(--text-m);
-  font-weight: 500;
-}
-.sh-setting {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  width: 100%;
-  min-height: 30px;
-}
-/* A name that toggles is a target too, so it is 24 high without moving the row. */
-.sh-setting label {
-  display: inline-block;
-  margin-block: -4px;
-  padding-block: 4px;
-}
-.sh-setting p,
+/* Sites and trust ------------------------------------------------- */
 .sh-quiet {
-  color: var(--ink-3);
-  font-size: var(--text-s);
-}
-.sh-sites {
-  width: 100%;
-}
-.sh-sites li {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 32px;
-}
-.sh-sites li > span:not(.sh-mark) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sh-sites small {
-  flex: 1;
-  min-width: 60px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ink-3);
   font-size: var(--text-s);
 }

@@ -1,8 +1,10 @@
 import { Show } from "solid-js";
 import type { RightPanel } from "../../lib/contracts";
 import { IconButton } from "../../ui";
+import { DownloadsButton } from "../settings";
 import { AddressField } from "./AddressField";
 import type { ShellController } from "./controller";
+import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 
 type Press = MouseEvent & { currentTarget: HTMLElement };
@@ -34,14 +36,14 @@ export function Toolbar(props: {
         <IconButton
           icon="back"
           label="Back"
-          keys="Alt+Left"
+          keys={keysOf("back")}
           disabled={!props.shell.live()?.canGoBack}
           onClick={() => props.shell.onTab("back")}
         />
         <IconButton
           icon="forward"
           label="Forward"
-          keys="Alt+Right"
+          keys={keysOf("forward")}
           disabled={!props.shell.live()?.canGoForward}
           onClick={() => props.shell.onTab("forward")}
         />
@@ -51,7 +53,7 @@ export function Toolbar(props: {
             <IconButton
               icon="reload"
               label="Reload"
-              keys="Ctrl+R"
+              keys={keysOf("reload")}
               disabled={props.shell.url() === NEW_TAB}
               onClick={() => props.shell.onTab("reload")}
             />
@@ -70,11 +72,12 @@ export function Toolbar(props: {
         onToggleBookmark={() => void props.shell.toggleBookmark()}
       />
       <div class="sh-tools" data-end>
+        <DownloadsButton />
         <Show when={!props.narrow}>
           <IconButton
             icon="split"
             label={props.splitOn ? "Close split view" : "Split view"}
-            keys="Ctrl+\"
+            keys={keysOf("split")}
             pressed={props.splitOn}
             onClick={() => props.onSplit()}
           />
@@ -87,7 +90,7 @@ export function Toolbar(props: {
           <IconButton
             icon="agent"
             label="Ask Nagi"
-            keys="Ctrl+J"
+            keys={keysOf("ask")}
             pressed={props.panel === "agent"}
             onClick={() => props.onAsk()}
           />
