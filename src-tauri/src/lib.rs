@@ -16,6 +16,7 @@ pub mod prefs;
 pub mod preview;
 pub mod recover;
 pub mod research;
+pub mod shield;
 pub mod site;
 pub mod store;
 pub mod terminal;

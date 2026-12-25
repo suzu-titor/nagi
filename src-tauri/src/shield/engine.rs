@@ -1,0 +1,192 @@
+//! Compiled filter engine. Decisions stay in this process and take well under a
+//! millisecond once the lists are loaded.
+use adblock::{
+    lists::{FilterSet, ParseOptions},
+    request::Request,
+    resources::Resource,
+    Engine,
+};
+use serde::{Deserialize, Serialize};
+
+const BUILTIN: &str = include_str!("builtin.txt");
+const RESOURCES: &str = include_str!("resources.json");
+
+/// What to do with one request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    Allow,
+    Block,
+    Redirect { body: Vec<u8>, mime: String },
+    Rewrite { url: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListInfo {
+    pub id: String,
+    pub title: String,
+    pub source: String,
+    pub licence: String,
+    pub fetched_at: Option<i64>,
+    pub bytes: usize,
+    pub shipped: bool,
+}
+
+pub struct Compiled {
+    engine: Engine,
+}
+
+impl Compiled {
+    pub fn from_lists(lists: &[String]) -> Self {
+        let mut set = FilterSet::new(false);
+        set.add_filter_list(BUILTIN.to_owned(), ParseOptions::default());
+        for list in lists {
+            if looks_like_list(list) {
+                set.add_filter_list(list.clone(), ParseOptions::default());
+            }
+        }
+        let mut engine = Engine::new_with_filter_set(set);
+        engine.use_resources(builtin_resources());
+        Self { engine }
+    }
+
+    pub fn builtin() -> Self {
+        Self::from_lists(&[])
+    }
+
+    pub fn serialize(&self) -> Vec<u8> {
+        self.engine.serialize()
+    }
+
+    pub fn deserialize(bytes: &[u8]) -> Option<Self> {
+        let mut engine = Engine::default();
+        engine.deserialize(bytes).ok()?;
+        engine.use_resources(builtin_resources());
+        Some(Self { engine })
+    }
+
+    /// `main_document` is the page's own top-level document, which is never blocked.
+    pub fn decide(
+        &self,
+        url: &str,
+        source_url: &str,
+        request_type: &str,
+        method: &str,
+        main_document: bool,
+    ) -> Decision {
+        if main_document {
+            return Decision::Allow;
+        }
+        if stays_open(url) {
+            return Decision::Allow;
+        }
+        let Ok(request) = Request::new(url, source_url, request_type, method) else {
+            return Decision::Allow;
+        };
+        let result = self.engine.check_network_request(&request);
+        if let Some(rewritten) = result.rewritten_url.clone() {
+            return Decision::Rewrite { url: rewritten };
+        }
+        if !result.should_block() {
+            return Decision::Allow;
+        }
+        if let Some(redirect) = result.redirect {
+            if let Some((mime, body)) = decode_redirect(&redirect) {
+                return Decision::Redirect { body, mime };
+            }
+        }
+        Decision::Block
+    }
+
+    pub fn cosmetic(&self, url: &str) -> adblock::cosmetic_filter_cache::UrlSpecificResources {
+        self.engine.url_cosmetic_resources(url)
+    }
+}
+
+pub fn looks_like_list(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    if trimmed.is_empty() || trimmed.len() < 8 {
+        return false;
+    }
+    if trimmed.starts_with('<') || trimmed.starts_with('{') {
+        return false;
+    }
+    trimmed.contains('\n')
+        || trimmed.contains('^')
+        || trimmed.starts_with('!')
+        || trimmed.starts_with('|')
+}
+
+pub fn builtin_text() -> &'static str {
+    BUILTIN
+}
+
+fn builtin_resources() -> Vec<Resource> {
+    serde_json::from_str(RESOURCES).unwrap_or_default()
+}
+
+/// Sign-in and payment hosts stay reachable even if a list would block them.
+pub fn stays_open(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    const HOSTS: &[&str] = &[
+        "accounts.google.com",
+        "accounts.youtube.com",
+        "login.microsoftonline.com",
+        "login.live.com",
+        "login.microsoft.com",
+        "appleid.apple.com",
+        "idmsa.apple.com",
+        "paypal.com",
+        "www.paypal.com",
+        "paypalobjects.com",
+        "www.paypalobjects.com",
+        "stripe.com",
+        "checkout.stripe.com",
+        "js.stripe.com",
+        "api.stripe.com",
+    ];
+    HOSTS
+        .iter()
+        .any(|allowed| host.eq_ignore_ascii_case(allowed) || host.ends_with(&format!(".{allowed}")))
+}
+
+fn decode_redirect(redirect: &str) -> Option<(String, Vec<u8>)> {
+    let rest = redirect.strip_prefix("data:")?;
+    let (meta, data) = rest.split_once(',')?;
+    let mime = meta
+        .split(';')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("text/plain")
+        .to_owned();
+    let body = if meta.contains(";base64") {
+        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).ok()?
+    } else {
+        data.as_bytes().to_vec()
+    };
+    Some((mime, body))
+}
+
+#[allow(dead_code)]
+pub fn request_type_from_context(kind: u32) -> &'static str {
+    // COREWEBVIEW2_WEB_RESOURCE_CONTEXT values.
+    match kind {
+        1 => "document",
+        2 => "stylesheet",
+        3 => "image",
+        4 => "media",
+        5 => "font",
+        6 => "script",
+        7 => "xmlhttprequest",
+        8 => "xmlhttprequest",
+        9 => "websocket",
+        10 => "other",
+        11 => "ping",
+        14 => "csp",
+        _ => "other",
+    }
+}

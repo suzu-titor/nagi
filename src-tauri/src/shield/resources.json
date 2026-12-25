@@ -1,0 +1,50 @@
+[
+  {
+    "name": "noop.js",
+    "aliases": ["noopjs", "noop-js"],
+    "kind": { "mime": "application/javascript" },
+    "content": "KGZ1bmN0aW9uKCl7fSkoKTs="
+  },
+  {
+    "name": "noop.css",
+    "aliases": ["noopcss"],
+    "kind": { "mime": "text/css" },
+    "content": ""
+  },
+  {
+    "name": "noop.html",
+    "aliases": ["noopframe", "noop-html"],
+    "kind": { "mime": "text/html" },
+    "content": "PCFET0NUWVBFIGh0bWw+PGh0bWw+PC9odG1sPg=="
+  },
+  {
+    "name": "noop.txt",
+    "aliases": ["noop", "blank", "nooptext"],
+    "kind": { "mime": "text/plain" },
+    "content": ""
+  },
+  {
+    "name": "1x1.gif",
+    "aliases": ["1x1-transparent.gif", "blank.gif"],
+    "kind": { "mime": "image/gif" },
+    "content": "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+  },
+  {
+    "name": "2x2.png",
+    "aliases": ["blank.png"],
+    "kind": { "mime": "image/png" },
+    "content": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGNgYGD4z8DAwMgAxAAAQAABhyxA2wAAAABJRU5ErkJggg=="
+  },
+  {
+    "name": "3x2.png",
+    "aliases": [],
+    "kind": { "mime": "image/png" },
+    "content": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAEElEQVR4nGNgYGD4z8DAwMgAxAAAQAABhyxA2wAAAABJRU5ErkJggg=="
+  },
+  {
+    "name": "noop.json",
+    "aliases": ["noop-json"],
+    "kind": { "mime": "application/json" },
+    "content": "e30="
+  }
+]

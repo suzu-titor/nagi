@@ -231,8 +231,8 @@ a name of Nagi's own. The place it came from is not kept.
 ## Storage
 
 Projects, tabs, notebooks and conversations live in one SQLite database in your
-Windows profile (schema version 9, append-only migrations `0001` through `0009`
-in `src-tauri/migrations/`). Writes made while you browse go through a
+Windows profile (schema version 10, append-only migrations `0001` through `0009`
+and `0014` in `src-tauri/migrations/`). Writes made while you browse go through a
 background queue, so the interface does not wait for the disk. A damaged
 database is set aside, never deleted, and Nagi starts with a new one.
 

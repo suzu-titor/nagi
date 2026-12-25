@@ -243,6 +243,25 @@ The Windows installer is built with NSIS (<https://nsis.sourceforge.io/License>)
 which is under the zlib/libpng licence, with its LZMA compression code under
 CPL-1.0 and a linking exception. Its texts are not reproduced here.
 
+### Filter lists and blocking resources
+
+Nagi ships only its own short list of well-known ad and tracker hosts, under
+the MIT licence in LICENSE. EasyList, EasyPrivacy, uBlock Origin's lists and
+Peter Lowe's list are fetched by the program at run time from their official
+addresses. They are not in the repository or the Windows app.
+
+- EasyList and EasyPrivacy: GPL-3.0 or CC BY-SA 3.0, The EasyList authors
+  (<https://easylist.to/pages/licence.html>)
+- uBlock Origin filters (uAssets): GPL-3.0
+  (<https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE>)
+- Peter Lowe's ad and tracking server list: McRae General Public License
+  (<https://pgl.yoyo.org/adservers/>)
+
+Brave's adblock-resources (<https://github.com/brave/adblock-resources>) are
+also fetched at run time when scriptlets or redirect files are needed. The
+repository is MPL-2.0; some files keep other terms of their own. Nagi's own
+redirect stubs (empty script, empty page, a blank pixel) ship under MIT.
+
 ## npm packages
 
 ${table(npm)}

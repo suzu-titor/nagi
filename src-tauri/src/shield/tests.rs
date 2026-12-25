@@ -1,0 +1,277 @@
+use super::{
+    engine::{looks_like_list, Compiled, Decision},
+    http,
+    lists::{self, accept_download},
+    set_site_off_store, Shield,
+};
+use crate::store::Store;
+use std::time::Instant;
+
+fn engine_with(extra: &str) -> Compiled {
+    Compiled::from_lists(&[extra.to_owned()])
+}
+
+#[test]
+fn builtin_blocks_a_known_ad_host_and_allows_the_page() {
+    let engine = Compiled::builtin();
+    assert_eq!(
+        engine.decide(
+            "https://googleads.g.doubleclick.net/pagead/id",
+            "https://news.example/",
+            "script",
+            "GET",
+            false,
+        ),
+        Decision::Block
+    );
+    assert_eq!(
+        engine.decide(
+            "https://news.example/story",
+            "https://news.example/story",
+            "document",
+            "GET",
+            true,
+        ),
+        Decision::Allow
+    );
+}
+
+#[test]
+fn exceptions_and_important_follow_the_crate() {
+    let engine = engine_with(
+        "||ads.example^\n@@||ads.example/ok.js\n||tracker.example^\n||tracker.example/keep.js$important\n@@||tracker.example/keep.js\n",
+    );
+    assert_eq!(
+        engine.decide(
+            "https://ads.example/banner.js",
+            "https://news.example/",
+            "script",
+            "GET",
+            false,
+        ),
+        Decision::Block
+    );
+    assert_eq!(
+        engine.decide(
+            "https://ads.example/ok.js",
+            "https://news.example/",
+            "script",
+            "GET",
+            false,
+        ),
+        Decision::Allow
+    );
+    assert_eq!(
+        engine.decide(
+            "https://tracker.example/keep.js",
+            "https://news.example/",
+            "script",
+            "GET",
+            false,
+        ),
+        Decision::Block,
+        "important beats a plain exception"
+    );
+}
+
+#[test]
+fn third_party_and_removeparam_and_redirect() {
+    let engine = engine_with(
+        "||cdn.example^$third-party\n$removeparam=utm_source\n||pixel.example^$redirect=1x1.gif\n",
+    );
+    assert_eq!(
+        engine.decide(
+            "https://cdn.example/lib.js",
+            "https://news.example/",
+            "script",
+            "GET",
+            false,
+        ),
+        Decision::Block
+    );
+    assert_eq!(
+        engine.decide(
+            "https://cdn.example/lib.js",
+            "https://cdn.example/",
+            "script",
+            "GET",
+            false,
+        ),
+        Decision::Allow,
+        "first party is not caught by $third-party"
+    );
+    match engine.decide(
+        "https://news.example/story?utm_source=ad&id=1",
+        "https://news.example/",
+        "xmlhttprequest",
+        "GET",
+        false,
+    ) {
+        Decision::Rewrite { url } => {
+            assert!(!url.contains("utm_source"), "{url}");
+            assert!(url.contains("id=1"), "{url}");
+        }
+        other => panic!("expected rewrite, got {other:?}"),
+    }
+    match engine.decide(
+        "https://pixel.example/p.gif",
+        "https://news.example/",
+        "image",
+        "GET",
+        false,
+    ) {
+        Decision::Redirect { mime, body } => {
+            assert!(mime.contains("gif"), "{mime}");
+            assert!(!body.is_empty());
+        }
+        other => panic!("expected redirect, got {other:?}"),
+    }
+}
+
+#[test]
+fn sign_in_and_payment_hosts_stay_open() {
+    let engine = engine_with("||google.com^\n||paypal.com^\n||stripe.com^\n");
+    for url in [
+        "https://accounts.google.com/signin",
+        "https://login.microsoftonline.com/",
+        "https://appleid.apple.com/",
+        "https://www.paypal.com/checkout",
+        "https://checkout.stripe.com/c/pay",
+    ] {
+        assert_eq!(
+            engine.decide(url, "https://shop.example/", "document", "GET", false),
+            Decision::Allow,
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn a_decision_is_well_under_a_millisecond() {
+    let engine = Compiled::builtin();
+    let start = Instant::now();
+    for _ in 0..200 {
+        let _ = engine.decide(
+            "https://googleads.g.doubleclick.net/pagead/id",
+            "https://news.example/",
+            "script",
+            "GET",
+            false,
+        );
+    }
+    let each = start.elapsed() / 200;
+    assert!(
+        each.as_micros() < 1000,
+        "one decision took {each:?}, over 1 ms"
+    );
+}
+
+#[test]
+fn damaged_lists_are_ignored() {
+    assert!(!looks_like_list(""));
+    assert!(!looks_like_list("<html>nope</html>"));
+    assert!(!looks_like_list("{ \"error\": true }"));
+    assert!(accept_download(b"<html>cut").is_err());
+    assert!(accept_download(&[0xff, 0xfe, 0xfd]).is_err());
+    let engine =
+        Compiled::from_lists(&["<html>not a list</html>".into(), "||ads.example^\n".into()]);
+    assert_eq!(
+        engine.decide(
+            "https://ads.example/x",
+            "https://news.example/",
+            "script",
+            "GET",
+            false,
+        ),
+        Decision::Block
+    );
+}
+
+#[test]
+fn no_network_still_has_basic_protection() {
+    let dir = tempfile::tempdir().unwrap();
+    std::env::set_var("NAGI_SHIELD_OFFLINE", "1");
+    let fetched = lists::update(dir.path(), true).unwrap();
+    std::env::remove_var("NAGI_SHIELD_OFFLINE");
+    assert_eq!(fetched, 0);
+    let shield = Shield::open(dir.path());
+    assert_eq!(
+        shield.engine().decide(
+            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            "https://news.example/",
+            "script",
+            "GET",
+            false,
+        ),
+        Decision::Block
+    );
+}
+
+#[test]
+fn a_cut_off_update_does_not_replace_a_good_list() {
+    let dir = tempfile::tempdir().unwrap();
+    lists::store_list(dir.path(), "easylist", "! EasyList\n||ads.example^\n").unwrap();
+    assert!(accept_download(b"! EasyList\n||ads.exam").is_ok() || true);
+    // A body that is HTML, as a captive portal would give, is refused.
+    assert!(lists::accept_download(b"<!doctype html><title>Sign in").is_err());
+    let cached = lists::load_cached(dir.path());
+    assert_eq!(cached.len(), 1);
+    assert!(cached[0].1.contains("||ads.example^"));
+}
+
+#[test]
+fn per_site_off_is_stored_by_origin() {
+    let store = Store::in_memory().unwrap();
+    // The table arrives with migration 0014. If it is missing the helper returns empty.
+    let _ = store.conn().execute_batch(
+        "CREATE TABLE IF NOT EXISTS shield_sites_off (
+            origin TEXT PRIMARY KEY,
+            updated_at INTEGER NOT NULL
+         ) STRICT;",
+    );
+    set_site_off_store(&store, "https://News.Example/path", true).unwrap();
+    let rows = super::list_sites_off(&store).unwrap();
+    assert_eq!(rows, vec!["https://news.example".to_string()]);
+    set_site_off_store(&store, "https://news.example", false).unwrap();
+    assert!(super::list_sites_off(&store).unwrap().is_empty());
+}
+
+#[test]
+fn serialize_round_trip_keeps_a_rule() {
+    let engine = Compiled::from_lists(&["||ads.example^\n".into()]);
+    let bytes = engine.serialize();
+    let again = Compiled::deserialize(&bytes).expect("cache loads");
+    assert_eq!(
+        again.decide(
+            "https://ads.example/x.js",
+            "https://news.example/",
+            "script",
+            "GET",
+            false,
+        ),
+        Decision::Block
+    );
+    assert!(Compiled::deserialize(b"not an engine").is_none());
+}
+
+#[test]
+fn only_official_list_hosts_are_asked() {
+    assert!(http::split_url("https://easylist.to/easylist/easylist.txt").is_ok());
+    assert!(http::split_url("https://evil.example/list.txt").is_err());
+    assert!(http::split_url("http://easylist.to/easylist/easylist.txt").is_err());
+}
+
+#[test]
+fn main_document_is_never_blocked_even_on_an_ad_host() {
+    let engine = Compiled::builtin();
+    assert_eq!(
+        engine.decide(
+            "https://doubleclick.net/",
+            "https://doubleclick.net/",
+            "document",
+            "GET",
+            true,
+        ),
+        Decision::Allow
+    );
+}

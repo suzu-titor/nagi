@@ -66,10 +66,21 @@ agent. This page says what keeps them apart, and what does not.
   killed. A terminal's programs are closed when Nagi exits normally.
 - **Themes hold no code.** A theme file is checked field by field and can only set
   names and colours. It cannot hold CSS, an address or a script.
-- **No telemetry.** Nagi has no accounts and no analytics. The one service Nagi
-  itself asks is Open-Meteo, for the weather widget: it gets the place name you
-  type and that place's coordinates. Suggestions as you type come from your own
-  history and are not sent anywhere.
+- **No telemetry.** Nagi has no accounts and no analytics. Suggestions as you
+  type come from your own history and are not sent anywhere.
+- **Ads and trackers are blocked in Nagi itself.** The engine is Brave's
+  `adblock` crate. A small list written for Nagi ships with the program, so the
+  first start still blocks when there is no network. Fuller lists are fetched
+  later from their official addresses, at most once a day, or when you choose
+  Update now:
+  - EasyList and EasyPrivacy from `easylist.to`
+  - uBlock Origin's own filters from `raw.githubusercontent.com/uBlockOrigin/uAssets`
+  - Peter Lowe's list from `pgl.yoyo.org`
+  Those requests carry no cookies, no page address, and nothing about you or
+  the pages you open. Nagi asks only those hosts. Sign-in pages of Google,
+  Microsoft and Apple, and payment pages of PayPal and Stripe, stay open.
+- **The weather widget** asks Open-Meteo: it gets the place name you type and
+  that place's coordinates.
 
 ## What Nagi does not protect against
 

@@ -17,6 +17,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0007_thread_states.sql"),
     include_str!("../../migrations/0008_research.sql"),
     include_str!("../../migrations/0009_browsing.sql"),
+    include_str!("../../migrations/0014_shield.sql"),
 ];
 
 pub struct Store(
@@ -267,7 +268,7 @@ mod tests {
             .conn()
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         let title: String = store
             .conn()
             .query_row("SELECT title FROM notebooks WHERE id = 'b1'", [], |r| {
