@@ -152,14 +152,13 @@ describe("opening and moving around", () => {
     expect(elsewhere.inert).toBeFalsy();
   });
 
-  it("lists only categories that hold settings, and shows one at a time", () => {
+  it("lists every category, and shows one at a time", () => {
     start();
     openSettings("general");
     const nav = within(screen.getByRole("navigation", { name: "Settings categories" }));
     const names = nav.getAllByRole("button").map((b) => b.textContent);
     expect(names).toContain("Keyboard");
-    expect(names).toContain("Layout");
-    expect(names).not.toContain("Applications");
+    expect(names).toContain("Applications");
     goTo("Performance");
     expect(screen.getByRole("heading", { name: "Performance" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "When Nagi opens" })).toBeNull();
@@ -193,6 +192,8 @@ describe("opening and moving around", () => {
       ["analog", "New tab", "Clock style"],
       ["wallpaper", "New tab", "Start over"],
       ["new tab seconds", "New tab", "Seconds"],
+      ["rail side", "Applications", "Side of the window"],
+      ["app rail", "Keyboard", "Show or hide the app rail"],
     ] as const) {
       fireEvent.input(searchField(), { target: { value: words } });
       const found = await screen.findByRole("region", { name: category });

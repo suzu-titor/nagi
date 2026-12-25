@@ -129,16 +129,9 @@ export function PageLine(props: {
   };
 
   return (
-    <Show when={page().here() || page().trouble() || draft().mode === "ask"}>
+    <Show when={page().here() || page().trouble()}>
       <fieldset class="cv-page" data-state={page().state()} aria-label="Page beside this message">
-        <Show
-          when={page().here()}
-          fallback={
-            <Show when={!page().trouble()}>
-              <span class="cv-page-said">No page is open here</span>
-            </Show>
-          }
-        >
+        <Show when={page().here()}>
           {(here) => (
             <div class="cv-page-head">
               <SiteMark url={here().url} title={here().title} icon={here().icon} />

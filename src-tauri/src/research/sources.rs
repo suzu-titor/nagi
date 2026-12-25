@@ -369,6 +369,8 @@ pub fn set_text(
     let mut conn = store.conn();
     let research_id = research_of(&conn, workspace_id, id)?;
     let tx = conn.transaction()?;
+    // Text that cannot be read any more has nothing to compare with.
+    let before = load_blocks(&tx, id).unwrap_or_default();
     tx.execute(
         "UPDATE research_sources SET title = CASE WHEN ?1 = '' THEN title ELSE ?1 END,
             captured_at = ?2, characters = ?3, omitted = ?4 WHERE id = ?5",
@@ -384,7 +386,7 @@ pub fn set_text(
         "INSERT OR REPLACE INTO research_texts (source_id, blocks) VALUES (?1, ?2)",
         params![id, serde_json::to_string(&text.blocks)?],
     )?;
-    reanchor(&tx, id, &text.blocks)?;
+    reanchor(&tx, id, &before, &text.blocks)?;
     touch(&tx, &research_id)?;
     tx.commit()?;
     load(&conn, workspace_id, id)

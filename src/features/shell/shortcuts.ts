@@ -27,9 +27,11 @@ export type ShortcutId =
   | "nextRegion"
   | "previousRegion"
   | "settings"
-  | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
+  | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
+  | "appRail"
+  | `app${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
-export type ShortcutGroup = "Pages" | "Tabs" | "Window" | "Go to a tab";
+export type ShortcutGroup = "Pages" | "Tabs" | "Window" | "Go to a tab" | "Apps";
 
 export interface KeyAction {
   id: ShortcutId;
@@ -66,6 +68,10 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) =>
     action(`tab${n}`, n === 9 ? "Last tab" : `Tab ${n}`, "Go to a tab", `ctrl+${n}`),
   ),
+  action("appRail", "Show or hide the app rail", "Apps", "ctrl+alt+0"),
+  ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) =>
+    action(`app${n}`, `App ${n} on the rail`, "Apps", `ctrl+alt+${n}`),
+  ),
 ];
 
 export type KeyOverrides = Readonly<Record<string, string | null>>;
@@ -75,12 +81,17 @@ export const WINDOW_KEYS = ["f11", "alt+space"] as const;
 
 /** `fromPage` is true when a web page had the keyboard. Return false to leave the key alone. */
 export type ShortcutHandlers = Record<
-  Exclude<ShortcutId, `tab${number}`>,
+  Exclude<ShortcutId, `tab${number}` | `app${number}`>,
   (from: { fromPage: boolean }) => unknown
 > & {
   /** 1 to 8 count from the first tab. 9 is always the last. */
   tabNumber: (n: number) => void;
+  /** Returns false when the rail has no app at that place. */
+  appNumber: (n: number) => unknown;
 };
+
+/** "tab3" and "app3" go to one handler each, with their number. */
+const NUMBERED = /^(tab|app)(\d)$/;
 
 /** These put the keyboard in Nagi's own interface. */
 const TAKES_FOCUS = new Set<ShortcutId>([
@@ -293,7 +304,10 @@ let recorder: ((e: KeyboardEvent) => void) | null = null;
 let listeners = 0;
 
 function handlerFor(id: ShortcutId): Partial<ShortcutHandlers> | undefined {
-  const name = /^tab\d$/.test(id) ? "tabNumber" : (id as keyof ShortcutHandlers);
+  const kind = NUMBERED.exec(id)?.[1];
+  const name = kind
+    ? (`${kind}Number` as "tabNumber" | "appNumber")
+    : (id as keyof ShortcutHandlers);
   return [...bound].reverse().find((handlers) => handlers[name]);
 }
 
@@ -303,9 +317,13 @@ function dispatch(id: ShortcutId, fromPage: boolean): boolean {
   // Behind Settings or a dialog, tabs and pages must not change unseen.
   if (settingsOpen() || (modalOpen() && id !== "palette")) return true;
   if (fromPage && TAKES_FOCUS.has(id)) void call("browser_focus_ui").catch(() => {});
-  const number = /^tab(\d)$/.exec(id)?.[1];
-  if (number) handlers.tabNumber?.(Number(number));
-  else return handlers[id as Exclude<ShortcutId, `tab${number}`>]?.({ fromPage }) !== false;
+  const [, kind, number] = NUMBERED.exec(id) ?? [];
+  if (kind === "tab") handlers.tabNumber?.(Number(number));
+  else if (kind === "app") return handlers.appNumber?.(Number(number)) !== false;
+  else
+    return (
+      handlers[id as Exclude<ShortcutId, `tab${number}` | `app${number}`>]?.({ fromPage }) !== false
+    );
   return true;
 }
 
@@ -330,7 +348,8 @@ function listen(e: KeyboardEvent): void {
     recorder(e);
     return;
   }
-  if (e.defaultPrevented) return;
+  // Right Alt types characters on many keyboards, and reports Ctrl and Alt.
+  if (e.defaultPrevented || e.getModifierState?.("AltGraph")) return;
   const combo = comboFromEvent(e);
   const id = shortcutFor(combo);
   if (!id) return;

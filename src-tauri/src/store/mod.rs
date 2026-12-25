@@ -240,4 +240,60 @@ mod tests {
         names.sort();
         assert_eq!(names, ["test.db", "test.db.backup"]);
     }
+
+    #[test]
+    fn a_cycle_2_database_opens_at_schema_9_with_its_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nagi.db");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        for sql in &MIGRATIONS[..6] {
+            old.execute_batch(sql).unwrap();
+        }
+        old.pragma_update(None, "user_version", 6).unwrap();
+        old.execute_batch(
+            "INSERT INTO workspaces VALUES ('w', 'Sea', NULL, 0, 1, 1);
+             INSERT INTO notebooks (id, workspace_id, title, color, symbol, created_at, updated_at, deleted_at)
+             VALUES ('b1', 'w', 'Tides', 'blue', 'wave', 1, 5, NULL);
+             INSERT INTO notes (id, workspace_id, notebook_id, title, body, position, created_at, updated_at, deleted_at)
+             VALUES ('n1', 'w', 'b1', 'Page', 'Said.', 0, 1, 5, NULL);
+             INSERT INTO threads (id, workspace_id, title, draft, created_at, updated_at)
+             VALUES ('t', 'w', 'Old one', '{}', 5, 10);",
+        )
+        .unwrap();
+        drop(old);
+        let store = Store::open(&path).unwrap();
+        let version: i64 = store
+            .conn()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 9);
+        let title: String = store
+            .conn()
+            .query_row("SELECT title FROM notebooks WHERE id = 'b1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(title, "Tides");
+        let texture: String = store
+            .conn()
+            .query_row("SELECT texture FROM notebooks WHERE id = 'b1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(texture, "cloth");
+        let thread: String = store
+            .conn()
+            .query_row("SELECT title FROM threads WHERE id = 't'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(thread, "Old one");
+        store
+            .conn()
+            .query_row("SELECT COUNT(*) FROM research", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+        store
+            .conn()
+            .query_row("SELECT COUNT(*) FROM history", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+    }
 }

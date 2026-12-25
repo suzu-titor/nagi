@@ -1,0 +1,804 @@
+//! The application rail: websites with a page of their own. Each page is a webview labelled
+//! `app-*` in the tabs' profile, so one sign-in serves both, and with no capability at all.
+mod native;
+
+use crate::{
+    browser::{self, web_url, Bounds},
+    error::{AppError, Result},
+    store::Store,
+    MAIN_WINDOW, UI_WEBVIEW,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, MutexGuard, Once,
+    },
+    time::{Duration, Instant},
+};
+use tauri::{
+    webview::{NewWindowFeatures, NewWindowResponse, ScrollBarStyle, WebviewBuilder},
+    window::WindowBuilder,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Theme, Url, Webview, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+
+pub(crate) use native::watch_focus;
+
+/// How long a page whose panel is closed stays awake, and how long it stays at all.
+const SLEEP_AFTER: Duration = Duration::from_secs(30);
+const CLOSE_AFTER: Duration = Duration::from_secs(300);
+/// The rail holds no more, and the core does not rely on the interface to say so.
+const LIMIT: usize = 24;
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AppEntry {
+    id: String,
+    title: String,
+    url: String,
+    background: bool,
+    notify: bool,
+    muted: bool,
+}
+
+#[derive(Clone)]
+struct Entry {
+    title: String,
+    url: Url,
+    background: bool,
+    notify: bool,
+    muted: bool,
+}
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AppState {
+    id: String,
+    url: String,
+    title: String,
+    favicon: Option<String>,
+    live: bool,
+    asleep: bool,
+    loading: bool,
+    can_go_back: bool,
+    can_go_forward: bool,
+    audible: bool,
+    popped: bool,
+    error: Option<Value>,
+}
+
+struct Page {
+    state: AppState,
+    instance: u64,
+    /// Since when its panel has been closed. None while it is on screen.
+    hidden: Option<Instant>,
+    /// Counts the times it was woken, so a late answer to "sleep" is undone.
+    woken: u64,
+    /// Whether the last new window it asked for came from the person.
+    by_person: bool,
+}
+
+impl Page {
+    /// A page that falls silent is idle from that moment, not from when its panel closed, so
+    /// that the gap between two songs does not end it.
+    fn sounds(&mut self, audible: bool) {
+        if self.state.audible && !audible && self.hidden.is_some() {
+            self.hidden = Some(Instant::now());
+        }
+        self.state.audible = audible;
+    }
+}
+
+#[derive(Default)]
+pub struct SideApps {
+    /// Held by everything that makes, moves or ends a page. Page callbacks never take it.
+    gate: Mutex<()>,
+    entries: Mutex<HashMap<String, Entry>>,
+    pages: Mutex<HashMap<String, Page>>,
+    /// Where a closed page was, to open it there again.
+    left_at: Mutex<HashMap<String, String>>,
+    next: AtomicU64,
+    watching: Once,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn missing() -> AppError {
+    AppError::NotFound("That app is no longer in the rail.".into())
+}
+
+fn label(id: &str) -> String {
+    format!("app-{id}")
+}
+
+fn window_label(id: &str) -> String {
+    format!("appwindow-{id}")
+}
+
+fn view(app: &AppHandle, id: &str) -> Result<Webview> {
+    app.get_webview(&label(id)).ok_or_else(missing)
+}
+
+fn check(entry: &AppEntry) -> Result<(String, Entry)> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    if entry.id.is_empty() || entry.id.len() > 64 || !entry.id.chars().all(plain) {
+        return Err(AppError::Invalid("That app has no usable name.".into()));
+    }
+    Ok((
+        entry.id.clone(),
+        Entry {
+            title: entry.title.chars().take(80).collect(),
+            url: web_url(&entry.url)?,
+            background: entry.background,
+            notify: entry.notify,
+            muted: entry.muted,
+        },
+    ))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rest {
+    Awake,
+    Sleep,
+    Close,
+}
+
+/// What becomes of a page. `stays` is one that runs in the background, plays sound or has a
+/// window of its own.
+fn rest(
+    hidden_for: Option<Duration>,
+    stays: bool,
+    asleep: bool,
+    (sleep, close): (Duration, Duration),
+) -> Rest {
+    match hidden_for {
+        Some(time) if !stays && time >= close => Rest::Close,
+        Some(time) if !stays && !asleep && time >= sleep => Rest::Sleep,
+        _ => Rest::Awake,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Notice {
+    /// Notifications are off for this app.
+    Drop,
+    /// The person is looking at the app already.
+    Seen,
+    /// Nagi is in front, so it says it quietly itself.
+    Inside,
+    /// Nagi is not in front: WebView2 shows it through Windows.
+    Windows,
+}
+
+fn notice(allowed: bool, nagi_in_front: bool, in_view: bool) -> Notice {
+    match (allowed, nagi_in_front, in_view) {
+        (false, _, _) => Notice::Drop,
+        (_, false, _) => Notice::Windows,
+        (_, true, true) => Notice::Seen,
+        _ => Notice::Inside,
+    }
+}
+
+/// Whether a new window a page asked for is a small window of its own, as signing in needs,
+/// or a link that belongs in a tab.
+fn wants_window(url: &Url, sized: bool) -> bool {
+    // A blank window is one a script is about to send somewhere, then talk to.
+    if sized || url.as_str() == "about:blank" {
+        return true;
+    }
+    let (host, path) = (url.host_str().unwrap_or_default(), url.path());
+    matches!(
+        host,
+        "accounts.google.com"
+            | "appleid.apple.com"
+            | "login.microsoftonline.com"
+            | "login.live.com"
+            | "accounts.spotify.com"
+            | "auth.openai.com"
+            | "oauth.telegram.org"
+    ) || (host == "github.com" && path.starts_with("/login"))
+        || (host == "discord.com" && path.starts_with("/oauth2"))
+}
+
+fn limits() -> (Duration, Duration) {
+    // The desktop tests cannot wait five minutes.
+    std::env::var("NAGI_APP_SLEEP_SECONDS")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|s| (1..=3600).contains(s))
+        .map(|s| (Duration::from_secs(s), Duration::from_secs(s * 3)))
+        .unwrap_or((SLEEP_AFTER, CLOSE_AFTER))
+}
+
+fn tell(app: &AppHandle, state: AppState) {
+    let _ = app.emit_to(UI_WEBVIEW, "apps:state", state);
+}
+
+fn state_of(app: &AppHandle, id: &str) -> AppState {
+    let apps = app.state::<SideApps>();
+    let found = lock(&apps.pages).get(id).map(|p| p.state.clone());
+    found.unwrap_or_else(|| AppState {
+        id: id.to_owned(),
+        ..AppState::default()
+    })
+}
+
+/// Changes a page's state, if it is still the same page, and tells the interface.
+fn update(app: &AppHandle, id: &str, instance: u64, change: impl FnOnce(&mut Page)) {
+    let apps = app.state::<SideApps>();
+    let state = {
+        let mut pages = lock(&apps.pages);
+        let Some(page) = pages.get_mut(id).filter(|p| p.instance == instance) else {
+            return;
+        };
+        change(page);
+        page.state.clone()
+    };
+    tell(app, state);
+}
+
+fn is_current(app: &AppHandle, id: &str, instance: u64) -> bool {
+    lock(&app.state::<SideApps>().pages)
+        .get(id)
+        .is_some_and(|p| p.instance == instance)
+}
+
+/// Ends a page and, if it had one, its window. The app stays in the rail.
+fn destroy(app: &AppHandle, id: &str) {
+    crate::site::cancel_prompts_for_tab(app, id);
+    native::forget(app, id);
+    let had = lock(&app.state::<SideApps>().pages).remove(id).is_some();
+    if let Ok(w) = view(app, id) {
+        let _ = w.hide();
+        let _ = w.close();
+    }
+    if let Some(window) = app.get_window(&window_label(id)) {
+        let _ = window.destroy();
+    }
+    if had {
+        tell(app, state_of(app, id));
+    }
+}
+
+/// Makes the page, hidden. The caller holds the gate.
+fn create(app: &AppHandle, id: &str) -> Result<Webview> {
+    let apps = app.state::<SideApps>();
+    let entry = lock(&apps.entries).get(id).cloned().ok_or_else(missing)?;
+    let url = lock(&apps.left_at)
+        .remove(id)
+        .and_then(|at| web_url(&at).ok())
+        .unwrap_or_else(|| entry.url.clone());
+    let instance = apps.next.fetch_add(1, Ordering::Relaxed) + 1;
+    let (title_app, title_id) = (app.clone(), id.to_owned());
+    let (popup_app, popup_id) = (app.clone(), id.to_owned());
+    let mut builder = WebviewBuilder::new(
+        label(id),
+        WebviewUrl::External("about:blank".parse().expect("a fixed address")),
+    )
+    .data_directory(app.state::<Store>().1.join("pages"))
+    .focused(false)
+    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+    .on_navigation(|u| web_url(u.as_str()).is_ok())
+    .on_new_window(move |url, features| new_window(&popup_app, &popup_id, instance, url, features))
+    .on_document_title_changed(move |_, title| {
+        let title: String = title.chars().take(512).collect();
+        if let Some(window) = title_app.get_window(&window_label(&title_id)) {
+            let _ = window.set_title(&title);
+        }
+        update(&title_app, &title_id, instance, |p| p.state.title = title);
+    });
+    if let Some(args) = browser::hardware_acceleration_args(app) {
+        builder = builder.additional_browser_args(&args);
+    }
+    let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
+        builder,
+        LogicalPosition::new(-100., -100.),
+        LogicalSize::new(1., 1.),
+    )?;
+    lock(&apps.pages).insert(
+        id.to_owned(),
+        Page {
+            state: AppState {
+                id: id.to_owned(),
+                url: url.to_string(),
+                live: true,
+                loading: true,
+                ..AppState::default()
+            },
+            instance,
+            hidden: Some(Instant::now()),
+            woken: 0,
+            by_person: false,
+        },
+    );
+    let ready = w
+        .hide()
+        .map_err(AppError::from)
+        .and_then(|()| native::install(&w, app, id, instance, entry.muted))
+        .and_then(|()| Ok(w.navigate(url)?));
+    if let Err(e) = ready {
+        lock(&apps.pages).remove(id);
+        let _ = w.close();
+        return Err(e);
+    }
+    watch(app);
+    tell(app, state_of(app, id));
+    Ok(w)
+}
+
+fn page_or_new(app: &AppHandle, id: &str) -> Result<Webview> {
+    if lock(&app.state::<SideApps>().pages).contains_key(id) {
+        if let Ok(w) = view(app, id) {
+            return Ok(w);
+        }
+    }
+    destroy(app, id);
+    create(app, id)
+}
+
+/// Marks a page as wanted on screen, and undoes any sleep.
+fn wake(app: &AppHandle, id: &str, w: &Webview) -> Result<()> {
+    if let Some(page) = lock(&app.state::<SideApps>().pages).get_mut(id) {
+        page.hidden = None;
+        page.woken += 1;
+        page.state.asleep = false;
+    }
+    native::resume(w)
+}
+
+/// A page asked for a new window. Signing in gets a real one; a link goes to a tab.
+fn new_window(
+    app: &AppHandle,
+    id: &str,
+    instance: u64,
+    url: Url,
+    features: NewWindowFeatures,
+) -> NewWindowResponse<tauri::Wry> {
+    let by_person = {
+        let apps = app.state::<SideApps>();
+        let pages = lock(&apps.pages);
+        match pages.get(id).filter(|p| p.instance == instance) {
+            Some(page) => (page.by_person, page.state.url.clone()),
+            None => return NewWindowResponse::Deny,
+        }
+    };
+    let (by_person, opener) = by_person;
+    // The person's rule for this site, as for a tab.
+    let rule = crate::site::normalize_origin(&opener)
+        .ok()
+        .and_then(|origin| crate::site::get_popup_permission(&app.state::<Store>(), &origin).ok())
+        .unwrap_or(crate::site::PermissionState::Default);
+    let allowed = match rule {
+        crate::site::PermissionState::Allow => true,
+        crate::site::PermissionState::Deny => false,
+        crate::site::PermissionState::Default => by_person,
+    };
+    if !allowed || (url.as_str() != "about:blank" && web_url(url.as_str()).is_err()) {
+        return NewWindowResponse::Deny;
+    }
+    if !wants_window(&url, features.size().is_some()) {
+        let _ = app.emit_to(
+            UI_WEBVIEW,
+            "apps:link",
+            json!({ "id": id, "url": url.as_str() }),
+        );
+        return NewWindowResponse::Deny;
+    }
+    match sign_in_window(app, &url, features) {
+        Some(window) => NewWindowResponse::Create { window },
+        None => NewWindowResponse::Deny,
+    }
+}
+
+/// A plain window that shows where it is, keeps its opener and has nothing of Nagi in it.
+fn sign_in_window(
+    app: &AppHandle,
+    url: &Url,
+    features: NewWindowFeatures,
+) -> Option<WebviewWindow> {
+    let n = app.state::<SideApps>().next.fetch_add(1, Ordering::Relaxed);
+    let builder = WebviewWindowBuilder::new(
+        app,
+        format!("signin-{n}"),
+        WebviewUrl::External("about:blank".parse().expect("a fixed address")),
+    )
+    .inner_size(520.0, 700.0)
+    .min_inner_size(360.0, 400.0)
+    .window_features(features)
+    .title(url.host_str().unwrap_or("Sign in"))
+    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+    .on_navigation(|u| u.as_str() == "about:blank" || web_url(u.as_str()).is_ok())
+    .on_new_window(|_, _| NewWindowResponse::Deny);
+    let window = builder.build().ok()?;
+    native::install_popup(&window, app);
+    Some(window)
+}
+
+/// Starts the one thread that puts closed panels to sleep and later ends their pages.
+fn watch(app: &AppHandle) {
+    let apps = app.state::<SideApps>();
+    let app = app.clone();
+    apps.watching.call_once(|| {
+        std::thread::spawn(move || {
+            let limits = limits();
+            let poll = (limits.0 / 5).clamp(Duration::from_millis(200), Duration::from_secs(5));
+            loop {
+                std::thread::sleep(poll);
+                settle(&app, limits);
+            }
+        });
+    });
+}
+
+fn settle(app: &AppHandle, limits: (Duration, Duration)) {
+    let apps = app.state::<SideApps>();
+    let _gate = lock(&apps.gate);
+    let entries = lock(&apps.entries).clone();
+    let due: Vec<_> = lock(&apps.pages)
+        .iter()
+        .map(|(id, page)| {
+            let stays = entries.get(id).is_none_or(|e| e.background)
+                || page.state.audible
+                || page.state.popped;
+            let hidden = page.hidden.map(|since| since.elapsed());
+            let what = rest(hidden, stays, page.state.asleep, limits);
+            (id.clone(), page.instance, page.woken, what)
+        })
+        .collect();
+    for (id, instance, woken, what) in due {
+        match what {
+            Rest::Awake => {}
+            Rest::Sleep => {
+                if let Ok(w) = view(app, &id) {
+                    native::suspend(&w, app, &id, instance, woken);
+                }
+            }
+            Rest::Close => {
+                let at = state_of(app, &id).url;
+                lock(&apps.left_at).insert(id.clone(), at);
+                destroy(app, &id);
+            }
+        }
+    }
+}
+
+#[tauri::command(async)]
+pub fn apps_sync(app: AppHandle, apps: Vec<AppEntry>) -> Result<Vec<AppState>> {
+    let side = app.state::<SideApps>();
+    let _gate = lock(&side.gate);
+    let mut next = HashMap::new();
+    for entry in apps.iter().take(LIMIT) {
+        let (id, entry) = check(entry)?;
+        next.insert(id, entry);
+    }
+    let before = std::mem::replace(&mut *lock(&side.entries), next.clone());
+    for (id, old) in &before {
+        // Removed, or now another site: its page is not this app's any more.
+        if next.get(id).is_none_or(|new| new.url != old.url) {
+            lock(&side.left_at).remove(id);
+            destroy(&app, id);
+        }
+    }
+    for (id, entry) in &next {
+        if before.get(id).is_some_and(|old| old.muted != entry.muted) {
+            if let Ok(w) = view(&app, id) {
+                native::mute(&w, entry.muted)?;
+            }
+        }
+        if entry.background {
+            // One app that cannot start does not keep the others from it.
+            match page_or_new(&app, id) {
+                Ok(w) if lock(&side.pages).get(id).is_some_and(|p| p.state.asleep) => {
+                    if let Some(page) = lock(&side.pages).get_mut(id) {
+                        page.woken += 1;
+                        page.state.asleep = false;
+                    }
+                    let _ = native::resume(&w);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(next.keys().map(|id| state_of(&app, id)).collect())
+}
+
+#[tauri::command(async)]
+pub fn apps_open(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
+    let rect = bounds.rect()?;
+    let side = app.state::<SideApps>();
+    let _gate = lock(&side.gate);
+    let w = page_or_new(&app, &id)?;
+    if state_of(&app, &id).popped {
+        if let Some(window) = app.get_window(&window_label(&id)) {
+            window.set_focus()?;
+        }
+        return Ok(());
+    }
+    wake(&app, &id, &w)?;
+    w.set_bounds(rect)?;
+    w.show()?;
+    tell(&app, state_of(&app, &id));
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn apps_bounds(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
+    let rect = bounds.rect()?;
+    let side = app.state::<SideApps>();
+    let _gate = lock(&side.gate);
+    let shown = lock(&side.pages)
+        .get(&id)
+        .is_some_and(|p| p.hidden.is_none() && !p.state.popped);
+    if shown {
+        view(&app, &id)?.set_bounds(rect)?;
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn apps_hide(app: AppHandle, id: String) -> Result<()> {
+    let side = app.state::<SideApps>();
+    let _gate = lock(&side.gate);
+    let popped = state_of(&app, &id).popped;
+    let Ok(w) = view(&app, &id) else {
+        return Ok(());
+    };
+    if popped {
+        return Ok(());
+    }
+    w.hide()?;
+    let (audible, background) = {
+        let mut pages = lock(&side.pages);
+        let audible = pages.get_mut(&id).is_some_and(|page| {
+            page.hidden.get_or_insert_with(Instant::now);
+            page.state.audible
+        });
+        let background = lock(&side.entries).get(&id).is_some_and(|e| e.background);
+        (audible, background)
+    };
+    if browser::save_memory_enabled(&app) && !audible && !background {
+        native::use_less_memory(&w);
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn apps_snapshot(app: AppHandle, id: String) -> Result<Option<String>> {
+    browser::snapshot(&view(&app, &id)?)
+}
+
+#[tauri::command(async)]
+pub fn apps_reload(app: AppHandle, id: String) -> Result<()> {
+    let w = view(&app, &id)?;
+    w.reload()?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn apps_back(app: AppHandle, id: String) -> Result<()> {
+    native::go(&view(&app, &id)?, false)
+}
+
+#[tauri::command(async)]
+pub fn apps_forward(app: AppHandle, id: String) -> Result<()> {
+    native::go(&view(&app, &id)?, true)
+}
+
+#[tauri::command(async)]
+pub fn apps_focus(app: AppHandle, id: String) -> Result<()> {
+    let on_screen = lock(&app.state::<SideApps>().pages)
+        .get(&id)
+        .is_some_and(|p| p.hidden.is_none());
+    if on_screen {
+        view(&app, &id)?.set_focus()?;
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn apps_pop_out(app: AppHandle, id: String) -> Result<()> {
+    let side = app.state::<SideApps>();
+    let _gate = lock(&side.gate);
+    let entry = lock(&side.entries).get(&id).cloned().ok_or_else(missing)?;
+    let w = page_or_new(&app, &id)?;
+    if let Some(window) = app.get_window(&window_label(&id)) {
+        window.set_focus()?;
+        return Ok(());
+    }
+    let title = state_of(&app, &id).title;
+    let window = WindowBuilder::new(&app, window_label(&id))
+        .title(if title.is_empty() {
+            &entry.title
+        } else {
+            &title
+        })
+        .inner_size(960.0, 720.0)
+        .min_inner_size(360.0, 420.0)
+        .theme(Some(if browser::is_dark(&app) {
+            Theme::Dark
+        } else {
+            Theme::Light
+        }))
+        .center()
+        .build()?;
+    let (closing, closed) = (app.clone(), id.clone());
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            // Not from here: moving the page waits for this very thread.
+            let (app, id) = (closing.clone(), closed.clone());
+            std::thread::spawn(move || {
+                let _ = apps_pop_in(app, id);
+            });
+        }
+    });
+    let moved = wake(&app, &id, &w)
+        .and_then(|()| Ok(w.reparent(&window)?))
+        .and_then(|()| {
+            let size = window.inner_size()?;
+            w.set_position(LogicalPosition::new(0.0, 0.0))?;
+            w.set_size(size)?;
+            w.set_auto_resize(true)?;
+            w.show()?;
+            w.set_focus()?;
+            Ok(())
+        });
+    if let Err(e) = moved {
+        destroy(&app, &id);
+        return Err(e);
+    }
+    if let Some(page) = lock(&side.pages).get_mut(&id) {
+        page.state.popped = true;
+    }
+    tell(&app, state_of(&app, &id));
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn apps_pop_in(app: AppHandle, id: String) -> Result<()> {
+    let side = app.state::<SideApps>();
+    let _gate = lock(&side.gate);
+    if !state_of(&app, &id).popped {
+        return Ok(());
+    }
+    let w = view(&app, &id)?;
+    let main = app.get_window(MAIN_WINDOW).ok_or_else(missing)?;
+    w.set_auto_resize(false)?;
+    w.hide()?;
+    w.reparent(&main)?;
+    if let Some(window) = app.get_window(&window_label(&id)) {
+        window.destroy()?;
+    }
+    if let Some(page) = lock(&side.pages).get_mut(&id) {
+        page.state.popped = false;
+        page.hidden = Some(Instant::now());
+    }
+    tell(&app, state_of(&app, &id));
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn apps_notification_clicked(app: AppHandle, id: String) -> Result<()> {
+    native::clicked(&app, &id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIMITS: (Duration, Duration) = (SLEEP_AFTER, CLOSE_AFTER);
+    fn after(seconds: u64) -> Option<Duration> {
+        Some(Duration::from_secs(seconds))
+    }
+
+    #[test]
+    fn a_page_that_falls_silent_is_idle_from_then() {
+        let long_ago = Instant::now().checked_sub(Duration::from_secs(60));
+        let mut page = Page {
+            state: AppState::default(),
+            instance: 1,
+            hidden: long_ago,
+            woken: 0,
+            by_person: false,
+        };
+        page.sounds(true);
+        assert_eq!(page.hidden, long_ago, "starting to play changes nothing");
+        page.sounds(false);
+        assert!(page.hidden > long_ago);
+        page.hidden = None;
+        page.sounds(true);
+        page.sounds(false);
+        assert_eq!(page.hidden, None, "on screen it is not idle");
+    }
+
+    #[test]
+    fn a_closed_panel_sleeps_after_thirty_seconds_and_closes_after_five_minutes() {
+        assert_eq!(rest(None, false, false, LIMITS), Rest::Awake, "on screen");
+        assert_eq!(rest(after(29), false, false, LIMITS), Rest::Awake);
+        assert_eq!(rest(after(30), false, false, LIMITS), Rest::Sleep);
+        assert_eq!(
+            rest(after(60), false, true, LIMITS),
+            Rest::Awake,
+            "asleep already"
+        );
+        assert_eq!(rest(after(299), false, true, LIMITS), Rest::Awake);
+        assert_eq!(rest(after(300), false, true, LIMITS), Rest::Close);
+    }
+
+    #[test]
+    fn a_page_that_runs_in_the_background_or_plays_stays() {
+        assert_eq!(rest(after(3600), true, false, LIMITS), Rest::Awake);
+    }
+
+    #[test]
+    fn a_notification_goes_where_the_person_can_see_it() {
+        assert_eq!(notice(false, true, false), Notice::Drop);
+        assert_eq!(notice(false, false, false), Notice::Drop);
+        assert_eq!(notice(true, false, false), Notice::Windows);
+        assert_eq!(
+            notice(true, false, true),
+            Notice::Windows,
+            "behind other windows"
+        );
+        assert_eq!(notice(true, true, false), Notice::Inside);
+        assert_eq!(notice(true, true, true), Notice::Seen);
+    }
+
+    #[test]
+    fn signing_in_gets_a_window_and_a_link_goes_to_a_tab() {
+        let url = |s: &str| Url::parse(s).unwrap();
+        assert!(wants_window(
+            &url("https://accounts.google.com/o/oauth2/auth"),
+            false
+        ));
+        assert!(wants_window(
+            &url("https://github.com/login/oauth/authorize"),
+            false
+        ));
+        assert!(wants_window(&url("about:blank"), false));
+        assert!(
+            wants_window(&url("https://example.com/share"), true),
+            "a sized popup"
+        );
+        assert!(!wants_window(&url("https://github.com/nagi/nagi"), false));
+        assert!(!wants_window(
+            &url("https://example.com/accounts.google.com"),
+            false
+        ));
+    }
+
+    #[test]
+    fn only_web_addresses_and_plain_names_become_apps() {
+        let entry = |id: &str, url: &str| AppEntry {
+            id: id.into(),
+            title: "A".repeat(200),
+            url: url.into(),
+            background: false,
+            notify: true,
+            muted: false,
+        };
+        let (_, kept) = check(&entry("discord", "https://discord.com/app")).unwrap();
+        assert_eq!(kept.title.len(), 80);
+        for bad in [
+            entry("", "https://example.com/"),
+            entry("../ui", "https://example.com/"),
+            entry("a b", "https://example.com/"),
+            entry("x", "javascript:alert(1)"),
+            entry("x", "file:///C:/Windows/win.ini"),
+            entry("x", "http://tauri.localhost/"),
+        ] {
+            assert!(check(&bad).is_err(), "{} {}", bad.id, bad.url);
+        }
+    }
+
+    #[test]
+    fn app_pages_are_not_the_trusted_webview() {
+        assert_ne!(label("ui"), UI_WEBVIEW);
+        assert_ne!(window_label("ui"), UI_WEBVIEW);
+    }
+}

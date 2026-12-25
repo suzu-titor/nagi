@@ -1,6 +1,7 @@
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../../ui";
+import { apps, setShown } from "../apps";
 import { conversation, threadId } from "../conversation";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import type { ShellController } from "./controller";
@@ -134,6 +135,12 @@ export function BuildHead(props: {
         label: isBrowsing(workspace()) ? "Go to the start screen" : "Close project",
         icon: "home",
         onSelect: props.shell.closeProject,
+      },
+      {
+        label: apps().shown ? "Hide app rail" : "Show app rail",
+        icon: "rail",
+        hint: "Ctrl+Alt+0",
+        onSelect: () => setShown(!apps().shown),
       },
       { label: "Settings", icon: "settings", onSelect: props.shell.openSettings },
     ];

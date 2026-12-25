@@ -5,6 +5,7 @@
  * Import a section from its own file: its folder's index can lead back here.
  */
 import type { Component } from "solid-js";
+import { AppsSettings } from "../apps/AppsSettings";
 import { AgentSettings } from "../conversation/AgentSettings";
 import { AiContextSettings } from "../conversation/AiContextSettings";
 import { NewTabSettings } from "../newtab/NewTabSettings";
@@ -35,7 +36,7 @@ const ALL: Category[] = [
   { id: "appearance", label: "Appearance", sections: [ThemeSettings, LookSettings, StartScreen] },
   { id: "layout", label: "Layout", sections: [LayoutSettings] },
   { id: "newtab", label: "New tab", sections: [NewTabSettings, ShortcutSettings] },
-  { id: "apps", label: "Applications", sections: [] },
+  { id: "apps", label: "Applications", sections: [AppsSettings] },
   { id: "privacy", label: "Privacy and security", sections: [PrivacySettings] },
   { id: "performance", label: "Performance", sections: [PerformanceSettings] },
   { id: "ai", label: "AI and agents", sections: [AgentSettings, AiContextSettings] },

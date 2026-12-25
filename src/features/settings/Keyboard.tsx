@@ -17,7 +17,7 @@ import {
 } from "../shell/shortcuts";
 import { Group, Row } from "./parts";
 
-const GROUPS: ShortcutGroup[] = ["Pages", "Tabs", "Window", "Go to a tab"];
+const GROUPS: ShortcutGroup[] = ["Pages", "Tabs", "Window", "Go to a tab", "Apps"];
 
 /** Keys that belong to one part of Nagi and stay as they are. */
 const FIXED = [

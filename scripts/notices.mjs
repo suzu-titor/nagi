@@ -134,6 +134,12 @@ function otherMaterial() {
       texts: [asset("Newsreader-OFL.txt")],
     },
     {
+      name: "App marks from Simple Icons (15.22.0), copied as paths; the marks belong to their owners",
+      licence: "CC0-1.0",
+      url: "https://github.com/simple-icons/simple-icons",
+      texts: [asset("SimpleIcons-CC0.txt")],
+    },
+    {
       name: "Microsoft Edge WebView2 loader, linked in by webview2-com-sys",
       licence: "BSD-3-Clause",
       url: "https://www.nuget.org/packages/Microsoft.Web.WebView2",

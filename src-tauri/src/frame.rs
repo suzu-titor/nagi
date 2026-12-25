@@ -229,9 +229,15 @@ pub fn frame_fullscreen(app: AppHandle, on: bool) {
 /// Asks a page to leave its own fullscreen, such as when another tab is chosen.
 #[tauri::command(async)]
 pub fn frame_end_page_fullscreen(app: AppHandle, id: String) {
-    if let Some(page) = app.get_webview(&format!("tab-{id}")) {
+    if let Some(page) = native_page(&app, &id) {
         let _ = page.eval("document.exitFullscreen?.().catch(() => {})");
     }
+}
+
+/// A tab's page or an app's, by the tab or app it belongs to.
+fn native_page(app: &AppHandle, id: &str) -> Option<tauri::Webview> {
+    app.get_webview(&format!("tab-{id}"))
+        .or_else(|| app.get_webview(&format!("app-{id}")))
 }
 
 /// One corner window: where it goes in the window, in physical pixels, and what it paints.
@@ -321,7 +327,7 @@ pub fn frame_corners(app: AppHandle, id: String, sheet: Option<Sheet>) {
     };
     // Read from the page itself, so the corners can never be a pixel out.
     let places = sheet
-        .zip(app.get_webview(&format!("tab-{id}")))
+        .zip(native_page(&app, &id))
         .and_then(|(sheet, page)| {
             let scale = window.scale_factor().ok()?;
             let bounds = page.bounds().ok()?;

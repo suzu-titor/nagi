@@ -1,5 +1,6 @@
 //! Nagi's native core. See docs/ARCHITECTURE.md for the trust boundaries.
 pub mod agent;
+pub mod apps;
 pub mod browser;
 pub mod downloads;
 pub mod error;
@@ -152,6 +153,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(browser::Browser::default())
         .manage(keys::Forwarded::default())
+        .manage(apps::SideApps::default())
         .manage(terminal::Terminals::default())
         .manage(preview::Previews::default())
         .invoke_handler(guarded(tauri::generate_handler![
@@ -317,6 +319,19 @@ pub fn run() {
             frame::frame_fullscreen,
             frame::frame_end_page_fullscreen,
             frame::frame_corners,
+            // The application rail.
+            apps::apps_sync,
+            apps::apps_open,
+            apps::apps_bounds,
+            apps::apps_hide,
+            apps::apps_snapshot,
+            apps::apps_reload,
+            apps::apps_back,
+            apps::apps_forward,
+            apps::apps_focus,
+            apps::apps_pop_out,
+            apps::apps_pop_in,
+            apps::apps_notification_clicked,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.

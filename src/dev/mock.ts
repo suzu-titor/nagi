@@ -8,7 +8,9 @@
  * ?clock=1, and ?open=browse|research|build to start inside a project.
  * ?notebooks=none, ?research=none and ?threads=none start without them, ?asks=1 shows a helper
  * waiting for permission, and ?tool=files|editor|changes|terminal|preview opens
- * that tool in Build. mock-pages.ts lists the options for what is on a page.
+ * that tool in Build. ?look=sakura, or any built-in theme, chooses that theme for light
+ * and dark, and ?tab=filled opens a new tab page with several widgets on it. ?tabs=top puts tabs along the top.
+ * mock-pages.ts lists the options for what is on a page.
  */
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
@@ -23,7 +25,8 @@ import type {
 } from "../lib/contracts";
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
-import { newtabHandlers } from "./mock-newtab";
+import { appHandlers, mockApps } from "./mock-apps";
+import { FILLED, newtabHandlers } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
 import { researchHandlers } from "./mock-research";
@@ -115,9 +118,13 @@ let bookmarks: Bookmark[] = tide
   : [];
 
 const site = (title: string, url: string) => ({ id: id("site"), title, url });
+const look = options.get("look") ?? "";
 let settings: Settings = {
   ...SETTINGS,
   ai: mockAi,
+  look: { ...SETTINGS.look, lightTheme: look, darkTheme: look },
+  frame: { ...SETTINGS.frame, tabs: options.get("tabs") === "top" ? "top" : SETTINGS.frame.tabs },
+  newTab: options.get("tab") === "filled" ? FILLED : SETTINGS.newTab,
   theme: options.get("theme") === "dark" ? "dark" : options.get("theme") ? "light" : "system",
   greeting: options.get("greeting") === "plain" ? "plain" : "sky",
   reduceTransparency: false,
@@ -134,6 +141,7 @@ let settings: Settings = {
     site("Mail", "https://mail.example.com/"),
   ],
   suspendAfterMinutes: 30,
+  apps: mockApps,
 };
 
 const sessions = new Map<string, SessionState>();
@@ -142,6 +150,11 @@ if (tide) {
   const layout = options.get("open");
   if (layout === "research" || layout === "build") session.layout = layout;
   session.activeTabId = tabs[1]?.id ?? null;
+  if (options.get("tab")) {
+    const fresh = tab(tide.id, "", "nagi:newtab", 5);
+    tabs.push(fresh);
+    session.activeTabId = fresh.id;
+  }
   session.activeFile = session.layout === "build" ? "src/tide.ts" : null;
   session.buildTool = (options.get("tool") as SessionState["buildTool"]) ?? null;
   if (options.get("split") === "1") session.splitTabId = tabs[2]?.id ?? null;
@@ -199,6 +212,7 @@ const handlers: Handlers = {
   ...settingsHandlers,
   ...newtabHandlers(closed),
   ...windowHandlers(),
+  ...appHandlers(),
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {

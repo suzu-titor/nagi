@@ -61,6 +61,7 @@
 :is(.sh-toolbar, .bw-head, [data-drag])
   :is(button, input, select, textarea, a, label, [role], .sh-address, .sb, .sb-row),
 .ui-caption,
+.gr-settings,
 .ui-menu,
 .ui-dialog,
 .ui-palette,

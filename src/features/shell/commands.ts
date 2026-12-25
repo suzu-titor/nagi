@@ -5,6 +5,7 @@
 import { runtime, session, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
 import type { Command } from "../../ui";
+import { addAnApp, apps, openApp, setShown } from "../apps";
 import { conversation, newThread, openThread } from "../conversation";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
@@ -13,7 +14,7 @@ import { attempt, bookmarks } from "./data";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
-import { keysOf } from "./shortcuts";
+import { keysOf, type ShortcutId } from "./shortcuts";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
@@ -162,6 +163,18 @@ const appCommands: Source = (shell) => [
   action("downloads", "Show downloads", () => openSettings("general", "downloads"), {
     icon: "download",
   }),
+  action(
+    "app-rail",
+    apps().shown ? "Hide app rail" : "Show app rail",
+    () => setShown(!apps().shown),
+    { icon: "rail", keys: keysOf("appRail") },
+  ),
+  action("add-app", "Add an app to the rail", addAnApp, { icon: "plus" }),
+  ...apps().items.map((app, i) =>
+    action(`app-${app.id}`, `Open ${app.title}`, () => openApp(app.id), {
+      keys: i < 9 ? keysOf(`app${i + 1}` as ShortcutId) : undefined,
+    }),
+  ),
 ];
 
 const projectCommands: Source = (shell) => [

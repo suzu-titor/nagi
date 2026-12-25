@@ -38,7 +38,7 @@ pub(super) enum Action {
     Peek,
     EndPeek,
 }
-fn set_memory_low(core: &ICoreWebView2, low: bool) {
+pub(crate) fn set_memory_low(core: &ICoreWebView2, low: bool) {
     // Older WebView2 runtimes without ICoreWebView2_19 simply keep normal level.
     if let Ok(wv19) = core.cast::<ICoreWebView2_19>() {
         let level = if low {
@@ -68,7 +68,7 @@ pub(super) fn action(w: &Webview, action: Action) -> Result<()> {
         }
     })
 }
-fn scheme(core: &ICoreWebView2, dark: bool) -> Com {
+pub(crate) fn scheme(core: &ICoreWebView2, dark: bool) -> Com {
     unsafe {
         core.cast::<ICoreWebView2_13>()?
             .Profile()?
@@ -312,7 +312,7 @@ pub(super) fn eval_isolated(
         .cloned()
         .unwrap_or(Value::Null))
 }
-pub(super) fn snapshot(w: &Webview) -> Result<Option<String>> {
+pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
     let (tx, rx) = mpsc::channel();
     dispatch(w, move |_, core| unsafe {
         let Some(stream) = SHCreateMemStream(None) else {
@@ -346,7 +346,7 @@ pub(super) fn snapshot(w: &Webview) -> Result<Option<String>> {
         .ok()
         .map(|bytes| format!("data:image/png;base64,{}", STANDARD.encode(bytes))))
 }
-unsafe fn read_stream_capped(stream: &IStream, max_bytes: usize) -> Option<Vec<u8>> {
+pub(crate) unsafe fn read_stream_capped(stream: &IStream, max_bytes: usize) -> Option<Vec<u8>> {
     let _ = stream.Seek(0, STREAM_SEEK_SET, None);
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
@@ -451,6 +451,18 @@ fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
         _ => error("navigation", "This page could not load."),
     }
 }
+/// What to say when a page did not load, or nothing when it did or was only interrupted.
+pub(crate) fn page_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Value> {
+    (!matches!(
+        status,
+        COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN
+            | COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
+            // The empty page behind a password prompt.
+            | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED
+            | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED
+    ))
+    .then(|| navigation_error(status))
+}
 struct MenuTarget<'a> {
     app: &'a AppHandle,
     tab: &'a str,
@@ -497,6 +509,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             crate::site::apply_tracking_on_core(&core, tracking);
         }
         crate::frame::watch_page(&core, app.clone(), id.clone())?;
+        crate::apps::watch_focus(&controller, app.clone())?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         crate::downloads::attach_download_handler(&core, app.clone())?;
@@ -664,7 +677,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     let mut key = 0;
                     a.VirtualKey(&mut key)?;
                     let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
-                    if !down(VK_LWIN) && !down(VK_RWIN) {
+                    // Ctrl with the right Alt is AltGr, which types characters.
+                    let altgr = down(VK_CONTROL) && down(VK_RMENU);
+                    if !down(VK_LWIN) && !down(VK_RWIN) && !altgr {
                         if let Some(combo) = crate::keys::combo_name(
                             key,
                             down(VK_CONTROL),

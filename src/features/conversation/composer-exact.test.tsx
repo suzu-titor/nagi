@@ -135,14 +135,11 @@ describe("building", () => {
     expect(sent("agent_start")).toEqual([]);
   });
 
-  it("turns helpers off when the provider cannot hand work over", async () => {
+  it("does not offer helpers when the provider cannot hand work over", async () => {
     state.setProviders([provider("claude", { helpersReason: "Helpers are not ready." })]);
     await open({ draft: draft({ mode: "build", text: "Add a button", helpers: true }) });
     show();
-    const box = screen.getByRole("checkbox", {
-      name: "Can hand work to helpers",
-    }) as HTMLInputElement;
-    expect(box.disabled).toBe(true);
-    expect(box.checked).toBe(false);
+    expect(screen.getByRole("textbox", { name: "What should change?" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Can hand work to helpers" })).toBeNull();
   });
 });

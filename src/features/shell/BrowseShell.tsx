@@ -14,6 +14,7 @@ import {
   Splitter,
   showToast,
 } from "../../ui";
+import { apps, setShown } from "../apps";
 import { conversation, newThread } from "../conversation";
 import { NewTab } from "../newtab";
 import type { ShellController } from "./controller";
@@ -261,6 +262,12 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         label: isBrowsing(props.shell.project()) ? "Go to the start screen" : "Close project",
         icon: "home",
         onSelect: props.shell.closeProject,
+      },
+      {
+        label: apps().shown ? "Hide app rail" : "Show app rail",
+        icon: "rail",
+        hint: "Ctrl+Alt+0",
+        onSelect: () => setShown(!apps().shown),
       },
       { label: "Settings", icon: "settings", onSelect: props.shell.openSettings },
     ];

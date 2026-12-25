@@ -6,7 +6,7 @@ mod url;
 
 pub(crate) use covers::sweep;
 pub use export::ExportSources;
-pub use url::{clean_kept_url, clean_source_url};
+pub use url::{clean_kept_url, clean_source_url, drop_secrets};
 
 use crate::{
     error::{AppError, Result},

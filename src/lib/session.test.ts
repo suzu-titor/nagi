@@ -67,6 +67,6 @@ describe("normalizeSession", () => {
   it("never shares default panel objects between sessions", () => {
     const a = defaultSession();
     a.panels.browse.rail = 300;
-    expect(defaultSession().panels.browse.rail).toBe(220);
+    expect(defaultSession().panels.browse.rail).toBe(236);
   });
 });

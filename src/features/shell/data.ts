@@ -44,6 +44,10 @@ export async function refreshBookmarks(): Promise<void> {
 
 export function patchPanels(patch: Partial<PanelState>, save = true): void {
   setSession("panels", session.layout, patch);
+  // The sidebar is as wide in every workspace.
+  if (patch.rail !== undefined) {
+    setSession("panels", ["browse", "research", "build"], "rail", patch.rail);
+  }
   if (save) saveSession();
 }
 

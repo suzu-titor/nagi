@@ -97,18 +97,14 @@
   min-width: 0;
   padding: 28px 30px 20px;
 }
-.rs-leaf[data-blank] {
-  background:
-    repeating-linear-gradient(
-      transparent 0 27px,
-      color-mix(in srgb, var(--paper-line) 55%, transparent) 27px 28px
-    )
-    30px 24px / calc(100% - 60px) calc(100% - 56px) no-repeat;
-}
 .rs-leaf :is(h1, h2) {
-  font: 500 27px / 1.18 var(--font-serif);
+  font: 500 26px / 1.18 var(--font-serif);
   letter-spacing: -0.012em;
   text-wrap: balance;
+}
+.rs-leaf :is(h2 button, .rs-resume, li button) {
+  border-radius: 6px;
+  outline-offset: 3px;
 }
 .rs-leaf h2 button {
   display: -webkit-box;
@@ -135,6 +131,7 @@
   color: var(--ink-2);
   font: 400 17px / 1.45 var(--font-serif);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .rs-leaf h3 {
   margin-bottom: 4px;
@@ -187,6 +184,19 @@
 }
 :is(.rs-cover, .rs-standing):focus-visible {
   outline-offset: 7px;
+}
+
+/* Nothing yet: a question in the middle of the page, with room around it */
+.rs-home[data-empty] {
+  gap: 72px;
+  max-width: 760px;
+  padding-top: max(36px, 17vh);
+}
+.rs-home[data-empty] .rs-lead {
+  align-items: center;
+}
+.rs-home[data-empty] .rs-question {
+  text-wrap: balance;
 }
 
 /* The shelf: books that stand on one line */
@@ -336,7 +346,7 @@
   min-width: 0;
 }
 .rs-lead h1 {
-  font: 500 36px / 1.12 var(--font-serif);
+  font: 500 34px / 1.15 var(--font-serif);
   letter-spacing: -0.018em;
   text-wrap: balance;
 }
@@ -379,18 +389,12 @@
   margin-top: 8px;
   color: var(--ink-2);
 }
-.rs-work {
-  border-top: 1px solid var(--line);
-}
-.rs-work li {
-  border-bottom: 1px solid var(--line);
-}
 .rs-work button {
   display: flex;
   align-items: center;
   gap: 14px;
   width: calc(100% + 20px);
-  min-height: 56px;
+  min-height: 52px;
   margin: 0 -10px;
   padding: 8px 10px;
   border-radius: var(--radius-m);
@@ -407,6 +411,7 @@
 }
 .rs-work span {
   color: var(--ink-3);
+  text-wrap: pretty;
   font-size: var(--text-s);
 }
 .rs-work strong {
@@ -439,14 +444,14 @@
 .rs-highlight > button:first-child {
   display: block;
   width: 100%;
-  padding: 7px 26px 7px 16px;
+  padding: 7px 26px 7px 14px;
   border-radius: var(--radius-s);
   text-align: left;
 }
 .rs-highlight > button:first-child::before {
   content: "";
   position: absolute;
-  inset: 9px auto 9px 6px;
+  inset: 9px auto 9px 0;
   width: 4px;
   border-radius: 2px;
   background: var(--mark);
@@ -526,7 +531,7 @@
   margin-bottom: 28px;
 }
 .rs-title h1 {
-  font: 500 32px / 1.16 var(--font-serif);
+  font: 500 34px / 1.15 var(--font-serif);
   letter-spacing: -0.015em;
   text-wrap: balance;
 }
@@ -1143,14 +1148,9 @@
   font-weight: 400;
 }
 .nb-form textarea {
-  border: 1px solid var(--control-line);
-  background: var(--raised);
   color: var(--ink);
   font-size: var(--text-m);
   font-weight: 400;
-}
-.nb-form textarea:focus-visible {
-  border-color: transparent;
 }
 .rs-tags {
   min-width: 0;
@@ -1319,7 +1319,7 @@
     padding: 22px 22px 16px;
   }
   .rs-leaf :is(h1, h2) {
-    font-size: 23px;
+    font-size: 22px;
   }
   .rs-lead {
     gap: 18px;
@@ -1328,7 +1328,7 @@
     gap: 6px;
   }
   .rs-lead h1 {
-    font-size: 28px;
+    font-size: 26px;
   }
 }
 @container research (width < 600px) {
@@ -1343,7 +1343,6 @@
   .rs-spread::after {
     background: var(--raised);
   }
-  .rs-leaf[data-blank],
   .rs-lead .rs-cover {
     display: none;
   }

@@ -208,7 +208,6 @@ describe("a question that was typed", () => {
     core.tabs[0] = core.tab("tides", "harbour", "nagi:newtab");
     await open();
     core.load("tides", "nagi:newtab");
-    await says("No page is open here");
     type("Summarize this page");
     await send();
     await says(/No page is open here.*Send without it/);

@@ -14,17 +14,17 @@ export interface Size {
 export const SIZES: Record<WidgetKind, { start: Size; least: Size }> = {
   clock: { start: { w: 8, h: 2 }, least: { w: 2, h: 1 } },
   search: { start: { w: 6, h: 1 }, least: { w: 3, h: 1 } },
-  sites: { start: { w: 6, h: 2 }, least: { w: 2, h: 1 } },
-  calendar: { start: { w: 4, h: 4 }, least: { w: 3, h: 3 } },
-  weather: { start: { w: 4, h: 3 }, least: { w: 3, h: 2 } },
-  notes: { start: { w: 4, h: 3 }, least: { w: 2, h: 2 } },
-  tasks: { start: { w: 4, h: 3 }, least: { w: 3, h: 2 } },
-  notebooks: { start: { w: 4, h: 3 }, least: { w: 2, h: 2 } },
-  projects: { start: { w: 4, h: 3 }, least: { w: 2, h: 2 } },
-  agents: { start: { w: 4, h: 3 }, least: { w: 3, h: 2 } },
-  bookmarks: { start: { w: 4, h: 3 }, least: { w: 2, h: 2 } },
-  timer: { start: { w: 3, h: 3 }, least: { w: 3, h: 2 } },
-  closed: { start: { w: 4, h: 3 }, least: { w: 2, h: 2 } },
+  sites: { start: { w: 8, h: 1 }, least: { w: 2, h: 1 } },
+  calendar: { start: { w: 4, h: 3 }, least: { w: 3, h: 3 } },
+  weather: { start: { w: 4, h: 2 }, least: { w: 3, h: 2 } },
+  notes: { start: { w: 4, h: 2 }, least: { w: 2, h: 2 } },
+  tasks: { start: { w: 4, h: 2 }, least: { w: 3, h: 2 } },
+  notebooks: { start: { w: 4, h: 2 }, least: { w: 2, h: 2 } },
+  projects: { start: { w: 4, h: 2 }, least: { w: 2, h: 2 } },
+  agents: { start: { w: 4, h: 2 }, least: { w: 3, h: 2 } },
+  bookmarks: { start: { w: 4, h: 2 }, least: { w: 2, h: 2 } },
+  timer: { start: { w: 4, h: 2 }, least: { w: 3, h: 2 } },
+  closed: { start: { w: 4, h: 2 }, least: { w: 2, h: 2 } },
 };
 
 export const overlaps = (a: Widget, b: Widget): boolean =>
@@ -94,6 +94,28 @@ export function freeSpot(widgets: Widget[], size: Size): { x: number; y: number 
     }
   }
   return { x: 0, y: LAST_ROW };
+}
+
+/**
+ * The page with one more widget. It joins the last row of widgets of its own size, and that
+ * row stays centred under the clock, as long as it was: a row the person arranged is left alone.
+ */
+export function join(widgets: Widget[], added: Widget): Widget[] {
+  const alike = widgets.filter((w) => w.w === added.w && w.h === added.h);
+  const y = Math.max(...alike.map((w) => w.y));
+  const row = readingOrder(alike.filter((w) => w.y === y));
+  const start = (count: number) => Math.floor((COLUMNS - count * added.w) / 2);
+  const alone = widgets.every((w) => row.includes(w) || w.y >= y + added.h || w.y + w.h <= y);
+  const centred = row.every((w, i) => w.x === start(row.length) + i * added.w);
+  if (row.length && alone && centred && start(row.length + 1) >= 0) {
+    const from = start(row.length + 1);
+    const place = new Map(row.map((w, i) => [w.id, from + i * added.w]));
+    return [
+      ...widgets.map((w) => ({ ...w, x: place.get(w.id) ?? w.x })),
+      { ...added, x: from + row.length * added.w, y },
+    ];
+  }
+  return [...widgets, { ...added, ...freeSpot(widgets, { w: added.w, h: added.h }) }];
 }
 
 /** Rows the grid needs for everything on it. */

@@ -37,6 +37,17 @@ pub const DEFAULTS: &[&str] = &[
     "ctrl+7",
     "ctrl+8",
     "ctrl+9",
+    // The application rail.
+    "ctrl+alt+0",
+    "ctrl+alt+1",
+    "ctrl+alt+2",
+    "ctrl+alt+3",
+    "ctrl+alt+4",
+    "ctrl+alt+5",
+    "ctrl+alt+6",
+    "ctrl+alt+7",
+    "ctrl+alt+8",
+    "ctrl+alt+9",
 ];
 
 const MOST: usize = 200;
@@ -155,6 +166,7 @@ mod tests {
         assert_eq!(name(0xdc, true, false, false).as_deref(), Some("ctrl+\\"));
         assert_eq!(name(0xbc, true, false, false).as_deref(), Some("ctrl+,"));
         assert_eq!(name(0x61, true, false, false).as_deref(), Some("ctrl+1"));
+        assert_eq!(name(0x32, true, false, true).as_deref(), Some("ctrl+alt+2"));
         assert_eq!(
             name(0x20, true, true, true).as_deref(),
             Some("ctrl+alt+shift+space")

@@ -13,6 +13,8 @@ use tauri::State;
 const COLORS: &[&str] = &["amber", "green", "rose", "violet"];
 const MAX_NOTE: usize = 5_000;
 const MAX_TEXT: usize = 20_000;
+/// How much of the text around a passage tells it from the same words elsewhere.
+const AROUND: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,8 +76,19 @@ impl<'a> Run<'a> {
         String::from_utf16(self.units.get(from..to)?).ok()
     }
 
-    /// Where these words are now, as near as possible to where they were.
-    fn find(&self, text: &str, near: usize) -> Option<Place> {
+    /// What stands right before and after a place.
+    fn around(&self, place: &Place) -> Option<(&[u16], &[u16])> {
+        let from = self.at(&place.block_id, place.start)?;
+        let to = self.at(&place.end_block_id, place.end)?;
+        Some((
+            &self.units[from.saturating_sub(AROUND)..from],
+            &self.units[to..(to + AROUND).min(self.units.len())],
+        ))
+    }
+
+    /// Where these words are now: where most of what stood around them still does, and then as
+    /// near as possible to where they were.
+    fn find(&self, text: &str, (before, after): (&[u16], &[u16]), near: usize) -> Option<Place> {
         let wanted: Vec<u16> = text.encode_utf16().collect();
         if wanted.is_empty() {
             return None;
@@ -86,7 +99,13 @@ impl<'a> Run<'a> {
             .enumerate()
             .filter(|(_, units)| *units == wanted)
             .map(|(at, _)| at)
-            .min_by_key(|at| at.abs_diff(near))?;
+            .min_by_key(|at| {
+                let earlier = self.units[..*at].iter().rev().zip(before.iter().rev());
+                let later = self.units[at + wanted.len()..].iter().zip(after);
+                let alike = earlier.take_while(|(a, b)| a == b).count()
+                    + later.take_while(|(a, b)| a == b).count();
+                (std::cmp::Reverse(alike), at.abs_diff(near))
+            })?;
         let block = |at: usize| self.starts.iter().rfind(|(_, start)| *start <= at);
         let (block_id, start) = block(from)?;
         let last = from + wanted.len();
@@ -241,7 +260,12 @@ pub fn restore_highlight(store: &Store, workspace_id: &str, id: &str) -> Result<
 
 /// Finds every highlight of a source again in its new text. Deleted ones too,
 /// because they can come back.
-pub(super) fn reanchor(conn: &Connection, source_id: &str, blocks: &[PageBlock]) -> Result<()> {
+pub(super) fn reanchor(
+    conn: &Connection,
+    source_id: &str,
+    before: &[PageBlock],
+    blocks: &[PageBlock],
+) -> Result<()> {
     let all: Vec<Highlight> = conn
         .prepare(
             "SELECT id, source_id, block_id, start_at, end_block_id, end_at, color, note, text,
@@ -249,17 +273,17 @@ pub(super) fn reanchor(conn: &Connection, source_id: &str, blocks: &[PageBlock])
         )?
         .query_map([source_id], read_highlight)?
         .collect::<rusqlite::Result<_>>()?;
-    let run = Run::of(blocks);
+    let (was, run) = (Run::of(before), Run::of(blocks));
     for highlight in all {
         let old = highlight.place.as_ref();
-        let same = old.filter(|place| run.text(place).as_deref() == Some(&highlight.text));
-        if same.is_some() {
-            continue;
-        }
+        let around = old.and_then(|place| was.around(place)).unwrap_or_default();
         let near = old
-            .and_then(|place| run.at(&place.block_id, 0))
+            .and_then(|place| {
+                run.at(&place.block_id, place.start)
+                    .or(run.at(&place.block_id, 0))
+            })
             .unwrap_or(0);
-        let place = run.find(&highlight.text, near);
+        let place = run.find(&highlight.text, around, near);
         conn.execute(
             "UPDATE research_highlights
              SET block_id = ?1, start_at = ?2, end_block_id = ?3, end_at = ?4 WHERE id = ?5",

@@ -294,7 +294,10 @@ button.bw-title:hover {
   overflow: hidden auto;
   /* Room for focus rings. */
   margin: 0 -2px;
-  padding: 2px 2px 12px;
+  padding: 2px 2px 24px;
+  scroll-padding-bottom: 26px;
+  /* It goes on below the switch, so it fades out and is not cut through a word. */
+  mask-image: linear-gradient(#000 calc(100% - 24px), transparent);
 }
 
 /* A project */

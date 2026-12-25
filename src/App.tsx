@@ -9,6 +9,7 @@ import {
   Show,
   on as track,
 } from "solid-js";
+import { useApps } from "./features/apps";
 import {
   attachBrowserEvents,
   BrowserPane,
@@ -191,6 +192,9 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   };
   useAppearance();
   useWindowFrame();
+  useApps({
+    openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
+  });
   createEffect(() => {
     const theme = settings()?.theme;
     if (!theme || props.panes) return;
