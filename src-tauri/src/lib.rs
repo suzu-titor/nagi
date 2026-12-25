@@ -7,6 +7,7 @@ pub mod files;
 pub mod git;
 pub mod history;
 pub mod job;
+pub mod keys;
 pub mod notes;
 pub mod prefs;
 pub mod preview;
@@ -109,6 +110,16 @@ fn app_quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// Closes Nagi as `app_quit` does and starts it again, for settings that are only
+/// read at a start. Call only after everything is saved.
+#[tauri::command(async)]
+fn app_restart(app: AppHandle) {
+    browser::save_open(&app);
+    site::clear_on_close_if_enabled(&app);
+    browser::close_profile_host(&app);
+    app.restart();
+}
+
 /// Something needs an answer first. The window closes when it is asked to again.
 #[tauri::command]
 fn app_stay(closing: State<'_, Closing>) {
@@ -137,6 +148,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(browser::Browser::default())
+        .manage(keys::Forwarded::default())
         .manage(terminal::Terminals::default())
         .manage(preview::Previews::default())
         .invoke_handler(guarded(tauri::generate_handler![
@@ -249,6 +261,9 @@ pub fn run() {
             site::default_browser_open_settings,
             themes::theme_import,
             themes::theme_export,
+            // Settings.
+            app_restart,
+            keys::keys_forward,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.

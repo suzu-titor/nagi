@@ -352,23 +352,6 @@ pub(super) fn suspend(
     }
     res
 }
-fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String> {
-    Some(match (ctrl, shift, alt, key) {
-        (true, false, false, 0x4a | 0x4c | 0x54 | 0x57 | 0x4b | 0x52 | 0x31..=0x39) => {
-            format!("ctrl+{}", char::from_u32(key)?.to_ascii_lowercase())
-        }
-        (true, true, false, 0x54) => "ctrl+shift+t".into(),
-        (true, false, false, 9) => "ctrl+tab".into(),
-        (true, true, false, 9) => "ctrl+shift+tab".into(),
-        (false, false, false, 0x74) => "f5".into(),
-        (false, false, false, 0x75) => "f6".into(),
-        (false, true, false, 0x75) => "shift+f6".into(),
-        (true, false, false, 0xdc) => "ctrl+\\".into(),
-        (false, false, true, 0x25) => "alt+left".into(),
-        (false, false, true, 0x27) => "alt+right".into(),
-        _ => return None,
-    })
-}
 fn error(code: &str, message: &str) -> Value {
     json!({"code":code,"message":message})
 }
@@ -607,8 +590,13 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     a.VirtualKey(&mut key)?;
                     let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
                     if !down(VK_LWIN) && !down(VK_RWIN) {
-                        if let Some(combo) =
-                            shortcut(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
+                        if let Some(combo) = crate::keys::combo_name(
+                            key,
+                            down(VK_CONTROL),
+                            down(VK_SHIFT),
+                            down(VK_MENU),
+                        )
+                        .filter(|combo| handle.state::<crate::keys::Forwarded>().has(combo))
                         {
                             a.SetHandled(true)?;
                             let _ = handle.emit_to(
@@ -873,21 +861,6 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn shortcuts_leave_page_keys_alone() {
-        assert_eq!(
-            shortcut(0x4a, true, false, false).as_deref(),
-            Some("ctrl+j")
-        );
-        assert_eq!(shortcut(0x4a, true, true, false), None);
-        assert_eq!(
-            shortcut(0x54, true, true, false).as_deref(),
-            Some("ctrl+shift+t")
-        );
-        assert_eq!(shortcut(0x43, true, false, false), None);
-        assert_eq!(shortcut(0x4c, true, true, false), None);
-    }
-
     #[test]
     fn capped_stream_reader_enforces_hard_limit() {
         unsafe {
