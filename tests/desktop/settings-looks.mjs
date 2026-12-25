@@ -224,6 +224,7 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     await ui.stop().click();
     await ui.lastRun(project.id, "cancelled");
     await ui.layout("Build").click();
+    await ui.railShow("All");
     await ui.railRow("[simulate: wait] First.").click();
     await ui.stop().click();
     await ui.button("Send", ui.composer()).waitFor();

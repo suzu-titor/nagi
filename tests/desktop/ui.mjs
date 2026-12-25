@@ -71,10 +71,25 @@ export function screen(run) {
       const id = await self.railRow(title).getAttribute("aria-describedby");
       return page().evaluate((id) => document.getElementById(id)?.textContent, id);
     },
-    /** Something from the menu of a conversation in the rail. */
-    async railDo(title, what) {
+    /** Something from the menu of a conversation in the rail, and then from the next menu. */
+    async railDo(title, what, then) {
       await self.railRow(title).click({ button: "right" });
       await self.menu(what).click();
+      if (then) await self.menu(then).click();
+    },
+    /** Which conversations the rail shows. */
+    async railShow(what) {
+      await self
+        .rail()
+        .getByRole("button", { name: /^Show: / })
+        .click();
+      await page().getByRole("menuitemradio", { name: what, exact: true }).click();
+    },
+    /** Something from the menu of the conversation beside a page. */
+    async talkDo(what, then) {
+      await button("More for this conversation").click();
+      await self.menu(what).click();
+      if (then) await self.menu(then).click();
     },
     /** Adds the page beside the conversation to the next message. */
     async addPage(what = "The whole page") {
@@ -108,10 +123,11 @@ export function screen(run) {
     },
     /** The exact text a run was given. */
     prompt: (done) => run.app.invoke("run_prompt", { runId: done.id }),
-    async thread(workspaceId) {
+    /** The conversation that a mode comes back to: the one on screen, unless another is named. */
+    async thread(workspaceId, mode) {
       const session = await run.app.invoke("session_load", { workspaceId });
-      if (!session?.threadId) return null;
-      return run.app.invoke("thread_open", { workspaceId, threadId: session.threadId });
+      const threadId = session?.talks[mode ?? session.layout]?.threadId;
+      return threadId ? run.app.invoke("thread_open", { workspaceId, threadId }) : null;
     },
 
     /**

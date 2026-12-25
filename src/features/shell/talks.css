@@ -39,7 +39,7 @@
   top: calc(100% - 4px);
   right: 12px;
   left: 12px;
-  max-width: 380px;
+  max-width: 420px;
   padding: 6px;
   border-radius: var(--radius-l);
   corner-shape: var(--curve);

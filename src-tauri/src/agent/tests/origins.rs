@@ -238,7 +238,7 @@ fn a_copy_has_the_earlier_messages_and_nothing_that_runs_or_waits() {
     let [one, two] = &shown.runs[..] else {
         panic!("the two that ended")
     };
-    assert_eq!(two.earlier, [one.id.clone()]);
+    assert_eq!(two.earlier, std::slice::from_ref(&one.id));
     assert!(two.id != "two" && two.target.is_none() && !two.transcript.is_empty());
     assert_eq!((&*one.review, &*two.review), ("none", "elsewhere"));
     // Nothing to decide, answer or notice in the copy, and the original is as it was.

@@ -77,7 +77,6 @@ export function TalkHead(props: {
       );
     });
     return (
-      // biome-ignore lint/a11y/useSemanticElements: a <dialog> would take the page's place
       <div
         ref={box}
         class="tk-list"

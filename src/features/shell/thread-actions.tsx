@@ -61,7 +61,11 @@ function between(
 ): MenuItem[] {
   /** A menu of its own, so the first one stays short. */
   const next = (label: string, icon: IconName, items: MenuItem[]): MenuItem => ({
-    ...{ label: `${label}…`, icon, onSelect: () => openMenu(at, label, items) },
+    ...{
+      label: `${label}…`,
+      icon,
+      onSelect: () => openMenu(at, label, [{ heading: label }, ...items]),
+    },
   });
   const modes = (not: Origin | null, onSelect: (mode: Origin) => void): MenuItem[] =>
     LAYOUTS.filter((l) => l.value !== not).map(({ value, label, icon }) => ({

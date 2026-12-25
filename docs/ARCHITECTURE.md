@@ -73,9 +73,9 @@ three more for the new tab. It holds no CSS, addresses or scripts.
 that would make text too pale to read. The core only opens the one file you pick,
 up to 64 KB.
 
-## One conversation, three places
+## One conversation, three modes
 
-A conversation (a thread) belongs to a project and is the same one beside a web
+A conversation (a thread) belongs to a project and is the same thing beside a web
 page, in the notebook and in Build. It is a list of runs. A run is one message
 and its reply, in one of two modes:
 
@@ -93,10 +93,41 @@ The core stores what was sent with the run and never runs it again.
 Unsent text is a draft, saved per conversation. Conversations held without a
 project are temporary and end with Nagi, unless you move them into a project.
 
+**Where a conversation is from.** A conversation is stored with the mode it was
+made in: `browse`, `research` or `build` (`threads.origin`). Opening it, writing
+in it or switching modes never changes that. Only you do, with **Move to**. The
+ones from before this was kept have no origin unless a research was linked to them.
+Nagi does not guess: they are listed under **Earlier** in every mode until you
+file them.
+
+Each mode keeps its own last conversation, provider, model, effort, filter and
+unsent beginning, per project (`talks` in the session, `conversation/state.ts`).
+Entering a mode shows its own conversation and writes nothing into it. One from
+another mode that you open there is a visitor: it is on screen until you leave,
+and the mode does not come back to it.
+
+What a message may do goes with the message, not with the mode. A conversation
+from Browse or Research starts in Ask in Build too, and choosing Build there
+counts for one message.
+
+| Action                   | What happens                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------- |
+| Continue in              | The same conversation opens in that mode. Its origin stays                                        |
+| Copy to                  | A new conversation with the earlier messages and a link back. No draft, permissions or changes    |
+| Move to, File under      | The origin changes, with Undo                                                                     |
+| Start research from this | A research with the pages it was given, as they were read then. Nagi asks first and fetches nothing |
+| Make a Build task        | A new Build conversation with an unsent brief: question, findings, last answer and citations      |
+
 ## The list of conversations
 
-Build lists the conversations of every project. One command, `rail_load`, reads
-them all, and the interface reads them again when a run changes. What a row says
+Build lists the conversations of every project, its own at first. The filter
+shows those of another mode or all of them, and a search looks everywhere. A row
+from another mode has that mode's icon. Whatever needs you is listed wherever it
+is from, and a dot on the mode switch says so in the other modes. Browse and
+Research have a short list of their own under the name of the conversation.
+
+One command, `rail_load`, reads them all, and the interface reads them again when
+a run changes. What a row says
 is worked out from the runs each time, never stored:
 
 | Word on the row   | When                                                              |
@@ -114,10 +145,10 @@ before a last tool call counts, and a reply to a question of yours never does.
 It is a rule about punctuation, so it can miss a question that ends otherwise.
 The rule is `ends_with_question` in `agent/protocol.rs`.
 
-What you decide is stored with the conversation: pinned, **settled** (done for
+What you decide is stored with the conversation: **favorite**, **settled** (done for
 now, in a section of its own), **archived** (out of the list, still found by
 search) and when you last saw it. Whatever ended after that is unread. Settings
-can settle conversations after some quiet days. That leaves out the pinned, the
+can settle conversations after some quiet days. That leaves out favorites, the
 unread, and those with work or changes that wait. A new message brings a settled
 or archived conversation back.
 
@@ -231,8 +262,8 @@ a name of Nagi's own. The place it came from is not kept.
 ## Storage
 
 Projects, tabs, notebooks and conversations live in one SQLite database in your
-Windows profile (schema version 9, append-only migrations `0001` through `0009`
-in `src-tauri/migrations/`). Writes made while you browse go through a
+Windows profile (append-only migrations in `src-tauri/migrations/`; the
+schema version is their number). Writes made while you browse go through a
 background queue, so the interface does not wait for the disk. A damaged
 database is set aside, never deleted, and Nagi starts with a new one.
 

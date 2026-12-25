@@ -14,11 +14,12 @@ const TITLE = 80;
 export default function StartResearch(props: { talk: ThreadContent }) {
   const form = createUniqueId();
   const { thread, runs } = props.talk;
-  const first = runs.find((r) => r.text.trim())?.text.trim() ?? "";
+  // "Summarize this page" is no question, so only a real one is suggested.
+  const asked = runs.map((r) => r.text.trim()).find((text) => text.endsWith("?")) ?? "";
   const pages = pagesIn(runs);
   const passages = pages.filter((p) => p.kind === "selection").length;
   const [title, setTitle] = createSignal(thread.title.slice(0, TITLE));
-  const [question, setQuestion] = createSignal(first === thread.title ? "" : first.slice(0, 500));
+  const [question, setQuestion] = createSignal(asked.slice(0, 500));
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const close = () => setStarting(null);
