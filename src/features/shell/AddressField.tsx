@@ -238,18 +238,17 @@ export function AddressField(props: {
   const beside = () =>
     props.page || props.coming || isPage() ? undefined : searchFieldFor(props.tab?.id);
   const handOver = (to: HTMLInputElement) => {
-    // A keyword already named goes along as the words that named it.
     const chosen = engine();
-    const text = chosen
-      ? `${chosen.keyword} ${input.value}`
-      : editing() && typed()
-        ? input.value
-        : "";
+    const words = chosen || (editing() && typed()) ? input.value : "";
     input.blur();
     to.focus();
-    if (!text) return;
-    to.value = text;
-    to.dispatchEvent(new Event("input", { bubbles: true }));
+    const put = (value: string) => {
+      to.value = value;
+      to.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    // A keyword already named is named again first, so the other field shows its engine too.
+    if (chosen) put(`${chosen.keyword} `);
+    if (words) put(words);
   };
   // A new tab that arrives takes what was already being typed for it.
   createEffect(() => {
