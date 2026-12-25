@@ -935,14 +935,19 @@ pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String
         ),
         Err(e) => (None, e.to_string()),
     };
-    if ended == Some(0) {
+    // Git only warns about a file it could not delete, and says all went well.
+    let stayed = open
+        .iter()
+        .filter(|_| ended == Some(0))
+        .find(|p| !copy.root.join(p).exists() && root.join(p).is_file());
+    if ended == Some(0) && stayed.is_none() {
         before.forget();
         return Ok(());
     }
     // The person may have saved a file since the check. Then Git wrote nothing,
     // and what is there now is theirs.
     let writing = ["unable to ", "failed to write", "closing file"];
-    if ended.is_some() && !writing.iter().any(|w| said.contains(w)) {
+    if stayed.is_none() && ended.is_some() && !writing.iter().any(|w| said.contains(w)) {
         before.forget();
         return Err(no_longer_fits(&said));
     }
@@ -954,12 +959,18 @@ pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String
             plain(&aside).display()
         )
     };
-    let file = said
-        .split_once("unable to write file '")
-        .and_then(|(_, rest)| rest.split_once("' mode"))
-        .map_or("A file", |(name, _)| name);
+    let what = match stayed {
+        Some(path) => format!("{path} could not be deleted."),
+        None => {
+            let file = said
+                .split_once("unable to write file '")
+                .and_then(|(_, rest)| rest.split_once("' mode"))
+                .map_or("A file", |(name, _)| name);
+            format!("{file} could not be written.")
+        }
+    };
     Err(AppError::Unavailable(format!(
-        "{file} could not be written. {undone} Check that no other program uses it and that the disk is not full."
+        "{what} {undone} Check that no other program uses it and that the disk is not full."
     )))
 }
 
@@ -1367,6 +1378,32 @@ mod tests {
         // Nothing is left lying around next to the copy.
         let beside = fs::read_dir(r.copy.parent().unwrap()).unwrap().count();
         assert_eq!(beside, 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_cannot_be_deleted_leaves_every_file_as_it_was() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let r = repo();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        fs::write(s.root.join("a.txt"), "agent\n").unwrap();
+        fs::remove_file(s.root.join("b.txt")).unwrap();
+        let paths = ["a.txt", "b.txt"].map(String::from);
+
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3) // Others may read and write it, but not delete it.
+            .open(r.root.join("b.txt"))
+            .unwrap();
+        let e = accept(&r.root, &s, &paths).unwrap_err().to_string();
+        assert!(e.starts_with("b.txt could not be deleted. Nothing"), "{e}");
+        assert_eq!(text(r.root.join("a.txt")), "one\ntwo\nthree\n");
+        assert_eq!(text(r.root.join("b.txt")), "b\n");
+
+        drop(held);
+        accept(&r.root, &s, &paths).unwrap();
+        assert_eq!(text(r.root.join("a.txt")), "agent\n");
+        assert!(!r.root.join("b.txt").exists());
     }
 
     #[test]
