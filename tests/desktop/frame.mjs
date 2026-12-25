@@ -337,6 +337,7 @@ test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, asy
   const choose = async (work) => {
     await ui.getByRole("button", { name: "More", exact: true }).click();
     await ui.getByRole("menuitem", { name: "Settings" }).click();
+    await ui.getByRole("button", { name: "Layout", exact: true }).click();
     await work(ui.getByRole("dialog"));
     await ui.keyboard.press("Escape");
     await ui.getByRole("dialog").waitFor({ state: "hidden" });

@@ -265,7 +265,7 @@ fn run(
         );
         put(
             &format!("{origin}_reopened"),
-            tab_reopen(app.clone(), store.clone(), workspace.id.clone())?
+            tab_reopen(app.clone(), store.clone(), workspace.id.clone(), None)?
                 .is_some_and(|t| t.id == id),
         );
     }

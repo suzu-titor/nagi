@@ -15,7 +15,6 @@ export {
 } from "./data";
 export { Greeting } from "./Greeting";
 export { LayoutSettings } from "./LayoutSettings";
-export { NewTab } from "./NewTab";
 export { goToBuild, missedPassage, showPage } from "./navigate";
 export { runPageAction } from "./page-actions";
 export { Shell } from "./Shell";

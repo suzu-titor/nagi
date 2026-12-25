@@ -183,7 +183,7 @@ button.bw-title:hover {
   height: 34px;
   margin: 0 4px;
 }
-.bw-browser-bar .sh-address:not(:hover, [data-editing]) {
+.bw-browser-bar .sh-address:not(:hover, [data-editing], [data-receded]) {
   background: var(--field);
 }
 .bw-code {

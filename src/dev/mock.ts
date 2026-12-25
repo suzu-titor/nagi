@@ -23,6 +23,7 @@ import type {
 } from "../lib/contracts";
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
+import { newtabHandlers } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
 import { researchHandlers } from "./mock-research";
@@ -196,6 +197,7 @@ const handlers: Handlers = {
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
   ...settingsHandlers,
+  ...newtabHandlers(closed),
   ...windowHandlers(),
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
@@ -254,8 +256,9 @@ const handlers: Handlers = {
     tabs = tabs.filter((t) => t.id !== id);
     return null;
   },
-  tab_reopen: () => {
-    const last = closed.pop();
+  tab_reopen: ({ id }) => {
+    const at = id ? closed.findIndex((t) => t.id === id) : closed.length - 1;
+    const [last] = at < 0 ? [] : closed.splice(at, 1);
     if (last) tabs.push(last);
     return last ?? null;
   },

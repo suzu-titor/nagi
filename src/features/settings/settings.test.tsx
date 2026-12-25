@@ -190,6 +190,9 @@ describe("opening and moving around", () => {
       ["selected text", "AI and agents", "Use selected text"],
       ["line width", "Research and notebooks", "Line width"],
       ["assistant read pages", "Privacy and security", "AI access by site"],
+      ["analog", "New tab", "Clock style"],
+      ["wallpaper", "New tab", "Start over"],
+      ["new tab seconds", "New tab", "Seconds"],
     ] as const) {
       fireEvent.input(searchField(), { target: { value: words } });
       const found = await screen.findByRole("region", { name: category });

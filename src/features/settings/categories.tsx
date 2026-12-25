@@ -7,6 +7,7 @@
 import type { Component } from "solid-js";
 import { AgentSettings } from "../conversation/AgentSettings";
 import { AiContextSettings } from "../conversation/AiContextSettings";
+import { NewTabSettings } from "../newtab/NewTabSettings";
 import { WritingSettings } from "../notebook/WritingSettings";
 import { LayoutSettings } from "../shell/LayoutSettings";
 import { LookSettings, ThemeSettings } from "../themes";
@@ -14,11 +15,11 @@ import { Downloads } from "./downloads/DownloadList";
 import { GeneralSettings } from "./General";
 import { History } from "./History";
 import { KeyboardSettings } from "./Keyboard";
-import { NewTabBasics } from "./NewTabBasics";
 import { PerformanceSettings } from "./Performance";
 import { Permissions } from "./Permissions";
 import { PrivacySettings } from "./Privacy";
 import { SearchSettings } from "./SearchSettings";
+import { ShortcutSettings } from "./Shortcuts";
 import { StartScreen } from "./StartScreen";
 import type { CategoryId, ViewId } from "./state";
 
@@ -33,7 +34,7 @@ const ALL: Category[] = [
   { id: "search", label: "Search", sections: [SearchSettings] },
   { id: "appearance", label: "Appearance", sections: [ThemeSettings, LookSettings, StartScreen] },
   { id: "layout", label: "Layout", sections: [LayoutSettings] },
-  { id: "newtab", label: "New tab", sections: [NewTabBasics] },
+  { id: "newtab", label: "New tab", sections: [NewTabSettings, ShortcutSettings] },
   { id: "apps", label: "Applications", sections: [] },
   { id: "privacy", label: "Privacy and security", sections: [PrivacySettings] },
   { id: "performance", label: "Performance", sections: [PerformanceSettings] },

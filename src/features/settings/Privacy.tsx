@@ -55,7 +55,7 @@ export function PrivacySettings() {
         />
         <Choice
           label="Keep it for"
-          note="Older pages are removed by themselves."
+          note="Older pages and closed tabs are removed by themselves."
           also="history days delete expire retention"
           value={privacy().historyDays}
           options={kept()}

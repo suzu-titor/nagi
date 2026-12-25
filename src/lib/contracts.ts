@@ -535,7 +535,7 @@ export interface Commands
   /** Preview tabs are left out of tab_list and are never reopened. */
   tab_create: [{ workspaceId: string; url: string; preview?: boolean }, Tab];
   tab_close: [{ id: string }, null];
-  tab_reopen: [{ workspaceId: string }, Tab | null];
+  tab_reopen: [{ workspaceId: string; id?: string }, Tab | null];
   tab_set_pinned: [{ id: string; pinned: boolean }, null];
   tab_reorder: [{ workspaceId: string; ids: string[] }, null];
   bookmark_list: [{ workspaceId: string | null }, Bookmark[]];

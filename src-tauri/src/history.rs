@@ -319,10 +319,24 @@ pub fn suggest(store: &Store, query: &str, limit: Option<usize>) -> Result<Vec<H
     Ok(candidates)
 }
 
+/// Closed tabs are kept so they can be reopened, which also makes them a record of pages visited.
+/// They go when the history they belong to goes.
+fn forget_closed(store: &Store, since: i64, until: i64) -> Result<()> {
+    store.conn().execute(
+        "DELETE FROM tabs WHERE closed_at >= ?1 AND closed_at <= ?2",
+        params![since, until],
+    )?;
+    Ok(())
+}
+
 pub fn delete_one(store: &Store, id: &str) -> Result<()> {
-    store
-        .conn()
-        .execute("DELETE FROM history WHERE id = ?1", [id])?;
+    let conn = store.conn();
+    conn.execute(
+        "DELETE FROM tabs WHERE closed_at IS NOT NULL \
+         AND url = (SELECT url FROM history WHERE id = ?1)",
+        [id],
+    )?;
+    conn.execute("DELETE FROM history WHERE id = ?1", [id])?;
     Ok(())
 }
 
@@ -343,10 +357,12 @@ pub fn delete_range(store: &Store, since: i64, until: Option<i64>) -> Result<usi
             .conn()
             .execute("DELETE FROM history WHERE visited_at >= ?1", [since])?,
     };
+    forget_closed(store, since, until.unwrap_or(i64::MAX))?;
     Ok(deleted)
 }
 
 pub fn clear_all(store: &Store) -> Result<usize> {
+    forget_closed(store, i64::MIN, i64::MAX)?;
     Ok(store.conn().execute("DELETE FROM history", [])?)
 }
 
@@ -356,6 +372,7 @@ pub fn expire(store: &Store, history_days: u32) -> Result<usize> {
         return Ok(0);
     }
     let cutoff = now_ms().saturating_sub(i64::from(history_days) * 86_400_000);
+    forget_closed(store, i64::MIN, cutoff)?;
     Ok(store
         .conn()
         .execute("DELETE FROM history WHERE visited_at < ?1", [cutoff])?)
@@ -400,6 +417,51 @@ pub fn history_delete_range(
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn clearing_history_forgets_closed_tabs_and_leaves_open_ones() {
+        let store = Store::in_memory().unwrap();
+        let day = 86_400_000;
+        let now = now_ms();
+        store
+            .conn()
+            .execute("INSERT INTO workspaces VALUES('w','Tides',NULL,0,1,1)", [])
+            .unwrap();
+        for (id, closed_at) in [
+            ("open", None),
+            ("ancient", Some(now - 100 * day)),
+            ("older", Some(now - 5 * day)),
+            ("named", Some(now - 4 * day)),
+            ("recent", Some(now - 1_000)),
+        ] {
+            store
+                .conn()
+                .execute(
+                    "INSERT INTO tabs(id,workspace_id,url,position,last_active_at,closed_at) \
+                     VALUES(?1,'w','https://'||?1||'.example.org/',0,1,?2)",
+                    params![id, closed_at],
+                )
+                .unwrap();
+        }
+        let left = || -> Vec<String> {
+            let conn = store.conn();
+            let mut rows = conn.prepare("SELECT id FROM tabs ORDER BY id").unwrap();
+            let ids = rows.query_map([], |r| r.get(0)).unwrap();
+            ids.map(|id| id.unwrap()).collect()
+        };
+        expire(&store, 90).unwrap();
+        assert_eq!(left(), ["named", "older", "open", "recent"]);
+        record_visit(&store, "https://named.example.org/", "Named", now).unwrap();
+        let visit = list(&store, None, None, None, None, None).unwrap().entries[0]
+            .id
+            .clone();
+        delete_one(&store, &visit).unwrap();
+        assert_eq!(left(), ["older", "open", "recent"]);
+        delete_range(&store, now - day, None).unwrap();
+        assert_eq!(left(), ["older", "open"]);
+        clear_all(&store).unwrap();
+        assert_eq!(left(), ["open"]);
+    }
 
     #[test]
     fn records_deduplicates_updates_title_and_strips_credentials() {

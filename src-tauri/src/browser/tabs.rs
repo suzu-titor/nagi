@@ -94,10 +94,12 @@ pub fn tab_reopen(
     app: AppHandle,
     store: State<'_, Store>,
     workspace_id: String,
+    // A chosen closed tab. Without one, the tab closed last.
+    id: Option<String>,
 ) -> Result<Option<Tab>> {
     let browser = app.state::<Browser>();
     let _gate = browser.gate();
-    Ok(store.conn().query_row("UPDATE tabs SET closed_at=NULL WHERE id=(SELECT id FROM tabs WHERE workspace_id=? AND closed_at IS NOT NULL AND preview=0 ORDER BY closed_at DESC LIMIT 1) RETURNING *",[workspace_id],read).optional()?)
+    Ok(store.conn().query_row("UPDATE tabs SET closed_at=NULL WHERE id=(SELECT id FROM tabs WHERE workspace_id=?1 AND closed_at IS NOT NULL AND preview=0 AND (?2 IS NULL OR id=?2) ORDER BY closed_at DESC LIMIT 1) RETURNING *",params![workspace_id,id],read).optional()?)
 }
 #[tauri::command(async)]
 pub fn tab_reorder(store: State<'_, Store>, workspace_id: String, ids: Vec<String>) -> Result<()> {

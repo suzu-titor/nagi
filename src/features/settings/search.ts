@@ -1,7 +1,7 @@
 /**
  * Searching Settings reads the rows that are there: each carries its name and other
  * words in `data-setting`, shows its name and note in `.st-name`, and sits under its
- * group's heading. A section needs nothing else to be found.
+ * group's heading inside its category. A section needs nothing else to be found.
  */
 
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -16,6 +16,7 @@ export function markMatches(root: HTMLElement, query: string): HTMLElement[] {
         row.dataset.setting,
         row.querySelector(".st-name")?.textContent ?? row.textContent,
         row.closest(".st-group")?.querySelector("h3")?.textContent,
+        row.closest("[data-category]")?.getAttribute("aria-label"),
       ].join(" "),
     );
     const hit = words.length > 0 && words.every((word) => text.includes(word));

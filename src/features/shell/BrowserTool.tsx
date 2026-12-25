@@ -1,9 +1,9 @@
 import { Show } from "solid-js";
 import { runtime, session, tabs } from "../../lib/app-state";
 import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { NewTab } from "../newtab";
 import { AddressField } from "./AddressField";
 import type { ShellController } from "./controller";
-import { NewTab } from "./NewTab";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 import { tabTitle } from "./tab-title";
@@ -92,7 +92,7 @@ export function BrowserTool(props: { shell: ShellController; panes: ShellPanes }
       <div class="sh-half-body">
         <Show
           when={shownPage()}
-          fallback={<NewTab onNavigate={(text) => void props.shell.navigate(text)} />}
+          fallback={<NewTab shell={props.shell} tabId={session.activeTabId} />}
         >
           {(id) => <props.panes.browser tabId={id()} />}
         </Show>

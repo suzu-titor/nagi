@@ -6,7 +6,7 @@ import { Button, Dialog, showToast } from "../../ui";
 import { attempt } from "../shell/data";
 
 const KINDS: { kind: BrowsingDataKind; label: string; note: string }[] = [
-  { kind: "history", label: "History", note: "The pages you have visited." },
+  { kind: "history", label: "History", note: "The pages you have visited, and closed tabs." },
   { kind: "cookies", label: "Cookies and site data", note: "Signs you out of most sites." },
   { kind: "cache", label: "Cached files", note: "Pages may load more slowly once." },
   { kind: "downloads", label: "Downloads list", note: "The files stay on your computer." },
