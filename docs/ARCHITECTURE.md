@@ -54,10 +54,15 @@ project are temporary and end with Nagi, unless you move them into a project.
 ## Reading a page
 
 Nothing reads a page until you ask. The core then runs one script in a world of
-its own inside the tab, separate from the page's scripts. It returns visible text
-as numbered blocks (`p1`, `p2`, ...), and leaves out form fields, hidden text,
-frames and scripts. The core checks the reply again, removes invisible
-characters, limits its size, and refuses it if the tab moved on meanwhile.
+its own inside the tab, separate from the page's scripts, and uses the browser's
+own getters, because a page can name a field after a built-in property. It
+returns the text as numbered blocks (`p1`, `p2`, ...), and leaves out form
+fields, frames, scripts and most hidden text. The core checks the reply again,
+removes invisible characters, limits its size, and refuses it if the tab moved
+on meanwhile.
+
+A page can still hide words in ways the script does not notice, such as a mask, a
+cover or a closed shadow tree. "Show exactly what will be sent" shows them.
 
 Each source in a conversation has a label, so a reply can cite `[S1.p4]`. The
 interface turns that into a numbered marker only if the passage was really sent.

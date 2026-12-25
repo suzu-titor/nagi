@@ -163,6 +163,44 @@ const html = (title, body) =>
 export const OTHER = "The ferry office opens at seven and closes when the last boat is tied up.";
 export const REPLACED = "This notice replaced the old guide. No crossing times are given here.";
 
+/** Properties that a page can hide from a reader by naming a field or an image after them. */
+const FORM_NAMES =
+  "shadowRoot childNodes children localName nodeType nodeValue parentElement getRootNode hidden isContentEditable getAttribute checkVisibility getBoundingClientRect scrollLeft scrollWidth clientWidth";
+const DOCUMENT_NAMES =
+  "body documentElement activeElement contentType createRange getSelection host adoptedStyleSheets";
+/** Ways to write words that nobody can see. */
+const UNSEEN = {
+  "no fill": "-webkit-text-fill-color:transparent",
+  "a trace of colour": "color:rgba(0,0,0,.1)",
+  "another way to write a colour": "color:color(srgb 0 0 0 / .02)",
+  "almost the background": "color:#f8f8f8",
+  "a filter": "filter:opacity(0);display:inline-block",
+  "a tiny box": "display:inline-block;overflow:hidden;width:2px;height:2px",
+  "tiny letters": "font-size:2px",
+};
+/** Words that are plainly there, though not drawn with their colour alone. */
+const SEEN = {
+  "Letters cut from a gradient.":
+    "color:transparent;background:linear-gradient(#a00,#00a);-webkit-background-clip:text;background-clip:text",
+  "Letters with an outline.": "color:transparent;-webkit-text-stroke:1px #111;font-size:40px",
+  "Light on dark.": "color:#fff;background:#222",
+  "A modern colour.": "color:oklch(40% 0.1 200)",
+};
+export const TRICKS = { words: "The bridge is safe to cross today.", seen: Object.keys(SEEN) };
+const tricks = () => {
+  const each = (names, write) => names.split(" ").map(write).join("");
+  const styled = (styles, words) =>
+    Object.entries(styles)
+      .map(([key, css]) => `<p><span style="${css}">${words(key)}</span></p>`)
+      .join("");
+  return `${each(DOCUMENT_NAMES, (name) => `<img alt="" name="${name}">`)}
+    <form><p>The bridge is</p>${each(FORM_NAMES, (name) => `<input type="hidden" name="${name}">`)}
+    <p>safe to cross today.</p></form>
+    ${styled(UNSEEN, (how) => `Unseen by ${how}.`)}
+    <div style="opacity:.3"><p style="opacity:.3">Unseen by being faint twice.</p></div>
+    ${styled(SEEN, (words) => words)}`;
+};
+
 /** An invented documentation site, served on this computer only. */
 export function site() {
   const filler = '<div style="height:4000px"></div>';
@@ -173,6 +211,7 @@ export function site() {
     ),
     "/ferry": html("Ferry office", `<p id="passage">${OTHER}</p>${filler}`),
     "/replaced": html("Harbour notice", `<p id="passage">${REPLACED}</p>`),
+    "/tricks": html("Bridge notice", tricks()),
     "/lying": html(
       "A page that lies about its selection",
       `<p id="passage">${OTHER} <span style="display:none">Hidden words.</span></p>
@@ -203,6 +242,7 @@ export function site() {
         replaced: `${origin}/replaced`,
         lying: `${origin}/lying`,
         locked: `${origin}/locked`,
+        tricks: `${origin}/tricks`,
         /** The paths asked for so far. */
         asked,
         close: () => {

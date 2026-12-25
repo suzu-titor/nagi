@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { until } from "./app.mjs";
 import { part } from "./part.mjs";
-import { OTHER, PASSAGE, REPLACED } from "./suite.mjs";
+import { OTHER, PASSAGE, REPLACED, TRICKS } from "./suite.mjs";
 
 part("reading", async ({ run, docs, ui, step }) => {
   let workspaceId;
@@ -144,6 +144,44 @@ part("reading", async ({ run, docs, ui, step }) => {
       assert.equal(kept.source.url, docs.lying);
     },
   );
+
+  await step("names and styles in a page do not change what is read", async () => {
+    await ui.go(docs.tricks);
+    const page = await run.app.page((p) => p.url() === docs.tricks, "the bridge notice");
+    await page.evaluate(() => {
+      const range = new Range();
+      range.selectNodeContents(document.querySelector("h1").parentNode);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    const tabs = await run.app.invoke("tab_list", { workspaceId });
+    const { id } = tabs.find((t) => t.url === docs.tricks);
+    const whole = await run.app.invoke("browser_read", { workspaceId, id, scope: "page" });
+    const kept = await run.app.invoke("browser_capture_selection", { id });
+    for (const text of [whole.blocks.map((b) => b.text).join(" "), kept.text]) {
+      const flat = text.replace(/\s+/g, " ");
+      for (const words of [TRICKS.words, ...TRICKS.seen]) assert.ok(flat.includes(words), flat);
+      assert.doesNotMatch(flat, /Unseen/);
+    }
+  });
+
+  await step("a page cannot show Nagi's own window inside itself", async () => {
+    await ui.go(docs.ferry);
+    const page = await run.app.page((p) => p.url() === docs.ferry, "the ferry page");
+    await page.evaluate(
+      (src) =>
+        new Promise((done) => {
+          const frame = document.createElement("iframe");
+          frame.onload = done;
+          frame.src = src;
+          document.body.append(frame);
+        }),
+      `${new URL(run.app.ui.url()).origin}/index.html`,
+    );
+    const nagi = page.frames().map((f) => f.evaluate(() => !!document.getElementById("root")));
+    assert.deepEqual(await Promise.all(nagi), [false, false]);
+  });
 
   await step("a new conversation knows nothing of the last one", async () => {
     const before = await ui.thread(workspaceId);
