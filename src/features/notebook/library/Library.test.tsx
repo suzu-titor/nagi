@@ -9,11 +9,18 @@ vi.mock("../../../lib/ipc", async (original) => ({
   call: vi.fn(),
 }));
 
+// Making a picture small needs a real canvas. The desktop test covers it.
+vi.mock("./pictures", async (original) => ({
+  ...(await original<typeof import("./pictures")>()),
+  smallPicture: vi.fn(),
+}));
+
 import { setWorkspace } from "../../../lib/app-state";
 import { call } from "../../../lib/ipc";
 import { closeMenu, dismissToast, MenuHost, ToastHost } from "../../../ui";
 import { loadNotebooks } from "../pages";
 import { Library } from "./Library";
+import { smallPicture } from "./pictures";
 
 prepareDom();
 
@@ -42,6 +49,9 @@ function native(books: Notebook[], notes: Note[]) {
       books.push(gone.get(a.id) as Notebook);
       return gone.get(a.id);
     },
+    notebook_set_picture: (a) =>
+      Object.assign(books.find((b) => b.id === a.id) as Notebook, { picture: "p" }),
+    notebook_picture: () => null,
     note_search: (a) =>
       notes.filter((n) =>
         `${n.title}\n${n.body}`.toLowerCase().includes(String(a.query).toLowerCase()),
@@ -307,6 +317,39 @@ describe("making and changing a notebook", () => {
       },
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("puts paper or a picture on the cover, and goes back to the symbol", async () => {
+    vi.mocked(smallPicture).mockResolvedValue("data:image/webp;base64,AAAA");
+    const { side, opened } = await show([]);
+    fireEvent.click(shelf("New notebook"));
+    type(title(), "Harbour tides");
+    const preview = () => document.querySelector(".nb-form-book .book") as HTMLElement;
+    fireEvent.click(screen.getByRole("radio", { name: "Paper" }));
+    expect(preview().dataset.texture).toBe("paper");
+    const chosen = new File(["x"], "sea.png", { type: "image/png" });
+    const picker = document.querySelector("input[type=file]") as HTMLInputElement;
+    fireEvent.change(picker, { target: { files: [chosen] } });
+    await screen.findByRole("button", { name: "Remove picture" });
+    expect(preview().querySelector("img")?.getAttribute("src")).toMatch(/^data:image/);
+    fireEvent.click(screen.getByRole("button", { name: "Remove picture" }));
+    expect(preview().querySelector("img")).toBeNull();
+    fireEvent.change(picker, { target: { files: [chosen] } });
+    await screen.findByRole("button", { name: "Remove picture" });
+    fireEvent.click(screen.getByRole("button", { name: "Create notebook" }));
+    await waitFor(() => expect(opened).toHaveLength(1));
+    expect(side.called("notebook_create")[0]).toMatchObject({ texture: "paper" });
+    expect(side.called("notebook_set_picture")[0]).toMatchObject({ data: "AAAA" });
+  });
+
+  it("says when a file is no picture, and keeps the cover", async () => {
+    vi.mocked(smallPicture).mockRejectedValue(new Error("no"));
+    await show([]);
+    fireEvent.click(shelf("New notebook"));
+    const picker = document.querySelector("input[type=file]") as HTMLInputElement;
+    fireEvent.change(picker, { target: { files: [new File(["x"], "notes.txt")] } });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/can't show this file/);
+    expect(document.querySelector(".nb-form-book img")).toBeNull();
   });
 
   it("suggests a colour and a symbol that no other book has", async () => {

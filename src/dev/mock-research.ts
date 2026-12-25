@@ -7,7 +7,7 @@ import type {
   ResearchSource,
   SourceText,
 } from "../lib/commands/research";
-import type { PageBlock } from "../lib/contracts";
+import type { FileEntry, PageBlock } from "../lib/contracts";
 import { type Handlers, HOUR, id, missing, now, start } from "./mock-tools";
 
 type Kept<T> = T & { deleted: boolean };
@@ -60,6 +60,12 @@ const TEXTS = {
   ],
   rounding: ["Round to the nearest minute, not down."],
 };
+
+const file = (path: string, kind: FileEntry["kind"] = "file"): FileEntry => ({
+  ...{ name: path.split("/").at(-1) ?? path, path, kind, size: 240 },
+});
+const TOP = [file("docs", "directory"), file("package.json"), file("README.md")];
+const FILES = [file("docs/rounding.md"), file("docs/stations.md")];
 
 export function researchHandlers(workspaces: string[], books: Handlers): Handlers {
   const [tide] = workspaces;
@@ -191,6 +197,10 @@ export function researchHandlers(workspaces: string[], books: Handlers): Handler
   };
 
   return {
+    file_list: ({ path }) => (path ? FILES.filter((f) => f.path.startsWith(`${path}/`)) : TOP),
+    file_read: ({ path }) => ({
+      ...{ path, text: path.endsWith(".md") ? TEXTS.rounding.join("\n") : "{}", hash: path },
+    }),
     research_list: ({ workspaceId }) =>
       live(all)
         .filter((r) => r.workspaceId === workspaceId)

@@ -6,6 +6,7 @@ import { runtime, session, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
 import type { Command } from "../../ui";
 import { conversation, newThread, openThread } from "../conversation";
+import { collecting } from "../research";
 import type { ShellController } from "./controller";
 import { attempt, bookmarks } from "./data";
 import { LAYOUTS } from "./layouts";
@@ -58,7 +59,9 @@ const readingCommands: Source = (shell) => {
     ...{ id, group: "This page", label, run },
     ...extra,
   });
-  if (!page.tabId()) return [];
+  const tabId = page.tabId();
+  if (!tabId) return [];
+  const research = collecting();
   return [
     command("summarize", "Summarize this page", () => page.ask("summarize"), { icon: "file" }),
     command("ask-page", "Ask about this page", () => page.ask("ask"), { icon: "agent" }),
@@ -67,6 +70,13 @@ const readingCommands: Source = (shell) => {
       ? [command("compare", "Compare tabs…", page.chooseTabs, { icon: "split" })]
       : []),
     command("keep", "Keep in notebook", page.keep, { icon: "notebook" }),
+    ...(research
+      ? [
+          command("collect", `Add to “${research.title}”`, () => research.add(tabId), {
+            icon: "research",
+          }),
+        ]
+      : []),
   ];
 };
 
