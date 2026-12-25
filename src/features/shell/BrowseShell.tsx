@@ -17,6 +17,7 @@ import {
 import { conversation, newThread } from "../conversation";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
+import { EdgeRail } from "./EdgeRail";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
 import { NewTab } from "./NewTab";
@@ -35,16 +36,20 @@ import {
 import { Keep, useSize } from "./parts";
 import { Sidebar } from "./Sidebar";
 import { NEW_TAB } from "./sites";
+import { TabStrip } from "./TabList";
 import { Toolbar } from "./Toolbar";
 import { tabTitle } from "./tab-title";
 import type { ShellPanes } from "./types";
 import {
+  arrangement,
   focusedSide,
   focusedTabId,
   type NarrowPane,
   narrowPane,
+  peek,
   setFocusedSide,
   setNarrowPane,
+  setPeek,
 } from "./view";
 import { pageFullscreen } from "./window-frame";
 import { isBrowsing } from "./workspaces";
@@ -61,6 +66,13 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   const panels = () => props.shell.panels();
   const narrow = () => size().width < NARROW;
   const layout = () => session.layout;
+  const side = () => arrangement().sidebar;
+  const mirrored = () => side() === "right";
+  /** A compact sidebar takes no room: it comes out over the page when asked. */
+  const compact = () => arrangement().compact && !narrow();
+  const tabsAbove = () => arrangement().tabs === "top" && !narrow();
+  /** Halves of a split one above the other, not side by side. */
+  const rows = () => arrangement().split === "rows" && !narrow();
 
   const rightPanel = createMemo<RightPanel>(() => {
     if (!props.shown) return null;
@@ -78,7 +90,10 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     if (!tight()) setRailAnyway(false);
   });
   const railOpen = () => panels().railOpen && (!tight() || railAnyway());
-  const showRail = () => props.shown && (narrow() ? narrowPane() === "tabs" : railOpen());
+  const showRail = () =>
+    props.shown && (narrow() ? narrowPane() === "tabs" : !compact() && railOpen());
+  /** The sidebar's share of the width. A compact one only ever lies over it. */
+  const railWidth = () => (compact() ? 0 : panels().rail);
   props.shell.rail.isOpen = railOpen;
   props.shell.side.shown = rightPanel;
   props.shell.rail.toggle = () => {
@@ -96,26 +111,38 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     (!narrow() || narrowPane() === "document" || narrowPane() === "tool");
 
   const columns = createMemo(() =>
-    fitColumns(size().width, railOpen() ? panels().rail : 0, rightPanel() ? panels().right : 0),
+    fitColumns(size().width, railOpen() ? railWidth() : 0, rightPanel() ? panels().right : 0),
   );
   const documentWidth = () => {
     if (narrow()) return size().width;
     const { rail, right } = columns();
-    return size().width - rail - right - (rail ? GUTTER : 0) - (right ? GUTTER : 0);
+    const gutters = (rail || compact() ? GUTTER : 0) + (right ? GUTTER : 0);
+    return size().width - rail - right - gutters;
   };
+  /** The length a split divides. */
+  const documentLength = () => (rows() ? size().height : documentWidth());
   let aside!: HTMLElement;
   const slides = () => props.shown && !narrow();
   panelMotion({
     open: () => !!showRail(),
     active: slides,
     el: () => body?.querySelector<HTMLElement>(":scope > .sb"),
-    edge: "left",
+    get edge() {
+      return side();
+    },
   });
-  panelMotion({ open: () => !!rightPanel(), active: slides, el: () => aside, edge: "right" });
+  panelMotion({
+    open: () => !!rightPanel(),
+    active: slides,
+    el: () => aside,
+    get edge() {
+      return mirrored() ? ("left" as const) : ("right" as const);
+    },
+  });
 
   const splitOn = () => session.splitTabId !== null;
-  const showSplit = () => splitOn() && !narrow() && canSplit(documentWidth());
-  const split = () => fitSplit(documentWidth(), panels().split);
+  const showSplit = () => splitOn() && !narrow() && canSplit(documentLength());
+  const split = () => fitSplit(documentLength(), panels().split);
 
   const conversationTitle = () => conversation.open?.thread.title ?? "New conversation";
   /** The page a question would be about, if one is on screen. */
@@ -143,8 +170,12 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       closeSplit();
       return;
     }
-    if (narrow() || !canSplit(documentWidth())) {
-      showToast("Not enough room to split. Widen the window or close a side panel.");
+    if (narrow() || !canSplit(documentLength())) {
+      showToast(
+        rows()
+          ? "Not enough room to split. Make the window taller."
+          : "Not enough room to split. Widen the window or close a side panel.",
+      );
       return;
     }
     const main = session.activeTabId;
@@ -313,7 +344,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         <Toolbar
           shell={props.shell}
           narrow={narrow()}
-          railOpen={railOpen()}
+          railOpen={compact() ? peek() !== null : railOpen()}
           splitOn={splitOn()}
           panel={rightPanel()}
           onSplit={() => void toggleSplit()}
@@ -322,11 +353,44 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
           onMore={more}
         />
       </Show>
+      <Show when={props.shown && tabsAbove()}>
+        <TabStrip
+          onSelect={props.shell.selectTab}
+          onNewTab={() => void props.shell.newTab()}
+          actions={props.shell.actions}
+        />
+      </Show>
 
+      {/* A research desk can take this body's place. */}
       <div class="sh-body" ref={body}>
+        <Show when={props.shown && compact()}>
+          <EdgeRail side={side()} width={clampSize("rail", panels().rail)}>
+            <Sidebar
+              width={null}
+              tabsAbove={tabsAbove()}
+              actions={props.shell.actions}
+              onSelectTab={(id) => {
+                setPeek(null);
+                props.shell.selectTab(id);
+              }}
+              onNewTab={() => {
+                setPeek(null);
+                void props.shell.newTab();
+              }}
+              onOpenSite={(site) => {
+                setPeek(null);
+                props.shell.openSite(site);
+              }}
+              onLayout={goToLayout}
+              onTrust={props.shell.askTrust}
+              onOpenProject={() => void props.shell.openFolder()}
+            />
+          </EdgeRail>
+        </Show>
         <Show when={showRail()}>
           <Sidebar
             width={narrow() ? null : columns().rail}
+            tabsAbove={tabsAbove()}
             actions={props.shell.actions}
             onSelectTab={props.shell.selectTab}
             onNewTab={() => void props.shell.newTab()}
@@ -341,6 +405,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             label="Sidebar width"
             controls="nagi-rail"
             orientation="vertical"
+            invert={mirrored()}
             value={columns().rail}
             min={LIMITS.rail[0]}
             max={largestColumn("rail", size().width, columns().right)}
@@ -351,16 +416,16 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         </Show>
 
         <div class="sh-center" hidden={!showDocument()}>
-          <div class="sh-documents">
+          <div class="sh-documents" data-rows={rows() ? "" : undefined}>
             <Half side="main" />
             <Show when={showSplit()}>
               <Splitter
                 label="Split position"
-                orientation="vertical"
+                orientation={rows() ? "horizontal" : "vertical"}
                 value={split()}
-                min={splitRange(documentWidth())[0]}
-                max={splitRange(documentWidth())[1]}
-                scale={documentWidth()}
+                min={splitRange(documentLength())[0]}
+                max={splitRange(documentLength())[1]}
+                scale={documentLength()}
                 onInput={(v) => patchPanels({ split: clampSize("split", v) }, false)}
                 onCommit={saveSession}
                 onReset={() => patchPanels({ split: DEFAULTS[layout()].split })}
@@ -375,7 +440,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             label="Side panel width"
             controls="nagi-panel"
             orientation="vertical"
-            invert
+            invert={!mirrored()}
             value={columns().right}
             min={LIMITS.right[0]}
             max={largestColumn("right", size().width, columns().rail)}

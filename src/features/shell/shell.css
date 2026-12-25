@@ -993,6 +993,25 @@
   align-items: flex-start;
   gap: 12px;
 }
+/* Sections built from the shared settings rows. */
+.sh-settings .st-group {
+  margin-top: 30px;
+}
+.sh-settings .st-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+  min-height: 30px;
+}
+.sh-settings .st-name p {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.sh-settings .st-control {
+  flex: none;
+}
 .sh-settings h3 {
   color: var(--ink-3);
   font-size: var(--text-m);

@@ -21,6 +21,7 @@ import {
   type SuggestionKind,
   type SuggestionPage,
 } from "./suggestions";
+import { arrangement } from "./view";
 
 const KIND_LABEL: Record<SuggestionKind, string> = {
   tab: "Open tab",
@@ -302,7 +303,10 @@ export function AddressField(props: {
           }
         }}
       />
-      <Show when={isPage()} fallback={<span class="sh-address-lead" />}>
+      <Show
+        when={isPage() && arrangement().toolbar.includes("bookmark")}
+        fallback={<span class="sh-address-lead" />}
+      >
         <IconButton
           icon="star"
           filled={props.bookmarked}

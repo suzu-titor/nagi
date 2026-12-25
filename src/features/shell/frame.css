@@ -59,7 +59,7 @@
   app-region: drag;
 }
 :is(.sh-toolbar, .bw-head, [data-drag])
-  :is(button, input, select, textarea, a, label, [role], .sh-address, .sb),
+  :is(button, input, select, textarea, a, label, [role], .sh-address, .sb, .sb-row),
 .ui-caption,
 .ui-menu,
 .ui-dialog,
@@ -87,7 +87,7 @@
 }
 
 /* Fullscreen puts the bar away. */
-:root[data-fullscreen] :is(.sh-toolbar, .bw-head),
+:root[data-fullscreen] :is(.sh-toolbar, .sh-strip, .sh-edge, .bw-head),
 :root[data-fullscreen] .sh:not([data-narrow]) .sh-body > :is(.sb, .sb + .ui-splitter) {
   display: none;
 }
@@ -96,6 +96,8 @@
 .sh[data-page-fullscreen]
   :is(
     .sh-toolbar,
+    .sh-strip,
+    .sh-edge,
     .sb,
     .ui-splitter,
     .sh-right,

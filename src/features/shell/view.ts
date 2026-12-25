@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
-import { saveSession, session, setSession } from "../../lib/app-state";
+import { saveSession, session, setSession, settings } from "../../lib/app-state";
 import type { BuildTool, RightPanel } from "../../lib/contracts";
+import { FRAME, type Frame } from "../../lib/prefs/frame";
 import { patchPanels } from "./data";
 
 /** Which single pane a narrow window shows. `tool` is the tool open in Build. */
@@ -9,6 +10,15 @@ export type NarrowPane = "tabs" | "document" | "notebook" | "agent" | "tool";
 /** Which half of a split browser the toolbar controls. */
 export const [focusedSide, setFocusedSide] = createSignal<"main" | "side">("main");
 export const [narrowPane, setNarrowPane] = createSignal<NarrowPane>("document");
+/** How the person has arranged the window. */
+export const arrangement = (): Frame => settings()?.frame ?? FRAME;
+
+/**
+ * Whether a compact sidebar is out, and what brought it: a pointer that leaves takes it
+ * back, keys or a button keep it until it is dismissed.
+ */
+export const [peek, setPeek] = createSignal<"pointer" | "keys" | null>(null);
+
 /** Set when the conversation must be on screen, which only Build's layout can tell. */
 export const [talkWanted, setTalkWanted] = createSignal(false);
 
@@ -62,6 +72,7 @@ export function uncoverPage(): void {
 
 /** Runs when a project opens. */
 export function resetView(): void {
+  setPeek(null);
   setFocusedSide("main");
   setNarrowPane("document");
   setTalkWanted(false);

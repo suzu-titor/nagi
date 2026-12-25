@@ -17,7 +17,7 @@ import { Keep, useSize } from "./parts";
 import { bindShortcuts } from "./shortcuts";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
-import { focusedTabId, resetView } from "./view";
+import { arrangement, focusedTabId, resetView } from "./view";
 import { pageFullscreen } from "./window-frame";
 
 /** The window with a project open: Browse and Research, or Build. */
@@ -154,7 +154,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         ask: () => shell.askNagi(),
         // Declined, the key is left for whatever has the keyboard.
         split: () => (shell.building() ? false : shell.split.toggle()),
-        rail: () => (shell.building() ? shell.toggleRail() : false),
+        rail: () => (shell.building() || arrangement().compact ? shell.toggleRail() : false),
       }),
     );
   });
@@ -165,6 +165,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       class="sh"
       data-layout={session.layout}
       data-narrow={size().width < NARROW ? "" : undefined}
+      data-sidebar={arrangement().sidebar}
       data-page-fullscreen={pageFullscreen() ? "" : undefined}
     >
       <FullscreenNotice />
