@@ -288,6 +288,7 @@
   margin: 0;
   padding: 0 10px 12px;
   color: var(--ink-2);
+  text-wrap: balance;
 }
 .ap-form {
   display: flex;
@@ -336,6 +337,7 @@
 }
 .ap-hint {
   margin: 10px 10px 0;
+  text-wrap: balance;
 }
 
 /* Beside a rail on the left, the bar's buttons stand on the lines of what is below them. */
