@@ -54,10 +54,18 @@ function Row(props: {
   detail: string;
   mark?: JSX.Element;
   title?: string;
+  /** The detail goes under the name, where neither has to be cut for the other. */
+  under?: boolean;
   onOpen: () => void;
 }) {
   return (
-    <button type="button" class="nt-row" title={props.title} onClick={() => props.onOpen()}>
+    <button
+      type="button"
+      class="nt-row"
+      data-under={props.under ? "" : undefined}
+      title={props.title}
+      onClick={() => props.onOpen()}
+    >
       {props.mark}
       <span>{props.name}</span>
       <small>{props.detail}</small>
@@ -185,6 +193,7 @@ export function Agents() {
           name={agent.thread.title}
           detail={`${STATE_WORD[agent.state]}, in ${agent.project.name}`}
           mark={<StateGlyph state={agent.state} />}
+          under
           onOpen={() => void open(agent)}
         />
       )}

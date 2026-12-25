@@ -180,6 +180,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.nt-row[data-under] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 10px;
+  padding-block: 4px;
+  line-height: 1.4;
+}
+.nt-row[data-under] > small {
+  grid-column: 2;
+  margin-left: 0;
+}
 .nt-input {
   min-width: 0;
   height: 32px;
