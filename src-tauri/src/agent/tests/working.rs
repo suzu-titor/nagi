@@ -429,17 +429,24 @@ fn an_agent_that_never_stops_talking_is_stopped() {
 fn an_agent_that_lingers_crashes_or_talks_nonsense_still_ends() {
     let w = World::new();
     let alive = w.at("alive");
-    // Keeps the output open and works on after its agent has gone.
-    let leftover = format!(
-        "start \"\" /b cmd /c \"ping -n 4 127.0.0.1 >nul & echo late >\"{}\"\"",
-        alive.display()
-    );
+    // Keeps the output open and works on for minutes after its agent has gone.
+    let more = w.at("more.cmd");
+    let on = format!("echo on>>\"{}\"", alive.display());
+    let lines = [
+        "@echo off",
+        ":on",
+        &on,
+        "ping -n 2 127.0.0.1 >nul",
+        "goto on",
+    ];
+    fs::write(&more, lines.join("\r\n")).unwrap();
+    let leftover = format!("start \"\" /b cmd /c \"{}\"", more.display());
+    let begun = until(&alive);
     let start = |lines: &[&str]| {
         let request = w.build(&w.thread(), Provider::Claude, w.script(lines));
         start_build(&w.core, request).unwrap()
     };
-    let begun = Instant::now();
-    let done = start(&[&leftover, DONE, FOREVER]);
+    let done = start(&[&leftover, &begun, DONE, FOREVER]);
     let crashed = start(&[
         "echo {broken [1, 2",
         "echo Something went wrong 1>&2",
@@ -460,9 +467,13 @@ fn an_agent_that_lingers_crashes_or_talks_nonsense_still_ends() {
     )
     .unwrap();
     assert_eq!(w.ended(&missing).0, "failed");
-    let rest = Duration::from_secs(5).saturating_sub(begun.elapsed());
-    std::thread::sleep(rest);
-    assert!(!alive.exists(), "everything the agent started is gone");
+    let written = || fs::metadata(&alive).map_or(0, |file| file.len());
+    let quiet = (0..8).any(|_| {
+        let before = written();
+        std::thread::sleep(Duration::from_millis(2_500));
+        written() == before
+    });
+    assert!(quiet, "everything the agent started is gone");
 }
 
 #[test]

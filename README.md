@@ -48,16 +48,16 @@ To make a copy in a folder of your own, run
 
 Two runs of one release build, measured on 25 December 2026 with
 `scripts/measure.ps1 -Long` on an Intel i7-13620H with 16 GB of memory, Windows
-11 and WebView2 159, while the machine was quiet.
+11 and WebView2 159, with light use of the machine by other programs.
 
 | What                                                      | Result (two runs)      |
 | --------------------------------------------------------- | ---------------------- |
-| First start, new data folder (median of 5, range 281–408) | 291 ms / 296 ms        |
-| Later starts (median of 5, range 263–295)                 | 271 ms / 273 ms        |
-| Processor use at rest, 10 tabs (15 seconds)               | 0.25% / 0.14% of total |
-| Memory, 1 tab                                             | 249 MB / 246 MB        |
-| Memory, 10 tabs                                           | 507 MB / 511 MB        |
-| Memory, 10 tabs, once the 9 hidden ones had been released | 327 MB / 327 MB        |
+| First start, new data folder (median of 5, range 299–516) | 312 ms / 314 ms        |
+| Later starts (median of 5, range 274–365)                 | 282 ms / 313 ms        |
+| Processor use at rest, 10 tabs (15 seconds)               | 0.18% / 0.23% of total |
+| Memory, 1 tab                                             | 246 MB / 244 MB        |
+| Memory, 10 tabs                                           | 505 MB / 511 MB        |
+| Memory, 10 tabs, once the 9 hidden ones had been released | 338 MB / 324 MB        |
 
 Memory is the private working set of Nagi and every WebView2 process it starts.
 The tabs were small local test pages, so real sites will use more. The sleep
@@ -74,6 +74,7 @@ the first start after a reboot will be slower.
   with a real account. Codex can only run builds. It runs commands in a sandbox
   of its own without asking you first, and has not been tested against the real
   service.
+- A conversation holds up to 200 messages. After that you start a new one.
 - A sleeping tab with back and forward history, typed text or embedded frames
   keeps its memory.
 - Preview addresses change between runs, so a note kept from a preview cannot
