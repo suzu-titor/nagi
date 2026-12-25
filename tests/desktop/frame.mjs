@@ -33,9 +33,12 @@ const WM = { down: 0xa1, up: 0xa2 };
 const output = join(process.env.NAGI_TEST_OUTPUT ?? resolve(repo, ".local/desktop"), "frame");
 mkdirSync(output, { recursive: true });
 
-/** Starts the app on an empty folder, with a way to ask its window about itself. */
-async function start(t, scale) {
-  const data = mkdtempSync(join(tmpdir(), "nagi-desktop-frame-"));
+/**
+ * Starts the app, with a way to ask its window about itself. `again` is the folder of an earlier
+ * start, to find what it left behind; without it the folder is new and removed afterwards.
+ */
+async function start(t, scale, again) {
+  const data = again ?? mkdtempSync(join(tmpdir(), "nagi-desktop-frame-"));
   const app = await launch({
     data,
     output,
@@ -44,7 +47,7 @@ async function start(t, scale) {
   });
   t.after(async () => {
     await app.kill().catch(() => {});
-    rmSync(data, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 });
+    if (!again) rmSync(data, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 });
   });
   const ask = (action, args = {}) =>
     JSON.parse(
@@ -81,7 +84,7 @@ async function start(t, scale) {
     const nth = { close: 0, maximize: 1, minimize: 2 }[part];
     return [size()[0] - (nth + 0.5) * 46 * dpr, 22 * dpr];
   };
-  return { app, ask, info, size, hits, press, middle, dpr };
+  return { app, ask, info, size, hits, press, middle, dpr, data };
 }
 
 /** Client points of the toolbar: each shown button, and a stretch with nothing on it. */
@@ -262,6 +265,105 @@ test("a page's top corners are rounded to its sheet", { timeout: 240_000 }, asyn
   await ui.keyboard.press("Escape");
   await count(2, "the corners to come back with the page");
   await ui.screenshot({ path: join(output, "corners.png") });
+});
+
+/** A page of one colour, served on this computer. */
+async function redPage(t) {
+  const server = createServer((_, response) => {
+    response.setHeader("content-type", "text/html");
+    response.end('<!doctype html><title>Red</title><body style="margin:0;background:#c33">');
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => server.close());
+  return `http://127.0.0.1:${server.address().port}/`;
+}
+
+test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, async (t) => {
+  const url = await redPage(t);
+  const first = await start(t);
+  const { ui } = first.app;
+  await ui.getByRole("button", { name: "Try a sample project" }).click();
+  await ui.locator("#nagi-address").fill(url);
+  await ui.locator("#nagi-address").press("Enter");
+
+  const corners = (w, n, what) =>
+    until(() => {
+      const found = w.info().corners;
+      return found.length === n && found;
+    }, what);
+  /** Where the page is, in physical pixels. */
+  const page = (w) =>
+    w.app.ui.evaluate(() => {
+      const box = document.querySelector(".browser-pane").getBoundingClientRect();
+      const px = (v) => Math.round(v * devicePixelRatio);
+      return { left: px(box.left), top: px(box.top), right: px(box.right) };
+    });
+  const near = (a, b) => assert.ok(Math.abs(a - b) <= 1, `${a} is not at ${b}`);
+  const choose = async (work) => {
+    await ui.getByRole("button", { name: "More", exact: true }).click();
+    await ui.getByRole("menuitem", { name: "Settings" }).click();
+    await work(ui.getByRole("dialog"));
+    await ui.keyboard.press("Escape");
+    await ui.getByRole("dialog").waitFor({ state: "hidden" });
+  };
+  const pick = (label, value) => (dialog) =>
+    dialog.getByLabel(label, { exact: true }).selectOption({ label: value });
+
+  await t.test("with the sidebar on the right, the corner moves with it", async () => {
+    await corners(first, 1, "a corner beside the sidebar");
+    await choose(pick("Sidebar", "On the right"));
+    await until(async () => {
+      const [corner] = first.info().corners;
+      return corner && Math.abs(corner[2] - (await page(first)).right) <= 1;
+    }, "the corner to be on the right");
+    await sleep(600);
+    await first.app.screenshot(join(output, "sidebar-right.png"));
+  });
+
+  await t.test("tabs along the top push the page down, corners and all", async () => {
+    const before = (await page(first)).top;
+    await choose(pick("Tabs", "Along the top"));
+    await ui.locator('[data-region="tabs"]').waitFor();
+    await until(async () => (await page(first)).top > before, "the page to make room");
+    await sleep(600);
+    near((await corners(first, 1, "the corner"))[0][1], (await page(first)).top);
+    // The strip drags the window where no tab is.
+    const strip = await ui.locator('[data-region="tabs"]').boundingBox();
+    const at = [(strip.x + strip.width - 12) * first.dpr, (strip.y + 16) * first.dpr];
+    assert.deepEqual(first.hits([at]), [HT.caption]);
+    await first.app.screenshot(join(output, "tabs-top.png"));
+  });
+
+  await t.test("a compact sidebar comes out over the page, which is put away", async () => {
+    await choose((dialog) => dialog.getByRole("switch", { name: "Compact mode" }).click());
+    await until(async () => (await ui.locator("#nagi-rail").count()) === 0, "the sidebar to go");
+    await corners(first, 1, "a corner beside the sliver at the edge");
+    await ui.getByRole("button", { name: "Show sidebar" }).click();
+    await ui.locator("#nagi-rail").waitFor();
+    await corners(first, 0, "the page to be put away");
+    await sleep(600);
+    await first.app.screenshot(join(output, "compact-open.png"));
+    await ui.keyboard.press("Escape");
+    await until(async () => (await ui.locator("#nagi-rail").count()) === 0, "Escape to close it");
+    await corners(first, 1, "the page to come back");
+  });
+
+  assert.equal(await first.app.close(), 0);
+  const second = await start(t, undefined, first.data);
+
+  await t.test("after a restart the window is arranged as it was left", async () => {
+    const again = second.app.ui;
+    if (!(await again.locator(".sh").count())) {
+      await again
+        .getByRole("button", { name: /Tide|sample|Sample/ })
+        .first()
+        .click();
+    }
+    await again.waitForSelector('.sh[data-sidebar="right"]');
+    await again.locator('[data-region="tabs"]').waitFor();
+    assert.equal(await again.locator("#nagi-rail").count(), 0, "the sidebar stays away");
+  });
+  assert.equal(await second.app.close(), 0);
 });
 
 test("real input: drag, double-click and Snap with the arrows", { timeout: 240_000 }, async (t) => {
