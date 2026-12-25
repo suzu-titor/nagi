@@ -2,7 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import type { Notebook } from "../../../lib/contracts";
 import { IconButton, type MenuItem, openMenu } from "../../../ui";
 import { nameOf } from "../pages";
-import { Cover } from "./Cover";
+import { NotebookCover } from "./Cover";
 import { count, day } from "./dates";
 import { MiniCover } from "./MiniCover";
 
@@ -137,12 +137,7 @@ export function Shelf(props: {
                 title={nameOf(book)}
                 onClick={() => props.onOpen(book)}
               >
-                <Cover
-                  title={nameOf(book)}
-                  color={book.color}
-                  symbol={book.symbol}
-                  pages={book.pages}
-                />
+                <NotebookCover book={book} />
               </button>
               <div class="lib-under">
                 <span aria-hidden="true">{count(book.pages)}</span>

@@ -21,6 +21,7 @@ import { createPage, editPage, loadedNotebook, nameOf, openPage, pages, tell } f
 import { SaveState } from "./SaveState";
 import { type Showing, SourceList } from "./SourceList";
 import { findWaitingReplies } from "./waiting";
+import { writing } from "./writing";
 
 // CodeMirror is large, so it loads with the first page.
 const PageEditor = lazy(async () => ({
@@ -320,6 +321,8 @@ function Sheet(
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: the text itself takes the keyboard */}
         <article
           class="nb-sheet"
+          data-font={writing().font}
+          data-width={writing().width}
           onClick={(e) => {
             if (e.target === e.currentTarget && !reading()) text()?.focus({ preventScroll: true });
           }}

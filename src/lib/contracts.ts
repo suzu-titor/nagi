@@ -46,6 +46,20 @@ export interface PanelState {
   split: number;
 }
 
+/** Where someone is in Research. */
+export interface ResearchPlace {
+  /** The open research. Null is the home of all of them. */
+  id: string | null;
+  /** "desk" is the home, or the start of the open research. "page" is the browser. */
+  view: "desk" | "reader" | "compare" | "page";
+  /** The source in the reader. */
+  sourceId: string | null;
+  /** The sources side by side in a comparison. */
+  beside: string[];
+  /** What the left column lists while a research is open. */
+  list: "sources" | "highlights" | "tabs";
+}
+
 export interface SessionState {
   version: 1;
   layout: Layout;
@@ -59,6 +73,7 @@ export interface SessionState {
   openNoteId: string | null;
   /** The notebook covers the page instead of sitting beside it. */
   notebookFull: boolean;
+  research: ResearchPlace;
   openFiles: string[];
   activeFile: string | null;
   previewUrl: string | null;
@@ -121,12 +136,17 @@ export type CoverSymbol =
   "wave" | "leaf" | "lamp" | "compass" | "flask" | "book" | "gear" | "star" | "house" | "pencil";
 export type CoverColor = "sand" | "blue" | "rose" | "green" | "violet" | "amber" | "slate" | "teal";
 
+export type CoverTexture = "cloth" | "paper";
+
 export interface Notebook {
   id: string;
   workspaceId: string;
   title: string;
   color: CoverColor;
   symbol: CoverSymbol;
+  texture: CoverTexture;
+  /** Changes with the picture. `notebook_picture` has the picture itself. */
+  picture: string | null;
   pages: number;
   createdAt: number;
   updatedAt: number;
@@ -521,13 +541,30 @@ export interface Commands
 
   notebook_list: [{ workspaceId: string }, Notebook[]];
   notebook_create: [
-    { workspaceId: string; title: string; color: CoverColor; symbol: CoverSymbol },
+    {
+      workspaceId: string;
+      title: string;
+      color: CoverColor;
+      symbol: CoverSymbol;
+      texture: CoverTexture;
+    },
     Notebook,
   ];
   notebook_update: [
-    { workspaceId: string; id: string; title: string; color: CoverColor; symbol: CoverSymbol },
+    {
+      workspaceId: string;
+      id: string;
+      title: string;
+      color: CoverColor;
+      symbol: CoverSymbol;
+      texture: CoverTexture;
+    },
     Notebook,
   ];
+  /** A PNG, JPEG or WebP in base64, at most 2 MB. Null takes the picture off. */
+  notebook_set_picture: [{ workspaceId: string; id: string; data: string | null }, Notebook];
+  /** The picture as a data address. Null when there is none. */
+  notebook_picture: [{ workspaceId: string; id: string }, string | null];
   /** Also hides its pages. Both come back with notebook_restore. */
   notebook_delete: [{ workspaceId: string; id: string }, null];
   notebook_restore: [{ workspaceId: string; id: string }, Notebook];
@@ -560,7 +597,15 @@ export interface Commands
   note_delete: [{ workspaceId: string; id: string }, null];
   note_restore: [{ workspaceId: string; id: string }, Note];
   /** Writes one Markdown file per page into a folder the user picked. */
-  note_export: [{ workspaceId: string; notebookId: string | null; directory: string }, number];
+  note_export: [
+    {
+      workspaceId: string;
+      notebookId: string | null;
+      directory: string;
+      sources: Writing["exportSources"];
+    },
+    number,
+  ];
 
   file_list: [{ workspaceId: string; path: string }, FileEntry[]];
   file_read: [{ workspaceId: string; path: string }, FileContent];

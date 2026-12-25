@@ -17,7 +17,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { CITE, PAGE_LINK, sourceTitle } from "../cite";
+import { CITE, PAGE_LINK, shortTitle, sourceTitle } from "../cite";
 import { hostOf, pageData, setPageData } from "./state";
 import { released, tables } from "./tables";
 
@@ -81,6 +81,7 @@ class Marker extends WidgetType {
     readonly number: number | undefined,
     readonly label: string,
     readonly active: boolean,
+    readonly named: boolean,
   ) {
     super();
   }
@@ -89,7 +90,8 @@ class Marker extends WidgetType {
       o.id === this.id &&
       o.number === this.number &&
       o.label === this.label &&
-      o.active === this.active
+      o.active === this.active &&
+      o.named === this.named
     );
   }
   override toDOM(view: EditorView): HTMLElement {
@@ -100,7 +102,9 @@ class Marker extends WidgetType {
       gone.title = "This page has no such source";
       return dressed(gone);
     }
-    const el = button("md-cite", String(this.number), this.label);
+    const el = this.named
+      ? button("md-cite md-cite-named", shortTitle(this.label), this.label)
+      : button("md-cite", String(this.number), this.label);
     el.setAttribute("aria-label", `Source ${this.number}: ${this.label}`);
     if (this.active) {
       el.dataset.open = "";
@@ -144,7 +148,7 @@ const inCode = (state: EditorState, at: number) => {
 /** Every citation and page link between two positions. */
 function references(state: EditorState, from: number, to: number) {
   const text = state.sliceDoc(from, to);
-  const { sources, titles, active, numbers } = state.field(pageData);
+  const { sources, titles, active, named, numbers } = state.field(pageData);
   const found: { from: number; to: number; id: string; widget: WidgetType }[] = [];
   const add = (m: RegExpMatchArray, id: string, widget: WidgetType) => {
     const at = from + (m.index ?? 0);
@@ -154,7 +158,7 @@ function references(state: EditorState, from: number, to: number) {
     const id = m[1] as string;
     const source = sources.find((s) => s.id === id);
     const label = source ? sourceTitle(source) : "";
-    add(m, id, new Marker(id, numbers.get(id), label, active === id));
+    add(m, id, new Marker(id, numbers.get(id), label, active === id, named));
   }
   for (const m of text.matchAll(PAGE_LINK)) {
     const id = m[2] as string;

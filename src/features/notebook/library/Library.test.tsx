@@ -298,7 +298,13 @@ describe("making and changing a notebook", () => {
     fireEvent.click(create);
     await waitFor(() => expect(opened).toHaveLength(1));
     expect(side.called("notebook_create")).toEqual([
-      { workspaceId: "w1", title: "Harbour tides", color: "rose", symbol: "compass" },
+      {
+        workspaceId: "w1",
+        title: "Harbour tides",
+        color: "rose",
+        symbol: "compass",
+        texture: "cloth",
+      },
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -320,7 +326,14 @@ describe("making and changing a notebook", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(shelf("Tide log, 14 pages")).toBeTruthy());
     expect(side.called("notebook_update")).toEqual([
-      { workspaceId: "w1", id: "a", title: "Tide log", color: "blue", symbol: "wave" },
+      {
+        workspaceId: "w1",
+        id: "a",
+        title: "Tide log",
+        color: "blue",
+        symbol: "wave",
+        texture: "cloth",
+      },
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });

@@ -16,6 +16,7 @@ import { setEditorLink } from "../editor-link";
 import { PageProposal } from "../PageProposal";
 import { editPage, nameOf, pages, withLatest } from "../pages";
 import { asParagraphs, paragraphEnd, trimmed } from "../passage";
+import { writing } from "../writing";
 import { asked, askedAt, askedField, placeAsk, showAsks } from "./asked";
 import { marks, openAtCaret } from "./marks";
 import { menus } from "./menus";
@@ -255,7 +256,8 @@ export function PageEditor(props: {
   createEffect(() => {
     props.note.id;
     const titles = new Map(pages.map((p) => [p.id, nameOf(p)]));
-    const data = { sources: [...props.note.sources], titles, active: props.active };
+    const named = writing().citations === "titles";
+    const data = { sources: [...props.note.sources], titles, active: props.active, named };
     view?.dispatch({ effects: setPageData.of(data) });
   });
   createEffect(() => {

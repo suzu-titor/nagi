@@ -3,7 +3,8 @@ import type { Note, SelectionCapture } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
 import { sourceId } from "../conversation";
 import { charCount, MAX_TITLE_CHARS } from "./limits";
-import { createPage, openPage } from "./pages";
+import { createPage, notebooks, openPage } from "./pages";
+import { usualNotebook } from "./writing";
 
 const MAX_EXCERPT_CHARS = 2_000;
 
@@ -32,7 +33,7 @@ export async function keepSelection(capture: SelectionCapture): Promise<Note> {
   const excerpt = [...capture.text.trim()].slice(0, MAX_EXCERPT_CHARS).join("");
   const note = await createPage({
     workspaceId: current.id,
-    notebookId: session.openNotebookId,
+    notebookId: usualNotebook(notebooks) ?? session.openNotebookId,
     title: titleFromPassage(capture.text),
     body: `${passageToMarkdown(capture.text)}[^${id}]\n`,
     sources: [{ ...capture.source, id, excerpt }],

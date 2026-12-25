@@ -217,6 +217,15 @@
   font: 500 34px / 1.15 var(--font-serif);
   letter-spacing: -0.015em;
 }
+.nb-sheet[data-width="narrow"] > * {
+  max-width: 54ch;
+}
+.nb-sheet[data-width="wide"] > * {
+  max-width: 96ch;
+}
+.nb-sheet[data-font="serif"] {
+  --read: 400 18px / 1.6 var(--font-serif);
+}
 /* Both sit at the same place, so switching between them does not move the text. */
 .nb-text {
   font: var(--read);

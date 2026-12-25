@@ -235,6 +235,9 @@
 .lib-open:active .book {
   scale: var(--press-scale);
 }
+.book-light {
+  transition: opacity var(--t-tab) var(--ease-out);
+}
 
 /* Light and dark change as one. Clicks go through while they do. */
 ::view-transition {

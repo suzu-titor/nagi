@@ -1,4 +1,6 @@
-import type { CoverColor, CoverSymbol } from "../../../lib/contracts";
+import { Show } from "solid-js";
+import type { CoverColor, CoverSymbol, CoverTexture, Notebook } from "../../../lib/contracts";
+import { pictureOf } from "./pictures";
 import { SYMBOLS } from "./symbols";
 import "./library.css";
 
@@ -22,14 +24,42 @@ export function Cover(props: {
   title: string;
   color: CoverColor;
   symbol: CoverSymbol;
+  texture?: CoverTexture;
+  /** An address the page can show. It takes the place of the symbol. */
+  picture?: string | null;
   pages?: number;
 }) {
   return (
-    <span class="book" data-color={props.color} data-thick={thickness(props.pages ?? 0)}>
+    <span
+      class="book"
+      data-color={props.color}
+      data-texture={props.texture ?? "cloth"}
+      data-thick={thickness(props.pages ?? 0)}
+    >
       <span class="book-cover">
         <span class="book-title">{props.title}</span>
-        <SymbolArt symbol={props.symbol} class="book-symbol" />
+        <Show
+          when={props.picture}
+          fallback={<SymbolArt symbol={props.symbol} class="book-symbol" />}
+        >
+          {(picture) => <img class="book-picture" src={picture()} alt="" draggable={false} />}
+        </Show>
+        <span class="book-light" />
       </span>
     </span>
+  );
+}
+
+/** The book of a notebook, with its own picture. */
+export function NotebookCover(props: { book: Notebook }) {
+  return (
+    <Cover
+      title={props.book.title.trim() || "Untitled"}
+      color={props.book.color}
+      symbol={props.book.symbol}
+      texture={props.book.texture}
+      picture={pictureOf(props.book)}
+      pages={props.book.pages}
+    />
   );
 }

@@ -7,12 +7,20 @@ import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
 import { createSignal } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { saveSession, session, setSession, workspace } from "../../lib/app-state";
-import type { CoverColor, CoverSymbol, Note, Notebook, PageSource } from "../../lib/contracts";
+import type {
+  CoverColor,
+  CoverSymbol,
+  CoverTexture,
+  Note,
+  Notebook,
+  PageSource,
+} from "../../lib/contracts";
 import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { type AutosaveStatus, createNoteAutosave } from "./autosave";
 import { uncovered } from "./cite";
+import { writing } from "./writing";
 
 export const [notebooks, setNotebooks] = createStore<Notebook[]>([]);
 /** In page order, with the text as it reads now. */
@@ -326,7 +334,12 @@ export async function exportPages(workspaceId: string, notebookId: string | null
       title: "Choose a folder for the exported pages",
     });
     if (!directory || Array.isArray(directory)) return;
-    const count = await call("note_export", { workspaceId, notebookId, directory });
+    const count = await call("note_export", {
+      workspaceId,
+      notebookId,
+      directory,
+      sources: writing().exportSources,
+    });
     showToast(
       count === 0
         ? "There are no pages to export"
@@ -343,18 +356,41 @@ export interface Cover {
   title: string;
   color: CoverColor;
   symbol: CoverSymbol;
+  texture: CoverTexture;
+  /** A new picture in base64, or null to take it off. Absent leaves it as it is. */
+  picture?: string | null;
+}
+
+/** The cover without its picture, which has a command of its own. */
+const printed = ({ picture: _, ...rest }: Cover) => rest;
+
+export async function setPicture(
+  { id, workspaceId }: Pick<Notebook, "id" | "workspaceId">,
+  data: string | null,
+): Promise<Notebook> {
+  const saved = await call("notebook_set_picture", { workspaceId, id, data });
+  setNotebooks((b) => b.id === id, saved);
+  return saved;
 }
 
 export async function createNotebook(workspaceId: string, cover: Cover): Promise<Notebook> {
-  const book = await call("notebook_create", { workspaceId, ...cover });
+  let book = await call("notebook_create", { workspaceId, ...printed(cover) });
+  if (cover.picture) {
+    // The notebook is there now, so its picture alone must not make this fail.
+    book = await setPicture(book, cover.picture).catch((cause) => {
+      tell(cause, "The picture could not be saved.");
+      return book;
+    });
+  }
   await loadNotebooks(workspaceId).catch(() => {});
   return book;
 }
 
 export async function updateNotebook(book: Notebook, cover: Cover): Promise<void> {
   const { id, workspaceId } = book;
-  const saved = await call("notebook_update", { workspaceId, id, ...cover });
+  const saved = await call("notebook_update", { workspaceId, id, ...printed(cover) });
   setNotebooks((b) => b.id === id, saved);
+  if (cover.picture !== undefined) await setPicture(book, cover.picture);
 }
 
 export async function deleteNotebook(book: Notebook): Promise<void> {
