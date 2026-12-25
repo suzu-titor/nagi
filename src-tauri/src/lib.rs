@@ -1,12 +1,16 @@
 //! Nagi's native core. See docs/ARCHITECTURE.md for the trust boundaries.
 pub mod agent;
 pub mod browser;
+pub mod downloads;
 pub mod error;
 pub mod files;
 pub mod git;
+pub mod history;
 pub mod job;
 pub mod notes;
+pub mod prefs;
 pub mod preview;
+pub mod site;
 pub mod store;
 pub mod terminal;
 pub mod workspace;
@@ -99,6 +103,8 @@ fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
 #[tauri::command(async)]
 fn app_quit(app: AppHandle) {
     browser::save_open(&app);
+    site::clear_on_close_if_enabled(&app);
+    browser::close_profile_host(&app);
     app.exit(0);
 }
 
@@ -113,10 +119,17 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     // A run with its own data folder is a separate copy, such as a test.
     if std::env::var_os("NAGI_DATA_DIR").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if let Some(w) = app.get_window(MAIN_WINDOW) {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
+            }
+            for url in prefs::parse_launch_urls(&args) {
+                let _ = app.emit_to(
+                    UI_WEBVIEW,
+                    "app:open-url",
+                    serde_json::json!({ "url": url }),
+                );
             }
         }));
     }
@@ -210,6 +223,30 @@ pub fn run() {
             notes::note_delete,
             notes::note_restore,
             notes::note_export,
+            // Native browser services (K)
+            prefs::app_startup,
+            history::history_list,
+            history::history_suggest,
+            history::history_delete,
+            history::history_delete_range,
+            site::browsing_data_clear,
+            site::privacy_tracking_get,
+            site::privacy_tracking_set,
+            site::permissions_list,
+            site::permissions_set,
+            site::permission_respond,
+            downloads::downloads_list,
+            downloads::downloads_default_dir,
+            downloads::download_pause,
+            downloads::download_resume,
+            downloads::download_cancel,
+            downloads::download_open,
+            downloads::download_show,
+            downloads::download_remove,
+            site::default_browser_status,
+            site::default_browser_register,
+            site::default_browser_unregister,
+            site::default_browser_open_settings,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -220,6 +257,24 @@ pub fn run() {
             std::fs::create_dir_all(&data)?;
             let store = Store::open(&data.join("nagi.db"))?;
             agent::recover(&store)?;
+            downloads::recover(&store)?;
+            // Read preferences before any webview exists so hardware acceleration takes effect.
+            let initial_prefs = prefs::Prefs::load(&store);
+            let _ = history::expire(&store, initial_prefs.privacy.history_days);
+            let launch_urls = prefs::parse_launch_urls(std::env::args());
+            let ui_browser_args = {
+                let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
+                let merged = prefs::browser_args_for_hw_accel(
+                    initial_prefs.performance.hardware_acceleration,
+                    existing.as_deref(),
+                );
+                if let (Some(_), Some(ref args)) = (&existing, &merged) {
+                    // Keep test/user env flags while disabling GPU before any webview starts.
+                    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args);
+                }
+                merged
+            };
+            app.manage(prefs::PrefsState::new(initial_prefs, launch_urls));
             app.manage(store);
             app.manage(agent::Agents::new(
                 app.state::<preview::Previews>().inner().clone(),
@@ -247,17 +302,25 @@ pub fn run() {
                 std::thread::spawn(move || {
                     std::thread::sleep(CLOSE_LIMIT);
                     if app.state::<Closing>().still(attempt) {
+                        browser::save_open(&app);
+                        site::clear_on_close_if_enabled(&app);
+                        browser::close_profile_host(&app);
                         app.exit(0);
                     }
                 });
             });
-            window.add_child(
+            let mut ui_builder =
                 WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
                     .data_directory(data.join("ui"))
                     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
                     // Tauri's own file-drop handler swallows HTML drag and drop.
                     .disable_drag_drop_handler()
-                    .auto_resize(),
+                    .auto_resize();
+            if let Some(ref args) = ui_browser_args {
+                ui_builder = ui_builder.additional_browser_args(args);
+            }
+            window.add_child(
+                ui_builder,
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1280.0, 800.0),
             )?;
@@ -267,6 +330,9 @@ pub fn run() {
         .expect("Nagi could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                site::shutdown(app);
+                downloads::shutdown(app);
+                browser::close_profile_host(app);
                 app.state::<browser::Browser>().shutdown();
                 if let Some(agents) = app.try_state::<agent::Agents>() {
                     agents.close(&app.state::<Store>());

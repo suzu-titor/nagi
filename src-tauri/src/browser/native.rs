@@ -79,6 +79,75 @@ fn scheme(core: &ICoreWebView2, dark: bool) -> Com {
             })
     }
 }
+pub(super) fn with_core(
+    w: &Webview,
+    f: impl FnOnce(&ICoreWebView2) -> Com + Send + 'static,
+) -> Result<()> {
+    dispatch(w, move |_, core| f(&core))
+}
+
+pub(super) fn set_memory_low_view(w: &Webview, low: bool) -> Result<()> {
+    dispatch(w, move |_, core| {
+        set_memory_low(&core, low);
+        Ok(())
+    })
+}
+
+pub(super) fn install_profile_host(w: &Webview, app: &AppHandle) -> Result<()> {
+    let browser = app.state::<Browser>();
+    let dark = browser.dark.load(Ordering::Relaxed);
+    let init_profile = browser.claim_profile_init();
+    let prefs = app
+        .try_state::<crate::prefs::PrefsState>()
+        .map(|p| p.get())
+        .unwrap_or_default();
+    let app = app.clone();
+    dispatch(w, move |_, core| unsafe {
+        scheme(&core, dark)?;
+        core.Settings()?.SetIsWebMessageEnabled(false)?;
+        core.Settings()?.SetAreHostObjectsAllowed(false)?;
+        if init_profile {
+            crate::site::apply_tracking_on_core(&core, prefs.privacy.tracking);
+        }
+        let _ = crate::downloads::attach_download_handler(&core, app);
+        Ok(())
+    })
+}
+
+const SCROLL_BINDING: &str = "__nagiScroll";
+const SCROLL_WORLD: &str = "nagi_scroll";
+/// Runs inside a dedicated isolated world (`nagi_scroll`) so page scripts cannot
+/// see or invoke `__nagiScroll`, and pushes scroll position continuously and cheaply.
+const SCROLL_TRACKER: &str = r#"(() => {
+  if (window !== window.top) return;
+  const getY = Object.getOwnPropertyDescriptor(Window.prototype, 'scrollY')?.get;
+  let lastY = -1;
+  let lastHref = '';
+  let timer = 0;
+  const send = () => {
+    if (timer) { clearTimeout(timer); timer = 0; }
+    try {
+      const href = String(document.location?.href || '');
+      const raw = getY ? getY.call(window) : window.scrollY;
+      const y = Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+      if (y === lastY && href === lastHref) return;
+      lastY = y;
+      lastHref = href;
+      if (typeof __nagiScroll === 'function') {
+        __nagiScroll(JSON.stringify([href, y]));
+      }
+    } catch {}
+  };
+  const schedule = () => {
+    if (!timer) timer = setTimeout(send, 120);
+  };
+  addEventListener('scroll', schedule, { passive: true });
+  addEventListener('pagehide', send, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') send();
+  }, { passive: true });
+})()"#;
+
 pub(super) fn set_dark(w: &Webview, dark: bool) -> Result<()> {
     dispatch(w, move |_, core| scheme(&core, dark))
 }
@@ -234,6 +303,7 @@ pub(super) fn suspend(
     id: String,
     instance: u64,
     generation: u64,
+    save_memory: bool,
 ) -> Result<()> {
     let cancel_app = app.clone();
     let cancel_id = id.clone();
@@ -247,7 +317,9 @@ pub(super) fn suspend(
         }
         let wv3 = core.cast::<ICoreWebView2_3>()?;
         let (resume_wv, mem_core) = (wv3.clone(), core.clone());
-        set_memory_low(&core, true);
+        if save_memory {
+            set_memory_low(&core, true);
+        }
         let started = wv3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(
             move |result, ok| {
                 let (action, visible) =
@@ -260,13 +332,17 @@ pub(super) fn suspend(
                             let _ = controller.SetIsVisible(true);
                         }
                     }
-                    SuspendAction::Noop => set_memory_low(&mem_core, false),
+                    SuspendAction::Noop => {
+                        if !save_memory {
+                            set_memory_low(&mem_core, false);
+                        }
+                    }
                     SuspendAction::Suspended => {}
                 }
                 Ok(())
             },
         )));
-        if started.is_err() {
+        if started.is_err() && !save_memory {
             set_memory_low(&core, false);
         }
         started
@@ -350,16 +426,99 @@ unsafe fn add_action_item(
     items.InsertValueAtIndex(index, &item)
 }
 pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) -> Result<()> {
-    let dark = app.state::<Browser>().dark.load(Ordering::Relaxed);
+    let browser = app.state::<Browser>();
+    let dark = browser.dark.load(Ordering::Relaxed);
+    let init_profile = browser.claim_profile_init();
+    let tracking = app
+        .try_state::<crate::prefs::PrefsState>()
+        .map(|p| p.get().privacy.tracking)
+        .unwrap_or_default();
     dispatch(w, move |controller, core| unsafe {
         let mut token = 0;
         scheme(&core, dark)?;
+        if init_profile {
+            crate::site::apply_tracking_on_core(&core, tracking);
+        }
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
+        crate::downloads::attach_download_handler(&core, app.clone())?;
+
+        // Continuous isolated-world scroll reporting so a busy close cannot lose scroll place.
+        if let Ok(receiver) = core.GetDevToolsProtocolEventReceiver(w!("Runtime.bindingCalled")) {
+            let (handle, tab) = (app.clone(), id.clone());
+            let _ = receiver.add_DevToolsProtocolEventReceived(
+                &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else {
+                        return Ok(());
+                    };
+                    let mut raw_ptr = PWSTR::null();
+                    if args.ParameterObjectAsJson(&mut raw_ptr).is_err() {
+                        return Ok(());
+                    }
+                    let raw = take_pwstr(raw_ptr);
+                    if raw.len() > 8192 {
+                        return Ok(());
+                    }
+                    if let Ok(msg) = serde_json::from_str::<Value>(&raw) {
+                        if msg.get("name").and_then(Value::as_str) == Some(SCROLL_BINDING) {
+                            if let Some(payload) = msg.get("payload").and_then(Value::as_str) {
+                                if payload.len() <= 4096 {
+                                    if let Ok((href, y)) =
+                                        serde_json::from_str::<(String, f64)>(payload)
+                                    {
+                                        if y.is_finite() {
+                                            if let Ok(url) = web_url(&href) {
+                                                record_scroll_push(
+                                                    &handle,
+                                                    &tab,
+                                                    instance,
+                                                    url.into(),
+                                                    y,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
+            let _ = core.CallDevToolsProtocolMethod(w!("Runtime.enable"), w!("{}"), None);
+            let binding_params = windows_core::HSTRING::from(
+                json!({
+                    "name": SCROLL_BINDING,
+                    "executionContextName": SCROLL_WORLD,
+                })
+                .to_string(),
+            );
+            let _ =
+                core.CallDevToolsProtocolMethod(w!("Runtime.addBinding"), &binding_params, None);
+            let script_params = windows_core::HSTRING::from(
+                json!({
+                    "source": SCROLL_TRACKER,
+                    "worldName": SCROLL_WORLD,
+                })
+                .to_string(),
+            );
+            let _ = core.CallDevToolsProtocolMethod(
+                w!("Page.addScriptToEvaluateOnNewDocument"),
+                &script_params,
+                None,
+            );
+        }
+
+        let (handle, tab) = (app.clone(), id.clone());
         core.add_PermissionRequested(
-            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
                 if let Some(a) = args {
-                    a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?
+                    if !is_current(&handle, &tab, instance) {
+                        a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                        return Ok(());
+                    }
+                    crate::site::handle_permission_requested(&handle, &tab, &a)?;
                 }
                 Ok(())
             })),
@@ -377,24 +536,51 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             )?;
         let (handle, tab) = (app.clone(), id.clone());
         core.add_NewWindowRequested(
-            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+            &NewWindowRequestedEventHandler::create(Box::new(move |sender, args| {
                 if let Some(a) = args {
                     // Refused first, whatever happens next.
                     a.SetHandled(true)?;
                     if !is_current(&handle, &tab, instance) {
                         return Ok(());
                     }
+                    let mut uri = PWSTR::null();
+                    a.Uri(&mut uri)?;
+                    let Ok(url) = web_url(&take_pwstr(uri)) else {
+                        return Ok(());
+                    };
                     let mut user = BOOL::default();
                     a.IsUserInitiated(&mut user)?;
-                    if user.as_bool() {
-                        let mut uri = PWSTR::null();
-                        a.Uri(&mut uri)?;
-                        if let Ok(url) = web_url(&take_pwstr(uri)) {
+                    let page_origin = sender
+                        .and_then(|s| {
+                            let mut src = PWSTR::null();
+                            s.Source(&mut src).ok().map(|()| take_pwstr(src))
+                        })
+                        .and_then(|s| crate::site::normalize_origin(&s).ok());
+                    let rule = page_origin
+                        .as_deref()
+                        .and_then(|origin| {
+                            crate::site::get_popup_permission(&handle.state::<Store>(), origin).ok()
+                        })
+                        .unwrap_or(crate::site::PermissionState::Default);
+                    match (rule, user.as_bool()) {
+                        (crate::site::PermissionState::Deny, _) => {}
+                        (crate::site::PermissionState::Allow, _)
+                        | (crate::site::PermissionState::Default, true) => {
                             let _ = handle.emit_to(
                                 UI_WEBVIEW,
                                 "browser:popup",
                                 json!({"tabId":tab,"url":url.as_str()}),
                             );
+                        }
+                        (crate::site::PermissionState::Default, false) => {
+                            if let Some(origin) = page_origin {
+                                crate::site::ask_popup_permission(
+                                    &handle,
+                                    &tab,
+                                    origin,
+                                    url.into(),
+                                );
+                            }
                         }
                     }
                 }
@@ -554,9 +740,11 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         a.SetCancel(true)?;
                         return Ok(());
                     };
+                    crate::site::cancel_prompts_for_tab(&handle, &tab);
                     update_instance(&handle, &tab, instance, |p| {
                         p.loading = true;
                         p.error = None;
+                        p.last_history_url = None;
                         p.navigation = p.navigation.wrapping_add(1);
                         if !same_origin(&p.url, next.as_str()) {
                             p.favicon = None;
@@ -578,14 +766,22 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     let mut uri = PWSTR::null();
                     s.Source(&mut uri)?;
                     let url = web_url(&take_pwstr(uri));
+                    let mut spa_nav = false;
                     update_instance(&handle, &tab, instance, |p| {
                         p.can_go_back = back.as_bool();
                         p.can_go_forward = next.as_bool();
                         p.navigation = p.navigation.wrapping_add(1);
                         if let Ok(url) = url {
-                            p.url = url.into();
+                            let next_url: String = url.into();
+                            if !p.loading && p.url != next_url {
+                                spa_nav = true;
+                            }
+                            p.url = next_url;
                         }
                     });
+                    if spa_nav {
+                        record_history_visit(&handle, &tab, instance);
+                    }
                 }
                 Ok(())
             })),
@@ -598,9 +794,11 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                     a.WebErrorStatus(&mut status)?;
                     let mut scroll = 0.;
+                    let mut succeeded = false;
                     update_instance(&handle, &tab, instance, |p| {
                         p.loading = false;
                         if status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN {
+                            succeeded = true;
                             scroll = std::mem::take(&mut p.restore)
                         } else if !matches!(
                             status,
@@ -612,6 +810,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                             p.error = Some(navigation_error(status))
                         }
                     });
+                    if succeeded {
+                        record_history_visit(&handle, &tab, instance);
+                    }
                     if scroll > 0. {
                         let js =
                             windows_core::HSTRING::from(format!("window.scrollTo(0,{scroll})"));
@@ -630,7 +831,16 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         let mut audio = BOOL::default();
                         s.cast::<ICoreWebView2_8>()?
                             .IsDocumentPlayingAudio(&mut audio)?;
-                        update_instance(&handle, &tab, instance, |p| p.audible = audio.as_bool())
+                        let audible = audio.as_bool();
+                        let mut hidden = false;
+                        update_instance(&handle, &tab, instance, |p| {
+                            p.audible = audible;
+                            hidden = p.hidden.is_some();
+                        });
+                        if hidden {
+                            let low = !audible && save_memory_enabled(&handle);
+                            set_memory_low(&s, low);
+                        }
                     }
                     Ok(())
                 })),
