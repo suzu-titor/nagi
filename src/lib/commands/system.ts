@@ -110,6 +110,32 @@ export interface StartupInfo {
   recovered: boolean;
 }
 
+export interface ShieldList {
+  id: string;
+  title: string;
+  source: string;
+  licence: string;
+  fetchedAt: number | null;
+  bytes: number;
+  shipped: boolean;
+}
+
+export interface ShieldStatus {
+  on: boolean;
+  ready: boolean;
+  lists: ShieldList[];
+  custom: string;
+  sitesOff: string[];
+}
+
+export interface PageShield {
+  tabId: string;
+  url: string;
+  blocked: number;
+  on: boolean;
+  siteOn: boolean;
+}
+
 export interface DefaultBrowserStatus {
   /** Nagi's HKCU capability keys are registered with Windows. */
   registered: boolean;
@@ -185,6 +211,13 @@ export interface SystemCommands {
   default_browser_unregister: [undefined, DefaultBrowserStatus];
   /** Opens Windows' Default apps settings page for Nagi. */
   default_browser_open_settings: [undefined, null];
+
+  shield_status: [undefined, ShieldStatus];
+  shield_page: [{ tabId: string }, PageShield];
+  shield_set_on: [{ on: boolean }, ShieldStatus];
+  shield_set_site: [{ origin: string; on: boolean }, ShieldStatus];
+  shield_set_custom: [{ text: string }, ShieldStatus];
+  shield_update: [undefined, ShieldStatus];
 }
 
 export interface SystemEvents {
@@ -203,4 +236,7 @@ export interface SystemEvents {
   "download:updated": Download;
   /** Another Nagi invocation (e.g. a link clicked in another app) asked to open this http(s) URL. */
   "app:open-url": { url: string };
+  "shield:page": PageShield;
+  "shield:ready": null;
+  "shield:changed": ShieldStatus;
 }

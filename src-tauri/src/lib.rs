@@ -18,6 +18,7 @@ pub mod prefs;
 pub mod preview;
 pub mod recover;
 pub mod research;
+pub mod shield;
 pub mod site;
 pub mod store;
 pub mod terminal;
@@ -266,6 +267,12 @@ pub fn run() {
             site::browsing_data_clear,
             site::privacy_tracking_get,
             site::privacy_tracking_set,
+            shield::shield_status,
+            shield::shield_page,
+            shield::shield_set_on,
+            shield::shield_set_site,
+            shield::shield_set_custom,
+            shield::shield_update,
             site::permissions_list,
             site::permissions_set,
             site::permission_respond,
@@ -391,8 +398,12 @@ pub fn run() {
                 agent::tell_interface(app.handle().clone()),
             );
             agents.follow(&workspace::preferences(&store)?);
+            let shield = shield::Shield::open(&data);
+            shield::load_prefs(&store, &shield);
             app.manage(store);
             app.manage(agents);
+            app.manage(shield);
+            shield::start(app.handle().clone());
 
             browser::start(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)

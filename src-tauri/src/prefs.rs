@@ -53,6 +53,7 @@ pub struct PrivacyPrefs {
     pub history_days: u32,
     pub tracking: TrackingLevel,
     pub clear_on_close: bool,
+    pub shield: bool,
 }
 
 impl Default for PrivacyPrefs {
@@ -62,6 +63,7 @@ impl Default for PrivacyPrefs {
             history_days: DEFAULT_HISTORY_DAYS,
             tracking: TrackingLevel::Balanced,
             clear_on_close: false,
+            shield: true,
         }
     }
 }
@@ -167,6 +169,7 @@ impl Prefs {
                     _ => TrackingLevel::Balanced,
                 },
                 clear_on_close: bool_or(p.get("clearOnClose"), false),
+                shield: bool_or(p.get("shield"), true),
             },
             None => PrivacyPrefs::default(),
         };
@@ -307,6 +310,16 @@ pub fn apply(app: &AppHandle, store: &Store, saved: &Value) {
     }
     if prev.privacy.tracking != next.privacy.tracking {
         let _ = crate::site::apply_tracking_if_live(app, next.privacy.tracking);
+    }
+    if let Some(on) = saved
+        .get("privacy")
+        .and_then(|p| p.get("shield"))
+        .and_then(|v| v.as_bool())
+    {
+        if let Some(shield) = app.try_state::<crate::shield::Shield>() {
+            shield.set_on(on);
+        }
+        let _ = crate::shield::store_switch(store, on);
     }
     if prev.general.downloads != next.general.downloads {
         let _ =

@@ -263,6 +263,7 @@ fn is_current(app: &AppHandle, id: &str, instance: u64) -> bool {
 /// Ends a page and, if it had one, its window. The app stays in the rail.
 fn destroy(app: &AppHandle, id: &str) {
     crate::site::cancel_prompts_for_tab(app, id);
+    crate::shield::forget_in(app, id);
     native::forget(app, id);
     let had = lock(&app.state::<SideApps>().pages).remove(id);
     crate::frame::drop_corners(app, id);

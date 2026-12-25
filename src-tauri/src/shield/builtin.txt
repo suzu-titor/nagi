@@ -1,0 +1,91 @@
+! Title: Nagi basic protection
+! Description: A small list of well-known ad and tracker hosts, written for Nagi.
+! Licence: MIT
+! Homepage: https://github.com/nagi
+!
+! This list ships with Nagi so the first start still blocks when there is no
+! network. Fuller lists are fetched later from their official addresses.
+
+! Well-known ad servers
+||doubleclick.net^
+||googlesyndication.com^
+||googleadservices.com^
+||googleadsserving.cn^
+||googletagservices.com^
+||adservice.google.com^
+||pagead2.googlesyndication.com^
+||adnxs.com^
+||adsrvr.org^
+||advertising.com^
+||adform.net^
+||admob.com^
+||amazon-adsystem.com^
+||media.net^
+||outbrain.com^
+||taboola.com^
+||criteo.com^
+||criteo.net^
+||pubmatic.com^
+||rubiconproject.com^
+||openx.net^
+||casalemedia.com^
+||moatads.com^
+||scorecardresearch.com^
+||quantserve.com^
+||2mdn.net^
+||adsafeprotected.com^
+||adsymptotic.com^
+||bidswitch.net^
+||lijit.com^
+||sharethrough.com^
+||smartadserver.com^
+||sovrn.com^
+||yieldmo.com^
+||zedo.com^
+
+! Well-known trackers
+||google-analytics.com^
+||googletagmanager.com^
+||facebook.net^
+||connect.facebook.net^
+||ads-twitter.com^
+||analytics.twitter.com^
+||ads.linkedin.com^
+||snap.licdn.com^
+||hotjar.com^
+||mouseflow.com^
+||crazyegg.com^
+||mixpanel.com^
+||segment.io^
+||segment.com^
+||newrelic.com^
+||nr-data.net^
+||optimizely.com^
+||chartbeat.com^
+||parsely.com^
+||branch.io^
+||appsflyer.com^
+||adjust.com^
+||kochava.com^
+
+! Sign-in and payment stay open even if a later list would catch them.
+@@||accounts.google.com^
+@@||accounts.youtube.com^
+@@||login.microsoftonline.com^
+@@||login.live.com^
+@@||login.microsoft.com^
+@@||appleid.apple.com^
+@@||idmsa.apple.com^
+@@||paypal.com^
+@@||paypalobjects.com^
+@@||stripe.com^
+@@||checkout.stripe.com^
+@@||js.stripe.com^
+
+! Empty ad frames should not leave holes.
+##iframe[src*="doubleclick.net"]
+##iframe[src*="googlesyndication.com"]
+##iframe[src*="adnxs.com"]
+##iframe[id^="google_ads"]
+##div[id^="google_ads"]
+##div[id^="div-gpt-ad"]

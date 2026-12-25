@@ -301,6 +301,14 @@ in Nagi and is never sent to an assistant.
 A picture on a cover is made small in the interface and stored as a file under
 a name of Nagi's own. The place it came from is not kept.
 
+## Ads and trackers
+
+Nagi blocks ads and trackers in its own core (`src-tauri/src/shield/`), with
+Brave's `adblock` crate. A small MIT list ships with the program. Fuller lists
+are fetched later from their official addresses. The page's own main document
+is never blocked. The address field shows a quiet shield with the count for
+this page.
+
 ## Storage
 
 Projects, tabs, notebooks and conversations live in one SQLite database in your
