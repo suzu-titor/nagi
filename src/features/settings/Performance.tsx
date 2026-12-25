@@ -4,9 +4,11 @@ import { flushAll } from "../../lib/flush";
 import { call } from "../../lib/ipc";
 import { PERFORMANCE } from "../../lib/prefs/use";
 import { Button, showToast } from "../../ui";
+import { apps } from "../apps/state";
 import { unsavedPages } from "../notebook";
 import { attempt, saveSection, saveSettings } from "../shell/data";
 import { Choice, Group, Row, Toggle } from "./parts";
+import { openSettings } from "./state";
 
 const SLEEP = [
   { value: 5, label: "After 5 minutes" },
@@ -62,6 +64,15 @@ export function PerformanceSettings() {
           on={performance().saveMemory}
           set={(saveMemory) => void saveSection("performance", { saveMemory })}
         />
+        <Show when={apps().items.length}>
+          <Row
+            label="Apps in the background"
+            note="Whether an app on the rail keeps running is set for each one."
+            also="background applications keep running"
+          >
+            <Button onClick={() => openSettings("apps")}>Choose</Button>
+          </Row>
+        </Show>
       </Group>
       <Group title="Drawing">
         <Toggle

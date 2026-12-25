@@ -203,6 +203,27 @@ describe("opening and moving around", () => {
     }
   });
 
+  it("leads from Performance to the apps that may run in the background", () => {
+    const app = {
+      known: null,
+      pinned: false,
+      background: false,
+      notify: true,
+      muted: false,
+      width: 420,
+    };
+    start({
+      apps: {
+        ...SETTINGS.apps,
+        items: [{ ...{ id: "a1", title: "Chat", url: "https://chat.example.org/" }, ...app }],
+      },
+    });
+    openSettings("performance");
+    expect(screen.getByText("Apps in the background")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+    expect(screen.getByRole("checkbox", { name: "Keep running" })).toBeTruthy();
+  });
+
   it("says when nothing matches, and Escape clears the search before closing", () => {
     start();
     openSettings("general");
