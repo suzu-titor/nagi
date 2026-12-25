@@ -148,19 +148,26 @@ fn an_old_or_damaged_draft_never_keeps_a_conversation_from_opening() {
 }
 
 #[test]
-fn a_conversation_shows_only_its_own_latest_runs() {
+fn a_conversation_shows_all_of_its_own_messages_and_ends_at_two_hundred() {
     let w = World::new();
     let (one, two) = (w.thread(), w.thread());
     let other = workspace::browsing(&w.store).unwrap().id;
-    for n in 0..105 {
+    for n in 0..199 {
         w.past(&format!("r-{n}"), &one);
     }
     w.past("other", &two);
     assert!(threads::open_thread(&w.store, &w.agents, &other, &one).is_err());
     let runs = w.shown(&one).runs;
-    assert_eq!(runs.len(), 100);
-    assert_eq!((&*runs[0].id, &*runs[99].id), ("r-5", "r-104"));
+    assert_eq!(runs.len(), 199);
+    assert_eq!((&*runs[0].id, &*runs[198].id), ("r-0", "r-198"));
     assert_eq!(w.shown(&two).runs.len(), 1);
+
+    let last = start_ask(&w.core, w.ask(&one, PathBuf::from("missing"))).unwrap();
+    w.ended(&last);
+    let e = start_ask(&w.core, w.ask(&one, PathBuf::from("missing"))).unwrap_err();
+    assert!(e.to_string().contains("200 messages"), "{e}");
+    assert_eq!(w.shown(&one).runs.len(), 200);
+    assert!(start_ask(&w.core, w.ask(&two, PathBuf::from("missing"))).is_ok());
 }
 
 #[test]

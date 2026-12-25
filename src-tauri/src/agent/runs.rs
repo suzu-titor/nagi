@@ -128,6 +128,17 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
             "This conversation was just moved to another project. Try again.".into(),
         ));
     }
+    let messages: i64 = tx.query_row(
+        "SELECT count(*) FROM agent_runs WHERE thread_id = ?1",
+        [&place.thread_id],
+        |r| r.get(0),
+    )?;
+    if messages >= threads::MAX_RUNS_PER_THREAD {
+        return Err(AppError::Invalid(format!(
+            "This conversation has {messages} messages, which is as long as one can get. \
+             Start a new conversation to go on."
+        )));
+    }
     for id in &message.earlier {
         let ours: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE id = ?1 AND thread_id = ?2)",

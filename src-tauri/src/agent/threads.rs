@@ -16,7 +16,8 @@ pub const DEFAULT_TITLE: &str = "New conversation";
 const MAX_TITLE_CHARS: usize = 80;
 const MAX_RENAME_CHARS: usize = 200;
 const MAX_DRAFT_BYTES: usize = 32 * 1024 * 1024;
-const MAX_RUNS_PER_THREAD: usize = 100;
+/// A conversation is loaded whole, so it has to end somewhere.
+pub(super) const MAX_RUNS_PER_THREAD: i64 = 200;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -576,16 +577,12 @@ pub fn list_threads(
 }
 
 fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<AgentRun>> {
-    let mut query = conn.prepare(
-        "SELECT * FROM (
-           SELECT rowid AS place, * FROM agent_runs WHERE thread_id = ?1
-           ORDER BY queued_at DESC, rowid DESC LIMIT ?2
-         ) ORDER BY queued_at, place",
-    )?;
+    let mut query =
+        conn.prepare("SELECT * FROM agent_runs WHERE thread_id = ?1 ORDER BY queued_at, rowid")?;
     let list = |r: &Row, column: &str| -> rusqlite::Result<Vec<String>> {
         Ok(serde_json::from_str(&r.get::<_, String>(column)?).unwrap_or_default())
     };
-    let rows = query.query_map(params![thread_id, MAX_RUNS_PER_THREAD as i64], |r| {
+    let rows = query.query_map([thread_id], |r| {
         let context: String = r.get("context")?;
         let target: Option<String> = r.get("target")?;
         let transcript: String = r.get("transcript")?;
