@@ -186,9 +186,11 @@ fn the_list_has_every_project_with_its_branch_and_look() {
     w.sql("UPDATE agent_runs SET branch = 'topic', model = 'opus'");
     w.helper_thread(&t, None);
     let browsing = workspace::browsing(&w.store).unwrap().id;
-    threads::create_thread(&w.store, &browsing).unwrap();
+    threads::create_thread(&w.store, &browsing, Origin::Browse).unwrap();
     w.sql("INSERT INTO workspaces VALUES ('gone', 'Gone', 'C:/not/there', 1, 1, 0)");
-    let elsewhere = threads::create_thread(&w.store, "gone").unwrap().id;
+    let elsewhere = threads::create_thread(&w.store, "gone", Origin::Build)
+        .unwrap()
+        .id;
 
     let rail = w.rail();
     let ids: Vec<_> = rail.projects.iter().map(|p| &*p.workspace_id).collect();
