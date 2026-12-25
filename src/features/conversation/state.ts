@@ -17,6 +17,7 @@ import type {
 } from "../../lib/contracts";
 import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
+import { AI, accessFor, chosenSite } from "../../lib/prefs/ai";
 import { withAttachment } from "./attachments";
 import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
 
@@ -127,6 +128,11 @@ export const turn = createRoot(() =>
     nextTurn(runs(), draft(), {
       continues: draft().mode === "build" ? (continuedRun()?.id ?? null) : null,
       reports: reports(),
+      // Only a site's own choice: with pages off everywhere, one added by hand still counts.
+      off: (url) => {
+        const ai = settings()?.ai ?? AI;
+        return chosenSite(ai, url) !== null && accessFor(ai, url) === "never";
+      },
     }),
   ),
 );
