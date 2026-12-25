@@ -74,6 +74,8 @@ the first start after a reboot will be slower.
   Code. Codex can only run builds. It runs commands in a sandbox of its own
   without asking you first, and has not been tested against the real service.
   Kimi Code cannot be used yet.
+- Apps in the side rail are ordinary websites. One that needs something WebView2
+  lacks, such as a sign-in that refuses embedded browsers, will not work.
 - A conversation holds up to 200 messages. After that you start a new one.
 - A sleeping tab with back and forward history, typed text or embedded frames
   keeps its memory.

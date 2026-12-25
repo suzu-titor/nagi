@@ -64,7 +64,12 @@ agent. This page says what keeps them apart, and what does not.
   repeats a command.
 - **Agents and previews end with Nagi.** Windows stops them even if Nagi is
   killed. A terminal's programs are closed when Nagi exits normally.
-- **No telemetry.** Nagi has no accounts and no analytics.
+- **Themes hold no code.** A theme file is checked field by field and can only set
+  names and colours. It cannot hold CSS, an address or a script.
+- **No telemetry.** Nagi has no accounts and no analytics. The one service Nagi
+  itself asks is Open-Meteo, for the weather widget: it gets the place name you
+  type and that place's coordinates. Suggestions as you type come from your own
+  history and are not sent anywhere.
 
 ## What Nagi does not protect against
 
