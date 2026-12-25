@@ -20,19 +20,31 @@ import { BackdropLayer, painted } from "./BackdropLayer";
 import { INKS } from "./backdrop";
 import { Cell, type Editing } from "./Cell";
 import { Page } from "./context";
-import { readingOrder } from "./grid";
+import { COLUMNS, lift, readingOrder } from "./grid";
 import { dropPreview, layout, TITLES, widgets } from "./model";
 import { type Part, Tray } from "./Tray";
 
 /** Narrower than this and the grid is one column. The stylesheet says the same. */
 const ONE_COLUMN = 620;
+/** The gaps between columns and rows, as the stylesheet has them. */
+const GAP = 24;
+const ROW_GAP = 28;
 
 export function NewTab(props: { shell: ShellController; tabId?: string | null }) {
   let root!: HTMLDivElement;
   let wrap!: HTMLDivElement;
+  let scroller!: HTMLDivElement;
   let customize: HTMLButtonElement | undefined;
   const keys = createUniqueId();
   const size = useSize(() => wrap);
+  const view = useSize(() => scroller);
+  /** Whole rows in sight at once. The stylesheet makes them as high as a column is wide. */
+  const fits = () => {
+    const column = (size().width - (COLUMNS - 1) * GAP) / COLUMNS;
+    const row = Math.min(80, Math.max(72, column)) + ROW_GAP;
+    const above = Math.min(56, Math.max(12, innerHeight * 0.04));
+    return Math.floor((view().height - above + ROW_GAP) / row);
+  };
   const [editing, setEditing] = createSignal(false);
   const [selected, setSelected] = createSignal<string | null>(null);
   const [part, setPart] = createSignal<Part>("widgets");
@@ -143,7 +155,7 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
         onKeyDown={leave}
       >
         <BackdropLayer backdrop={backdrop()} painted={paint()} />
-        <div class="nt-scroll">
+        <div ref={scroller} class="nt-scroll">
           <div ref={wrap} class="nt-wrap">
             <Show
               when={order().length || editing()}
@@ -154,7 +166,7 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
                 </div>
               }
             >
-              <div class="nt-grid">
+              <div class="nt-grid" style={{ "--air": editing() ? 0 : lift(widgets(), fits()) }}>
                 <For each={order()}>{(id) => <Cell id={id} editing={mode} />}</For>
               </div>
             </Show>

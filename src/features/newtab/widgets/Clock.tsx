@@ -131,13 +131,18 @@ export function ClockFace(props: {
         }
       >
         <Match when={options().preset === "stacked"}>
-          <time class="nt-figures nt-stack" datetime={props.now.toISOString()}>
-            <span>{pad(Number(hour()))}</span>
-            <span>{minute()}</span>
-          </time>
-          <p class="nt-date">
-            <Seconds /> <Half /> <Show when={options().date}>{date()}</Show>
+          <p class="nt-stack">
+            <time class="nt-figures" datetime={props.now.toISOString()}>
+              <span>{pad(Number(hour()))}</span>
+              <span>{minute()}</span>
+            </time>
+            {/* Beside the minutes, as on every other face, and out of the figures' way. */}
+            <span class="nt-small">
+              <Seconds />
+              <Half />
+            </span>
           </p>
+          <Under />
         </Match>
         <Match when={options().preset === "dial"}>
           <Dial now={props.now} seconds={options().seconds} label={plain()} />
