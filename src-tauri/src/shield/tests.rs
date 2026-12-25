@@ -281,6 +281,15 @@ fn only_official_list_hosts_are_asked() {
 }
 
 #[test]
+fn cosmetic_script_hides_ad_frames_and_names_nobody() {
+    let script = Compiled::builtin().page_script("https://news.example/");
+    assert!(script.contains("iframe[src*=\"doubleclick.net\"]") || script.contains("doubleclick"));
+    assert!(!script.to_lowercase().contains("nagi"));
+    assert!(!script.contains("postMessage"));
+    assert!(!script.contains("chrome.webview"));
+}
+
+#[test]
 fn main_document_is_never_blocked_even_on_an_ad_host() {
     let engine = Compiled::builtin();
     assert_eq!(

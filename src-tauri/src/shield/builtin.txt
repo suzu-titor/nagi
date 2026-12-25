@@ -81,3 +81,11 @@
 @@||stripe.com^
 @@||checkout.stripe.com^
 @@||js.stripe.com^
+
+! Empty ad frames should not leave holes.
+##iframe[src*="doubleclick.net"]
+##iframe[src*="googlesyndication.com"]
+##iframe[src*="adnxs.com"]
+##iframe[id^="google_ads"]
+##div[id^="google_ads"]
+##div[id^="div-gpt-ad"]

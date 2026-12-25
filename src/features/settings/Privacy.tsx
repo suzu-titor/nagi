@@ -1,6 +1,7 @@
-import { createSignal } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
-import type { TrackingLevel } from "../../lib/commands/system";
+import type { ShieldStatus, TrackingLevel } from "../../lib/commands/system";
+import { call } from "../../lib/ipc";
 import { PRIVACY } from "../../lib/prefs/use";
 import { Button } from "../../ui";
 import { saveSection } from "../shell/data";
@@ -38,6 +39,18 @@ const LEVELS: { value: TrackingLevel; label: string; note: string }[] = [
 export function PrivacySettings() {
   const privacy = () => settings()?.privacy ?? PRIVACY;
   const [clearing, setClearing] = createSignal(false);
+  const [shield, setShield] = createSignal<ShieldStatus | null>(null);
+  const [rules, setRules] = createSignal("");
+  const loadShield = () =>
+    void call("shield_status")
+      .then((status) => {
+        setShield(status);
+        setRules(status.custom);
+      })
+      .catch(() => {});
+  onMount(loadShield);
+  const when = (ms: number | null) =>
+    ms ? new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "Not yet";
   const kept = () =>
     KEPT.some((k) => k.value === privacy().historyDays)
       ? KEPT
@@ -78,6 +91,65 @@ export function PrivacySettings() {
           on={privacy().clearOnClose}
           set={(clearOnClose) => void saveSection("privacy", { clearOnClose })}
         />
+      </Group>
+      <Group title="Ads and trackers">
+        <Toggle
+          label="Block ads and trackers"
+          note="On from the first start. Pages still load; ads and known trackers do not."
+          also="adblocker shield privacy lists"
+          on={shield()?.on ?? true}
+          set={(on) => void call("shield_set_on", { on }).then(setShield)}
+        />
+        <Row
+          label="Sites where it is off"
+          note="These sites load ads until you turn blocking back on."
+          also="allowlist exceptions per site"
+        >
+          <span />
+        </Row>
+        <Show when={(shield()?.sitesOff.length ?? 0) > 0}>
+          <ul class="se-sites">
+            <For each={shield()?.sitesOff}>
+              {(origin) => (
+                <li>
+                  <span>{origin.replace(/^https?:\/\//, "")}</span>
+                  <Button
+                    onClick={() =>
+                      void call("shield_set_site", { origin, on: true }).then(setShield)
+                    }
+                  >
+                    Turn on
+                  </Button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+        <Row
+          label="Lists"
+          note="Fetched from their official addresses. Nothing about you goes along."
+        >
+          <Button onClick={() => void call("shield_update").then(setShield)}>Update now</Button>
+        </Row>
+        <ul class="se-sites">
+          <For each={shield()?.lists ?? []}>
+            {(list) => (
+              <li>
+                <span>{list.title}</span>
+                <small>{list.shipped ? "Ships with Nagi" : when(list.fetchedAt)}</small>
+              </li>
+            )}
+          </For>
+        </ul>
+        <Row label="Own rules" note="One filter per line, in the same form as the lists." wide>
+          <textarea
+            class="st-rules"
+            rows={5}
+            value={rules()}
+            onInput={(e) => setRules(e.currentTarget.value)}
+            onBlur={() => void call("shield_set_custom", { text: rules() }).then(setShield)}
+          />
+        </Row>
       </Group>
       <Group title="Sites">
         <Choice

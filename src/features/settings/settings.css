@@ -255,6 +255,18 @@
   color: var(--danger);
 }
 
+.st-rules {
+  width: 100%;
+  min-height: 96px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-field);
+  background: var(--current);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
 /* Sites the person keeps */
 .se-sites li {
   display: flex;

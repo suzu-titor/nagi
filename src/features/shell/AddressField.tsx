@@ -16,6 +16,7 @@ import { engineByKeyword, SEARCH, type SearchEngine, searchWith } from "../../li
 import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
 import { searchFieldFor } from "../newtab/search-field";
 import { bookmarks } from "./data";
+import { ShieldButton } from "./ShieldButton";
 import { isHttps, isInsecure, isLoopbackHttp, NEW_TAB, siteName } from "./sites";
 import {
   rankSuggestions,
@@ -434,6 +435,13 @@ export function AddressField(props: {
           }
         }}
       />
+      <Show when={isPage() && !props.page}>
+        <ShieldButton
+          tabId={props.tab?.id}
+          url={url()}
+          onReload={() => props.tab && void call("browser_reload", { id: props.tab.id })}
+        />
+      </Show>
       <Show
         when={isPage() && arrangement().toolbar.includes("bookmark")}
         fallback={<span class="sh-address-lead" />}

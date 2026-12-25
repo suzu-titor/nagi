@@ -1,9 +1,12 @@
 //! WebView2 request blocking. The handler runs on the page thread and must not wait.
 use super::{engine::request_type_from_context, Decision, Shield};
 use crate::UI_WEBVIEW;
+use std::{cell::RefCell, collections::HashMap};
 use tauri::{AppHandle, Emitter, Manager};
 use webview2_com::{
-    take_pwstr, Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler,
+    take_pwstr, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
+    Microsoft::Web::WebView2::Win32::*, NavigationStartingEventHandler,
+    WebResourceRequestedEventHandler,
 };
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows_core::{w, Interface, HSTRING, PCWSTR, PWSTR};
@@ -19,16 +22,67 @@ pub unsafe fn attach(core: &ICoreWebView2, app: AppHandle, id: String) -> window
         core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
     }
     let handle = app.clone();
+    let tab_req = id.clone();
     core.add_WebResourceRequested(
         &WebResourceRequestedEventHandler::create(Box::new(move |sender, args| {
             let (Some(sender), Some(args)) = (sender, args) else {
                 return Ok(());
             };
-            decide(&handle, &id, &sender, &args)
+            decide(&handle, &tab_req, &sender, &args)
+        })),
+        &mut 0,
+    )?;
+    let handle = app.clone();
+    let tab = id.clone();
+    core.add_NavigationStarting(
+        &NavigationStartingEventHandler::create(Box::new(move |sender, args| {
+            let (Some(sender), Some(args)) = (sender, args) else {
+                return Ok(());
+            };
+            let mut uri = PWSTR::null();
+            args.Uri(&mut uri)?;
+            let url = take_pwstr(uri);
+            inject(&handle, &tab, &sender, &url);
+            Ok(())
         })),
         &mut 0,
     )?;
     Ok(())
+}
+
+thread_local! {
+    static SCRIPTS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+unsafe fn inject(app: &AppHandle, id: &str, core: &ICoreWebView2, url: &str) {
+    let Some(shield) = app.try_state::<Shield>() else {
+        return;
+    };
+    if !shield.on() {
+        return;
+    }
+    if let Ok(origin) = crate::site::normalize_origin(url) {
+        if !shield.site_blocked(&origin) {
+            return;
+        }
+    }
+    let script = shield.engine().page_script(url);
+    if let Some(old) = SCRIPTS.with(|m| m.borrow_mut().remove(id)) {
+        let wide = HSTRING::from(old);
+        let _ = core.RemoveScriptToExecuteOnDocumentCreated(PCWSTR(wide.as_ptr()));
+    }
+    let core = core.clone();
+    let id = id.to_owned();
+    let wide = HSTRING::from(script);
+    let _ = core.AddScriptToExecuteOnDocumentCreated(
+        PCWSTR(wide.as_ptr()),
+        &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, sid| {
+            SCRIPTS.with(|m| {
+                m.borrow_mut().insert(id, sid);
+            });
+            Ok(())
+        })),
+    );
 }
 
 unsafe fn decide(

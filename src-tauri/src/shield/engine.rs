@@ -21,6 +21,7 @@ pub enum Decision {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ListInfo {
     pub id: String,
     pub title: String,
@@ -99,6 +100,54 @@ impl Compiled {
 
     pub fn cosmetic(&self, url: &str) -> adblock::cosmetic_filter_cache::UrlSpecificResources {
         self.engine.url_cosmetic_resources(url)
+    }
+
+    /// Script that runs before the page's own scripts. It talks to nobody.
+    pub fn page_script(&self, url: &str) -> String {
+        let cosmetic = self.cosmetic(url);
+        let selectors: Vec<&str> = cosmetic.hide_selectors.iter().map(String::as_str).collect();
+        let css = if selectors.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "{}{{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important;}}",
+                selectors.join(",")
+            )
+        };
+        let css_json = serde_json::to_string(&css).unwrap_or_else(|_| "\"\"".into());
+        let scriptlets = cosmetic.injected_script;
+        format!(
+            r#"(function(){{
+  var css = {css_json};
+  var apply = function(){{
+    if (!css) return;
+    var s = document.getElementById("css");
+    if (!s) {{
+      s = document.createElement("style");
+      s.id = "css";
+      (document.documentElement || document.head || document).appendChild(s);
+    }}
+    s.textContent = css;
+  }};
+  apply();
+  document.addEventListener("DOMContentLoaded", apply);
+  try {{ {scriptlets} }} catch (e) {{}}
+  var collapse = function(){{
+    var frames = document.querySelectorAll("iframe");
+    for (var i = 0; i < frames.length; i++) {{
+      var f = frames[i];
+      try {{
+        var d = f.contentDocument;
+        if (d && (!d.body || !d.body.textContent.trim()) && f.clientHeight > 0 && f.clientHeight < 320) {{
+          f.style.setProperty("display", "none", "important");
+        }}
+      }} catch (e) {{}}
+    }}
+  }};
+  document.addEventListener("DOMContentLoaded", collapse);
+  setTimeout(collapse, 800);
+}})();"#
+        )
     }
 }
 
