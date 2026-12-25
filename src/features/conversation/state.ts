@@ -477,23 +477,26 @@ function usual(mode: RunMode) {
   return { provider: provider ?? null, model: model ?? null, effort: ai?.effort ?? null };
 }
 
+/** Who answers a message. The home of Research has one that is in no conversation yet. */
+export type Choice = Pick<ThreadDraft, "mode" | "provider" | "model" | "effort">;
+
 /** The chosen provider. Never another one in its place. */
-export function chosenProvider(): AgentProvider | undefined {
+export function chosenProvider(from: Choice = draft()): AgentProvider | undefined {
   const all = providers() ?? [];
-  const { mode } = draft();
-  const wanted = draft().provider ?? usual(mode).provider;
+  const { mode } = from;
+  const wanted = from.provider ?? usual(mode).provider;
   if (wanted) return all.find((p) => p.id === wanted);
   return all.find((p) => canUse(p, mode));
 }
 
 /** The model that answers. Null is the provider's own default. */
-export function chosenModel(): string | null {
-  const using = chosenProvider();
-  const { provider, model, mode } = draft();
+export function chosenModel(from: Choice = draft()): string | null {
+  const using = chosenProvider(from);
+  const { provider, model, mode } = from;
   if (provider) return model;
-  const from = usual(mode);
+  const set = usual(mode);
   // A model belongs to one provider, so it only counts with the one it was chosen for.
-  return from.provider && using?.models.some((m) => m.id === from.model) ? from.model : null;
+  return set.provider && using?.models.some((m) => m.id === set.model) ? set.model : null;
 }
 
 /** How hard it can be told to think with this model. */
@@ -516,17 +519,22 @@ export function fullName(p: AgentProvider, model: string | null): string {
 }
 
 /** Null is what the model does by itself. */
-export function chosenEffort(): string | null {
-  const { provider, effort, mode } = draft();
+export function chosenEffort(from: Choice = draft()): string | null {
+  const { provider, effort, mode } = from;
   const wanted = provider ? effort : usual(mode).effort;
-  return wanted && effortsOf(chosenProvider(), chosenModel()).includes(wanted) ? wanted : null;
+  const known = effortsOf(chosenProvider(from), chosenModel(from));
+  return wanted && known.includes(wanted) ? wanted : null;
 }
 
-/** Puts one choice in the draft along with the ones it depends on. */
-export function choose(patch: Partial<Pick<ThreadDraft, "provider" | "model" | "effort">>): void {
-  const now = { provider: chosenProvider()?.id ?? null, model: chosenModel() };
-  patchDraft({ ...now, effort: chosenEffort(), ...patch });
-}
+export type ChoicePatch = Partial<Omit<Choice, "mode">>;
+/** One choice along with the ones it depends on. */
+export const withChoice = (from: Choice, patch: ChoicePatch): Omit<Choice, "mode"> => ({
+  provider: chosenProvider(from)?.id ?? null,
+  model: chosenModel(from),
+  effort: chosenEffort(from),
+  ...patch,
+});
+export const choose = (patch: ChoicePatch): void => patchDraft(withChoice(draft(), patch));
 
 /** How many helpers may work at once in the settings, which a message can only lower. */
 export const mostHelpers = () => settings()?.ai?.helpersAtOnce ?? 2;
