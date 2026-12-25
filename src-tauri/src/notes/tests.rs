@@ -123,8 +123,8 @@ fn search_is_unicode_case_insensitive_and_literal() {
 #[test]
 fn search_covers_excerpts_and_can_stay_in_one_notebook() {
     let store = store_with(&["w"]);
-    let first = notebook_create_one(&store, "w", "Sea", "blue", "wave").unwrap();
-    let second = notebook_create_one(&store, "w", "Land", "green", "leaf").unwrap();
+    let first = notebook_create_one(&store, "w", "Sea", Cover::cloth("blue", "wave")).unwrap();
+    let second = notebook_create_one(&store, "w", "Land", Cover::cloth("green", "leaf")).unwrap();
     create(
         &store,
         "w",
@@ -221,7 +221,9 @@ fn isolates_every_command_by_workspace() {
     restore(&store, "b", &note_b.id).unwrap();
     assert_eq!(list(&store, "b", None).unwrap().len(), 1);
 
-    assert!(notebook_update_one(&store, "a", &book_b, "Nope", "sand", "book").is_err());
+    assert!(
+        notebook_update_one(&store, "a", &book_b, "Nope", Cover::cloth("sand", "book")).is_err()
+    );
     assert!(notebook_delete_one(&store, "a", &book_b).is_err());
     notebook_delete_one(&store, "b", &book_b).unwrap();
     assert!(notebook_restore_one(&store, "a", &book_b).is_err());
@@ -236,7 +238,14 @@ fn isolates_every_command_by_workspace() {
     assert_eq!(list(&store, "a", Some(&book_a)).unwrap().len(), 1);
 
     let dir = tempfile::tempdir().unwrap();
-    let count = export(&store, "a", None, dir.path().to_str().unwrap()).unwrap();
+    let count = export(
+        &store,
+        "a",
+        None,
+        dir.path().to_str().unwrap(),
+        ExportSources::Footnotes,
+    )
+    .unwrap();
     assert_eq!(count, 1);
     let text = fs::read_to_string(dir.path().join("Notes").join("Alpha.md")).unwrap();
     assert!(text.contains("from a"));
@@ -282,6 +291,7 @@ fn export_handles_duplicate_titles_reserved_names_and_existing_files() {
         "w",
         Some(&notebook_id),
         dir.path().to_str().unwrap(),
+        ExportSources::Footnotes,
     )
     .unwrap();
     assert_eq!(count, 7);
@@ -435,7 +445,7 @@ fn note_create_uses_the_last_changed_notebook_or_makes_notes() {
     assert_eq!(first.notebook_id, books[0].id);
 
     std::thread::sleep(std::time::Duration::from_millis(2));
-    let later = notebook_create_one(&store, "w", "Later", "rose", "star").unwrap();
+    let later = notebook_create_one(&store, "w", "Later", Cover::cloth("rose", "star")).unwrap();
     let second = page(&store, "w", "Two", "b");
     assert_eq!(second.notebook_id, later.id);
 }
@@ -472,7 +482,7 @@ fn restoring_a_page_also_restores_its_deleted_notebook() {
 #[test]
 fn positions_stay_compact_after_create_move_delete_and_restore() {
     let store = store_with(&["w"]);
-    let book = notebook_create_one(&store, "w", "Pages", "sand", "book").unwrap();
+    let book = notebook_create_one(&store, "w", "Pages", Cover::cloth("sand", "book")).unwrap();
     let a = create(&store, "w", Some(&book.id), "A", "a", vec![]).unwrap();
     let b = create(&store, "w", Some(&book.id), "B", "b", vec![]).unwrap();
     let c = create(&store, "w", Some(&book.id), "C", "c", vec![]).unwrap();
@@ -493,7 +503,7 @@ fn positions_stay_compact_after_create_move_delete_and_restore() {
     restore(&store, "w", &a.id).unwrap();
     assert_eq!(positions(&store, "w", &book.id), vec![0, 1, 2]);
 
-    let other = notebook_create_one(&store, "w", "Other", "teal", "compass").unwrap();
+    let other = notebook_create_one(&store, "w", "Other", Cover::cloth("teal", "compass")).unwrap();
     let before_from = notebook_list_all(&store, "w")
         .unwrap()
         .into_iter()
@@ -514,14 +524,14 @@ fn positions_stay_compact_after_create_move_delete_and_restore() {
 #[test]
 fn rejects_unknown_cover_choices() {
     let store = store_with(&["w"]);
-    assert!(notebook_create_one(&store, "w", "X", "pink", "book").is_err());
-    assert!(notebook_create_one(&store, "w", "X", "sand", "dragon").is_err());
+    assert!(notebook_create_one(&store, "w", "X", Cover::cloth("pink", "book")).is_err());
+    assert!(notebook_create_one(&store, "w", "X", Cover::cloth("sand", "dragon")).is_err());
 }
 
 #[test]
 fn export_rewrites_citations_and_note_links_but_leaves_code_alone() {
     let store = store_with(&["w"]);
-    let book = notebook_create_one(&store, "w", "Field", "sand", "book").unwrap();
+    let book = notebook_create_one(&store, "w", "Field", Cover::cloth("sand", "book")).unwrap();
     let other = create(&store, "w", Some(&book.id), "Other page", "there", vec![]).unwrap();
     let body = format!(
         "See [^source1] and [^missing] and [Other page](nagi:note/{}) and [Gone](nagi:note/missingid).\n\n`[^source1]`\n\n```\n[^source1]\n[Other page](nagi:note/{})\n```\n",
@@ -548,7 +558,14 @@ fn export_rewrites_citations_and_note_links_but_leaves_code_alone() {
     .unwrap();
 
     let dir = tempfile::tempdir().unwrap();
-    export(&store, "w", Some(&book.id), dir.path().to_str().unwrap()).unwrap();
+    export(
+        &store,
+        "w",
+        Some(&book.id),
+        dir.path().to_str().unwrap(),
+        ExportSources::Footnotes,
+    )
+    .unwrap();
     let cited = fs::read_to_string(dir.path().join("Cited.md")).unwrap();
     assert!(cited.contains("See [^1]"));
     assert!(cited.contains("[^missing]"));
@@ -981,7 +998,14 @@ fn export_keeps_a_multiline_passage_on_one_footnote_line() {
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let notebook = notebook_list_all(&store, "w").unwrap()[0].id.clone();
-    export(&store, "w", Some(&notebook), dir.path().to_str().unwrap()).unwrap();
+    export(
+        &store,
+        "w",
+        Some(&notebook),
+        dir.path().to_str().unwrap(),
+        ExportSources::Footnotes,
+    )
+    .unwrap();
     let text = fs::read_to_string(dir.path().join("Cited.md")).unwrap();
     assert!(text.contains("[^1]: Alpha \\[draft]. \"first line # not a heading \\<script>.\""));
     assert!(!text.contains("\n# not a heading"));
@@ -1005,7 +1029,14 @@ fn export_writes_the_passage_of_a_single_uncited_source() {
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let notebook = notebook_list_all(&store, "w").unwrap()[0].id.clone();
-    export(&store, "w", Some(&notebook), dir.path().to_str().unwrap()).unwrap();
+    export(
+        &store,
+        "w",
+        Some(&notebook),
+        dir.path().to_str().unwrap(),
+        ExportSources::Footnotes,
+    )
+    .unwrap();
     let text = fs::read_to_string(dir.path().join("Kept.md")).unwrap();
     assert!(text.contains("Page title"));
     assert!(text.contains("Passage: the harbour wall"));
@@ -1025,7 +1056,14 @@ fn export_skips_footnote_numbers_already_used_in_the_page() {
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let notebook = notebook_list_all(&store, "w").unwrap()[0].id.clone();
-    export(&store, "w", Some(&notebook), dir.path().to_str().unwrap()).unwrap();
+    export(
+        &store,
+        "w",
+        Some(&notebook),
+        dir.path().to_str().unwrap(),
+        ExportSources::Footnotes,
+    )
+    .unwrap();
     let text = fs::read_to_string(dir.path().join("Mixed.md")).unwrap();
     assert!(text.contains("A remark[^1]"));
     assert!(text.contains("See [^2]"));
@@ -1047,7 +1085,14 @@ fn a_stray_backtick_does_not_hide_later_citations() {
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let notebook = notebook_list_all(&store, "w").unwrap()[0].id.clone();
-    export(&store, "w", Some(&notebook), dir.path().to_str().unwrap()).unwrap();
+    export(
+        &store,
+        "w",
+        Some(&notebook),
+        dir.path().to_str().unwrap(),
+        ExportSources::Footnotes,
+    )
+    .unwrap();
     let text = fs::read_to_string(dir.path().join("Tick.md")).unwrap();
     assert!(text.contains("See [^1]"));
     assert!(text.contains("[^1]: Alpha."));
@@ -1070,7 +1115,7 @@ fn search_folds_turkish_greek_and_composed_letters() {
 #[test]
 fn export_percent_encodes_hash_and_percent_in_page_links() {
     let store = store_with(&["w"]);
-    let book = notebook_create_one(&store, "w", "Code", "sand", "book").unwrap();
+    let book = notebook_create_one(&store, "w", "Code", Cover::cloth("sand", "book")).unwrap();
     let target = create(&store, "w", Some(&book.id), "C# notes", "there", vec![]).unwrap();
     create(
         &store,
@@ -1082,7 +1127,14 @@ fn export_percent_encodes_hash_and_percent_in_page_links() {
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    export(&store, "w", Some(&book.id), dir.path().to_str().unwrap()).unwrap();
+    export(
+        &store,
+        "w",
+        Some(&book.id),
+        dir.path().to_str().unwrap(),
+        ExportSources::Footnotes,
+    )
+    .unwrap();
     let text = fs::read_to_string(dir.path().join("From.md")).unwrap();
     assert!(text.contains("[C# notes](<C%23%20notes.md>)"));
 }
@@ -1101,8 +1153,8 @@ fn a_repeated_save_with_known_sources_still_writes_the_text() {
 #[test]
 fn export_links_pages_across_notebook_folders() {
     let store = store_with(&["w"]);
-    let sea = notebook_create_one(&store, "w", "Sea", "blue", "wave").unwrap();
-    let land = notebook_create_one(&store, "w", "Land", "green", "leaf").unwrap();
+    let sea = notebook_create_one(&store, "w", "Sea", Cover::cloth("blue", "wave")).unwrap();
+    let land = notebook_create_one(&store, "w", "Land", Cover::cloth("green", "leaf")).unwrap();
     let tide = create(&store, "w", Some(&sea.id), "Tide", "sea", vec![]).unwrap();
     create(
         &store,
@@ -1114,7 +1166,14 @@ fn export_links_pages_across_notebook_folders() {
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    export(&store, "w", None, dir.path().to_str().unwrap()).unwrap();
+    export(
+        &store,
+        "w",
+        None,
+        dir.path().to_str().unwrap(),
+        ExportSources::Footnotes,
+    )
+    .unwrap();
     let text = fs::read_to_string(dir.path().join("Land").join("Soil.md")).unwrap();
     assert!(text.contains("[Tide](<../Sea/Tide.md>)"));
 }
@@ -1142,4 +1201,50 @@ fn refuses_more_than_two_hundred_sources() {
         })
         .collect();
     assert!(create(&store, "w", None, "Too many", "body", too_many).is_err());
+}
+
+#[test]
+fn a_kept_file_or_note_can_be_cited_and_nothing_else_of_nagis_own() {
+    let id = "0b7d3f5e-6c1d-4a51-9a39-0f2f2b3f8a11";
+    let kept = format!("nagi:source/{id}");
+    assert_eq!(clean_kept_url(&kept).unwrap(), kept);
+    assert_eq!(
+        clean_kept_url("https://example.com/#a").unwrap(),
+        "https://example.com/"
+    );
+    for wrong in ["nagi:source/../x", "nagi:note/1", "javascript:alert(1)"] {
+        assert!(clean_kept_url(wrong).is_err(), "{wrong}");
+    }
+    assert!(clean_source_url(&kept).is_err(), "it is no web address");
+}
+
+#[test]
+fn an_export_can_list_its_sources_or_leave_them_out() {
+    let mut note = page(
+        &store_with(&["w"]),
+        "w",
+        "Tides",
+        "It rises [^bbbbbb]. It falls.[^aaaaaa]\n\n`[^aaaaaa]`",
+    );
+    let from = |id: &str, title: &str, url: &str| PageSource {
+        id: id.into(),
+        captured_at: 0,
+        ..source(url, title)
+    };
+    note.sources = vec![
+        from("aaaaaa", "Low", "https://example.com/low"),
+        from("bbbbbb", "High", "nagi:source/0b7d3f5e"),
+        from("cccccc", "Unused", "https://example.com/unused"),
+    ];
+    let write = |style| export_markdown(&note, &HashMap::new(), "Tides.md", style);
+    assert_eq!(
+        write(ExportSources::List),
+        "# Tides\n\nIt rises [1]. It falls.[2]\n\n`[^aaaaaa]`\n\n## Sources\n\n\
+         1. High.\n2. Low. <https://example.com/low>\n3. Unused. <https://example.com/unused>\n"
+    );
+    assert_eq!(
+        write(ExportSources::None),
+        "# Tides\n\nIt rises. It falls.\n\n`[^aaaaaa]`\n"
+    );
+    assert!(write(ExportSources::Footnotes).contains("[^1]: High.\n"));
 }

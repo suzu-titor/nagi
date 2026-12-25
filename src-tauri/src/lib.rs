@@ -7,6 +7,7 @@ pub mod git;
 pub mod job;
 pub mod notes;
 pub mod preview;
+pub mod research;
 pub mod store;
 pub mod terminal;
 pub mod workspace;
@@ -210,6 +211,35 @@ pub fn run() {
             notes::note_delete,
             notes::note_restore,
             notes::note_export,
+            notes::covers::notebook_picture,
+            notes::covers::notebook_set_picture,
+            research::research_list,
+            research::research_create,
+            research::research_update,
+            research::research_open,
+            research::research_set_thread,
+            research::research_notebook,
+            research::research_delete,
+            research::research_restore,
+            research::research_folder_list,
+            research::research_folder_create,
+            research::research_folder_rename,
+            research::research_folder_delete,
+            research::research_folder_restore,
+            research::research_source_list,
+            research::research_source_add,
+            research::research_source_set_text,
+            research::research_source_text,
+            research::research_source_update,
+            research::research_source_move,
+            research::research_source_delete,
+            research::research_source_restore,
+            research::research_source_search,
+            research::research_highlight_list,
+            research::research_highlight_add,
+            research::research_highlight_update,
+            research::research_highlight_delete,
+            research::research_highlight_restore,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
