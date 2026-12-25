@@ -9,7 +9,7 @@ import { loadedProject, loadNotebooks, nameOf, notebooks, tell } from "./pages";
 import { writing } from "./writing";
 
 const FONTS = [
-  { value: "sans", label: "Inter" },
+  { value: "sans", label: "Same as the reading font" },
   { value: "serif", label: "Newsreader" },
 ] as const;
 const WIDTHS = [
@@ -74,7 +74,8 @@ export function WritingSettings() {
       </Show>
       <Group title="Pages">
         <Choice
-          label="Font"
+          label="Page font"
+          note="For notebook pages only. Newsreader is a book face, set a size larger."
           also="typeface serif sans editor writing"
           value={writing().font}
           options={FONTS}

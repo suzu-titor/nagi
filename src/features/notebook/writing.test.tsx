@@ -45,7 +45,7 @@ describe("writing settings", () => {
     const { native } = show();
     await editor();
     expect([sheet().dataset.font, sheet().dataset.width]).toEqual(["sans", "regular"]);
-    await choose("Font", "Newsreader");
+    await choose("Page font", "Newsreader");
     await choose("Line width", "Wide");
     expect([sheet().dataset.font, sheet().dataset.width]).toEqual(["serif", "wide"]);
     await waitFor(() => expect(native.called("settings_save")).toHaveLength(2));
