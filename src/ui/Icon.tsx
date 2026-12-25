@@ -46,6 +46,7 @@ const PATHS = {
   home: "M2.8 7.6 8 3l5.2 4.6M4.3 6.4v5.2a1.2 1.2 0 0 0 1.2 1.2h5a1.2 1.2 0 0 0 1.2-1.2V6.4",
   shield: "M8 2.3 3.4 4v3.8c0 2.8 1.9 4.9 4.6 5.9 2.7-1 4.6-3.1 4.6-5.9V4zM5.9 7.9l1.5 1.5 2.8-2.9",
   alert: "M8 2.8 2.3 12.9h11.4zM8 6.6v2.9M8 11.2h.01",
+  download: "M8 2.6v7.6M4.9 7.3 8 10.4l3.1-3.1M3 13.3h10",
 } as const;
 
 export type IconName = keyof typeof PATHS;

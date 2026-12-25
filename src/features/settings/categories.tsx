@@ -1,0 +1,49 @@
+/**
+ * What Settings holds, in order. A feature adds its settings by naming its section
+ * component in the list of its category. A category with no section is not shown.
+ */
+import type { Component } from "solid-js";
+import { LookSettings, ThemeSettings } from "../themes";
+import { Downloads } from "./downloads/DownloadList";
+import { GeneralSettings } from "./General";
+import { History } from "./History";
+import { KeyboardSettings } from "./Keyboard";
+import { NewTabBasics } from "./NewTabBasics";
+import { PerformanceSettings } from "./Performance";
+import { Permissions } from "./Permissions";
+import { PrivacySettings } from "./Privacy";
+import { SearchSettings } from "./SearchSettings";
+import { StartScreen } from "./StartScreen";
+import type { CategoryId, ViewId } from "./state";
+
+export interface Category {
+  id: CategoryId;
+  label: string;
+  sections: Component[];
+}
+
+const ALL: Category[] = [
+  { id: "general", label: "General", sections: [GeneralSettings] },
+  { id: "search", label: "Search", sections: [SearchSettings] },
+  { id: "appearance", label: "Appearance", sections: [ThemeSettings, LookSettings, StartScreen] },
+  { id: "layout", label: "Layout", sections: [] },
+  { id: "newtab", label: "New tab", sections: [NewTabBasics] },
+  { id: "apps", label: "Applications", sections: [] },
+  { id: "privacy", label: "Privacy and security", sections: [PrivacySettings] },
+  { id: "performance", label: "Performance", sections: [PerformanceSettings] },
+  { id: "ai", label: "AI and agents", sections: [] },
+  { id: "research", label: "Research and notebooks", sections: [] },
+  { id: "keyboard", label: "Keyboard", sections: [KeyboardSettings] },
+];
+
+export const CATEGORIES = ALL.filter((category) => category.sections.length > 0);
+
+/** Pages of their own inside a category, reached from a row there. */
+export const VIEWS: Record<
+  ViewId,
+  { category: CategoryId; title: string; page: Component<{ openUrl: (url: string) => void }> }
+> = {
+  history: { category: "privacy", title: "History", page: History },
+  permissions: { category: "privacy", title: "Site permissions", page: Permissions },
+  downloads: { category: "general", title: "Downloads", page: Downloads },
+};
