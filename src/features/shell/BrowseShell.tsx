@@ -44,6 +44,7 @@ import { tabTitle } from "./tab-title";
 import type { ShellPanes } from "./types";
 import {
   arrangement,
+  atHome,
   focusedSide,
   focusedTabId,
   type NarrowPane,
@@ -133,6 +134,8 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   const documentLength = () => (rows() ? size().height : documentWidth());
   let aside!: HTMLElement;
   const slides = () => props.shown && !narrow();
+  /** A notebook that covers the home of Research grows out of its picture there instead. */
+  const grows = () => atHome() && session.notebookFull;
   panelMotion({
     open: () => !!showRail(),
     active: slides,
@@ -143,7 +146,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   });
   panelMotion({
     open: () => !!rightPanel(),
-    active: slides,
+    active: () => slides() && !grows(),
     el: () => aside,
     get edge() {
       return mirrored() ? ("left" as const) : ("right" as const);
@@ -404,6 +407,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               onLayout={goToLayout}
               onTrust={props.shell.askTrust}
               onOpenProject={() => void props.shell.openFolder()}
+              research={layout() === "research" ? props.panes.researchList : undefined}
             />
           </EdgeRail>
         </Show>
@@ -523,7 +527,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                   setSession("notebookFull", full);
                   saveSession();
                 }}
-                onClose={narrow() || covered() ? undefined : closePanel}
+                onClose={narrow() || (covered() && !atHome()) ? undefined : closePanel}
                 onOpenUrl={openUrl}
                 onBuild={props.shell.continueInBuild}
               />

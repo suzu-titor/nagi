@@ -13,12 +13,15 @@ import {
   changedCover,
   freshCover,
   lookOf,
+  MiniCover,
 } from "../notebook/library";
-import { loadNotebooks, notebooks, updateNotebook } from "../notebook/pages";
+import { count } from "../notebook/library/dates";
+import { loadNotebooks, nameOf, notebooks, updateNotebook } from "../notebook/pages";
 import { SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
 import { tabTitle } from "../shell/tab-title";
 import { citedSummary, summaryRequest } from "./ask";
+import { addChosen, titleFrom } from "./begin";
 import { addAddress, addFile, addNote, addTabs, many } from "./collect";
 import {
   type AddFrom,
@@ -35,13 +38,27 @@ import {
   setSummarizing,
   summarizing,
 } from "./dialog-state";
+import { Finder } from "./Finder";
 import { openResearch } from "./place";
+import {
+  chooseAddress,
+  chooseFile,
+  chooseNote,
+  chooseNotebook,
+  chooseSaved,
+  chooseTabs,
+  clearQuestion,
+  question,
+} from "./question";
 import { extentOf } from "./Reader";
 import {
+  all,
   attempt,
   createFolder,
+  current,
   loadAll,
   renameFolder,
+  saved,
   sources,
   updateResearch,
   updateSource,
@@ -95,8 +112,15 @@ function FormDialog(props: {
 function ResearchDialog(props: { research?: Research }) {
   const book = notebooks.find((b) => b.id === props.research?.notebookId);
   const before = book && lookOf(book);
-  const [title, setTitle] = createSignal(props.research?.title ?? "");
-  const [question, setQuestion] = createSignal(props.research?.question ?? "");
+  const [title, setTitle] = createSignal(
+    props.research?.title ??
+      (question.text.trim() ? titleFrom(question.text, question.chosen) : ""),
+  );
+  /** A question that was begun on the home goes along, with what was chosen for it. */
+  const begun = () => !props.research && !current() && question.text.trim() !== "";
+  const [asks, setAsks] = createSignal(
+    props.research?.question ?? (begun() ? question.text.trim().slice(0, 2000) : ""),
+  );
   const [look, setLook] = createStore<CoverLook>({ ...(before ?? freshCover(notebooks)) });
   const close = () => setEditing(null);
 
@@ -105,7 +129,7 @@ function ResearchDialog(props: { research?: Research }) {
     if (!workspaceId) return;
     const { color, symbol, texture, picture } = changedCover(title().trim(), look);
     const made = await call("research_create", {
-      ...{ workspaceId, title: title().trim(), question: question().trim() },
+      ...{ workspaceId, title: title().trim(), question: asks().trim() },
       ...{ color, symbol, texture },
     });
     if (picture && made.notebookId) {
@@ -114,13 +138,17 @@ function ResearchDialog(props: { research?: Research }) {
         call("notebook_set_picture", { workspaceId, id: made.notebookId ?? "", data: picture }),
       );
     }
+    if (!current()) {
+      await addChosen(made);
+      clearQuestion();
+    }
     await Promise.all([loadAll(), loadNotebooks(workspaceId)]);
     close();
     await openResearch(made.id);
   };
   const change = async (research: Research) => {
     const name = title().trim();
-    await updateResearch(research, { title: name, question: question().trim() });
+    await updateResearch(research, { title: name, question: asks().trim() });
     // Its notebook goes by the same name until someone gives it another.
     if (book) {
       const called = book.title === research.title ? name : book.title;
@@ -168,8 +196,8 @@ function ResearchDialog(props: { research?: Research }) {
             rows={2}
             maxLength={2000}
             placeholder="What do you want to find out?"
-            value={question()}
-            onInput={(e) => setQuestion(e.currentTarget.value)}
+            value={asks()}
+            onInput={(e) => setAsks(e.currentTarget.value)}
           />
         </label>
         <Show
@@ -301,12 +329,18 @@ const close = () => setAdding(null);
 const why = (cause: unknown, fallback: string) =>
   cause instanceof AppError ? cause.message : fallback;
 
+/** Into the research that is open or, on the home, beside the question being written. */
+const into = () =>
+  current()
+    ? { address: addAddress, tabs: addTabs, file: addFile, note: addNote }
+    : { address: chooseAddress, tabs: chooseTabs, file: chooseFile, note: chooseNote };
+
 function FromAddress() {
   const [url, setUrl] = createSignal("");
   const [problem, setProblem] = createSignal("");
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (await addAddress(url())) close();
+    if (await into().address(url())) close();
     else setProblem("Enter a web address, such as example.org/article.");
   };
   return (
@@ -331,7 +365,10 @@ function FromAddress() {
         Add
       </Button>
       <p role={problem() ? "alert" : undefined}>
-        {problem() || "The page opens, and Nagi keeps its text once it has loaded."}
+        {problem() ||
+          (current()
+            ? "The page opens, and Nagi keeps its text once it has loaded."
+            : "The page opens in a tab behind this, and Nagi takes its text once it has loaded.")}
       </p>
     </form>
   );
@@ -344,7 +381,7 @@ function FromTabs() {
   const add = () => {
     const ids = openPages().flatMap((t) => (ticked().includes(t.id) ? [t.id] : []));
     close();
-    void addTabs(ids);
+    void into().tabs(ids);
   };
   return (
     <>
@@ -398,7 +435,10 @@ function FromFiles() {
   );
   const up = () => folder().split("/").slice(0, -1).join("/");
   const pick = async (path: string) => {
-    if (await addFile(path)) close();
+    const done = into().file(path);
+    // On the home, what went wrong is said beside the question.
+    if (!current()) close();
+    if (await done) close();
   };
   return (
     <>
@@ -447,6 +487,12 @@ function FromNotes() {
     return all.filter((n) => `${n.title}\n${n.body}`.toLowerCase().includes(words));
   };
   const book = (id: string) => notebooks.find((b) => b.id === id)?.title;
+  /** Whole notebooks, for a question that is not in a research yet. */
+  const books = () => {
+    const words = query().trim().toLowerCase();
+    const filled = current() ? [] : notebooks.filter((b) => b.pages > 0);
+    return filled.filter((b) => nameOf(b).toLowerCase().includes(words));
+  };
   return (
     <>
       <input
@@ -454,11 +500,28 @@ function FromNotes() {
         type="text"
         autofocus
         aria-label="Find a page"
-        placeholder="Find a page"
+        placeholder={current() ? "Find a page" : "Find a notebook or a page"}
         value={query()}
         onInput={(e) => setQuery(e.currentTarget.value)}
       />
       <ul class="rs-pick" aria-label="Notebook pages">
+        <For each={books()}>
+          {(b) => (
+            <li>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  void chooseNotebook({ ...b });
+                }}
+              >
+                <MiniCover notebook={b} width={16} />
+                <span>{nameOf(b)}</span>
+                <small>{`The whole notebook, ${count(b.pages)}`}</small>
+              </button>
+            </li>
+          )}
+        </For>
         <For
           each={found()}
           fallback={
@@ -479,7 +542,53 @@ function FromNotes() {
               name={note.title.trim() || "Untitled"}
               detail={book(note.notebookId)}
               onPick={async () => {
-                if (await addNote({ ...note })) close();
+                const done = into().note({ ...note });
+                if (!current()) close();
+                if (await done) close();
+              }}
+            />
+          )}
+        </For>
+      </ul>
+    </>
+  );
+}
+
+/** What other researches kept, for a new question. */
+function FromSaved() {
+  const [query, setQuery] = createSignal("");
+  const found = () => {
+    const words = query().trim().toLowerCase();
+    return saved.filter((s) => s.characters > 0 && s.title.toLowerCase().includes(words));
+  };
+  return (
+    <>
+      <input
+        class="ui-field"
+        type="text"
+        autofocus
+        aria-label="Find a source"
+        placeholder="Find a source"
+        value={query()}
+        onInput={(e) => setQuery(e.currentTarget.value)}
+      />
+      <ul class="rs-pick" aria-label="Saved sources">
+        <For
+          each={found()}
+          fallback={
+            <li class="rs-hint">
+              {query() ? "No source has this name." : "No research has kept a source yet."}
+            </li>
+          }
+        >
+          {(source) => (
+            <Pick
+              icon={source.url ? "browse" : source.path ? "file" : "notebook"}
+              name={source.title}
+              detail={all.find((r) => r.id === source.researchId)?.title}
+              onPick={() => {
+                close();
+                void chooseSaved(source);
               }}
             />
           )}
@@ -494,10 +603,16 @@ function AddDialog(props: { from: AddFrom }) {
     { value: "address" as const, label: "Address" },
     { value: "tabs" as const, label: "Open tabs" },
     ...(hasFiles() ? [{ value: "file" as const, label: "Project file" }] : []),
-    { value: "note" as const, label: "Notebook page" },
+    { value: "note" as const, label: current() ? "Notebook page" : "Notebooks" },
+    ...(current() ? [] : [{ value: "saved" as const, label: "Saved sources" }]),
   ];
   return (
-    <Dialog open size="medium" title="Add a source" onClose={close}>
+    <Dialog
+      open
+      size="medium"
+      title={current() ? "Add a source" : "Add to your question"}
+      onClose={close}
+    >
       <div class="rs-add">
         <Segmented
           label="Add from"
@@ -516,6 +631,9 @@ function AddDialog(props: { from: AddFrom }) {
         </Show>
         <Show when={props.from === "note"}>
           <FromNotes />
+        </Show>
+        <Show when={props.from === "saved"}>
+          <FromSaved />
         </Show>
       </div>
     </Dialog>
@@ -610,6 +728,7 @@ export function Dialogs() {
       <Show when={summarizing()} keyed>
         {(list) => <SummaryDialog sources={list.map((s) => ({ ...s }))} />}
       </Show>
+      <Finder />
       <Show when={adding()}>{(from) => <AddDialog from={from()} />}</Show>
     </>
   );

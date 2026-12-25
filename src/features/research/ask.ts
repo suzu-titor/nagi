@@ -20,13 +20,15 @@ import { showPanel } from "../shell/view";
 import { listed, many, quoted } from "./collect";
 import { attempt, current, highlights, inOrder, sourceOf, textOf } from "./state";
 
-const COMPARE =
+export const COMPARE =
   "Compare these sources: where they agree, where they differ, and what only one of them says";
 const MAX_EXCERPT = 2_000;
 
 /** The address a source is cited by. Files and notebook pages have one of Nagi's own. */
 export const addressOf = (source: Pick<ResearchSource, "id" | "url">) =>
   source.url ?? `nagi:source/${source.id}`;
+
+const names = (list: { title: string }[]) => listed(list.map((s) => quoted(s.title)));
 
 const captureOf = (source: ResearchSource, blocks: PageBlock[]): PageCapture => ({
   id: source.id,
@@ -38,24 +40,30 @@ const captureOf = (source: ResearchSource, blocks: PageBlock[]): PageCapture => 
   omitted: { ...unwrap(source.omitted) },
 });
 
-/** The kept texts, shortened so that all of them have room, and what has to be said about it. */
-async function gather(sources: ResearchSource[], alone = false) {
-  const empty = sources.filter((s) => !s.characters);
-  const full = sources.filter((s) => s.characters);
-  const captures = await Promise.all(full.map(async (s) => captureOf(s, await textOf(s.id))));
+/** Shortens texts so that all of them have room, and says what does not go along. */
+export function fitTexts(captures: PageCapture[], alone: boolean) {
   const { fitted, room } = fitCaptures(captures, alone);
-  const names = (list: { title: string }[]) => listed(list.map((s) => quoted(s.title)));
   const short = fitted.filter((c, i) => c.blocks.length < (captures[i]?.blocks.length ?? 0));
   const left = captures.slice(fitted.length);
   const said = [
-    empty.length > 0 &&
-      `${names(empty)} ${empty.length === 1 ? "has" : "have"} no kept text, so ${empty.length === 1 ? "it is" : "they are"} not part of this.`,
     short.length > 0 &&
       `Only the first part of ${names(short.map((c) => c.source))} goes along, because there is no room for more.`,
     left.length > 0 &&
       `A message can carry ${many(room, "more source")}, so ${names(left.map((c) => c.source))} ${left.length === 1 ? "is" : "are"} left out.`,
   ].filter((s) => s !== false);
   return { fitted, said: said.join(" ") };
+}
+
+/** The kept texts, shortened so that all of them have room, and what has to be said about it. */
+export async function gather(sources: ResearchSource[], alone = false) {
+  const empty = sources.filter((s) => !s.characters);
+  const full = sources.filter((s) => s.characters);
+  const captures = await Promise.all(full.map(async (s) => captureOf(s, await textOf(s.id))));
+  const { fitted, said } = fitTexts(captures, alone);
+  const none =
+    empty.length > 0 &&
+    `${names(empty)} ${empty.length === 1 ? "has" : "have"} no kept text, so ${empty.length === 1 ? "it is" : "they are"} not part of this.`;
+  return { fitted, said: [none, said].filter(Boolean).join(" ") };
 }
 
 async function prepare(sources: ResearchSource[], request: string, least: number): Promise<void> {

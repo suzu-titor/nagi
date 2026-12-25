@@ -40,13 +40,19 @@ function go(place: Partial<ResearchPlace>): void {
   saveSession();
 }
 
-export function goHome(): void {
+/** What the home shows in place of itself: every source, or what was starred. */
+export const [shelf, setShelf] = createSignal<"sources" | "favorites" | null>(null);
+export function showShelf(what: "sources" | "favorites" | null): void {
+  // First of all, so that a notebook covering the home goes back into it and is no side panel.
+  if (session.research.id === null) setSidePanel(null);
+  setShelf(what);
   setSpot(null);
   chooseNone();
   go({ id: null, view: "desk", sourceId: null, beside: [], list: "sources" });
   setSidePanel(null);
   refresh();
 }
+export const goHome = () => showShelf(null);
 /** The start of the open research. */
 export const openStart = () => go({ view: "desk" });
 
@@ -117,6 +123,7 @@ function follow(): void {
           clearAll();
           chooseNone();
           setSpot(null);
+          setShelf(null);
           since = Date.now();
         }
         if (!id) return;

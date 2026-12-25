@@ -123,7 +123,7 @@ function place(el: HTMLElement, styles: Record<string, string>) {
 }
 
 /** Runs once, when the movement ends or is cut short, even if frames stop coming. */
-function after(animation: Animation, done: () => void) {
+export function after(animation: Animation, done: () => void) {
   let ran = false;
   const once = () => {
     if (ran) return;
@@ -201,6 +201,29 @@ export function leave(
     veil?.remove();
     if (options.overlay) setOverlays((n) => Math.max(0, n - 1));
   });
+}
+
+/**
+ * A copy of an element, standing where the element is now, for a movement between two
+ * places that are never on screen together. Whoever asks for it takes it away again.
+ */
+export function stand(el: HTMLElement): HTMLElement | undefined {
+  if (typeof el.animate !== "function" || !el.isConnected || reducedMotion()) return undefined;
+  const { transform, borderRadius } = getComputedStyle(el);
+  for (const running of el.getAnimations()) running.cancel();
+  const box = el.getBoundingClientRect();
+  if (!box.width || !box.height) return undefined;
+  const copy = ghostOf(el);
+  place(copy, {
+    ...boxStyle(box),
+    display: "flex",
+    transform,
+    "transform-origin": "0 0",
+    "border-radius": borderRadius,
+  });
+  (el.closest(".sh") ?? document.body).append(copy);
+  keepScroll(el, copy);
+  return copy;
 }
 
 /** The panel copies on their way out, so one that comes straight back starts from there. */

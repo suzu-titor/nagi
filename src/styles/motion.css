@@ -291,6 +291,16 @@
   transition: opacity var(--t-tab) var(--ease);
 }
 
+/* A notebook grows out of its picture on the home of Research, over the desk it was on. */
+.out-page {
+  transition: transform var(--t-tab) var(--ease);
+}
+[data-growing] {
+  position: relative;
+  z-index: 1;
+  transform-origin: 0 0;
+}
+
 /* Light and dark change as one. Clicks go through while they do. */
 ::view-transition {
   pointer-events: none;

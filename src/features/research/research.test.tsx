@@ -114,7 +114,8 @@ describe("starting", () => {
   it("invites to a first research, which gets a notebook of its own", async () => {
     await open(false);
     await screen.findByRole("heading", { name: "What do you want to find out?" });
-    await press("Start research");
+    await press("Start with");
+    await pick("Without a question…");
     type(await screen.findByLabelText("Title"), "The harbour sill");
     type(screen.getByLabelText("Question"), "When does it dry?");
     fireEvent.submit(document.querySelector("dialog form") as HTMLFormElement);
@@ -164,7 +165,8 @@ describe("starting", () => {
 describe("collecting", () => {
   it("keeps the text of open tabs, in order, once each", async () => {
     await open(false);
-    await press("Start research");
+    await press("Start with");
+    await pick("Without a question…");
     type(await screen.findByLabelText("Title"), "The sill");
     fireEvent.submit(document.querySelector("dialog form") as HTMLFormElement);
     await press("Choose open tabs");

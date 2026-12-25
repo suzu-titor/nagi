@@ -152,6 +152,13 @@ export async function updateResearch(item: Research, patch: Partial<Editable>): 
   return done;
 }
 
+export async function favoriteResearch(item: Research): Promise<void> {
+  const { id, workspaceId } = item;
+  const favorite = !item.favorite;
+  await call("research_set_favorite", { workspaceId, id, favorite });
+  setAll((r) => r.id === id, { favorite });
+}
+
 export async function deleteResearch({ id, workspaceId, title }: Research): Promise<void> {
   await call("research_delete", { workspaceId, id });
   setAll((list) => list.filter((r) => r.id !== id));

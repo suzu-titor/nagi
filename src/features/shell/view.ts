@@ -24,7 +24,7 @@ export const [talkWanted, setTalkWanted] = createSignal(false);
 
 /** Research shows its own work where the page would be. */
 export const studying = () => session.layout === "research" && session.research.view !== "page";
-const atHome = () => studying() && session.research.id === null;
+export const atHome = () => studying() && session.research.id === null;
 /** The home of Research has room of its own, so a panel beside it is opened for now only. */
 const [homePanel, setHomePanel] = createSignal<RightPanel>(null);
 /** The panel beside the page, and what opens or closes it. */
