@@ -1,0 +1,24 @@
+import { createSignal } from "solid-js";
+import { runtime } from "../../lib/app-state";
+
+/** The tabs whose pages can be seen now, wherever in the window they are. */
+const [onScreen, setOnScreen] = createSignal<readonly string[]>([]);
+
+export function comesOnScreen(id: string): () => void {
+  setOnScreen((all) => [...all, id]);
+  return () =>
+    setOnScreen((all) => {
+      const at = all.indexOf(id);
+      return all.filter((_, i) => i !== at);
+    });
+}
+
+/**
+ * The page that a key or a menu is about: the one asked for if it can be seen, else the only
+ * one there is, such as the preview in Build.
+ */
+export function pageInSight(wanted: string | null | undefined): string | undefined {
+  const all = onScreen();
+  const id = wanted && all.includes(wanted) ? wanted : all.length === 1 ? all[0] : undefined;
+  return id && runtime[id]?.error ? undefined : id;
+}

@@ -11,6 +11,7 @@ import { emit } from "@tauri-apps/api/event";
 import { createSignal } from "solid-js";
 import type { ContextAttachment, PageBlock, PageCapture, Tab, TabRuntime } from "../lib/contracts";
 import { AI, type Ai } from "../lib/prefs/ai";
+import { mockPageTools } from "./mock-page-tools";
 import { type Handlers, id, start } from "./mock-tools";
 
 type Line = [PageBlock["kind"], string];
@@ -131,6 +132,8 @@ export function pageHandlers(tabs: () => Tab[], onScreen: string) {
       canGoForward: false,
       live: true,
       audible: false,
+      zoom: 1,
+      pdf: false,
       error: null,
     };
     live.set(tab.id, page);
@@ -179,5 +182,5 @@ export function pageHandlers(tabs: () => Tab[], onScreen: string) {
     const awake = mine.length > 1 ? mine.slice(0, -1) : mine;
     setTimeout(() => awake.forEach(wake), 50);
   };
-  return { handlers, load };
+  return { handlers: { ...handlers, ...mockPageTools(tabs, live) }, load };
 }

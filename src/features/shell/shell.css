@@ -298,6 +298,19 @@
   padding: 0 8px;
   font-size: var(--text-s);
 }
+.sh-address-zoom {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.sh-address-zoom:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
 .sh-address-engine {
   flex: none;
   margin-inline: 2px 4px;

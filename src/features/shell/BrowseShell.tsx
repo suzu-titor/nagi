@@ -15,6 +15,8 @@ import {
   showToast,
 } from "../../ui";
 import { apps, setShown } from "../apps";
+import { openFind } from "../browser/find";
+import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { conversation, newThread } from "../conversation";
 import { NewTab } from "../newtab";
 import type { ShellController } from "./controller";
@@ -238,6 +240,30 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     focusPage();
   };
 
+  /** What can be done with the page on screen, if there is one. */
+  const pageTools = (): MenuItem[] => {
+    const id = pageId();
+    if (!id) return [];
+    return [
+      "separator",
+      {
+        label: "Find in page",
+        icon: "search",
+        hint: keysOf("find"),
+        onSelect: () => openFind(id),
+      },
+      { heading: `Zoom, ${zoomOf(id)}` },
+      { label: "Zoom in", hint: keysOf("zoomIn"), onSelect: () => zoomPage("in", id) },
+      { label: "Zoom out", hint: keysOf("zoomOut"), onSelect: () => zoomPage("out", id) },
+      {
+        label: "Reset zoom",
+        hint: keysOf("zoomReset"),
+        disabled: !zoomed(id),
+        onSelect: () => zoomPage("reset", id),
+      },
+    ];
+  };
+
   const openUrl = (url: string) =>
     void attempt("Couldn't open that page", () => showPage(url, null, props.shell.actions));
   const more = (e: MouseEvent & { currentTarget: HTMLElement }) => {
@@ -249,6 +275,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         onSelect: () => props.shell.setPalette(true),
       },
       { label: "Reopen closed tab", hint: keysOf("reopenTab"), onSelect: props.shell.reopenTab },
+      ...pageTools(),
       "separator",
       { heading: "Layout" },
       ...LAYOUTS.map((l) => ({

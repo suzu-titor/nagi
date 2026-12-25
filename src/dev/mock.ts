@@ -189,6 +189,8 @@ function visit(target: Tab, url: string, delay = 500): void {
     canGoForward: false,
     live: true,
     audible: false,
+    zoom: 1,
+    pdf: false,
     error: null,
   });
   void emit("browser:tab", state(true));

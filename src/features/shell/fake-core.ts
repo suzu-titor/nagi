@@ -112,7 +112,15 @@ class Core {
   load(id: string, url = this.tabs.find((t) => t.id === id)?.url ?? "") {
     const page: TabRuntime = {
       ...{ id, url, title: this.pages[url]?.title ?? "", favicon: null, loading: false },
-      ...{ canGoBack: false, canGoForward: false, live: true, audible: false, error: null },
+      ...{
+        canGoBack: false,
+        canGoForward: false,
+        live: true,
+        audible: false,
+        zoom: 1,
+        pdf: false,
+        error: null,
+      },
     };
     const tab = this.tabs.find((t) => t.id === id);
     if (tab) tab.url = url;

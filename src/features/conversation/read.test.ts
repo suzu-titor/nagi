@@ -59,7 +59,15 @@ const tab = (id: string, url = `https://${id}.example.com/`): Tab => ({
 });
 const live = (id: string, patch: Partial<TabRuntime> = {}) => ({
   ...{ id, url: `https://${id}.example.com/`, title: `Page ${id}`, favicon: null, loading: false },
-  ...{ canGoBack: false, canGoForward: false, live: true, audible: false, error: null },
+  ...{
+    canGoBack: false,
+    canGoForward: false,
+    live: true,
+    audible: false,
+    zoom: 1,
+    pdf: false,
+    error: null,
+  },
   ...patch,
 });
 const project = (id: string, name: string) =>

@@ -3,6 +3,7 @@
  * page, files, editor, preview and terminal. Development only.
  */
 import { createEffect, For, onCleanup, Show } from "solid-js";
+import { FindBar } from "../features/browser/FindBar";
 import type { ShellPanes } from "../features/shell";
 import { runtime, tabs } from "../lib/app-state";
 import { call } from "../lib/ipc";
@@ -70,27 +71,30 @@ function Browser(props: { tabId: string }) {
     return now?.tabId === props.tabId && text.includes(now.text);
   };
   return (
-    <div class="mk-page">
-      <article>
-        <h1>{title()}</h1>
-        <For each={lines()}>
-          {([kind, text], i) => (
-            <>
-              <Show
-                when={kind === "heading"}
-                fallback={<p>{isMarked(text) ? <mark>{text}</mark> : text}</p>}
-              >
-                <h2>{text}</h2>
-              </Show>
-              <Show when={i() === 0}>
-                <Curve />
-              </Show>
-            </>
-          )}
-        </For>
-      </article>
-      <small>Mock page with made-up content</small>
-    </div>
+    <>
+      <FindBar tabId={props.tabId} />
+      <div class="mk-page">
+        <article>
+          <h1>{title()}</h1>
+          <For each={lines()}>
+            {([kind, text], i) => (
+              <>
+                <Show
+                  when={kind === "heading"}
+                  fallback={<p>{isMarked(text) ? <mark>{text}</mark> : text}</p>}
+                >
+                  <h2>{text}</h2>
+                </Show>
+                <Show when={i() === 0}>
+                  <Curve />
+                </Show>
+              </>
+            )}
+          </For>
+        </article>
+        <small>Mock page with made-up content</small>
+      </div>
+    </>
   );
 }
 

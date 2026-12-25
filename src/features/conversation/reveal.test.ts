@@ -21,7 +21,7 @@ const tab = (id: string, url: string): Tab => ({
 });
 const page = (id: string, patch: Partial<TabRuntime> = {}): TabRuntime => ({
   ...{ id, url: URL, title: id, favicon: null, loading: false, canGoBack: false },
-  ...{ canGoForward: false, live: true, audible: false, error: null },
+  ...{ canGoForward: false, live: true, audible: false, zoom: 1, pdf: false, error: null },
   ...patch,
 });
 const found = (status: Found["status"], tabId: string | null = null): Found => ({ status, tabId });

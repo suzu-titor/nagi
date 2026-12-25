@@ -5,6 +5,7 @@ import { fill, oneOf, within } from "./prefs/fill";
 import { FRAME, normalizeFrame } from "./prefs/frame";
 import { LOOK, normalizeLook } from "./prefs/look";
 import { NEW_TAB, normalizeNewTab } from "./prefs/newtab";
+import { normalizePages, PAGES } from "./prefs/pages";
 import { normalizeSearch, SEARCH } from "./prefs/search";
 import {
   GENERAL,
@@ -30,6 +31,7 @@ export const SETTINGS: Settings = {
   search: SEARCH,
   look: LOOK,
   frame: FRAME,
+  pages: PAGES,
   newTab: NEW_TAB,
   apps: APPS,
   ai: AI,
@@ -61,6 +63,7 @@ export function normalizeSettings(saved: unknown): Settings {
     search: normalizeSearch(from.search),
     look: normalizeLook(from.look),
     frame: normalizeFrame(from.frame),
+    pages: normalizePages(from.pages),
     newTab,
     apps: normalizeApps(from.apps),
     customThemes: normalizeThemes(from.customThemes),

@@ -14,8 +14,10 @@ import type { Tab, TabRuntime } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { engineByKeyword, SEARCH, type SearchEngine, searchWith } from "../../lib/prefs/search";
 import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
+import { zoomed, zoomPage } from "../browser/zoom";
 import { searchFieldFor } from "../newtab/search-field";
 import { bookmarks } from "./data";
+import { keysOf } from "./shortcuts";
 import { isHttps, isInsecure, isLoopbackHttp, NEW_TAB, siteName } from "./sites";
 import {
   rankSuggestions,
@@ -434,6 +436,19 @@ export function AddressField(props: {
           }
         }}
       />
+      <Show when={isPage() && !editing() && zoomed(props.tab?.id)}>
+        {(size) => (
+          <button
+            type="button"
+            class="sh-address-zoom"
+            aria-label={`Zoomed to ${size()}. Reset zoom`}
+            title={`Reset zoom${keysOf("zoomReset") ? ` (${keysOf("zoomReset")})` : ""}`}
+            onClick={() => zoomPage("reset", props.tab?.id)}
+          >
+            {size()}
+          </button>
+        )}
+      </Show>
       <Show
         when={isPage() && arrangement().toolbar.includes("bookmark")}
         fallback={<span class="sh-address-lead" />}

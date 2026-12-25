@@ -6,6 +6,8 @@ import { runtime, session, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
 import type { Command } from "../../ui";
 import { addAnApp, apps, openApp, setShown } from "../apps";
+import { openFind } from "../browser/find";
+import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { conversation, newThread, openThread } from "../conversation";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
@@ -74,6 +76,20 @@ const readingCommands: Source = (shell) => {
     command("explain", "Explain selection", () => page.ask("explain"), { icon: "research" }),
     ...(page.others().length > 0
       ? [command("compare", "Compare tabs…", page.chooseTabs, { icon: "split" })]
+      : []),
+    command("find", "Find in page", () => openFind(tabId), {
+      icon: "search",
+      keys: keysOf("find"),
+    }),
+    command("zoom-in", "Zoom in", () => zoomPage("in", tabId), { keys: keysOf("zoomIn") }),
+    command("zoom-out", "Zoom out", () => zoomPage("out", tabId), { keys: keysOf("zoomOut") }),
+    ...(zoomed(tabId)
+      ? [
+          command("zoom-reset", "Reset zoom", () => zoomPage("reset", tabId), {
+            detail: zoomOf(tabId),
+            keys: keysOf("zoomReset"),
+          }),
+        ]
       : []),
     command("keep", "Keep in notebook", page.keep, { icon: "notebook" }),
     ...(research
