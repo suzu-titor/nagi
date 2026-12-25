@@ -9,9 +9,19 @@ export interface KnownApp {
 
 export const CATALOGUE: readonly KnownApp[] = [
   { key: "discord", title: "Discord", url: "https://discord.com/app" },
-  { key: "whatsapp", title: "WhatsApp", url: "https://web.whatsapp.com/" },
+  {
+    key: "whatsapp",
+    title: "WhatsApp",
+    url: "https://web.whatsapp.com/",
+    note: "Needs a wider panel. Drag its edge.",
+  },
   { key: "telegram", title: "Telegram", url: "https://web.telegram.org/" },
-  { key: "spotify", title: "Spotify", url: "https://open.spotify.com/" },
+  {
+    key: "spotify",
+    title: "Spotify",
+    url: "https://open.spotify.com/",
+    note: "Made for a wide window. Try it in its own.",
+  },
   { key: "youtubemusic", title: "YouTube Music", url: "https://music.youtube.com/" },
   { key: "github", title: "GitHub", url: "https://github.com/" },
   { key: "gmail", title: "Gmail", url: "https://mail.google.com/" },

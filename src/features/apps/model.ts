@@ -65,15 +65,17 @@ export const EDGE = 6;
 const PAGE_ROOM = 520;
 
 /**
- * How wide the panel is in a window of this width. It keeps the window beside it in its full
- * arrangement where both fit, takes room from the page in a smaller window, and in a smaller
- * one still stands alone.
+ * How wide the panel is in a window of this width, and the widest it can be dragged. A width
+ * nobody has chosen leaves the window beside it in its full arrangement where both fit. A
+ * chosen one may take more, and in a window too small for both the panel stands alone.
  */
 export function panelFit(window: number, wanted: number = APP_WIDTH.start) {
-  const easy = window - RAIL - GUTTER - NARROW;
-  const room = easy >= APP_WIDTH.min ? easy : window - RAIL - GUTTER - PAGE_ROOM;
+  const room = window - RAIL - GUTTER - PAGE_ROOM;
   const most = Math.max(APP_WIDTH.min, Math.min(APP_WIDTH.max, room));
-  return { width: Math.min(most, wanted), most, alone: room < APP_WIDTH.min };
+  const easy = window - RAIL - GUTTER - NARROW;
+  const chosen = wanted !== APP_WIDTH.start || easy < APP_WIDTH.min;
+  const width = Math.min(most, wanted, chosen ? most : easy);
+  return { width, most, alone: room < APP_WIDTH.min };
 }
 
 /** The letter drawn for an app with no mark and no icon of its own. */

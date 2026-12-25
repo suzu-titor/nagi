@@ -87,8 +87,13 @@ describe("the panel's width", () => {
     expect(panelFit(1536, 500)).toMatchObject({ width: 500, alone: false });
   });
 
-  it("gives way so the window beside it keeps its full arrangement", () => {
+  it("starts narrow enough to leave the window beside it in its full arrangement", () => {
     expect(panelFit(1280)).toMatchObject({ width: 1280 - 52 - 6 - 860, alone: false });
+  });
+
+  it("can still be dragged wider, for a site that needs the room", () => {
+    expect(panelFit(1280)).toMatchObject({ most: 1280 - 52 - 6 - 520 });
+    expect(panelFit(1280, 640)).toMatchObject({ width: 640, alone: false });
   });
 
   it("takes room from the page in a half-screen window", () => {

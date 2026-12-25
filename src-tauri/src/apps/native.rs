@@ -67,6 +67,14 @@ pub(super) fn go(w: &Webview, forward: bool) -> Result<()> {
 pub(super) fn suspend(w: &Webview, app: &AppHandle, id: &str, instance: u64, woken: u64) {
     let (app, id) = (app.clone(), id.to_owned());
     let _ = run(w, move |_, core| unsafe {
+        // Asked again here, in case the news that it started playing is still on its way.
+        let mut audio = BOOL::default();
+        core.cast::<ICoreWebView2_8>()?
+            .IsDocumentPlayingAudio(&mut audio)?;
+        if audio.as_bool() {
+            update(&app, &id, instance, |p| p.sounds(true));
+            return Ok(());
+        }
         let wv3 = core.cast::<ICoreWebView2_3>()?;
         let resume = wv3.clone();
         wv3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(
@@ -390,7 +398,7 @@ pub(super) fn install(
                         let mut audio = BOOL::default();
                         core.cast::<ICoreWebView2_8>()?
                             .IsDocumentPlayingAudio(&mut audio)?;
-                        update(&a, &i, instance, |p| p.state.audible = audio.as_bool());
+                        update(&a, &i, instance, |p| p.sounds(audio.as_bool()));
                     }
                     Ok(())
                 })),

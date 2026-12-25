@@ -21,8 +21,18 @@ const PAGES = {
 <h1>Local app</h1>
 <p><a href="/elsewhere" target="_blank">Read elsewhere</a></p>
 <p><button onclick="open('/sign-in', 'signin', 'width=420,height=520')">Sign in</button></p>
+<p><button onclick="play()">Play</button> <button onclick="tone.close()">Stop</button></p>
 <p id="ticks">0</p>
 <script>
+  // A tone far too quiet to hear, which still counts as sound.
+  function play() {
+    window.tone = new AudioContext();
+    const source = tone.createOscillator();
+    const volume = tone.createGain();
+    volume.gain.value = 0.002;
+    source.connect(volume).connect(tone.destination);
+    source.start();
+  }
   if (!document.cookie.includes("seen=1")) document.cookie = "seen=1; max-age=3600";
   window.born = Math.random();
   let n = 0;
@@ -184,7 +194,30 @@ test("an app has its own page, keeps its sign-in and reaches nothing of Nagi's",
     },
   );
 
+  await t.test("while it plays sound it stays awake, and sleeps once it is quiet", async () => {
+    if (!(await panel().count())) await mark().click();
+    // Muted first, so that nothing is heard. A muted page still counts as playing.
+    await mark().click({ button: "right" });
+    await ui.getByRole("menuitemradio", { name: "Mute sound" }).click();
+    const page = await app.page(at("/app"), "the app's page");
+    await page.getByRole("button", { name: "Play" }).click();
+    await panel().getByRole("button", { name: "Turn sound on" }).waitFor();
+    await until(async () => (await state(app)).pages[0].audible, "the sound to be noticed");
+    await panel().getByRole("button", { name: "Close panel" }).click();
+    await sleep(SLEEP * 3000 + 2000);
+    const [playing] = (await state(app)).pages;
+    assert.equal(playing.live, true);
+    assert.equal(playing.asleep, false);
+    // The page is off screen, where nothing can be clicked.
+    await page.evaluate(() => window.tone.close());
+    // It sleeps before it closes: the time counts from the silence, not from the closed panel.
+    await until(async () => (await state(app)).pages[0].asleep, "the quiet page to sleep", 20_000);
+    assert.equal((await state(app)).pages[0].live, true);
+  });
+
   await t.test("kept running, it stays awake after its panel closes", async () => {
+    // Its page slept or closed above, and opening it wakes it.
+    await mark().click();
     await mark().click({ button: "right" });
     await ui.getByRole("menuitemradio", { name: "Keep running when closed" }).click();
     if (await panel().count()) {

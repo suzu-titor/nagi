@@ -81,6 +81,17 @@ struct Page {
     by_person: bool,
 }
 
+impl Page {
+    /// A page that falls silent is idle from that moment, not from when its panel closed, so
+    /// that the gap between two songs does not end it.
+    fn sounds(&mut self, audible: bool) {
+        if self.state.audible && !audible && self.hidden.is_some() {
+            self.hidden = Some(Instant::now());
+        }
+        self.state.audible = audible;
+    }
+}
+
 #[derive(Default)]
 pub struct SideApps {
     /// Held by everything that makes, moves or ends a page. Page callbacks never take it.
@@ -683,6 +694,26 @@ mod tests {
     const LIMITS: (Duration, Duration) = (SLEEP_AFTER, CLOSE_AFTER);
     fn after(seconds: u64) -> Option<Duration> {
         Some(Duration::from_secs(seconds))
+    }
+
+    #[test]
+    fn a_page_that_falls_silent_is_idle_from_then() {
+        let long_ago = Instant::now().checked_sub(Duration::from_secs(60));
+        let mut page = Page {
+            state: AppState::default(),
+            instance: 1,
+            hidden: long_ago,
+            woken: 0,
+            by_person: false,
+        };
+        page.sounds(true);
+        assert_eq!(page.hidden, long_ago, "starting to play changes nothing");
+        page.sounds(false);
+        assert!(page.hidden > long_ago);
+        page.hidden = None;
+        page.sounds(true);
+        page.sounds(false);
+        assert_eq!(page.hidden, None, "on screen it is not idle");
     }
 
     #[test]
