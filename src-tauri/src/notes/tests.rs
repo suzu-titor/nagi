@@ -57,6 +57,39 @@ fn keeps_multiline_unicode_text() {
 }
 
 #[test]
+fn every_page_in_a_list_has_its_own_sources_in_order() {
+    let store = store_with(&["w", "other"]);
+    let from = |id: &str, title: &str| PageSource {
+        id: id.into(),
+        ..source("https://example.com/a", title)
+    };
+    let make = |workspace: &str, title: &str, sources: Vec<PageSource>| {
+        create(&store, workspace, None, title, "", sources).unwrap()
+    };
+    // The ids are the same on purpose, and out of alphabetical order.
+    let one = make(
+        "w",
+        "One",
+        vec![from("zzzzzz", "First"), from("aaaaaa", "Second")],
+    );
+    let none = make("w", "None", vec![]);
+    let two = make("w", "Two", vec![from("zzzzzz", "Another")]);
+    make("other", "Elsewhere", vec![from("zzzzzz", "Not here")]);
+
+    for notebook in [None, Some(one.notebook_id.as_str())] {
+        let titles = |id: &str| -> Vec<String> {
+            let all = list(&store, "w", notebook).unwrap();
+            let note = all.into_iter().find(|note| note.id == id).unwrap();
+            note.sources.into_iter().map(|s| s.title).collect()
+        };
+        assert_eq!(list(&store, "w", notebook).unwrap().len(), 3);
+        assert_eq!(titles(&one.id), ["First", "Second"]);
+        assert_eq!(titles(&two.id), ["Another"]);
+        assert!(titles(&none.id).is_empty());
+    }
+}
+
+#[test]
 fn search_is_unicode_case_insensitive_and_literal() {
     let store = store_with(&["w"]);
     create(

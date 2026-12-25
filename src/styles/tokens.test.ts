@@ -6,6 +6,7 @@ const css = readFileSync("src/styles/tokens.css", "utf8").replace(/\/\*[\s\S]*?\
 
 function block(selector: string): Record<string, string> {
   const at = css.indexOf(`${selector} {`);
+  if (at < 0) throw new Error(`tokens.css has no ${selector}`);
   const body = css.slice(at, css.indexOf("\n}", at));
   return Object.fromEntries(
     [...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2]?.trim()]),
@@ -85,7 +86,12 @@ const pairs: Pair[] = [
 ];
 
 describe.each(Object.entries(themes))("%s colours", (_name, tokens) => {
-  const token = (name: string) => colour(name === "white" ? "#ffffff" : (tokens[name] ?? ""));
+  const token = (name: string) => {
+    const value = name === "white" ? "#ffffff" : tokens[name];
+    // Without this, a colour that is gone counts as black, which is easy to read on white.
+    if (!value || !/^(#[0-9a-f]{6}$|rgba?\()/i.test(value)) throw new Error(`No colour --${name}`);
+    return colour(value);
+  };
 
   it("keeps words, focus and control edges readable", () => {
     const low = pairs.flatMap(([ink, back, least]) => {
