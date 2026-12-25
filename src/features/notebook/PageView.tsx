@@ -216,6 +216,8 @@ function Sheet(
     mark(marker);
     if (!source.excerpt) {
       if (isSafeOpenUrl(source.url)) props.onOpenUrl(source.url);
+      // Research kept this one: it has no page of its own.
+      else if (source.url.startsWith("nagi:source/")) await reveal({ url: source.url, text: "" });
       return;
     }
     const { id, url, excerpt } = source;

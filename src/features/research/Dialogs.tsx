@@ -1,0 +1,534 @@
+import { createResource, createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
+import { createStore } from "solid-js/store";
+import { workspace } from "../../lib/app-state";
+import type { Research, ResearchFolder, ResearchSource } from "../../lib/commands/research";
+import { AppError, call } from "../../lib/ipc";
+import { Button, Dialog, Icon, type IconName, Segmented } from "../../ui";
+import {
+  Cover,
+  CoverFields,
+  type CoverLook,
+  changedCover,
+  freshCover,
+  lookOf,
+} from "../notebook/library";
+import { loadNotebooks, notebooks, updateNotebook } from "../notebook/pages";
+import { SiteMark } from "../shell/SiteDialog";
+import { siteName } from "../shell/sites";
+import { tabTitle } from "../shell/tab-title";
+import { addAddress, addFile, addNote, addTabs, many } from "./collect";
+import {
+  type AddFrom,
+  adding,
+  editing,
+  editingSource,
+  hasFiles,
+  naming,
+  openPages,
+  setAdding,
+  setEditing,
+  setEditingSource,
+  setNaming,
+} from "./dialog-state";
+import { openResearch } from "./place";
+import {
+  attempt,
+  createFolder,
+  loadAll,
+  renameFolder,
+  sources,
+  updateResearch,
+  updateSource,
+} from "./state";
+
+/** A dialog around one form. Enter saves, and the button says what that does. */
+function FormDialog(props: {
+  title: string;
+  save: string;
+  ready: boolean;
+  size?: "small" | "medium";
+  class?: string;
+  onSave: () => Promise<unknown>;
+  onClose: () => void;
+  children: JSX.Element;
+}) {
+  const form = createUniqueId();
+  const [busy, setBusy] = createSignal(false);
+  const submit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    if (!props.ready || busy()) return;
+    setBusy(true);
+    await props.onSave();
+    setBusy(false);
+  };
+  return (
+    <Dialog
+      open
+      size={props.size}
+      title={props.title}
+      onClose={props.onClose}
+      footer={
+        <>
+          <Button kind="quiet" onClick={props.onClose}>
+            Cancel
+          </Button>
+          <Button kind="primary" type="submit" form={form} disabled={!props.ready || busy()}>
+            {props.save}
+          </Button>
+        </>
+      }
+    >
+      <form id={form} class={props.class ?? "rs-form"} onSubmit={(e) => void submit(e)}>
+        {props.children}
+      </form>
+    </Dialog>
+  );
+}
+
+/** Title, question and cover. The cover is the one of its notebook and shows as it is chosen. */
+function ResearchDialog(props: { research?: Research }) {
+  const book = notebooks.find((b) => b.id === props.research?.notebookId);
+  const before = book && lookOf(book);
+  const [title, setTitle] = createSignal(props.research?.title ?? "");
+  const [question, setQuestion] = createSignal(props.research?.question ?? "");
+  const [look, setLook] = createStore<CoverLook>({ ...(before ?? freshCover(notebooks)) });
+  const close = () => setEditing(null);
+
+  const create = async () => {
+    const workspaceId = workspace()?.id;
+    if (!workspaceId) return;
+    const { color, symbol, texture, picture } = changedCover(title().trim(), look);
+    const made = await call("research_create", {
+      ...{ workspaceId, title: title().trim(), question: question().trim() },
+      ...{ color, symbol, texture },
+    });
+    if (picture && made.notebookId) {
+      // The research is there now, so its picture alone must not make this fail.
+      await attempt("The picture could not be saved.", () =>
+        call("notebook_set_picture", { workspaceId, id: made.notebookId ?? "", data: picture }),
+      );
+    }
+    await Promise.all([loadAll(), loadNotebooks(workspaceId)]);
+    close();
+    await openResearch(made.id);
+  };
+  const change = async (research: Research) => {
+    const name = title().trim();
+    await updateResearch(research, { title: name, question: question().trim() });
+    // Its notebook goes by the same name until someone gives it another.
+    if (book) {
+      const called = book.title === research.title ? name : book.title;
+      await updateNotebook(book, changedCover(called, look, before));
+    }
+    close();
+  };
+  const save = () => {
+    const { research } = props;
+    return research
+      ? attempt("The research could not be changed.", () => change(research))
+      : attempt("The research could not be started.", create);
+  };
+  return (
+    <FormDialog
+      title={props.research ? "Edit research" : "New research"}
+      save={props.research ? "Save changes" : "Start research"}
+      ready={title().trim() !== ""}
+      size="medium"
+      class="nb-form"
+      onSave={save}
+      onClose={close}
+    >
+      <div class="nb-form-book" aria-hidden="true">
+        <Cover title={title()} {...look} pages={book?.pages ?? 0} />
+      </div>
+      <div class="nb-form-fields">
+        <label class="nb-form-title">
+          Title
+          <input
+            class="ui-field"
+            type="text"
+            autofocus
+            autocomplete="off"
+            maxLength={120}
+            placeholder="Name what you are looking into"
+            value={title()}
+            onInput={(e) => setTitle(e.currentTarget.value)}
+          />
+        </label>
+        <label class="nb-form-title">
+          Question
+          <textarea
+            class="ui-field"
+            rows={2}
+            maxLength={2000}
+            placeholder="What do you want to find out?"
+            value={question()}
+            onInput={(e) => setQuestion(e.currentTarget.value)}
+          />
+        </label>
+        <Show
+          when={!props.research || book}
+          fallback={
+            <p class="rs-hint">Its notebook was deleted. Open the research for a new one.</p>
+          }
+        >
+          <CoverFields look={look} set={setLook} />
+        </Show>
+      </div>
+    </FormDialog>
+  );
+}
+
+function SourceDialog(props: { source: ResearchSource }) {
+  const [title, setTitle] = createSignal(props.source.title);
+  const [tags, setTags] = createSignal(props.source.tags.join(", "));
+  const close = () => setEditingSource(null);
+  const known = () => {
+    const mine = split(tags());
+    return [...new Set(sources.flatMap((s) => s.tags))]
+      .filter((t) => !mine.includes(t))
+      .slice(0, 12);
+  };
+  const save = async () => {
+    const done = await attempt("The source could not be changed.", async () => {
+      await updateSource(props.source, { title: title().trim(), tags: split(tags()) });
+      return true;
+    });
+    if (done) close();
+  };
+  return (
+    <FormDialog
+      title="Title and tags"
+      save="Save changes"
+      ready={title().trim() !== ""}
+      onSave={save}
+      onClose={close}
+    >
+      <label>
+        Title
+        <input
+          class="ui-field"
+          type="text"
+          autofocus
+          maxLength={500}
+          value={title()}
+          onInput={(e) => setTitle(e.currentTarget.value)}
+        />
+      </label>
+      <label>
+        Tags, with commas between them
+        <input
+          class="ui-field"
+          type="text"
+          autocomplete="off"
+          value={tags()}
+          onInput={(e) => setTags(e.currentTarget.value)}
+        />
+      </label>
+      <Show when={known().length > 0}>
+        <fieldset class="rs-tags" aria-label="Tags in this research">
+          <For each={known()}>
+            {(tag) => (
+              <button type="button" onClick={() => setTags([...split(tags()), tag].join(", "))}>
+                {tag}
+              </button>
+            )}
+          </For>
+        </fieldset>
+      </Show>
+    </FormDialog>
+  );
+}
+const split = (tags: string) => [
+  ...new Set(
+    tags
+      .split(",")
+      .map((t) => t.trim().slice(0, 40))
+      .filter(Boolean),
+  ),
+];
+
+function FolderDialog(props: {
+  folder: ResearchFolder | null;
+  made?: (folder: ResearchFolder) => void;
+}) {
+  const [name, setName] = createSignal(props.folder?.name ?? "");
+  const close = () => setNaming(null);
+  const save = async () => {
+    const done = await attempt("The folder could not be saved.", async () => {
+      if (props.folder) await renameFolder(props.folder.id, name());
+      else {
+        const made = await createFolder(name().trim());
+        props.made?.(made);
+      }
+      return true;
+    });
+    if (done) close();
+  };
+  return (
+    <FormDialog
+      title={props.folder ? "Rename folder" : "New folder"}
+      save={props.folder ? "Rename" : "Create folder"}
+      ready={name().trim() !== ""}
+      onSave={save}
+      onClose={close}
+    >
+      <label>
+        Name
+        <input
+          class="ui-field"
+          type="text"
+          autofocus
+          autocomplete="off"
+          maxLength={200}
+          value={name()}
+          onInput={(e) => setName(e.currentTarget.value)}
+        />
+      </label>
+    </FormDialog>
+  );
+}
+
+/* Adding sources ------------------------------------------------------- */
+
+const close = () => setAdding(null);
+const why = (cause: unknown, fallback: string) =>
+  cause instanceof AppError ? cause.message : fallback;
+
+function FromAddress() {
+  const [url, setUrl] = createSignal("");
+  const [problem, setProblem] = createSignal("");
+  const submit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    if (await addAddress(url())) close();
+    else setProblem("Enter a web address, such as example.org/article.");
+  };
+  return (
+    <form class="rs-address" onSubmit={(e) => void submit(e)}>
+      <input
+        class="ui-field"
+        type="text"
+        inputmode="url"
+        autofocus
+        autocomplete="off"
+        spellcheck={false}
+        aria-label="Web address"
+        aria-invalid={problem() !== ""}
+        placeholder="Paste or type an address"
+        value={url()}
+        onInput={(e) => {
+          setUrl(e.currentTarget.value);
+          setProblem("");
+        }}
+      />
+      <Button kind="primary" type="submit" disabled={!url().trim()}>
+        Add
+      </Button>
+      <p role={problem() ? "alert" : undefined}>
+        {problem() || "The page opens, and Nagi keeps its text once it has loaded."}
+      </p>
+    </form>
+  );
+}
+
+function FromTabs() {
+  const [ticked, setTicked] = createSignal<string[]>([]);
+  const toggle = (id: string) =>
+    setTicked((now) => (now.includes(id) ? now.filter((t) => t !== id) : [...now, id]));
+  const add = () => {
+    const ids = openPages().flatMap((t) => (ticked().includes(t.id) ? [t.id] : []));
+    close();
+    void addTabs(ids);
+  };
+  return (
+    <>
+      <ul class="rs-pick">
+        <For each={openPages()} fallback={<li class="rs-hint">No page is open in a tab.</li>}>
+          {(tab) => (
+            <li>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={ticked().includes(tab.id)}
+                  onChange={() => toggle(tab.id)}
+                />
+                <SiteMark url={tab.url} title={tab.title} />
+                <span>{tabTitle(tab)}</span>
+                <small>{siteName(tab.url)}</small>
+              </label>
+            </li>
+          )}
+        </For>
+      </ul>
+      <div class="rs-pick-end">
+        <Button kind="primary" disabled={!ticked().length} onClick={add}>
+          {ticked().length ? `Add ${many(ticked().length, "page")}` : "Add pages"}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** One row of the list of files or notebook pages. */
+function Pick(props: { icon: IconName; name: string; detail?: string; onPick: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={() => props.onPick()}>
+        <Icon name={props.icon} size={15} />
+        <span>{props.name}</span>
+        <Show when={props.detail}>
+          <small>{props.detail}</small>
+        </Show>
+      </button>
+    </li>
+  );
+}
+
+function FromFiles() {
+  const [folder, setFolder] = createSignal("");
+  const [entries] = createResource(
+    () => ({ path: folder(), workspaceId: workspace()?.id ?? "" }),
+    (at) => call("file_list", at),
+  );
+  const up = () => folder().split("/").slice(0, -1).join("/");
+  const pick = async (path: string) => {
+    if (await addFile(path)) close();
+  };
+  return (
+    <>
+      <p class="rs-where">{folder() ? folder().split("/").join(" / ") : workspace()?.name}</p>
+      <Show
+        when={!entries.error}
+        fallback={
+          <p class="rs-problem" role="alert">
+            {why(entries.error, "The files could not be listed.")}
+          </p>
+        }
+      >
+        <ul class="rs-pick" aria-label="Files">
+          <Show when={folder()}>
+            <Pick icon="back" name="Up one folder" onPick={() => setFolder(up())} />
+          </Show>
+          <For
+            each={entries.latest}
+            fallback={<li class="rs-hint">{entries.loading ? "" : "This folder is empty."}</li>}
+          >
+            {(entry) => (
+              <Pick
+                icon={entry.kind === "directory" ? "folder" : "file"}
+                name={entry.name}
+                onPick={() =>
+                  entry.kind === "directory" ? setFolder(entry.path) : void pick(entry.path)
+                }
+              />
+            )}
+          </For>
+        </ul>
+      </Show>
+    </>
+  );
+}
+
+function FromNotes() {
+  const [notes] = createResource(
+    () => workspace()?.id,
+    (workspaceId) => call("note_list", { workspaceId, notebookId: null }),
+  );
+  const [query, setQuery] = createSignal("");
+  const found = () => {
+    const words = query().trim().toLowerCase();
+    const all = notes.error ? [] : (notes() ?? []);
+    return all.filter((n) => `${n.title}\n${n.body}`.toLowerCase().includes(words));
+  };
+  const book = (id: string) => notebooks.find((b) => b.id === id)?.title;
+  return (
+    <>
+      <input
+        class="ui-field"
+        type="text"
+        autofocus
+        aria-label="Find a page"
+        placeholder="Find a page"
+        value={query()}
+        onInput={(e) => setQuery(e.currentTarget.value)}
+      />
+      <ul class="rs-pick" aria-label="Notebook pages">
+        <For
+          each={found()}
+          fallback={
+            <li class="rs-hint">
+              {notes.error
+                ? "The pages could not be listed."
+                : notes.loading
+                  ? ""
+                  : query()
+                    ? "No page has these words."
+                    : "There are no notebook pages yet."}
+            </li>
+          }
+        >
+          {(note) => (
+            <Pick
+              icon="notebook"
+              name={note.title.trim() || "Untitled"}
+              detail={book(note.notebookId)}
+              onPick={async () => {
+                if (await addNote({ ...note })) close();
+              }}
+            />
+          )}
+        </For>
+      </ul>
+    </>
+  );
+}
+
+function AddDialog(props: { from: AddFrom }) {
+  const ways = () => [
+    { value: "address" as const, label: "Address" },
+    { value: "tabs" as const, label: "Open tabs" },
+    ...(hasFiles() ? [{ value: "file" as const, label: "Project file" }] : []),
+    { value: "note" as const, label: "Notebook page" },
+  ];
+  return (
+    <Dialog open size="medium" title="Add a source" onClose={close}>
+      <div class="rs-add">
+        <Segmented
+          label="Add from"
+          value={props.from}
+          options={ways()}
+          onChange={(from) => setAdding(from)}
+        />
+        <Show when={props.from === "address"}>
+          <FromAddress />
+        </Show>
+        <Show when={props.from === "tabs"}>
+          <FromTabs />
+        </Show>
+        <Show when={props.from === "file"}>
+          <FromFiles />
+        </Show>
+        <Show when={props.from === "note"}>
+          <FromNotes />
+        </Show>
+      </div>
+    </Dialog>
+  );
+}
+
+export function Dialogs() {
+  return (
+    <>
+      <Show when={editing()} keyed>
+        {(what) => <ResearchDialog research={what === "new" ? undefined : { ...what }} />}
+      </Show>
+      <Show when={editingSource()} keyed>
+        {(source) => <SourceDialog source={{ ...source }} />}
+      </Show>
+      <Show when={naming()} keyed>
+        {(what) => <FolderDialog {...what} />}
+      </Show>
+      <Show when={adding()}>{(from) => <AddDialog from={from()} />}</Show>
+    </>
+  );
+}

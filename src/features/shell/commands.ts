@@ -7,14 +7,14 @@ import type { BuildTool } from "../../lib/contracts";
 import type { Command } from "../../ui";
 import { conversation, newThread, openThread } from "../conversation";
 import type { ShellController } from "./controller";
-import { attempt, bookmarks, patchPanels } from "./data";
+import { attempt, bookmarks } from "./data";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
-import { closeTool, openTool, setNarrowPane, showPanel } from "./view";
+import { closeTool, openTool, setNarrowPane, setSidePanel, showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
 
 type Source = (shell: ShellController) => Command[];
@@ -94,7 +94,7 @@ const surfaceCommands: Source = (shell) => {
       () => {
         if (!shown) return showPanel(p.panel);
         setNarrowPane("document");
-        patchPanels({ rightPanel: null });
+        setSidePanel(null);
       },
       { icon: p.icon },
     );

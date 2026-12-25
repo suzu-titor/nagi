@@ -103,8 +103,21 @@ async function look(
   }
 }
 
-/** Goes to a passage in its page, opening the page again if it was closed. */
+let kept: (passage: Passage) => Promise<RevealResult | null> = async () => null;
+/** Research shows a passage in the text it kept, where it has it. Null leaves it to the page. */
+export const onRevealKept = (show: typeof kept) => {
+  kept = show;
+};
+
+/** Goes to a passage: in the text that Research kept, or in its page. */
 export async function reveal(passage: Passage): Promise<RevealResult> {
+  const shown = await kept(passage).catch(() => null);
+  if (shown) stopReveal();
+  return shown ?? revealLive(passage);
+}
+
+/** Goes to a passage in its page, opening the page again if it was closed. */
+export async function revealLive(passage: Passage): Promise<RevealResult> {
   const workspaceId = workspace()?.id;
   if (!workspaceId) return "failed";
   latest += 1;

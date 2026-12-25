@@ -45,6 +45,10 @@ import {
   narrowPane,
   setFocusedSide,
   setNarrowPane,
+  setSidePanel,
+  sidePanel,
+  studying,
+  uncoverPage,
 } from "./view";
 import { isBrowsing } from "./workspaces";
 
@@ -63,7 +67,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
 
   const rightPanel = createMemo<RightPanel>(() => {
     if (!props.shown) return null;
-    if (!narrow()) return panels().rightPanel;
+    if (!narrow()) return sidePanel();
     const open = narrowPane();
     return open === "notebook" || open === "agent" ? open : null;
   });
@@ -138,6 +142,10 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     setFocusedSide("main");
   };
   const toggleSplit = async () => {
+    if (studying()) {
+      uncoverPage();
+      if (splitOn()) return;
+    }
     if (splitOn()) {
       closeSplit();
       return;
@@ -166,11 +174,11 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
 
   const togglePanel = (next: Exclude<RightPanel, null>) => {
     if (narrow()) setNarrowPane(narrowPane() === next ? "document" : next);
-    else patchPanels({ rightPanel: panels().rightPanel === next ? null : next });
+    else setSidePanel(sidePanel() === next ? null : next);
   };
   const closePanel = () => {
     setNarrowPane("document");
-    patchPanels({ rightPanel: null });
+    setSidePanel(null);
   };
   const toggleAsk = () => {
     if (rightPanel() === "agent") closePanel();
@@ -290,7 +298,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         </Show>
         <div class="sh-half-body">
           {/* Native surfaces leave the page when hidden. */}
-          <Show when={showDocument()}>
+          <Show when={showDocument() && !studying()}>
             <BrowserView id={id()} />
           </Show>
         </div>
@@ -332,6 +340,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             onLayout={goToLayout}
             onTrust={props.shell.askTrust}
             onOpenProject={() => void props.shell.openFolder()}
+            research={layout() === "research" ? props.panes.researchList : undefined}
           />
         </Show>
         <Show when={showRail() && !narrow()}>
@@ -349,7 +358,17 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         </Show>
 
         <div class="sh-center" hidden={!showDocument()}>
-          <div class="sh-documents">
+          {/* Research's own work, where the page would be. */}
+          <Show when={props.shown && studying()}>
+            <div class="sh-documents">
+              <section class="sh-half" data-region="document" tabIndex={-1} aria-label="Research">
+                <div class="sh-half-body">
+                  <props.panes.research onBuild={props.shell.continueInBuild} />
+                </div>
+              </section>
+            </div>
+          </Show>
+          <div class="sh-documents" hidden={studying()}>
             <Half side="main" />
             <Show when={showSplit()}>
               <Splitter

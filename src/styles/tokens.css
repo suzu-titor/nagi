@@ -57,6 +57,11 @@
   --marked: #ffe08a;
   --marked-ink: #1f1f1e;
   --marked-edge: #9a6a00;
+  /* The colours someone marks a text with. The words keep their own ink. */
+  --mark-amber: #ffe39a;
+  --mark-green: #c6e9c9;
+  --mark-rose: #fbd0da;
+  --mark-violet: #dfd4f8;
   /* The person's own messages. */
   --said: #ececea;
 
@@ -189,6 +194,10 @@
   --marked: #6b5718;
   --marked-ink: #fff6d9;
   --marked-edge: #d9b54a;
+  --mark-amber: #66521a;
+  --mark-green: #2a5638;
+  --mark-rose: #6e3142;
+  --mark-violet: #5b4070;
   --said: #2b2b2a;
   /* Light letters on a dark page spread, so the same weight reads heavier. */
   --read-weight: 360;

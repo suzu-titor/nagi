@@ -27,6 +27,8 @@ export interface PageAsk {
   action: NoteTarget["action"];
   /** The passage as it read when asked, or empty when the whole page was meant. */
   original: string;
+  /** What could not be part of the question, in whole sentences. Until Nagi closes. */
+  aside?: string | null;
   /** Null until the conversation has taken the question. */
   runId: string | null;
   error: string | null;
@@ -123,31 +125,40 @@ async function send(ask: PageAsk): Promise<void> {
   }
 }
 
-/** Asks about a passage, or about the whole page when it is empty. Returns the ask's id. */
-export function startAsk(note: Note, action: Action, original: string, question = ""): string {
-  const words = original ? REQUESTS.passage : REQUESTS.page;
+function start(
+  noteId: string,
+  action: Action,
+  original: string,
+  text: string,
+  attachments: ContextAttachment[],
+  aside: string | null = null,
+): string {
   const ask: PageAsk = {
     id: crypto.randomUUID(),
-    noteId: note.id,
-    action,
-    original,
-    runId: null,
-    error: null,
-    found: true,
-    settled: false,
-    request: {
-      text: action === "ask" ? question : words[action],
-      attachments: [
-        original ? partOf(note, original) : noteToAttachment(structuredClone(unwrap(note))),
-      ],
-      target: { noteId: note.id, original, action, outcome: "open" },
-    },
+    ...{ noteId, action, original, aside, runId: null, error: null, found: true, settled: false },
+    request: { text, attachments, target: { noteId, original, action, outcome: "open" } },
   };
   fresh.add(ask.id);
   setAsks(asks.length, ask);
   void send(ask);
   return ask.id;
 }
+
+/** Asks about a passage, or about the whole page when it is empty. Returns the ask's id. */
+export function startAsk(note: Note, action: Action, original: string, question = ""): string {
+  const words = original ? REQUESTS.passage : REQUESTS.page;
+  return start(note.id, action, original, action === "ask" ? question : words[action], [
+    original ? partOf(note, original) : noteToAttachment(structuredClone(unwrap(note))),
+  ]);
+}
+
+/** Asks for a summary of other texts, to arrive in this page. `aside` says what was left out. */
+export const startSummary = (
+  note: Note,
+  attachments: ContextAttachment[],
+  text: string,
+  aside: string | null,
+): string => start(note.id, "summary", "", text, attachments, aside);
 
 export const askAgain = (id: string) => {
   const ask = asks.find((a) => a.id === id);

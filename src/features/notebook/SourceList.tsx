@@ -93,7 +93,7 @@ export function SourceList(props: {
                         {sourceTitle(source)}
                       </button>
                       <p class="nb-source-facts">
-                        <span>{siteName(source.url)}</span>
+                        <span>{siteName(source.url) || "Kept in Research"}</span>
                         <span>Captured {when(source.capturedAt)}</span>
                         <Show when={!number()}>
                           <span>Not cited</span>

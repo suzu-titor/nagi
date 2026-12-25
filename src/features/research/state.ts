@@ -279,3 +279,16 @@ export function inOrder(list: readonly Highlight[]): Highlight[] {
   const at = (h: Highlight) => (h.place ? Number(h.place.blockId.replace(/\D/g, "")) : 1e9);
   return [...list].sort((a, b) => at(a) - at(b) || (a.place?.start ?? 0) - (b.place?.start ?? 0));
 }
+
+/* Chosen sources ------------------------------------------------------- */
+
+const [picked, setPicked] = createSignal<readonly string[]>([]);
+/** The sources that are ticked, in the order of the list. */
+export const chosen = (): ResearchSource[] => {
+  const ids = new Set(picked());
+  return sources.filter((s) => ids.has(s.id));
+};
+export const isChosen = (id: string) => picked().includes(id);
+export const choose = (id: string, on = !isChosen(id)) =>
+  setPicked([...picked().filter((p) => p !== id), ...(on ? [id] : [])]);
+export const chooseNone = () => setPicked([]);

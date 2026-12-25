@@ -1,6 +1,7 @@
 import { runtime, session, tabs, workspace } from "../../lib/app-state";
 import type { PageCapture } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
+import { MAX_ATTACHMENTS } from "../notebook/limits";
 import { tabTitle } from "../shell/tab-title";
 import { openTab } from "./reveal";
 import {
@@ -13,7 +14,7 @@ import {
   patchDraft,
   setNotice,
 } from "./state";
-import { contextKey, isSource, MAX_HISTORY_CHARS, MAX_TURN_CHARS } from "./turn";
+import { contextKey, contextText, isSource, MAX_HISTORY_CHARS, MAX_TURN_CHARS } from "./turn";
 import { firstLine } from "./words";
 
 type Scope = PageCapture["scope"];
@@ -373,3 +374,36 @@ export async function comparePages(tabIds: string[]): Promise<ReadResult> {
     () => setNotice("The tabs could not be read.", false, [{ label: "Try again", run: again }]),
   );
 }
+
+/* Texts that were kept earlier ------------------------------------------ */
+
+/**
+ * Shortens kept texts so that all of them go into one message. Short ones leave their room
+ * to the long ones. `alone` is for a message that carries nothing else.
+ */
+export function fitCaptures(
+  captures: PageCapture[],
+  alone = false,
+): { fitted: PageCapture[]; room: number } {
+  const urls = new Set(captures.map((c) => c.source.url));
+  const others = alone
+    ? []
+    : draft().attachments.filter((a) => !(isSource(a) && urls.has(a.source.url)));
+  const taken = others.reduce((n, a) => n + contextText(a).length, alone ? 0 : MAX_HISTORY_CHARS);
+  const room = Math.max(0, MAX_ATTACHMENTS - others.length);
+  const going = captures.slice(0, room);
+  const sizes = going.map((c) => c.blocks.reduce((n, b) => n + b.text.length + ID_CHARS, 0));
+  let left = MAX_TURN_CHARS - SPARE_CHARS - taken;
+  let waiting = going.length;
+  const share = new Map<number, number>();
+  for (const [at, size] of [...sizes.entries()].sort((a, b) => a[1] - b[1])) {
+    const mine = Math.min(size, Math.floor(left / waiting));
+    share.set(at, mine);
+    left -= mine;
+    waiting -= 1;
+  }
+  return { fitted: going.map((c, i) => shorten(c, share.get(i) ?? 0)), room };
+}
+
+/** Puts kept texts into the message with a request, or without one. False when there is no room. */
+export const prepareCaptures = prepare;

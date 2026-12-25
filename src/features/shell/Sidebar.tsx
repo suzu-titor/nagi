@@ -1,4 +1,5 @@
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { type Component, createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { runtime, session, settings, tabs } from "../../lib/app-state";
 import type { Layout, Shortcut, Tab } from "../../lib/contracts";
 import {
@@ -249,8 +250,12 @@ export function Sidebar(props: {
   onLayout: (layout: Layout) => void;
   onTrust: () => void;
   onOpenProject: () => void;
+  /** Research's own list, above the tabs or in their place. */
+  research?: Component;
 }) {
   const [edit, setEdit] = createSignal<SiteEdit | null>(null);
+  const readingList = () =>
+    !!props.research && session.research.id !== null && session.research.list !== "tabs";
   const siteMenu = (at: MouseEvent, site: Shortcut) =>
     openMenu(at, site.title, [
       { label: "Edit", icon: "edit", onSelect: () => setEdit({ list: "pinnedSites", site }) },
@@ -275,7 +280,8 @@ export function Sidebar(props: {
         onOpenProject={props.onOpenProject}
       />
 
-      <div class="sb-scroll">
+      <Show when={props.research}>{(list) => <Dynamic component={list()} />}</Show>
+      <div class="sb-scroll" hidden={readingList()}>
         <Section
           title="Tabs"
           grow

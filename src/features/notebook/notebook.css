@@ -350,6 +350,11 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.nb-aside {
+  margin-bottom: 10px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
 /* Who wrote it, beside its title. A name is never broken: the title gives way. */
 .nb-from {
   flex: 1 0 auto;
