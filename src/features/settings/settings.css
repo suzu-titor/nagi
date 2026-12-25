@@ -208,6 +208,9 @@
 }
 
 /* What sections put between rows ---------------------------------- */
+.se-column .st-note {
+  margin-bottom: 6px;
+}
 .se-empty {
   padding: 10px 0;
   color: var(--ink-3);
@@ -265,6 +268,7 @@
   flex: 1;
   min-width: 0;
   color: var(--ink-3);
+  font-size: var(--text-s);
 }
 
 /* Shortcuts */

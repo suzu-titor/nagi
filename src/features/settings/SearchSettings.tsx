@@ -188,7 +188,7 @@ export function SearchSettings() {
 
   return (
     <>
-      <Group title="Search">
+      <Group title="Search engine">
         <Choice
           label="Search with"
           note="Where words typed in the address field go."

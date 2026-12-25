@@ -44,7 +44,9 @@ pub struct Forwarded(RwLock<HashSet<String>>);
 
 impl Default for Forwarded {
     fn default() -> Self {
-        Self(RwLock::new(DEFAULTS.iter().map(|&c| c.to_owned()).collect()))
+        Self(RwLock::new(
+            DEFAULTS.iter().map(|&c| c.to_owned()).collect(),
+        ))
     }
 }
 
@@ -141,7 +143,10 @@ mod tests {
             name(0x54, true, true, false).as_deref(),
             Some("ctrl+shift+t")
         );
-        assert_eq!(name(9, true, true, false).as_deref(), Some("ctrl+shift+tab"));
+        assert_eq!(
+            name(9, true, true, false).as_deref(),
+            Some("ctrl+shift+tab")
+        );
         assert_eq!(name(0x25, false, false, true).as_deref(), Some("alt+left"));
         assert_eq!(name(0x74, false, false, false).as_deref(), Some("f5"));
         assert_eq!(name(0x75, false, true, false).as_deref(), Some("shift+f6"));

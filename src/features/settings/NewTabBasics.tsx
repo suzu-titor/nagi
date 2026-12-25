@@ -6,7 +6,7 @@ import { Sites } from "./Sites";
 export function NewTabBasics() {
   return (
     <>
-      <Group title="New tab">
+      <Group title="The page">
         <Toggle
           label="Show the time"
           also="clock date"
