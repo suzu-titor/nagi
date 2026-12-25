@@ -1,0 +1,203 @@
+import { createMemo, createUniqueId, For, Match, Show, Switch } from "solid-js";
+import type { Widget } from "../../../lib/prefs/newtab";
+import { FONT_STACKS } from "../../themes/vars";
+import { figures } from "../backdrop";
+import { type ClockOptions, clockOptions, dateText } from "../clock-options";
+import { usePage } from "../context";
+import { createNow, useLocale } from "../now";
+import { dayPassed, hourText, pad, spoken, weekNumber } from "../words";
+
+/** Twelve ticks and hands as fine as a hair. No numbers, no rim. */
+function Dial(props: { now: Date; seconds: boolean; label: string }) {
+  const turn = (part: number) => `rotate(${part * 360} 50 50)`;
+  const hour = () => ((props.now.getHours() % 12) + props.now.getMinutes() / 60) / 12;
+  const minute = () =>
+    (props.now.getMinutes() + (props.seconds ? props.now.getSeconds() / 60 : 0)) / 60;
+  return (
+    <svg class="nt-dial" viewBox="0 0 100 100" role="img" aria-label={props.label}>
+      <For each={Array.from({ length: 12 }, (_, i) => i)}>
+        {(i) => (
+          <line
+            class="nt-tick"
+            data-quarter={i % 3 === 0 ? "" : undefined}
+            x1="50"
+            y1="1.5"
+            x2="50"
+            y2={i % 3 === 0 ? "10" : "7"}
+            transform={turn(i / 12)}
+          />
+        )}
+      </For>
+      <line
+        class="nt-hand"
+        data-hand="hour"
+        x1="50"
+        y1="54"
+        x2="50"
+        y2="24"
+        transform={turn(hour())}
+      />
+      <line
+        class="nt-hand"
+        data-hand="minute"
+        x1="50"
+        y1="56"
+        x2="50"
+        y2="7"
+        transform={turn(minute())}
+      />
+      <Show when={props.seconds}>
+        <line
+          class="nt-hand"
+          data-hand="second"
+          x1="50"
+          y1="60"
+          x2="50"
+          y2="5"
+          transform={turn(props.now.getSeconds() / 60)}
+        />
+      </Show>
+      <circle cx="50" cy="50" r="1.6" />
+    </svg>
+  );
+}
+
+/** One preset's drawing of a moment. The preset chooser shows it small. */
+export function ClockFace(props: {
+  options: ClockOptions;
+  now: Date;
+  hour12: boolean;
+  colour?: string;
+  opacity?: number;
+}) {
+  const options = () => props.options;
+  const stack = () => {
+    const { font } = options();
+    return font === "preset" ? undefined : FONT_STACKS[font];
+  };
+  const hours = () => (options().hours === "system" ? props.hour12 : options().hours === "12");
+  const hour = () => hourText(props.now.getHours(), hours());
+  const minute = () => pad(props.now.getMinutes());
+  const half = () => (props.now.getHours() < 12 ? "am" : "pm");
+  const plain = () => `${hour()}:${minute()}${hours() ? ` ${half()}` : ""}`;
+  const date = () => dateText(props.now, options().dateFormat);
+  const iso = createUniqueId();
+  const Seconds = () => (
+    <Show when={options().seconds}>
+      <span class="nt-seconds">{pad(props.now.getSeconds())}</span>
+    </Show>
+  );
+  const Half = () => (
+    <Show when={hours()}>
+      <span class="nt-half">{half()}</span>
+    </Show>
+  );
+  const Line = () => (
+    <p class="nt-time">
+      <time class="nt-figures" datetime={props.now.toISOString()} id={iso}>
+        {hour()}:{minute()}
+      </time>
+      <span class="nt-small">
+        <Seconds />
+        <Half />
+      </span>
+    </p>
+  );
+  const Under = () => (
+    <Show when={options().date}>
+      <p class="nt-date">{date()}</p>
+    </Show>
+  );
+  return (
+    <div
+      class="nt-face"
+      data-preset={options().preset}
+      data-date={options().date ? "" : undefined}
+      data-font={options().font === "preset" ? undefined : options().font}
+      style={{
+        "--clock-size": options().size,
+        "--clock-font": stack(),
+        "--clock-weight": options().weight || undefined,
+        "--clock-ink": props.colour,
+        "--clock-opacity": props.opacity ?? 1,
+      }}
+    >
+      <Switch
+        fallback={
+          <>
+            <Line />
+            <Under />
+          </>
+        }
+      >
+        <Match when={options().preset === "stacked"}>
+          <time class="nt-figures nt-stack" datetime={props.now.toISOString()}>
+            <span>{pad(Number(hour()))}</span>
+            <span>{minute()}</span>
+          </time>
+          <p class="nt-date">
+            <Seconds /> <Half /> <Show when={options().date}>{date()}</Show>
+          </p>
+        </Match>
+        <Match when={options().preset === "dial"}>
+          <Dial now={props.now} seconds={options().seconds} label={plain()} />
+          <Under />
+        </Match>
+        <Match when={options().preset === "spoken"}>
+          <p class="nt-figures nt-said">
+            <time datetime={props.now.toISOString()}>
+              {spoken(props.now.getHours(), props.now.getMinutes())}
+            </time>
+          </p>
+          <Under />
+        </Match>
+        <Match when={options().preset === "daylight"}>
+          <div class="nt-daylight">
+            <Line />
+            <div
+              class="nt-day-line"
+              role="img"
+              aria-label={`${Math.floor(dayPassed(props.now) * 100)}% of the day has passed`}
+            >
+              <i style={{ width: `${dayPassed(props.now) * 100}%` }} />
+            </div>
+            <Under />
+          </div>
+        </Match>
+        <Match when={options().preset === "ledger"}>
+          <div class="nt-ledger">
+            <Line />
+            <Show when={options().date}>
+              <p class="nt-date">Week {weekNumber(props.now)}</p>
+              <p class="nt-date">{date()}</p>
+            </Show>
+          </div>
+        </Match>
+      </Switch>
+    </div>
+  );
+}
+
+export function Clock(props: { widget: Widget }) {
+  const page = usePage();
+  const locale = useLocale();
+  const options = createMemo(() => clockOptions(props.widget.options));
+  const now = createNow(() => options().seconds);
+  const tone = createMemo(() => {
+    const { color, opacity } = options();
+    if (!color && opacity === 1) return null;
+    const under = page.under();
+    return color ? figures(color, opacity, under) : null;
+  });
+  return (
+    <div class="nt-clock" data-x={options().alignX} data-y={options().alignY}>
+      <ClockFace
+        options={options()}
+        now={now()}
+        hour12={locale().hour12}
+        colour={tone()?.colour}
+        opacity={tone()?.opacity ?? options().opacity}
+      />
+    </div>
+  );
+}

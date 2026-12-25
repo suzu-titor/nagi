@@ -30,9 +30,9 @@ export async function newTab(url = "nagi:newtab") {
   const workspaceId = workspace()?.id;
   if (workspaceId) return add(await call("tab_create", { workspaceId, url }));
 }
-export async function reopenTab() {
+export async function reopenTab(id?: string) {
   const workspaceId = workspace()?.id;
-  if (workspaceId) return add(await call("tab_reopen", { workspaceId }));
+  if (workspaceId) return add(await call("tab_reopen", { workspaceId, id }));
 }
 export async function closeTab(id: string | null = session.activeTabId) {
   if (!id) return;
