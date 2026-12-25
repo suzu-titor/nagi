@@ -218,7 +218,7 @@ export const HOLIDAY: Theme[] = [
       floatInk: "#f8f1e0",
       page: "#f4f4ec",
     },
-    ["#88a9b3", "#c0d2d1", "#f2e4c9"],
+    ["#8fb3cd", "#cbdce5", "#f7e4d6"],
   ),
   // The same card after dark, with the candles lit and berries for what comes and goes.
   theme(

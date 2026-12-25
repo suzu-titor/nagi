@@ -81,7 +81,7 @@ export function drawMoon(canvas: HTMLCanvasElement, size: number, moon: Moon, so
       image.data[o] = 247 * face;
       image.data[o + 1] = 243 * face;
       image.data[o + 2] = 230 * face + 8 * (1 - face);
-      image.data[o + 3] = 255 * edge * (0.055 + 0.945 * lit);
+      image.data[o + 3] = 255 * edge * (0.2 + 0.8 * lit);
     }
   }
   paint.putImageData(image, 0, 0);

@@ -77,7 +77,8 @@ describe("the hour", () => {
   it("puts light words and dark things on at night, and takes them off by day", () => {
     open("2026-06-10T23:30");
     expect(start().dataset.sky).toBe("dark");
-    expect(start().style.getPropertyValue("--page")).toBe("#252322");
+    // The dark theme's page, leaning to the night above it.
+    expect(start().style.getPropertyValue("--page")).toBe("#1a1c24");
     cleanup();
     open("2026-06-10T12:00");
     expect(start().dataset.sky).toBe("light");

@@ -40,6 +40,8 @@ export function Ground(props: { lit: boolean; dark: boolean }) {
         {FIRS.map((f) => (
           <path class="sky-fir" d={FIR} transform={`translate(${f.x} ${f.y}) scale(${f.size})`} />
         ))}
+        {/* The light falls out of the windows: around the house, and close to each pane. */}
+        <circle class="sky-lamp" cx="102" cy="60" r="44" fill="url(#sky-lamp)" />
         <path class="sky-wall" d="M80 48H122V68H80Z" />
         <path class="sky-wall" d="M80 48 93 35 106 48Z" />
         <path class="sky-chimney" d="M110 30H115V40H110Z" />
@@ -47,7 +49,8 @@ export function Ground(props: { lit: boolean; dark: boolean }) {
           class="sky-roof"
           d="M92.4 32.6H120L128 48.6C122 50 114 49.4 106.4 49.2L93 36.4 80.6 49C79 49.4 77.4 49 76.4 48.4Z"
         />
-        <circle class="sky-lamp" cx="102" cy="58" r="40" fill="url(#sky-lamp)" />
+        <circle class="sky-lamp" cx="93" cy="55" r="13" fill="url(#sky-lamp)" />
+        <circle class="sky-lamp" cx="110.7" cy="56" r="13" fill="url(#sky-lamp)" />
         <path class="sky-pane" d="M89.6 51.4H96.4V59H89.6ZM108 53H113.4V59.4H108Z" />
         <path class="sky-bar" d="M93 51.4V59M89.6 55H96.4M110.7 53V59.4" />
       </svg>
