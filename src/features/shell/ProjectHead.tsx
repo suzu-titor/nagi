@@ -1,9 +1,10 @@
 import { Show } from "solid-js";
-import { workspace, workspaces } from "../../lib/app-state";
-import { Button, Icon, openMenu } from "../../ui";
+import { session, workspace, workspaces } from "../../lib/app-state";
+import { Button, Icon, IconButton, openMenu } from "../../ui";
 import { attempt, pickFolder, setTrusted } from "./data";
 import type { ShellActions } from "./types";
 import { isBrowsing } from "./workspaces";
+import { inYouTime, toggleYouTime } from "./you-time";
 
 /** Other projects, most recently used first. Browsing is never one of them. */
 export const otherProjects = () =>
@@ -69,13 +70,25 @@ export function ProjectHead(props: {
 
   return (
     <>
-      <button type="button" class="sb-project" aria-haspopup="menu" onClick={menu}>
-        <span class="sb-label" dir="auto">
-          {workspace()?.name}
-        </span>
-        <Icon name="down" size={14} />
-      </button>
-      <Show when={isBrowsing(workspace())}>
+      <div class="sb-top">
+        <Show when={!inYouTime()} fallback={<h2 class="sb-project">You Time</h2>}>
+          <button type="button" class="sb-project" aria-haspopup="menu" onClick={menu}>
+            <span class="sb-label" dir="auto">
+              {workspace()?.name}
+            </span>
+            <Icon name="down" size={14} />
+          </button>
+        </Show>
+        <Show when={session.layout === "browse"}>
+          <IconButton
+            icon="calm"
+            label={inYouTime() ? "Leave You Time" : "You Time"}
+            pressed={inYouTime()}
+            onClick={() => void toggleYouTime(props.actions)}
+          />
+        </Show>
+      </div>
+      <Show when={isBrowsing(workspace()) && !inYouTime()}>
         <div class="sb-browsing">
           <p>Conversations here are kept until Nagi closes.</p>
           <Button icon="folder" onClick={() => props.onOpenProject()}>

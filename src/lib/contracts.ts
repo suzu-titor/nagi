@@ -110,6 +110,8 @@ export interface SessionState {
   drafts: Record<string, { text: string; baseHash: string }>;
   /** Null leaves the whole width to the conversation. */
   buildTool: BuildTool | null;
+  /** Set while browsing apart from any work. `from` is the project to go back to. */
+  youTime: { from: string | null } | null;
   panels: Record<Layout, PanelState>;
 }
 

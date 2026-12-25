@@ -16,6 +16,7 @@ import type { ShellActions } from "./types";
 import { showPanel, showTalk } from "./view";
 import { frameState } from "./window-frame";
 import { isBrowsing } from "./workspaces";
+import { inYouTime } from "./you-time";
 
 export interface Notice {
   thread: ThreadSummary;
@@ -142,7 +143,11 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
     if (!still()) said = new Map();
     for (const n of unseen) said.set(n.thread.id, n);
     for (const id of said.keys()) if (inSight(id)) said.delete(id);
-    if (unseen.length > 0) say();
+    // In You Time the button in the corner says it. Only what was asked there speaks up.
+    for (const { thread } of said.values()) {
+      if (inYouTime() && thread.workspaceId !== workspace()?.id) said.delete(thread.id);
+    }
+    if (said.size > 0 && unseen.length > 0) say();
     if (away && news.length > 0) {
       const all = new Map([...said, ...news.map((n) => [n.thread.id, n] as const)]);
       await sayThroughWindows([...all.values()]);

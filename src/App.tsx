@@ -46,6 +46,7 @@ import {
   bookmarks,
   CaptionButtons,
   type ConversationPaneProps,
+  endYouTime,
   Greeting,
   missedPassage,
   type NotebookPaneProps,
@@ -143,11 +144,14 @@ const actions: ShellActions = {
   },
   keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
   openWorkspace: async (target) => {
+    // Going to a project any other way ends You Time as well.
+    if (target.path !== null) endYouTime();
     await Promise.all([flushAll(), endPreview()]);
     await openWorkspace(target);
     await freshStart(actions);
   },
   closeWorkspace: async () => {
+    endYouTime();
     await Promise.all([flushAll(), endPreview()]);
     await closeWorkspace();
     setWorkspaces(await call("workspace_list"));

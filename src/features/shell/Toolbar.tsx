@@ -3,10 +3,12 @@ import { sidebarSide, type ToolbarItem } from "../../lib/prefs/frame";
 import { IconButton } from "../../ui";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { AddressField } from "./AddressField";
+import { BackgroundButton } from "./BackgroundButton";
 import type { ShellController } from "./controller";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 import { arrangement } from "./view";
+import { inYouTime } from "./you-time";
 
 type Press = MouseEvent & { currentTarget: HTMLElement };
 
@@ -78,6 +80,9 @@ export function Toolbar(props: {
         onToggleBookmark={() => void props.shell.toggleBookmark()}
       />
       <div class="sh-tools" data-end>
+        <Show when={inYouTime()}>
+          <BackgroundButton actions={props.shell.actions} />
+        </Show>
         <DownloadsButton />
         <Show when={!props.narrow && shown("split")}>
           <IconButton
