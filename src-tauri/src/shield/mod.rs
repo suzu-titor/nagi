@@ -50,7 +50,7 @@ pub struct PageShield {
 
 pub struct Shield {
     data: PathBuf,
-    engine: RwLock<Arc<Compiled>>,
+    engine: RwLock<Option<Arc<Compiled>>>,
     on: AtomicBool,
     ready: AtomicBool,
     sites_off: RwLock<HashSet<String>>,
@@ -64,30 +64,16 @@ struct PageCount {
 }
 
 impl Shield {
+    /// Leaves list loading to the background thread (`start`) so opening the window never waits.
     pub fn open(data: &Path) -> Self {
-        let started = Instant::now();
-        let compiled = load_compiled(data);
-        let ready = compiled.is_some();
-        let engine = compiled.unwrap_or_else(Compiled::builtin);
-        let shield = Self {
+        Self {
             data: data.to_owned(),
-            engine: RwLock::new(Arc::new(engine)),
+            engine: RwLock::new(None),
             on: AtomicBool::new(true),
-            ready: AtomicBool::new(ready),
+            ready: AtomicBool::new(false),
             sites_off: RwLock::new(HashSet::new()),
             pages: RwLock::new(HashMap::new()),
-        };
-        let _ = fs::create_dir_all(lists::shield_dir(data));
-        let ms = started.elapsed().as_millis();
-        if let Ok(mut file) = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(lists::shield_dir(data).join("start.log"))
-        {
-            use std::io::Write;
-            let _ = writeln!(file, "load {ms} ms ready={ready}");
         }
-        shield
     }
 
     pub fn data(&self) -> &Path {
@@ -95,14 +81,26 @@ impl Shield {
     }
 
     pub fn engine(&self) -> Arc<Compiled> {
-        self.engine
+        if let Some(engine) = self
+            .engine
             .read()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .as_ref()
+        {
+            return engine.clone();
+        }
+        let mut slot = self.engine.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(engine) = slot.as_ref() {
+            return engine.clone();
+        }
+        let compiled = load_compiled(&self.data).unwrap_or_else(Compiled::builtin);
+        let arc = Arc::new(compiled);
+        *slot = Some(arc.clone());
+        arc
     }
 
     pub fn set_engine(&self, compiled: Compiled) {
-        *self.engine.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(compiled);
+        *self.engine.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(compiled));
         self.ready.store(true, Ordering::Relaxed);
     }
 
@@ -218,10 +216,18 @@ pub fn start(app: AppHandle) {
         if app_bg.try_state::<Shield>().is_none() {
             return;
         }
-        let _ = lists::update(&data, false);
-        let compiled = rebuild(&data);
+        let _ = fs::create_dir_all(lists::shield_dir(&data));
+        let cached = load_compiled(&data);
+        let had_cache = cached.is_some();
         if let Some(shield) = app_bg.try_state::<Shield>() {
-            shield.set_engine(compiled);
+            shield.set_engine(cached.unwrap_or_else(Compiled::builtin));
+        }
+        let fetched = lists::update(&data, false).unwrap_or(0);
+        if fetched > 0 || !had_cache {
+            let compiled = rebuild(&data);
+            if let Some(shield) = app_bg.try_state::<Shield>() {
+                shield.set_engine(compiled);
+            }
         }
         let ms = started.elapsed().as_millis();
         let _ = fs::OpenOptions::new()
@@ -230,7 +236,11 @@ pub fn start(app: AppHandle) {
             .open(lists::shield_dir(&data).join("start.log"))
             .and_then(|mut file| {
                 use std::io::Write;
-                writeln!(file, "background {ms} ms at {}", now_ms())
+                writeln!(
+                    file,
+                    "background {ms} ms cached={had_cache} fetched={fetched} at {}",
+                    now_ms()
+                )
             });
         let _ = app_bg.emit_to(UI_WEBVIEW, "shield:ready", ());
     });
