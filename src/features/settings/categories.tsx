@@ -1,0 +1,57 @@
+/**
+ * What Settings holds, in order. A feature adds its settings by naming its section
+ * component in the list of its category. A category with no section is not shown.
+ *
+ * Import a section from its own file: its folder's index can lead back here.
+ */
+import type { Component } from "solid-js";
+import { AppsSettings } from "../apps/AppsSettings";
+import { AgentSettings } from "../conversation/AgentSettings";
+import { AiContextSettings } from "../conversation/AiContextSettings";
+import { NewTabSettings } from "../newtab/NewTabSettings";
+import { WritingSettings } from "../notebook/WritingSettings";
+import { LayoutSettings } from "../shell/LayoutSettings";
+import { LookSettings, ThemeSettings } from "../themes";
+import { Downloads } from "./downloads/DownloadList";
+import { GeneralSettings } from "./General";
+import { History } from "./History";
+import { KeyboardSettings } from "./Keyboard";
+import { PerformanceSettings } from "./Performance";
+import { Permissions } from "./Permissions";
+import { PrivacySettings } from "./Privacy";
+import { SearchSettings } from "./SearchSettings";
+import { ShortcutSettings } from "./Shortcuts";
+import { StartScreen } from "./StartScreen";
+import type { CategoryId, ViewId } from "./state";
+
+export interface Category {
+  id: CategoryId;
+  label: string;
+  sections: Component[];
+}
+
+const ALL: Category[] = [
+  { id: "general", label: "General", sections: [GeneralSettings] },
+  { id: "search", label: "Search", sections: [SearchSettings] },
+  { id: "appearance", label: "Appearance", sections: [ThemeSettings, LookSettings, StartScreen] },
+  { id: "layout", label: "Layout", sections: [LayoutSettings] },
+  { id: "newtab", label: "New tab", sections: [NewTabSettings, ShortcutSettings] },
+  { id: "apps", label: "Applications", sections: [AppsSettings] },
+  { id: "privacy", label: "Privacy and security", sections: [PrivacySettings] },
+  { id: "performance", label: "Performance", sections: [PerformanceSettings] },
+  { id: "ai", label: "AI and agents", sections: [AgentSettings, AiContextSettings] },
+  { id: "research", label: "Research and notebooks", sections: [WritingSettings] },
+  { id: "keyboard", label: "Keyboard", sections: [KeyboardSettings] },
+];
+
+export const CATEGORIES = ALL.filter((category) => category.sections.length > 0);
+
+/** Pages of their own inside a category, reached from a row there. */
+export const VIEWS: Record<
+  ViewId,
+  { category: CategoryId; title: string; page: Component<{ openUrl: (url: string) => void }> }
+> = {
+  history: { category: "privacy", title: "History", page: History },
+  permissions: { category: "privacy", title: "Site permissions", page: Permissions },
+  downloads: { category: "general", title: "Downloads", page: Downloads },
+};

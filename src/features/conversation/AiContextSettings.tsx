@@ -5,6 +5,7 @@ import { Button, IconButton } from "../../ui";
 import { Choice, Group, Row, Toggle } from "../settings/parts";
 import { siteUrl } from "../shell/sites";
 import { saveAi, setAccess } from "./read";
+import "./settings.css";
 
 const EVERY = [
   { value: "ask", label: "Add when I ask about them" },

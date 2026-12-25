@@ -582,15 +582,6 @@
   height: 26px;
 }
 
-/* Settings: whether an assistant is there */
-.ag-ready {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-2);
-  font-size: var(--text-s);
-}
-
 /* What "/" offers, on the same glass as every menu */
 .cv-slash {
   position: fixed;
@@ -1059,12 +1050,6 @@ button.cv-page-name:hover {
 }
 .cv-paste textarea {
   width: 100%;
-}
-
-/* In Settings */
-.cv-add-site {
-  display: flex;
-  gap: 8px;
 }
 
 /* Lifts and fills are gone with forced colours, so these boxes get their edge back. */

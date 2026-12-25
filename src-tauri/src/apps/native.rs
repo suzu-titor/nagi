@@ -481,7 +481,8 @@ pub(super) fn install(
                     return Ok(());
                 }
                 if let Some(combo) =
-                    browser::shortcut(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
+                    crate::keys::combo_name(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
+                        .filter(|combo| a.state::<crate::keys::Forwarded>().has(combo))
                 {
                     args.SetHandled(true)?;
                     let _ = a.emit_to(

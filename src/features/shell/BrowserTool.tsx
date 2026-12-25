@@ -4,6 +4,7 @@ import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
 import { NewTab } from "../newtab";
 import { AddressField } from "./AddressField";
 import type { ShellController } from "./controller";
+import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 import { tabTitle } from "./tab-title";
 import type { ShellPanes } from "./types";
@@ -25,11 +26,16 @@ export function BrowserTool(props: { shell: ShellController; panes: ShellPanes }
         onSelect: () => props.shell.selectTab(t.id),
       })),
       "separator",
-      { label: "New tab", icon: "plus", hint: "Ctrl+T", onSelect: () => void props.shell.newTab() },
+      {
+        label: "New tab",
+        icon: "plus",
+        hint: keysOf("newTab"),
+        onSelect: () => void props.shell.newTab(),
+      },
       {
         label: "Close this tab",
         icon: "close",
-        hint: "Ctrl+W",
+        hint: keysOf("closeTab"),
         disabled: !session.activeTabId,
         onSelect: () => props.shell.closeTab(),
       },
@@ -44,14 +50,14 @@ export function BrowserTool(props: { shell: ShellController; panes: ShellPanes }
         <IconButton
           icon="back"
           label="Back"
-          keys="Alt+Left"
+          keys={keysOf("back")}
           disabled={!props.shell.live()?.canGoBack}
           onClick={() => props.shell.onTab("back")}
         />
         <IconButton
           icon="forward"
           label="Forward"
-          keys="Alt+Right"
+          keys={keysOf("forward")}
           disabled={!props.shell.live()?.canGoForward}
           onClick={() => props.shell.onTab("forward")}
         />
@@ -61,7 +67,7 @@ export function BrowserTool(props: { shell: ShellController; panes: ShellPanes }
             <IconButton
               icon="reload"
               label="Reload"
-              keys="Ctrl+R"
+              keys={keysOf("reload")}
               disabled={props.shell.url() === NEW_TAB}
               onClick={() => props.shell.onTab("reload")}
             />

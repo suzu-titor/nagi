@@ -36,6 +36,7 @@ import {
 } from "./panels";
 import { Keep, useSize } from "./parts";
 import { Sidebar } from "./Sidebar";
+import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 import { TabStrip } from "./TabList";
 import { Toolbar } from "./Toolbar";
@@ -244,10 +245,10 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       {
         label: "Search commands",
         icon: "search",
-        hint: "Ctrl+K",
+        hint: keysOf("palette"),
         onSelect: () => props.shell.setPalette(true),
       },
-      { label: "Reopen closed tab", hint: "Ctrl+Shift+T", onSelect: props.shell.reopenTab },
+      { label: "Reopen closed tab", hint: keysOf("reopenTab"), onSelect: props.shell.reopenTab },
       "separator",
       { heading: "Layout" },
       ...LAYOUTS.map((l) => ({
@@ -334,7 +335,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                 icon="close"
                 size={14}
                 label="Close split view"
-                keys="Ctrl+\"
+                keys={keysOf("split")}
                 onClick={closeSplit}
               />
             </Show>

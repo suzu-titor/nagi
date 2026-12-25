@@ -6,10 +6,10 @@ import type { AppEntry, AppState } from "../../lib/commands/apps";
 import type { PermissionRequest } from "../../lib/commands/system";
 import { call, on } from "../../lib/ipc";
 import { APPS, type Apps, type SideApp } from "../../lib/prefs/apps";
-import { modalOpen, showToast } from "../../ui";
+import { showToast } from "../../ui";
 import { saveSection } from "../shell/data";
 import { GUTTER } from "../shell/panels";
-import { runCombo } from "../shell/shortcuts";
+import { bindShortcuts, keysOf, runCombo, shortcutFor } from "../shell/shortcuts";
 import { canAdd, EDGE, moved, panelFit, RAIL, saysUnread } from "./model";
 
 export const apps = (): Apps => settings()?.apps ?? APPS;
@@ -72,7 +72,8 @@ export function setShown(shown: boolean): void {
   if (shown && !apps().items.length) setPanel("add");
   if (shown) return;
   closePanel();
-  showToast("App rail hidden. Ctrl+Alt+0 brings it back.", {
+  const keys = keysOf("appRail");
+  showToast(keys ? `App rail hidden. ${keys} brings it back.` : "App rail hidden.", {
     action: { label: "Undo", run: () => void saveApps({ shown: true }) },
   });
 }
@@ -152,38 +153,19 @@ export async function answer(id: string, allow: boolean, remember: boolean): Pro
   );
 }
 
-/** A digit held with Ctrl+Alt. Zero shows or hides the rail. */
-function digit(n: number): boolean {
-  if (n !== 0) return nthApp(n);
-  setShown(!apps().shown);
-  return true;
-}
-
-function keys(e: KeyboardEvent) {
-  if (!e.ctrlKey || !e.altKey || e.shiftKey || e.metaKey || e.defaultPrevented) return;
-  // Right Alt types characters on many keyboards, and reports the same two keys.
-  if (e.getModifierState("AltGraph") || modalOpen() || !workspace()) return;
-  const n = /^Digit(\d)$/.exec(e.code)?.[1];
-  if (n === undefined || !digit(Number(n))) return;
-  e.preventDefault();
-  e.stopPropagation();
-}
-
 /** A key pressed while an app's page had the keyboard. */
 function fromApp(id: string, combo: string) {
-  const n = /^ctrl\+alt\+(\d)$/.exec(combo)?.[1];
-  if (n !== undefined) {
-    digit(Number(n));
-    return;
-  }
-  if (combo === "ctrl+r" || combo === "f5") return reloadApp(id);
-  if (combo === "alt+left") return void call("apps_back", { id }).catch(() => {});
-  if (combo === "alt+right") return void call("apps_forward", { id }).catch(() => {});
+  const action = shortcutFor(combo);
+  if (action === "reload") return reloadApp(id);
+  if (action === "back") return void call("apps_back", { id }).catch(() => {});
+  if (action === "forward") return void call("apps_forward", { id }).catch(() => {});
+  // The rail's own keys work from a window of its own too.
+  if (action?.startsWith("app")) return void runCombo(combo);
   if (live[id]?.popped) {
-    if (combo === "ctrl+w") popIn(id);
+    if (action === "closeTab") popIn(id);
     return;
   }
-  if (combo === "ctrl+w") {
+  if (action === "closeTab") {
     closePanel();
     void call("browser_focus_ui").catch(() => {});
   } else runCombo(combo);
@@ -274,9 +256,15 @@ export function useApps(options: { openTab: (url: string) => unknown }): void {
       );
     }),
   ];
-  addEventListener("keydown", keys, true);
+  const unbind = bindShortcuts({
+    appRail: () => {
+      if (!workspace()) return false;
+      setShown(!apps().shown);
+    },
+    appNumber: (n) => !!workspace() && nthApp(n),
+  });
   onCleanup(() => {
-    removeEventListener("keydown", keys, true);
+    unbind();
     for (const stop of stops) void stop.then((off) => off());
   });
 }

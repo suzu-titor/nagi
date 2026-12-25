@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For } from "solid-js";
 import type { Side } from "../../lib/prefs/frame";
 import { IconButton, openMenu, useListMotion } from "../../ui";
+import { keysOf, type ShortcutId } from "../shell/shortcuts";
 import { AppMark } from "./AppMark";
 import { appMenu } from "./menu";
 import {
@@ -23,6 +24,12 @@ const PITCH = 40;
 const DRAG_START = 5;
 
 /** The strip of apps. One Tab stop: arrows move along it, Alt+arrows reorder. */
+/** The app's name, with the keys that open it where it has some. */
+function titled(name: string, place: number): string {
+  const keys = place <= 9 ? keysOf(`app${place}` as ShortcutId) : undefined;
+  return keys ? `${name} (${keys})` : name;
+}
+
 export function AppRail(props: { side: Side }) {
   let list!: HTMLDivElement;
   // By id, so that changing an app keeps its button, and with it the keyboard.
@@ -126,7 +133,7 @@ export function AppRail(props: { side: Side }) {
         checked: apps().autoHide,
         onSelect: () => void saveApps({ autoHide: !apps().autoHide }),
       },
-      { label: "Hide the app rail", hint: "Ctrl+Alt+0", onSelect: () => setShown(false) },
+      { label: "Hide the app rail", hint: keysOf("appRail"), onSelect: () => setShown(false) },
     ]);
 
   return (
@@ -170,7 +177,7 @@ export function AppRail(props: { side: Side }) {
                 style={{ translate: shift(index()) ? `0 ${shift(index())}px` : undefined }}
                 aria-label={name()}
                 aria-pressed={openId() === id}
-                title={index() < 9 ? `${name()} (Ctrl+Alt+${index() + 1})` : name()}
+                title={titled(name(), index() + 1)}
                 tabIndex={tabbable() === id ? 0 : -1}
                 onFocus={() => setAt(id)}
                 onClick={() => {
