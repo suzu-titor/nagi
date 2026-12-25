@@ -12,6 +12,7 @@ import { AI, accessFor, type SiteAccess } from "../../lib/prefs/ai";
 import { tabTitle } from "../shell/tab-title";
 import { type About, aboutPage } from "./about";
 import {
+  allRead,
   clearPlaced,
   gather,
   Left,
@@ -344,6 +345,12 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
    */
   async function prepare(): Promise<boolean> {
     if (busy() === "sending") return false;
+    stop();
+    setBusy("sending");
+    const mine = job;
+    const added = await allRead();
+    if (mine === job) setBusy(null);
+    if (!added || mine !== job) return false;
     const wants = need();
     if (!wants) return true;
     const sources = turn().context.filter(isSource);

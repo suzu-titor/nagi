@@ -112,6 +112,35 @@ describe("a question that was typed", () => {
     expect(about(await sent())).toEqual([["page", TIDES]]);
   });
 
+  it("waits for a page added by hand, also when the words do not mention it", async () => {
+    let go = () => {};
+    await open();
+    core.wait = new Promise((done) => {
+      go = done;
+    });
+    core.emit("browser:action", { tabId: "tides", action: "ask" });
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    type("What are the times?");
+    await send();
+    await settle();
+    expect(asked()).toEqual([]);
+    go();
+    expect(about(await sent())).toEqual([["page", TIDES]]);
+  });
+
+  it("sends nothing when a page added by hand can't be read", async () => {
+    await open();
+    core.wait = new Promise((_, fail) => setTimeout(() => fail(new Error("no text")), 200));
+    core.emit("browser:action", { tabId: "tides", action: "ask" });
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    type("What are the times?");
+    await send();
+    await settle();
+    expect(asked()).toEqual([]);
+    expect(box().value).toBe("What are the times?");
+    await screen.findByText(/could not be read/);
+  });
+
   it("goes without the page when it is about something else", async () => {
     await open();
     type("How many people live in Oslo?");

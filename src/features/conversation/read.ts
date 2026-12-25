@@ -196,8 +196,29 @@ export function reader() {
 }
 export type Reader = ReturnType<typeof reader>;
 
+const underWay = new Set<Promise<ReadResult>>();
+/**
+ * Waits for everything the person added by hand that is still being read. False when
+ * some of it could not be added: the conversation says why, and nothing may be sent
+ * as if it were there.
+ */
+export async function allRead(): Promise<boolean> {
+  const results = await Promise.all(underWay);
+  return results.every((r) => r === "added");
+}
+
+function reading(
+  work: (read: Reader) => Promise<ReadResult>,
+  failed: (cause: unknown) => void,
+): Promise<ReadResult> {
+  const result = readOnce(work, failed);
+  underWay.add(result);
+  void result.finally(() => underWay.delete(result));
+  return result;
+}
+
 /** Does one reading, and says why in the conversation when nothing came of it. */
-async function reading(
+async function readOnce(
   work: (read: Reader) => Promise<ReadResult>,
   failed: (cause: unknown) => void,
 ): Promise<ReadResult> {
