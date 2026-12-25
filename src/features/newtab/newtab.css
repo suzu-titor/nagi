@@ -510,6 +510,23 @@
   opacity: 1;
 }
 
+/* Beside a sidebar in a small window, the names and the hint still fit whole.
+   The margin stays as wide as the Customize button that floats in it. */
+@container nt (max-width: 860px) {
+  .nt-wrap {
+    width: calc(100% - 104px);
+  }
+  .nt-search .sh-address input {
+    font-size: var(--text-m);
+  }
+  .nt-sites {
+    gap: 4px;
+  }
+  .nt-site {
+    padding-inline: 0;
+  }
+}
+
 /* Lists, tasks and the note ------------------------------------------ */
 .nt-list,
 .nt-tasks,
@@ -527,7 +544,9 @@
   min-height: 0;
   /* Rows reach past the heading, so their words line up with it. */
   margin: 0 -8px;
+  padding-bottom: 10px;
   overflow: auto;
+  mask-image: linear-gradient(to top, transparent, #000 10px);
 }
 .nt-empty {
   display: flex;

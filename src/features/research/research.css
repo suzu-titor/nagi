@@ -411,6 +411,7 @@
 }
 .rs-work span {
   color: var(--ink-3);
+  text-wrap: pretty;
   font-size: var(--text-s);
 }
 .rs-work strong {
