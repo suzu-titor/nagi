@@ -271,7 +271,7 @@ mod native {
             let _ = item.Kind(&mut kind);
             // Only a submenu may be asked: any other row answers with a null list, which
             // ends the process when it is let go.
-            let children = if kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU && depth < 2 {
+            let children = if kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU && depth < 4 {
                 item.Children()
                     .map(|list| items(&list, depth + 1))
                     .unwrap_or_default()
@@ -320,7 +320,12 @@ mod native {
         } else {
             String::new()
         };
-        let link = flag(|p| target.HasLinkUri(p)).then(|| text(|p| target.LinkUri(p)));
+        let link = flag(|p| target.HasLinkUri(p)).then(|| {
+            text(|p| target.LinkUri(p))
+                .chars()
+                .take(SELECTION)
+                .collect()
+        });
         let token = TOKENS.fetch_add(1, Ordering::Relaxed);
         let mut list = items(&args.MenuItems()?, 0);
         let typed = if list.iter().any(|item| item.name == "spellcheck") {
@@ -357,18 +362,32 @@ mod native {
             tell(app, asked);
             return Ok(());
         };
-        let (app, output) = (app.clone(), stream.clone());
-        sender.CapturePreview(
-            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
-            &stream,
-            &CapturePreviewCompletedHandler::create(Box::new(move |status| {
-                if status.is_ok() {
-                    asked.still = picture(&output);
-                }
-                tell(&app, asked);
-                Ok(())
-            })),
-        )
+        let (app_cb, output) = (app.clone(), stream.clone());
+        let expected = asked.token;
+        let fallback = asked.clone();
+        if sender
+            .CapturePreview(
+                COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
+                &stream,
+                &CapturePreviewCompletedHandler::create(Box::new(move |status| {
+                    let still_current = WAITING.with_borrow(|waiting| {
+                        waiting.as_ref().is_some_and(|w| w.token == expected)
+                    });
+                    if !still_current {
+                        return Ok(());
+                    }
+                    if status.is_ok() {
+                        asked.still = picture(&output);
+                    }
+                    tell(&app_cb, asked);
+                    Ok(())
+                })),
+            )
+            .is_err()
+        {
+            tell(app, fallback);
+        }
+        Ok(())
     }
 
     unsafe fn picture(stream: &IStream) -> Option<String> {

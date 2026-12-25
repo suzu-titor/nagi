@@ -141,12 +141,23 @@ part("page-tools", async ({ run, ui, step }) => {
       await ui.address().fill(`${web.one}/tides.pdf`);
       await ui.address().press("Enter");
       await until(async () => (await tabs()).some((t) => t.url.endsWith(".pdf")), "the PDF");
+      await ui.button("Reload").waitFor();
       await sleep(1_500);
       await page().keyboard.press("Control+f");
       await field().fill("tide");
-      await page()
-        .getByText(/^\d of 3$/)
-        .waitFor();
+      // Its reader may still be opening the file. Enter looks again.
+      const found = page().getByText(/^\d of 3$/);
+      await until(
+        async () => {
+          if (await found.count()) return true;
+          await sleep(1_500);
+          if (await found.count()) return true;
+          await field().press("Enter");
+          return false;
+        },
+        "the words in the PDF",
+        30_000,
+      );
       await field().press("Escape");
     });
 

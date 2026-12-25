@@ -98,6 +98,10 @@
 .ui-menu {
   animation: ui-pop-in var(--t-pop) var(--ease);
 }
+/* A picker's list is a menu too. */
+.ui-select::picker(select) {
+  animation: ui-pop-in var(--t-pop) var(--ease);
+}
 .cv-slash {
   transform-origin: bottom left;
   animation: ui-pop-in var(--t-pop) var(--ease);

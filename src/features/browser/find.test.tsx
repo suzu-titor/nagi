@@ -81,8 +81,15 @@ describe("finding on a page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Match case" }));
     vi.advanceTimersByTime(200);
     expect(sent("browser_find").at(-1)).toEqual({ id: "t", text: "tide", matchCase: true });
+    // Before the page answers (count is still null), Enter tries the search again.
+    const whileWaiting = sent("browser_find").length;
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(sent("browser_find")).toHaveLength(whileWaiting + 1);
     found(0, 0);
     expect(screen.getByRole("status").textContent).toBe("No matches");
+    const before = sent("browser_find").length;
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(sent("browser_find")).toHaveLength(before + 1);
   });
 
   it("gives the page the keyboard back when it closes, and offers the same words again", () => {

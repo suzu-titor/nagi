@@ -48,6 +48,11 @@ const told = new Map<string, string>();
 export async function roundPage(id: string, sheet: Sheet | null): Promise<void> {
   const said = JSON.stringify(sheet);
   if ((told.get(id) ?? "null") === said) return;
-  told.set(id, said);
-  await call("frame_corners", { id, sheet }).catch(() => {});
+  try {
+    await call("frame_corners", { id, sheet });
+    if (sheet === null) told.delete(id);
+    else told.set(id, said);
+  } catch {
+    // Keep the previous record so the next layout tick retries.
+  }
 }

@@ -5,10 +5,21 @@
   --fill-hover: color-mix(in srgb, var(--ink) 12%, transparent);
   --fill-press: color-mix(in srgb, var(--ink) 17%, transparent);
   --menu-pad: 6px;
-  --menu-row: 34px;
+  --menu-row: calc(34px + var(--row-step, 0px));
   --menu-row-radius: calc(var(--radius-menu) - var(--menu-pad));
   --menu-inset: 11px;
   --menu-gap: 13px;
+  /*
+   * The menu's material, read here so that a list which opens inside a dialog, where the
+   * floating colours are the sheet's, is still the same graphite as every other menu.
+   */
+  --menu-fill: var(--float-fill);
+  --menu-ink: var(--float-ink);
+  --menu-ink-2: var(--float-ink-2);
+  --menu-hover: var(--float-hover);
+  --menu-focus: var(--float-focus);
+  --menu-blur: var(--float-blur);
+  --menu-shadow: var(--float-edge), var(--float-shadow);
   /* A drawn tick. Lines made of borders lose their fractions of a pixel. */
   --tick: polygon(4% 53%, 16% 41%, 38% 63%, 84% 12%, 97% 23%, 39% 88%);
 }
@@ -765,25 +776,28 @@
     clip-path: polygon(0 17%, 11% 0, 50% 64%, 89% 0, 100% 17%, 50% 100%);
   }
   .ui-select::picker(select) {
+    --float-ink: var(--menu-ink);
+    --float-hover: var(--menu-hover);
+    --float-focus: var(--menu-focus);
     margin-block: 6px;
-    padding: 6px;
+    padding: var(--menu-pad);
     border: 0;
     border-radius: var(--radius-menu);
     corner-shape: var(--curve);
-    background: var(--float-fill);
+    background: var(--menu-fill);
     color: var(--float-ink);
     font-weight: 400;
-    -webkit-backdrop-filter: var(--float-blur);
-    backdrop-filter: var(--float-blur);
-    box-shadow: var(--float-edge), var(--float-shadow);
+    -webkit-backdrop-filter: var(--menu-blur);
+    backdrop-filter: var(--menu-blur);
+    box-shadow: var(--menu-shadow);
   }
   .ui-select option {
     display: flex;
     align-items: center;
-    gap: 11px;
-    min-height: 34px;
-    padding: 0 16px 0 11px;
-    border-radius: calc(var(--radius-menu) - 6px);
+    gap: var(--menu-gap);
+    min-height: var(--menu-row);
+    padding: 0 16px 0 var(--menu-inset);
+    border-radius: var(--menu-row-radius);
     corner-shape: var(--curve);
     outline: 0;
   }

@@ -36,7 +36,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `everyday.mjs`       | Things kept when closing at once, downloads, site questions, notices about conversations, app windows after a restart | yes               |
 | `page-tools.mjs`     | Finding words on a page, in a split and in a PDF; a size per site, after a restart, by default and cleared            | no runs           |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                       | no runs           |
-| `sheets.mjs`         | Equal gaps and corners in 30 arrangements, pages cut to their sheets at four scales, also while a panel is dragged   | no runs           |
+| `sheets.mjs`         | Equal gaps and corners in 33 arrangements, pages cut to their sheets at four scales, also while a panel is dragged    | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                | it is the subject |
 
 Selectors for the window around the conversation are in `ui.mjs`.

@@ -532,7 +532,7 @@ li[data-showing] blockquote span {
 .nb-layer .cm-tooltip.cm-tooltip-autocomplete.nb-menu {
   position: fixed;
   width: min(300px, calc(100cqi - 16px));
-  padding: 6px;
+  padding: var(--menu-pad);
   background: var(--float-fill);
   color: var(--float-ink);
   animation: none;
@@ -546,10 +546,10 @@ li[data-showing] blockquote span {
 .nb-layer .cm-tooltip.cm-tooltip-autocomplete.nb-menu > ul > li[role="option"] {
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 34px;
-  padding: 0 11px;
-  border-radius: calc(var(--radius-menu) - 6px);
+  gap: var(--menu-gap);
+  height: var(--menu-row);
+  padding: 0 14px 0 var(--menu-inset);
+  border-radius: var(--menu-row-radius);
   corner-shape: var(--curve);
 }
 .nb-layer .cm-tooltip.cm-tooltip-autocomplete.nb-menu > ul > li[aria-selected] {
@@ -576,7 +576,7 @@ li[data-showing] blockquote span {
 }
 .nb-menu-lead {
   flex: none;
-  width: 17px;
+  width: 16px;
 }
 .nb-menu-lead[data-number] {
   border-radius: 5px;
@@ -596,11 +596,11 @@ li[data-showing] blockquote span {
   text-align: center;
 }
 .nb-layer .nb-menu > ul > li.ui-menu-heading {
-  padding: 8px 11px 4px;
+  padding: 8px var(--menu-inset) 4px;
 }
 .nb-menu-rule {
   height: 1px;
-  margin: 6px 11px;
+  margin: var(--menu-pad) var(--menu-inset);
   background: var(--float-line);
 }
 .nb-bar {

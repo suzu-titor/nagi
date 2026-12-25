@@ -308,7 +308,7 @@
   max-width: min(560px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow: auto;
-  padding: 6px;
+  padding: var(--menu-pad);
   border: 0;
   border-radius: var(--radius-menu);
   corner-shape: var(--curve);
@@ -321,10 +321,11 @@
 .sh-suggest-row {
   display: flex;
   align-items: center;
-  gap: 13px;
-  height: 34px;
-  padding: 0 14px 0 11px;
-  border-radius: calc(var(--radius-menu) - 6px);
+  gap: var(--menu-gap);
+  height: var(--menu-row);
+  padding: 0 14px 0 var(--menu-inset);
+  border-radius: var(--menu-row-radius);
+  corner-shape: var(--curve);
   outline: 0;
 }
 .sh-suggest-row .ui-icon {

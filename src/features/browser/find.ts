@@ -73,9 +73,10 @@ export function findStep(tab: string | null | undefined, back: boolean): boolean
   if (!id) return false;
   const find = finds[id];
   if (!find?.text) return openFind(id);
-  // The words just typed are searched first, which already goes to a place.
-  if (waiting.has(id)) search(id);
-  else if (find.count) void call("browser_find_next", { id, back }).catch(() => {});
+  // The words just typed are searched first, which already goes to a place. Words that were not
+  // there, or a search that never answered (such as a PDF still opening), are tried again.
+  if (waiting.has(id) || !find.count) search(id);
+  else void call("browser_find_next", { id, back }).catch(() => {});
   return true;
 }
 

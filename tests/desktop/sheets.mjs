@@ -48,6 +48,7 @@ const app = {
 
 const right = { frame: { sidebar: "right" } };
 const top = { frame: { tabs: "top" } };
+/** The application rail is on the right unless an arrangement says otherwise. */
 const railLeft = { apps: { side: "left" } };
 const withApp = { apps: { items: [{ id: "red", known: null, title: "Red", url: "$page" }] } };
 
@@ -66,7 +67,14 @@ const LAYOUTS = [
   { name: "split in rows", set: { frame: { split: "rows" } }, steps: [split] },
   { name: "split beside ask", wide: true, steps: [split, ask] },
   { name: "rail left", set: railLeft },
+  {
+    name: "rail left with app",
+    set: { apps: { ...railLeft.apps, ...withApp.apps } },
+    steps: [app],
+  },
+  { name: "rail left in build", set: railLeft, steps: [mode("Build"), tool("Changes")] },
   { name: "tabs right", set: right },
+  { name: "tabs right with ask", set: right, steps: [ask] },
   { name: "tabs right and rail left", set: { ...right, ...railLeft }, steps: [ask] },
   { name: "tabs top", set: top },
   { name: "tabs top and ask", set: top, steps: [ask] },
@@ -282,9 +290,13 @@ for (const scale of scales) {
     /** Starts the interface again with these settings, in Browse with one page open. */
     const arrange = async (set = {}) => {
       const filled = JSON.parse(JSON.stringify(set).replaceAll("$page", url));
-      const settings = { ...plain, ...themed(plain) };
+      const settings = {
+        ...plain,
+        ...themed(plain),
+        apps: { ...plain.apps, side: "right" },
+      };
       for (const [section, patch] of Object.entries(filled)) {
-        settings[section] = { ...plain[section], ...patch };
+        settings[section] = { ...settings[section], ...patch };
       }
       await started.invoke("settings_save", { settings });
       // As it was with one page open, whatever the last arrangement left behind.
@@ -382,7 +394,7 @@ const quiet = (ui) =>
 /** The chosen theme, as Settings would save it. */
 function themed(settings) {
   if (look === "light" || look === "dark") return { theme: look };
-  return { theme: "light", look: { ...settings.look, light: look } };
+  return { theme: "light", look: { ...settings.look, lightTheme: look } };
 }
 
 /** Looks at the picture: the desk outside each page, the page inside it, and round corners. */

@@ -586,7 +586,7 @@
 .cv-slash {
   position: fixed;
   z-index: 40;
-  padding: 6px;
+  padding: var(--menu-pad);
   overflow: auto;
   border-radius: var(--radius-menu);
   corner-shape: var(--curve);
@@ -598,17 +598,18 @@
 }
 .cv-slash-head {
   margin: 0;
-  padding: 6px 12px 4px;
+  padding: 8px var(--menu-inset) 4px;
   color: var(--float-ink-2);
   font-size: var(--text-s);
 }
 .cv-slash-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: calc(var(--radius-menu) - 6px);
+  gap: var(--menu-gap);
+  min-height: var(--menu-row);
+  padding: 0 14px 0 var(--menu-inset);
+  border-radius: var(--menu-row-radius);
+  corner-shape: var(--curve);
   cursor: default;
 }
 .cv-slash-row:is(:hover, [aria-selected="true"]) {
