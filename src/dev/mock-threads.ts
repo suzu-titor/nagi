@@ -357,6 +357,15 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
 
   return {
     thread_list: ({ workspaceId }) => summaries(workspaceId),
+    thread_find: ({ query }) => {
+      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      return threads
+        .filter((t) => {
+          const said = JSON.stringify(t.runs.map((r) => [r.text, r.transcript])).toLowerCase();
+          return words.length > 0 && words.every((word) => said.includes(word));
+        })
+        .map((t) => t.thread.id);
+    },
     rail_load: () => ({ projects: looks, threads: summaries(null) }),
     thread_mark: ({ threadId, mark }) => {
       Object.assign(entryOf(threadId).marks, change[mark]);

@@ -160,6 +160,8 @@ export function arrange(
     state: (t: ThreadSummary) => ThreadState;
     /** Other words a conversation is found by, such as its model's name. */
     words?: (t: ThreadSummary) => string;
+    /** Conversations in which the words were written. */
+    written?: ReadonlySet<string>;
   },
 ): RailContent {
   const { filter } = options;
@@ -168,6 +170,7 @@ export function arrange(
   const kept = threads
     .filter((t) => names.has(t.workspaceId) && passes(t, options.state(t), filter))
     .filter((t) => {
+      if (wanted.length > 0 && options.written?.has(t.id)) return true;
       const words = [t.title, names.get(t.workspaceId), t.branch, options.words?.(t)];
       const known = wordsOf(words.join(" "));
       // Found by how a word starts, so "la" finds lamps but not every Claude.

@@ -579,6 +579,46 @@ pub fn list_threads(
     summaries(&store.conn(), agents, Some(workspace_id))
 }
 
+/// The conversations in which all of these words were written, by the person or in a
+/// reply, a helper's included. What tools printed is left out: it would match anything.
+pub fn find_threads(store: &Store, query: &str) -> Result<Vec<String>> {
+    let words: Vec<String> = query
+        .split_whitespace()
+        .filter(|word| word.chars().count() > 1)
+        .take(8)
+        .map(|word| {
+            let plain = word
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            format!("%{plain}%")
+        })
+        .collect();
+    if words.is_empty() {
+        return Ok(Vec::new());
+    }
+    let said = (1..=words.len())
+        .map(|n| {
+            format!(
+                "EXISTS (
+                   SELECT 1 FROM agent_runs r JOIN threads f ON f.id = r.thread_id
+                   WHERE (f.id = t.id OR f.parent_thread_id = t.id) AND (
+                     r.text LIKE ?{n} ESCAPE '\\' OR EXISTS (
+                       SELECT 1 FROM json_each(r.transcript) item
+                       WHERE item.value ->> 'kind' = 'text'
+                         AND item.value ->> 'text' LIKE ?{n} ESCAPE '\\')))"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    let conn = store.conn();
+    let mut find = conn.prepare(&format!(
+        "SELECT t.id FROM threads t WHERE t.parent_thread_id IS NULL AND {said}"
+    ))?;
+    let found = find.query_map(rusqlite::params_from_iter(words), |r| r.get(0))?;
+    Ok(found.collect::<rusqlite::Result<_>>()?)
+}
+
 /// The conversations of one project, or of all projects with a folder. One query
 /// either way.
 pub(super) fn summaries(

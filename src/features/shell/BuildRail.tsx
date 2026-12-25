@@ -1,6 +1,7 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { ThreadSummary, Workspace } from "../../lib/contracts";
+import { call } from "../../lib/ipc";
 import { Icon, openMenu, Segmented, useGlide, useListMotion } from "../../ui";
 import {
   conversation,
@@ -60,8 +61,27 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
   );
   const words = (t: ThreadSummary) =>
     t.provider ? `${PROVIDER[t.provider]} ${modelName(t.provider, t.model) ?? ""}` : "";
+  const [written, setWritten] = createSignal<ReadonlySet<string>>(new Set());
+  // Titles answer at once. What was written inside is asked for when the typing rests.
+  createEffect(() => {
+    const query = search().trim();
+    setWritten(new Set<string>());
+    if (query.length < 2) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      const found = await call("thread_find", { query }).catch(() => null);
+      if (current && found) setWritten(new Set(found));
+    }, 150);
+    onCleanup(() => {
+      current = false;
+      clearTimeout(timer);
+    });
+  });
   const shown = createMemo(() =>
-    arrange(threads(), projects(), { filter: filter(), search: search(), state, words }),
+    arrange(threads(), projects(), {
+      ...{ filter: filter(), search: search(), written: written() },
+      ...{ state, words },
+    }),
   );
   const narrowed = () => search().trim() !== "" || filter() !== "all";
   const isOpen = (id: string) => narrowed() || !lookOf(id)?.folded;

@@ -162,6 +162,9 @@ part(
       const archived = ui.page().getByRole("list", { name: "Archived conversations" });
       await ui.railRow(title.archived, archived).waitFor();
       await run.shot("search finds an archived one");
+      // Words of the reply, which no title has.
+      await search.fill("contact no provider");
+      await ui.railRow(title.archived, archived).waitFor();
       await search.fill("");
 
       await ui

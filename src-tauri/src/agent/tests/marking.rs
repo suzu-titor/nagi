@@ -233,3 +233,30 @@ fn a_project_keeps_its_picture_until_it_leaves() {
     forget(&w.store, &w.agents, &w.project).unwrap();
     assert_eq!(fs::read_dir(w.at("data/logos")).unwrap().count(), 0);
 }
+
+#[test]
+fn a_conversation_is_found_by_what_was_written_in_it() {
+    let world = World::new();
+    let (lead, other) = (world.thread(), world.thread());
+    let helper = world.helper_thread(&lead, None);
+    world.past("a", &lead);
+    world.past("b", &helper);
+    world.past("c", &other);
+    world.sql(
+        r#"UPDATE agent_runs SET text = 'When is the Neap tide?' WHERE id = 'a';
+           UPDATE agent_runs SET transcript =
+             '[{"kind":"text","text":"The \"spring\" tide is 100% higher."},
+               {"kind":"tool","name":"Read","detail":"gauge.txt"}]' WHERE id = 'b';"#,
+    );
+    let find = |words| threads::find_threads(&world.store, words).unwrap();
+    assert_eq!(find("neap"), std::slice::from_ref(&lead));
+    assert_eq!(
+        find("tide SPRING neap"),
+        std::slice::from_ref(&lead),
+        "a helper's words too"
+    );
+    assert_eq!(find("100%"), std::slice::from_ref(&lead));
+    assert!(find("neap_").is_empty());
+    assert!(find("gauge").is_empty(), "not what a tool printed");
+    assert!(find(" a ").is_empty());
+}

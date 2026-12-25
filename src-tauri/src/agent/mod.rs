@@ -384,6 +384,11 @@ pub fn thread_list(
 }
 
 #[tauri::command(async)]
+pub fn thread_find(store: State<'_, Store>, query: String) -> Result<Vec<String>> {
+    threads::find_threads(&store, &query)
+}
+
+#[tauri::command(async)]
 pub fn thread_create(store: State<'_, Store>, workspace_id: String) -> Result<Thread> {
     threads::create_thread(&store, &workspace_id)
 }

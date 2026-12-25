@@ -210,6 +210,7 @@ pub fn run() {
             preview::preview_start,
             preview::preview_stop,
             agent::thread_list,
+            agent::thread_find,
             agent::thread_create,
             agent::thread_open,
             agent::thread_rename,

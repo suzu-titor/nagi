@@ -128,6 +128,7 @@ beforeEach(() => {
     if (command === "thread_list") {
       return structuredClone(threads.filter((t) => t.workspaceId === args.workspaceId));
     }
+    if (command === "thread_find") return args.query === "neap" ? ["lamps"] : [];
     if (command === "thread_mark") {
       Object.assign(threads.find((t) => t.id === args.threadId) ?? {}, marks[args.mark ?? ""]);
     }
@@ -298,6 +299,17 @@ describe("finding a conversation", () => {
     }
     fireEvent.keyDown(field, { key: "Escape" });
     await gone("Dim the lamps");
+  });
+
+  it("finds a conversation by what was written in it", async () => {
+    await open();
+    await row("Show sill times");
+    fireEvent.input(screen.getByLabelText("Search conversations"), {
+      target: { value: "neap" },
+    });
+    expect(await row("Dim the lamps")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show sill times" })).toBeNull();
+    expect(named("thread_find")).toEqual([{ query: "neap" }]);
   });
 
   it("puts pinned conversations first", async () => {

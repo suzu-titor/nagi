@@ -674,6 +674,8 @@ export interface Commands
 
   /** Newest first. Helpers' threads are left out. */
   thread_list: [{ workspaceId: string }, ThreadSummary[]];
+  /** Conversations in which all of these words were written. */
+  thread_find: [{ query: string }, string[]];
   /** Temporary in the browsing workspace, saved everywhere else. */
   thread_create: [{ workspaceId: string }, Thread];
   thread_open: [{ workspaceId: string; threadId: string }, ThreadContent];
