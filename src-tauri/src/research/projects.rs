@@ -42,6 +42,7 @@ pub struct Research {
     pub highlights: i64,
     pub last_read: Option<LastRead>,
     pub archived: bool,
+    pub favorite: bool,
     pub created_at: i64,
     pub updated_at: i64,
     pub opened_at: i64,
@@ -64,7 +65,7 @@ const RESEARCH_SELECT: &str = "SELECT r.id, r.workspace_id, r.title, r.question,
         (SELECT COUNT(*) FROM research_highlights h
           JOIN research_sources s ON s.id = h.source_id
           WHERE s.research_id = r.id AND s.deleted_at IS NULL AND h.deleted_at IS NULL),
-        last.id, last.title
+        last.id, last.title, r.favorite
      FROM research r
      LEFT JOIN notebooks b ON b.id = r.notebook_id AND b.deleted_at IS NULL
      LEFT JOIN research_sources last ON last.id = (
@@ -88,6 +89,7 @@ fn read_research(row: &Row<'_>) -> rusqlite::Result<Research> {
         notebook_id: row.get(5)?,
         thread_id: row.get(6)?,
         archived: row.get(7)?,
+        favorite: row.get(16)?,
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
         opened_at: row.get(10)?,

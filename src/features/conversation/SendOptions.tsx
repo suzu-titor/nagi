@@ -2,6 +2,8 @@ import { Show } from "solid-js";
 import type { AgentProvider } from "../../lib/contracts";
 import { Icon, type MenuItem, openMenu } from "../../ui";
 import {
+  type Choice,
+  type ChoicePatch,
   carryOn,
   choose,
   chosenEffort,
@@ -22,15 +24,21 @@ import {
 import { isActive } from "./turn";
 import { EFFORT } from "./words";
 
+/** A message that is not the one in the open conversation. */
+interface Elsewhere {
+  from: Choice;
+  choose: (patch: ChoicePatch) => void;
+}
+
 /** Every provider with its models, or with why it can't be used for this message. */
-export const providerItems = (): MenuItem[] =>
+export const providerItems = (at: Elsewhere = { from: draft(), choose }): MenuItem[] =>
   (providers() ?? []).flatMap((p) => {
-    const why = whyNot(p, draft().mode);
-    const current = chosenProvider()?.id === p.id;
+    const why = whyNot(p, at.from.mode);
+    const current = chosenProvider(at.from)?.id === p.id;
     const item = (label: string, model: string | null) => ({
       label,
-      checked: current && chosenModel() === model,
-      onSelect: () => choose({ provider: p.id, model }),
+      checked: current && chosenModel(at.from) === model,
+      onSelect: () => at.choose({ provider: p.id, model }),
     });
     return [
       { heading: p.name },
@@ -40,10 +48,12 @@ export const providerItems = (): MenuItem[] =>
     ];
   });
 
-/** Who answers, and with which model. */
-export function ProviderPicker() {
-  const using = chosenProvider;
-  const efforts = () => effortsOf(using(), chosenModel());
+/** Who answers, and with which model. Without `at`, for the open conversation. */
+export function ProviderPicker(props: { at?: Elsewhere }) {
+  const at = (): Elsewhere => props.at ?? { from: draft(), choose };
+  const using = () => chosenProvider(at().from);
+  const effort = () => chosenEffort(at().from);
+  const efforts = () => effortsOf(using(), chosenModel(at().from));
   return (
     <>
       <button
@@ -52,11 +62,11 @@ export function ProviderPicker() {
         aria-haspopup="menu"
         data-waiting={providers() ? undefined : ""}
         disabled={!providers()}
-        onClick={(e) => openMenu(e.currentTarget, "Provider", providerItems())}
+        onClick={(e) => openMenu(e.currentTarget, "Provider", providerItems(at()))}
       >
         <span>
           {using()
-            ? fullName(using() as AgentProvider, chosenModel())
+            ? fullName(using() as AgentProvider, chosenModel(at().from))
             : providers()
               ? "Provider"
               : "Checking…"}
@@ -68,20 +78,20 @@ export function ProviderPicker() {
           type="button"
           class="cv-provider cv-effort"
           aria-haspopup="menu"
-          aria-label={`Effort: ${EFFORT(chosenEffort())}`}
+          aria-label={`Effort: ${EFFORT(effort())}`}
           title="How long it thinks before it answers"
           onClick={(e) =>
             openMenu(e.currentTarget, "Effort", [
               { heading: "Effort" },
-              ...[null, ...efforts()].map((effort) => ({
-                label: EFFORT(effort),
-                checked: chosenEffort() === effort,
-                onSelect: () => choose({ effort }),
+              ...[null, ...efforts()].map((one) => ({
+                label: EFFORT(one),
+                checked: effort() === one,
+                onSelect: () => at().choose({ effort: one }),
               })),
             ])
           }
         >
-          <span>{chosenEffort() ? `${EFFORT(chosenEffort())} effort` : "Effort"}</span>
+          <span>{effort() ? `${EFFORT(effort())} effort` : "Effort"}</span>
           <Icon name="down" size={12} />
         </button>
       </Show>

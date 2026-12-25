@@ -4,6 +4,7 @@ import { Icon, Segmented } from "../../ui";
 import { MiniCover } from "../notebook/library";
 import { notebooks } from "../notebook/pages";
 import { HighlightList } from "./HighlightList";
+import { HomeSide } from "./HomeSide";
 import { goHome, openStart, showList, useResearch } from "./place";
 import { ReadingList } from "./ReadingList";
 import { current } from "./state";
@@ -21,21 +22,12 @@ export function ResearchSide() {
   const book = () => notebooks.find((b) => b.id === current()?.notebookId);
   const at = (view: string) => (session.research.view === view ? "page" : undefined);
   return (
-    <div class="rs-side" data-list={current() ? session.research.list : undefined}>
-      <Show
-        when={current()}
-        fallback={
-          <button
-            type="button"
-            class="rs-place"
-            aria-current={session.research.id ? undefined : at("desk")}
-            onClick={goHome}
-          >
-            <Icon name="research" />
-            <span>Research</span>
-          </button>
-        }
-      >
+    <div
+      class="rs-side"
+      data-home={current() ? undefined : ""}
+      data-list={current() ? session.research.list : undefined}
+    >
+      <Show when={current()} fallback={<HomeSide />}>
         {(research) => (
           <>
             <button type="button" class="rs-up" onClick={goHome}>

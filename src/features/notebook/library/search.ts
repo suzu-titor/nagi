@@ -10,9 +10,19 @@ export interface Found {
 
 const WAIT = 150;
 
+const [wanted, lookFor] = createSignal("");
+
+/** Words the library begins with, when it is opened from a search somewhere else. */
+export { lookFor };
+
 /** Looks through every page of the project a moment after the typing stops. */
 export function createSearch(workspaceId: () => string) {
   const [query, setQuery] = createSignal("");
+  createEffect(() => {
+    if (!wanted()) return;
+    setQuery(wanted());
+    lookFor("");
+  });
   const [found, setFound] = createSignal<Found | null>(null);
   const [failed, setFailed] = createSignal<string | null>(null);
 

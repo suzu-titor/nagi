@@ -2,10 +2,12 @@
 //! and a conversation. Every query is scoped to a workspace, as for notes.
 //! Captured text is data. It is kept, searched and shown, never run.
 mod highlights;
+mod home;
 mod projects;
 mod sources;
 
 pub use highlights::*;
+pub use home::*;
 pub use projects::*;
 pub use sources::*;
 

@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, type JSX, Show } from "solid-js";
+import { type Component, createEffect, createSignal, For, type JSX, on, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { session, settings } from "../../lib/app-state";
 import type { Layout, Shortcut } from "../../lib/contracts";
@@ -14,15 +14,24 @@ import type { ShellActions } from "./types";
 
 function Section(props: {
   title: string;
-  open?: boolean;
+  /** Closed until it is opened. What was chosen by hand counts until this changes. */
+  folded?: boolean;
   grow?: boolean;
   action?: JSX.Element;
   children: JSX.Element;
 }) {
-  const [open, setOpen] = createSignal(props.open ?? true);
+  const [chosen, setChosen] = createSignal<boolean | null>(null);
+  const open = () => chosen() ?? !props.folded;
+  createEffect(
+    on(
+      () => props.folded,
+      () => setChosen(null),
+      { defer: true },
+    ),
+  );
   let body: HTMLDivElement | undefined;
   const toggle = () => {
-    setOpen((v) => !v);
+    setChosen(!open());
     if (body?.isConnected) play(body, [{ opacity: 0 }, { opacity: 1 }], "--t-tab");
   };
   return (
@@ -60,6 +69,8 @@ export function Sidebar(props: {
   const [edit, setEdit] = createSignal<SiteEdit | null>(null);
   const readingList = () =>
     !!props.research && session.research.id !== null && session.research.list !== "tabs";
+  /** The home of Research has lists of its own, so the tabs are one line there. */
+  const folded = () => !!props.research && session.research.id === null;
   const siteMenu = (at: MouseEvent, site: Shortcut) =>
     openMenu(at, site.title, [
       { label: "Edit", icon: "edit", onSelect: () => setEdit({ list: "pinnedSites", site }) },
@@ -89,6 +100,7 @@ export function Sidebar(props: {
         <Show when={!props.tabsAbove}>
           <Section
             title="Tabs"
+            folded={folded()}
             grow
             action={
               <IconButton
@@ -104,6 +116,7 @@ export function Sidebar(props: {
         </Show>
         <Section
           title="Pinned sites"
+          folded={folded()}
           action={
             <IconButton
               icon="plus"

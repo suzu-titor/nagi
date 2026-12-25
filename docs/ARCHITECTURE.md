@@ -280,6 +280,18 @@ apart from the list so that listing never loads it. Highlights name a block and
 offsets in it. When a source is read again, each highlight moves to where its
 words are now. One whose words are gone keeps them and says so.
 
+The home of Research starts from a question. What goes along with it is read when
+it is added, kept with the unsent question (`research_draft`), and shown exactly
+as it will be sent. Asking makes the research, takes those texts in as its
+sources, begins its conversation and sends the question as an ordinary message.
+If any part of that fails before the message, what was made is taken back and the
+question stays in its field. The assistant has no tools there, so it answers from
+what was added and does not search the web.
+
+The pictures of notebooks on the home come from one command,
+`notebook_previews`, which reads the first characters of the page changed last in
+each notebook and nothing else.
+
 Chosen sources go into a message as ordinary attachments, so the same limits,
 labels and preview apply. When they do not all fit, long ones are shortened to
 their first part and the notice says which. A file or a notebook page has no web

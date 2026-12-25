@@ -1,5 +1,5 @@
 import { createResource, For, type JSX, Show } from "solid-js";
-import type { AgentRun, ContextAttachment } from "../../lib/contracts";
+import type { AgentProvider, AgentRun, ContextAttachment, RunMode } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { IconButton } from "../../ui";
 import { siteName } from "../shell/sites";
@@ -9,7 +9,8 @@ import { contextHead, contextKey, contextText, isKept, isSource } from "./turn";
 const size = (n: number) => `${n.toLocaleString()} characters`;
 
 /** Exactly what an item adds to the message, with the lines Nagi puts above it. */
-const text = (item: ContextAttachment) => [...contextHead(item), "", contextText(item)].join("\n");
+export const exactText = (item: ContextAttachment) =>
+  [...contextHead(item), "", contextText(item)].join("\n");
 
 function missing(item: ContextAttachment): string | null {
   if (!isSource(item)) return null;
@@ -45,7 +46,8 @@ const kind = (item: ContextAttachment) => {
   return item.kind === "result" ? "Helper's report" : "File";
 };
 
-function Chip(props: {
+/** One thing that goes along. Its name shows the exact text. */
+export function Chip(props: {
   mark?: string;
   title: string;
   detail: string;
@@ -77,6 +79,42 @@ function Chip(props: {
   );
 }
 
+export const Detail = (props: { children: JSX.Element }) => (
+  <div class="cv-detail">{props.children}</div>
+);
+
+/** Every word that goes out with a message, Nagi's own instructions included. */
+export function ExactText(props: {
+  mode: RunMode;
+  helpers: boolean;
+  provider: AgentProvider | undefined;
+  prompt: string;
+}) {
+  const [rules] = createResource(
+    // Codex has no place for instructions of Nagi's own.
+    () =>
+      props.provider?.id !== "codex" && {
+        mode: props.mode,
+        helpers: props.helpers && !props.provider?.helpersReason,
+        provider: props.provider?.id,
+      },
+    (about) => call("run_rules", about),
+  );
+  return (
+    <Detail>
+      <Show when={rules.error}>
+        <p role="alert">Nagi's fixed instructions could not be shown. They are sent as well.</p>
+      </Show>
+      <Show when={!rules.error && rules()}>
+        <p>Nagi's fixed instructions, sent with every message like this:</p>
+        <pre>{rules()}</pre>
+        <p>Your message, {size(props.prompt.length)}:</p>
+      </Show>
+      <pre>{props.prompt}</pre>
+    </Detail>
+  );
+}
+
 /** Everything the next message carries besides its text. Each item can be read and removed. */
 export function ContextList(props: {
   onOpenUrl: (url: string) => void;
@@ -88,22 +126,10 @@ export function ContextList(props: {
   open: string | null;
   onToggle: (key: string) => void;
 }) {
-  const [rules] = createResource(
-    // Codex has no place for instructions of Nagi's own.
-    () =>
-      props.exact &&
-      chosenProvider()?.id !== "codex" && {
-        mode: draft().mode,
-        helpers: draft().helpers && !chosenProvider()?.helpersReason,
-        provider: chosenProvider()?.id,
-      },
-    (about) => call("run_rules", about),
-  );
   const listed = () => turn().context.filter((item) => contextKey(item) !== props.above);
   const any = () => turn().earlier.length + listed().length > 0;
   const shown = () => turn().context.find((item) => contextKey(item) === props.open);
 
-  const Detail = (p: { children: JSX.Element }) => <div class="cv-detail">{p.children}</div>;
   const earlierTitle = (list: AgentRun[]) =>
     list.length === 1 ? "1 earlier message" : `${list.length} earlier messages`;
 
@@ -166,7 +192,7 @@ export function ContextList(props: {
         {(item) => (
           <Detail>
             <p>
-              {kind(item())}. {size(text(item()).length)}, for{" "}
+              {kind(item())}. {size(exactText(item()).length)}, for{" "}
               {chosenProvider()?.name ?? "the provider"}.{" "}
               <Show when={pageOf(item())}>
                 {(url) => (
@@ -177,7 +203,7 @@ export function ContextList(props: {
               </Show>
             </p>
             <Show when={missing(item())}>{(what) => <p>{what()}</p>}</Show>
-            <pre>{text(item())}</pre>
+            <pre>{exactText(item())}</pre>
           </Detail>
         )}
       </Show>
@@ -187,17 +213,12 @@ export function ContextList(props: {
         </p>
       </Show>
       <Show when={props.exact}>
-        <Detail>
-          <Show when={rules.error}>
-            <p role="alert">Nagi's fixed instructions could not be shown. They are sent as well.</p>
-          </Show>
-          <Show when={!rules.error && rules()}>
-            <p>Nagi's fixed instructions, sent with every message like this:</p>
-            <pre>{rules()}</pre>
-            <p>Your message, {size(turn().characters)}:</p>
-          </Show>
-          <pre>{turn().prompt}</pre>
-        </Detail>
+        <ExactText
+          mode={draft().mode}
+          helpers={draft().helpers}
+          provider={chosenProvider()}
+          prompt={turn().prompt}
+        />
       </Show>
     </>
   );

@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,reading,research,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,reading,research,home,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -26,6 +26,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `modes.mjs`          | Browse, Research and Build with conversations of their own: list, filter, restart, copy, move, research, Build task   | yes               |
 | `reading.mjs`        | Asking without Git or trust, typed questions, pages with every question, sites turned off, PDFs, citations, two tabs  | yes               |
 | `research.mjs`       | Collecting pages and files, highlights, asking across sources, a cited summary, side by side, a brief, and a restart  | yes               |
+| `home.mjs`           | Starting research from a question with tabs, a file and a notebook, notebook pictures, View all, an unsent question   | yes               |
 | `delegation.mjs`     | Simultaneous permission questions, cancelled helpers, one helper at a time, approving every change to a file          | yes               |
 | `review.mjs`         | Stale and overlapping changes, the project left alone                                                                 | yes               |
 | `restart.mjs`        | A CLI that reports tools, noise, crashes, sign-out, a killed app, settled and archived conversations                  | yes               |

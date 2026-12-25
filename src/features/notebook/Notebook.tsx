@@ -94,7 +94,8 @@ export function Notebook(props: {
     on(
       () => session.openNotebookId,
       (id, before) => {
-        if (!!id === !!before) return;
+        // Behind something else nobody sees it, and it must be whole when it is brought forward.
+        if (!!id === !!before || !root.getClientRects().length) return;
         const next = root.querySelector(id ? ".nb-open" : ".nb-library");
         const from = id ? { opacity: 0, translate: "0 10px" } : { opacity: 0, scale: "1.02" };
         const to = { opacity: 1, translate: "0 0", scale: "1" };

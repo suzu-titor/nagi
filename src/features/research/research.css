@@ -59,7 +59,6 @@
   flex: 1 1 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  max-width: 720px;
   min-height: 272px;
   border-radius: 6px 8px 8px 6px;
 }
@@ -186,17 +185,157 @@
   outline-offset: 7px;
 }
 
-/* Nothing yet: a question in the middle of the page, with room around it */
-.rs-home[data-empty] {
-  gap: 72px;
-  max-width: 760px;
-  padding-top: max(36px, 17vh);
+/* The question, and the notebooks under it: one axis, and one measure */
+.rs-home {
+  --measure: 720px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 52px;
+  max-width: calc(var(--measure) + 96px);
+  padding-top: clamp(40px, 11vh, 120px);
 }
-.rs-home[data-empty] .rs-lead {
-  align-items: center;
-}
-.rs-home[data-empty] .rs-question {
+.rs-begin h1 {
+  margin-bottom: 22px;
+  font: 500 34px / 1.15 var(--font-serif);
+  letter-spacing: -0.02em;
+  text-align: center;
   text-wrap: balance;
+}
+.rs-question-box {
+  --hang: 16px;
+}
+.rs-question-box .cv-box {
+  padding: 14px;
+  border-radius: 22px;
+}
+.rs-question-box textarea {
+  min-height: 78px;
+  font-size: 16px;
+}
+/* What will be sent can be read without Ask leaving the window. */
+.rs-question-box .cv-detail pre {
+  max-height: 120px;
+}
+.rs-reading {
+  color: var(--ink-3);
+}
+.rs-recent > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.rs-recent h2 {
+  font-size: var(--text-l);
+  font-weight: 600;
+}
+.rs-more {
+  border-radius: 6px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.rs-more:hover {
+  color: var(--ink);
+}
+.rs-recent ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px;
+}
+.rs-recent li:nth-child(4) {
+  display: none;
+}
+.rs-out {
+  position: relative;
+  min-width: 0;
+}
+.rs-out-open {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-s);
+  outline-offset: 8px;
+  text-align: left;
+}
+.rs-out-open :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rs-out-open strong {
+  margin-top: 16px;
+  font: 500 var(--serif-m) / 1.3 var(--font-serif);
+}
+.rs-out > .rs-out-open strong {
+  padding-right: 26px;
+}
+.rs-out-open small {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.rs-out > .ui-icon-button {
+  position: absolute;
+  right: -5px;
+  bottom: 19px;
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+.rs-out:is(:hover, :focus-within) > .ui-icon-button {
+  opacity: 1;
+}
+.rs-recent[data-all] ul {
+  row-gap: 36px;
+}
+.rs-recent[data-all] li {
+  display: block;
+}
+.rs-home[data-shelf] {
+  gap: 28px;
+  padding-top: 48px;
+}
+.rs-find {
+  width: 220px;
+  height: 34px;
+  padding: 0 12px;
+}
+.rs-first-book {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  width: auto;
+  margin: 0 auto;
+}
+.rs-first-book .out {
+  width: 176px;
+}
+@container research (max-width: 560px) {
+  .rs-recent ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rs-recent:not([data-all]) li:nth-child(3) {
+    display: none;
+  }
+}
+@container research (min-width: 1120px) {
+  .rs-home {
+    --measure: 960px;
+  }
+  .rs-begin {
+    width: 720px;
+    margin: 0 auto;
+  }
+  .rs-recent ul {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .rs-recent li:nth-child(4) {
+    display: block;
+  }
+}
+.rs-home[data-empty] {
+  padding-top: max(40px, 20vh);
 }
 
 /* The shelf: books that stand on one line */
@@ -855,6 +994,37 @@
   color: var(--ink);
   box-shadow: var(--lift-small);
 }
+/* No research is open: the lists have the room, and the tabs under them a line. */
+.rs-side[data-home] {
+  flex: 1 1 0;
+}
+.rs-side[data-home] > .rs-place {
+  flex: none;
+  min-height: 32px;
+  padding-block: 0;
+}
+.rs-side[data-home] + .sb-scroll {
+  flex: 0 1 auto;
+  gap: 0;
+  max-height: 60%;
+}
+.rs-side[data-home] + .sb-scroll > .sb-section[data-grow] {
+  flex: 0 1 auto;
+}
+.rs-lately {
+  flex: 1;
+  min-height: 0;
+  margin: 14px -2px 0;
+  padding: 0 2px 8px;
+  overflow: hidden auto;
+}
+.rs-lately h2 {
+  padding: 0 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+  line-height: 28px;
+}
 .rs-side > .ui-segmented {
   margin: 8px 0 4px;
 }
@@ -1337,6 +1507,9 @@
   }
 }
 @container research (width < 460px) {
+  .rs-question-box .cv-bar {
+    flex-wrap: wrap;
+  }
   .rs-spread {
     grid-template-columns: 1fr;
   }
