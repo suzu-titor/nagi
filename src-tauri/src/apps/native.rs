@@ -345,6 +345,8 @@ pub(super) fn install(
             &mut token,
         )?;
         let (a, i) = (app.clone(), id.clone());
+        let course = browser::Course::follow(&core)?;
+        let going = course.clone();
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 if let Some(args) = args {
@@ -357,6 +359,7 @@ pub(super) fn install(
                         return args.SetCancel(true);
                     }
                     crate::site::cancel_prompts_for_tab(&a, &i);
+                    going.begins(&args)?;
                     update(&a, &i, instance, |p| {
                         p.state.loading = true;
                         p.state.error = None;
@@ -391,9 +394,9 @@ pub(super) fn install(
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
                 if let Some(args) = args {
-                    let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
-                    args.WebErrorStatus(&mut status)?;
-                    let error = browser::page_error(status);
+                    let Some(error) = course.ends(&args)? else {
+                        return Ok(());
+                    };
                     update(&a, &i, instance, |p| {
                         p.state.loading = false;
                         // A failed one has Nagi's own words to show instead.

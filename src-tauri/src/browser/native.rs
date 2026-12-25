@@ -4,6 +4,7 @@ use crate::error::{Result, Unread};
 use super::tools::{heard_zoom, note_zoom, zoom_for};
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use std::{cell::Cell, rc::Rc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{
     Foundation::S_FALSE,
@@ -650,8 +651,64 @@ fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
         _ => error("navigation", "This page could not load."),
     }
 }
+/// The navigation a page is on. WebView2 also reports the end of one that was left for another,
+/// after the other has begun, and its trouble is not the new page's.
+#[derive(Clone, Default)]
+pub(crate) struct Course(Rc<Cell<(u64, bool)>>);
+
+impl Course {
+    pub(crate) unsafe fn follow(core: &ICoreWebView2) -> windows_core::Result<Self> {
+        let course = Self::default();
+        let on = course.clone();
+        core.add_ContentLoading(
+            &ContentLoadingEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut id = 0;
+                    args.NavigationId(&mut id)?;
+                    on.arrived(id);
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        Ok(course)
+    }
+    pub(crate) unsafe fn begins(
+        &self,
+        args: &ICoreWebView2NavigationStartingEventArgs,
+    ) -> windows_core::Result<()> {
+        let mut id = 0;
+        args.NavigationId(&mut id)?;
+        self.set_out(id);
+        Ok(())
+    }
+    /// Nothing when this is about a page that was left. Otherwise what to say, if anything:
+    /// a page that is there stays there, even if the rest of it never came.
+    pub(crate) unsafe fn ends(
+        &self,
+        args: &ICoreWebView2NavigationCompletedEventArgs,
+    ) -> windows_core::Result<Option<Option<Value>>> {
+        let (mut id, mut status) = (0, COREWEBVIEW2_WEB_ERROR_STATUS::default());
+        args.NavigationId(&mut id)?;
+        args.WebErrorStatus(&mut status)?;
+        Ok(self.outcome(id, status))
+    }
+    fn set_out(&self, id: u64) {
+        self.0.set((id, false));
+    }
+    fn arrived(&self, id: u64) {
+        if self.0.get().0 == id {
+            self.0.set((id, true));
+        }
+    }
+    fn outcome(&self, id: u64, status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Option<Value>> {
+        let (now, there) = self.0.get();
+        let broken_off = there && status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
+        (now == id).then(|| if broken_off { None } else { page_error(status) })
+    }
+}
 /// What to say when a page did not load, or nothing when it did or was only interrupted.
-pub(crate) fn page_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Value> {
+fn page_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Value> {
     (!matches!(
         status,
         COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN
@@ -1020,6 +1077,8 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             );
         }
         let (handle, tab) = (app.clone(), id.clone());
+        let course = Course::follow(&core)?;
+        let going = course.clone();
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 if let Some(a) = args {
@@ -1035,6 +1094,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         return Ok(());
                     };
                     crate::site::cancel_prompts_for_tab(&handle, &tab);
+                    going.begins(&a)?;
                     update_instance(&handle, &tab, instance, |p| {
                         p.loading = true;
                         p.error = None;
@@ -1093,6 +1153,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     if web_url(&take_pwstr(uri)).is_err() {
                         return Ok(());
                     }
+                    let Some(trouble) = course.ends(&a)? else {
+                        return Ok(());
+                    };
                     let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                     a.WebErrorStatus(&mut status)?;
                     let mut scroll = 0.;
@@ -1103,14 +1166,8 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                             succeeded = true;
                             scroll = std::mem::take(&mut p.restore);
                             p.returning = (scroll > 0.).then(|| Instant::now() + RETURNING);
-                        } else if !matches!(
-                            status,
-                            COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
-                                // The empty page behind a password prompt.
-                                | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED
-                                | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED
-                        ) {
-                            p.error = Some(navigation_error(status))
+                        } else if trouble.is_some() {
+                            p.error = trouble;
                         }
                     });
                     if succeeded {
@@ -1175,6 +1232,24 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_end_of_a_page_that_was_left_says_nothing_about_the_next() {
+        let aborted = COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
+        let course = Course::default();
+        course.set_out(1);
+        course.arrived(1);
+        course.set_out(2);
+        assert_eq!(course.outcome(1, aborted), None);
+        // The new one is on its own.
+        assert!(course.outcome(2, aborted).unwrap().is_some());
+        // Once it is there, an image that never came does not take it away.
+        course.arrived(2);
+        assert_eq!(course.outcome(2, aborted), Some(None));
+        assert_eq!(
+            course.outcome(2, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN),
+            Some(None)
+        );
+    }
     #[test]
     fn capped_stream_reader_enforces_hard_limit() {
         unsafe {
