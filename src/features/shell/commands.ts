@@ -150,7 +150,7 @@ const conversationCommands: Source = (shell) => [
     detail: t.origin ? layoutOf(t.origin).label : "Earlier",
     icon: "agent" as const,
     run: () => {
-      void attempt("Couldn't open that conversation", () => openThread(t.id)).then(shell.askNagi);
+      void shell.askAfter(() => attempt("Couldn't open that conversation", () => openThread(t.id)));
     },
   })),
 ];

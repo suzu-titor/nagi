@@ -286,11 +286,23 @@ mod tests {
             })
             .unwrap();
         assert_eq!(texture, "cloth");
-        let thread: String = store
+        let thread: (String, Option<String>) = store
             .conn()
-            .query_row("SELECT title FROM threads WHERE id = 't'", [], |r| r.get(0))
+            .query_row(
+                "SELECT title, origin FROM threads WHERE id = 't'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
-        assert_eq!(thread, "Old one");
+        assert_eq!(thread.0, "Old one");
+        assert_eq!(thread.1, None);
+        let favorite: i64 = store
+            .conn()
+            .query_row("SELECT favorite FROM notebooks WHERE id = 'b1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(favorite, 0);
         store
             .conn()
             .query_row("SELECT COUNT(*) FROM research", [], |r| r.get::<_, i64>(0))

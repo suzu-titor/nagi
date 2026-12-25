@@ -196,7 +196,13 @@ export function useThreadActions(list: {
             },
           ]
         : []),
-      { label: "Delete", icon: "trash", hint: "Delete", onSelect: () => askDelete(t) },
+      {
+        label: "Delete",
+        icon: "trash",
+        danger: true,
+        hint: "Delete",
+        onSelect: () => askDelete(t),
+      },
     ];
     openMenu(at, t.title, items);
   };

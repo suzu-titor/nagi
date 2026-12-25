@@ -6,7 +6,7 @@ import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useAppear } 
 import { panel as appPanel, apps, dockWidth } from "../apps";
 import { RAIL } from "../apps/model";
 import { createGitSummary } from "../build";
-import { conversation, focusComposer, threadId } from "../conversation";
+import { conversation, focusComposer, startTask, threadId } from "../conversation";
 import { look } from "../themes/appearance";
 import { BrowserTool, shownPage } from "./BrowserTool";
 import { BuildHead } from "./BuildHead";
@@ -208,7 +208,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
                   onTrust={props.shell.askTrust}
                   onBuild={() => {
                     showTalk();
-                    focusComposer();
+                    void startTask().then(focusComposer);
                   }}
                   onPreview={previewProposal}
                 />

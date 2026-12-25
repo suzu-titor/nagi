@@ -1,6 +1,6 @@
 /** Starts a research from a question: its title, its sources, and the message that is sent. */
 import { unwrap } from "solid-js/store";
-import { workspace } from "../../lib/app-state";
+import { session, workspace } from "../../lib/app-state";
 import type { Chosen, Research, ResearchSource } from "../../lib/commands/research";
 import type { Thread } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
@@ -107,7 +107,7 @@ export async function begin(): Promise<boolean> {
       ...{ workspaceId, title: titleFrom(text, chosen), question: text.slice(0, 2_000) },
       ...{ color, symbol, texture },
     });
-    let thread: Thread;
+    let thread: Thread | undefined;
     let sources: ResearchSource[];
     try {
       sources = await addChosen(research);
@@ -116,6 +116,9 @@ export async function begin(): Promise<boolean> {
     } catch (cause) {
       // The question is still in its field. Half a research would only be in the way.
       const { id, notebookId } = research;
+      if (thread) {
+        await call("thread_delete", { threadId: thread.id }).catch(() => {});
+      }
       await call("research_delete", { workspaceId, id }).catch(() => {});
       if (notebookId) {
         await call("notebook_delete", { workspaceId, id: notebookId }).catch(() => {});
@@ -127,6 +130,8 @@ export async function begin(): Promise<boolean> {
     if (threadId() !== thread.id) await openThread(thread.id);
     showPanel("agent");
     const { fitted, said } = await gather(sources, true);
+    // Switching modes while sources were read must never transfer or submit the question elsewhere.
+    if (session.layout !== "research" || threadId() !== thread.id) return false;
     // From here it is a message like any other: what keeps it from going is said beside it.
     const whole = !fitted.length || prepareCaptures(fitted, "");
     patchDraft({ mode: "ask", text, ...(provider ? { provider, model, effort } : {}) });

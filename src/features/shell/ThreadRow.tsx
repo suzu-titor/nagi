@@ -28,7 +28,12 @@ export interface RowAction {
 
 /** Where a conversation is from, as a small sign with its name. */
 export const OriginMark = (props: { origin: Origin }) => (
-  <span class="tk-mark" title={`From ${layoutOf(props.origin).label}`}>
+  <span
+    class="tk-mark"
+    role="img"
+    aria-label={`From ${layoutOf(props.origin).label}`}
+    title={`From ${layoutOf(props.origin).label}`}
+  >
     <Icon name={layoutOf(props.origin).icon} size={12} />
   </span>
 );

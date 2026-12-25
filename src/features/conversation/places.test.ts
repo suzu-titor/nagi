@@ -236,4 +236,31 @@ describe("rights belong to the message, not to the mode", () => {
     expect(written).not.toContain("work");
     expect(named("agent_start")).toEqual([]);
   });
+
+  it("Build from this on a Browse visitor open in Build creates a Build conversation instead of mutating the visitor", async () => {
+    put("page", "browse");
+    setSession("layout", "build");
+    await state.openThread("page");
+    expect(state.draft().mode).toBe("ask");
+    state.prepareBuild([{ kind: "note", id: "n2", title: "Brief", content: "Do it", sources: [] }]);
+    // Visitor stays untouched in Ask until startTask makes a new Build thread.
+    expect(state.draft().mode).toBe("ask");
+    await state.startTask();
+    await shows("made-1");
+    expect(named("thread_create")).toEqual([{ workspaceId: "w1", origin: "build" }]);
+    expect(state.draft()).toMatchObject({ mode: "build", attachments: [{ id: "n2" }] });
+    await state.flushDraft();
+    expect(named("thread_save_draft").map((a) => a.threadId)).not.toContain("page");
+  });
+
+  it("an earlier unfiled conversation returns to Ask after one Build message", async () => {
+    put("old", null);
+    setSession("layout", "build");
+    await state.openThread("old");
+    expect(state.draft().mode).toBe("ask");
+    state.patchDraft({ mode: "build", text: "One edit" });
+    await state.send();
+    expect(named("agent_start")).toHaveLength(1);
+    expect(state.draft().mode).toBe("ask");
+  });
 });

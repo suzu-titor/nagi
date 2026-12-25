@@ -718,7 +718,7 @@ function clearSent(
     // From here on this conversation belongs with one provider until the person changes it.
     ...(now.provider ? {} : used),
     // Building was chosen for that one message. Only Build's own conversations go on with it.
-    ...(origin === "browse" || origin === "research" ? { mode: "ask" as const } : {}),
+    ...(origin !== "build" ? { mode: "ask" as const } : {}),
   };
   if (shown) setConversation("open", "draft", next);
   queueDraft(id, next);
@@ -878,8 +878,10 @@ let prepared: { items: ContextAttachment[]; fresh: boolean } | null = null;
  * it at once. Anywhere else it waits for `startTask`, so the conversation there stays as it is.
  */
 export function prepareBuild(items: ContextAttachment[], { fresh = false } = {}): void {
-  if (here() === "build" && !fresh) intoRequest(items);
-  else prepared = { items, fresh };
+  const ownBuild =
+    here() === "build" && (!threadId() || conversation.open?.thread.origin === "build");
+  if (ownBuild && !fresh) intoRequest(items);
+  else prepared = { items, fresh: fresh || !ownBuild };
 }
 /** Takes out what was prepared, for whoever has to ask for a project first. */
 export function takePrepared(): ContextAttachment[] {

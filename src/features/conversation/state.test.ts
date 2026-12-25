@@ -553,7 +553,7 @@ describe("sending", () => {
 
   it("leaves a page that was not sent out of a build made from something else", async () => {
     const draft = emptyDraft({ attachments: [page("S1", ["Unrelated."])] });
-    core.threads.set("a", content("a", { draft }));
+    core.threads.set("a", content("a", { draft, thread: { ...thread("a"), origin: "build" } }));
     setSession("talks", "build", "threadId", "a");
     setSession("layout", "build");
     await vi.waitFor(() => expect(state.threadId()).toBe("a"));

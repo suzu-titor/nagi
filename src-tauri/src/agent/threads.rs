@@ -723,7 +723,8 @@ pub fn list_threads(
 /// The conversations in which all of these words were written, by the person or in a
 /// reply, a helper's included. What tools printed is left out: it would match anything.
 pub fn find_threads(store: &Store, query: &str) -> Result<Vec<String>> {
-    let words: Vec<String> = query
+    let bounded: String = query.chars().take(500).collect();
+    let words: Vec<String> = bounded
         .split_whitespace()
         .filter(|word| word.chars().count() > 1)
         .take(8)
@@ -754,7 +755,7 @@ pub fn find_threads(store: &Store, query: &str) -> Result<Vec<String>> {
         .join(" AND ");
     let conn = store.conn();
     let mut find = conn.prepare(&format!(
-        "SELECT t.id FROM threads t WHERE t.parent_thread_id IS NULL AND {said}"
+        "SELECT t.id FROM threads t WHERE t.parent_thread_id IS NULL AND {said} LIMIT 200"
     ))?;
     let found = find.query_map(rusqlite::params_from_iter(words), |r| r.get(0))?;
     Ok(found.collect::<rusqlite::Result<_>>()?)
@@ -949,16 +950,14 @@ pub fn open_thread(
         .prepare("SELECT * FROM threads WHERE parent_thread_id = ?1 ORDER BY created_at, rowid")?
         .query_map([&thread.id], thread_from_row)?
         .collect::<rusqlite::Result<_>>()?;
+    let can_default_build = matches!(thread.origin, Some(Origin::Build)) && !thread.temporary;
+    let mut parsed_draft = parse_draft(&draft, if can_default_build { "build" } else { "ask" });
+    // Opening a Browse, Research or Earlier conversation never grants coding mode by itself.
+    if !can_default_build {
+        parsed_draft.mode = "ask".into();
+    }
     Ok(ThreadContent {
-        // A draft that does not say what it is for never builds by itself, except where
-        // building is what the conversation was made for.
-        draft: parse_draft(
-            &draft,
-            match thread.origin {
-                Some(Origin::Build) if !thread.temporary => "build",
-                _ => "ask",
-            },
-        ),
+        draft: parsed_draft,
         copied_from,
         runs: load_runs(&conn, agents, &thread.id)?,
         helpers: helpers

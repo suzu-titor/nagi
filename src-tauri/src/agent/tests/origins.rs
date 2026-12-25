@@ -281,3 +281,27 @@ fn a_copy_outlives_the_conversation_it_came_from_and_may_go_into_a_project() {
     assert!(shown.copied_from.is_none());
     assert_eq!(shown.runs.len(), 1);
 }
+
+#[test]
+fn opening_a_non_build_conversation_forces_ask_even_if_draft_was_saved_as_build() {
+    let w = World::new();
+    for origin in [Browse, Research] {
+        let t = threads::create_thread(&w.store, &w.project, origin)
+            .unwrap()
+            .id;
+        let mut draft = threads::ThreadDraft::empty("build");
+        draft.text = "Saved while picking build".into();
+        threads::save_draft(&w.store, &t, &draft).unwrap();
+        let opened = w.shown(&t);
+        assert_eq!(opened.draft.mode, "ask");
+        assert_eq!(opened.draft.text, "Saved while picking build");
+    }
+    // An unfiled Earlier conversation also opens in Ask.
+    let earlier = threads::create_thread(&w.store, &w.project, Browse)
+        .unwrap()
+        .id;
+    threads::set_origin(&w.store, &earlier, None).unwrap();
+    let draft = threads::ThreadDraft::empty("build");
+    threads::save_draft(&w.store, &earlier, &draft).unwrap();
+    assert_eq!(w.shown(&earlier).draft.mode, "ask");
+}

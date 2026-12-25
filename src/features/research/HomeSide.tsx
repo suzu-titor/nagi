@@ -95,7 +95,7 @@ export function HomeSide() {
             <For each={recent()}>{(r) => <RecentResearch research={r} />}</For>
           </ul>
         </Show>
-        <h2 id="rs-talks">Recent conversations</h2>
+        <h2>Recent conversations</h2>
         <RecentConversations origin="research" limit={5} onOpen={() => showPanel("agent")} />
       </div>
     </>
