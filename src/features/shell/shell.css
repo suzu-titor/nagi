@@ -389,6 +389,8 @@
 .sh-shield-count {
   position: absolute;
   right: 7px;
+  /* Figures stand high in their line. */
+  translate: 0 1px;
   color: var(--ink-3);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
