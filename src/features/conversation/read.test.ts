@@ -65,7 +65,6 @@ const live = (id: string, patch: Partial<TabRuntime> = {}) => ({
     live: true,
     audible: false,
     zoom: 1,
-    pdf: false,
     error: null,
   },
   ...patch,

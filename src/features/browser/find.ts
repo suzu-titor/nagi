@@ -3,9 +3,7 @@
  * this keeps what each tab looks for and how far it has come.
  */
 import { createStore } from "solid-js/store";
-import { runtime } from "../../lib/app-state";
 import { call, on } from "../../lib/ipc";
-import { showToast } from "../../ui";
 import { pageInSight } from "./on-screen";
 
 export interface Finding {
@@ -59,11 +57,6 @@ export function lookFor(id: string, change: Partial<Pick<Finding, "text" | "matc
 export function openFind(tab: string | null | undefined): boolean {
   const id = pageInSight(tab);
   if (!id) return false;
-  if (runtime[id]?.pdf) {
-    void call("browser_focus", { id }).catch(() => {});
-    showToast("PDFs have their own search. Press Ctrl+F again to open it.");
-    return true;
-  }
   const open = finds[id];
   if (open) {
     setFinds(id, "asked", (n) => n + 1);

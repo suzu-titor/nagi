@@ -114,8 +114,6 @@ export interface TabRuntime {
   audible: boolean;
   /** 1 is the size the site made it. */
   zoom: number;
-  /** A PDF, which WebView2 shows, searches and zooms itself. */
-  pdf: boolean;
   error: { code: string; message: string } | null;
 }
 

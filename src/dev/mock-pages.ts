@@ -133,7 +133,6 @@ export function pageHandlers(tabs: () => Tab[], onScreen: string) {
       live: true,
       audible: false,
       zoom: 1,
-      pdf: false,
       error: null,
     };
     live.set(tab.id, page);

@@ -118,7 +118,6 @@ class Core {
         live: true,
         audible: false,
         zoom: 1,
-        pdf: false,
         error: null,
       },
     };

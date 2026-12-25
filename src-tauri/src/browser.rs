@@ -274,7 +274,8 @@ struct Runtime {
     audible: bool,
     /// 1 is the size the site made it.
     zoom: f64,
-    /// WebView2 shows these itself, with its own way to search them.
+    /// WebView2 shows these itself, and answers the keys for finding and zooming in them.
+    #[serde(skip)]
     pdf: bool,
     error: Option<Value>,
     #[serde(skip)]
