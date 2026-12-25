@@ -55,7 +55,7 @@ export function Greeting(props: {
     }
     void attempt("Couldn't load recent notes and bookmarks", async () => {
       const [noteLists, markLists] = await Promise.all([
-        Promise.all(from.map((w) => call("note_list", { workspaceId: w.id }))),
+        Promise.all(from.map((w) => call("note_list", { workspaceId: w.id, notebookId: null }))),
         Promise.all(
           [null, ...from.map((w) => w.id)].map((id) => call("bookmark_list", { workspaceId: id })),
         ),
@@ -87,6 +87,7 @@ export function Greeting(props: {
       if (!target) return undefined;
       await attempt("Couldn't open that note", async () => {
         await props.actions.openWorkspace(target);
+        setSession("openNotebookId", note.notebookId);
         setSession("openNoteId", note.id);
         setSession("layout", "research");
         setSession("panels", "research", "rightPanel", "notebook");
@@ -104,6 +105,9 @@ export function Greeting(props: {
       });
       return undefined;
     });
+
+  /** The one place for reading and asking that belongs to no project. */
+  const browse = () => enter(() => call("workspace_browsing"));
 
   const forget = async (target: Workspace) => {
     const done = await attempt(`Couldn't remove ${target.name}`, async () => {
@@ -157,8 +161,8 @@ export function Greeting(props: {
             fallback={
               <>
                 <p>
-                  Open a project folder and Nagi keeps its tabs, notes, code and assistant
-                  conversations together, ready for when you come back.
+                  Open a project folder and Nagi keeps its tabs, notes, code and conversations
+                  together, ready for when you come back.
                 </p>
                 <div class="gr-buttons">
                   <Button kind="primary" disabled={busy()} onClick={() => void enter(pickFolder)}>
@@ -166,6 +170,9 @@ export function Greeting(props: {
                   </Button>
                   <Button disabled={busy()} onClick={() => void enter(createSample)}>
                     Try a sample project
+                  </Button>
+                  <Button kind="quiet" disabled={busy()} onClick={() => void browse()}>
+                    Browse without a project
                   </Button>
                 </div>
               </>
@@ -182,6 +189,9 @@ export function Greeting(props: {
                   </Button>
                   <Button disabled={busy()} onClick={() => void enter(pickFolder)}>
                     Open folder
+                  </Button>
+                  <Button kind="quiet" disabled={busy()} onClick={() => void browse()}>
+                    Browse without a project
                   </Button>
                 </div>
               </>

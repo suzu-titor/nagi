@@ -1,0 +1,450 @@
+import { createComputed, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import { setOverlays } from "../lib/app-state";
+
+/**
+ * The movements CSS cannot do by itself: leaving, gliding and closing up.
+ * Nothing here delays an action or runs while the window is idle. Durations and
+ * distances come from the tokens in styles/motion.css.
+ */
+
+export const reducedMotion = () =>
+  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const token = (name: string) =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+export function duration(name: string): number {
+  const value = token(name);
+  const number = Number.parseFloat(value);
+  if (!Number.isFinite(number)) return 0;
+  return value.endsWith("ms") ? number : number * 1000;
+}
+
+const MOVES = ["transform", "translate", "scale", "rotate"];
+
+/** With reduced motion only the fade is left. */
+function still(frames: Keyframe[]): Keyframe[] {
+  return frames.map((frame) =>
+    Object.fromEntries(Object.entries(frame).filter(([key]) => !MOVES.includes(key))),
+  );
+}
+
+/** Plays a movement on an element. Returns nothing where the browser cannot animate. */
+export function play(
+  el: Element,
+  frames: Keyframe[],
+  time: string,
+  options: KeyframeAnimationOptions & { ease?: string } = {},
+): Animation | undefined {
+  if (typeof el.animate !== "function") return undefined;
+  const reduced = reducedMotion();
+  const ms = duration(reduced ? "--t-fade" : time);
+  if (!ms) return undefined;
+  const { ease = "--ease-out", ...rest } = options;
+  return el.animate(reduced ? still(frames) : frames, {
+    duration: ms,
+    easing: token(ease) || "ease-out",
+    ...rest,
+  });
+}
+
+/** While this is above zero, something is on its way out and native pages hold still. */
+const [leaving, setLeaving] = createSignal(0);
+export const settling = () => leaving() > 0;
+
+/** Ids and hooks that would make the copy answer for the real thing. */
+const HOOKS = [
+  "id",
+  "role",
+  "aria-label",
+  "aria-labelledby",
+  "autofocus",
+  "data-region",
+  "data-page",
+  "data-tab",
+  "data-thread",
+  "data-book",
+  "data-value",
+  "data-row",
+  "data-open",
+];
+
+/** A copy that only looks like the element: not reachable, not findable. */
+function ghostOf(el: HTMLElement): HTMLElement {
+  let copy = el.cloneNode(true) as HTMLElement;
+  if (copy.tagName === "DIALOG") {
+    // A second <dialog> would be a second dialog to anyone looking for one.
+    const plain = document.createElement("div");
+    for (const a of copy.attributes) plain.setAttribute(a.name, a.value);
+    plain.append(...copy.childNodes);
+    copy = plain;
+  }
+  for (const node of [copy, ...copy.querySelectorAll("*")]) {
+    for (const hook of HOOKS) node.removeAttribute(hook);
+  }
+  const typed = el.querySelectorAll<HTMLInputElement>("input, textarea");
+  copy.querySelectorAll<HTMLInputElement>("input, textarea").forEach((field, i) => {
+    field.value = typed[i]?.value ?? "";
+  });
+  copy.inert = true;
+  copy.setAttribute("aria-hidden", "true");
+  copy.dataset.leaving = "";
+  return copy;
+}
+
+/** Puts the copy's scrolled areas where the original's were. Needs the copy on the page. */
+function keepScroll(from: Element, to: Element) {
+  const sources = [from, ...from.querySelectorAll("*")];
+  const copies = [to, ...to.querySelectorAll("*")];
+  sources.forEach((source, i) => {
+    const copy = copies[i];
+    if (copy && source.scrollTop) copy.scrollTop = source.scrollTop;
+  });
+}
+
+const boxStyle = (box: DOMRect) => ({
+  position: "fixed",
+  left: `${box.left}px`,
+  top: `${box.top}px`,
+  width: `${box.width}px`,
+  height: `${box.height}px`,
+  margin: "0",
+  "max-width": "none",
+  "max-height": "none",
+  "pointer-events": "none",
+});
+
+function place(el: HTMLElement, styles: Record<string, string>) {
+  for (const [key, value] of Object.entries(styles)) el.style.setProperty(key, value);
+}
+
+/** Runs once, when the movement ends or is cut short, even if frames stop coming. */
+function after(animation: Animation, done: () => void) {
+  let ran = false;
+  const once = () => {
+    if (ran) return;
+    ran = true;
+    clearTimeout(timer);
+    done();
+  };
+  const timer = setTimeout(once, Number(animation.effect?.getTiming().duration ?? 0) + 120);
+  animation.finished.then(once, once);
+  return once;
+}
+
+/**
+ * Shows an element on its way out, as a copy. The real one goes at once, so
+ * closing never waits. `overlay` keeps native pages out of the way until the
+ * copy has gone, since they would draw over it.
+ */
+export function leave(
+  el: HTMLElement,
+  to: Keyframe | Keyframe[],
+  options: { time?: string; overlay?: boolean; ease?: string; origin?: string } = {},
+): void {
+  if (typeof el.animate !== "function" || !el.isConnected) return;
+  // Start from wherever an interrupted entrance had got to.
+  const now = getComputedStyle(el);
+  const from = {
+    opacity: now.opacity,
+    transform: now.transform,
+    translate: now.translate,
+    scale: now.scale,
+  };
+  for (const running of el.getAnimations()) running.cancel();
+  const box = el.getBoundingClientRect();
+  if (!box.width || !box.height) return;
+  const behind =
+    el.tagName === "DIALOG" ? getComputedStyle(el, "::backdrop").backgroundColor : undefined;
+
+  const copy = ghostOf(el);
+  place(copy, {
+    ...boxStyle(box),
+    "z-index": "70",
+    "transform-origin": options.origin ?? now.transformOrigin,
+  });
+  let veil: HTMLElement | undefined;
+  if (behind) {
+    veil = document.createElement("div");
+    veil.dataset.leaving = "";
+    veil.setAttribute("aria-hidden", "true");
+    place(veil, {
+      position: "fixed",
+      inset: "0",
+      "z-index": "69",
+      background: behind,
+      "pointer-events": "none",
+    });
+    document.body.append(veil);
+  }
+  document.body.append(copy);
+  keepScroll(el, copy);
+
+  const time = options.time ?? "--t-pop-out";
+  const animation = play(copy, [from, ...[to].flat()], time, {
+    ease: options.ease ?? "--ease-in",
+    fill: "forwards",
+  });
+  if (!animation) {
+    copy.remove();
+    veil?.remove();
+    return;
+  }
+  if (veil) play(veil, [{ opacity: 1 }, { opacity: 0 }], time, { fill: "forwards" });
+  if (options.overlay) setOverlays((n) => n + 1);
+  after(animation, () => {
+    copy.remove();
+    veil?.remove();
+    if (options.overlay) setOverlays((n) => Math.max(0, n - 1));
+  });
+}
+
+/** The panel copies on their way out, so one that comes straight back starts from there. */
+const panels = new Map<string, { inner: HTMLElement; done: () => void }>();
+
+/**
+ * A native page is placed by measuring, so a panel holding one must not move:
+ * the page would be put wherever the panel happened to be.
+ */
+const holdsPage = (el: Element) => el.querySelector(".browser-pane") !== null;
+
+function slideAway(el: HTMLElement, edge: "left" | "right") {
+  if (typeof el.animate !== "function" || !el.isConnected || holdsPage(el)) return;
+  const box = el.getBoundingClientRect();
+  if (!box.width || !box.height) return;
+  const clip = document.createElement("div");
+  clip.dataset.leaving = "";
+  clip.setAttribute("aria-hidden", "true");
+  place(clip, { ...boxStyle(box), overflow: "hidden", "z-index": "40" });
+  const inner = ghostOf(el);
+  inner.hidden = false;
+  place(inner, { width: "100%", height: "100%" });
+  clip.append(inner);
+  (el.closest(".sh") ?? document.body).append(clip);
+  keepScroll(el, inner);
+
+  const away = `${edge === "left" ? "-" : ""}100% 0`;
+  const animation = play(
+    inner,
+    [
+      { translate: "0 0", opacity: 1 },
+      { translate: away, opacity: 0 },
+    ],
+    "--t-side-out",
+    { ease: "--ease", fill: "forwards" },
+  );
+  if (!animation) {
+    clip.remove();
+    return;
+  }
+  setLeaving((n) => n + 1);
+  const done = after(animation, () => {
+    clip.remove();
+    if (panels.get(edge)?.inner === inner) panels.delete(edge);
+    setLeaving((n) => Math.max(0, n - 1));
+  });
+  panels.set(edge, { inner, done });
+}
+
+function slideIn(el: HTMLElement, edge: "left" | "right") {
+  if (holdsPage(el)) {
+    play(el, [{ opacity: 0 }, { opacity: 1 }], "--t-side");
+    return;
+  }
+  const interrupted = panels.get(edge);
+  const from = interrupted
+    ? {
+        translate: getComputedStyle(interrupted.inner).translate,
+        opacity: getComputedStyle(interrupted.inner).opacity,
+      }
+    : { translate: `${edge === "left" ? "-" : ""}100% 0`, opacity: 0.4 };
+  interrupted?.done();
+  play(el, [from, { translate: "0 0", opacity: 1 }], "--t-side");
+}
+
+/**
+ * A side panel slides in and out. The layout changes at once, so the page beside
+ * a panel that is opening makes room first. A closing panel slides out before the
+ * page grows over where it was.
+ */
+export function panelMotion(panel: {
+  open: () => boolean;
+  /** False while the whole layout is off screen, which is not a panel closing. */
+  active: () => boolean;
+  el: () => HTMLElement | null | undefined;
+  edge: "left" | "right";
+}): void {
+  let was: boolean | undefined;
+  let wasActive = false;
+  // Before the DOM changes, while a closing panel still has its size.
+  createComputed(() => {
+    const open = panel.open();
+    const active = panel.active();
+    if (was && !open && active) {
+      const el = panel.el();
+      if (el) slideAway(el, panel.edge);
+    }
+  });
+  createEffect(() => {
+    const open = panel.open();
+    const active = panel.active();
+    if (open && was === false && active && wasActive) {
+      const el = panel.el();
+      if (el) slideIn(el, panel.edge);
+    }
+    was = open;
+    wasActive = active;
+  });
+}
+
+/**
+ * The selected look travels from the old choice to the new one. The copy lives
+ * only while it moves, so it takes its colours from whatever the theme says now.
+ */
+export function glide(from: HTMLElement, to: HTMLElement): void {
+  const parent = to.parentElement;
+  if (!parent || typeof to.animate !== "function" || reducedMotion()) return;
+  // A glide cut short carries on from where it had got to.
+  const running = parent.querySelector<HTMLElement>(":scope > * > .ui-glide");
+  const start = (running ?? from).getBoundingClientRect();
+  running?.parentElement?.removeAttribute("data-glide-to");
+  running?.remove();
+
+  parent.setAttribute("data-glide", "");
+  const look = getComputedStyle(to);
+  const pill = document.createElement("span");
+  pill.className = "ui-glide";
+  pill.setAttribute("aria-hidden", "true");
+  place(pill, {
+    background: look.backgroundColor,
+    "box-shadow": look.boxShadow,
+    "border-radius": look.borderRadius,
+    "corner-shape": look.getPropertyValue("corner-shape"),
+  });
+  to.setAttribute("data-glide-to", "");
+  to.append(pill);
+  const end = pill.getBoundingClientRect();
+  const animation = end.width
+    ? play(
+        pill,
+        [
+          {
+            transform: `translate(${start.left - end.left}px, ${start.top - end.top}px) scale(${start.width / end.width}, ${start.height / end.height})`,
+          },
+          { transform: "none" },
+        ],
+        "--t-tab",
+        { ease: "--ease-spring" },
+      )
+    : undefined;
+  const clear = () => {
+    pill.remove();
+    if (parent.querySelector(":scope > * > .ui-glide")) return;
+    to.removeAttribute("data-glide-to");
+    parent.removeAttribute("data-glide");
+  };
+  if (animation) after(animation, clear);
+  else clear();
+}
+
+/** Glides the selection inside `root` each time `selected` changes. */
+export function useGlide(
+  root: () => HTMLElement | undefined,
+  selected: () => unknown,
+  find: string,
+): void {
+  let last: HTMLElement | null = null;
+  const current = () => root()?.querySelector<HTMLElement>(find) ?? null;
+  createEffect(
+    on(selected, () => {
+      const next = current();
+      if (last && next && last !== next && last.isConnected && last.parentElement) {
+        if (last.parentElement === next.parentElement) glide(last, next);
+      }
+      last = next;
+    }),
+  );
+}
+
+/**
+ * Rows that join a list fade in, and the rows after them make room by sliding.
+ * A row that leaves lets the rest close up. Only membership counts: dragging and
+ * reordering move rows their own way.
+ */
+export function useListMotion(list: () => HTMLElement): void {
+  onMount(() => {
+    const el = list();
+    if (typeof MutationObserver !== "function" || typeof el.animate !== "function") return;
+    let places = new Map<Element, number>();
+    const read = () => {
+      const top = el.offsetTop;
+      return new Map([...el.children].map((row) => [row, (row as HTMLElement).offsetTop - top]));
+    };
+    places = read();
+    const watcher = new MutationObserver(() => {
+      const before = places;
+      places = read();
+      const survivors = [...places.keys()].filter((row) => before.has(row));
+      // A whole new list, such as another project's, simply appears.
+      if (!survivors.length) return;
+      const changed = survivors.length !== before.size || survivors.length !== places.size;
+      if (!changed) return;
+      for (const [row, top] of places) {
+        const old = before.get(row);
+        if (old === undefined) {
+          play(
+            row,
+            [
+              { opacity: 0, translate: "0 -8px" },
+              { opacity: 1, translate: "0 0" },
+            ],
+            "--t-tab",
+          );
+        } else if (old !== top) {
+          play(row, [{ translate: `0 ${old - top}px` }, { translate: "0 0" }], "--t-tab");
+        }
+      }
+    });
+    watcher.observe(el, { childList: true });
+    // Sizes change without rows changing, so the places are read again then.
+    const sized = new ResizeObserver(() => {
+      places = read();
+    });
+    sized.observe(el);
+    onCleanup(() => {
+      watcher.disconnect();
+      sized.disconnect();
+    });
+  });
+}
+
+/** Plays when `key` changes after the first time, for content swapped in place. */
+export function useSwapIn(
+  el: () => Element | null | undefined,
+  key: () => unknown,
+  frames: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }],
+  time = "--t-tab",
+): void {
+  createEffect(
+    on(
+      key,
+      () => {
+        const target = el();
+        if (target) play(target, frames, time);
+      },
+      { defer: true },
+    ),
+  );
+}
+
+/** Applies a change of theme as a short crossfade of the interface. */
+export function crossfade(update: () => void): void {
+  if (typeof document.startViewTransition !== "function" || document.hidden) {
+    update();
+    return;
+  }
+  const transition = document.startViewTransition(update);
+  // Skipped or interrupted, the change has still been made.
+  transition.ready.catch(() => {});
+  transition.finished.catch(() => {});
+}

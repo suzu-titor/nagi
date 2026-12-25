@@ -24,6 +24,10 @@
 .mk-page p {
   margin-top: 14px;
 }
+.mk-page mark {
+  background: #ffe08a;
+  color: inherit;
+}
 .mk-page small {
   position: absolute;
   top: 10px;
@@ -41,43 +45,6 @@
 .mk-curve path:first-child {
   stroke: #ccc;
   stroke-width: 1;
-}
-.mk-notes {
-  padding: 8px 14px;
-  overflow: auto;
-}
-.mk-notes article + article {
-  margin-top: 18px;
-}
-.mk-notes h3 {
-  font-size: 13px;
-  font-weight: 600;
-}
-.mk-notes p {
-  margin-top: 3px;
-  color: var(--ink-2);
-}
-.mk-agent {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 14px 14px;
-  line-height: 1.55;
-}
-.mk-ask {
-  margin-bottom: 12px;
-  padding: 8px 11px;
-  border-radius: 8px;
-  background: var(--hover);
-}
-.mk-agent textarea {
-  height: 72px;
-  padding: 9px 11px;
-  resize: none;
-  border: 1px solid var(--control-line);
-  border-radius: 8px;
-  background: var(--raised);
 }
 .mk-files li {
   height: 28px;

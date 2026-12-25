@@ -1,0 +1,190 @@
+/**
+ * The command palette, one short list per subject. To add commands, write a
+ * function that returns them and put it in `shellCommands`.
+ */
+import { runtime, session, workspaces } from "../../lib/app-state";
+import type { BuildTool } from "../../lib/contracts";
+import type { Command } from "../../ui";
+import { conversation, newThread, openThread } from "../conversation";
+import type { ShellController } from "./controller";
+import { attempt, bookmarks, patchPanels } from "./data";
+import { LAYOUTS } from "./layouts";
+import { askMove, canMove } from "./move";
+import { goToLayout } from "./navigate";
+import { siteName } from "./sites";
+import { tabTitle } from "./tab-title";
+import { TOOLS } from "./tools";
+import { closeTool, openTool, setNarrowPane, showPanel } from "./view";
+import { isBrowsing } from "./workspaces";
+
+type Source = (shell: ShellController) => Command[];
+
+const action = (
+  id: string,
+  label: string,
+  run: () => void,
+  extra: Partial<Command> = {},
+): Command => ({ id, group: "Actions", label, run, ...extra });
+
+const tabCommands: Source = (shell) =>
+  shell.sorted().map((t) => ({
+    id: t.id,
+    group: "Tabs",
+    label: tabTitle(t),
+    detail: siteName(runtime[t.id]?.url ?? t.url),
+    icon: "browse" as const,
+    run: () => shell.selectTab(t.id),
+  }));
+
+const pageCommands: Source = (shell) => [
+  action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: "Ctrl+T" }),
+  action("reopen", "Reopen closed tab", shell.reopenTab, { icon: "reload", keys: "Ctrl+Shift+T" }),
+  ...(shell.building()
+    ? []
+    : [
+        action(
+          "split",
+          shell.split.isOn() ? "Close split view" : "Split view",
+          () => shell.split.toggle(),
+          { icon: "split", keys: "Ctrl+\\" },
+        ),
+      ]),
+];
+
+/** What to do with the page on screen. First in the list, because it is what the person is looking at. */
+const readingCommands: Source = (shell) => {
+  const { page } = shell;
+  const command = (id: string, label: string, run: () => void, extra: Partial<Command> = {}) => ({
+    ...{ id, group: "This page", label, run },
+    ...extra,
+  });
+  if (!page.tabId()) return [];
+  return [
+    command("summarize", "Summarize this page", () => page.ask("summarize"), { icon: "file" }),
+    command("ask-page", "Ask about this page", () => page.ask("ask"), { icon: "agent" }),
+    command("explain", "Explain selection", () => page.ask("explain"), { icon: "research" }),
+    ...(page.others().length > 0
+      ? [command("compare", "Compare tabs…", page.chooseTabs, { icon: "split" })]
+      : []),
+    command("keep", "Keep in notebook", page.keep, { icon: "notebook" }),
+  ];
+};
+
+/** Side panels in Browse and Research, tools in Build. */
+const surfaceCommands: Source = (shell) => {
+  if (shell.building()) {
+    const open = session.buildTool;
+    return [
+      ...TOOLS.map((t) =>
+        action(t.value, `Open ${t.label}`, () => openTool(t.value as BuildTool), { icon: t.icon }),
+      ).filter((c) => c.id !== open),
+      ...(open ? [action("close-tool", "Close the tool", closeTool, { icon: "close" })] : []),
+    ];
+  }
+  return (
+    [
+      { panel: "notebook", name: "notebook", icon: "notebook" },
+      { panel: "agent", name: "Ask Nagi", icon: "agent" },
+    ] as const
+  ).map((p) => {
+    const shown = shell.side.shown() === p.panel;
+    return action(
+      p.panel,
+      `${shown ? "Hide" : "Show"} ${p.name}`,
+      () => {
+        if (!shown) return showPanel(p.panel);
+        setNarrowPane("document");
+        patchPanels({ rightPanel: null });
+      },
+      { icon: p.icon },
+    );
+  });
+};
+
+const conversationCommands: Source = (shell) => [
+  action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: "Ctrl+J" }),
+  ...(shell.building()
+    ? []
+    : [action("continue", "Continue in Build", shell.page.continueInBuild, { icon: "build" })]),
+  ...(canMove()
+    ? [action("move", "Move conversation to a project…", () => askMove(), { icon: "folder" })]
+    : []),
+  action(
+    "new-conversation",
+    "New conversation",
+    () => {
+      void attempt("Couldn't start a conversation", newThread).then(shell.askNagi);
+    },
+    { icon: "plus" },
+  ),
+  ...conversation.list.map((t) => ({
+    id: t.id,
+    group: "Conversations",
+    label: t.title,
+    icon: "agent" as const,
+    run: () => {
+      void attempt("Couldn't open that conversation", () => openThread(t.id)).then(shell.askNagi);
+    },
+  })),
+];
+
+const appCommands: Source = (shell) => [
+  ...LAYOUTS.filter((l) => l.value !== session.layout).map((l) =>
+    action(l.value, `Switch to ${l.label}`, () => goToLayout(l.value), { icon: l.icon }),
+  ),
+  action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
+    icon: "rail",
+    keys: shell.building() ? "Ctrl+B" : undefined,
+  }),
+  action("settings", "Settings", shell.openSettings, { icon: "settings" }),
+];
+
+const projectCommands: Source = (shell) => [
+  {
+    id: "open",
+    group: "Projects",
+    label: "Open folder…",
+    icon: "folder",
+    run: () => void shell.openFolder(),
+  },
+  {
+    id: "close",
+    group: "Projects",
+    label: isBrowsing(shell.project()) ? "Go to the start screen" : "Close project",
+    icon: "home",
+    run: shell.closeProject,
+  },
+  ...workspaces()
+    .filter((w) => w.id !== shell.project()?.id && !isBrowsing(w))
+    .map((w) => ({
+      id: w.id,
+      group: "Projects",
+      label: w.name,
+      detail: w.path ?? undefined,
+      icon: "folder" as const,
+      run: () => void attempt(`Couldn't open ${w.name}`, () => shell.actions.openWorkspace(w)),
+    })),
+];
+
+const bookmarkCommands: Source = (shell) =>
+  bookmarks().map((b) => ({
+    id: b.id,
+    group: "Bookmarks",
+    label: b.title || siteName(b.url),
+    detail: siteName(b.url),
+    icon: "star" as const,
+    run: () => void shell.newTab(b.url),
+  }));
+
+export function shellCommands(shell: ShellController): Command[] {
+  return [
+    readingCommands,
+    tabCommands,
+    pageCommands,
+    surfaceCommands,
+    conversationCommands,
+    appCommands,
+    projectCommands,
+    bookmarkCommands,
+  ].flatMap((source) => source(shell));
+}

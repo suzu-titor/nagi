@@ -1,0 +1,660 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by component, and none of the flagged pairs set the same property on one element */
+
+:is(.book, .nb-mini, .nb-swatch)[data-color="sand"] {
+  --cloth: var(--cover-sand);
+  --cloth-ink: var(--cover-sand-ink);
+  --cloth-mark: var(--cover-sand-mark);
+}
+:is(.book, .nb-mini, .nb-swatch)[data-color="blue"] {
+  --cloth: var(--cover-blue);
+  --cloth-ink: var(--cover-blue-ink);
+  --cloth-mark: var(--cover-blue-mark);
+}
+:is(.book, .nb-mini, .nb-swatch)[data-color="rose"] {
+  --cloth: var(--cover-rose);
+  --cloth-ink: var(--cover-rose-ink);
+  --cloth-mark: var(--cover-rose-mark);
+}
+:is(.book, .nb-mini, .nb-swatch)[data-color="green"] {
+  --cloth: var(--cover-green);
+  --cloth-ink: var(--cover-green-ink);
+  --cloth-mark: var(--cover-green-mark);
+}
+:is(.book, .nb-mini, .nb-swatch)[data-color="violet"] {
+  --cloth: var(--cover-violet);
+  --cloth-ink: var(--cover-violet-ink);
+  --cloth-mark: var(--cover-violet-mark);
+}
+:is(.book, .nb-mini, .nb-swatch)[data-color="amber"] {
+  --cloth: var(--cover-amber);
+  --cloth-ink: var(--cover-amber-ink);
+  --cloth-mark: var(--cover-amber-mark);
+}
+:is(.book, .nb-mini, .nb-swatch)[data-color="slate"] {
+  --cloth: var(--cover-slate);
+  --cloth-ink: var(--cover-slate-ink);
+  --cloth-mark: var(--cover-slate-mark);
+}
+:is(.book, .nb-mini, .nb-swatch)[data-color="teal"] {
+  --cloth: var(--cover-teal);
+  --cloth-ink: var(--cover-teal-ink);
+  --cloth-mark: var(--cover-teal-mark);
+}
+
+.symbol {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Books */
+.book {
+  --thick: 2px;
+  --back: color-mix(in oklab, var(--cloth), #000 34%);
+  position: relative;
+  display: block;
+  width: 100%;
+  border-radius: 3px 7px 7px 3px;
+  container-type: inline-size;
+  isolation: isolate;
+  text-align: left;
+}
+.book[data-thick="3"] {
+  --thick: 3px;
+}
+.book[data-thick="4"] {
+  --thick: 4px;
+}
+.book[data-thick="5"] {
+  --thick: 5px;
+}
+/* The paper, one sheet line in it, and the back cover beyond. */
+.book::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4px calc(var(--thick) * -1) calc(var(--thick) * -1) 3px;
+  border-radius: 2px 6px 7px 3px;
+  background: var(--paper-edge);
+  box-shadow:
+    inset -1px -1px 0 0 var(--paper-line),
+    1px 1px 0 0 var(--back),
+    2px 2px 0 0 var(--back),
+    var(--book-shadow);
+}
+.book-cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 11 / 16;
+  overflow: hidden;
+  border-radius: 3px 7px 7px 3px;
+  background: var(--cloth);
+  color: var(--cloth-ink);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    inset -1px 0 0 rgb(255 255 255 / 0.12);
+}
+/* The spine, then a hinge pressed into the cloth. */
+.book-cover::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 9%;
+  background: rgb(0 0 0 / 0.13);
+  box-shadow:
+    1px 0 0 rgb(0 0 0 / 0.2),
+    2px 0 0 rgb(255 255 255 / 0.17);
+}
+/* The weave: one small tile, no filter. */
+.book-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("./cloth.png") 0 0 / 64px;
+  pointer-events: none;
+}
+.book-title {
+  position: absolute;
+  inset: 9cqi 8cqi auto 18cqi;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  font: 500 17px / 1.18 var(--font-serif);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.book-symbol {
+  position: absolute;
+  right: 8cqi;
+  bottom: 8cqi;
+  width: 60cqi;
+  height: 60cqi;
+  color: var(--cloth-mark);
+}
+@container (width < 132px) {
+  .book-title {
+    font-size: 15px;
+  }
+}
+@container (width >= 160px) {
+  .book-title {
+    font-size: 19px;
+  }
+}
+
+/* A small book says which notebook you are in. */
+.nb-mini {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 2px 3px 3px 2px;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.2) 12.5%, transparent 12.5%) var(--cloth);
+  color: var(--cloth-mark);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    0 1px 1px rgb(20 20 18 / 0.2);
+}
+.nb-mini .symbol {
+  width: 68%;
+  height: auto;
+  aspect-ratio: 1;
+  stroke-width: var(--stroke);
+}
+
+/* The library */
+.nb-library {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  position: relative;
+  container-type: inline-size;
+}
+/* In the corner where a page has it, beside the title and not in a row of its own. */
+.lib-bar {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 12px;
+}
+/* Covers scroll past below it. */
+.lib-bar .ui-icon-button {
+  background: var(--surface);
+}
+.lib-bar .ui-icon-button:hover {
+  background: color-mix(in srgb, var(--surface), var(--ink) 6%);
+}
+.lib-bar .ui-icon-button:active {
+  background: color-mix(in srgb, var(--surface), var(--ink) 12%);
+}
+.lib-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.lib {
+  padding: 40px 48px 64px;
+}
+.lib-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 8px;
+  margin-bottom: 32px;
+}
+.lib-head h1 {
+  margin-right: auto;
+  font: 500 34px / 1.15 var(--font-serif);
+  letter-spacing: -0.015em;
+}
+.lib-search {
+  display: flex;
+  flex: 1 1 160px;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-field);
+  corner-shape: var(--curve);
+  background: var(--field);
+  color: var(--ink-3);
+}
+.lib-search:hover {
+  background: color-mix(in srgb, var(--field), var(--ink) 3%);
+}
+.lib-search:focus-within {
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
+  box-shadow: var(--halo);
+}
+.lib-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+}
+
+/* Covers. The paper sticks out to the right and below, so nothing may clip it. */
+.lib-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 168px);
+  gap: 36px 34px;
+}
+.lib-grid li {
+  min-width: 0;
+}
+.lib-open {
+  display: block;
+  width: 100%;
+  border-radius: 3px 7px 7px 3px;
+}
+.lib-open:hover .book {
+  transform: translateY(-2px);
+}
+.lib-open:hover .book::before {
+  box-shadow:
+    inset -1px -1px 0 0 var(--paper-line),
+    1px 1px 0 0 var(--back),
+    2px 2px 0 0 var(--back),
+    var(--book-shadow-up);
+}
+.lib-open:active .book {
+  transform: none;
+}
+/* Clear of the paper and the back cover. */
+.lib-open:focus-visible {
+  outline-offset: 7px;
+}
+.lib-under {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+  margin-top: 12px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.lib-under .lib-more {
+  width: 24px;
+  height: 24px;
+}
+/* Hidden until wanted, but still there for the keyboard and screen readers. */
+.lib-more {
+  opacity: 0;
+}
+:is(.lib-grid, .lib-list) li:is(:hover, :focus-within) .lib-more {
+  opacity: 1;
+}
+
+/* List */
+.lib-list,
+.lib-found {
+  margin: 0 -12px;
+}
+.lib-list li,
+.lib-found li {
+  position: relative;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+}
+.lib-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+}
+:is(.lib-list, .lib-found) li:hover {
+  background: var(--hover);
+}
+:is(.lib-list, .lib-found) li:active {
+  background: var(--press);
+}
+/* The line between two rows steps aside for a filled one. */
+:is(.lib-list, .lib-found) li + li::before {
+  content: "";
+  position: absolute;
+  inset: 0 12px auto;
+  height: 1px;
+  background: var(--line);
+}
+:is(.lib-list, .lib-found) li:hover::before,
+:is(.lib-list, .lib-found) li:hover + li::before {
+  background: none;
+}
+.lib-row {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 84px 96px;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  height: 60px;
+  text-align: left;
+}
+.lib-row strong {
+  overflow: hidden;
+  font: 500 17px / 1.3 var(--font-serif);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-row > span:not(.nb-mini) {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-align: right;
+  white-space: nowrap;
+}
+/* The button takes the place of the date, so the date can end where the line does. */
+.lib-list .lib-more {
+  position: absolute;
+  right: 8px;
+}
+.lib-list li:is(:hover, :focus-within) .lib-day {
+  visibility: hidden;
+}
+
+/* Search results */
+.lib-hit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 200px);
+  grid-template-areas:
+    "title from"
+    "line from";
+  align-items: center;
+  gap: 2px 24px;
+  width: 100%;
+  min-height: 60px;
+  padding: 11px 12px;
+  border-radius: inherit;
+  text-align: left;
+}
+.lib-hit strong {
+  grid-area: title;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-line {
+  grid-area: line;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+/* Not the yellow: that one means a cited passage. */
+.lib-hit mark {
+  padding: 1px 2px;
+  margin: 0 -2px;
+  border-radius: 4px;
+  background: var(--selection);
+  color: var(--ink);
+  font-weight: 600;
+}
+.lib-from {
+  grid-area: from;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.lib-from > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-none {
+  max-width: 48ch;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* Nothing yet */
+.lib-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 32px;
+}
+.lib-blank {
+  flex: none;
+  width: 148px;
+  aspect-ratio: 11 / 16;
+  border: 1px dashed var(--control-line);
+  border-radius: 3px 7px 7px 3px;
+}
+.lib-empty h2 {
+  font: 500 22px / 1.25 var(--font-serif);
+}
+.lib-empty p {
+  max-width: 36ch;
+  margin: 8px 0 16px;
+  color: var(--ink-2);
+}
+
+/* New or edited notebook */
+.nb-form {
+  display: flex;
+  gap: 28px;
+  padding: 4px 6px 6px 0;
+}
+.nb-form-book {
+  flex: none;
+  width: 148px;
+}
+.nb-form-fields {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+.nb-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nb-form :is(legend, .nb-form-title) {
+  padding: 0;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.nb-form legend {
+  margin-bottom: 8px;
+}
+.nb-form-title {
+  display: grid;
+  gap: 6px;
+}
+.nb-form-title input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: var(--text-m);
+  font-weight: 400;
+}
+/* The ring is drawn where the edge was, not on top of it. */
+.nb-form-title input:focus-visible {
+  border-color: transparent;
+}
+.nb-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 10px;
+  padding: 2px;
+}
+.nb-swatch span {
+  display: block;
+  width: 24px;
+  height: 32px;
+  border-radius: 2px 5px 5px 2px;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.18) 3px, transparent 3px) var(--cloth);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24);
+}
+.nb-swatch input:checked + span {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 2.5px;
+}
+.nb-symbols {
+  display: grid;
+  grid-template-columns: repeat(5, 36px);
+  gap: 6px;
+}
+.nb-symbol span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  color: var(--ink-2);
+}
+.nb-symbol .symbol {
+  width: 24px;
+  height: 24px;
+  stroke-width: 3.5;
+}
+.nb-symbol:hover span {
+  background: var(--hover);
+}
+.nb-symbol:active span {
+  background: var(--press);
+}
+.nb-symbol input:checked + span {
+  background: var(--selected);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+/* The radio itself is hidden, so what stands for it shows where the keyboard is. */
+.nb-swatch input:focus-visible + span {
+  outline: 2.5px solid var(--focus);
+  outline-offset: 3px;
+}
+.nb-symbol input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+@media (width < 560px) {
+  .nb-form {
+    flex-direction: column;
+    gap: 20px;
+  }
+  .nb-form-book {
+    width: 118px;
+  }
+}
+
+/* Beside a page */
+@container (width < 640px) {
+  .lib-bar {
+    right: 8px;
+  }
+}
+@container (width < 760px) {
+  .lib {
+    padding: 24px 24px 48px;
+  }
+  .lib-bar + .lib-scroll h1 {
+    padding-right: 24px;
+  }
+  .lib-head h1 {
+    width: 100%;
+    font-size: 26px;
+  }
+  .lib-search {
+    max-width: none;
+  }
+  .lib-grid {
+    grid-template-columns: repeat(auto-fill, 148px);
+    gap: 28px 24px;
+  }
+  .lib-hit {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "title"
+      "line"
+      "from";
+  }
+  .lib-from {
+    justify-content: flex-start;
+    margin-top: 4px;
+  }
+}
+@container (width < 440px) {
+  .lib-search {
+    flex-basis: 100%;
+  }
+  .lib-head .ui-button {
+    margin-left: auto;
+  }
+}
+@container (width < 368px) {
+  .lib {
+    padding: 20px 20px 40px 16px;
+  }
+  .lib-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 20px;
+  }
+  /* The count goes under the title, so that the title has the width. */
+  .lib-row {
+    grid-template-columns: 28px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    gap: 0 12px;
+  }
+  .lib-row > .nb-mini {
+    grid-row: span 2;
+  }
+  .lib-row .lib-day {
+    display: none;
+  }
+  .lib-empty {
+    flex-direction: column;
+    gap: 24px;
+  }
+}
+
+/* Covers are the person's own colours, so they stay. Fields and choices get edges. */
+@media (forced-colors: active) {
+  .book,
+  .nb-mini,
+  .nb-swatch span {
+    forced-color-adjust: none;
+  }
+  .nb-swatch input:checked + span {
+    outline-color: Highlight;
+  }
+  .nb-symbol input:checked + span {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .lib-search {
+    border: 1px solid;
+  }
+  .lib-search:focus-within {
+    outline: 2px solid Highlight;
+  }
+}

@@ -1,0 +1,204 @@
+import { createMemo, createSignal } from "solid-js";
+import { runtime, saveSession, session, setSession, tabs, workspace } from "../../lib/app-state";
+import type { RightPanel, Shortcut } from "../../lib/contracts";
+import { focusComposer } from "../conversation";
+import { attempt, bookmarks, patchPanels, pickFolder, refreshBookmarks } from "./data";
+import { askProjectForBuild } from "./move";
+import { goToBuild } from "./navigate";
+import { createPageActions } from "./page-actions";
+import { neighbour, sortTabs } from "./reorder";
+import { NEW_TAB, siteName } from "./sites";
+import type { ShellActions } from "./types";
+import {
+  focusedSide,
+  focusedTabId,
+  openTool,
+  setFocusedSide,
+  setNarrowPane,
+  showPanel,
+  showTalk,
+  uncoverPage,
+} from "./view";
+import { isBrowsing } from "./workspaces";
+
+/** What both arrangements of the shell do with tabs, pages and projects. */
+export function createShell(props: { actions: ShellActions; onSettings: () => void }) {
+  const [palette, setPalette] = createSignal(false);
+  const [trusting, setTrusting] = createSignal(false);
+
+  const building = () => session.layout === "build";
+  const panels = () => session.panels[session.layout];
+  const sorted = createMemo(() => sortTabs(tabs));
+  const tab = createMemo(() => tabs.find((t) => t.id === focusedTabId()));
+  const live = () => {
+    const id = tab()?.id;
+    return id ? runtime[id] : undefined;
+  };
+  const url = () => live()?.url ?? tab()?.url ?? NEW_TAB;
+  const bookmarked = () => bookmarks().some((b) => b.url === url());
+
+  const focusAddress = () =>
+    requestAnimationFrame(() => document.getElementById("nagi-address")?.focus());
+
+  /** Puts a page on screen: Build opens its Browser tool, the others clear the way. */
+  const revealBrowser = () => {
+    if (building()) openTool("browser");
+    else {
+      uncoverPage();
+      setNarrowPane("document");
+    }
+  };
+
+  const selectTab = (id: string) => {
+    revealBrowser();
+    if (id === session.activeTabId) setFocusedSide("main");
+    else if (!building() && id === session.splitTabId) setFocusedSide("side");
+    else if (!building() && session.splitTabId && focusedSide() === "side") {
+      setSession("splitTabId", id);
+      saveSession();
+    } else void attempt("Couldn't open that tab", () => props.actions.selectTab(id));
+  };
+  /** An empty tab that is on its way. What is typed until it is here is meant for it. */
+  const [coming, setComing] = createSignal<Promise<true | undefined> | null>(null);
+  let sent = false;
+  const newTab = async (to?: string) => {
+    revealBrowser();
+    setFocusedSide("main");
+    const opened = attempt("Couldn't open a new tab", async () => {
+      await props.actions.newTab(to);
+      return true as const;
+    });
+    if (to) return void (await opened);
+    setComing(opened);
+    sent = false;
+    focusAddress();
+    await opened;
+    if (coming() !== opened) return;
+    setComing(null);
+    // Not after Enter, when the keyboard belongs to the page.
+    if (!sent) focusAddress();
+  };
+  const openSite = (site: Shortcut) => {
+    const open = sorted().find((t) => siteName(runtime[t.id]?.url ?? t.url) === siteName(site.url));
+    if (open) selectTab(open.id);
+    else void newTab(site.url);
+  };
+  const navigate = async (text: string, id?: string | null) => {
+    revealBrowser();
+    sent = true;
+    const tab = coming();
+    if (!id && tab && !(await tab)) return;
+    await attempt("Couldn't open that address", () =>
+      props.actions.navigateInput(text, id ?? focusedTabId()),
+    );
+  };
+  const onTab = (what: "back" | "forward" | "reload" | "stop") => {
+    const id = focusedTabId();
+    if (id && url() !== NEW_TAB)
+      void attempt("The page didn't respond", () => props.actions[what](id));
+  };
+  const closeTab = (id = focusedTabId()) => {
+    if (id) void attempt("Couldn't close that tab", () => props.actions.closeTab(id));
+  };
+  const reopenTab = () =>
+    void attempt("Couldn't reopen the last closed tab", () => props.actions.reopenTab());
+  const toggleBookmark = async () => {
+    const id = focusedTabId();
+    if (!id) return;
+    await attempt("Couldn't change the bookmark", async () => {
+      await props.actions.toggleBookmark(id);
+      await refreshBookmarks();
+    });
+  };
+  const nthTab = (n: number) => {
+    const all = sorted();
+    const target = n === 9 ? all.at(-1) : all[n - 1];
+    if (target) selectTab(target.id);
+  };
+  const cycleTab = (by: number) => {
+    const next = neighbour(sorted(), focusedTabId(), by);
+    if (next) selectTab(next);
+  };
+
+  /** Browse and Research decide whether the tabs fit beside a panel. */
+  const rail = {
+    isOpen: () => panels().railOpen,
+    toggle: () => patchPanels({ railOpen: !panels().railOpen }),
+  };
+  /** What Browse and Research show beside the page. In a narrow window it is not what is saved. */
+  const side = { shown: (): RightPanel => null };
+  const railOpen = () => (building() ? panels().railOpen : rail.isOpen());
+  const toggleRail = () => {
+    if (building()) patchPanels({ railOpen: !panels().railOpen });
+    else rail.toggle();
+  };
+
+  /** Brings the conversation forward with the message box ready. */
+  const askNagi = () => {
+    if (building()) showTalk();
+    else showPanel("agent");
+    focusComposer();
+  };
+
+  const openFolder = async () => {
+    const picked = await pickFolder();
+    if (picked) {
+      await attempt(`Couldn't open ${picked.name}`, () => props.actions.openWorkspace(picked));
+    }
+  };
+  const closeProject = () =>
+    void attempt("Couldn't close the project", () => props.actions.closeWorkspace());
+
+  /**
+   * The split view belongs to Browse and Research, which know how much room
+   * there is. They hand their controls over here for shortcuts and commands.
+   */
+  const split = { isOn: () => false, toggle: () => {} };
+
+  return {
+    actions: props.actions,
+    openSettings: () => props.onSettings(),
+    palette,
+    setPalette,
+    trusting,
+    askTrust: () => setTrusting(true),
+    closeTrust: () => setTrusting(false),
+    building,
+    panels,
+    sorted,
+    tab,
+    live,
+    url,
+    bookmarked,
+    project: () => workspace(),
+    focusAddress,
+    revealBrowser,
+    selectTab,
+    newTab,
+    /** True until a new tab that was asked for is here. */
+    coming: () => coming() !== null,
+    openSite,
+    navigate,
+    onTab,
+    closeTab,
+    reopenTab,
+    toggleBookmark,
+    nthTab,
+    cycleTab,
+    rail,
+    railOpen,
+    toggleRail,
+    askNagi,
+    /** What the page can be asked for, from the palette, its menu and the conversation. */
+    page: createPageActions({ actions: () => props.actions, askNagi }),
+    /** For something that is already prepared. Without a project it asks for one first. */
+    continueInBuild: () =>
+      isBrowsing(workspace()) ? askProjectForBuild() : goToBuild(focusComposer),
+    openFolder,
+    closeProject,
+    split,
+    side,
+  };
+}
+
+export type ShellController = ReturnType<typeof createShell>;

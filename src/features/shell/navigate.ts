@@ -1,0 +1,97 @@
+import { saveSession, session, setSession, tabs } from "../../lib/app-state";
+import type { Layout } from "../../lib/contracts";
+import { showToast } from "../../ui";
+import { previewFrom } from "../build";
+import { type RevealProblem, suitMode } from "../conversation";
+import type { ShellActions } from "./types";
+import {
+  type NarrowPane,
+  narrowPane,
+  openTool,
+  setFocusedSide,
+  setNarrowPane,
+  showTalk,
+  uncoverPage,
+} from "./view";
+
+export function goToLayout(layout: Layout): void {
+  setSession("layout", layout);
+  suitMode();
+  setNarrowPane("document");
+  saveSession();
+}
+
+/** Where the person was reading when a page last took over a narrow window. */
+let cameFrom: NarrowPane = "agent";
+
+/**
+ * Brings a page into view in whatever layout is open: Browse and Research show
+ * it beside what is already there, Build opens its Browser tool. A null url
+ * means the tab is already open.
+ */
+export async function showPage(
+  url: string | null,
+  tabId: string | null,
+  actions: Pick<ShellActions, "newTab" | "selectTab">,
+): Promise<void> {
+  const building = session.layout === "build";
+  if (building) openTool("browser");
+  else {
+    uncoverPage();
+    if (narrowPane() === "agent" || narrowPane() === "notebook") cameFrom = narrowPane();
+    setNarrowPane("document");
+  }
+  if (url !== null) {
+    setFocusedSide("main");
+    await actions.newTab(url);
+    return;
+  }
+  if (!tabs.some((t) => t.id === tabId)) return;
+  const beside = !building && tabId === session.splitTabId;
+  // The toolbar, and Escape in the conversation, belong to the page just shown.
+  setFocusedSide(beside ? "side" : "main");
+  if (!beside && tabId !== session.activeTabId) await actions.selectTab(tabId as string);
+}
+
+const onScreen = (what: string) =>
+  [...document.querySelectorAll(what)].some((el) => !el.closest("[hidden]"));
+
+/** The conversation shows a saved passage under its reply, which can be below the fold. */
+const scrollToSaved = () =>
+  requestAnimationFrame(() => {
+    const saved = [...document.querySelectorAll(".cv-sources li[data-open]")];
+    saved.find((el) => !el.closest("[hidden]"))?.scrollIntoView({ block: "nearest" });
+  });
+
+/**
+ * A page that can't show a cited passage may have covered the saved one, in a
+ * small window or in Build. Then this says so and leads back to it.
+ */
+export function missedPassage(why: RevealProblem): void {
+  if (onScreen(".cv, .nb-page")) return void scrollToSaved();
+  // Short, because a small window leaves little room beside the action.
+  showToast(why === "changed" ? "Page changed" : "Page didn't open", {
+    action: {
+      label: "Show saved passage",
+      run: () => {
+        if (session.layout === "build") showTalk();
+        else setNarrowPane(cameFrom);
+        scrollToSaved();
+      },
+    },
+  });
+}
+
+/** Continues in Build with the message box ready. Nothing is sent or started. */
+export function goToBuild(focusComposer: () => void): void {
+  if (session.layout !== "build") goToLayout("build");
+  showTalk();
+  focusComposer();
+}
+
+/** Shows a run's proposed files in Build's preview. The preview says what it shows. */
+export function previewProposal(runId: string): void {
+  if (session.layout !== "build") goToLayout("build");
+  openTool("preview");
+  void previewFrom(runId);
+}

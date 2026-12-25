@@ -1,0 +1,122 @@
+/**
+ * What the person can do with the page in front of them. The palette, the
+ * page's own context menu and the conversation's menu all come here. Every
+ * action only prepares a message; the person sends it.
+ */
+import { createSignal } from "solid-js";
+import { previewTabId, runtime, session, tabs, workspace } from "../../lib/app-state";
+import type { Tab } from "../../lib/contracts";
+import { call } from "../../lib/ipc";
+import { showToast } from "../../ui";
+import {
+  askAbout,
+  briefFrom,
+  comparePages,
+  focusComposer,
+  type PageQuestion,
+  prepareBuild,
+  replyText,
+  runs,
+  samePage,
+  setNotice,
+} from "../conversation";
+import { attempt } from "./data";
+import { askProjectForBuild } from "./move";
+import { goToBuild } from "./navigate";
+import { sortTabs } from "./reorder";
+import { NEW_TAB } from "./sites";
+import type { ShellActions } from "./types";
+import { focusedTabId, setFocusedSide } from "./view";
+import { isBrowsing } from "./workspaces";
+
+const urlOf = (t: Tab) => runtime[t.id]?.url ?? t.url;
+
+let run: ((tabId: string, what: PageQuestion) => void) | null = null;
+/** Runs what was chosen from a page's own context menu, which had the keyboard. */
+export function runPageAction({ tabId, action }: { tabId: string; action: PageQuestion }): void {
+  if (!run || (tabId !== previewTabId() && !tabs.some((t) => t.id === tabId))) return;
+  void call("browser_focus_ui").catch(() => {});
+  run(tabId, action);
+}
+
+export function createPageActions(shell: {
+  actions: () => ShellActions;
+  /** Brings the conversation into view with the message box ready. */
+  askNagi: () => void;
+}) {
+  const [choosing, setChoosing] = createSignal(false);
+
+  /** The page on screen, or null on a new tab and in Build without Browser or a live Preview. */
+  const tabId = () => {
+    if (session.layout === "build") {
+      if (session.buildTool === "preview") return previewTabId();
+      if (session.buildTool !== "browser") return null;
+    }
+    const tab = tabs.find((t) => t.id === focusedTabId());
+    return tab && urlOf(tab) !== NEW_TAB ? tab.id : null;
+  };
+  /** Other open pages. A second tab with the same address has nothing to add. */
+  const others = () => {
+    const here = tabs.find((t) => t.id === tabId());
+    if (!here) return [];
+    return sortTabs(tabs).filter(
+      (t) => t.id !== here.id && urlOf(t) !== NEW_TAB && !samePage(urlOf(t), urlOf(here)),
+    );
+  };
+
+  /** Shows the conversation first, so the person sees at once where the page is going. */
+  const prepare = async (work: () => ReturnType<typeof askAbout>) => {
+    const from = workspace()?.id;
+    shell.askNagi();
+    const result = await work();
+    if (result !== "left" || workspace()?.id === from) return;
+    // The conversation may not be on screen in the project that is open now.
+    setNotice(null);
+    showToast("The page was not added, because you left its project while Nagi was reading it.");
+  };
+  const ask = (what: PageQuestion, id = tabId()) => {
+    if (!id) return;
+    if (id === session.splitTabId) setFocusedSide("side");
+    else if (id === session.activeTabId) setFocusedSide("main");
+    void prepare(() => askAbout(id, what));
+  };
+  run = (id, what) => ask(what, id);
+
+  const compare = (ids: string[]) => {
+    setChoosing(false);
+    const here = tabId();
+    if (here && ids.length) void prepare(() => comparePages([here, ...ids]));
+  };
+
+  const keep = () => {
+    const id = tabId();
+    if (id) void attempt("Couldn't keep that passage", () => shell.actions().keepSelection(id));
+  };
+
+  /**
+   * The same conversation, ready to build from its last answer. Nothing is sent.
+   * Building needs a project, so without one it asks for that first.
+   */
+  const continueInBuild = () => {
+    const last = runs().at(-1);
+    const answer = last?.mode === "ask" && last.state === "done" && !last.target && last;
+    const items = answer && replyText(answer) ? [briefFrom(answer)] : [];
+    if (isBrowsing(workspace())) return askProjectForBuild(items);
+    if (items.length) prepareBuild(items);
+    goToBuild(focusComposer);
+  };
+
+  return {
+    tabId,
+    others,
+    ask,
+    keep,
+    continueInBuild,
+    choosing,
+    chooseTabs: () => setChoosing(true),
+    closeChooser: () => setChoosing(false),
+    compare,
+  };
+}
+
+export type PageActions = ReturnType<typeof createPageActions>;

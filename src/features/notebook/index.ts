@@ -1,15 +1,4 @@
-export {
-  ATTACHMENT_MIME,
-  hasAttachmentDrag,
-  noteToAttachment,
-  readDroppedAttachment,
-  withAttachment,
-  writeAttachmentDrag,
-} from "./attachments";
-export { createNoteAutosave } from "./autosave";
-export { ContextTray } from "./ContextTray";
+/** App loads the Notebook component itself, so the first screen does not wait for it. */
 export { keepSelection, passageToMarkdown, titleFromPassage } from "./keep-selection";
-export { MarkdownText } from "./MarkdownText";
-export { renderMarkdown } from "./markdown";
-export { Notebook } from "./Notebook";
-export { buildPrompt, exchangeAttachment } from "./prompt";
+export { openPage, unsavedPages } from "./pages";
+export { SaveToNotebook, saveToNotebook } from "./SaveToNotebook";

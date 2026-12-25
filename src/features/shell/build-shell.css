@@ -1,0 +1,306 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by part, and none of the flagged pairs set the same property on one element */
+/* Build: conversations, the open one, and at most one tool beside it. */
+.bw {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.bw-row {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.bw-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Head: the conversation's name on the left, the tools on the right */
+.bw-head {
+  flex: none;
+  display: flex;
+  /* Large text gives the tools a row of their own, so none of them is cut off. */
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: 4px 8px;
+  min-height: 48px;
+  padding: 4px 9px;
+}
+.bw[data-narrow] .bw-head {
+  padding-left: 18px;
+}
+.bw-name {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  /* One line high. What does not fit beside a long title wraps out of sight, whole. */
+  gap: 24px 8px;
+  height: max(26px, 1lh + 7px);
+  /* Always enough of the name to know it by. */
+  min-width: 112px;
+  overflow: clip;
+  overflow-clip-margin: 5px;
+}
+.bw-name h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-m);
+}
+.bw-title {
+  display: block;
+  max-width: 100%;
+  padding: 3px 6px;
+  border-radius: var(--radius-s);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+button.bw-title:hover {
+  background: var(--hover);
+}
+.bw-where {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.bw-where span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bw-where span + span {
+  font-family: var(--font-code);
+  font-size: 11px;
+  font-variant-ligatures: none;
+}
+.bw-name .bw-rename {
+  flex: 0 1 360px;
+  height: 28px;
+}
+.bw-back {
+  flex: none;
+}
+.bw-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+}
+/* Scrolls when even a whole row is too short, so More never leaves the window. */
+.bw-tools {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  /* Room for focus rings, which the scrolling edge would cut off. */
+  margin: -4px;
+  padding: 4px;
+  overflow: auto hidden;
+  scroll-padding: 4px;
+  scrollbar-width: none;
+}
+.bw-tools button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.bw-tools button:hover {
+  color: var(--ink);
+}
+.bw-tools button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--ink);
+}
+.bw-count {
+  font-variant-numeric: tabular-nums;
+}
+.bw-menu {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 10px;
+  border-radius: var(--radius-s);
+  font-size: var(--text-s);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.bw-menu:hover {
+  background: var(--hover);
+}
+
+/* The conversation and the tool */
+.bw-surfaces {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.bw-talk,
+.bw-tool {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+/* Both halves share one sheet, so only a hairline runs between them. */
+.bw-surfaces > .ui-splitter {
+  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
+}
+.bw-talk > *,
+.bw-tool > * {
+  flex: 1;
+  min-height: 0;
+}
+.bw-tool > .bw-browser-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 44px;
+  padding: 0 8px 4px 6px;
+}
+.bw-browser-bar .sh-address {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  margin: 0 4px;
+}
+.bw-browser-bar .sh-address:not(:hover, [data-editing]) {
+  background: var(--field);
+}
+.bw-code {
+  display: flex;
+  min-width: 0;
+}
+.bw-code[data-beside] > .sh-keep:has(> .bw-files) {
+  flex: 0 0 220px;
+  border-right: 1px solid var(--line);
+}
+.bw-files {
+  display: flex;
+  flex-direction: column;
+}
+.bw-files > * {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Rail: the same rows as the sidebar, one more line when a conversation has news */
+.bw-rail {
+  padding-top: 8px;
+}
+.bw-new {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-s);
+  font-weight: 500;
+  text-align: left;
+}
+.bw-new:hover {
+  background: var(--lit);
+}
+.bw-new[aria-current] {
+  background: var(--current);
+  box-shadow: var(--lift-small);
+}
+.bw-rail .sb-scroll {
+  overflow: hidden auto;
+  /* Room for focus rings. */
+  margin: 0 -2px;
+  padding: 4px 2px 8px;
+}
+.bw-threads {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.bw-threads .sb-row,
+.bw-projects .sb-row {
+  flex: none;
+}
+.bw-threads .sb-row[data-two] {
+  height: auto;
+  min-height: 48px;
+}
+/* The text of every row starts where it does beside an icon, and only the project stands out. */
+.bw-threads .sb-row-main {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  padding-left: 33px;
+}
+.bw-threads .sb-row[data-two] .sb-row-main {
+  align-self: stretch;
+  height: auto;
+  padding-block: 5px;
+}
+.bw-threads .sb-empty {
+  padding-left: 33px;
+}
+.bw-row-title,
+.bw-row-state {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bw-row-state {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  line-height: 1.35;
+}
+.bw-row-state[data-asks] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.bw-rename {
+  min-width: 0;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: var(--radius-s);
+  background: var(--raised);
+}
+.bw-threads .bw-rename {
+  flex: 1;
+  margin: 0 2px 0 26px;
+}
+.bw-projects {
+  flex: none;
+  margin-top: 8px;
+}
+.bw-projects .sb-row-main {
+  color: var(--ink-3);
+}
+.bw-projects .sb-row-main:hover {
+  color: var(--ink);
+}

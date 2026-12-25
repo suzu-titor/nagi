@@ -1,15 +1,13 @@
-// What goes wrong: no network, no agent, refused addresses, a refused or failed
-// or cancelled run, a killed app and a damaged database. Every agent here is
-// SIMULATED (see simulated-claude-cli/).
+// What goes wrong around the assistant: no network, no agent installed, refused
+// addresses and a damaged database. Failed runs are in restart.mjs.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { sleep, until } from "./app.mjs";
-import { alive, git, site, steps, suite } from "./suite.mjs";
-
-const EDIT = /SIMULATED AGENT EDIT/;
+import { site, steps, suite } from "./suite.mjs";
+import { screen } from "./ui.mjs";
 
 test("failure paths", { timeout: 420_000 }, async (t) => {
   const run = suite("failures");
@@ -32,7 +30,7 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
 
   const ui = () => run.app.ui;
   const button = (name) => ui().getByRole("button", { name, exact: true });
-  const request = () => ui().getByLabel("What should change?");
+  const view = screen(run);
   /** The app, with the sample project open. Restarted only when needed. */
   const inProject = async ({ agent = true } = {}) => {
     const wanted = String(agent);
@@ -47,44 +45,6 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
     }
     return (await run.app.invoke("workspace_list"))[0];
   };
-  const panel = async (name, content) => {
-    if (!(await content.isVisible())) await button(name).click();
-    await content.waitFor();
-  };
-  const assistant = () => panel("Assistant", request());
-  const runs = (project) => run.app.invoke("agent_runs", { workspaceId: project.id });
-  const lastRun = (project, state) =>
-    until(
-      async () => {
-        const last = (await runs(project)).at(-1);
-        return last?.state === state && last;
-      },
-      `a ${state} run`,
-      30_000,
-    );
-  const send = async (text) => {
-    await assistant();
-    await request().fill(text);
-    await button("Send").click();
-  };
-  const clean = (project) => assert.equal(git(project.path, "status", "--porcelain"), "");
-  const worktrees = (project) => git(project.path, "worktree", "list").trim().split("\n").length;
-  const discard = async (project) => {
-    await button("Discard changes").last().click();
-    await until(() => run.workingCopies().length === 0, "the working copy to go");
-    await until(() => worktrees(project) === 1, "Git to forget the working copy");
-  };
-  /** Starts a run that stays busy, and returns the processes it started. */
-  const busyRun = async () => {
-    const before = run.agent("waiting").length;
-    await send("[simulate: wait] Tidy the harbour page.");
-    await until(() => run.agent("waiting").length > before, "the simulated agent", 30_000);
-    const started = run.agent("run").at(-1);
-    const pids = [started.pid, started.parent, run.agent("bridge").at(-1).pid];
-    assert.ok(pids.every(alive), "the agent, its launcher and the approval bridge are running");
-    return pids;
-  };
-
   await scenario("starts offline and opens a project", async () => {
     const project = await inProject({ agent: false });
     assert.equal(project.name, "Harbour tides");
@@ -141,105 +101,11 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
 
   await scenario("with no agent installed, Send is off and typing still works", async () => {
     await inProject({ agent: false });
-    await assistant();
-    const notice = ui().getByText("No agent is ready.");
-    await notice.waitFor();
-    assert.match(await notice.innerText(), /Claude Code is not installed.*Codex is not installed/);
-    await request().fill("Keep this text");
-    assert.ok(await button("Send").isDisabled());
+    await view.showConversation();
+    await view.composer().getByText("No provider is ready.").waitFor();
+    await view.box().fill("Keep this text");
+    assert.ok(await view.send().isDisabled());
     await run.shot("no agent");
-  });
-
-  await scenario("typed text survives the app being killed", async () => {
-    const project = await inProject({ agent: false });
-    const workspaceId = project.id;
-    const note = { workspaceId, title: "Before", body: "one", source: null };
-    const { id } = await run.app.invoke("note_create", note);
-    await panel("Notebook", ui().locator(".note-item").first());
-    await ui().locator(".note-item").first().click();
-    await ui().locator(".note-title").fill("Typed just before the crash");
-    await until(async () => {
-      const [saved] = await run.app.invoke("note_list", { workspaceId });
-      return saved.title === "Typed just before the crash";
-    }, "the note to save itself");
-    await assistant();
-    await request().fill("Unsent when it crashed");
-    await until(async () => {
-      const saved = await run.app.invoke("session_load", { workspaceId });
-      return saved?.composer.text === "Unsent when it crashed";
-    }, "the request to save itself");
-    await run.kill();
-
-    await inProject();
-    const [back] = await run.app.invoke("note_list", { workspaceId });
-    assert.deepEqual([back.id, back.title], [id, "Typed just before the crash"]);
-    await assistant();
-    await until(
-      async () => (await request().inputValue()) === "Unsent when it crashed",
-      "the unsent request",
-    );
-  });
-
-  await scenario("a refused permission changes nothing", async () => {
-    const project = await inProject();
-    await send("Add a line to the harbour page.");
-    await button("Don't allow").click({ timeout: 30_000 });
-    const done = await lastRun(project, "done");
-    assert.equal(done.review, "none");
-    assert.equal(run.agent("decision").at(-1).behavior, "deny");
-    await ui().locator(".build-state", { hasText: "No files were changed." }).waitFor();
-    clean(project);
-    assert.equal(run.workingCopies().length, 0);
-  });
-
-  await scenario("a signed-out agent says why it stopped", async () => {
-    const project = await inProject();
-    await send("[simulate: signed out] Add a line.");
-    const failed = await lastRun(project, "failed");
-    assert.match(failed.message, /Please log in/);
-    await ui()
-      .locator(".build-state")
-      .filter({ hasText: /Stopped with a problem.*Please log in/ })
-      .waitFor();
-    clean(project);
-  });
-
-  await scenario("a run can be stopped, and leaves the project alone", async () => {
-    const project = await inProject();
-    const pids = await busyRun();
-    await button("Stop").click();
-    const cancelled = await lastRun(project, "cancelled");
-    await until(() => !pids.some(alive), "the agent's processes to end");
-    await button("Send").waitFor();
-    clean(project);
-    assert.equal(cancelled.review, "open");
-    await run.shot("cancelled");
-    await discard(project);
-    clean(project);
-  });
-
-  await scenario("an agent does not outlive a killed app", async () => {
-    const project = await inProject();
-    const pids = await busyRun();
-    await run.kill();
-    await until(() => !pids.some(alive), "the agent's processes to end");
-    clean(project);
-  });
-
-  await scenario("the interrupted run is marked, kept for review and not rerun", async () => {
-    const before = run.agent("run").length;
-    const project = await inProject();
-    const interrupted = (await runs(project)).at(-1);
-    assert.equal(interrupted.state, "failed");
-    assert.equal(interrupted.message, "Nagi closed while this was running.");
-    assert.equal(interrupted.review, "open");
-    await assistant();
-    await ui().locator(".build-proposal").getByText(EDIT).waitFor();
-    await run.shot("interrupted");
-    await sleep(1_500);
-    assert.equal(run.agent("run").length, before, "nothing may start by itself");
-    clean(project);
-    await discard(project);
   });
 
   await scenario("a damaged database is set aside and the app still opens", async () => {

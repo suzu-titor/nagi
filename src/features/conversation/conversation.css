@@ -1,0 +1,830 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by part, and none of the flagged pairs set the same property on one element */
+/*
+ * One column of text and one box to write in. Only the person's own words are filled.
+ * All text starts on one line, 24px in, and so does the text inside a box: boxes reach
+ * past the column by their own padding.
+ */
+.cv {
+  --hang: 14px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  container-type: inline-size;
+}
+.cv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+}
+/* Measured against the pane, so a scrollbar cannot push the text off the box below it. */
+.cv-column,
+.cv-foot {
+  width: 100cqi;
+  max-width: 768px;
+  margin-left: max(0px, (100cqi - 768px) / 2);
+  padding: 0 24px;
+}
+/* Only this scrolls when requests, chips and exact text need more than there is. */
+.cv-foot {
+  flex: 0 1 auto;
+  max-height: 88%;
+  overflow: hidden auto;
+}
+.cv-column {
+  padding-block: 28px 32px;
+}
+.cv-foot {
+  padding: 8px calc(24px - var(--hang)) 12px;
+}
+.cv h3 {
+  margin: 0;
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.cv pre,
+.cv code {
+  font: var(--text-s) / 1.6 var(--font-code);
+  font-variant-ligatures: none;
+}
+
+/* Before the first message */
+.cv-empty {
+  margin: 0;
+  font: 500 22px / 1.2 var(--font-serif);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.cv[data-empty] .cv-scroll {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.cv[data-empty] .cv-column {
+  padding-bottom: 18px;
+}
+.cv[data-empty]:not([data-compact]) {
+  justify-content: center;
+  padding-bottom: 14vh;
+}
+.cv[data-empty]:not([data-compact]) .cv-scroll {
+  flex: none;
+}
+.cv[data-empty]:not([data-compact]) .cv-empty {
+  font-size: 34px;
+  letter-spacing: -0.015em;
+}
+
+/* A message and what came back */
+.cv-run + .cv-run,
+.cv-run + .cv-helpers {
+  margin-top: 40px;
+}
+.cv-mine {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+.cv-mine > p {
+  max-width: 82%;
+  margin: 0 calc(var(--hang) * -1) 0 0;
+  padding: 10px var(--hang);
+  border-radius: 18px 18px 6px;
+  corner-shape: var(--curve);
+  background: var(--said);
+  font: var(--read-weight) 15px / 1.55 var(--font-ui);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.cv-mine > button {
+  max-width: 82%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-text {
+  font: var(--read);
+  overflow-wrap: anywhere;
+}
+.cv-text :is(p, ul, ol, pre, blockquote, div) {
+  margin-bottom: 12px;
+}
+.cv-reply > * + * {
+  margin-top: 12px;
+}
+
+/* What opens in place hangs out by its padding, so its words keep the column's edge. */
+.cv-work summary,
+.cv-sources > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% + 14px);
+  min-height: 28px;
+  margin-left: -6px;
+  padding: 0 9px 0 5px;
+  border-radius: var(--radius-s);
+}
+:is(.cv-work summary, .cv-sources > button):hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+:is(.cv-work summary, .cv-sources > button):active {
+  background: var(--press);
+}
+
+/* Steps taken, folded into a sentence */
+.cv-work summary {
+  color: var(--ink-3);
+  font-size: var(--text-m);
+  list-style: none;
+}
+.cv-work[open] > summary > .ui-icon {
+  rotate: 90deg;
+}
+.cv-work summary :is(code, q) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-work ol {
+  margin: 4px 0 0;
+  padding-left: 19px;
+}
+.cv-work li {
+  display: flex;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+}
+.cv-work li > span {
+  flex: none;
+}
+.cv-work li :is(code, q) {
+  min-width: 0;
+  max-height: 160px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  color: var(--ink-2);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.cv-state {
+  margin: 12px 0 0;
+  color: var(--ink-3);
+}
+/* The ring that a helper has, so a word that stands still is not all there is. */
+.cv-state[data-turning]::before {
+  content: "";
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 8px;
+  border: 1.5px solid;
+  border-top-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: cv-turn 0.9s linear infinite;
+}
+/* A helper right above already turns. Said twice it is noise, so it is only read out. */
+.cv-helpers:has(.cv-glyph[data-shape="turning"]) + .cv-state[data-turning] {
+  height: 1px;
+  margin-bottom: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Sources: serif, because the words are the page's */
+.cv-sources > button {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.cv-sources h4 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 10px 0 6px;
+  font-size: var(--text-m);
+  font-weight: 500;
+}
+.cv-sources small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 400;
+}
+.cv-sources ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cv-sources li > button {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  align-items: start;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  text-align: left;
+}
+.cv-sources li > button:hover {
+  background: var(--hover);
+}
+.cv-sources li > button:active {
+  background: var(--press);
+}
+.cv-sources .md-cite {
+  justify-self: start;
+  margin: 3px 0 0;
+}
+.cv-sources q {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--ink-2);
+  font: 15px / 1.55 var(--font-serif);
+  quotes: none;
+}
+.cv-sources li > button:hover q {
+  color: var(--ink);
+}
+.cv-sources li[data-open] q {
+  -webkit-line-clamp: unset;
+  background: var(--marked);
+  color: var(--marked-ink);
+  text-decoration: underline 1.5px var(--marked-edge);
+  text-underline-offset: 3px;
+}
+.cv-sources li > p {
+  margin: 6px 0 2px 28px;
+  color: var(--ink-2);
+}
+
+/* What can be done with a reply */
+.cv-after {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 10px 0 0 -9px;
+}
+.cv-after:not([data-last]) {
+  opacity: 0;
+}
+.cv-run:is(:hover, :focus-within) > .cv-after {
+  opacity: 1;
+}
+.cv-link {
+  min-height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+}
+.cv-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
+.cv-link:active {
+  color: var(--ink-2);
+}
+/* On their own these are buttons, not words in a sentence. */
+.cv-after .cv-link {
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  font-size: var(--text-m);
+  font-weight: 500;
+  text-decoration: none;
+}
+.cv-after .cv-link:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.cv-after .cv-link:active {
+  background: var(--press);
+}
+
+/* Helpers */
+.cv-helpers {
+  margin-top: 20px;
+}
+.cv-helpers > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+.cv-helper {
+  border-top: 1px solid var(--line);
+}
+.cv-helper:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.cv-helper > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-height: 42px;
+  border-radius: var(--radius-m);
+  text-align: left;
+}
+/* The fill keeps clear of the lines between rows and reaches past the column. */
+.cv-helper > button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 3px -8px;
+  border-radius: var(--radius-s);
+}
+.cv-helper > button:hover::before {
+  background: var(--hover);
+}
+.cv-helper > button:active::before {
+  background: var(--press);
+}
+.cv-helper > button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-helper small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.cv-helper small[data-needs-you] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.cv-helper > button > .ui-icon {
+  color: var(--ink-3);
+}
+.cv-helper-body {
+  padding: 2px 0 20px 26px;
+}
+.cv-task {
+  margin: 0 0 12px;
+  color: var(--ink-3);
+  white-space: pre-wrap;
+}
+.cv-glyph {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cv-glyph[data-shape="turning"] {
+  animation: cv-turn 0.9s linear infinite;
+}
+@keyframes cv-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-glyph[data-shape="turning"],
+  .cv-state[data-turning]::before {
+    animation: none;
+  }
+}
+
+/* Boxed, because these want a decision */
+.cv-ask,
+.cv-handover {
+  padding: 14px var(--hang);
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
+  background: var(--raised);
+  box-shadow: var(--lift);
+}
+.cv-asks {
+  display: grid;
+  gap: 10px;
+  max-height: 45vh;
+  /* Room for the shadow, which the scrolling edge would cut off. */
+  margin: -2px -10px 0;
+  padding: 2px 10px 12px;
+  overflow-y: auto;
+}
+.cv-ask:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.cv-ask p,
+.cv-handover p {
+  margin: 0;
+}
+.cv-ask pre {
+  margin: 11px 0 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--track);
+  /* The text scrolls and the two buttons stay. */
+  max-height: min(24vh, 210px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.cv-handover {
+  margin: 12px calc(var(--hang) * -1) 0;
+}
+.cv-handover textarea {
+  width: 100%;
+  min-height: 76px;
+  max-height: 40vh;
+  margin-top: 8px;
+  /* Grows with the task, so it needs no handle in its round corner. */
+  field-sizing: content;
+  resize: none;
+  background: var(--track);
+}
+.cv-links {
+  display: flex;
+  gap: 16px;
+  margin-top: 6px;
+}
+.cv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cv-actions [data-kind="quiet"] {
+  padding-inline: 10px;
+}
+.cv[data-compact] .cv-actions {
+  gap: 6px;
+}
+.cv[data-compact] .cv-actions .ui-button {
+  padding-inline: 12px;
+}
+.cv[data-compact] .cv-actions [data-kind="quiet"] {
+  padding-inline: 8px;
+}
+/*
+ * One dark button at a time, on what is most in the way: the message being written,
+ * then a request that holds up the work, then changes that can wait.
+ */
+.cv:has(.cv-ask) .cv-proposal [data-kind="primary"]:enabled,
+.cv:has(.cv-bar > [data-kind="primary"]:enabled)
+  :is(.cv-ask, .cv-proposal)
+  [data-kind="primary"]:enabled {
+  --rest: var(--fill);
+  --over: var(--fill-hover);
+  --down: var(--fill-press);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+/* Proposed changes */
+.cv-proposal {
+  margin-top: 20px;
+}
+.cv-proposal > h3 {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.cv-proposal .cv-hint {
+  margin: 12px 0 0;
+}
+.cv-proposal .cv-notice {
+  margin: 12px calc(var(--hang) * -1) 4px;
+}
+.cv-proposal [data-decide] {
+  position: sticky;
+  bottom: 0;
+  /* Above the file rows, which stick to the top while they are open. */
+  z-index: 2;
+  margin-top: 4px;
+  padding: 10px 0;
+  background: var(--surface);
+}
+
+/* Going back to the end */
+.cv-return {
+  position: relative;
+}
+.cv-behind {
+  position: absolute;
+  top: -32px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 0 14px;
+  height: 30px;
+  border-radius: 15px;
+  background: var(--raised);
+  box-shadow: var(--lift);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.cv-behind:hover {
+  background: color-mix(in srgb, var(--raised), var(--ink) 5%);
+}
+.cv-behind:active {
+  background: color-mix(in srgb, var(--raised), var(--ink) 9%);
+}
+
+/* Writing: one box around chips, text and controls */
+.cv-composer {
+  position: relative;
+}
+.cv-box {
+  padding: 10px;
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
+  background: var(--raised);
+  box-shadow: var(--lift);
+}
+.cv-box:has(> textarea:focus-visible) {
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
+  box-shadow: var(--halo), var(--lift);
+}
+.cv-composer[data-over] .cv-box {
+  background: var(--field);
+}
+.cv-box > textarea {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: var(--read-weight) 15px / 1.5 var(--font-ui);
+  resize: none;
+}
+.cv[data-compact] .cv-box > textarea {
+  min-height: 32px;
+}
+.cv-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0 -5px;
+}
+.cv-bar > .ui-button {
+  margin-left: auto;
+}
+/* A command chosen with the mouse puts the keyboard on Send. Nothing asks for a ring there, but Enter sends. */
+.cv-bar > .ui-button:focus:not(:focus-visible):enabled {
+  box-shadow: var(--halo);
+}
+.cv-add,
+.cv-provider {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cv-provider span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.cv-add, .cv-provider):hover:enabled {
+  background: var(--hover);
+  color: var(--ink);
+}
+:is(.cv-add, .cv-provider):active:enabled {
+  background: var(--press);
+}
+.cv-provider:disabled {
+  color: var(--ink-3);
+}
+@container (max-width: 440px) {
+  .cv-wide {
+    display: none;
+  }
+  /* Where a message goes is never cut off: a long name takes a line of its own. */
+  .cv-bar {
+    flex-wrap: wrap;
+  }
+  .cv-provider span {
+    white-space: normal;
+    text-align: left;
+  }
+  /* Neither the task nor how it went is cut off: they take a line each, as in the rail. */
+  .cv-helper > button {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 0 10px;
+    padding-block: 9px;
+  }
+  .cv-helper > button > :is(.cv-glyph, .ui-icon) {
+    grid-row: 1 / span 2;
+  }
+  .cv-helper > button > .ui-icon {
+    grid-column: 3;
+  }
+  .cv-helper small {
+    grid-area: 2 / 2;
+  }
+}
+.cv-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+  min-height: 24px;
+  margin: 5px var(--hang) 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.cv-terms label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--ink-2);
+}
+/* Among words, what can be pressed stands out from what is only said. In a sentence it has a line. */
+.cv-terms :is(span > .cv-link, .cv-exact:not(:only-child)) {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.cv-terms span > .cv-link {
+  text-decoration-color: var(--control-line);
+}
+.cv-terms .cv-link.cv-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
+.cv-hint {
+  margin: 4px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.cv-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0 0 10px;
+  padding: 10px var(--hang);
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
+  background: var(--track);
+  color: var(--ink);
+}
+.cv-notice .cv-link {
+  min-height: 20px;
+  color: var(--ink);
+  font-size: var(--text-m);
+  font-weight: 500;
+  text-decoration-color: var(--control-line);
+}
+
+/* What goes along with the message */
+.cv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  max-height: 122px;
+  overflow-y: auto;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.cv-chip {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--track);
+  font-size: var(--text-s);
+}
+.cv-chip:hover {
+  background: var(--fill-hover);
+}
+.cv-chip[data-open] {
+  background: var(--fill-press);
+}
+.cv-chip > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px 0 8px;
+  border-radius: inherit;
+}
+.cv-chip small:empty {
+  display: none;
+}
+.cv-chip span {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-chip b {
+  font-weight: 600;
+}
+.cv-chip small {
+  color: var(--ink-2);
+  font-size: inherit;
+  white-space: nowrap;
+}
+.cv-chip .ui-icon-button {
+  width: 22px;
+  height: 22px;
+  margin-right: 2px;
+  border-radius: 6px;
+}
+.cv-detail {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--track);
+  font-size: var(--text-s);
+}
+.cv-detail p {
+  margin: 0 0 6px;
+  color: var(--ink-2);
+}
+.cv-detail pre {
+  max-height: 200px;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.cv-earlier {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cv-earlier li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 24px;
+}
+.cv-earlier span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Alone it stands under Send. Among other words it starts where they do. */
+.cv-exact:only-child {
+  margin-left: auto;
+}
+.cv-paste {
+  margin-bottom: 10px;
+}
+.cv-paste textarea {
+  width: 100%;
+}
+
+/* Lifts and fills are gone with forced colours, so these boxes get their edge back. */
+@media (forced-colors: active) {
+  .cv-box:has(> textarea:focus-visible) {
+    outline: 2px solid Highlight;
+  }
+  .cv-ask,
+  .cv-handover,
+  .cv-box,
+  .cv-behind,
+  .cv-chip,
+  .cv-notice,
+  .cv-mine > p {
+    border: 1px solid;
+  }
+}

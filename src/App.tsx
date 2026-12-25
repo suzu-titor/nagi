@@ -1,5 +1,14 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  lazy,
+  onCleanup,
+  onMount,
+  Show,
+  on as track,
+} from "solid-js";
 import {
   attachBrowserEvents,
   BrowserPane,
@@ -10,26 +19,38 @@ import {
   selectTab,
 } from "./features/browser";
 import {
-  AgentPane,
   EditorPane,
+  endPreview,
   FilesPane,
   PreviewPane,
+  projectChanged,
   ReviewPane,
-  stopPreview,
+  refreshOpenFiles,
   TerminalPane,
 } from "./features/build";
-import { keepSelection, Notebook, withAttachment } from "./features/notebook";
+import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
+import {
+  keepSelection,
+  openPage,
+  SaveToNotebook,
+  saveToNotebook,
+  unsavedPages,
+} from "./features/notebook";
 import {
   attempt,
   bookmarks,
+  type ConversationPaneProps,
   Greeting,
+  missedPassage,
+  type NotebookPaneProps,
   runCombo,
+  runPageAction,
   SettingsDialog,
   Shell,
   type ShellActions,
   type ShellPanes,
-  showBuildView,
-  showPanel,
+  showNotebook,
+  showPage,
   useAppearance,
 } from "./features/shell";
 import {
@@ -38,8 +59,6 @@ import {
   openWorkspace,
   previewTabId,
   runtime,
-  saveSession,
-  session,
   setSession,
   setSettings,
   setTabs,
@@ -48,10 +67,18 @@ import {
   tabs,
   workspace,
 } from "./lib/app-state";
-import type { ContextAttachment, SelectionCapture } from "./lib/contracts";
+import type { SelectionCapture } from "./lib/contracts";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
-import { MenuHost, showToast, ToastHost } from "./ui";
+import { Button, Dialog, MenuHost, showToast, ToastHost } from "./ui";
+
+/** Not needed for the first screen, so they load right after it. */
+const Conversation = lazy(async () => ({
+  default: (await import("./features/conversation/Conversation")).Conversation,
+}));
+const Notebook = lazy(async () => ({
+  default: (await import("./features/notebook/Notebook")).Notebook,
+}));
 
 const keep = async (capture: SelectionCapture | null) => {
   if (!capture) {
@@ -60,29 +87,15 @@ const keep = async (capture: SelectionCapture | null) => {
   }
   // The project may have changed while the page was being read.
   if (capture.tabId !== previewTabId() && !tabs.some((t) => t.id === capture.tabId)) return;
-  await keepSelection(capture);
+  const note = await keepSelection(capture);
+  const show = () => {
+    if (note.workspaceId === workspace()?.id) openPage(note.notebookId, note.id);
+    showNotebook();
+  };
   showToast(
     capture.truncated ? "Kept the first 20,000 characters in Notebook" : "Kept in Notebook",
-    {
-      action: { label: "Show", run: () => showPanel("notebook") },
-    },
+    { action: { label: "Show", run: show } },
   );
-};
-
-const attach = (attachment: ContextAttachment) => {
-  const { attachments, problem } = withAttachment(session.composer.attachments, attachment);
-  if (problem) {
-    showToast(problem, { error: true });
-    return;
-  }
-  setSession("composer", "attachments", attachments);
-  saveSession();
-  showPanel("agent");
-};
-
-const openUrl = (url: string) => {
-  showBuildView("browser");
-  void attempt("Couldn't open that page", () => newTab(url));
 };
 
 const actions: ShellActions = {
@@ -112,45 +125,55 @@ const actions: ShellActions = {
   },
   keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
   openWorkspace: async (target) => {
-    await Promise.all([flushAll(), stopPreview()]);
+    await Promise.all([flushAll(), endPreview()]);
     await openWorkspace(target);
   },
   closeWorkspace: async () => {
-    await Promise.all([flushAll(), stopPreview()]);
+    await Promise.all([flushAll(), endPreview()]);
     await closeWorkspace();
     setWorkspaces(await call("workspace_list"));
   },
 };
 
+function NotebookPane(props: NotebookPaneProps) {
+  return <Show when={workspace()?.id}>{(id) => <Notebook {...props} workspaceId={id()} />}</Show>;
+}
+
+function ConversationPane(props: ConversationPaneProps) {
+  const project = {
+    onProjectChanged: () => {
+      projectChanged();
+      void refreshOpenFiles();
+    },
+  };
+  return <Conversation {...props} {...project} onSaveToNotebook={saveToNotebook} />;
+}
+
 const realPanes: ShellPanes = {
   browser: BrowserPane,
   preview: () => <PreviewPane browser={BrowserPane} />,
-  notebook: () => (
-    <Show when={workspace()?.id}>
-      {(id) => (
-        <Notebook
-          workspaceId={id()}
-          openNoteId={session.openNoteId}
-          onOpenNote={(noteId) => {
-            setSession("openNoteId", noteId);
-            saveSession();
-          }}
-          onOpenUrl={openUrl}
-          onAttach={attach}
-        />
-      )}
-    </Show>
-  ),
-  agent: () => <AgentPane onOpenUrl={openUrl} />,
-  review: ReviewPane,
-  files: () => <FilesPane onOpen={() => showBuildView("editor")} />,
+  notebook: NotebookPane,
+  conversation: ConversationPane,
+  changes: ReviewPane,
+  files: () => <FilesPane onOpen={() => setSession("buildTool", "editor")} />,
   editor: EditorPane,
   terminal: TerminalPane,
 };
 
-export default function App(props: { panes?: ShellPanes }) {
+/** `panes` replaces some of the real ones, for the browser-only preview of the interface. */
+export default function App(props: { panes?: Partial<ShellPanes> }) {
   const [ready, setReady] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  /** How many pages could not be saved when the window was closing. */
+  const [unsaved, setUnsaved] = createSignal(0);
+  const quit = () => void call("app_quit");
+  const saveAndQuit = async () => {
+    await Promise.allSettled([flushAll(), flushSession()]);
+    const left = unsavedPages();
+    if (left === 0) return quit();
+    setUnsaved(left);
+    await call("app_stay");
+  };
   useAppearance();
   createEffect(() => {
     const theme = settings()?.theme;
@@ -159,17 +182,28 @@ export default function App(props: { panes?: ShellPanes }) {
       .setTheme(theme === "system" ? null : theme)
       .catch(() => {});
   });
+  // Trusting a project replaces its record, so watch which project it is.
+  const projectId = createMemo(() => workspace()?.id);
+  createEffect(
+    track(projectId, () => void attempt("Couldn't load your conversations", showWorkspace)),
+  );
+  onRevealPage((url, tabId) => showPage(url, tabId, actions), missedPassage);
   onMount(async () => {
     const stops = [
       attachBrowserEvents(),
+      attachConversationEvents(),
       on("browser:shortcut", ({ combo }) => void runCombo(combo)),
+      on("browser:action", runPageAction),
       on(
         "browser:capture",
         (capture) => void attempt("Couldn't keep that passage", () => keep(capture)),
       ),
-      on("app:closing", () => {
-        void Promise.allSettled([flushAll(), flushSession()]).then(() => call("app_quit"));
+      on("file:changed", ({ workspaceId }) => {
+        if (workspaceId !== workspace()?.id) return;
+        projectChanged();
+        void refreshOpenFiles();
       }),
+      on("app:closing", () => void saveAndQuit()),
     ];
     onCleanup(() => {
       for (const s of stops) void s.then((off) => off());
@@ -188,8 +222,15 @@ export default function App(props: { panes?: ShellPanes }) {
       }
     });
     setReady(true);
-    requestAnimationFrame(() => void call("app_ready").catch(() => {}));
+    requestAnimationFrame(() => {
+      void call("app_ready").catch(() => {});
+      requestIdleCallback(() => {
+        void Conversation.preload();
+        void Notebook.preload();
+      });
+    });
   });
+  const panes = () => ({ ...realPanes, ...props.panes });
   return (
     <>
       <Show when={ready()}>
@@ -197,14 +238,33 @@ export default function App(props: { panes?: ShellPanes }) {
           when={workspace()}
           fallback={<Greeting actions={actions} onSettings={() => setSettingsOpen(true)} />}
         >
-          <Shell
-            panes={props.panes ?? realPanes}
-            actions={actions}
-            onSettings={() => setSettingsOpen(true)}
-          />
+          <Shell panes={panes()} actions={actions} onSettings={() => setSettingsOpen(true)} />
         </Show>
         <SettingsDialog open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
+        <Show when={workspace()}>
+          <SaveToNotebook onShow={showNotebook} />
+        </Show>
       </Show>
+      <Dialog
+        open={unsaved() > 0}
+        title="Quit anyway?"
+        onClose={() => setUnsaved(0)}
+        footer={
+          <>
+            <Button kind="quiet" autofocus onClick={() => setUnsaved(0)}>
+              Keep Nagi open
+            </Button>
+            <Button kind="danger" onClick={quit}>
+              Quit anyway
+            </Button>
+          </>
+        }
+      >
+        <p>
+          {unsaved() === 1 ? "A page has" : `${unsaved()} pages have`} text that could not be saved.
+          Quitting now loses it.
+        </p>
+      </Dialog>
       <MenuHost />
       <ToastHost />
     </>

@@ -1,0 +1,664 @@
+//! Starts runs and sees each one through to its end.
+use super::{
+    approval, ask, delegate,
+    process::{self, Next, Ran},
+    protocol::{self, AskCheck, Item, Parsed, Provider},
+    quiet,
+    review::{remove_copy, Decision},
+    schedule::{Agents, End, Lane, Reservation},
+    threads::{self, ContextAttachment, NoteTarget},
+    StoreRef, MAX_PROMPT,
+};
+use crate::{
+    error::{AppError, Result},
+    files::{plain, require_trusted},
+    git::{self, Sandbox},
+    store::{new_id, now_ms, Store},
+};
+use rusqlite::params;
+use std::{
+    path::PathBuf,
+    process::Command,
+    time::{Duration, Instant},
+};
+
+const TOO_MUCH_SAID: &str = "This wrote more than Nagi can keep, so Nagi stopped it.";
+const COPY_GONE: &str = "The copy this worked in was removed, so there is nothing to review.";
+const MAX_CONTEXT: usize = 32 * 1024 * 1024;
+const MAX_EARLIER: usize = 1_000;
+
+#[derive(Clone)]
+pub(crate) struct Core {
+    pub store: StoreRef,
+    pub agents: Agents,
+}
+
+/// What is sent, and what the person sees of it later.
+#[derive(Clone)]
+pub(crate) struct Message {
+    pub model: Option<String>,
+    pub text: String,
+    pub prompt: String,
+    pub context: Vec<ContextAttachment>,
+    pub earlier: Vec<String>,
+}
+
+/// The conversation a run belongs to.
+#[derive(Clone)]
+pub(crate) struct Place {
+    pub workspace_id: String,
+    pub thread_id: String,
+    pub parent_thread_id: Option<String>,
+    /// The lead's run, when a lead handed the work over.
+    pub parent_run_id: Option<String>,
+    /// Makes a helper's conversation together with its first run.
+    pub new_title: Option<String>,
+}
+
+/// A commit to start a copy from, instead of the project as it is at that moment.
+#[derive(Clone)]
+pub(crate) struct Base {
+    pub commit: String,
+    pub left_out: Vec<String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct BuildRequest {
+    pub place: Place,
+    pub message: Message,
+    pub provider: Provider,
+    pub continue_run_id: Option<String>,
+    pub base: Option<Base>,
+    pub helpers: bool,
+    pub program: PathBuf,
+    pub own_exe: PathBuf,
+    pub project_root: PathBuf,
+}
+
+pub(crate) struct AskRequest {
+    pub place: Place,
+    pub message: Message,
+    pub provider: Provider,
+    pub target: Option<NoteTarget>,
+    pub program: PathBuf,
+}
+
+fn check_message(message: &Message, provider: Provider, empty: &str) -> Result<()> {
+    if message.prompt.trim().is_empty() {
+        return Err(AppError::Invalid(empty.into()));
+    }
+    if message.prompt.len() > MAX_PROMPT || message.text.len() > MAX_PROMPT {
+        return Err(AppError::Invalid(
+            "That is too much to send. Remove some context.".into(),
+        ));
+    }
+    ask::validate_model(provider, message.model.as_deref())
+}
+
+struct NewRow<'a> {
+    id: &'a str,
+    mode: &'static str,
+    provider: Provider,
+    /// A place is free, so it does not have to wait.
+    now: bool,
+    place: &'a Place,
+    message: &'a Message,
+    target: Option<&'a NoteTarget>,
+    /// The undecided changes this carries on with.
+    continues: Option<&'a Decision<'a>>,
+}
+
+/// Saves a run, with everything that belongs to it, in one transaction.
+fn save_new(store: &Store, row: &NewRow) -> Result<()> {
+    let (place, message) = (row.place, row.message);
+    let context = serde_json::to_string(&message.context)?;
+    if context.len() > MAX_CONTEXT || message.earlier.len() > MAX_EARLIER {
+        return Err(AppError::Invalid(
+            "That is too much to send. Remove some context.".into(),
+        ));
+    }
+    let mut conn = store.conn();
+    let tx = conn.transaction()?;
+    if let Some(title) = &place.new_title {
+        threads::insert_helper(&tx, place, title, &message.text)?;
+    }
+    let thread = threads::find(&tx, &place.thread_id)?;
+    if thread.workspace_id != place.workspace_id {
+        return Err(AppError::Invalid(
+            "This conversation was just moved to another project. Try again.".into(),
+        ));
+    }
+    let messages: i64 = tx.query_row(
+        "SELECT count(*) FROM agent_runs WHERE thread_id = ?1",
+        [&place.thread_id],
+        |r| r.get(0),
+    )?;
+    if messages >= threads::MAX_RUNS_PER_THREAD {
+        return Err(AppError::Invalid(format!(
+            "This conversation has {messages} messages, which is as long as one can get. \
+             Start a new conversation to go on."
+        )));
+    }
+    for id in &message.earlier {
+        let ours: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE id = ?1 AND thread_id = ?2)",
+            [id, &place.thread_id],
+            |r| r.get(0),
+        )?;
+        if !ours {
+            return Err(AppError::Invalid(
+                "An earlier message is not part of this conversation. Open it again, then retry."
+                    .into(),
+            ));
+        }
+    }
+    threads::touch(&tx, &thread, &message.text)?;
+    if let Some(decision) = row.continues {
+        decision.settle(&tx, "continued", &[])?;
+    }
+    tx.execute(
+        "INSERT INTO agent_runs
+         (id, thread_id, workspace_id, mode, provider, model, text, prompt, context, earlier,
+          target, state, parent_run_id, continued_from, queued_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        params![
+            row.id,
+            place.thread_id,
+            place.workspace_id,
+            row.mode,
+            row.provider.id(),
+            message.model,
+            message.text,
+            message.prompt,
+            context,
+            serde_json::to_string(&message.earlier)?,
+            row.target.map(serde_json::to_string).transpose()?,
+            if row.now { "running" } else { "queued" },
+            place.parent_run_id,
+            row.continues.map(|d| &d.open.run_id),
+            now_ms(),
+        ],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Saved before the process starts. If Nagi is cut off in between, the run
+/// counts as started, because it may have been.
+fn save_start(store: &Store, id: &str, copy: Option<&Sandbox>) -> Result<()> {
+    let conn = store.conn();
+    match copy {
+        Some(copy) => conn.execute(
+            "UPDATE agent_runs SET state = 'running', started_at = ?2, review = 'open',
+             sandbox = ?3, base = ?4, left_out = ?5 WHERE id = ?1",
+            params![
+                id,
+                now_ms(),
+                copy.root.to_string_lossy(),
+                copy.base,
+                serde_json::to_string(&copy.left_out)?
+            ],
+        )?,
+        None => conn.execute(
+            "UPDATE agent_runs SET state = 'running', started_at = ?2 WHERE id = ?1",
+            params![id, now_ms()],
+        )?,
+    };
+    Ok(())
+}
+
+/// Follows a run's output and works out how it went.
+struct Reading<'a> {
+    core: &'a Core,
+    id: &'a str,
+    provider: Provider,
+    /// What the agent itself said about its end. `Some(Some(_))` is a failure.
+    finished: Option<Option<String>>,
+    /// Why Nagi stopped it.
+    problem: Option<&'static str>,
+    saved: Instant,
+    gap: Duration,
+}
+
+const SAVE_GAP: Duration = Duration::from_secs(2);
+
+impl<'a> Reading<'a> {
+    fn new(core: &'a Core, id: &'a str, provider: Provider) -> Self {
+        Self {
+            core,
+            id,
+            provider,
+            finished: None,
+            problem: None,
+            saved: Instant::now(),
+            gap: SAVE_GAP,
+        }
+    }
+
+    fn stop(&mut self, why: &'static str) -> Next {
+        self.problem = Some(why);
+        Next::Kill
+    }
+
+    fn line(&mut self, line: &str) -> Next {
+        for parsed in self.provider.parse(line) {
+            match parsed {
+                Parsed::Finished(outcome) => self.finished = Some(outcome),
+                Parsed::Item(item) => {
+                    if !self.core.agents.push(self.id, item) {
+                        return self.stop(TOO_MUCH_SAID);
+                    }
+                }
+            }
+        }
+        if self.saved.elapsed() > self.gap {
+            let (agents, id) = (&self.core.agents, self.id);
+            let size = self.core.store.with(|s| agents.save_transcript(s, id));
+            // The whole reply is written each time, so a long one is saved less often.
+            self.gap = SAVE_GAP * (1 + (size >> 20) as u32);
+            self.saved = Instant::now();
+        }
+        if self.finished.is_some() {
+            Next::Last
+        } else {
+            Next::More
+        }
+    }
+
+    /// Why it failed, or None if it went well.
+    fn verdict(self, ran: Ran) -> Option<String> {
+        match (self.problem, self.finished) {
+            (Some(problem), _) => Some(problem.into()),
+            (None, Some(outcome)) => outcome,
+            (None, None) if ran.success => None,
+            (None, None) if ran.said.trim().is_empty() => {
+                Some("The agent stopped unexpectedly.".into())
+            }
+            (None, None) => Some(protocol::clip(ran.said.trim())),
+        }
+    }
+}
+
+/// Ends a run whose process never ran, and gives back what it was to carry on with.
+fn never_ran(core: &Core, id: &str, why: &AppError) {
+    let sealed = core.agents.seal(id);
+    if sealed.closing {
+        return;
+    }
+    let end = End {
+        state: if sealed.cancelled {
+            "cancelled"
+        } else {
+            "failed"
+        },
+        message: (!sealed.cancelled).then(|| why.to_string()),
+        review: "none",
+        ran: false,
+    };
+    core.store.with(|s| core.agents.finish(s, id, end));
+}
+
+/* Building ---------------------------------------------------------------- */
+
+fn make_copy(store: &Store, id: &str, req: &BuildRequest) -> Result<Sandbox> {
+    let folder = store.1.join("runs");
+    std::fs::create_dir_all(&folder)?;
+    let at = folder.join(id);
+    let root = &req.project_root;
+    let made = match &req.base {
+        Some(base) => git::create_sandbox_from_commit(root, &at, &base.commit)
+            .map(|copy| copy.without(base.left_out.clone())),
+        None => git::create_sandbox(root, &at),
+    };
+    // A full disk can leave half a copy behind.
+    made.inspect_err(|_| {
+        remove_copy(
+            store,
+            Some(root),
+            &Sandbox::at(root, at.clone(), String::new()),
+        )
+    })
+}
+
+pub(crate) fn start_build(core: &Core, req: BuildRequest) -> Result<String> {
+    check_message(&req.message, req.provider, "Write what you want changed.")?;
+    if req.provider == Provider::Codex && req.helpers {
+        return Err(AppError::Invalid(delegate::CODEX_REASON.into()));
+    }
+    // Held until the earlier run is marked, so nobody else decides meanwhile.
+    let decision = match req.continue_run_id.as_deref() {
+        Some(earlier) => Some(core.store.with(|s| {
+            let decision = Decision::begin(s, &core.agents, earlier)?;
+            if decision.open.thread_id != req.place.thread_id {
+                return Err(AppError::Invalid(
+                    "You can only carry on with changes from the same conversation.".into(),
+                ));
+            }
+            if !decision.open.copy.root.is_dir() {
+                return Err(AppError::Unavailable(
+                    "The copy with the earlier changes is gone. Discard them, then try again."
+                        .into(),
+                ));
+            }
+            Ok(decision)
+        })?),
+        None => {
+            if req.base.is_none() {
+                git::verify_repo(&req.project_root)?;
+            }
+            None
+        }
+    };
+
+    let id = new_id();
+    let place = &req.place;
+    let now = core.agents.reserve(
+        Reservation {
+            run_id: id.clone(),
+            thread_id: place.thread_id.clone(),
+            workspace_id: place.workspace_id.clone(),
+            parent_run_id: place.parent_run_id.clone(),
+            parent_thread_id: place.parent_thread_id.clone(),
+            lane: if place.parent_thread_id.is_some() {
+                Lane::Helper
+            } else {
+                Lane::Build
+            },
+        },
+        delegate::MAX_HELPERS_PER_LEAD,
+    )?;
+    let prepared = core.store.with(|s| {
+        // With a free place the copy is made now, so that a problem with the
+        // project shows up before anything is saved.
+        let copy = match &decision {
+            Some(d) => Some(d.open.copy.clone()),
+            None if now => Some(make_copy(s, &id, &req)?),
+            None => None,
+        };
+        if let Some(d) = &decision {
+            core.agents.previews().stop_run(&d.open.run_id);
+        }
+        let row = NewRow {
+            id: &id,
+            mode: "build",
+            provider: req.provider,
+            now,
+            place,
+            message: &req.message,
+            target: None,
+            continues: decision.as_ref(),
+        };
+        if let Err(e) = save_new(s, &row) {
+            if let (Some(copy), None) = (&copy, &decision) {
+                remove_copy(s, Some(&req.project_root), copy);
+            }
+            return Err(e);
+        }
+        Ok(copy)
+    });
+    let copy = prepared.inspect_err(|_| core.agents.abort(&id))?;
+    drop(decision);
+    let (mine, run) = (core.clone(), id.clone());
+    core.agents
+        .launch(&id, Box::new(move || run_build(&mine, &run, req, copy)));
+    Ok(id)
+}
+
+pub(super) fn run_build(core: &Core, id: &str, req: BuildRequest, mut copy: Option<Sandbox>) {
+    let ran = ready_build(core, id, &req, &mut copy)
+        .and_then(|copy| Ok((drive_build(core, id, &req, &copy)?, copy)));
+    let (problem, copy) = match ran {
+        Ok(ran) => ran,
+        Err(e) => {
+            never_ran(core, id, &e);
+            if let (Some(copy), None) = (copy, &req.continue_run_id) {
+                core.store
+                    .with(|s| remove_copy(s, Some(&req.project_root), &copy));
+            }
+            return;
+        }
+    };
+    let sealed = core.agents.seal(id);
+    if sealed.closing {
+        return;
+    }
+    let (gone, empty) = {
+        // A helper's changes may still be on their way into this copy.
+        let _deciding = core.agents.deciding();
+        let gone = !copy.root.is_dir();
+        let empty = gone || git::proposal_files(&copy).is_ok_and(|f| f.is_empty());
+        (gone, empty)
+    };
+    let (state, message) = match problem {
+        _ if sealed.cancelled => ("cancelled", None),
+        Some(problem) => ("failed", Some(problem)),
+        None if gone => ("failed", Some(COPY_GONE.into())),
+        None => ("done", None),
+    };
+    core.store.with(|s| {
+        // Helpers of a lead that is done carry on. Nobody would use the work of
+        // those whose lead failed or was stopped.
+        if state != "done" {
+            core.agents.cancel_helpers(s, id);
+        }
+        let end = End {
+            state,
+            message,
+            review: if empty { "none" } else { "open" },
+            ran: true,
+        };
+        core.agents.finish(s, id, end);
+        if empty {
+            remove_copy(s, Some(&req.project_root), &copy);
+        }
+    });
+}
+
+/// Everything a build needs before its process can start. Its turn may come
+/// long after it was asked for, so what allowed it then is checked again.
+fn ready_build(
+    core: &Core,
+    id: &str,
+    req: &BuildRequest,
+    copy: &mut Option<Sandbox>,
+) -> Result<Sandbox> {
+    if core.agents.stopping(id) {
+        return Err(AppError::Invalid("This was stopped.".into()));
+    }
+    core.store.with(|s| {
+        require_trusted(s, &req.place.workspace_id)?;
+        let ready = match copy.take() {
+            Some(copy) => copy,
+            None => make_copy(s, id, req)?,
+        };
+        *copy = Some(ready.clone());
+        core.agents.set_sandbox(id, ready.clone());
+        save_start(s, id, Some(&ready))?;
+        Ok(ready)
+    })
+}
+
+/// Runs the agent. Returns why it failed, if it did, or an error if it never started.
+fn drive_build(
+    core: &Core,
+    id: &str,
+    req: &BuildRequest,
+    copy: &Sandbox,
+) -> Result<Option<String>> {
+    let mut command = quiet(&req.program);
+    let mut bridge = None;
+    match req.provider {
+        Provider::Claude => {
+            // A helper never gets the helper tools, whatever was asked for.
+            let helpers = req.helpers && req.place.parent_thread_id.is_none();
+            let handler = helpers.then(|| {
+                delegate::handler(delegate::Lead {
+                    core: core.clone(),
+                    run_id: id.into(),
+                    request: req.clone(),
+                })
+            });
+            let (asking, run) = (core.clone(), id.to_string());
+            let listener = approval::Listener::start(
+                move |q| asking.store.with(|s| asking.agents.ask(s, &run, q)),
+                handler,
+            )?;
+            let file = copy.root.with_extension("mcp.json");
+            std::fs::write(&file, approval::mcp_config(&req.own_exe.to_string_lossy()))?;
+            command
+                .args(super::claude_build_args(
+                    &plain(&file),
+                    req.message.model.as_deref(),
+                    helpers,
+                ))
+                .envs(listener.env())
+                // A person may take a long time to answer, and so may helpers.
+                .env("MCP_TOOL_TIMEOUT", "86400000");
+            bridge = Some((listener, file));
+        }
+        Provider::Codex => {
+            command.args(super::CODEX_ARGS);
+        }
+    }
+    let mut reading = Reading::new(core, id, req.provider);
+    let ran = drive(core, id, command, &copy.root, req.message.prompt.clone(), {
+        |line| reading.line(line)
+    });
+    if let Some((listener, file)) = bridge {
+        listener.stop();
+        let _ = std::fs::remove_file(file);
+    }
+    Ok(reading.verdict(ran?))
+}
+
+fn drive(
+    core: &Core,
+    id: &str,
+    command: Command,
+    folder: &std::path::Path,
+    prompt: String,
+    on_line: impl FnMut(&str) -> Next,
+) -> Result<Ran> {
+    let started = |tree| core.agents.attach(id, tree);
+    process::run(command, folder, prompt, started, on_line)
+}
+
+/* Asking ------------------------------------------------------------------ */
+
+pub(crate) fn start_ask(core: &Core, req: AskRequest) -> Result<String> {
+    if req.provider == Provider::Codex {
+        return Err(AppError::Unavailable(ask::CODEX_READING_REASON.into()));
+    }
+    check_message(&req.message, req.provider, "Write a question first.")?;
+    if let Some(target) = &req.target {
+        threads::validate_note_target(target)?;
+    }
+    let id = new_id();
+    let place = &req.place;
+    let now = core.agents.reserve(
+        Reservation {
+            run_id: id.clone(),
+            thread_id: place.thread_id.clone(),
+            workspace_id: place.workspace_id.clone(),
+            parent_run_id: None,
+            parent_thread_id: place.parent_thread_id.clone(),
+            lane: Lane::Ask,
+        },
+        delegate::MAX_HELPERS_PER_LEAD,
+    )?;
+    let row = NewRow {
+        id: &id,
+        mode: "ask",
+        provider: req.provider,
+        now,
+        place,
+        message: &req.message,
+        target: req.target.as_ref(),
+        continues: None,
+    };
+    core.store
+        .with(|s| save_new(s, &row))
+        .inspect_err(|_| core.agents.abort(&id))?;
+    let (mine, run) = (core.clone(), id.clone());
+    core.agents
+        .launch(&id, Box::new(move || run_ask(&mine, &run, &req)));
+    Ok(id)
+}
+
+fn run_ask(core: &Core, id: &str, req: &AskRequest) {
+    // Always a fresh empty folder, never the project.
+    let folder = core.store.with(|s| s.1.join("ask").join(id));
+    let ran = drive_ask(core, id, req, &folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    let problem = match ran {
+        Ok(problem) => problem,
+        Err(e) => return never_ran(core, id, &e),
+    };
+    let sealed = core.agents.seal(id);
+    if sealed.closing {
+        return;
+    }
+    let (state, message) = match problem {
+        _ if sealed.cancelled => ("cancelled", None),
+        Some(problem) => ("failed", Some(problem)),
+        None => ("done", None),
+    };
+    let end = End {
+        state,
+        message,
+        review: "none",
+        ran: true,
+    };
+    core.store.with(|s| core.agents.finish(s, id, end));
+}
+
+/// Asks with every tool turned off, and stops the agent unless it confirms that
+/// before it says anything.
+fn drive_ask(
+    core: &Core,
+    id: &str,
+    req: &AskRequest,
+    folder: &std::path::Path,
+) -> Result<Option<String>> {
+    if core.agents.stopping(id) {
+        return Err(AppError::Invalid("This was stopped.".into()));
+    }
+    std::fs::create_dir_all(folder)?;
+    core.store.with(|s| save_start(s, id, None))?;
+    let mut command = quiet(&req.program);
+    command.args(ask::claude_ask_args(req.message.model.as_deref()));
+    let mut reading = Reading::new(core, id, req.provider);
+    let mut confirmed = false;
+    let on_line = |line: &str| match protocol::check_claude_ask(line) {
+        AskCheck::InitClean => {
+            confirmed = true;
+            Next::More
+        }
+        AskCheck::UnsafeTools => reading.stop(ask::TOOLS_NOT_OFF_MESSAGE),
+        AskCheck::Other => {
+            let unexpected = req.provider.parse(line).iter().any(|p| match p {
+                Parsed::Item(Item::Text { .. }) => !confirmed,
+                Parsed::Item(Item::Tool { .. }) => true,
+                Parsed::Finished(_) => false,
+            });
+            if unexpected {
+                reading.stop(ask::TOOLS_NOT_OFF_MESSAGE)
+            } else {
+                reading.line(line)
+            }
+        }
+    };
+    let ran = drive(
+        core,
+        id,
+        command,
+        folder,
+        req.message.prompt.clone(),
+        on_line,
+    )?;
+    let verdict = reading.verdict(ran);
+    Ok(match verdict {
+        None if !confirmed => Some(ask::TOOLS_NOT_OFF_MESSAGE.into()),
+        other => other,
+    })
+}

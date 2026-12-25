@@ -3,16 +3,36 @@ import type { SessionState } from "./contracts";
 import { defaultSession, normalizeSession } from "./session";
 
 describe("normalizeSession", () => {
-  it("round-trips a saved session, including drafts and attachments", () => {
+  it("round-trips a saved session, including unsaved files and what was open", () => {
     const s = defaultSession();
     s.layout = "build";
     s.drafts["src/a.ts"] = { text: "unsaved", baseHash: "h" };
-    s.composer = {
-      text: "rename it",
-      attachments: [{ kind: "note", id: "n", title: "T", content: "ü\nline", source: null }],
-      detachedRunId: "r1",
-    };
+    s.threadId = "t1";
+    s.buildTool = "terminal";
+    s.openNotebookId = "b1";
+    s.notebookFull = true;
+    s.panels.build.split = 0.3;
     expect(normalizeSession(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+
+  it("drops a tool and side panels that the saved layout cannot show", () => {
+    const s = normalizeSession({
+      version: 1,
+      buildTool: "review",
+      buildView: { main: "editor", side: null },
+      composer: { text: "old" },
+      panels: {
+        build: { rightPanel: "agent" },
+        browse: { rightPanel: "review" },
+        research: { rightPanel: "agent" },
+      },
+    } as unknown as SessionState);
+    expect(s.buildTool).toBeNull();
+    expect(s.panels.build.rightPanel).toBeNull();
+    expect(s.panels.browse.rightPanel).toBeNull();
+    expect(s.panels.research.rightPanel).toBe("agent");
+    expect(s).not.toHaveProperty("buildView");
+    expect(s).not.toHaveProperty("composer");
   });
 
   it("repairs missing and out-of-range values", () => {

@@ -16,6 +16,10 @@ pub enum AppError {
     ChangedOnDisk,
     #[error("Allow this project to run code first.")]
     Untrusted,
+    #[error("The page changed while Nagi was reading it. Try again.")]
+    PageChanged,
+    #[error("Nagi can't read text from this page. Select some text and copy it into your question instead.")]
+    Unreadable,
     #[error("{0}")]
     Unavailable(String),
     #[error("Nagi could not read or write its saved data: {0}")]
@@ -34,6 +38,8 @@ impl AppError {
             Self::Forbidden(_) => "forbidden",
             Self::ChangedOnDisk => "changed_on_disk",
             Self::Untrusted => "untrusted",
+            Self::PageChanged => "page_changed",
+            Self::Unreadable => "unreadable",
             Self::Unavailable(_) => "unavailable",
             Self::Database(_) => "database",
             Self::Io(_) => "io",

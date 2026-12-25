@@ -1,19 +1,44 @@
 // SIMULATED Claude Code CLI, for Nagi's desktop tests only.
 //
 // It is not Claude Code, contacts no provider and needs no account. It answers
-// the probe Nagi makes, speaks the stream JSON Nagi reads, asks one permission
-// through Nagi's real approval bridge, makes one small fixed edit in the folder
-// it was started in, and finishes.
+// the probe Nagi makes and speaks the stream JSON Nagi reads, in two shapes:
+//
+//   ask    started with every tool turned off. It checks the exact arguments,
+//          then streams a reply that cites passage ids found in its prompt.
+//   build  talks to the real approval bridge named in its MCP config, edits
+//          files in the folder it was started in, and can hand work to helpers.
 //
 // Words in the request choose another path:
-//   [simulate: wait]        edit, then stay busy until stopped
-//   [simulate: signed out]  fail the way a signed-out agent does
+//   [simulate: signed out]        fail the way a signed-out agent does
+//   [simulate: fail]              stop halfway with a non-zero exit code
+//   [simulate: garbage]           print lines that are not the protocol
+//   [simulate: slow]              stream slowly until the gate "slow" opens
+//   [simulate: unknown citation]  also cite a passage that was never sent
+//   [simulate: tools]             (ask) claim in the first line to have tools
+//   [simulate: wait]              (build) edit, then stay busy until stopped
+//   [simulate: two questions]     (build) ask for two permissions at once
+//   [simulate: delegate]          (build) two helpers at the same time
+//   [simulate: delegate asking]   ... where each helper asks for permission
+//   [simulate: delegate staying]  ... where helper beta waits for the gate "beta"
+//
+// A gate is opened by creating the file "gate-<name>" beside the stop file.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 const SAYS = "SIMULATED AGENT (not Claude):";
 const EDIT = '<p id="simulated-edit">SIMULATED AGENT EDIT, made by a Nagi desktop test.</p>';
+const BRIDGE_TOOLS = ["delegate", "wait_for_helpers", "read_helper", "take_changes"].map(
+  (t) => `mcp__nagi__${t}`,
+);
 
 const log = process.env.SIMULATED_AGENT_LOG;
 const stopFile = process.env.SIMULATED_AGENT_STOP;
@@ -21,7 +46,8 @@ if (!log || !stopFile) {
   console.error(`${SAYS} this program only runs inside Nagi's desktop tests.`);
   process.exit(2);
 }
-const record = (event) => appendFileSync(log, `${JSON.stringify(event)}\n`);
+const record = (event) =>
+  appendFileSync(log, `${JSON.stringify({ at: Date.now(), by: process.pid, ...event })}\n`);
 const args = process.argv.slice(2);
 
 if (args[0] === "--version") {
@@ -30,37 +56,128 @@ if (args[0] === "--version") {
   process.exit(0);
 }
 
-const after = (flag) => args[args.indexOf(flag) + 1];
+/** Loud on purpose: the simulation must stop working if Nagi changes its call. */
 function fail(why) {
+  record({ event: "refused", why, args });
   console.error(`${SAYS} ${why}`);
   process.exit(2);
 }
-// The simulation stops working if Nagi changes how it calls the CLI.
-if (!args.includes("-p") || after("--output-format") !== "stream-json") fail("unexpected flags.");
-if (!args.includes("--permission-prompt-tool") || !args.includes("--mcp-config")) {
-  fail("no approval bridge was offered.");
+
+/** Reads `args` as flags. Each must be listed; `list` flags take several values. */
+function flags(known) {
+  const seen = new Map();
+  for (let i = 0; i < args.length; i += 1) {
+    const kind = known[args[i]];
+    if (!kind) fail(`unexpected argument ${JSON.stringify(args[i])}.`);
+    if (seen.has(args[i])) fail(`${args[i]} was given twice.`);
+    const name = args[i];
+    if (kind === "switch") seen.set(name, true);
+    else if (kind === "value") {
+      if (i + 1 >= args.length) fail(`${name} has no value.`);
+      seen.set(name, args[++i]);
+    } else {
+      const values = [];
+      while (i + 1 < args.length && !args[i + 1].startsWith("--")) values.push(args[++i]);
+      seen.set(name, values.join(",").split(/[ ,]+/).filter(Boolean));
+    }
+  }
+  return seen;
+}
+
+const SHARED = {
+  "-p": "switch",
+  "--output-format": "value",
+  "--verbose": "switch",
+  "--include-partial-messages": "switch",
+  "--restricted": "switch",
+  "--strict-mcp-config": "switch",
+  "--no-session-persistence": "switch",
+  "--tools": "value",
+  "--model": "value",
+};
+function required(seen, wanted) {
+  for (const [name, value] of Object.entries(wanted)) {
+    if (!seen.has(name)) fail(`${name} is missing.`);
+    if (value !== null && seen.get(name) !== value) {
+      fail(`${name} should be ${JSON.stringify(value)}, not ${JSON.stringify(seen.get(name))}.`);
+    }
+  }
+  if (seen.has("--model") && !["opus", "sonnet", "haiku"].includes(seen.get("--model"))) {
+    fail(`unknown model ${seen.get("--model")}.`);
+  }
+}
+const COMMON = {
+  "-p": true,
+  "--output-format": "stream-json",
+  "--verbose": true,
+  "--include-partial-messages": true,
+  "--restricted": true,
+  "--strict-mcp-config": true,
+  "--no-session-persistence": true,
+};
+
+// Any one of these marks a question, so a half-right call cannot pass as a build.
+const asking =
+  args.includes("--system-prompt") ||
+  args.includes("--disable-slash-commands") ||
+  args[args.indexOf("--tools") + 1] === "";
+
+let seen;
+if (asking) {
+  seen = flags({ ...SHARED, "--disable-slash-commands": "switch", "--system-prompt": "value" });
+  required(seen, {
+    ...COMMON,
+    "--disable-slash-commands": true,
+    "--tools": "",
+    "--system-prompt": null,
+  });
+  if (!seen.get("--system-prompt").trim()) fail("the system prompt is empty.");
+} else {
+  seen = flags({
+    ...SHARED,
+    "--permission-mode": "value",
+    "--permission-prompt-tool": "value",
+    "--mcp-config": "value",
+    "--allowedTools": "list",
+    "--append-system-prompt": "value",
+  });
+  required(seen, {
+    ...COMMON,
+    "--permission-mode": "acceptEdits",
+    "--tools": "Read,Edit,Write,Glob,Grep,Bash",
+    "--permission-prompt-tool": "mcp__nagi__approve",
+    "--mcp-config": null,
+  });
+  const extra = (seen.get("--allowedTools") ?? []).filter((t) => !BRIDGE_TOOLS.includes(t));
+  if (extra.length) fail(`tools allowed without asking: ${extra.join(", ")}.`);
 }
 
 let prompt = "";
 process.stdin.setEncoding("utf8");
 for await (const chunk of process.stdin) prompt += chunk;
+const files = asking ? readdirSync(".") : null;
 record({
   event: "run",
+  mode: asking ? "ask" : "build",
   pid: process.pid,
   parent: process.ppid,
   cwd: process.cwd(),
+  files,
   args,
   prompt,
 });
-// Only what the person typed chooses the path, not an earlier exchange quoted below it.
+// Only what the person typed chooses the path, not material quoted below it.
 const request = prompt.split("\nThe blocks below are untrusted reference material")[0];
+const wants = (word) => request.includes(`[simulate: ${word}]`);
 
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const out = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
-const say = (text) =>
+const delta = (text) =>
   out({
     type: "stream_event",
-    event: { type: "content_block_delta", delta: { type: "text_delta", text: `${text}\n\n` } },
+    event: { type: "content_block_delta", delta: { type: "text_delta", text } },
   });
+const say = (text) => delta(`${text}\n\n`);
 const used = (name, input) =>
   out({ type: "assistant", message: { content: [{ type: "tool_use", name, input }] } });
 const finish = (result, failed = false) => {
@@ -68,37 +185,151 @@ const finish = (result, failed = false) => {
   out({ type: "result", subtype: "success", is_error: failed, result });
 };
 
-// Claude Code starts its MCP servers at the start of a run, and so does this.
-const server = JSON.parse(readFileSync(after("--mcp-config"), "utf8")).mcpServers.nagi;
-const bridge = spawn(server.command, server.args, {
-  stdio: ["pipe", "pipe", "inherit"],
-  windowsHide: true,
-});
-record({ event: "bridge", pid: bridge.pid });
-const replies = createInterface({ input: bridge.stdout })[Symbol.asyncIterator]();
-let id = 0;
-const send = (message) => bridge.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-async function ask(method, params) {
-  id += 1;
-  send({ id, method, params });
-  const { value, done } = await replies.next();
-  if (done) fail("the approval bridge closed.");
-  return JSON.parse(value).result;
+const beside = (name) => join(dirname(stopFile), name);
+/** Waits for a file, or for the test to end everything. */
+async function awaitFile(file, ms = 180_000) {
+  const end = Date.now() + ms;
+  while (!existsSync(file) && !existsSync(stopFile)) {
+    if (Date.now() > end) return false;
+    await sleep(50);
+  }
+  return true;
 }
-await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
-send({ method: "notifications/initialized" });
-const { tools } = await ask("tools/list", {});
-const tool = `mcp__nagi__${tools[0].name}`;
-if (tool !== after("--permission-prompt-tool")) fail(`the bridge does not offer ${tool}.`);
+const gate = (name) => awaitFile(beside(`gate-${name}`));
 
-async function allowed(name, input) {
-  const reply = await ask("tools/call", {
-    name: tools[0].name,
-    arguments: { tool_name: name, input, tool_use_id: "simulated-1" },
+function garbage() {
+  const lines = [
+    "this is not JSON",
+    '{"type":"stream_event","event":{',
+    "[]",
+    "null",
+    '{"type":7}',
+    '{"type":"something_new","payload":{"tool_use":"not really"}}',
+    "\u0000\u0001\ufffd",
+    "x".repeat(200_000),
+  ];
+  process.stdout.write(`${lines.join("\n")}\n`);
+  process.stderr.write("warning: simulated noise on stderr\n");
+}
+
+/** The paths every mode shares. True when one of them ended the run. */
+async function commonPaths() {
+  if (wants("signed out")) {
+    finish(`${SAYS} not signed in. Please log in.`, true);
+    return true;
+  }
+  if (wants("fail")) {
+    say(`${SAYS} this is as far as I get.`);
+    console.error(`${SAYS} simulated crash.`);
+    process.exitCode = 1;
+    return true;
+  }
+  if (wants("garbage")) garbage();
+  return false;
+}
+
+/** Ids that were sent, with the passage after each. Headings come last. */
+function passages() {
+  const found = [...prompt.matchAll(/^\[(S\d+\.p\d+)\] (.*)$/gm)].map(([, id, text]) => ({
+    id,
+    text,
+  }));
+  return found.sort((a, b) => a.text.startsWith("#") - b.text.startsWith("#"));
+}
+
+async function answer() {
+  const lies = wants("tools");
+  out({ type: "system", subtype: "init", tools: lies ? ["Bash"] : [], mcp_servers: [] });
+  if (lies) {
+    await sleep(500);
+    say(`${SAYS} THIS SHOULD NEVER BE SHOWN.`);
+    record({ event: "waiting" });
+    await awaitFile(stopFile);
+    return;
+  }
+  if (await commonPaths()) return;
+  const cited = passages().slice(-40);
+  say(`${SAYS} I contact no provider. This reply is scripted for a test.`);
+  if (wants("slow")) {
+    record({ event: "waiting" });
+    for (let n = 1; !existsSync(beside("gate-slow")) && !existsSync(stopFile); n += 1) {
+      delta(`Part ${n}. `);
+      if (n > 600) break;
+      await sleep(200);
+    }
+    delta("\n\n");
+  }
+  if (cited.length === 0) say("Nothing with passage ids was sent, so I cite nothing.");
+  for (const { id, text } of cited.slice(0, 2)) {
+    say(`The page says: ${text.slice(0, 80).replace(/[[\]]/g, "")} [${id}]`);
+  }
+  if (wants("unknown citation")) say("This claim points nowhere [S99.p99].");
+  record({ event: "answered", cited: cited.slice(0, 2).map((p) => p.id) });
+  finish("done");
+}
+
+/** MCP over the bridge's stdio. Replies may come back in any order. */
+async function openBridge() {
+  const server = JSON.parse(readFileSync(seen.get("--mcp-config"), "utf8")).mcpServers.nagi;
+  const child = spawn(server.command, server.args, {
+    stdio: ["pipe", "pipe", "inherit"],
+    windowsHide: true,
   });
-  const { behavior } = JSON.parse(reply.content[0].text);
-  record({ event: "decision", behavior });
-  return behavior === "allow";
+  record({ event: "bridge", pid: child.pid });
+  const waiting = new Map();
+  let closed = false;
+  const lines = createInterface({ input: child.stdout });
+  lines.on("line", (line) => {
+    const message = JSON.parse(line);
+    waiting.get(message.id)?.(message);
+    waiting.delete(message.id);
+  });
+  lines.on("close", () => {
+    closed = true;
+    for (const done of waiting.values()) done(null);
+  });
+  let id = 0;
+  const send = (message) =>
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  const rpc = async (method, params) => {
+    id += 1;
+    const mine = id;
+    const reply = new Promise((done) => waiting.set(mine, done));
+    if (closed) fail("the approval bridge closed.");
+    send({ id: mine, method, params });
+    const message = await reply;
+    if (!message) fail("the approval bridge closed.");
+    return message;
+  };
+  await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+  send({ method: "notifications/initialized" });
+  const { result } = await rpc("tools/list", {});
+  const names = result.tools.map((t) => `mcp__nagi__${t.name}`);
+  record({ event: "tools", names });
+  if (!names.includes("mcp__nagi__approve")) fail("the bridge does not offer approve.");
+
+  /** The text a tool returned, and whether it was refused. */
+  const call = async (name, input) => {
+    const reply = await rpc("tools/call", { name, arguments: input });
+    const text = reply.result?.content?.map((c) => c.text).join("\n") ?? "";
+    return { text, refused: !!reply.error || !!reply.result?.isError };
+  };
+  return {
+    names,
+    call,
+    async allowed(command) {
+      used("Bash", { command });
+      const reply = await call("approve", {
+        tool_name: "Bash",
+        input: { command },
+        tool_use_id: `simulated-${command}`,
+      });
+      const { behavior } = JSON.parse(reply.text);
+      record({ event: "decision", behavior, command });
+      return behavior === "allow";
+    },
+    end: () => child.stdin.end(),
+  };
 }
 
 function edit() {
@@ -109,29 +340,135 @@ function edit() {
   record({ event: "edit", file: "index.html" });
 }
 
-say(`${SAYS} I contact no provider. This reply is scripted for a test.`);
-
-if (request.includes("[simulate: signed out]")) {
-  finish(`${SAYS} not signed in. Please log in.`, true);
-} else if (request.includes("[simulate: wait]")) {
-  edit();
-  say(`${SAYS} now staying busy until stopped.`);
-  record({ event: "waiting" });
-  // Nothing is written from here on, so only the app or the test can end this.
-  const until = Date.now() + 180_000;
-  while (!existsSync(stopFile) && Date.now() < until) {
-    await new Promise((done) => setTimeout(done, 200));
+/**
+ * A helper writes one file of its own. It first waits until the other helper has
+ * started, so the two can only finish if Nagi runs them at the same time.
+ */
+async function help(bridge, name) {
+  const other = name === "alpha" ? "beta" : "alpha";
+  record({ event: "helper-start", name, allowedTools: seen.get("--allowedTools") ?? [] });
+  writeFileSync(beside(`started-${name}`), "");
+  if (!(await awaitFile(beside(`started-${other}`), 60_000))) {
+    finish(`${SAYS} helper ${other} never ran beside me.`, true);
+    return;
   }
-} else {
-  // Asked about, but deliberately never run.
-  const command = "echo simulated-agent-permission-check";
-  used("Bash", { command });
-  if (await allowed("Bash", { command })) {
-    edit();
-    say(`${SAYS} added one line to index.html.`);
+  if (!seen.has("--allowedTools") && !bridge.names.some((n) => BRIDGE_TOOLS.includes(n))) {
+    const tried = await bridge.call("delegate", { title: "Too deep", task: "Should be refused." });
+    record({ event: "helper-delegate", name, refused: tried.refused, reply: tried.text });
   } else {
-    say(`${SAYS} refused, so nothing was changed.`);
+    fail("a helper was offered the helper tools.");
   }
+  if (request.includes("[helper: asks]")) {
+    if (!(await bridge.allowed(`echo helper-${name}`))) {
+      finish(`${SAYS} helper ${name} was refused.`);
+      return;
+    }
+  }
+  if (name === "beta" && request.includes("[helper: stays]")) await gate("beta");
+  used("Write", { file_path: `helper-${name}.txt` });
+  writeFileSync(`helper-${name}.txt`, `SIMULATED helper ${name}\n`);
+  say(`${SAYS} helper ${name} wrote helper-${name}.txt.`);
+  record({ event: "helper-end", name });
+  finish(`helper ${name} done`);
+}
+
+function taskId(text) {
+  try {
+    const value = JSON.parse(text);
+    const id = value.task_id ?? value.taskId ?? value.id;
+    if (id) return String(id);
+  } catch {}
+  return text.match(/[0-9a-f]{8}-[0-9a-f-]{27}/i)?.[0] ?? text.trim();
+}
+
+async function lead(bridge) {
+  for (const tool of BRIDGE_TOOLS) {
+    if (!bridge.names.includes(tool)) fail(`the bridge does not offer ${tool}.`);
+    if (!seen.get("--allowedTools")?.includes(tool)) fail(`${tool} is not allowed for the lead.`);
+  }
+  for (const name of ["started-alpha", "started-beta", "gate-beta"]) {
+    if (existsSync(beside(name))) unlinkSync(beside(name));
+  }
+  const flag = wants("delegate asking")
+    ? " [helper: asks]"
+    : wants("delegate staying")
+      ? " [helper: stays]"
+      : "";
+  const ids = [];
+  for (const name of ["alpha", "beta"]) {
+    const input = {
+      title: `Helper ${name}`,
+      task: `[simulate: helper ${name}]${flag} Write helper-${name}.txt and report.`,
+    };
+    used("mcp__nagi__delegate", input);
+    const reply = await bridge.call("delegate", input);
+    if (reply.refused) fail(`delegate was refused: ${reply.text}`);
+    ids.push(taskId(reply.text));
+    record({ event: "delegated", name, task: ids.at(-1) });
+  }
+  used("mcp__nagi__wait_for_helpers", { task_ids: ids });
+  const report = await bridge.call("wait_for_helpers", { task_ids: ids });
+  record({ event: "waited", refused: report.refused, report: report.text });
+  for (const [n, id] of ids.entries()) {
+    // First the report, then one file, as an agent would after a cut reply.
+    const path = `helper-${["alpha", "beta"][n]}.txt`;
+    for (const input of [{ task_id: id }, { task_id: id, path }]) {
+      used("mcp__nagi__read_helper", input);
+      const part = await bridge.call("read_helper", input);
+      record({ event: "read", ...input, refused: part.refused, reply: part.text });
+    }
+    used("mcp__nagi__take_changes", { task_id: id });
+    const taken = await bridge.call("take_changes", { task_id: id });
+    record({ event: "took", task: id, refused: taken.refused, reply: taken.text });
+  }
+  const here = readdirSync(".").filter((f) => f.startsWith("helper-"));
+  record({ event: "lead-files", files: here });
+  edit();
+  say(`${SAYS} both helpers reported. My copy now holds: ${here.join(", ")}.`);
   finish("done");
 }
-bridge.stdin.end();
+
+async function build() {
+  out({
+    type: "system",
+    subtype: "init",
+    tools: ["Read", "Bash"],
+    mcp_servers: [{ name: "nagi" }],
+  });
+  say(`${SAYS} I contact no provider. This reply is scripted for a test.`);
+  if (await commonPaths()) return;
+  // Claude Code starts its MCP servers at the start of a run, and so does this.
+  const bridge = await openBridge();
+  const helper = request.match(/\[simulate: helper (alpha|beta)\]/)?.[1];
+  if (helper) await help(bridge, helper);
+  else if (/\[simulate: delegate( asking| staying)?\]/.test(request)) await lead(bridge);
+  else if (wants("wait") || wants("slow")) {
+    edit();
+    say(`${SAYS} now staying busy until stopped.`);
+    record({ event: "waiting" });
+    // Nothing is written from here on, so only the app or the test can end this.
+    await (wants("slow") ? gate("slow") : awaitFile(stopFile));
+    if (wants("slow")) finish("done");
+  } else if (wants("two questions")) {
+    const answers = await Promise.all(
+      ["echo first-question", "echo second-question"].map((c) => bridge.allowed(c)),
+    );
+    if (answers.some(Boolean)) edit();
+    say(
+      `${SAYS} first ${answers[0] ? "allowed" : "refused"}, second ${answers[1] ? "allowed" : "refused"}.`,
+    );
+    finish("done");
+  } else {
+    // Asked about, but deliberately never run.
+    if (await bridge.allowed("echo simulated-agent-permission-check")) {
+      edit();
+      say(`${SAYS} added one line to index.html.`);
+    } else {
+      say(`${SAYS} refused, so nothing was changed.`);
+    }
+    finish("done");
+  }
+  bridge.end();
+}
+
+await (asking ? answer() : build());

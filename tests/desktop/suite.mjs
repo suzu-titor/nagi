@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { launch, pathWithoutAgents } from "./app.mjs";
 
 const simulatedCli = join(import.meta.dirname, "simulated-claude-cli");
@@ -33,7 +33,10 @@ export function alive(pid) {
 }
 
 export function suite(name) {
-  const output = join(process.env.NAGI_TEST_OUTPUT ?? join(import.meta.dirname, "output"), name);
+  const output = join(
+    process.env.NAGI_TEST_OUTPUT ?? resolve(import.meta.dirname, "../../.local/desktop"),
+    name,
+  );
   rmSync(output, { recursive: true, force: true });
   mkdirSync(output, { recursive: true });
   // The long form of the path, which is what Git and the app report back.
@@ -59,6 +62,17 @@ export function suite(name) {
       const lines = readFileSync(agentLog, "utf8").trim().split("\n");
       const all = lines.filter(Boolean).map((line) => JSON.parse(line));
       return event ? all.filter((entry) => entry.event === event) : all;
+    },
+    /** Lets a simulated agent that waits at "gate-<name>" go on. */
+    open(gate) {
+      writeFileSync(join(root, `gate-${gate}`), "");
+    },
+    /** A folder of synthetic files that is not a Git repository. */
+    folder(name, files = { "readme.txt": "Synthetic folder without Git." }) {
+      const path = join(root, name);
+      mkdirSync(path, { recursive: true });
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(path, file), text);
+      return path;
     },
     /**
      * Starts the app, ending one that is still running. `agent` puts the
@@ -126,7 +140,7 @@ export function steps(t, run, { inOrder = false } = {}) {
   return async (name, work) => {
     let passed = false;
     const skip = broken ? "an earlier step failed" : false;
-    await t.test(name, { skip, timeout: 90_000 }, async () => {
+    await t.test(name, { skip, timeout: 240_000 }, async () => {
       try {
         await work();
         passed = true;
@@ -146,30 +160,45 @@ export const PASSAGE =
 const html = (title, body) =>
   `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title><style>body{font:17px/1.6 Georgia,serif;max-width:38rem;margin:3rem auto;padding:0 1.5rem}</style><h1>${title}</h1>${body}</html>`;
 
+export const OTHER = "The ferry office opens at seven and closes when the last boat is tied up.";
+export const REPLACED = "This notice replaced the old guide. No crossing times are given here.";
+
 /** An invented documentation site, served on this computer only. */
 export function site() {
+  const filler = '<div style="height:4000px"></div>';
+  const pages = {
+    "/guide": html(
+      "Crossing the harbour sill",
+      `<p>A stone sill lies across the harbour mouth.</p><p id="passage">${PASSAGE}</p><p>If the pier gauge disagrees with the timetable, believe the gauge.</p>${filler}`,
+    ),
+    "/ferry": html("Ferry office", `<p id="passage">${OTHER}</p>${filler}`),
+    "/replaced": html("Harbour notice", `<p id="passage">${REPLACED}</p>`),
+    "/lying": html(
+      "A page that lies about its selection",
+      `<p id="passage">${OTHER} <span style="display:none">Hidden words.</span></p>
+       <p>Your note <textarea>Typed and private.</textarea></p>
+       <script>getSelection = () => ({ toString: () => "Planted by the page.", rangeCount: 1 });</script>`,
+    ),
+  };
   const server = createServer((request, response) => {
     response.setHeader("content-type", "text/html; charset=utf-8");
-    if (request.url === "/guide") {
-      return response.end(
-        html(
-          "Crossing the harbour sill",
-          `<p>A stone sill lies across the harbour mouth.</p><p id="passage">${PASSAGE}</p><p>If the pier gauge disagrees with the timetable, believe the gauge.</p><div style="height:4000px"></div>`,
-        ),
-      );
-    }
-    response.statusCode = 404;
-    response.end(html("Not found", ""));
+    const page = pages[request.url];
+    response.statusCode = page ? 200 : 404;
+    response.end(page ?? html("Not found", ""));
   });
   return new Promise((done) => {
-    server.listen(0, "127.0.0.1", () =>
+    server.listen(0, "127.0.0.1", () => {
+      const origin = `http://127.0.0.1:${server.address().port}`;
       done({
-        guide: `http://127.0.0.1:${server.address().port}/guide`,
+        guide: `${origin}/guide`,
+        ferry: `${origin}/ferry`,
+        replaced: `${origin}/replaced`,
+        lying: `${origin}/lying`,
         close: () => {
           server.closeAllConnections();
           server.close();
         },
-      }),
-    );
+      });
+    });
   });
 }

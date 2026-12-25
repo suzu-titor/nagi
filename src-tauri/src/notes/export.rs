@@ -1,0 +1,498 @@
+//! Writes notebook pages as Markdown files. Citations and note links are
+//! rewritten only outside code, so a sample in a fence stays as typed.
+use super::{format_utc, format_utc_date, Note, PageSource};
+use std::collections::{HashMap, HashSet};
+
+pub fn export_markdown(note: &Note, file_of: &HashMap<String, String>, self_path: &str) -> String {
+    let cited = cited_ids(&note.body, &note.sources);
+    let numbers = footnote_numbers(&note.body, &cited);
+    let rewritten = rewrite_body(&note.body, &note.sources, &numbers, file_of, self_path);
+    let mut out = String::new();
+    let heading = if note.title.trim().is_empty() {
+        "Untitled"
+    } else {
+        note.title.trim()
+    };
+    out.push_str("# ");
+    out.push_str(heading);
+    out.push_str("\n\n");
+
+    let uncited: Vec<&PageSource> = note
+        .sources
+        .iter()
+        .filter(|source| !cited.iter().any(|id| id == &source.id))
+        .collect();
+    // A migrated page with one unused source still reads like the old export.
+    if cited.is_empty() && uncited.len() == 1 {
+        write_old_source(&mut out, uncited[0]);
+    }
+
+    out.push_str(&rewritten);
+    if !rewritten.ends_with('\n') {
+        out.push('\n');
+    }
+
+    if !cited.is_empty() {
+        out.push('\n');
+        for id in &cited {
+            if let Some(source) = note.sources.iter().find(|source| source.id == *id) {
+                if let Some(number) = numbers.get(id) {
+                    out.push_str(&footnote_line(*number, source));
+                    out.push('\n');
+                }
+            }
+        }
+    }
+
+    if !(cited.is_empty() && uncited.len() == 1) && !uncited.is_empty() {
+        out.push_str("\nSources\n");
+        for source in uncited {
+            out.push_str("- ");
+            out.push_str(&source_summary(source));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn write_old_source(out: &mut String, source: &PageSource) {
+    out.push_str("Source: ");
+    if source.title.trim().is_empty() {
+        out.push_str(&source.url);
+    } else {
+        out.push_str(source.title.trim());
+        out.push_str("\nURL: ");
+        out.push_str(&source.url);
+    }
+    out.push('\n');
+    if source.captured_at > 0 {
+        out.push_str("Captured: ");
+        out.push_str(&format_utc(source.captured_at));
+        out.push('\n');
+    }
+    if let Some(excerpt) = plain_export_text(source.excerpt.as_deref().unwrap_or("")) {
+        out.push_str("Passage: ");
+        out.push_str(&excerpt);
+        out.push('\n');
+    }
+    out.push('\n');
+}
+
+fn footnote_line(number: usize, source: &PageSource) -> String {
+    format!("[^{number}]: {}", source_summary(source))
+}
+
+fn source_summary(source: &PageSource) -> String {
+    let title = if source.title.trim().is_empty() {
+        source.url.as_str()
+    } else {
+        source.title.trim()
+    };
+    let mut out = String::new();
+    out.push_str(&plain_export_text(title).unwrap_or_else(|| source.url.clone()));
+    out.push('.');
+    if let Some(excerpt) = plain_export_text(source.excerpt.as_deref().unwrap_or("")) {
+        out.push_str(" \"");
+        out.push_str(&excerpt);
+        out.push_str(".\"");
+    }
+    out.push_str(" <");
+    out.push_str(&source.url);
+    out.push('>');
+    if source.captured_at > 0 {
+        out.push_str(" Captured ");
+        out.push_str(&format_utc_date(source.captured_at));
+        out.push('.');
+    }
+    out
+}
+
+fn plain_export_text(text: &str) -> Option<String> {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        None
+    } else {
+        Some(escape_export_text(&collapsed))
+    }
+}
+
+fn escape_export_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '`' | '[' | '<') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn cited_ids(body: &str, sources: &[PageSource]) -> Vec<String> {
+    let known: HashSet<&str> = sources.iter().map(|source| source.id.as_str()).collect();
+    let mut ordered = Vec::new();
+    walk_markup(body, |kind, text| {
+        if kind == Markup::Citation {
+            if let Some(id) = citation_id(text) {
+                if known.contains(id) && !ordered.iter().any(|seen| seen == id) {
+                    ordered.push(id.to_string());
+                }
+            }
+        }
+    });
+    ordered
+}
+
+fn footnote_numbers(body: &str, cited: &[String]) -> HashMap<String, usize> {
+    let used = used_numeric_footnotes(body);
+    let mut next = 1;
+    let mut numbers = HashMap::new();
+    for id in cited {
+        while used.contains(&next) {
+            next += 1;
+        }
+        numbers.insert(id.clone(), next);
+        next += 1;
+    }
+    numbers
+}
+
+fn used_numeric_footnotes(body: &str) -> HashSet<usize> {
+    let mut used = HashSet::new();
+    walk_markup(body, |kind, text| {
+        if kind != Markup::Text {
+            return;
+        }
+        let bytes = text.as_bytes();
+        let mut i = 0;
+        while i + 2 < bytes.len() {
+            if bytes[i] == b'[' && bytes[i + 1] == b'^' {
+                let mut j = i + 2;
+                while j < bytes.len() && bytes[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if j > i + 2 && j < bytes.len() && bytes[j] == b']' {
+                    if let Ok(number) = text[i + 2..j].parse::<usize>() {
+                        used.insert(number);
+                    }
+                    i = j + 1;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+    });
+    used
+}
+
+fn rewrite_body(
+    body: &str,
+    sources: &[PageSource],
+    numbers: &HashMap<String, usize>,
+    file_of: &HashMap<String, String>,
+    self_path: &str,
+) -> String {
+    let known: HashSet<&str> = sources.iter().map(|source| source.id.as_str()).collect();
+    let mut out = String::new();
+    walk_markup(body, |kind, text| match kind {
+        Markup::Text | Markup::Code => out.push_str(text),
+        Markup::Citation => {
+            if let Some(id) = citation_id(text) {
+                if known.contains(id) {
+                    if let Some(number) = numbers.get(id) {
+                        out.push_str(&format!("[^{number}]"));
+                        return;
+                    }
+                }
+            }
+            out.push_str(text);
+        }
+        Markup::NoteLink => {
+            if let Some((title, target)) = parse_note_link(text) {
+                if let Some(path) = file_of.get(target) {
+                    out.push('[');
+                    out.push_str(title);
+                    out.push_str("](<");
+                    out.push_str(&encode_rel_path(&relative_link(self_path, path)));
+                    out.push_str(">)");
+                } else {
+                    out.push_str(title);
+                }
+            } else {
+                out.push_str(text);
+            }
+        }
+    });
+    out
+}
+
+fn relative_link(from_file: &str, to_file: &str) -> String {
+    let from_dir = from_file.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
+    let to_dir = to_file.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
+    let to_name = to_file
+        .rsplit_once('/')
+        .map(|(_, name)| name)
+        .unwrap_or(to_file);
+    if from_dir == to_dir {
+        return to_name.to_string();
+    }
+    if from_dir.is_empty() {
+        return to_file.to_string();
+    }
+    if to_dir.is_empty() {
+        return format!("../{to_name}");
+    }
+    format!("../{to_dir}/{to_name}")
+}
+
+fn encode_rel_path(path: &str) -> String {
+    path.split('/')
+        .map(encode_path_part)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn encode_path_part(part: &str) -> String {
+    let mut out = String::new();
+    for byte in part.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Markup {
+    Text,
+    Code,
+    Citation,
+    NoteLink,
+}
+
+fn citation_id(token: &str) -> Option<&str> {
+    let id = token.strip_prefix("[^")?.strip_suffix(']')?;
+    if valid_source_id(id) {
+        Some(id)
+    } else {
+        None
+    }
+}
+
+fn parse_note_link(token: &str) -> Option<(&str, &str)> {
+    let rest = token.strip_prefix('[')?;
+    let (title, rest) = rest.split_once("](nagi:note/")?;
+    let id = rest.strip_suffix(')')?;
+    if id.is_empty() {
+        None
+    } else {
+        Some((title, id))
+    }
+}
+
+pub fn valid_source_id(id: &str) -> bool {
+    let len = id.len();
+    (6..=12).contains(&len)
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+fn walk_markup(body: &str, mut emit: impl FnMut(Markup, &str)) {
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    let mut text_start = 0;
+    let mut fence: Option<(u8, usize)> = None;
+
+    while i < bytes.len() {
+        if at_line_start(bytes, i) {
+            if let Some((marker, len)) = fence_at(bytes, i) {
+                match fence {
+                    None => {
+                        flush_text(body, text_start, i, &mut emit);
+                        let end = line_end(bytes, i);
+                        emit(Markup::Code, &body[i..end]);
+                        fence = Some((marker, len));
+                        i = end;
+                        text_start = i;
+                        continue;
+                    }
+                    Some((open, open_len)) if marker == open && len >= open_len => {
+                        flush_text(body, text_start, i, &mut emit);
+                        let end = line_end(bytes, i);
+                        emit(Markup::Code, &body[i..end]);
+                        fence = None;
+                        i = end;
+                        text_start = i;
+                        continue;
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+
+        if fence.is_some() {
+            i += 1;
+            continue;
+        }
+
+        if bytes[i] == b'`' {
+            if let Some(end) = inline_code_end(bytes, i) {
+                flush_text(body, text_start, i, &mut emit);
+                emit(Markup::Code, &body[i..end]);
+                i = end;
+                text_start = i;
+                continue;
+            }
+        }
+
+        if bytes[i] == b'[' {
+            if let Some(end) = citation_end(bytes, i) {
+                flush_text(body, text_start, i, &mut emit);
+                emit(Markup::Citation, &body[i..end]);
+                i = end;
+                text_start = i;
+                continue;
+            }
+            if let Some(end) = note_link_end(bytes, i) {
+                flush_text(body, text_start, i, &mut emit);
+                emit(Markup::NoteLink, &body[i..end]);
+                i = end;
+                text_start = i;
+                continue;
+            }
+        }
+
+        i += 1;
+    }
+    flush_text(body, text_start, bytes.len(), &mut emit);
+}
+
+fn flush_text(body: &str, start: usize, end: usize, emit: &mut impl FnMut(Markup, &str)) {
+    if start < end {
+        emit(Markup::Text, &body[start..end]);
+    }
+}
+
+fn at_line_start(bytes: &[u8], i: usize) -> bool {
+    i == 0 || bytes[i - 1] == b'\n'
+}
+
+fn line_end(bytes: &[u8], i: usize) -> usize {
+    bytes[i..]
+        .iter()
+        .position(|b| *b == b'\n')
+        .map(|offset| i + offset + 1)
+        .unwrap_or(bytes.len())
+}
+
+fn fence_at(bytes: &[u8], i: usize) -> Option<(u8, usize)> {
+    let mut j = i;
+    let mut spaces = 0;
+    while j < bytes.len() && bytes[j] == b' ' && spaces < 3 {
+        j += 1;
+        spaces += 1;
+    }
+    if j >= bytes.len() {
+        return None;
+    }
+    let marker = bytes[j];
+    if marker != b'`' && marker != b'~' {
+        return None;
+    }
+    let mut len = 0;
+    while j < bytes.len() && bytes[j] == marker {
+        j += 1;
+        len += 1;
+    }
+    if len >= 3 {
+        Some((marker, len))
+    } else {
+        None
+    }
+}
+
+fn inline_code_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut n = 0;
+    while start + n < bytes.len() && bytes[start + n] == b'`' {
+        n += 1;
+    }
+    if n == 0 {
+        return None;
+    }
+    let mut i = start + n;
+    while i < bytes.len() {
+        if bytes[i] == b'\n' {
+            let mut j = i + 1;
+            if j < bytes.len() && bytes[j] == b'\r' {
+                j += 1;
+            }
+            if j >= bytes.len() || bytes[j] == b'\n' {
+                return None;
+            }
+        }
+        if bytes[i] == b'`' {
+            let mut m = 0;
+            while i + m < bytes.len() && bytes[i + m] == b'`' {
+                m += 1;
+            }
+            if m == n {
+                return Some(i + m);
+            }
+            i += m;
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+fn citation_end(bytes: &[u8], start: usize) -> Option<usize> {
+    if start + 3 >= bytes.len() || bytes[start + 1] != b'^' {
+        return None;
+    }
+    let mut i = start + 2;
+    while i < bytes.len() && (bytes[i].is_ascii_lowercase() || bytes[i].is_ascii_digit()) {
+        i += 1;
+    }
+    if i < bytes.len()
+        && bytes[i] == b']'
+        && valid_source_id(std::str::from_utf8(&bytes[start + 2..i]).ok()?)
+    {
+        Some(i + 1)
+    } else {
+        None
+    }
+}
+
+fn note_link_end(bytes: &[u8], start: usize) -> Option<usize> {
+    if start >= bytes.len() || bytes[start] != b'[' {
+        return None;
+    }
+    let mut i = start + 1;
+    while i < bytes.len() && bytes[i] != b']' && bytes[i] != b'\n' && bytes[i] != b'[' {
+        i += 1;
+    }
+    if i >= bytes.len() || bytes[i] != b']' {
+        return None;
+    }
+    let marker = b"](nagi:note/";
+    if i + marker.len() > bytes.len() || &bytes[i..i + marker.len()] != marker {
+        return None;
+    }
+    let id_start = i + marker.len();
+    let mut j = id_start;
+    while j < bytes.len() && bytes[j] != b')' && bytes[j] != b'\n' {
+        if matches!(bytes[j], b'/' | b']' | b' ') {
+            return None;
+        }
+        j += 1;
+    }
+    if j == id_start || j >= bytes.len() || bytes[j] != b')' {
+        None
+    } else {
+        Some(j + 1)
+    }
+}

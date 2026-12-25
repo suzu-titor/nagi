@@ -1,24 +1,16 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Note, SelectionCapture } from "../../lib/contracts";
+import type { SelectionCapture } from "../../lib/contracts";
+import { backend, notebook, project } from "./test-backend";
 
-vi.mock("../../lib/app-state", () => ({
-  workspace: vi.fn(),
-}));
-
-vi.mock("../../lib/ipc", () => ({
+vi.mock("../../lib/ipc", async (original) => ({
+  ...(await original<typeof import("../../lib/ipc")>()),
   call: vi.fn(),
-  AppError: class AppError extends Error {
-    constructor(
-      readonly code: string,
-      message: string,
-    ) {
-      super(message);
-      this.name = "AppError";
-    }
-  },
 }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+vi.mock("../conversation", () => ({ sourceId: () => "abcd1234" }));
 
-import { workspace } from "../../lib/app-state";
+import { session, setSession, setWorkspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { keepSelection, passageToMarkdown, titleFromPassage } from "./keep-selection";
 
@@ -30,44 +22,38 @@ const capture = (text: string): SelectionCapture => ({
 });
 
 describe("keepSelection", () => {
+  const native = backend([notebook("b1"), notebook("b2")], []);
   beforeEach(() => {
-    vi.mocked(workspace).mockReturnValue({
-      id: "w1",
-      name: "Project",
-      path: null,
-      trusted: false,
-      createdAt: 1,
-      lastOpenedAt: 1,
-    });
-    vi.mocked(call).mockReset();
+    vi.mocked(call).mockImplementation(native.call as unknown as typeof call);
+    setWorkspace(project("w1"));
   });
 
-  it("quotes multiline Unicode passages and titles them from the first words", async () => {
+  it("quotes the passage in the open notebook and cites where it came from", async () => {
+    setSession({ openNotebookId: "b2", openNoteId: null });
     const text = "Hello 👋\r\n漢字とかな\r\ncafe\u0301 line";
-    expect(passageToMarkdown(text)).toBe("> Hello 👋\n> 漢字とかな\n> cafe\u0301 line");
-    expect(titleFromPassage(text)).toBe("Hello 👋 漢字とかな cafe\u0301 line");
-
-    const created: Note = {
-      id: "n1",
-      workspaceId: "w1",
-      title: titleFromPassage(text),
-      body: passageToMarkdown(text),
-      source: capture(text).source,
-      createdAt: 1,
-      updatedAt: 1,
-    };
-    vi.mocked(call).mockResolvedValue(created);
-
-    await expect(keepSelection(capture(text))).resolves.toEqual(created);
-    expect(call).toHaveBeenCalledWith("note_create", {
-      workspaceId: "w1",
-      title: titleFromPassage(text),
-      body: "> Hello 👋\n> 漢字とかな\n> cafe\u0301 line",
-      source: capture(text).source,
-    });
+    const note = await keepSelection(capture(text));
+    expect(note.notebookId).toBe("b2");
+    expect(note.title).toBe("Hello 👋 漢字とかな cafe\u0301 line");
+    expect(note.body).toBe("> Hello 👋\n> 漢字とかな\n> cafe\u0301 line[^abcd1234]\n");
+    expect(note.sources).toEqual([{ ...capture("").source, id: "abcd1234", excerpt: text }]);
+    expect(session.openNoteId).toBe(note.id);
   });
 
-  it("quotes empty lines in a passage", () => {
-    expect(passageToMarkdown("one\n\ntwo")).toBe("> one\n>\n> two");
+  it("leaves the page open that someone is writing in", async () => {
+    setSession({ openNotebookId: "b1", openNoteId: "mine" });
+    const note = await keepSelection(capture("Kept"));
+    expect(note.notebookId).toBe("b1");
+    expect([session.openNotebookId, session.openNoteId]).toEqual(["b1", "mine"]);
+  });
+
+  it("keeps at most 2,000 characters of a long passage as the excerpt", async () => {
+    const note = await keepSelection(capture("🌊".repeat(3_000)));
+    expect([...(note.sources[0]?.excerpt ?? "")]).toHaveLength(2_000);
+    expect([...note.body].filter((c) => c === "🌊")).toHaveLength(3_000);
+  });
+
+  it("quotes empty lines, and names a passage without words", () => {
+    expect(passageToMarkdown("one\n\ntwo\n")).toBe("> one\n>\n> two");
+    expect(titleFromPassage("  ")).toBe("Kept passage");
   });
 });

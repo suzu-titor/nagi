@@ -1,0 +1,137 @@
+// @vitest-environment jsdom
+/** What happens to unsaved writing when the window closes, and to a kept passage. */
+import { cleanup, configure, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { reconcile } from "solid-js/store";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App from "./App";
+import { editPage, openPage } from "./features/notebook/pages";
+import { saveSession, session, setTabs, setWorkspace } from "./lib/app-state";
+import type { Note, Tab, Workspace } from "./lib/contracts";
+import { onFlush } from "./lib/flush";
+import { call, on } from "./lib/ipc";
+
+vi.mock("./lib/ipc", async (original) => ({
+  ...(await original<typeof import("./lib/ipc")>()),
+  call: vi.fn(),
+  on: vi.fn(),
+}));
+
+// The whole suite runs at once, and a slow computer needs longer than a second.
+configure({ asyncUtilTimeout: 5_000 });
+
+let commands: string[] = [];
+let diskFull = false;
+let close: () => void = () => {};
+let capture: (selection: unknown) => void = () => {};
+const quits = () => commands.filter((c) => c === "app_quit").length;
+
+const page = (id: string) =>
+  ({
+    ...{ id, workspaceId: "w1", notebookId: "b", title: id, body: "" },
+    ...{ sources: [], position: 0, createdAt: 1, updatedAt: 1 },
+  }) as unknown as Note;
+
+beforeEach(async () => {
+  commands = [];
+  diskFull = false;
+  vi.mocked(call).mockImplementation((async (command: string) => {
+    commands.push(command);
+    if (command === "note_update" && diskFull) throw new Error("The disk is full.");
+    if (command === "note_update") return { id: "", updatedAt: 2 };
+    if (command === "settings_load") {
+      return { theme: "light", greeting: "plain", shortcuts: [], pinnedSites: [], searchUrl: "" };
+    }
+    if (command === "note_create") return page("kept");
+    return command.endsWith("_list") ? [] : null;
+  }) as typeof call);
+  vi.mocked(on).mockImplementation((async (event: string, run: (payload?: unknown) => void) => {
+    if (event === "app:closing") close = run;
+    if (event === "browser:capture") capture = run;
+    return () => {};
+  }) as typeof on);
+  vi.stubGlobal("requestIdleCallback", () => 0);
+  // Opening a project shows the whole shell, which measures itself.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+  render(() => <App panes={{}} />);
+  await waitFor(() => expect(commands).toContain("app_ready"));
+});
+afterEach(() => {
+  cleanup();
+  setWorkspace(null);
+  vi.unstubAllGlobals();
+});
+
+describe("closing the window", () => {
+  it("saves pages and the layout before it quits", async () => {
+    setWorkspace({ id: "w1", name: "w1" } as Workspace);
+    editPage(page("a"), { body: "Low water at noon." });
+    saveSession();
+    close();
+    await waitFor(() => expect(quits()).toBe(1));
+    const quit = commands.indexOf("app_quit");
+    expect(commands.indexOf("note_update")).toBeGreaterThan(-1);
+    expect(commands.indexOf("note_update")).toBeLessThan(quit);
+    expect(commands.indexOf("session_save")).toBeGreaterThan(-1);
+    expect(commands.indexOf("session_save")).toBeLessThan(quit);
+  });
+
+  it("quits when something else failed to save but every page is saved", async () => {
+    const remove = onFlush(async () => {
+      throw new Error("A draft could not be saved.");
+    });
+    close();
+    await waitFor(() => expect(quits()).toBe(1));
+    remove();
+  });
+
+  it("asks first when a page could not be saved, and lets the person stay", async () => {
+    diskFull = true;
+    editPage(page("b"), { body: "The only copy." });
+    close();
+    await screen.findByRole("heading", { name: "Quit anyway?" });
+    expect(screen.getByText(/A page has text that could not be saved/)).toBeTruthy();
+    // Without this the core would quit after four seconds, whatever is asked.
+    expect(commands).toContain("app_stay");
+    expect(quits()).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Keep Nagi open" }));
+    expect(screen.queryByRole("heading", { name: "Quit anyway?" })).toBeNull();
+    expect(quits()).toBe(0);
+  });
+
+  it("quits with unsaved pages once the person says so", async () => {
+    diskFull = true;
+    editPage(page("c"), { body: "Not needed." });
+    close();
+    fireEvent.click(await screen.findByRole("button", { name: "Quit anyway" }));
+    expect(quits()).toBe(1);
+  });
+});
+
+describe("keeping a passage", () => {
+  it("leads to the page it made when asked to show it", async () => {
+    setWorkspace({ id: "w1", name: "w1" } as Workspace);
+    setTabs(reconcile([{ id: "tab", workspaceId: "w1", url: "", title: "" } as Tab]));
+    capture({ tabId: "tab", text: "Low water at noon.", source: {}, truncated: false });
+    const show = await screen.findByRole("button", { name: "Show" });
+    openPage("b", "another");
+    fireEvent.click(show);
+    expect(session.openNoteId).toBe("kept");
+  });
+});

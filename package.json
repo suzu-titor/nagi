@@ -13,13 +13,14 @@
     "lint": "biome check .",
     "format": "biome check --write . && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "test": "vitest run",
-    "test:desktop": "node --test --test-concurrency=2 --test-reporter=spec tests/desktop/journey.mjs tests/desktop/failures.mjs",
+    "test:desktop": "node --test --test-concurrency=2 --test-reporter=spec tests/desktop/journey.mjs tests/desktop/reading.mjs tests/desktop/delegation.mjs tests/desktop/review.mjs tests/desktop/restart.mjs tests/desktop/upgrade.mjs tests/desktop/keyboard.mjs tests/desktop/failures.mjs",
     "check": "node scripts/check.mjs",
     "notices": "node scripts/notices.mjs",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-css": "^6.3.1",
     "@codemirror/lang-html": "^6.4.12",

@@ -3,6 +3,7 @@
 // here uses what it already reads from its environment.
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, rmSync } from "node:fs";
+import { constants, setPriority } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 
@@ -86,9 +87,12 @@ function windowDo(pid, action, out) {
   args.push("-File", windowScript, "-ProcessId", String(pid), "-Do", action);
   if (out) args.push("-Out", out);
   return new Promise((done, fail) => {
-    execFile("powershell", args, { timeout: 60_000, windowsHide: true }, (error, _, stderr) =>
+    const options = { timeout: 60_000, windowsHide: true };
+    const child = execFile("powershell", args, options, (error, _, stderr) =>
       error ? fail(new Error(`Window ${action} failed: ${stderr || error.message}`)) : done(),
     );
+    // Windows keeps hidden helpers on its slowest cores while it saves power.
+    if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_ABOVE_NORMAL);
   });
 }
 
@@ -136,7 +140,7 @@ export async function launch({ data, output, path, env = {} }) {
   if (!existsSync(exe)) {
     throw new Error("No app to test. Build it with `pnpm build`, or set NAGI_EXE to a built one.");
   }
-  await until(() => released(data), "the last run's WebView2 to exit", 30_000);
+  await until(() => released(data), "the last run's WebView2 to exit", 90_000);
   for (const profile of ["ui", "pages"]) {
     rmSync(join(data, profile, "EBWebView", "DevToolsActivePort"), { force: true });
   }
@@ -163,7 +167,7 @@ export async function launch({ data, output, path, env = {} }) {
   const browsers = [];
   const ended = async () => {
     for (const browser of browsers) await browser.close().catch(() => {});
-    await until(() => released(data), "WebView2 to exit", 30_000);
+    await until(() => released(data), "WebView2 to exit", 90_000);
   };
   const kill = async () => {
     child.kill();

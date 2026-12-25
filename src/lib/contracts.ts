@@ -4,9 +4,10 @@
  * Change this file only through the integration owner (docs/ARCHITECTURE.md).
  */
 export type Layout = "browse" | "research" | "build";
-/** What a document pane shows in Build. */
-export type DocumentView = "browser" | "editor" | "preview";
-export type RightPanel = "notebook" | "agent" | "review" | null;
+/** What opens beside the conversation in Build. */
+export type BuildTool = "browser" | "files" | "editor" | "changes" | "terminal" | "preview";
+/** What opens beside a page. `agent` is the conversation. */
+export type RightPanel = "notebook" | "agent" | null;
 
 export interface Workspace {
   id: string;
@@ -37,21 +38,20 @@ export interface SessionState {
   activeTabId: string | null;
   /** Second document pane, when split. */
   splitTabId: string | null;
+  /** The conversation shown on every surface. */
+  threadId: string | null;
+  /** Null shows the notebook library. */
+  openNotebookId: string | null;
   openNoteId: string | null;
+  /** The notebook covers the page instead of sitting beside it. */
+  notebookFull: boolean;
   openFiles: string[];
   activeFile: string | null;
   previewUrl: string | null;
-  /** Unsent composer text and attachments. Never sent automatically. */
-  composer: {
-    text: string;
-    attachments: ContextAttachment[];
-    /** The run whose exchange was taken off the next request. */
-    detachedRunId: string | null;
-  };
   /** Unsaved editor buffers keyed by project-relative path. */
   drafts: Record<string, { text: string; baseHash: string }>;
-  /** Build's document area. `side` is the second half when split. */
-  buildView: { main: DocumentView; side: DocumentView | null };
+  /** Null leaves the whole width to the conversation. */
+  buildTool: BuildTool | null;
   panels: Record<Layout, PanelState>;
 }
 
@@ -95,12 +95,40 @@ export interface NoteSource {
   capturedAt: number;
 }
 
-export interface Note {
+/** Where something in a note came from. Belongs to one note. */
+export interface PageSource extends NoteSource {
+  /** 6 to 12 of a-z and 0-9, unique in the note. The body cites it as `[^id]`. */
+  id: string;
+  /** The cited passage as it read when captured, up to 2,000 characters. */
+  excerpt: string | null;
+}
+
+export type CoverSymbol =
+  "wave" | "leaf" | "lamp" | "compass" | "flask" | "book" | "gear" | "star" | "house" | "pencil";
+export type CoverColor = "sand" | "blue" | "rose" | "green" | "violet" | "amber" | "slate" | "teal";
+
+export interface Notebook {
   id: string;
   workspaceId: string;
   title: string;
+  color: CoverColor;
+  symbol: CoverSymbol;
+  pages: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** One page of a notebook. */
+export interface Note {
+  id: string;
+  workspaceId: string;
+  notebookId: string;
+  title: string;
+  /** Markdown. Cites `sources` as `[^id]` and other notes as `[Title](nagi:note/ID)`. */
   body: string;
-  source: NoteSource | null;
+  sources: PageSource[];
+  /** Order within the notebook, from 0. */
+  position: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -113,13 +141,53 @@ export interface SelectionCapture {
   truncated: boolean;
 }
 
-/** Exactly what will be sent to an agent. Content is snapshotted when attached. */
+export interface PageBlock {
+  /** "p1", "p2" and so on, in reading order. Unique in one capture. */
+  id: string;
+  kind: "heading" | "paragraph" | "list" | "quote" | "code" | "table";
+  /** 1 to 6 for headings. */
+  level: number | null;
+  text: string;
+}
+
+/** What Nagi read from one page when asked to. Later changes to the page do not alter it. */
+export interface PageCapture {
+  id: string;
+  tabId: string;
+  scope: "page" | "selection";
+  source: NoteSource;
+  blocks: PageBlock[];
+  /** Characters across all blocks. */
+  characters: number;
+  /** What is missing. All zero and false for a complete read. */
+  omitted: { truncated: boolean; frames: number; fields: number };
+}
+
+/** Exactly what will be sent. Content is snapshotted when attached. */
 export type ContextAttachment =
-  | { kind: "note"; id: string; title: string; content: string; source: NoteSource | null }
+  | {
+      kind: "page" | "selection";
+      id: string;
+      title: string;
+      /** "S1", "S2" and so on. Stays with this source for the whole conversation. */
+      label: string;
+      source: NoteSource;
+      tabId: string;
+      blocks: PageBlock[];
+      omitted: PageCapture["omitted"];
+    }
+  | {
+      kind: "note";
+      id: string;
+      title: string;
+      content: string;
+      sources: PageSource[];
+      /** Only the selected part of the note. */
+      part?: boolean;
+    }
   | { kind: "file"; id: string; title: string; path: string; content: string }
-  | { kind: "selection"; id: string; title: string; content: string; source: NoteSource }
-  /** The previous request and reply. `id` is the run. */
-  | { kind: "exchange"; id: string; title: string; content: string };
+  /** What a helper reported back. `id` is its run. */
+  | { kind: "result"; id: string; title: string; content: string };
 
 export interface Bookmark {
   id: string;
@@ -177,28 +245,47 @@ export interface GitStatus {
 export interface AgentProvider {
   id: "claude" | "codex";
   name: string;
+  /** Can be used to build. */
   available: boolean;
   version: string | null;
   /** Plain-language reason when unavailable. */
   reason: string | null;
+  /** Null when questions can be asked with every tool turned off. Otherwise says why not. */
+  readingReason: string | null;
+  /** Null when a build can hand work to helpers. Otherwise says why not. */
+  helpersReason: string | null;
+  /** Choices besides the account's own default. */
+  models: { id: string; name: string }[];
 }
 
-export type AgentRunState = "running" | "waiting" | "done" | "failed" | "cancelled";
+/**
+ * `ask` has no tools at all: it sees only the text it is sent. `build` runs a
+ * coding agent in a separate copy of a trusted project.
+ */
+export type RunMode = "ask" | "build";
+/** "queued" waits for a free worker. "interrupted" was cut off when Nagi closed. */
+export type AgentRunState =
+  "queued" | "running" | "waiting" | "done" | "failed" | "cancelled" | "interrupted";
+
+/**
+ * "open" waits for a decision. "merged" went into the lead's own changes.
+ * "continued" was carried on by a later turn in the same conversation.
+ */
+export type ReviewState = "none" | "open" | "accepted" | "rejected" | "merged" | "continued";
 
 export type AgentEvent = {
   runId: string;
+  threadId: string;
   at: number;
-} /** `review` comes with the last event, once the changes are known. */ & (
-  | {
-      kind: "state";
-      state: AgentRunState;
-      message: string | null;
-      review?: AgentRun["review"];
-    }
-  /** `seq` counts text and tool items from 1. */
-  | { kind: "text"; seq: number; text: string }
-  | { kind: "tool"; seq: number; name: string; detail: string }
+  /** Counts every event of a run from 1, in the order they happened. */
+  seq: number;
+} /** `review` comes with the last event, once the changes are known. Nothing follows it. */ & (
+  | { kind: "state"; state: AgentRunState; message: string | null; review?: ReviewState }
+  | { kind: "text"; text: string }
+  | { kind: "tool"; name: string; detail: string }
   | { kind: "approval"; requestId: string; name: string; detail: string }
+  /** Answered here, or closed because the run ended. */
+  | { kind: "answered"; requestId: string; answer: ApprovalAnswer }
 );
 
 export type AgentItem =
@@ -209,28 +296,115 @@ export interface AgentQuestion {
   name: string;
   detail: string;
 }
+export type ApprovalAnswer = "allowed" | "refused" | "expired";
+/** Kept with the run after it ends. */
+export interface AgentApproval extends AgentQuestion {
+  /** Null while waiting for the person. */
+  answer: ApprovalAnswer | null;
+  askedAt: number;
+}
 
-/** One request and its answer. Saved, and never run again after a restart. */
+/** The part of a note a reply may replace. Nothing changes until the person says so. */
+export interface NoteTarget {
+  noteId: string;
+  /** The selected text when asked. Replacing needs it to still be there. */
+  original: string;
+  action: "rewrite" | "brief" | "summary" | "explain" | "compare" | "ask";
+  /** What became of the reply. */
+  outcome: "open" | "replaced" | "inserted" | "dismissed";
+}
+
+/** One message and its reply. Saved, and never run again after a restart. */
 export interface AgentRun {
   id: string;
+  threadId: string;
   workspaceId: string;
+  mode: RunMode;
   provider: AgentProvider["id"];
-  prompt: string;
+  model: string | null;
+  /** What the person typed, or the task a lead handed over. */
+  text: string;
+  context: ContextAttachment[];
+  /** Ids of the earlier messages that were sent along. `run_prompt` has the exact text. */
+  earlier: string[];
+  target: NoteTarget | null;
   state: AgentRunState;
   message: string | null;
   transcript: AgentItem[];
-  /** Permission requests still waiting for an answer. */
-  questions: AgentQuestion[];
-  /** The last item `transcript` already includes, while the run is active. */
+  approvals: AgentApproval[];
+  /** The last event this already includes. */
   seq: number;
-  /** "open" means changes are waiting for a decision. */
-  review: "open" | "none" | "accepted" | "rejected";
-  startedAt: number;
+  review: ReviewState;
+  /** A helper's report already reached its lead. */
+  reported: boolean;
+  /** Files added to the project when `review` is "accepted". */
+  acceptedPaths: string[];
+  queuedAt: number;
+  /** Null when it never got to run. */
+  startedAt: number | null;
+  endedAt: number | null;
+}
+
+/** An unsent message. Never sent automatically. */
+export interface ThreadDraft {
+  text: string;
+  attachments: ContextAttachment[];
+  mode: RunMode;
+  provider: AgentProvider["id"] | null;
+  model: string | null;
+  /** Lets the lead hand work to helpers. */
+  helpers: boolean;
+  /** Ids of earlier runs and sources the person took off the next message. */
+  left: string[];
+  /** Sends earlier reading along with a build request. Off unless chosen. */
+  withReading: boolean;
+}
+
+export interface Thread {
+  id: string;
+  workspaceId: string;
+  title: string;
+  /** Kept only until Nagi closes, unless moved to a project. */
+  temporary: boolean;
+  /** Set on a helper's thread: the conversation that handed the work over. */
+  parentThreadId: string | null;
+  /** The lead's run, or null when a person handed the work over by hand. */
+  parentRunId: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ThreadSummary extends Thread {
+  /** State of the latest run, or null before the first. */
+  state: AgentRunState | null;
+  /** Something here or in a helper waits for permission. */
+  needsAnswer: boolean;
+  /** Helpers that are queued, working or waiting. */
+  helpersActive: number;
+  /** Changes from this thread or its helpers wait for a decision. */
+  reviewOpen: boolean;
+}
+
+export interface ThreadContent {
+  thread: Thread;
+  draft: ThreadDraft;
+  /** Oldest first. */
+  runs: AgentRun[];
+  /** Helpers' threads, oldest first. Helpers never have helpers. */
+  helpers: { thread: Thread; runs: AgentRun[] }[];
 }
 
 export interface AgentProposal {
   runId: string;
-  files: GitFile[];
+  files: (GitFile & {
+    /**
+     * "changed": the project's copy was edited since the run started.
+     * "conflict": this file's changes no longer fit.
+     */
+    fit: "clean" | "changed" | "conflict";
+    /** Other runs with undecided changes to the same file. */
+    alsoIn: string[];
+  })[];
   diff: string;
 }
 
@@ -246,12 +420,16 @@ export interface Commands {
   app_appearance: [{ dark: boolean; bar: number; ink: number }, null];
   /** Closes Nagi. Call only after everything is saved. */
   app_quit: [undefined, null];
+  /** Something needs an answer before Nagi can close. Ends the four seconds. */
+  app_stay: [undefined, null];
   workspace_list: [undefined, Workspace[]];
   workspace_open_folder: [{ path: string }, Workspace];
   workspace_create_sample: [undefined, Workspace];
   workspace_touch: [{ id: string }, Workspace];
   workspace_set_trusted: [{ id: string; trusted: boolean }, Workspace];
   workspace_forget: [{ id: string }, null];
+  /** The one place for browsing without a project. Has no folder. */
+  workspace_browsing: [undefined, Workspace];
   session_load: [{ workspaceId: string }, SessionState | null];
   session_save: [{ workspaceId: string; state: SessionState }, null];
   settings_load: [undefined, Settings];
@@ -287,18 +465,68 @@ export interface Commands {
   /** Returns keyboard focus to the trusted UI. */
   browser_focus_ui: [undefined, null];
   browser_capture_selection: [{ id: string }, SelectionCapture | null];
+  /**
+   * Reads the selection or the page's visible text, once. Null when nothing is
+   * selected. Also reads an open tab that is not on screen. Fails with
+   * "page_changed" if the tab moved on meanwhile, "unreadable" for PDFs and pages
+   * without text, and "unavailable" for a tab that is not loaded.
+   */
+  browser_read: [
+    { workspaceId: string; id: string; scope: "page" | "selection" },
+    PageCapture | null,
+  ];
+  /** Finds a captured passage in an open tab of this project, scrolls to it and marks it. */
+  browser_reveal: [
+    { workspaceId: string; tabId: string | null; url: string; text: string },
+    /**
+     * "changed": the page is open but no longer has this text. "hidden": it is
+     * open in a tab that is not on screen, so show that tab and ask again.
+     */
+    { status: "shown" | "changed" | "hidden" | "not_open"; tabId: string | null },
+  ];
 
-  note_list: [{ workspaceId: string }, Note[]];
-  note_search: [{ workspaceId: string; query: string }, Note[]];
+  notebook_list: [{ workspaceId: string }, Notebook[]];
+  notebook_create: [
+    { workspaceId: string; title: string; color: CoverColor; symbol: CoverSymbol },
+    Notebook,
+  ];
+  notebook_update: [
+    { workspaceId: string; id: string; title: string; color: CoverColor; symbol: CoverSymbol },
+    Notebook,
+  ];
+  /** Also hides its pages. Both come back with notebook_restore. */
+  notebook_delete: [{ workspaceId: string; id: string }, null];
+  notebook_restore: [{ workspaceId: string; id: string }, Notebook];
+
+  /** All pages of a project when notebookId is null, newest first. Otherwise in page order. */
+  note_list: [{ workspaceId: string; notebookId: string | null }, Note[]];
+  note_search: [{ workspaceId: string; notebookId: string | null; query: string }, Note[]];
   note_create: [
-    { workspaceId: string; title: string; body: string; source: NoteSource | null },
+    {
+      workspaceId: string;
+      /** Null uses the notebook changed last, or makes one called "Notes". */
+      notebookId: string | null;
+      title: string;
+      body: string;
+      sources: PageSource[];
+    },
     Note,
   ];
-  note_update: [{ workspaceId: string; id: string; title: string; body: string }, Note];
+  /** `addSources` is saved together with the text that cites it. */
+  note_update: [
+    { workspaceId: string; id: string; title: string; body: string; addSources: PageSource[] },
+    Note,
+  ];
+  note_remove_source: [{ workspaceId: string; id: string; sourceId: string }, Note];
+  /** Null position puts it last. */
+  note_move: [
+    { workspaceId: string; id: string; notebookId: string; position: number | null },
+    Note,
+  ];
   note_delete: [{ workspaceId: string; id: string }, null];
   note_restore: [{ workspaceId: string; id: string }, Note];
-  /** Writes one Markdown file per note into a folder the user picked. */
-  note_export: [{ workspaceId: string; directory: string }, number];
+  /** Writes one Markdown file per page into a folder the user picked. */
+  note_export: [{ workspaceId: string; notebookId: string | null; directory: string }, number];
 
   file_list: [{ workspaceId: string; path: string }, FileEntry[]];
   file_read: [{ workspaceId: string; path: string }, FileContent];
@@ -315,39 +543,98 @@ export interface Commands {
   terminal_resize: [{ id: string; cols: number; rows: number }, null];
   terminal_close: [{ id: string }, null];
 
-  preview_start: [{ workspaceId: string; command: string | null }, string];
+  /** A run id shows that run's proposed files instead of the project's. */
+  preview_start: [{ workspaceId: string; command: string | null; runId: string | null }, string];
   preview_stop: [{ workspaceId: string }, null];
 
+  /** Newest first. Helpers' threads are left out. */
+  thread_list: [{ workspaceId: string }, ThreadSummary[]];
+  /** Temporary in the browsing workspace, saved everywhere else. */
+  thread_create: [{ workspaceId: string }, Thread];
+  thread_open: [{ workspaceId: string; threadId: string }, ThreadContent];
+  thread_rename: [{ threadId: string; title: string }, Thread];
+  thread_save_draft: [{ threadId: string; draft: ThreadDraft }, null];
+  /** Refused while something in it is running or waits for review. */
+  thread_delete: [{ threadId: string }, null];
+  /** Puts a temporary conversation into a project. */
+  thread_move: [{ threadId: string; workspaceId: string }, Thread];
+
   agent_providers: [undefined, AgentProvider[]];
-  agent_start: [
+  /** The fixed instructions Nagi sends with every message like this, for showing to the person. */
+  run_rules: [{ mode: RunMode; helpers: boolean }, string];
+  /** Exactly what a run was sent, including its context and earlier messages. */
+  run_prompt: [{ runId: string }, string];
+  /** Works without a folder, Git or trust. Never has tools. */
+  ask_start: [
     {
-      workspaceId: string;
+      threadId: string;
       provider: AgentProvider["id"];
-      /** Exactly the text the person was shown, from `buildPrompt`. */
+      model: string | null;
+      text: string;
+      /** Exactly the text the person was shown. */
       prompt: string;
+      context: ContextAttachment[];
+      /** Ids of the earlier messages that are in `prompt`. */
+      earlier: string[];
+      target: NoteTarget | null;
     },
     string,
   ];
-  agent_runs: [{ workspaceId: string }, AgentRun[]];
+  agent_start: [
+    {
+      threadId: string;
+      provider: AgentProvider["id"];
+      model: string | null;
+      text: string;
+      prompt: string;
+      context: ContextAttachment[];
+      earlier: string[];
+      /** Carries on in the copy of a run whose changes were not decided yet. */
+      continueRunId: string | null;
+      helpers: boolean;
+    },
+    string,
+  ];
+  /** Hands a task to a helper by hand. Starts it and returns its thread. */
+  agent_delegate: [
+    {
+      /** The conversation that gets the result. */
+      threadId: string;
+      title: string;
+      task: string;
+      provider: AgentProvider["id"];
+      model: string | null;
+      /** Puts this run's undecided changes into the helper's copy to start from. */
+      shareRunId: string | null;
+    },
+    Thread,
+  ];
+  /** Stopping a lead also stops its helpers. */
   agent_cancel: [{ runId: string }, null];
   agent_respond: [{ runId: string; requestId: string; allow: boolean }, null];
   agent_proposal: [{ runId: string }, AgentProposal];
   agent_accept: [{ runId: string; paths: string[] }, null];
   agent_reject: [{ runId: string }, null];
+  /** Records what the person did with a reply meant for a note. */
+  run_set_outcome: [{ runId: string; outcome: NoteTarget["outcome"] }, null];
 }
 
 /** Events emitted only to the trusted UI webview. */
 export interface Events {
-  /** The window is closing. Save, then call app_quit within four seconds. */
+  /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;
   "browser:tab": TabRuntime;
   /** The user chose "Keep in Notebook" from a page's context menu. */
   "browser:capture": SelectionCapture;
+  /** Chosen from a page's context menu. */
+  "browser:action": { tabId: string; action: "ask" | "explain" | "summarize" };
   /** An app shortcut pressed while a page had keyboard focus, e.g. "ctrl+l". */
   "browser:shortcut": { tabId: string; combo: string };
   "browser:popup": { tabId: string; url: string };
   "terminal:data": { id: string; data: string };
   "terminal:exit": { id: string; code: number | null };
   "agent:event": AgentEvent;
+  /** A run or helper was added, or a review was decided. Load the thread again. */
+  "thread:changed": { workspaceId: string; threadId: string };
   "file:changed": { workspaceId: string; path: string };
 }

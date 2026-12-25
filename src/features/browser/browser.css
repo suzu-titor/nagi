@@ -6,7 +6,6 @@
   position: relative;
   display: grid;
   place-items: center;
-  background: var(--surface);
   color: var(--ink);
 }
 .browser-pane img {
@@ -27,19 +26,12 @@
 }
 .browser-pane h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
 .browser-pane p {
   margin: 0 0 8px;
   color: var(--ink-2);
-}
-.browser-pane button {
-  color: var(--on-accent);
-  background: var(--accent);
-  padding: 8px 16px;
-  border: 0;
-  border-radius: var(--radius-s);
-  font: inherit;
 }

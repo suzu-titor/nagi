@@ -1,6 +1,7 @@
 import { createEffect, createResource, on, onCleanup, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
+import { Button } from "../../ui";
 import { DiffView } from "./DiffView";
 import { reviewTick } from "./review-state";
 
@@ -20,6 +21,8 @@ export function ReviewPane() {
     ]);
     return { status, diff: parts.join("\n") };
   });
+  /** Reading `latest` throws while there is an error, even after an earlier success. */
+  const latest = () => (data.error ? undefined : data.latest);
   const failure = () => {
     const e: unknown = data.error;
     return e instanceof Error ? e.message : String(e);
@@ -32,12 +35,12 @@ export function ReviewPane() {
   return (
     <section class="build-fill" aria-label="Changes">
       <header class="build-head">
-        <Show when={data.latest?.status.branch}>
-          <span class="build-branch">{data.latest?.status.branch}</span>
+        <Show when={latest()?.status.branch}>
+          {(branch) => <span class="build-branch">{branch()}</span>}
         </Show>
-        <button type="button" class="build-link" onClick={refresh}>
+        <Button kind="quiet" data-size="small" onClick={refresh}>
           Refresh
-        </button>
+        </Button>
       </header>
       <Show when={data.error}>
         <p role="alert" class="build-notice">
@@ -45,7 +48,7 @@ export function ReviewPane() {
         </p>
       </Show>
       <div class="build-scroll">
-        <Show when={!data.error && data.latest}>
+        <Show when={latest()}>
           {(d) => (
             <Show
               when={d().status.repository}

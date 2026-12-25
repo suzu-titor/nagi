@@ -4,7 +4,6 @@ import { normalizeSession } from "../../lib/session";
 import {
   canSplit,
   clampSize,
-  fitBottom,
   fitColumns,
   fitSplit,
   LIMITS,
@@ -37,7 +36,17 @@ describe("shortcuts", () => {
 
   it("covers every documented combo", () => {
     const combos = ["ctrl+l", "ctrl+t", "ctrl+w", "ctrl+shift+t", "ctrl+k", "ctrl+tab"];
-    combos.push("ctrl+shift+tab", "ctrl+r", "f5", "alt+left", "alt+right", "f6", "ctrl+\\");
+    combos.push(
+      "ctrl+shift+tab",
+      "ctrl+r",
+      "f5",
+      "alt+left",
+      "alt+right",
+      "f6",
+      "ctrl+\\",
+      "ctrl+j",
+      "ctrl+b",
+    );
     for (let n = 1; n <= 9; n++) combos.push(`ctrl+${n}`);
     for (const combo of combos) expect(shortcutFor(combo), combo).toBeDefined();
     expect(shortcutFor("ctrl+s")).toBeUndefined();
@@ -93,11 +102,6 @@ describe("panels", () => {
     expect(largestColumn("right", 1280, 220)).toBe(688);
     expect(largestColumn("rail", 1920, 0)).toBe(360);
     expect(largestColumn("right", 700, 300)).toBe(300);
-  });
-
-  it("keeps room above the terminal", () => {
-    expect(fitBottom(700, 260)).toBe(260);
-    expect(fitBottom(400, 700)).toBe(234);
   });
 
   it("keeps both halves of a split usable", () => {

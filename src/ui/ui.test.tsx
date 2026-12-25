@@ -87,6 +87,44 @@ describe("overlay count", () => {
   });
 });
 
+describe("Toast", () => {
+  const shown = () => screen.getByRole("status").querySelector("span")?.textContent;
+
+  it("keeps a message with a way back behind the ones that come in between", () => {
+    vi.useFakeTimers();
+    try {
+      render(() => <ToastHost />);
+      const undo = vi.fn();
+      const usable = showToast("Page deleted", {
+        key: "undo",
+        action: { label: "Undo", run: undo },
+      });
+      showToast("Copied");
+      expect(shown()).toBe("Copied");
+      expect(usable()).toBe(true);
+      vi.advanceTimersByTime(5_000);
+      expect(shown()).toBe("Page deleted");
+      vi.advanceTimersByTime(8_000);
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(undo).toHaveBeenCalledOnce();
+      expect(usable()).toBe(false);
+      expect(shown()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("puts a message in the place of the one with the same key, and of any without", () => {
+    render(() => <ToastHost />);
+    const first = showToast("Page deleted", { key: "undo" });
+    const other = showToast("Copied");
+    const second = showToast("2 pages deleted", { key: "undo" });
+    expect([first(), other(), second()]).toEqual([false, false, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(shown()).toBeUndefined();
+  });
+});
+
 describe("Menu", () => {
   it("moves with arrows, skips disabled rows, and returns focus on Escape", () => {
     render(() => (
@@ -112,6 +150,34 @@ describe("Menu", () => {
     fireEvent.keyDown(menu, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(anchor);
+  });
+});
+
+describe("where a menu opens", () => {
+  it("keeps all of it in the window, also while it still grows into place", () => {
+    const size = (name: "offsetWidth" | "offsetHeight", value: number) =>
+      vi.spyOn(HTMLElement.prototype, name, "get").mockReturnValue(value);
+    const spies = [size("offsetWidth", 200), size("offsetHeight", 300)];
+    const small = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 20, 30));
+    try {
+      const one = { label: "One", onSelect: () => {} };
+      render(() => (
+        <>
+          <button type="button" onContextMenu={(e) => openMenu(e, "Things", [one])}>
+            Corner
+          </button>
+          <MenuHost />
+        </>
+      ));
+      const at = { clientX: innerWidth - 5, clientY: innerHeight - 5 };
+      fireEvent.contextMenu(screen.getByText("Corner"), at);
+      const { left, top } = screen.getByRole("menu").style;
+      expect([left, top]).toEqual([`${innerWidth - 208}px`, `${innerHeight - 308}px`]);
+    } finally {
+      for (const spy of [...spies, small]) spy.mockRestore();
+    }
   });
 });
 

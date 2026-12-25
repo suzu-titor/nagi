@@ -1,4 +1,5 @@
 mod native;
+mod read;
 mod tabs;
 use crate::{
     error::{AppError, Result},
@@ -6,6 +7,7 @@ use crate::{
     MAIN_WINDOW, UI_WEBVIEW,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -245,6 +247,10 @@ struct Runtime {
     #[serde(skip)]
     instance: u64,
     #[serde(skip)]
+    navigation: u64,
+    #[serde(skip)]
+    reveal_gen: u64,
+    #[serde(skip)]
     hidden: Option<Instant>,
     #[serde(skip)]
     state_gen: u64,
@@ -273,6 +279,8 @@ impl Runtime {
             workspace_id: t.workspace_id.clone(),
             preview: t.preview,
             instance,
+            navigation: 0,
+            reveal_gen: 0,
             hidden: Some(Instant::now()),
             state_gen: 0,
             suspending: None,
@@ -504,18 +512,24 @@ fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     }
     Ok(())
 }
-fn script(w: &Webview, js: &str) -> Result<Value> {
+pub(super) fn script_with_limit(
+    w: &Webview,
+    js: &str,
+    timeout: Duration,
+    max_bytes: usize,
+) -> Result<Value> {
     let (tx, rx) = mpsc::channel();
     w.eval_with_callback(js, move |raw| {
         let _ = tx.send(raw);
     })?;
-    let raw = rx
-        .recv_timeout(Duration::from_millis(1200))
-        .map_err(|_| failed())?;
-    if raw.len() > 512000 {
+    let raw = rx.recv_timeout(timeout).map_err(|_| failed())?;
+    if raw.len() > max_bytes {
         return Err(failed());
     }
     Ok(serde_json::from_str(&raw)?)
+}
+fn script(w: &Webview, js: &str) -> Result<Value> {
+    script_with_limit(w, js, Duration::from_millis(1200), 512000)
 }
 /// Reads where the page is scrolled to and queues it for saving. The answer
 /// carries the address it was read at, so it can never be stored for another
@@ -648,6 +662,135 @@ const PAGE_INIT: &str = r#"(() => {
       return stream;
     };
   }
+  try {
+    if (window === window.top) {
+      let anchor = null;
+      let lastWidth = innerWidth;
+      let scrollTimer = 0;
+      let dirty = false;
+      let resizeRaf = 0;
+      let restoringUntil = 0;
+      let lastResizeAt = 0;
+      let obsTimer = 0;
+      const BLOCK = new Set([
+        'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'PRE',
+        'BLOCKQUOTE', 'TR', 'DT', 'DD', 'FIGCAPTION', 'TD', 'TH',
+      ]);
+      const isFixed = el => {
+        for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+          const p = getComputedStyle(n).position;
+          if (p === 'fixed' || p === 'sticky') return true;
+        }
+        return false;
+      };
+      const hold = (el, top) => (
+        typeof WeakRef === 'function'
+          ? { ref: new WeakRef(el), el: null, top }
+          : { ref: null, el, top }
+      );
+      const pickAnchor = () => {
+        if (scrollY <= 1) { anchor = null; return; }
+        const h = innerHeight || 0;
+        const w = innerWidth || 0;
+        if (h < 32 || w < 32 || typeof document.elementsFromPoint !== 'function') return;
+        const y0 = Math.min(72, Math.max(24, Math.round(h * 0.12)));
+        const maxH = Math.min(h * 2, (document.documentElement?.scrollHeight || 0) * 0.5);
+        let fallback = null;
+        let partial = null;
+        for (const dy of [0, 28, 56]) {
+          const y = Math.min(h - 4, y0 + dy);
+          for (const fx of [0.5, 0.35, 0.65]) {
+            const hit = document.elementsFromPoint(Math.round(w * fx), y) || [];
+            for (const el of hit) {
+              if (!el || el === document.body || el === document.documentElement) continue;
+              if (isFixed(el)) continue;
+              const r = el.getBoundingClientRect();
+              if (r.height <= 0 || r.width <= 0) continue;
+              if (BLOCK.has(el.tagName)) {
+                if (r.top >= -4 || r.bottom >= h * 0.4) {
+                  anchor = hold(el, r.top);
+                  return;
+                }
+                if (!partial) partial = { el, top: r.top };
+                break;
+              }
+              if (!fallback && r.height < maxH && (el.textContent || '').trim().length > 0) {
+                fallback = { el, top: r.top };
+              }
+            }
+          }
+        }
+        const chosen = partial || fallback;
+        if (chosen) anchor = hold(chosen.el, chosen.top);
+      };
+      const cancelRestore = () => {
+        restoringUntil = 0;
+        if (resizeRaf) { cancelAnimationFrame(resizeRaf); resizeRaf = 0; }
+      };
+      for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+        addEventListener(ev, cancelRestore, { passive: true, capture: true });
+      }
+      addEventListener('scroll', () => {
+        if (performance.now() < restoringUntil) return;
+        if (!scrollTimer) {
+          try { pickAnchor(); } catch {}
+          scrollTimer = setTimeout(() => {
+            scrollTimer = 0;
+            if (dirty) {
+              dirty = false;
+              try { pickAnchor(); } catch {}
+            }
+          }, 120);
+        } else {
+          dirty = true;
+        }
+      }, { passive: true });
+      addEventListener('resize', () => {
+        const w = innerWidth;
+        if (w === lastWidth) return;
+        lastWidth = w;
+        lastResizeAt = performance.now();
+        if (!anchor) return;
+        if (resizeRaf) cancelAnimationFrame(resizeRaf);
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = 0;
+          try {
+            const el = anchor?.ref ? anchor.ref.deref() : anchor?.el;
+            if (!el || !el.isConnected) { anchor = null; return; }
+            const r = el.getBoundingClientRect();
+            if (r.width <= 0 && r.height <= 0) return;
+            const delta = r.top - anchor.top;
+            if (Math.abs(delta) > 1) {
+              restoringUntil = performance.now() + 150;
+              try { scrollBy({ top: delta, behavior: 'instant' }); }
+              catch { scrollBy(0, delta); }
+            }
+          } catch {}
+        });
+      }, { passive: true });
+      if (typeof ResizeObserver === 'function') {
+        const obs = new ResizeObserver(() => {
+          if (innerWidth !== lastWidth) return;
+          const now = performance.now();
+          if (now < restoringUntil || now - lastResizeAt < 250) return;
+          if (!obsTimer) {
+            obsTimer = setTimeout(() => {
+              obsTimer = 0;
+              const t = performance.now();
+              if (innerWidth === lastWidth && t >= restoringUntil && t - lastResizeAt >= 250) {
+                try { pickAnchor(); } catch {}
+              }
+            }, 150);
+          }
+        });
+        const attach = () => {
+          if (document.documentElement) obs.observe(document.documentElement);
+        };
+        if (document.documentElement) attach();
+        else addEventListener('DOMContentLoaded', attach, { once: true });
+      }
+    }
+  } catch {}
 })()"#;
 
 fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
@@ -830,39 +973,30 @@ pub fn browser_focus_ui(app: AppHandle) -> Result<()> {
 pub fn browser_snapshot(app: AppHandle, id: String) -> Result<Option<String>> {
     native::snapshot(&view(&app, &id)?)
 }
+/// As much as a page of a notebook quotes.
+const MAX_PASSAGE_CHARS: usize = 20_000;
+
+/// Read like any page: apart from its scripts, and without what is in its fields.
 #[tauri::command(async)]
 pub fn browser_capture_selection(app: AppHandle, id: String) -> Result<Option<Value>> {
-    let w = view(&app, &id)?;
-    let url = w.url()?;
-    let v = script(
-        &w,
-        r#"(() => {
-        const s = window.getSelection()?.toString();
-        if (typeof s !== 'string') return null;
-        // Leave room for 20,001 surrogate pairs. Avoid cutting a pair in half.
-        const end = 40002;
-        const cut = s.charCodeAt(end - 1);
-        return s.slice(0, cut >= 0xd800 && cut <= 0xdbff ? end - 1 : end);
-    })()"#,
-    )?;
-    let Some(s) = v.as_str().filter(|s| !s.trim().is_empty()) else {
-        return Ok(None);
-    };
-    if w.url()? != url {
-        return Ok(None);
-    }
-    let title = app
+    let workspace_id = app
         .state::<Browser>()
         .pages()
         .get(&id)
         .ok_or_else(missing)?
-        .title
+        .workspace_id
         .clone();
-    let mut chars = s.chars();
-    let text: String = chars.by_ref().take(20000).collect();
-    Ok(Some(
-        json!({"tabId":id,"text":text,"truncated":chars.next().is_some(),"source":{"url":crate::notes::clean_source_url(url.as_str())?,"title":title,"capturedAt":now_ms()}}),
-    ))
+    let Some(capture) = read::browser_read(app, workspace_id, id, read::ReadScope::Selection)?
+    else {
+        return Ok(None);
+    };
+    let (text, cut) = capture.as_text(MAX_PASSAGE_CHARS);
+    Ok(Some(json!({
+        "tabId": capture.tab_id,
+        "text": text,
+        "truncated": cut || capture.omitted.truncated,
+        "source": capture.source,
+    })))
 }
 fn suspend_policy(minutes: u64, env_seconds: Option<&str>) -> (Duration, Option<Duration>) {
     if let Some(secs) = env_seconds

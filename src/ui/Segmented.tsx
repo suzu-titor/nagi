@@ -1,5 +1,9 @@
-import { For, Show } from "solid-js";
+import { createEffect, For, onMount, Show } from "solid-js";
 import { Icon, type IconName } from "./Icon";
+import { glide, useGlide } from "./motion";
+
+/** What each control last showed, so one drawn afresh elsewhere can glide on from it. */
+const chosen = new Map<string, string>();
 
 export interface Segment<T extends string> {
   value: T;
@@ -18,6 +22,18 @@ export function Segmented<T extends string>(props: {
   stacked?: boolean;
 }) {
   let root!: HTMLDivElement;
+  useGlide(
+    () => root,
+    () => props.value,
+    '[aria-checked="true"]',
+  );
+  onMount(() => {
+    const option = (value?: string) => root.querySelector<HTMLElement>(`[data-value="${value}"]`);
+    const from = option(chosen.get(props.label));
+    const to = option(props.value);
+    if (from && to && from !== to) glide(from, to);
+  });
+  createEffect(() => chosen.set(props.label, props.value));
   const move = (event: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     if (!step || event.altKey || event.ctrlKey) return;

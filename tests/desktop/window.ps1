@@ -8,7 +8,7 @@ param(
   [string]$Out
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -ReferencedAssemblies System.Drawing @'
+$source = @'
 using System;
 using System.Drawing;
 using System.Text;
@@ -71,6 +71,21 @@ public static class NagiTestWindow {
   }
 }
 '@
+
+# Compiling takes seconds on a busy computer, so each version of the code above is compiled once.
+$sha = [Security.Cryptography.SHA256]::Create()
+$hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($source))).Replace('-', '').Substring(0, 16)
+$cache = Join-Path $PSScriptRoot '..\..\node_modules\.cache\nagi-desktop-tests'
+$library = Join-Path $cache "$hash.dll"
+if (-not (Test-Path $library)) {
+  $null = New-Item -ItemType Directory -Force $cache
+  $own = Join-Path $cache "$hash-$PID.dll"
+  Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition $source -OutputAssembly $own
+  # Another test may have been first. Then that one is used.
+  try { Move-Item $own $library } catch { Remove-Item $own -ErrorAction SilentlyContinue }
+}
+Add-Type -AssemblyName System.Drawing
+Add-Type -Path (Resolve-Path $library).Path
 
 # The window appears a moment after the process starts.
 $deadline = (Get-Date).AddSeconds(30)

@@ -1,7 +1,12 @@
-/** MOCK PANES. Made-up content for judging the shell on its own. Development only. */
-import { For } from "solid-js";
+/**
+ * MOCK PANES. Made-up content where the real pane needs the native app: the web
+ * page, files, editor, preview and terminal. Development only.
+ */
+import { createEffect, For, onCleanup, Show } from "solid-js";
 import type { ShellPanes } from "../features/shell";
 import { runtime, tabs } from "../lib/app-state";
+import { call } from "../lib/ipc";
+import { marked, pageText } from "./mock-pages";
 import "./panes.css";
 
 const CODE = `import { constituents, type Station } from "./stations";
@@ -52,40 +57,42 @@ function Curve() {
 
 function Browser(props: { tabId: string }) {
   const tab = () => tabs.find((t) => t.id === props.tabId);
-  const title = () => runtime[props.tabId]?.title || tab()?.title;
+  const title = () => runtime[props.tabId]?.title || tab()?.title || "";
+  createEffect(() => {
+    const bounds = { x: 0, y: 0, width: 0, height: 0 };
+    const id = props.tabId;
+    void call("browser_show", { id, bounds });
+    onCleanup(() => void call("browser_hide", { id }));
+  });
+  const lines = () => pageText(tab()?.url ?? "", title()).slice(1);
+  const isMarked = (text: string) => {
+    const now = marked();
+    return now?.tabId === props.tabId && text.includes(now.text);
+  };
   return (
     <div class="mk-page">
       <article>
         <h1>{title()}</h1>
-        <p>
-          The sea at any harbour rises and falls as a sum of simple waves. Each wave keeps its own
-          pace, set by the moon, the sun and the turning of the earth, and each harbour gives those
-          waves its own heights and delays.
-        </p>
-        <Curve />
-        <p>
-          To predict a tide, measure a harbour for long enough to separate the waves, then add them
-          up again for the day you care about. Two dozen waves are enough for most ports.
-        </p>
-        <h2>What the tables leave out</h2>
-        <p>
-          Weather. A deep low can lift the water by half a metre, and a steady offshore wind can
-          hold it down. Tables give the astronomical tide and nothing else.
-        </p>
+        <For each={lines()}>
+          {([kind, text], i) => (
+            <>
+              <Show
+                when={kind === "heading"}
+                fallback={<p>{isMarked(text) ? <mark>{text}</mark> : text}</p>}
+              >
+                <h2>{text}</h2>
+              </Show>
+              <Show when={i() === 0}>
+                <Curve />
+              </Show>
+            </>
+          )}
+        </For>
       </article>
       <small>Mock page with made-up content</small>
     </div>
   );
 }
-
-const NOTES = [
-  [
-    "Rounding high water times",
-    "Round to the nearest minute, not down. The tables we compare against do the same.",
-  ],
-  ["Stations to test with", "One mixed, one diurnal, and one with a gap in its record."],
-  ["Weather is separate", "Show the astronomical tide only, and say so beside the chart."],
-];
 
 const FILES = [
   "src",
@@ -99,7 +106,7 @@ const FILES = [
   "README.md",
 ];
 
-export const mockPanes: ShellPanes = {
+export const mockPanes: Partial<ShellPanes> = {
   browser: Browser,
   preview: () => (
     <div class="mk-page">
@@ -111,31 +118,6 @@ export const mockPanes: ShellPanes = {
       <small>Mock preview with made-up content</small>
     </div>
   ),
-  notebook: () => (
-    <div class="mk-notes">
-      <For each={NOTES}>
-        {([title, body]) => (
-          <article>
-            <h3>{title}</h3>
-            <p>{body}</p>
-          </article>
-        )}
-      </For>
-    </div>
-  ),
-  agent: () => (
-    <div class="mk-agent">
-      <div>
-        <p class="mk-ask">Why does turningPoints miss a high water at midnight?</p>
-        <p>
-          The loop starts at <code>from</code>, so a turn in the first minute has no earlier point
-          to compare with. Starting one minute sooner fixes it.
-        </p>
-      </div>
-      <textarea aria-label="Message" placeholder="Ask about this project" />
-    </div>
-  ),
-  review: () => <div class="mk-notes">No changes to review.</div>,
   files: () => (
     <ul class="mk-files">
       <For each={FILES}>

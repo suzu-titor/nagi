@@ -1,5 +1,4 @@
 :root {
-  --selection: rgb(20 99 230 / 0.2);
   --code-keyword: #7a3e9d;
   --code-string: #2f6b3a;
   --code-number: #9a4b00;
@@ -7,7 +6,6 @@
   --code-name: #1f4f9c;
 }
 :root[data-theme="dark"] {
-  --selection: rgb(110 163 255 / 0.28);
   --code-keyword: #cf9ee8;
   --code-string: #93cf9d;
   --code-number: #eab07a;
@@ -21,7 +19,6 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--surface);
 }
 .build-scroll {
   flex: 1;
@@ -30,7 +27,7 @@
 }
 .build-empty {
   max-width: 44ch;
-  padding: 12px 14px;
+  padding: 14px 20px;
   color: var(--ink-2);
   text-wrap: pretty;
 }
@@ -45,45 +42,19 @@
   margin: 8px 0;
 }
 
-.build-primary,
-.build-secondary {
-  height: var(--control);
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-s);
-  font-weight: 550;
-  white-space: nowrap;
-}
-.build-primary {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-.build-secondary {
-  border-color: var(--line);
-  background: var(--raised);
-}
-.build-secondary:hover:enabled {
-  background: var(--hover);
-}
-.build-secondary:disabled {
-  opacity: 0.5;
-}
-.build-primary:disabled {
-  background: var(--press);
-  color: var(--ink-3);
-}
 .build-link {
-  padding: 2px 4px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
+  border-radius: 6px;
   color: var(--ink);
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: var(--ink-3);
+  text-decoration-color: var(--control-line);
 }
 .build-link:hover {
   text-decoration-color: currentColor;
+}
+.build-link:active {
+  color: var(--ink-2);
 }
 
 .build-notice {
@@ -91,28 +62,26 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  margin: 0;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--chrome);
+  margin: 8px 8px 0;
+  padding: 9px 14px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--track);
 }
 .build-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--line);
+  min-height: 44px;
+  padding: 6px 8px 6px 20px;
+}
+.build-head:has(> input) {
+  padding-left: 8px;
 }
 .build-head input {
   flex: 1;
-  text-overflow: ellipsis;
   min-width: 80px;
-  height: var(--control);
-  padding: 0 8px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-s);
-  background: var(--raised);
+  text-overflow: ellipsis;
 }
 .build-branch {
   flex: 1;
@@ -131,8 +100,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  border-radius: 8px;
+  height: 28px;
+  border-radius: var(--radius-s);
   cursor: default;
 }
 .build-file span {
@@ -143,8 +112,14 @@
 .build-file:hover {
   background: var(--hover);
 }
+.build-file:active {
+  background: var(--press);
+}
 .build-file[aria-selected="true"] {
-  background: var(--current);
+  background: var(--selected);
+}
+.build-caret {
+  color: var(--ink-3);
 }
 .build-caret,
 .build-x svg {
@@ -156,43 +131,50 @@
   stroke-width: 1.3;
 }
 
+/* Open files sit on the same sheet as their text; the open one is filled, not boxed. */
 .build-tabs {
   display: flex;
   flex: none;
+  gap: 2px;
+  padding: 8px 8px 6px;
   overflow-x: auto;
-  background: var(--chrome);
-  /* Painted under the tabs, so the open one runs into its file without a line between. */
-  box-shadow: inset 0 -1px var(--line);
   scrollbar-width: none;
 }
 .build-tab {
   display: flex;
+  flex: none;
   align-items: center;
-  height: 32px;
-  padding-right: 6px;
-  border-right: 1px solid var(--line);
+  height: 30px;
+  padding-right: 5px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
   color: var(--ink-2);
 }
+.build-tab:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
 .build-tab[data-active="true"] {
-  background: var(--surface);
+  background: var(--selected);
   color: var(--ink);
 }
 .build-tab > button {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   height: 100%;
   padding: 0 6px 0 12px;
-  border: 0;
-  background: none;
+  border-radius: inherit;
 }
 .build-tab > .build-x {
   height: 20px;
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: 6px;
+  color: var(--ink-3);
 }
 .build-x:hover {
   background: var(--press);
+  color: var(--ink);
 }
 .build-dot {
   width: 7px;
@@ -206,6 +188,7 @@
 }
 .build-code .cm-editor {
   height: 100%;
+  outline: 0;
   background: var(--surface);
   color: var(--ink);
   font-size: var(--text-m);
@@ -215,7 +198,7 @@
   font-variant-ligatures: none;
   line-height: 1.55;
 }
-.build-code .cm-gutters {
+.build-code .cm-editor .cm-gutters {
   border: 0;
   background: var(--surface);
   color: var(--ink-3);
@@ -224,216 +207,212 @@
 .build-code .cm-editor .cm-activeLineGutter {
   background: var(--hover);
 }
-.build-code .cm-editor .cm-cursor {
-  border-left-color: var(--ink);
+.build-code .cm-editor .cm-activeLineGutter {
+  color: var(--ink);
 }
-.build-code .cm-editor .cm-selectionBackground.cm-selectionBackground {
+.build-code .cm-editor .cm-cursor {
+  border-left: 1.5px solid var(--ink);
+}
+/* The editor brings its own lavender, green and blue. These are as heavy as its rules, or heavier. */
+.build-code
+  .cm-editor
+  .cm-scroller
+  > .cm-selectionLayer
+  .cm-selectionBackground.cm-selectionBackground {
   background: var(--selection);
+}
+.build-code .cm-editor .cm-selectionMatch,
+.build-code .cm-editor.cm-focused .cm-matchingBracket {
+  border-radius: 3px;
+  background: var(--fill-hover);
+}
+.build-code .cm-editor.cm-focused .cm-nonmatchingBracket {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+}
+.build-code .cm-editor .cm-searchMatch {
+  border-radius: 3px;
+  background: var(--selection);
+}
+/* One fill where both kinds of match meet, and plain ink, which syntax colours are too pale for. */
+.build-code .cm-editor .cm-searchMatch .cm-selectionMatch,
+.build-code .cm-editor .cm-selectionMatch .cm-searchMatch {
+  background: none;
+}
+.build-code .cm-editor .cm-searchMatch,
+.build-code .cm-editor .cm-searchMatch * {
+  color: var(--ink);
+}
+.build-code .cm-editor .cm-searchMatch-selected {
+  background: var(--accent);
+}
+.build-code .cm-editor .cm-searchMatch-selected,
+.build-code .cm-editor .cm-searchMatch-selected * {
+  color: var(--on-accent);
+}
+.build-code .cm-editor .cm-foldPlaceholder {
+  margin: 0 3px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--ink-2);
+}
+/* Its fold signs are letters. A drawn arrow matches the others in Nagi. */
+.build-code .cm-foldGutter .cm-gutterElement > span {
+  display: block;
+  width: 14px;
+  height: 100%;
+  font-size: 0;
+}
+.build-code .cm-foldGutter .cm-gutterElement > span::before {
+  content: "";
+  display: block;
+  position: relative;
+  top: 8px;
+  width: 8px;
+  height: 5px;
+  margin: 0 auto;
+  background: var(--ink-3);
+  clip-path: polygon(0 17%, 11% 0, 50% 64%, 89% 0, 100% 17%, 50% 100%);
+}
+.build-code .cm-foldGutter .cm-gutterElement > span[title="Unfold line"]::before {
+  transform: rotate(-90deg);
+}
+/* Find and replace */
+.build-code .cm-editor .cm-panels {
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+.build-code .cm-editor .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  margin: 0 8px 8px;
+  padding: 5px 40px 5px 8px;
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
+  background: var(--raised);
+  box-shadow: var(--lift);
+  font: 400 var(--text-m) / 1.45 var(--font-ui);
+}
+/* Three rows: what to find, how to match, what to put instead. The tab order stays the same. */
+.build-code .cm-search::before,
+.build-code .cm-search::after {
+  content: "";
+  flex: 1 0 100%;
+  order: 1;
+}
+.build-code .cm-search label {
+  order: 2;
+}
+.build-code .cm-search::after {
+  order: 3;
+}
+.build-code .cm-search :is([name="replace"], [name="replaceAll"]) {
+  order: 4;
+}
+.build-code .cm-editor .cm-search :is(input, button, label) {
+  margin: 3px 0;
+  font: 400 var(--text-m) / 1.45 var(--font-ui);
+}
+.build-code .cm-editor .cm-search .cm-textfield {
+  flex: 0 1 220px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--track);
+  color: var(--ink);
+}
+.build-code .cm-search .cm-textfield::placeholder {
+  color: var(--ink-2);
+}
+.build-code .cm-editor .cm-search .cm-textfield:focus-visible {
+  box-shadow: var(--halo);
+}
+.build-code .cm-editor .cm-search .cm-button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--ink-2);
+}
+.build-code .cm-editor .cm-search .cm-button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.build-code .cm-editor .cm-search .cm-button:active {
+  background: var(--press);
+}
+.build-code .cm-editor .cm-search label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px 0 6px;
+  color: var(--ink-2);
+}
+.build-code .cm-editor .cm-search [name="close"] {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  font-size: 18px;
+}
+.build-code .cm-editor .cm-search [name="close"]:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+/* Suggestions while typing */
+.build-code .cm-editor .cm-tooltip {
+  border: 0;
+  border-radius: var(--radius-menu);
+  corner-shape: var(--curve);
+  background: var(--float-fill);
+  color: var(--float-ink);
+  -webkit-backdrop-filter: var(--float-blur);
+  backdrop-filter: var(--float-blur);
+  box-shadow: var(--float-edge), var(--float-shadow);
+}
+.build-code .cm-editor .cm-tooltip-autocomplete {
+  padding: 6px;
+}
+.build-code .cm-editor .cm-tooltip-autocomplete > ul > li[role="option"] {
+  padding: 5px 14px 5px 11px;
+  border-radius: calc(var(--radius-menu) - 6px);
+  corner-shape: var(--curve);
+}
+.build-code .cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--float-hover);
+  color: var(--float-ink);
+}
+.build-code .cm-editor .cm-completionMatchedText {
+  font-weight: 600;
+  text-decoration: none;
+}
+/* Its signs for a word's kind are emoji and odd letters. */
+.build-code .cm-editor .cm-completionIcon {
+  display: none;
 }
 .build-terminal {
   flex: 1;
   min-height: 0;
-  padding: 8px 0 4px 12px;
+  padding: 12px 4px 8px 16px;
 }
-
-.build-diff {
-  border-bottom: 1px solid var(--line);
-}
-.build-diff summary {
-  position: sticky;
-  top: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  background: var(--chrome);
-}
-.build-path {
-  flex: 1;
-  min-width: 0;
-  font: 550 var(--text-s) var(--font-code);
-  font-variant-ligatures: none;
-  overflow-wrap: anywhere;
-}
-.build-count {
-  color: var(--ink-2);
-  font-size: var(--text-s);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.build-count ins,
-.build-count del {
-  text-decoration: none;
-}
-.build-count ins,
-.build-add td:nth-child(3) {
-  color: var(--added);
-}
-.build-count del,
-.build-remove td:nth-child(3) {
-  color: var(--removed);
-}
-.build-lines {
-  overflow-x: auto;
-}
-.build-diff table {
-  min-width: 100%;
-  border-collapse: collapse;
-  font: var(--text-s) / 1.6 var(--font-code);
-  font-variant-ligatures: none;
-}
-.build-hunk {
-  margin: 0;
-  padding: 4px 12px;
-  color: var(--ink-3);
-  font: var(--text-s) var(--font-code);
-  font-variant-ligatures: none;
-  text-align: left;
-}
-.build-diff td {
-  padding: 0 6px;
-  white-space: pre;
-  vertical-align: top;
-}
-.build-diff td:nth-child(-n + 2) {
-  width: 1%;
-  color: var(--ink-3);
-  text-align: right;
-  user-select: none;
-}
-.build-diff td:nth-child(3) {
-  width: 1%;
-  user-select: none;
-}
-.build-add {
-  background: color-mix(in srgb, var(--added) 12%, transparent);
-}
-.build-remove {
-  background: color-mix(in srgb, var(--removed) 11%, transparent);
-}
-.build-note {
-  color: var(--ink-3);
-}
-
-.build-run {
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--line);
-}
-.build-run pre {
-  max-height: 260px;
-  margin: 8px 0 0;
-  padding: 10px;
-  overflow: auto;
-  border-radius: var(--radius-s);
-  background: var(--chrome);
-  font: var(--text-s) / 1.5 var(--font-code);
-  font-variant-ligatures: none;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.build-sent {
-  margin-bottom: 10px;
-}
-.build-sent summary {
-  font-weight: 600;
-}
-.build-said {
-  margin: 8px 0;
-  max-width: 72ch;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-.build-tool {
-  margin: 4px 0;
-  overflow: hidden;
-  color: var(--ink-2);
-  font-size: var(--text-s);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.build-tool code {
-  font-family: var(--font-code);
-  font-variant-ligatures: none;
-}
-.build-state {
-  margin: 8px 0 0;
-  color: var(--ink-2);
-  font-size: var(--text-s);
-}
-.build-question {
-  margin: 10px 0;
-  padding: 12px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-m);
-}
-.build-question p {
-  margin: 0;
-}
-.build-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-}
-.build-proposal {
-  margin: 12px -16px 0;
-  border-top: 1px solid var(--line);
-}
-.build-proposal > p:not(.build-notice) {
-  margin: 12px 16px;
-}
-/* The decision stays in view however long the changes are. */
-.build-proposal > .build-actions {
-  position: sticky;
-  /* Slightly past the edge, so no sliver shows below at fractional scaling. */
-  bottom: -2px;
-  margin: 0;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-.build-composer {
-  display: flex;
-  flex-direction: column;
-  flex: none;
-  max-height: 80%;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--line);
-}
-.build-composer > .build-notice {
-  margin-bottom: 8px;
-  border: 0;
-  border-radius: var(--radius-s);
-}
-/* Attachments scroll, so the request and Send always stay in view. */
-.build-composer .context-tray {
-  flex: 0 1 auto;
-  margin-bottom: 8px;
-  padding-bottom: 0;
-  overflow: auto;
-  /* Room for the scrollbar beside the text instead of over it. */
-  margin-right: -12px;
-  padding-right: 12px;
-}
-.build-composer textarea {
-  display: block;
-  flex: none;
-  width: 100%;
-  min-height: 64px;
-  padding: 8px 10px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-s);
-  background: var(--raised);
-  resize: vertical;
-}
-.build-composer .build-actions {
-  justify-content: space-between;
-}
-.build-composer select {
-  height: var(--control);
-  padding: 0 6px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-s);
-  background: var(--raised);
+@media (forced-colors: active) {
+  .build-code .cm-foldGutter .cm-gutterElement > span::before {
+    background: ButtonText;
+  }
+  .build-tab[data-active="true"],
+  .build-file[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
