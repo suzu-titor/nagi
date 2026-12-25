@@ -4,7 +4,20 @@ import { join, SIZES } from "../features/newtab/grid";
 import type { Weather } from "../lib/commands/newtab";
 import type { Tab } from "../lib/contracts";
 import { NEW_TAB, type NewTabPrefs, type Widget, type WidgetKind } from "../lib/prefs/newtab";
-import { type Handlers, HOUR, id, now } from "./mock-tools";
+import { type Handlers, HOUR, id, now, start } from "./mock-tools";
+
+/** A little north and east, so that its sun keeps to the clock of whoever looks. */
+export const HARBOUR = {
+  name: "Harbour Town",
+  area: "Example County",
+  latitude: 44,
+  longitude: -new Date().getTimezoneOffset() / 4,
+};
+
+/** Any weather by name, with the code Open-Meteo has for it. */
+const CODES: Record<string, number> = {
+  ...{ clear: 0, cloudy: 2, overcast: 3, fog: 45, rain: 61, heavy: 65, snow: 73, thunder: 95 },
+};
 
 /** The first page with widgets added one after another, each where Nagi puts it. */
 const ADDED: WidgetKind[] = ["weather", "tasks", "notebooks", "agents", "calendar", "bookmarks"];
@@ -34,6 +47,11 @@ export const withFace = (page: NewTabPrefs, preset: string | null): NewTabPrefs 
       }
     : page;
 
+export const withSky = (page: NewTabPrefs, on: boolean): NewTabPrefs =>
+  on
+    ? { ...page, current: { ...page.current, backdrop: { ...page.current.backdrop, kind: "sky" } } }
+    : page;
+
 const TASKS = {
   active: "list",
   lists: [
@@ -57,8 +75,8 @@ const weather = (fahrenheit: boolean): Weather => {
     temperature: t(7),
     feelsLike: t(4),
     humidity: 81,
-    wind: fahrenheit ? 11 : 18,
-    code: 61,
+    wind: Number(start.get("wind") ?? 18) * (fahrenheit ? 0.62 : 1),
+    code: CODES[start.get("weather") ?? ""] ?? 61,
     isDay: true,
     days: [0, 2, 3, 71, 1].map((code, i) => ({
       date: day(i),

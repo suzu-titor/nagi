@@ -1,4 +1,8 @@
-"""Paints the greeting's cloud and paper grain. Run like assets/brand/build.py.
+"""Paints the sky's clouds and paper grain. Run like assets/brand/build.py.
+
+The pictures hold no colour: the upper half of each is its light and shade, the lower
+half how thick it is. src/features/sky/clouds.ts colours them for the hour and weather,
+so noon and moonlight fall on the same cloud. The deck repeats from side to side.
 
 An original procedural painting: a low bank of cumulus running off the right
 edge, with wisps trailing to the left. Hundreds of billows are laid from back to
@@ -26,16 +30,8 @@ MASSES = [
 WISPS = [(0.80, 0.835, 0.34, 0.020), (0.44, 0.862, 0.24, 0.012), (1.20, 0.855, 0.42, 0.024),
          (1.10, 0.50, 0.12, 0.010), (1.24, 0.455, 0.07, 0.007)]  # fmt: skip
 
-RAMPS = {
-    "cloud-day": [
-        (0.0, (139, 160, 219)), (0.25, (172, 187, 231)), (0.45, (208, 214, 238)),
-        (0.62, (238, 235, 234)), (0.8, (254, 247, 229)), (1.0, (255, 253, 243)),
-    ],
-    "cloud-dusk": [
-        (0.0, (35, 42, 78)), (0.25, (54, 58, 97)), (0.45, (83, 80, 116)),
-        (0.62, (118, 104, 128)), (0.8, (159, 133, 139)), (1.0, (196, 164, 155)),
-    ],
-}  # fmt: skip
+# The deck that closes the sky.
+DECK_W, DECK_H = 1600, 600
 
 
 def noise(octaves, base):
@@ -122,19 +118,84 @@ def paint():
     return np.clip(tone, 0, 1), np.clip(alpha, 0, 1)
 
 
+def rolls():
+    """Flat clumps in rows: small and far at the horizon, broad overhead and in front."""
+    out = []
+    for row, v in enumerate(np.linspace(0.95, 0.0, 13)):
+        near = 1 - v
+        r = 0.035 + 0.135 * near**1.25
+        count = max(4, round(DECK_W / DECK_H / (r * 2.7)))
+        for i in range(count):
+            x = (i + 0.5 * (row % 2) + rng.uniform(-0.3, 0.3)) / count * DECK_W / DECK_H
+            y = v + rng.uniform(-0.8, 0.8) * r
+            size = r * rng.uniform(0.7, 1.25)
+            # Which of them stay when the sky only half closes.
+            stays = rng.uniform(0.30, 1.0)
+            clump = [(y - size * 0.3, x, y, size * 0.9, 0.0, stays)]
+            for _ in range(26):
+                along = rng.uniform(-1, 1)
+                up = rng.uniform(-0.75, 0.25) * np.sqrt(1 - along * along)
+                facing = -0.45 * along - 0.55 * up
+                part = size * rng.uniform(0.26, 0.55) * (1.1 - 0.45 * abs(along))
+                clump.append((y + up * size * 0.7, x + along * size * 1.75,
+                              y + up * size * 0.62, part, facing, stays))  # fmt: skip
+            out.append(sorted(clump))
+    return [b for clump in out for b in clump]
+
+
+def deck():
+    """A sky of cloud that repeats from side to side."""
+
+    def wrapped(cells):
+        g = (rng.random((cells // 3 + 2, cells)) * 255).astype("uint8")
+        g = np.concatenate([g[:, -3:], g, g[:, :3]], 1)
+        step = DECK_W / cells
+        wide = Image.fromarray(g).resize((round(step * (cells + 6)), DECK_H), Image.BICUBIC)
+        return np.asarray(wide, np.float32)[:, round(step * 3) :][:, :DECK_W] / 255 - 0.5
+
+    broad = sum(wrapped(16 * 2**o) / 2**o for o in range(4)) * 0.6
+    fine = sum(wrapped(50 * 2**o) / 2**o for o in range(4)) * 0.6
+    tone = 0.46 + 0.22 * broad
+    # Thin cloud behind them all, which only a closed sky shows.
+    thick = 0.20 + 0.12 * broad
+    for _, cx, cy, r, facing, stays in rolls():
+        cx, cy, r = cx * DECK_H, cy * DECK_H, r * DECK_H
+        reach = int(r * 1.5) + 2
+        y0, y1 = max(0, int(cy) - reach), min(DECK_H, int(cy) + reach)
+        if y1 <= y0:
+            continue
+        xs = np.arange(int(cx) - reach, int(cx) + reach)
+        ys = np.arange(y0, y1)
+        window = np.ix_(ys, xs % DECK_W)
+        nx = ((xs - cx) / r / 1.18)[None, :].astype(np.float32)
+        ny = ((ys - cy) / r)[:, None].astype(np.float32)
+        ragged = broad[window] * 0.42 + fine[window] * 0.38
+        d = np.sqrt(nx * nx + ny * ny) + ragged
+        a = 1 - smooth(1 - max(0.10, 7 / r), 1, d)
+        a *= 1 - 0.96 * smooth(-0.45, 0.62, ny + ragged)
+        lit = 0.60 - 0.13 * nx - 0.27 * ny + 0.34 * facing + 0.24 * fine[window] - 0.10 * d
+        tone[window] = tone[window] * (1 - a) + lit * a
+        thick[window] = thick[window] * (1 - a) + stays * a
+    stepped = np.floor((tone + fine * 0.05) * 9 + 0.5) / 9
+    return np.clip(0.55 * tone + 0.45 * stepped, 0, 1), np.clip(thick, 0, 1)
+
+
+def save(name, tone, thick):
+    both = np.concatenate([tone, thick])
+    image = Image.fromarray((both * 255).round().astype("uint8"), "L").convert("RGB")
+    image.save(OUT / f"{name}.webp", quality=80, method=6)
+
+
 def main():
     tone, alpha = paint()
-    for name, ramp in RAMPS.items():
-        stops = [s for s, _ in ramp]
-        rgb = np.stack([np.interp(tone, stops, [c[i] for _, c in ramp]) for i in range(3)], -1)
-        image = Image.fromarray(rgb.round().astype("uint8"), "RGB")
-        image.putalpha(Image.fromarray((alpha * 255).round().astype("uint8"), "L"))
-        image.save(OUT / f"{name}.webp", quality=78, alpha_quality=85, method=4, exact=True)
+    # A middle tone where there is no cloud, so no dark rim is pressed into its edge.
+    save("bank", np.where(alpha > 0.01, tone, 0.6), alpha)
     # A small repeating tile of paper grain, which also hides gradient banding.
     grain = Image.new("LA", (128, 128))
     value = rng.normal(0, 1, (128, 128))
     grain.putdata([(255 if g > 0 else 0, min(8, round(abs(g) * 2.6))) for g in value.ravel()])
     grain.save(OUT / "grain.png", optimize=True)
+    save("deck", *deck())
 
 
 if __name__ == "__main__":

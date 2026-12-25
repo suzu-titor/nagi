@@ -25,6 +25,15 @@ const [systemSolid, setSystemSolid] = createSignal(false);
 
 export { systemSolid };
 
+/** The sky at the top of the window and the ink on it, while the start screen shows one. */
+export const [overSky, setOverSky] = createSignal<{
+  bar: string;
+  ink: string;
+  tone: "light" | "dark";
+} | null>(null, {
+  equals: (a, b) => a?.bar === b?.bar && a?.ink === b?.ink && a?.tone === b?.tone,
+});
+
 /** Light or dark, as chosen or as Windows says. */
 export function mode(): Theme["base"] {
   const choice = settings()?.theme ?? "system";
@@ -98,10 +107,8 @@ export function useAppearance(): void {
   createEffect(() => {
     const next = wanted();
     // The title bar continues whatever is at the top of the window.
-    const sky = (settings()?.greeting ?? "sky") === "sky";
-    const [bar, ink] = workspace()
-      ? ["--chrome", "--ink"]
-      : [sky ? "--sky-top" : "--page", "--page-ink"];
+    const sky = workspace() ? null : overSky();
+    const [bar, ink] = workspace() ? ["--chrome", "--ink"] : ["--ground", "--ink"];
     // A crossfade calls back later, by when this may have run again.
     apply = () => {
       const root = document.documentElement;
@@ -110,15 +117,17 @@ export function useAppearance(): void {
       root.dataset.density = next.density;
       root.toggleAttribute("data-solid", next.solid);
       root.toggleAttribute("data-backdrop", next.backdrop);
+      if (sky) root.dataset.overSky = sky.tone;
+      else delete root.dataset.overSky;
       const style = sheet();
       if (style.textContent !== next.css) style.textContent = next.css;
       const computed = getComputedStyle(root);
-      const colour = (name: string) =>
-        Number.parseInt(computed.getPropertyValue(name).trim().slice(1), 16) || 0;
+      const number = (hex: string) => Number.parseInt(hex.trim().slice(1), 16) || 0;
+      const colour = (name: string) => number(computed.getPropertyValue(name));
       void call("app_appearance", {
         dark: next.base === "dark",
-        bar: colour(bar),
-        ink: colour(ink),
+        bar: sky ? number(sky.bar) : colour(bar),
+        ink: sky ? number(sky.ink) : colour(ink),
       }).catch(() => {});
       setPainted((n) => n + 1);
     };

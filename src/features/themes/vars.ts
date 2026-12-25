@@ -297,7 +297,7 @@ function floating(c: ThemeColors, look: Look, solidly: boolean): Record<string, 
   return vars;
 }
 
-/** What is behind the new tab page and the greeting. */
+/** What is behind the new tab page and under the greeting. */
 function backdrops(theme: Theme, solidly: boolean): Record<string, string> {
   const c = theme.colors;
   const ref = theme.base === "dark" ? NAGI_DARK.colors : NAGI_LIGHT.colors;
@@ -318,14 +318,6 @@ function backdrops(theme: Theme, solidly: boolean): Record<string, string> {
         : mix(c.page, "#ffffff", lightInk ? 0.2 : 1)
       : `rgb(255 255 255 / ${lightInk ? 0.2 : 0.66})`,
   };
-  // Nagi's own two keep the greeting's sky that tokens.css draws.
-  if (nagi) return vars;
-  const top = stops[0] ?? c.page;
-  const middle = stops
-    .slice(1)
-    .map((stop, i) => `${stop} ${Math.round(((i + 1) * 80) / stops.length)}%`);
-  vars["sky-top"] = top;
-  vars.sky = `linear-gradient(${["var(--sky-top)", ...middle, "var(--page)"].join(", ")})`;
   if (stops.length) {
     vars.backdrop = `linear-gradient(${stops.join(", ")})`;
     vars["backdrop-ink"] = ink;

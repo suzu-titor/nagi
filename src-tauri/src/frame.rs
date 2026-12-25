@@ -21,6 +21,8 @@ use tauri::{AppHandle, Emitter, Manager, Window};
 mod corners;
 #[cfg(windows)]
 mod native;
+#[cfg(windows)]
+mod seen;
 
 /// Caption buttons at 100% scale, in pixels. The interface says what they are on screen.
 const BUTTON: (i32, i32) = (46, 44);
@@ -197,6 +199,18 @@ pub fn frame_state(app: AppHandle) -> FrameState {
         fullscreen: window.is_fullscreen().unwrap_or(false),
         focused: window.is_focused().unwrap_or(true),
     }
+}
+
+/// Whether any of the window can be seen, for what should only move in sight.
+#[tauri::command(async)]
+pub fn frame_seen(app: AppHandle) -> bool {
+    #[cfg(windows)]
+    if let Some(hwnd) = main_window(&app).and_then(|window| window.hwnd().ok()) {
+        return seen::can_be_seen(windows::Win32::Foundation::HWND(hwnd.0));
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+    true
 }
 
 #[derive(Deserialize, Clone, Copy)]

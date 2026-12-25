@@ -19,6 +19,7 @@ import type { Look } from "./prefs/look";
 import type { NewTabPrefs } from "./prefs/newtab";
 import type { Pages } from "./prefs/pages";
 import type { Search } from "./prefs/search";
+import type { GreetingSky, SkyPrefs } from "./prefs/sky";
 import type { General, Performance, Privacy, Writing } from "./prefs/use";
 import type { Theme } from "./theme";
 
@@ -282,7 +283,8 @@ export interface Shortcut {
 
 export interface Settings {
   theme: "system" | "light" | "dark";
-  greeting: "sky" | "plain";
+  greeting: GreetingSky;
+  sky: SkyPrefs;
   reduceTransparency: boolean;
   showClock: boolean;
   searchUrl: string;

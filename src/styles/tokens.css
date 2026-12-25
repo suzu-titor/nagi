@@ -134,15 +134,13 @@
   --sheet-shadow: 0 32px 80px rgb(16 16 17 / 0.2), 0 6px 20px rgb(16 16 17 / 0.08);
   --scrim: rgb(24 24 24 / 0.16);
 
-  /* The greeting's sky, from the top down, easing into the page at a soft horizon. */
-  --sky-top: #3b8ceb;
-  --sky: linear-gradient(var(--sky-top), #74b3ef 42%, #bfdcf2 74%, #e6edef 90%, var(--page));
+  /* The ground under the greeting. The sky over it is painted by features/sky. */
   --page: #f6f4ee;
   /* A theme's own picture for the new tab page, and the ink that reads on it. */
   --backdrop: var(--surface);
   --backdrop-ink: var(--ink);
   --backdrop-quiet: var(--ink-3);
-  /* Near-black, for contrast against the deepest blue. */
+  /* Near-black, so it reads on a theme's own picture too. */
   --page-ink: #141413;
   --page-field: rgb(255 255 255 / 0.66);
 
@@ -249,8 +247,6 @@
   --sheet-shadow: 0 32px 80px rgb(0 0 0 / 0.5), 0 6px 20px rgb(0 0 0 / 0.24);
   --scrim: rgb(0 0 0 / 0.42);
 
-  --sky-top: #0f1c42;
-  --sky: linear-gradient(var(--sky-top), #26345f 42%, #4b4a66 74%, #4a4349 90%, var(--page));
   --page: #252322;
   --page-ink: #f0efeb;
   --page-field: rgb(255 255 255 / 0.2);

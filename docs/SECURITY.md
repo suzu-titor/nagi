@@ -79,8 +79,11 @@ agent. This page says what keeps them apart, and what does not.
 - **Themes hold no code.** A theme file is checked field by field and can only set
   names and colours. It cannot hold CSS, an address or a script.
 - **No telemetry.** Nagi has no accounts and no analytics. The one service Nagi
-  itself asks is Open-Meteo, for the weather widget: it gets the place name you
-  type and that place's coordinates. Suggestions as you type come from your own
+  itself asks is Open-Meteo, for the weather widget and the start screen's sky:
+  it gets the place name you type and that place's coordinates. The forecast
+  request is the same as before: those coordinates, the units you chose, and
+  the current weather and five days of highs and lows. Nagi never asks Windows
+  or an IP address where you are. Suggestions as you type come from your own
   history and are not sent anywhere.
 
 ## What Nagi does not protect against

@@ -5,7 +5,9 @@
 param(
   [Parameter(Mandatory)][int]$ProcessId,
   [Parameter(Mandatory)][ValidateSet('back', 'shot', 'close')][string]$Do,
-  [string]$Out
+  [string]$Out,
+  [int]$Width = 1280,
+  [int]$Height = 800
 )
 $ErrorActionPreference = 'Stop'
 $source = @'
@@ -48,12 +50,12 @@ public static class NagiTestWindow {
     return found;
   }
 
-  // 1280 by 800 at any display scale, even on a smaller screen such as CI's.
-  public static void Back(IntPtr window) {
+  // 1280 by 800, unless asked otherwise, at any display scale, even on a smaller screen such as CI's.
+  public static void Back(IntPtr window, int width, int height) {
     if (IsIconic(window)) ShowWindow(window, 4);
     double scale = GetDpiForWindow(window) / 96.0;
     // Behind everything, not activated, and not clamped to the screen's size.
-    SetWindowPos(window, new IntPtr(1), -6000, 100, (int)(1280 * scale), (int)(800 * scale), 0x0010 | 0x0400);
+    SetWindowPos(window, new IntPtr(1), -6000, 100, (int)(width * scale), (int)(height * scale), 0x0010 | 0x0400);
   }
 
   public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
@@ -104,7 +106,7 @@ if ($window -eq [IntPtr]::Zero) {
 }
 
 switch ($Do) {
-  'back' { [NagiTestWindow]::Back($window) }
+  'back' { [NagiTestWindow]::Back($window, $Width, $Height) }
   'shot' { [NagiTestWindow]::Save($window, $Out) }
   'close' { [NagiTestWindow]::Close($window) }
 }

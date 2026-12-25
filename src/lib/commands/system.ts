@@ -124,6 +124,8 @@ export interface SystemCommands {
   /** The size of one caption button on screen, in physical pixels. */
   frame_buttons: [{ width: number; height: number }, null];
   frame_state: [undefined, FrameState];
+  /** Whether any of the window can be seen: not minimized, nor covered by other windows. */
+  frame_seen: [undefined, boolean];
   frame_action: [{ action: CaptionPart }, null];
   /** The window's system menu, at a point of the interface in physical pixels. */
   frame_menu: [{ x?: number; y?: number }, null];
