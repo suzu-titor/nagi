@@ -126,6 +126,7 @@ export function systemHandlers(
         hardwareAccelerationActive: hardwareAccelerationAtStart,
         lastWorkspaceId: firstWorkspaceId,
         launchUrls: [],
+        recovered: false,
       };
     },
 

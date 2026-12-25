@@ -5,8 +5,11 @@
 import { settings, tabs, workspace, workspaces } from "../../lib/app-state";
 import type { Workspace } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
+import { showToast } from "../../ui";
 import { attempt } from "../shell/data";
 import { NEW_TAB } from "../shell/sites";
+
+const opened = new Set<string>();
 
 export interface Opener {
   openWorkspace: (target: Workspace) => unknown;
@@ -24,6 +27,11 @@ export async function openLink(url: string, actions: Opener): Promise<void> {
 export async function startUp(actions: Opener): Promise<void> {
   const info = await call("app_startup");
   if (!info) return;
+  if (info.recovered) {
+    // Its tabs are the ones that were open a moment ago.
+    if (info.lastWorkspaceId) opened.add(info.lastWorkspaceId);
+    showToast("Nagi's window stopped working, so it was loaded again.", { error: true });
+  }
   if (info.startup === "resume" && info.lastWorkspaceId) {
     const last = workspaces().find((w) => w.id === info.lastWorkspaceId);
     const target = last ?? (await call("workspace_browsing"));
@@ -39,8 +47,6 @@ export function followLinks(actions: Opener): () => void {
   });
   return () => void stop.then((off) => off());
 }
-
-const opened = new Set<string>();
 
 /**
  * With "Bring back open tabs" off, the first time a project opens in a run its tabs are

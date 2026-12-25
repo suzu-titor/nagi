@@ -184,7 +184,7 @@ export async function launch({ data, output, path, env = {}, online = false, bro
   try {
     await windowDo(child.pid, "back");
     browsers.push(await connect(join(data, "ui")));
-    const ui = await until(() => browsers[0].contexts()[0]?.pages()[0], "the interface");
+    let ui = await until(() => browsers[0].contexts()[0]?.pages()[0], "the interface");
     ui.setDefaultTimeout(15_000);
     const errors = [];
     ui.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -206,6 +206,27 @@ export async function launch({ data, output, path, env = {}, online = false, bro
       ui,
       errors,
       pages,
+      /** Ends the process that draws the interface. Returns the interface that comes back. */
+      async crashInterface() {
+        const session = await ui.context().newCDPSession(ui);
+        const crashed = new Promise((done) => ui.once("crash", done));
+        session.send("Page.crash").catch(() => {});
+        await crashed;
+        // A connection made before it is loaded again never hears of it.
+        ui = await until(async () => {
+          const again = await connect(join(data, "ui"));
+          const page = again.contexts()[0]?.pages()[0];
+          if (page && (await page.locator(".gr, .sh").count())) {
+            browsers.push(again);
+            return page;
+          }
+          await again.close();
+          return null;
+        }, "the interface");
+        ui.setDefaultTimeout(15_000);
+        this.ui = ui;
+        return ui;
+      },
       /** The first web page for which `match` is true. */
       page: (match, what) =>
         until(
@@ -230,6 +251,7 @@ export async function launch({ data, output, path, env = {}, online = false, bro
         if (result.error) throw new Error(`${command}: ${result.error}`);
         return result.value;
       },
+      pid: child.pid,
       screenshot: (file) => windowDo(child.pid, "shot", file),
       /** Closes the window as a person does, with WM_CLOSE. Returns the exit code. */
       async close() {

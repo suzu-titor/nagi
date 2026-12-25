@@ -14,6 +14,7 @@ pub mod newtab;
 pub mod notes;
 pub mod prefs;
 pub mod preview;
+pub mod recover;
 pub mod research;
 pub mod site;
 pub mod store;
@@ -407,11 +408,13 @@ pub fn run() {
             if let Some(ref args) = ui_browser_args {
                 ui_builder = ui_builder.additional_browser_args(args);
             }
-            window.add_child(
+            let ui = window.add_child(
                 ui_builder,
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1280.0, 800.0),
             )?;
+            app.manage(recover::Recovery::default());
+            recover::watch(&ui)?;
             // After the webview, so that it follows the frame.
             frame::install(&window)?;
             Ok(())

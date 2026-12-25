@@ -819,6 +819,10 @@ pub(crate) fn activate(app: &AppHandle, next: Option<String>) -> Result<()> {
     *gate = next;
     Ok(())
 }
+/// The project whose pages may be on screen.
+pub(crate) fn open_workspace(app: &AppHandle) -> Option<String> {
+    app.state::<Browser>().gate().clone()
+}
 pub(crate) fn forget(app: &AppHandle, workspace: &str) -> Result<()> {
     let b = app.state::<Browser>();
     let mut gate = b.gate();

@@ -313,6 +313,24 @@ pub struct StartupInfo {
     pub hardware_acceleration_active: bool,
     pub last_workspace_id: Option<String>,
     pub launch_urls: Vec<String>,
+    /// The interface stopped working and was loaded again while Nagi kept running.
+    pub recovered: bool,
+}
+
+impl StartupInfo {
+    /// Back to the project that was open, whatever a launch would show.
+    fn recovered(self, open: Option<String>) -> Self {
+        Self {
+            startup: match open {
+                Some(_) => StartupMode::Resume,
+                None => StartupMode::Greeting,
+            },
+            last_workspace_id: open,
+            launch_urls: Vec::new(),
+            recovered: true,
+            ..self
+        }
+    }
 }
 
 pub fn startup_info(store: &Store, state: &PrefsState) -> Result<StartupInfo> {
@@ -334,12 +352,21 @@ pub fn startup_info(store: &Store, state: &PrefsState) -> Result<StartupInfo> {
         hardware_acceleration_active: state.hardware_acceleration_active(),
         last_workspace_id,
         launch_urls: state.launch_urls(),
+        recovered: false,
     })
 }
 
 #[tauri::command(async)]
-pub fn app_startup(store: State<'_, Store>, prefs: State<'_, PrefsState>) -> Result<StartupInfo> {
-    startup_info(&store, &prefs)
+pub fn app_startup(
+    store: State<'_, Store>,
+    prefs: State<'_, PrefsState>,
+    recovery: State<'_, crate::recover::Recovery>,
+) -> Result<StartupInfo> {
+    let info = startup_info(&store, &prefs)?;
+    Ok(match recovery.take() {
+        Some(open) => info.recovered(open),
+        None => info,
+    })
 }
 
 #[cfg(test)]

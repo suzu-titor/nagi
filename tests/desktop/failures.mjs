@@ -128,6 +128,27 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
     await place(docs.growing, 1500);
   });
 
+  await scenario("a crash of Nagi's own window brings the project back", async () => {
+    await inProject({ agent: false });
+    await ui().locator("#nagi-address").fill(docs.guide);
+    await ui().keyboard.press("Enter");
+    const page = await run.app.page((p) => p.url() === docs.guide, "the page");
+    await page.evaluate(() => {
+      window.stillHere = true;
+    });
+    await run.app.crashInterface();
+    await ui().waitForSelector(".sh", { timeout: 30_000 });
+    await ui().locator(".ui-toast").filter({ hasText: "loaded again" }).waitFor();
+    const same = await run.app.page((p) => p.url() === docs.guide, "the page");
+    assert.equal(await same.evaluate(() => window.stillHere), true, "the page itself carried on");
+    await until(async () => (await same.evaluate(() => innerWidth)) > 200, "the page on screen");
+    await run.shot("after the window crashed");
+    // It answers as before.
+    await ui().locator("#nagi-address").fill(docs.ferry);
+    await ui().keyboard.press("Enter");
+    await run.app.page((p) => p.url() === docs.ferry, "the next page");
+  });
+
   await scenario("a file address is refused", async () => {
     await inProject({ agent: false });
     const file = join(run.root, "private.txt");

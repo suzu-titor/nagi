@@ -429,6 +429,26 @@ describe("starting", () => {
     await waitFor(() => expect(actions.newTab).toHaveBeenCalledWith("https://link.example.org/"));
   });
 
+  it("goes back to the project, with its tabs, after the window had to be loaded again", async () => {
+    setSettings({
+      ...structuredClone(SETTINGS),
+      general: { ...SETTINGS.general, restoreTabs: false },
+    });
+    answer.app_startup = () => ({
+      startup: "resume",
+      restoreTabs: false,
+      hardwareAccelerationActive: true,
+      lastWorkspaceId: project.id,
+      launchUrls: [],
+      recovered: true,
+    });
+    await startUp(actions);
+    expect(actions.openWorkspace).toHaveBeenCalledWith(project);
+    setTabs(reconcile([tab("a"), tab("c")]));
+    await freshStart(actions);
+    expect(actions.closeTab).not.toHaveBeenCalled();
+  });
+
   it("closes the old tabs once, and never pinned ones, when tabs are not brought back", async () => {
     setSettings({
       ...structuredClone(SETTINGS),

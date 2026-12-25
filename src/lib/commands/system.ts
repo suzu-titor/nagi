@@ -105,6 +105,8 @@ export interface StartupInfo {
   lastWorkspaceId: string | null;
   /** Validated http(s) URLs passed on the command line at launch. */
   launchUrls: string[];
+  /** The interface stopped working and was loaded again while Nagi kept running. */
+  recovered: boolean;
 }
 
 export interface DefaultBrowserStatus {

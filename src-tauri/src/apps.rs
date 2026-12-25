@@ -540,6 +540,16 @@ pub fn apps_bounds(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
     Ok(())
 }
 
+/// Takes the app beside the pages off the screen. Apps in windows of their own stay.
+pub(crate) fn hide_panels(app: &AppHandle) {
+    let ids: Vec<_> = lock(&app.state::<SideApps>().pages)
+        .keys()
+        .cloned()
+        .collect();
+    for id in ids {
+        let _ = apps_hide(app.clone(), id);
+    }
+}
 #[tauri::command(async)]
 pub fn apps_hide(app: AppHandle, id: String) -> Result<()> {
     let side = app.state::<SideApps>();
