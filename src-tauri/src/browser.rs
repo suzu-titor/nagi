@@ -748,6 +748,7 @@ fn view(app: &AppHandle, id: &str) -> Result<Webview> {
 }
 fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     crate::site::cancel_prompts_for_tab(app, id);
+    crate::shield::forget_in(app, id);
     app.state::<Browser>().pages().remove(id);
     crate::frame::drop_corners(app, id);
     if let Ok(w) = view(app, id) {

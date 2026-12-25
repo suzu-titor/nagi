@@ -718,6 +718,8 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         crate::downloads::attach_download_handler(&core, app.clone())?;
+        #[cfg(windows)]
+        crate::shield::webview::attach(&core, app.clone(), id.clone())?;
 
         // Continuous isolated-world scroll reporting so a busy close cannot lose scroll place.
         if let Ok(receiver) = core.GetDevToolsProtocolEventReceiver(w!("Runtime.bindingCalled")) {

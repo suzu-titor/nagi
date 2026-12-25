@@ -182,6 +182,59 @@ export function systemHandlers(
       return null;
     },
 
+    shield_status: () => ({
+      on: true,
+      ready: true,
+      lists: [
+        {
+          id: "nagi-basic",
+          title: "Nagi basic protection",
+          source: "Ships with Nagi",
+          licence: "MIT",
+          fetchedAt: null,
+          bytes: 1200,
+          shipped: true,
+        },
+      ],
+      custom: "",
+      sitesOff: [],
+    }),
+    shield_page: ({ tabId }) => ({
+      tabId,
+      url: "",
+      blocked: 3,
+      on: true,
+      siteOn: true,
+    }),
+    shield_set_on: ({ on }) => ({
+      on,
+      ready: true,
+      lists: [],
+      custom: "",
+      sitesOff: [],
+    }),
+    shield_set_site: () => ({
+      on: true,
+      ready: true,
+      lists: [],
+      custom: "",
+      sitesOff: [],
+    }),
+    shield_set_custom: ({ text }) => ({
+      on: true,
+      ready: true,
+      lists: [],
+      custom: text,
+      sitesOff: [],
+    }),
+    shield_update: () => ({
+      on: true,
+      ready: true,
+      lists: [],
+      custom: "",
+      sitesOff: [],
+    }),
+
     privacy_tracking_get: () => tracking,
     privacy_tracking_set: ({ level }) => {
       tracking = level;

@@ -28,6 +28,9 @@ base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 pdf-extract = "0.12"
+# Default features include `single-thread`, which makes the engine unusable
+# from Tauri's worker threads. Keep the rest.
+adblock = { version = "0.14", default-features = false, features = ["css-validation", "embedded-domain-resolver", "full-regex-handling"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"

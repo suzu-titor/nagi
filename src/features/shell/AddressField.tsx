@@ -17,6 +17,7 @@ import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
 import { zoomed, zoomPage } from "../browser/zoom";
 import { searchFieldFor } from "../newtab/search-field";
 import { bookmarks } from "./data";
+import { ShieldButton } from "./ShieldButton";
 import { keysOf } from "./shortcuts";
 import { isHttps, isInsecure, isLoopbackHttp, NEW_TAB, siteName } from "./sites";
 import {
@@ -442,6 +443,13 @@ export function AddressField(props: {
             {size()}
           </button>
         )}
+      </Show>
+      <Show when={isPage() && !props.page}>
+        <ShieldButton
+          tabId={props.tab?.id}
+          url={url()}
+          onReload={() => props.tab && void call("browser_reload", { id: props.tab.id })}
+        />
       </Show>
       <Show
         when={isPage() && arrangement().toolbar.includes("bookmark")}

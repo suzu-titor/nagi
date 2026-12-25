@@ -32,12 +32,15 @@ export interface Privacy {
   /** WebView2's tracking prevention, which also decides about cookies of other sites. */
   tracking: "off" | "basic" | "balanced" | "strict";
   clearOnClose: boolean;
+  /** Built-in blocking of ads and trackers. */
+  shield: boolean;
 }
 export const PRIVACY: Privacy = {
   history: true,
   historyDays: 90,
   tracking: "balanced",
   clearOnClose: false,
+  shield: true,
 };
 export function normalizePrivacy(saved: unknown): Privacy {
   const privacy = fill(PRIVACY, saved);
