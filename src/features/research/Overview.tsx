@@ -95,7 +95,10 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
                 </button>
               }
             >
-              <p class="rs-question">{r().question}</p>
+              {/* A research begun from its question is named after it. Once is enough. */}
+              <Show when={r().question !== r().title}>
+                <p class="rs-question">{r().question}</p>
+              </Show>
             </Show>
             <p class="rs-state">
               <Show when={r().status === "done"}>
