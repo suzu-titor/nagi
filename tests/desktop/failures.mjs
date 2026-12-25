@@ -96,6 +96,45 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
     }
   });
 
+  await scenario(
+    "a download, an empty answer or a stopped load leaves the page as it was",
+    async () => {
+      await inProject({ agent: false });
+      const asked = [];
+      const site = createServer((req, res) => {
+        asked.push(req.url);
+        if (req.url === "/never") return;
+        if (req.url === "/empty") return res.writeHead(204).end();
+        if (req.url === "/tides.csv") {
+          const file = { "content-type": "text/csv", "content-disposition": "attachment" };
+          return res.writeHead(200, file).end("high,low\n");
+        }
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end("<!doctype html><title>Links</title><h1>Links</h1>");
+      });
+      await new Promise((done) => site.listen(0, "127.0.0.1", done));
+      try {
+        const at = `http://127.0.0.1:${site.address().port}`;
+        const alert = ui().locator(".browser-pane [role=alert]");
+        await ui().locator("#nagi-address").fill(`${at}/`);
+        await ui().keyboard.press("Enter");
+        const page = await run.app.page((p) => p.url() === `${at}/`, "the page of links");
+        for (const path of ["/tides.csv", "/empty", "/never"]) {
+          await page.evaluate((to) => location.assign(to), path).catch(() => {});
+          await until(() => asked.includes(path), `${path} to be asked for`);
+          if (path === "/never") await ui().getByRole("button", { name: "Stop loading" }).click();
+          await sleep(900);
+          assert.equal(await alert.count(), 0, `${path} was called broken`);
+          assert.equal(await page.locator("h1").innerText(), "Links", `${path} took the page away`);
+        }
+        await ui().getByRole("button", { name: "Reload" }).waitFor();
+      } finally {
+        site.closeAllConnections();
+        site.close();
+      }
+    },
+  );
+
   await scenario("a site that asks for a password is not called broken", async () => {
     await inProject({ agent: false });
     const alert = ui().locator(".browser-pane [role=alert]");
