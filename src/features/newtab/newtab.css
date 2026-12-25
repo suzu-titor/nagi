@@ -160,15 +160,17 @@
   background: var(--press);
 }
 .nt-row > span {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .nt-row > small {
-  flex: none;
-  max-width: 48%;
+  /* The detail gives way long before the name does. */
+  flex: 0 1000 auto;
+  min-width: 7ch;
+  margin-left: auto;
   overflow: hidden;
   color: var(--ink-3);
   font-size: var(--text-s);
@@ -605,7 +607,6 @@
   color: var(--ink);
 }
 .nt-calendar table {
-  flex: 1;
   width: 100%;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
@@ -620,6 +621,9 @@
 .nt-calendar th,
 .nt-calendar td {
   padding: 0;
+}
+.nt-calendar td {
+  height: min(40px, calc((100cqh - 60px) / 6));
 }
 .nt-calendar td span {
   display: inline-grid;
@@ -686,6 +690,13 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
+}
+/* Fewer days rather than days squeezed together. */
+@container (max-width: 280px) {
+  .nt-days li:nth-child(n + 5) {
+    display: none;
+  }
 }
 .nt-days small {
   color: var(--ink-3);
@@ -899,7 +910,7 @@
     padding-left: 356px;
   }
 }
-@container nt (max-width: 620px) {
+@container nt (max-width: 760px) {
   .nt-tray {
     right: 8px;
     bottom: 8px;
@@ -947,6 +958,10 @@
 .nt-kinds .nt-row {
   flex: 1;
   min-width: 0;
+}
+.nt-kinds .ui-button {
+  color: var(--ink-2);
+  font-weight: 400;
 }
 .nt-options {
   display: flex;
@@ -1017,6 +1032,13 @@
 }
 .nt-thumb .nt-face[data-preset="daylight"] {
   width: 100%;
+}
+.nt-thumb .nt-ledger .nt-time {
+  font-size: 17px;
+}
+.nt-thumb .nt-ledger .nt-date {
+  margin-top: 2px;
+  font-size: 7px;
 }
 .nt-preset:has(:checked) .nt-thumb {
   background: var(--selected);
@@ -1163,4 +1185,11 @@
   .nt-gradients span {
     forced-color-adjust: none;
   }
+}
+
+/* The rows in Settings take the full width, though they sit inside a section of the dialog. */
+.sh-settings section.st-group {
+  align-self: stretch;
+  align-items: stretch;
+  gap: 0;
 }

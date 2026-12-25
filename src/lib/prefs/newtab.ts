@@ -74,7 +74,7 @@ export const NEW_TAB: NewTabPrefs = {
     widgets: [
       { id: "clock", kind: "clock", x: 2, y: 1, w: 8, h: 2, fill: 0, options: {} },
       { id: "search", kind: "search", x: 3, y: 3, w: 6, h: 1, fill: 0, options: {} },
-      { id: "sites", kind: "sites", x: 3, y: 4, w: 6, h: 2, fill: 0, options: {} },
+      { id: "sites", kind: "sites", x: 2, y: 4, w: 8, h: 2, fill: 0, options: {} },
     ],
   },
   saved: [],
