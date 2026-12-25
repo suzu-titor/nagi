@@ -379,7 +379,7 @@ fn highlights_follow_their_words_when_a_source_is_read_again() {
 }
 
 #[test]
-fn a_highlight_of_a_repeated_word_can_land_on_the_other_copy() {
+fn a_highlight_of_a_repeated_word_moves_with_its_sentence() {
     let store = store_with(&["w"]);
     let made = research(&store, "w", "Tides");
     let source = add(

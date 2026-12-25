@@ -43,11 +43,10 @@ fn read_entry(row: &Row<'_>) -> rusqlite::Result<HistoryEntry> {
     })
 }
 
-/// Validates an http(s) URL and removes any embedded credentials before storing.
+/// Validates an http(s) URL and removes sign-in details before storing.
 pub fn clean_history_url(raw: &str) -> Result<String> {
     let mut url = crate::browser::web_url(raw)?;
-    let _ = url.set_username("");
-    let _ = url.set_password(None);
+    crate::notes::drop_secrets(&mut url);
     Ok(url.into())
 }
 
@@ -491,27 +490,32 @@ mod tests {
     }
 
     #[test]
-    fn history_keeps_secret_query_values_that_notes_would_strip() {
-        let store = Store::in_memory().unwrap();
-        record_visit(
-            &store,
-            "https://example.invalid/reset?token=s3cret-value&page=2",
-            "Reset",
-            1_000,
-        )
-        .unwrap();
-        let page = list(&store, None, None, None, None, None).unwrap();
-        assert_eq!(page.total, 1);
-        assert!(
-            page.entries[0].url.contains("token=s3cret-value"),
-            "history stored {}",
-            page.entries[0].url
-        );
-        let cleaned = crate::notes::clean_source_url(
-            "https://example.invalid/reset?token=s3cret-value&page=2",
-        )
-        .unwrap();
-        assert!(!cleaned.contains("s3cret-value"), "{cleaned}");
+    fn sign_in_details_never_reach_the_history() {
+        for (visited, kept) in [
+            (
+                "https://example.invalid/reset?token=s3cret&page=2",
+                "https://example.invalid/reset?page=2",
+            ),
+            (
+                "https://example.invalid/back?code=s3cret&state=x",
+                "https://example.invalid/back?state=x",
+            ),
+            (
+                "https://example.invalid/app#access_token=s3cret&expires_in=60",
+                "https://example.invalid/app",
+            ),
+            (
+                "https://example.invalid/app#/back?id_token=s3cret",
+                "https://example.invalid/app",
+            ),
+            // Nothing secret, so not a letter changes.
+            (
+                "https://example.invalid/find?q=a%20tide+table&utm_source=x#/part/2",
+                "https://example.invalid/find?q=a%20tide+table&utm_source=x#/part/2",
+            ),
+        ] {
+            assert_eq!(clean_history_url(visited).unwrap(), kept);
+        }
     }
 
     #[test]
