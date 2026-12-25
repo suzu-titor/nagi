@@ -379,6 +379,51 @@ fn highlights_follow_their_words_when_a_source_is_read_again() {
 }
 
 #[test]
+fn a_highlight_of_a_repeated_word_can_land_on_the_other_copy() {
+    let store = store_with(&["w"]);
+    let made = research(&store, "w", "Tides");
+    let source = add(
+        &store,
+        &made.id,
+        "one",
+        &["The harbour is quiet.", "The harbour is busy."],
+    );
+    // "harbour" in the second paragraph.
+    let mark = add_highlight(
+        &store,
+        "w",
+        &source.id,
+        &place("p2", 4, "p2", 11),
+        "amber",
+        "",
+    )
+    .unwrap();
+    assert_eq!(mark.text, "harbour");
+    set_text(
+        &store,
+        "w",
+        &source.id,
+        "",
+        kept(&["The harbour is busy.", "The harbour is quiet."]),
+    )
+    .unwrap();
+    let now = highlights(&store, "w", &made.id).unwrap().remove(0);
+    let blocks = text(&store, "w", &source.id, false).unwrap();
+    let around = |place: &Place| {
+        let block = blocks.iter().find(|b| b.id == place.block_id).unwrap();
+        block.text.clone()
+    };
+    // The person marked "harbour" in "The harbour is busy." After the swap that
+    // sentence is the first block, so the mark should move with those words.
+    assert_eq!(
+        now.place.as_ref().map(around).as_deref(),
+        Some("The harbour is busy."),
+        "highlight stayed at {:?}",
+        now.place
+    );
+}
+
+#[test]
 fn another_workspace_can_not_see_or_change_any_of_it() {
     let store = store_with(&["w", "other"]);
     let made = research(&store, "w", "Tides");

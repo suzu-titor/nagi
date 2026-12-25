@@ -491,6 +491,30 @@ mod tests {
     }
 
     #[test]
+    fn history_keeps_secret_query_values_that_notes_would_strip() {
+        let store = Store::in_memory().unwrap();
+        record_visit(
+            &store,
+            "https://example.invalid/reset?token=s3cret-value&page=2",
+            "Reset",
+            1_000,
+        )
+        .unwrap();
+        let page = list(&store, None, None, None, None, None).unwrap();
+        assert_eq!(page.total, 1);
+        assert!(
+            page.entries[0].url.contains("token=s3cret-value"),
+            "history stored {}",
+            page.entries[0].url
+        );
+        let cleaned = crate::notes::clean_source_url(
+            "https://example.invalid/reset?token=s3cret-value&page=2",
+        )
+        .unwrap();
+        assert!(!cleaned.contains("s3cret-value"), "{cleaned}");
+    }
+
+    #[test]
     fn lists_by_day_range_deletes_one_deletes_range_and_expires() {
         let store = Store::in_memory().unwrap();
         let now = now_ms();

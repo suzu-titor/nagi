@@ -86,4 +86,33 @@ mod tests {
         child.wait().unwrap();
         assert!(inside.as_bool());
     }
+
+    /// A child that asks for more memory than the limit should be ended.
+    #[test]
+    fn a_memory_limit_ends_a_child_that_asks_for_too_much() {
+        use std::io::Read;
+        // Ask for ~80 MB in one go. The limit is 32 MB.
+        let mut child = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "$b = New-Object byte[] (80MB); $b[0] = 1; Start-Sleep -Seconds 8; exit 0",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        tie(&child);
+        limit_memory(&child, 32 * 1024 * 1024);
+        let status = child.wait().unwrap();
+        let mut err = String::new();
+        if let Some(mut pipe) = child.stderr.take() {
+            let _ = pipe.read_to_string(&mut err);
+        }
+        assert!(
+            !status.success(),
+            "the child kept running past the memory limit (status {status}, stderr {err})"
+        );
+    }
 }
