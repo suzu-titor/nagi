@@ -1,5 +1,6 @@
 import {
   createEffect,
+  createMemo,
   createResource,
   createSignal,
   createUniqueId,
@@ -27,6 +28,8 @@ export function KeptText(props: { source: ResearchSource; scroller: () => HTMLEl
   let root!: HTMLElement;
   const keysId = createUniqueId();
   const [marking, setMarking] = createSignal<Marking | null>(null);
+  /** What the bar is about, or was until it closed: it still saves its note while it leaves. */
+  const barred = createMemo<Marking | null>((before) => marking() ?? before, null);
   const [byKeys, setByKeys] = createSignal(false);
   /** The paragraph that the keyboard is at. */
   const [at, setAt] = createSignal(-1);
@@ -113,9 +116,20 @@ export function KeptText(props: { source: ResearchSource; scroller: () => HTMLEl
     document.removeEventListener("pointerup", released);
   });
 
+  /** Pages often begin with their own title, which already stands above the text. */
+  const repeats = () => {
+    const text = blocks.error ? undefined : blocks();
+    const first = text?.[0];
+    return (
+      !!text &&
+      first?.kind === "heading" &&
+      plain(first.text) === plain(props.source.title) &&
+      marksIn(0, text).every((part) => !part.highlight && !part.shown)
+    );
+  };
   const move = (by: number) => {
     const last = (blocks()?.length ?? 0) - 1;
-    setAt(Math.max(0, Math.min(last, at() + by)));
+    setAt(Math.max(repeats() ? 1 : 0, Math.min(last, at() + by)));
     blockAt(at())?.scrollIntoView?.({ block: "nearest" });
   };
   /** Highlights the selection, or the paragraph the keyboard is at, and offers a note. */
@@ -137,6 +151,7 @@ export function KeptText(props: { source: ResearchSource; scroller: () => HTMLEl
     if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp"))
       move(e.key === "ArrowDown" ? 1 : -1);
     else if (e.key === "h" && !e.ctrlKey && !e.metaKey && !e.altKey) void markHere();
+    else if (e.key === "Escape" && marking()) close();
     else if (e.shiftKey && e.key.startsWith("Arrow")) return void setTimeout(look);
     else return;
     e.preventDefault();
@@ -206,7 +221,7 @@ export function KeptText(props: { source: ResearchSource; scroller: () => HTMLEl
           {(all) => (
             <For each={all}>
               {(block, i) => (
-                <Block block={block} at={at() === i()}>
+                <Block block={block} at={at() === i()} repeats={i() === 0 && repeats()}>
                   <Words block={block} index={i()} all={all} />
                 </Block>
               )}
@@ -219,15 +234,13 @@ export function KeptText(props: { source: ResearchSource; scroller: () => HTMLEl
         selected.
       </p>
       <Show when={marking()}>
-        {(now) => (
-          <MarkBar
-            marking={{ ...now(), highlight: fresh(now().highlight) }}
-            source={props.source}
-            focus={byKeys()}
-            onMade={made}
-            onClose={close}
-          />
-        )}
+        <MarkBar
+          marking={{ ...(barred() as Marking), highlight: fresh(barred()?.highlight ?? null) }}
+          source={props.source}
+          focus={byKeys()}
+          onMade={made}
+          onClose={close}
+        />
       </Show>
     </>
   );
@@ -236,7 +249,9 @@ export function KeptText(props: { source: ResearchSource; scroller: () => HTMLEl
 /** A highlight as it is now, after a change of colour or note. */
 const fresh = (h: Highlight | null) => h && (highlights.find((x) => x.id === h.id) ?? h);
 
-function Block(props: { block: PageBlock; at: boolean; children: JSX.Element }) {
+const plain = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+function Block(props: { block: PageBlock; at: boolean; repeats: boolean; children: JSX.Element }) {
   const { id, kind, level } = props.block;
   const at = () => (props.at ? "" : undefined);
   if (kind !== "heading") {
@@ -255,6 +270,7 @@ function Block(props: { block: PageBlock; at: boolean; children: JSX.Element }) 
       data-block={id}
       data-kind={kind}
       data-level={level ?? 2}
+      hidden={props.repeats}
       data-at={at()}
     >
       {props.children}

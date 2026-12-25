@@ -32,10 +32,15 @@ export function nextToRead(list: readonly ResearchSource[]): ResearchSource | un
 export function progress(r: Pick<Research, "status" | "sources" | "unread" | "highlights">) {
   if (!r.sources) return r.status === "done" ? "Done" : "Nothing collected yet";
   const read = r.sources - r.unread;
+  const every = many(r.sources, "source");
   const said =
-    read === r.sources
-      ? `All ${many(r.sources, "source")} read`
-      : `${read} of ${many(r.sources, "source")} read`;
+    read === 0
+      ? `${every}, not read yet`
+      : read === r.sources
+        ? r.sources === 1
+          ? "1 source, read"
+          : `All ${every} read`
+        : `${read} of ${every} read`;
   return r.highlights ? `${said}, ${many(r.highlights, "highlight")}` : said;
 }
 

@@ -7,6 +7,7 @@ import { MiniCover, NotebookCover } from "../notebook/library";
 import { count, day } from "../notebook/library/dates";
 import { loadedProject, nameOf, notebooks, openPage } from "../notebook/pages";
 import { showPanel } from "../shell/view";
+import { many } from "./collect";
 import { setEditing } from "./dialog-state";
 import { progress } from "./Overview";
 import { openResearch } from "./place";
@@ -136,7 +137,7 @@ function OnShelf(props: { research: Research }) {
         </Show>
       </button>
       <div class="rs-under">
-        <span>{r().status === "done" ? "Done" : progress(r())}</span>
+        <span>{r().sources ? many(r().sources, "source") : "No sources yet"}</span>
         <IconButton
           icon="more"
           size={14}
@@ -214,8 +215,12 @@ export function Home() {
               </Button>
             </header>
             <Show when={first()}>{(r) => <OpenBook research={r()} />}</Show>
-            <Shelf title="Also ongoing" list={ongoing()} />
-            <Shelf title="Done" list={finished()} />
+            <Show when={others().length > 0}>
+              <div class="rs-shelves">
+                <Shelf title="Also ongoing" list={ongoing()} />
+                <Shelf title="Done" list={finished()} />
+              </div>
+            </Show>
             <div class="rs-halves">
               <Show when={saved.length > 0}>
                 <section class="rs-part" aria-labelledby="rs-saved">

@@ -347,7 +347,10 @@ export function ReadingList() {
           role="toolbar"
           aria-label={`${many(picked().length, "source")} chosen`}
         >
-          <span>{picked().length}</span>
+          <p>
+            {many(picked().length, "source")} chosen
+            <IconButton icon="close" size={12} label="Choose none" onClick={chooseNone} />
+          </p>
           <button
             type="button"
             title="Put the chosen sources into a message"
@@ -374,7 +377,6 @@ export function ReadingList() {
           >
             Summary
           </button>
-          <IconButton icon="close" size={12} label="Choose none" onClick={chooseNone} />
         </div>
       </Show>
       <p class="ui-hidden" role="status">

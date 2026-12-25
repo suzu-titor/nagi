@@ -55,6 +55,8 @@ import { isBrowsing } from "./workspaces";
 const DEFAULTS = defaultSession().panels;
 /** From this width the tabs and a side panel fit beside a page. */
 const BOTH_SIDES = 1100;
+/** A kept text reflows and its list is half the work, so Research holds on to both for longer. */
+const BOTH_SIDES_READING = 940;
 const PANEL_NAMES = { notebook: "Notebook", agent: "Ask Nagi" } as const;
 
 /** Browse and Research: the toolbar, tabs, the page and whatever sits beside it. */
@@ -75,7 +77,9 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
    * A small window has room for the page and one side. The tabs step aside while
    * a panel is open, and come back with it closed or when asked for.
    */
-  const tight = () => !narrow() && !!rightPanel() && size().width < BOTH_SIDES;
+  const reading = () => studying() && session.research.id !== null;
+  const tight = () =>
+    !narrow() && !!rightPanel() && size().width < (reading() ? BOTH_SIDES_READING : BOTH_SIDES);
   const [railAnyway, setRailAnyway] = createSignal(false);
   createEffect(() => {
     if (!tight()) setRailAnyway(false);
