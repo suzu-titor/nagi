@@ -320,9 +320,6 @@
   width: auto;
   height: auto;
   background: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ink-3);
   font-size: 9px;
   font-weight: 500;

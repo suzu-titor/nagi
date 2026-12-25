@@ -103,6 +103,12 @@
   /* What reaches an edge bends with it. Clip, so that nothing can scroll the sheet itself. */
   overflow: clip;
 }
+/* In the dark a sheet is nearly as deep as the desk, so a thread of light draws all of its bends. */
+:root[data-theme="dark"] .sheet:not(:has(.browser-pane)) {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.06),
+    var(--lift-small);
+}
 /* A native page is square; the core rounds its corners to the sheet's. */
 .sh-half[data-page] {
   background: light-dark(var(--raised), var(--chrome));
@@ -373,16 +379,21 @@
   display: flex;
   align-items: center;
 }
+/* The number stands beside the shield, inside its button. */
+.sh-shield:has(.sh-shield-count) .ui-icon-button {
+  justify-content: flex-start;
+  width: auto;
+  padding: 0 calc(var(--digits) * 1ch + 13px) 0 7px;
+  font-size: 11px;
+}
 .sh-shield-count {
   position: absolute;
-  right: 1px;
-  bottom: 1px;
-  min-width: 11px;
-  padding: 0 2px;
+  right: 7px;
+  /* Figures stand high in their line. */
+  translate: 0 1px;
   color: var(--ink-3);
-  font-size: 9px;
-  line-height: 11px;
-  text-align: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 @media (forced-colors: active) {

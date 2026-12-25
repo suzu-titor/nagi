@@ -71,16 +71,19 @@ export function ShieldButton(props: {
     ]);
   };
 
+  /** Past a hundred the exact number is only in the button's name. */
+  const count = () => ((page()?.blocked ?? 0) > 99 ? "99+" : String(page()?.blocked ?? 0));
+
   return (
     <Show when={props.tabId && page()?.on !== false}>
-      <span class="sh-shield">
+      <span class="sh-shield" style={{ "--digits": count().length }}>
         <IconButton
           icon="shield"
           label={page()?.blocked ? `${page()?.blocked} blocked on this page` : "Ads and trackers"}
           onClick={(e) => open(e.currentTarget)}
         />
         <Show when={(page()?.blocked ?? 0) > 0}>
-          <span class="sh-shield-count">{page()?.blocked}</span>
+          <span class="sh-shield-count">{count()}</span>
         </Show>
       </span>
     </Show>

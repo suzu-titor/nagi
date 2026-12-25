@@ -320,15 +320,17 @@
     display: none;
   }
 }
+/* Four notebooks make a wider row. With fewer, everything keeps the width of the question. */
 @container research (min-width: 1120px) {
-  .rs-home {
+  .rs-home:is([data-shelf], :has(.rs-recent li:nth-child(4))) {
     --measure: 960px;
   }
   .rs-begin {
     width: 720px;
     margin: 0 auto;
   }
-  .rs-recent ul {
+  .rs-recent ul:has(> li:nth-child(4)),
+  .rs-recent[data-all] ul {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .rs-recent li:nth-child(4) {
@@ -1478,6 +1480,9 @@
   .rs-overview {
     gap: 32px;
     padding: 24px 24px 56px;
+  }
+  .rs-home:not([data-empty], [data-shelf]) {
+    padding-top: clamp(24px, 8vh, 72px);
   }
   .rs-desk {
     gap: 26px;

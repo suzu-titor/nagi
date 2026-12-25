@@ -323,7 +323,7 @@
 .ui-menu button[aria-expanded="true"] {
   background: var(--float-hover);
 }
-.ui-menu button:focus-visible {
+.ui-menu:not([data-pointed]) button:focus-visible {
   outline: 2px solid var(--float-focus);
   outline-offset: -2px;
 }

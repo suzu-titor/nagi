@@ -53,6 +53,17 @@ it("picks no row after a right click, and the first after the menu key", () => {
   expect(focused()).toBe("Copy");
 });
 
+it("keeps the ring for the keyboard, not for a row under the pointer", () => {
+  show([row("Copy"), row("Paste")]);
+  const menu = screen.getByRole("menu");
+  fireEvent.pointerMove(screen.getByRole("menuitem", { name: "Paste" }));
+  expect(focused()).toBe("Paste");
+  expect(menu.hasAttribute("data-pointed")).toBe(true);
+  press("ArrowUp");
+  expect(focused()).toBe("Copy");
+  expect(menu.hasAttribute("data-pointed")).toBe(false);
+});
+
 describe("a submenu", () => {
   it("opens with the right arrow and closes with the left arrow or Escape", () => {
     show(NESTED);

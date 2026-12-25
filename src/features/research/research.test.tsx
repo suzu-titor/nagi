@@ -127,6 +127,18 @@ describe("starting", () => {
     expect(book).toMatchObject({ id: session.openNotebookId, title: "The harbour sill" });
   });
 
+  it("says a question once when the research is named after it", async () => {
+    await open(false);
+    await press("Start with");
+    await pick("Without a question…");
+    type(await screen.findByLabelText("Title"), "When does the sill dry?");
+    type(screen.getByLabelText("Question"), "When does the sill dry?");
+    fireEvent.submit(document.querySelector("dialog form") as HTMLFormElement);
+    await screen.findByRole("heading", { name: "When does the sill dry?", level: 1 });
+    expect(document.querySelector(".rs-question")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Write down the question" })).toBeNull();
+  });
+
   it("shows what is under way, what is done and what was collected", async () => {
     await open(true);
     await screen.findByRole("heading", { name: "Why tides differ" });

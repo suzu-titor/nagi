@@ -99,6 +99,17 @@ it("draws a page's menu with the same rows in the same order", () => {
   expect(picked).toEqual([spell.id]);
 });
 
+it("draws a line between Nagi's own rows on a page and the browser's", () => {
+  const list = ["Ask about this page", "Summarize this page", "back", "reload"].map((n) => item(n));
+  expect(labels(pageRows(list, () => {}))).toEqual([
+    "Ask about this page",
+    "Summarize this page",
+    "-",
+    "back",
+    "reload",
+  ]);
+});
+
 const done = () => vi.mocked(call).mock.calls.filter(([command]) => command === "menu_done");
 
 it("sends the chosen row back once, and none when the menu is only closed", async () => {

@@ -284,8 +284,14 @@ export function skyPaint(scene: Scene, theme: Theme, day: Theme = theme): SkyPai
     : hour.cloud;
   const bank = blend(tinted, greyCloud, cover);
 
-  // The last of it leans to the page, so a blue night does not end at a line.
-  if (dark) sky = [sky[0], sky[1], sky[2], mix(sky[3], theme.colors.page, 0.35)];
+  // The last of it leans to the page, and a page without a picture of its own leans to the
+  // night above it, so a blue night does not end at a line on brown ground.
+  const dusk = 1 - smooth(-3, 10, altitude);
+  const page =
+    dark && !theme.backdrop.length
+      ? mix(theme.colors.page, sky[1], 0.16 + 0.26 * dusk)
+      : theme.colors.page;
+  if (dark) sky = [sky[0], sky[1], sky[2], mix(sky[3], page, 0.35)];
 
   const reads = <T extends readonly string[]>(colours: T): T =>
     colours.map((c) => under(ink, c)) as unknown as T;
@@ -306,7 +312,7 @@ export function skyPaint(scene: Scene, theme: Theme, day: Theme = theme): SkyPai
     ink,
     sky: settled,
     field,
-    page: theme.colors.page,
+    page,
     bank: veil
       ? blend(bank, sky[2] ? (bank.map(() => sky[2]) as unknown as Cloud) : bank, veil)
       : bank,
