@@ -12,7 +12,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, reducedMotion } from "../../ui";
 import type { ShellController } from "../shell/controller";
 import { useSize } from "../shell/parts";
 import { shownTheme } from "../themes/appearance";
@@ -29,6 +29,8 @@ const ONE_COLUMN = 620;
 /** The gaps between columns and rows, as the stylesheet has them. */
 const GAP = 24;
 const ROW_GAP = 28;
+/** Left free around a widget that was scrolled into sight. */
+const CLEAR = 16;
 
 export function NewTab(props: { shell: ShellController; tabId?: string | null }) {
   let root!: HTMLDivElement;
@@ -96,6 +98,24 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
     return widget && widget.x + widget.w / 2 > 7 ? "start" : "end";
   });
 
+  const scroll = (top: number) =>
+    scroller.scrollTo?.({ top, behavior: reducedMotion() ? "auto" : "smooth" });
+  /** Brings a widget to where it can be watched while it changes: in view, clear of the tray. */
+  const reveal = (id: string | null) => {
+    const cell = root.querySelector(`[data-grab="${id}"]`)?.getBoundingClientRect();
+    if (!cell) return;
+    const tray = root.querySelector(".nt-tray")?.getBoundingClientRect();
+    const page = scroller.getBoundingClientRect();
+    const top = page.top + CLEAR;
+    const under = tray && tray.left < cell.right && tray.right > cell.left && tray.top > top;
+    const bottom = (under ? tray.top : page.bottom) - CLEAR;
+    // One that is taller than the room there is starts at the top of it.
+    const by = Math.max(0, cell.bottom - bottom);
+    scroll(scroller.scrollTop + (cell.top - by < top ? cell.top - top : by));
+  };
+  // Its options have to be there first: they decide how high the tray stands.
+  createEffect(on(selected, (id) => id && requestAnimationFrame(() => reveal(id))));
+
   const start = () => {
     setPart("widgets");
     setEditing(true);
@@ -104,7 +124,8 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
     dropPreview();
     setSelected(null);
     setEditing(false);
-    queueMicrotask(() => customize?.focus());
+    scroll(0);
+    queueMicrotask(() => customize?.focus({ preventScroll: true }));
   };
   onCleanup(dropPreview);
 
@@ -117,9 +138,7 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
         const widget = widgets().find((w) => w.id === added);
         if (widget) {
           say(`${TITLES[widget.kind]} added.`);
-          queueMicrotask(() =>
-            root.querySelector(`[data-grab="${added}"]`)?.scrollIntoView?.({ block: "nearest" }),
-          );
+          requestAnimationFrame(() => reveal(widget.id));
         } else if (ids.length < before.length) {
           // The one that had the keyboard is gone.
           queueMicrotask(() => {

@@ -989,16 +989,22 @@
     padding-left: 356px;
   }
 }
-@container nt (max-width: 760px) {
+/* Where there is not, the tray lies along the bottom and leaves the top to what is changing. */
+@container nt (max-width: 1099px) {
   .nt-tray {
     right: 8px;
     bottom: 8px;
     left: 8px;
-    width: auto;
+    width: min(560px, 100% - 16px);
+    margin: 0 auto;
     max-height: 58%;
   }
   .nt[data-editing] .nt-wrap {
     padding-bottom: 70vh;
+  }
+  /* Where the keyboard goes stays above the tray too. */
+  .nt[data-editing] .nt-scroll {
+    scroll-padding-bottom: 60%;
   }
 }
 .nt-tray > header {
