@@ -539,8 +539,8 @@
   box-shadow: var(--lift);
 }
 .cv-box:has(> textarea:focus-visible) {
-  outline: 1px solid var(--focus);
-  outline-offset: 0;
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
   box-shadow: var(--halo), var(--lift);
 }
 .cv-composer[data-over] .cv-box {

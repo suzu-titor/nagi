@@ -562,7 +562,7 @@
 }
 /* The caret already shows the place, so the ring is thin. */
 :where(input:not([type="checkbox"], [type="radio"]), textarea):focus-visible {
-  outline: 1px solid var(--focus);
+  outline: 1px solid var(--typing);
   outline-offset: -1px;
 }
 /* A field that stands by itself. One inside a larger box leaves the ring to the box. */

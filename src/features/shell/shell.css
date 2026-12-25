@@ -231,7 +231,7 @@
   background: light-dark(var(--raised), var(--current));
 }
 .sh-address[data-editing] {
-  outline: 1px solid var(--focus);
+  outline: 1px solid var(--typing);
   box-shadow: var(--halo);
 }
 .sh-address input {
@@ -627,7 +627,7 @@
   color: var(--ink-3);
 }
 .nt-search:focus-within {
-  outline: 1px solid var(--focus);
+  outline: 1px solid var(--typing);
   outline-offset: -1px;
   box-shadow: var(--halo), var(--lift);
 }

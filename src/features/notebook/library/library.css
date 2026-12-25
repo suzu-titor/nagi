@@ -231,7 +231,7 @@
   background: color-mix(in srgb, var(--field), var(--ink) 3%);
 }
 .lib-search:focus-within {
-  outline: 1px solid var(--focus);
+  outline: 1px solid var(--typing);
   outline-offset: -1px;
   box-shadow: var(--halo);
 }
@@ -494,6 +494,10 @@
   color: var(--ink);
   font-size: var(--text-m);
   font-weight: 400;
+}
+/* The ring is drawn where the edge was, not on top of it. */
+.nb-form-title input:focus-visible {
+  border-color: transparent;
 }
 .nb-swatches {
   display: flex;
