@@ -1,7 +1,39 @@
 /** Made-up answers for the new tab page. Development only. */
+
+import { join, SIZES } from "../features/newtab/grid";
 import type { Weather } from "../lib/commands/newtab";
 import type { Tab } from "../lib/contracts";
+import { NEW_TAB, type NewTabPrefs, type Widget, type WidgetKind } from "../lib/prefs/newtab";
 import { type Handlers, HOUR, id, now } from "./mock-tools";
+
+/** The first page with widgets added one after another, each where Nagi puts it. */
+const ADDED: WidgetKind[] = ["weather", "tasks", "notebooks", "agents", "calendar", "bookmarks"];
+export const FILLED: NewTabPrefs = {
+  ...NEW_TAB,
+  current: {
+    ...NEW_TAB.current,
+    widgets: ADDED.reduce<Widget[]>((on, kind) => {
+      const size = SIZES[kind].start;
+      const place = { name: "Harbour Town", latitude: 51.5, longitude: -0.12 };
+      const options = kind === "weather" ? { place } : {};
+      return join(on, { id: kind, kind, x: 0, y: 0, ...size, fill: 0, options });
+    }, NEW_TAB.current.widgets),
+  },
+};
+const TASKS = {
+  active: "list",
+  lists: [
+    {
+      id: "list",
+      name: "This week",
+      tasks: [
+        { id: "t1", text: "Check the tide table against the harbour log", done: false },
+        { id: "t2", text: "Order charts for the north coast", done: false },
+        { id: "t3", text: "Write to the station about its gaps", done: true },
+      ],
+    },
+  ],
+};
 
 const day = (ahead: number) => new Date(now + ahead * 24 * HOUR).toISOString().slice(0, 10);
 
@@ -26,7 +58,7 @@ const weather = (fahrenheit: boolean): Weather => {
 };
 
 export function newtabHandlers(closed: readonly Tab[]): Handlers {
-  const lists = new Map<string, object>();
+  const lists = new Map<string, object>([["tasks", TASKS]]);
   const pictures = new Map<string, Uint8Array>();
   return {
     newtab_locale: () => ({ firstDay: 1, hour12: false }),

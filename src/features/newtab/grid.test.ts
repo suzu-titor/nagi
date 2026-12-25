@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Widget, WidgetKind } from "../../lib/prefs/newtab";
-import { freeSpot, moveTo, overlaps, readingOrder, resizeTo, rows, settle } from "./grid";
+import { freeSpot, join, moveTo, overlaps, readingOrder, resizeTo, rows, settle } from "./grid";
 
 const widget = (id: string, x: number, y: number, w = 4, h = 2): Widget => ({
   ...{ id, kind: "notes" as WidgetKind, x, y, w, h },
@@ -42,6 +42,22 @@ describe("the widget grid", () => {
     expect(freeSpot([], { w: 6, h: 2 })).toEqual({ x: 3, y: 0 });
     expect(freeSpot([widget("a", 3, 0, 6)], { w: 6, h: 2 })).toEqual({ x: 3, y: 2 });
     expect(freeSpot([widget("a", 0, 0, 8)], { w: 4, h: 1 })).toEqual({ x: 8, y: 0 });
+  });
+
+  it("puts widgets of one size in a row that stays centred", () => {
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => widget(id, 0, 0)) as Widget[];
+    const clock = widget("clock", 2, 0, 8);
+    let page = join(join([clock], a as Widget), b as Widget);
+    expect(at(page)).toMatchObject({ clock: [2, 0, 8, 2], a: [2, 2, 4, 2], b: [6, 2, 4, 2] });
+    page = join(page, c as Widget);
+    expect(at(page)).toMatchObject({ a: [0, 2, 4, 2], b: [4, 2, 4, 2], c: [8, 2, 4, 2] });
+    page = join(page, d as Widget);
+    expect(at(page)).toMatchObject({ c: [8, 2, 4, 2], d: [4, 4, 4, 2] });
+  });
+
+  it("leaves a row the person arranged as it is", () => {
+    const page = join([widget("a", 1, 0)], widget("b", 0, 0));
+    expect(at(page)).toEqual({ a: [1, 0, 4, 2], b: [5, 0, 4, 2] });
   });
 
   it("reads top to bottom, left to right", () => {
