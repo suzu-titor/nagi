@@ -85,5 +85,5 @@ the first start after a reboot will be slower.
 
 ## Licences
 
-Nagi's own licence has not been decided yet. Other people's work that ships in
-the app is listed in [the third-party notices](THIRD_PARTY_NOTICES.md).
+Nagi is open source under the [MIT licence](LICENSE). Other people's work that ships
+in the app keeps its own licence and is listed in [the third-party notices](THIRD_PARTY_NOTICES.md).
