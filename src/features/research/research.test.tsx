@@ -401,10 +401,18 @@ describe("working with chosen sources", () => {
   it("asks for a cited summary that waits in the notebook", async () => {
     await openSample();
     await press(/^Write a cited summary/);
+    const dialog = within(await screen.findByRole("dialog"));
+    // Who gets it, and every word of it, is there before anything is sent.
+    await dialog.findByText(/These texts go to Claude Code/);
+    fireEvent.click(await dialog.findByRole("checkbox", { name: /^rounding.md/ }));
+    await waitFor(() => expect(dialog.queryByText(/Round to the nearest minute/)).toBeNull());
+    await dialog.findByText(/Two dozen waves are enough[\s\S]*A gap is an empty line/);
+    expect(core.named("ask_start")).toHaveLength(0);
+    await press("Ask for the summary");
     await waitFor(() => expect(core.named("ask_start")).toHaveLength(1));
     const [sent] = core.named("ask_start") as unknown as { text: string; context: unknown[] }[];
     expect(sent?.text).toContain("What makes two harbours an hour apart?");
-    expect(sent?.context).toHaveLength(4);
+    expect(sent?.context).toHaveLength(3);
     const pages = ask<{ id: string; title: string; body: string }[]>("note_list", {
       ...{ ...inHarbour, notebookId: session.openNotebookId },
     });

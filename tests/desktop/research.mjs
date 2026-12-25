@@ -180,6 +180,13 @@ part("research", async ({ run, docs, ui, step }) => {
   await step("a cited summary waits in the notebook until it is accepted", async () => {
     await button("Overview").click();
     await button(/^Write a cited summary/).click();
+    const asked = page().getByRole("dialog", { name: "Write a cited summary" });
+    await asked.getByText("Show exactly what will be sent").click();
+    await asked.getByText(PASSAGE).waitFor();
+    const before = run.agent("run").length;
+    await run.shot("what a summary sends");
+    assert.equal(run.agent("run").length, before);
+    await button("Ask for the summary", asked).click();
     const waiting = page().getByRole("region", { name: "Notebook", exact: true });
     await button("Insert below", waiting).waitFor({ timeout: 30_000 });
     const summary = async () =>

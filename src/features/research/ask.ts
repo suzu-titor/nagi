@@ -1,4 +1,4 @@
-/** What can be done with chosen sources. Everything but the summary only prepares a message. */
+/** What can be done with chosen sources. Nothing is sent before the person has seen it. */
 import { unwrap } from "solid-js/store";
 import type { Highlight, ResearchSource } from "../../lib/commands/research";
 import type { ContextAttachment, PageBlock, PageCapture, PageSource } from "../../lib/contracts";
@@ -93,40 +93,47 @@ export function askAboutWords(source: ResearchSource, text: string): void {
   focusComposer();
 }
 
+export interface SummaryRequest {
+  text: string;
+  attachments: ContextAttachment[];
+  /** What cannot be part of it, or an empty string. */
+  aside: string;
+}
+
+/** Everything that a summary of these sources would send. Nothing is sent by this. */
+export async function summaryRequest(sources: ResearchSource[]): Promise<SummaryRequest> {
+  const { title = "", question = "" } = current() ?? {};
+  const { fitted, said } = await gather(sources, true);
+  const first = nextSourceLabel();
+  const about = question.trim()
+    ? `Use them to answer this question: ${question.trim()}`
+    : `The research is called “${title}”.`;
+  return {
+    text: `Write a summary of these sources for my research page. ${about} Say where they agree and where they differ. Cite the passage behind every claim, and say what the sources leave open. Answer only with the summary.`,
+    attachments: fitted.map((c, i) => ({
+      ...{ kind: c.scope, id: c.id, title: c.source.title, label: `S${first + i}` },
+      ...{ source: c.source, tabId: "", blocks: c.blocks, omitted: c.omitted },
+    })),
+    aside: said,
+  };
+}
+
 /**
- * Asks for a summary straight away, into a new page of the research's notebook. It waits
- * there as a proposal, and says what could not be part of it.
+ * Sends it, for a new page of the research's notebook. The answer waits there as a proposal,
+ * beside what could not be part of it.
  */
-export async function citedSummary(sources: ResearchSource[]): Promise<void> {
-  await attempt("The summary could not be asked for.", async () => {
+export async function citedSummary(request: SummaryRequest): Promise<boolean> {
+  const done = await attempt("The summary could not be asked for.", async () => {
     const research = current();
-    if (!research?.notebookId) return;
-    const { fitted, said } = await gather(sources, true);
-    if (!fitted.length) {
-      showPanel("agent");
-      return setNotice(["There is nothing to summarize.", said].filter(Boolean).join(" "));
-    }
-    const { workspaceId, notebookId, title, question } = research;
+    if (!research?.notebookId) return false;
+    const { workspaceId, notebookId, title } = research;
     const page = await createPage({ workspaceId, notebookId, title: `Summary: ${title}` });
     openPage(notebookId, page.id);
     showPanel("notebook");
-    const first = nextSourceLabel();
-    const attachments = fitted.map(
-      (c, i): ContextAttachment => ({
-        ...{ kind: c.scope, id: c.id, title: c.source.title, label: `S${first + i}` },
-        ...{ source: c.source, tabId: "", blocks: c.blocks, omitted: c.omitted },
-      }),
-    );
-    const about = question.trim()
-      ? `Use them to answer this question: ${question.trim()}`
-      : `The research is called “${title}”.`;
-    startSummary(
-      page,
-      attachments,
-      `Write a summary of these sources for my research page. ${about} Say where they agree and where they differ. Cite the passage behind every claim, and say what the sources leave open. Answer only with the summary.`,
-      said || null,
-    );
+    startSummary(page, request.attachments, request.text, request.aside || null);
+    return true;
   });
+  return done === true;
 }
 
 /** A highlight as the source of a page. */

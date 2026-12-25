@@ -14,9 +14,9 @@ import {
 } from "../notebook/pages";
 import { showPanel } from "../shell/view";
 import { isBrowsing } from "../shell/workspaces";
-import { askAcross, citedSummary, turnIntoTask } from "./ask";
+import { askAcross, turnIntoTask } from "./ask";
 import { many } from "./collect";
-import { addMenu, setAdding, setEditing } from "./dialog-state";
+import { addMenu, setAdding, setEditing, setSummarizing } from "./dialog-state";
 import { HighlightRow } from "./HighlightList";
 import { openSource, showList } from "./place";
 import { researchMenu } from "./research-menu";
@@ -184,12 +184,12 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
                 <button
                   type="button"
                   disabled={!readable() || !book()}
-                  onClick={() => void citedSummary(meant())}
+                  onClick={() => setSummarizing(meant())}
                 >
                   <Icon name="notebook" />
                   <span>
                     <strong>Write a cited summary</strong>
-                    Asks at once, and waits in the notebook for your decision
+                    You see what goes along first, and decide what is kept
                   </span>
                 </button>
               </li>

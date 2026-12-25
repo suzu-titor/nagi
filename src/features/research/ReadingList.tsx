@@ -4,9 +4,9 @@ import type { ResearchFolder, ResearchSource, SourceMatch } from "../../lib/comm
 import { call } from "../../lib/ipc";
 import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
 import { SiteMark } from "../shell/SiteDialog";
-import { askAcross, citedSummary } from "./ask";
+import { askAcross } from "./ask";
 import { many, reading } from "./collect";
-import { addMenu, setNaming } from "./dialog-state";
+import { addMenu, setNaming, setSummarizing } from "./dialog-state";
 import { openCompare, openSource } from "./place";
 import { originOf } from "./Reader";
 import { place, sourceMenu, step } from "./source-menu";
@@ -373,7 +373,7 @@ export function ReadingList() {
           <button
             type="button"
             title="Write a cited summary into the notebook"
-            onClick={() => void citedSummary(picked())}
+            onClick={() => setSummarizing(picked())}
           >
             Summary
           </button>

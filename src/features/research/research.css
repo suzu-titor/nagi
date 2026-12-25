@@ -1252,6 +1252,50 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.rs-form .rs-pick label {
+  display: flex;
+  color: var(--ink);
+  font-size: var(--text-m);
+  font-weight: 400;
+}
+.rs-form .rs-pick input {
+  height: 16px;
+}
+.rs-form .rs-pick label:has(:checked) {
+  background: none;
+}
+.rs-form .rs-pick label:hover {
+  background: var(--hover);
+}
+.rs-form > p {
+  color: var(--ink-2);
+}
+.rs-exact summary {
+  width: fit-content;
+  border-radius: 4px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.rs-exact summary:hover {
+  color: var(--ink);
+}
+.rs-exact p {
+  margin: 8px 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.rs-exact pre {
+  max-height: 200px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: var(--radius-m);
+  background: var(--field);
+  font: 400 12px / 1.55 var(--font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .rs-pick-end {
   display: flex;
   justify-content: flex-end;

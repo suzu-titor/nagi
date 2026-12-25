@@ -18,6 +18,9 @@ export const [naming, setNaming] = createSignal<{
   made?: (folder: ResearchFolder) => void;
 } | null>(null);
 
+/** The sources a summary was asked of. The dialog says what goes along before anything does. */
+export const [summarizing, setSummarizing] = createSignal<ResearchSource[] | null>(null);
+
 /** Open pages. A new tab has nothing to collect. */
 export const openPages = () => sortTabs(tabs).filter((t) => t.url !== NEW_TAB);
 export const hasFiles = () => workspace()?.path != null;

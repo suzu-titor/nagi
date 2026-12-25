@@ -4,6 +4,8 @@ import { workspace } from "../../lib/app-state";
 import type { Research, ResearchFolder, ResearchSource } from "../../lib/commands/research";
 import { AppError, call } from "../../lib/ipc";
 import { Button, Dialog, Icon, type IconName, Segmented } from "../../ui";
+import { buildPrompt } from "../conversation/turn";
+import { meetProviders, recipient } from "../notebook/asks";
 import {
   Cover,
   CoverFields,
@@ -16,6 +18,7 @@ import { loadNotebooks, notebooks, updateNotebook } from "../notebook/pages";
 import { SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
 import { tabTitle } from "../shell/tab-title";
+import { citedSummary, summaryRequest } from "./ask";
 import { addAddress, addFile, addNote, addTabs, many } from "./collect";
 import {
   type AddFrom,
@@ -29,8 +32,11 @@ import {
   setEditing,
   setEditingSource,
   setNaming,
+  setSummarizing,
+  summarizing,
 } from "./dialog-state";
 import { openResearch } from "./place";
+import { extentOf } from "./Reader";
 import {
   attempt,
   createFolder,
@@ -516,6 +522,79 @@ function AddDialog(props: { from: AddFrom }) {
   );
 }
 
+/** What a summary would send, and to whom. Each source can still be left out. */
+function SummaryDialog(props: { sources: ResearchSource[] }) {
+  meetProviders();
+  const [left, setLeft] = createSignal<ReadonlySet<string>>(new Set());
+  const going = () => props.sources.filter((s) => s.characters > 0 && !left().has(s.id));
+  const [request] = createResource(going, summaryRequest);
+  const ready = () => (request.loading || request.error ? undefined : request());
+  const toggle = (id: string) => {
+    const next = new Set(left());
+    if (!next.delete(id)) next.add(id);
+    setLeft(next);
+  };
+  const close = () => setSummarizing(null);
+  const send = async () => {
+    const now = ready();
+    if (now && (await citedSummary(now))) close();
+  };
+  return (
+    <FormDialog
+      title="Write a cited summary"
+      save="Ask for the summary"
+      size="medium"
+      ready={!!ready()?.attachments.length}
+      onSave={send}
+      onClose={close}
+    >
+      <p>
+        These texts go to {recipient() ?? "your assistant"}. The summary waits in the notebook until
+        you insert it.
+      </p>
+      <ul class="rs-pick" aria-label="Goes along">
+        <For each={props.sources}>
+          {(source) => (
+            <li>
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={!source.characters}
+                  checked={source.characters > 0 && !left().has(source.id)}
+                  onChange={() => toggle(source.id)}
+                />
+                <span>{source.title}</span>
+                <small>{extentOf(source) || "No kept text"}</small>
+              </label>
+            </li>
+          )}
+        </For>
+      </ul>
+      <Show when={request.error}>
+        <p class="rs-problem" role="alert">
+          The kept texts could not be loaded.
+        </p>
+      </Show>
+      <Show when={ready()}>
+        {(now) => (
+          <>
+            <Show when={now().aside}>
+              <p role="status">{now().aside}</p>
+            </Show>
+            <Show when={now().attachments.length > 0}>
+              <details class="rs-exact">
+                <summary>Show exactly what will be sent</summary>
+                <p>Nagi's fixed instructions for answering go before this.</p>
+                <pre>{buildPrompt(now().text, now().attachments)}</pre>
+              </details>
+            </Show>
+          </>
+        )}
+      </Show>
+    </FormDialog>
+  );
+}
+
 export function Dialogs() {
   return (
     <>
@@ -527,6 +606,9 @@ export function Dialogs() {
       </Show>
       <Show when={naming()} keyed>
         {(what) => <FolderDialog {...what} />}
+      </Show>
+      <Show when={summarizing()} keyed>
+        {(list) => <SummaryDialog sources={list.map((s) => ({ ...s }))} />}
       </Show>
       <Show when={adding()}>{(from) => <AddDialog from={from()} />}</Show>
     </>
