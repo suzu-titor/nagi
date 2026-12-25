@@ -97,6 +97,12 @@
 .md-cite + .md-cite {
   margin-left: 2px;
 }
+/* A title is read, so it has the size of what is around it. */
+.md-cite-named {
+  padding: 2px 6px;
+  font-size: 0.82em;
+  font-weight: 500;
+}
 .md-cite::after {
   content: "";
   position: absolute;

@@ -1,0 +1,497 @@
+//! The Win32 half. Everything here runs on the window's thread.
+
+use super::{
+    client_area, corners, emit, part_at, Area, Bar, Caption, FrameState, Hidden, Part, WindowAction,
+};
+use std::cell::Cell;
+use windows::{
+    core::{w, PCWSTR},
+    Win32::{
+        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Graphics::Gdi::{
+            ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, GetMonitorInfoW,
+            MonitorFromWindow, ScreenToClient, SetWindowRgn, HGDIOBJ, MONITORINFO,
+            MONITOR_DEFAULTTONEAREST, RGN_OR,
+        },
+        System::LibraryLoader::GetModuleHandleW,
+        UI::{
+            HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
+            Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT},
+            Shell::{
+                DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
+                ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA,
+            },
+            WindowsAndMessaging::*,
+        },
+    },
+};
+
+const SUBCLASS: usize = 0x6e61_6769;
+/// Asks for the overlay to be put back on top, after another child was added.
+const REPLACE: u32 = WM_APP + 0x6e;
+const NCMOUSELEAVE: u32 = 0x02A2;
+
+/// Plain values only, so nothing can panic when a message arrives inside another.
+#[derive(Clone, Copy)]
+struct State {
+    overlay: isize,
+    button: (i32, i32),
+    caption: Caption,
+    dpi: u32,
+}
+
+thread_local! {
+    static STATE: Cell<State> = const {
+        Cell::new(State {
+            overlay: 0,
+            button: super::BUTTON,
+            caption: Caption { hover: None, pressed: None },
+            dpi: 96,
+        })
+    };
+}
+
+fn update(change: impl FnOnce(&mut State)) {
+    STATE.with(|cell| {
+        let mut state = cell.get();
+        change(&mut state);
+        cell.set(state);
+    });
+}
+
+fn state() -> State {
+    STATE.with(Cell::get)
+}
+
+fn style(hwnd: HWND) -> u32 {
+    unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 }
+}
+
+/// Fullscreen takes the sizing frame away.
+fn is_fullscreen(hwnd: HWND) -> bool {
+    style(hwnd) & WS_THICKFRAME.0 == 0
+}
+
+fn is_maximized(hwnd: HWND) -> bool {
+    unsafe { IsZoomed(hwnd).as_bool() }
+}
+
+fn dpi(hwnd: HWND) -> u32 {
+    match unsafe { GetDpiForWindow(hwnd) } {
+        0 => 96,
+        dpi => dpi,
+    }
+}
+
+/// Thickness of the resize edge at the window's scale.
+fn border(hwnd: HWND) -> i32 {
+    let dpi = dpi(hwnd);
+    unsafe {
+        GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
+    }
+}
+
+fn hidden_taskbars(hwnd: HWND) -> Hidden {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return Hidden::default();
+        }
+    }
+    let has = |edge: u32| {
+        let mut bar = APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            uEdge: edge,
+            rc: info.rcMonitor,
+            ..Default::default()
+        };
+        unsafe { SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut bar) != 0 }
+    };
+    Hidden {
+        left: has(ABE_LEFT),
+        top: has(ABE_TOP),
+        right: has(ABE_RIGHT),
+        bottom: has(ABE_BOTTOM),
+    }
+}
+
+fn client_size(hwnd: HWND) -> (i32, i32) {
+    let mut rect = RECT::default();
+    let _ = unsafe { GetClientRect(hwnd, &mut rect) };
+    (rect.right, rect.bottom)
+}
+
+fn bar(parent: HWND) -> Bar {
+    Bar {
+        width: client_size(parent).0,
+        button: state().button,
+        border: border(parent),
+        maximized: is_maximized(parent),
+    }
+}
+
+/// Lays the invisible window over the top edge and the caption buttons.
+fn place(parent: HWND) {
+    let now = state();
+    if now.overlay == 0 {
+        return;
+    }
+    let overlay = HWND(now.overlay as *mut _);
+    if is_fullscreen(parent) {
+        let _ = unsafe { ShowWindow(overlay, SW_HIDE) };
+        return;
+    }
+    let bar = bar(parent);
+    let buttons = bar.button.0 * 3;
+    let height = bar.button.1.max(bar.border);
+    unsafe {
+        let region = CreateRectRgn(bar.width - buttons, 0, bar.width, bar.button.1);
+        if !bar.maximized {
+            let edge = CreateRectRgn(0, 0, bar.width, bar.border);
+            CombineRgn(Some(region), Some(region), Some(edge), RGN_OR);
+            let _ = DeleteObject(HGDIOBJ(edge.0));
+        }
+        let _ = SetWindowPos(
+            overlay,
+            Some(HWND_TOP),
+            0,
+            0,
+            bar.width,
+            height,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        // The window owns the region from here on.
+        SetWindowRgn(overlay, Some(region), false);
+    }
+}
+
+pub fn set_buttons(parent: HWND, size: (i32, i32)) {
+    update(|s| s.button = size);
+    place(parent);
+}
+
+/// Sends the interface what changed about the window itself.
+fn announce(hwnd: HWND, focused: Option<bool>) {
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        return;
+    }
+    let before = super::SHOWN.with(Cell::get);
+    let now = FrameState {
+        maximized: is_maximized(hwnd),
+        fullscreen: is_fullscreen(hwnd),
+        focused: focused.unwrap_or(before.focused),
+    };
+    if now != before {
+        super::SHOWN.with(|s| s.set(now));
+        emit("frame:state", now);
+    }
+}
+
+fn set_caption(change: impl FnOnce(&mut Caption)) {
+    let before = state().caption;
+    update(|s| change(&mut s.caption));
+    let now = state().caption;
+    if now != before {
+        emit("frame:caption", now);
+    }
+}
+
+pub fn act(hwnd: HWND, action: WindowAction) {
+    let command = match action {
+        WindowAction::Minimize => SC_MINIMIZE,
+        WindowAction::Maximize if is_maximized(hwnd) => SC_RESTORE,
+        WindowAction::Maximize => SC_MAXIMIZE,
+        WindowAction::Close => SC_CLOSE,
+    };
+    let _ = unsafe {
+        PostMessageW(
+            Some(hwnd),
+            WM_SYSCOMMAND,
+            WPARAM(command as usize),
+            LPARAM(0),
+        )
+    };
+}
+
+pub fn system_menu(hwnd: HWND, at: Option<(i32, i32)>) {
+    let (x, y) = at.unwrap_or((0, state().button.1));
+    let mut point = POINT { x, y };
+    unsafe {
+        if !ClientToScreen(hwnd, &mut point).as_bool() {
+            return;
+        }
+        let menu = GetSystemMenu(hwnd, false);
+        if menu.is_invalid() {
+            return;
+        }
+        let maximized = is_maximized(hwnd);
+        let item = |id: u32, on: bool| {
+            let flag = if on { MF_ENABLED } else { MF_GRAYED };
+            let _ = EnableMenuItem(menu, id, MF_BYCOMMAND | flag);
+        };
+        item(SC_RESTORE, maximized);
+        item(SC_MOVE, !maximized);
+        item(SC_SIZE, !maximized);
+        item(SC_MAXIMIZE, !maximized);
+        item(SC_MINIMIZE, true);
+        let _ = SetMenuDefaultItem(menu, SC_CLOSE, 0);
+        let _ = SetForegroundWindow(hwnd);
+        let chosen = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            point.x,
+            point.y,
+            None,
+            hwnd,
+            None,
+        );
+        if chosen.0 != 0 {
+            let _ = PostMessageW(
+                Some(hwnd),
+                WM_SYSCOMMAND,
+                WPARAM(chosen.0 as usize),
+                LPARAM(0),
+            );
+        }
+    }
+}
+
+fn point(lparam: LPARAM) -> POINT {
+    POINT {
+        x: i32::from(lparam.0 as u16 as i16),
+        y: i32::from((lparam.0 >> 16) as u16 as i16),
+    }
+}
+
+fn code(part: Part) -> u32 {
+    match part {
+        Part::Top => HTTOP,
+        Part::TopLeft => HTTOPLEFT,
+        Part::TopRight => HTTOPRIGHT,
+        Part::Minimize => HTMINBUTTON,
+        Part::Maximize => HTMAXBUTTON,
+        Part::Close => HTCLOSE,
+    }
+}
+
+fn button(hit: usize) -> Option<Part> {
+    match u32::try_from(hit).ok()? {
+        HTMINBUTTON => Some(Part::Minimize),
+        HTMAXBUTTON => Some(Part::Maximize),
+        HTCLOSE => Some(Part::Close),
+        _ => None,
+    }
+}
+
+/// The overlay. It draws nothing and only says what is under the pointer.
+unsafe extern "system" fn overlay_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let Ok(parent) = GetParent(hwnd) else {
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
+    };
+    match msg {
+        WM_NCHITTEST => {
+            let mut at = point(lparam);
+            if ScreenToClient(parent, &mut at).as_bool() {
+                if let Some(part) = part_at(at.x, at.y, bar(parent)) {
+                    return LRESULT(code(part) as isize);
+                }
+            }
+            LRESULT(HTTRANSPARENT as isize)
+        }
+        WM_NCMOUSEMOVE => {
+            let over = button(wparam.0);
+            set_caption(|c| {
+                c.hover = over;
+                if over != c.pressed {
+                    c.pressed = None;
+                }
+            });
+            let mut track = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE | TME_NONCLIENT,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            };
+            let _ = TrackMouseEvent(&mut track);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        NCMOUSELEAVE => {
+            set_caption(|c| *c = Caption::default());
+            LRESULT(0)
+        }
+        WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => match button(wparam.0) {
+            // Kept from the default handler, which would draw an old-style button.
+            Some(part) => {
+                set_caption(|c| c.pressed = Some(part));
+                LRESULT(0)
+            }
+            // The edge resizes the window, not this overlay.
+            None => SendMessageW(parent, msg, Some(wparam), Some(lparam)),
+        },
+        WM_NCLBUTTONUP => {
+            let part = button(wparam.0);
+            let pressed = state().caption.pressed;
+            set_caption(|c| c.pressed = None);
+            match part.filter(|p| pressed == Some(*p)) {
+                Some(Part::Minimize) => act(parent, WindowAction::Minimize),
+                Some(Part::Maximize) => act(parent, WindowAction::Maximize),
+                Some(Part::Close) => act(parent, WindowAction::Close),
+                _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_NCRBUTTONUP => {
+            let mut at = point(lparam);
+            if ScreenToClient(parent, &mut at).as_bool() {
+                system_menu(parent, Some((at.x, at.y)));
+            }
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+unsafe extern "system" fn frame_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    match msg {
+        WM_NCCALCSIZE => {
+            // Without a sizing frame the whole window is the interface's.
+            if is_fullscreen(hwnd) {
+                return LRESULT(0);
+            }
+            let rect: &mut RECT = if wparam.0 == 0 {
+                &mut *(lparam.0 as *mut RECT)
+            } else {
+                &mut (*(lparam.0 as *mut NCCALCSIZE_PARAMS)).rgrc[0]
+            };
+            let area = |r: &RECT| Area {
+                left: r.left,
+                top: r.top,
+                right: r.right,
+                bottom: r.bottom,
+            };
+            let window = area(rect);
+            let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+            let maximized = is_maximized(hwnd);
+            let hidden = if maximized {
+                hidden_taskbars(hwnd)
+            } else {
+                Hidden::default()
+            };
+            let client = client_area(window, area(rect), maximized, border(hwnd), hidden);
+            *rect = RECT {
+                left: client.left,
+                top: client.top,
+                right: client.right,
+                bottom: client.bottom,
+            };
+            return result;
+        }
+        WM_SIZE => {
+            let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+            place(hwnd);
+            announce(hwnd, None);
+            return result;
+        }
+        WM_DPICHANGED => {
+            // Keep the buttons right until the interface measures itself again.
+            let dpi = u32::from(wparam.0 as u16);
+            update(|s| {
+                let scale = |v: i32| (i64::from(v) * i64::from(dpi) / i64::from(s.dpi)) as i32;
+                s.button = (scale(s.button.0), scale(s.button.1));
+                s.dpi = dpi;
+            });
+        }
+        WM_ACTIVATE => announce(hwnd, Some(wparam.0 as u16 != 0)),
+        WM_PARENTNOTIFY if u32::from(wparam.0 as u16) == WM_CREATE => {
+            let _ = PostMessageW(Some(hwnd), REPLACE, WPARAM(0), LPARAM(0));
+        }
+        REPLACE => {
+            corners::raise();
+            place(hwnd);
+            return LRESULT(0);
+        }
+        WM_NCDESTROY => {
+            let _ = RemoveWindowSubclass(hwnd, Some(frame_proc), SUBCLASS);
+        }
+        _ => {}
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+fn create_overlay(parent: HWND) -> Option<HWND> {
+    const CLASS: PCWSTR = w!("NAGI_FRAME");
+    unsafe {
+        let module = HINSTANCE(GetModuleHandleW(None).ok()?.0);
+        let class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(overlay_proc),
+            hInstance: module,
+            // Buttons and their double clicks are told apart here.
+            style: CS_DBLCLKS,
+            lpszClassName: CLASS,
+            ..Default::default()
+        };
+        RegisterClassExW(&class);
+        let window = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP,
+            CLASS,
+            PCWSTR::null(),
+            WS_CHILD | WS_CLIPSIBLINGS,
+            0,
+            0,
+            0,
+            0,
+            Some(parent),
+            None,
+            Some(module),
+            None,
+        )
+        .ok()?;
+        let _ = SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA);
+        Some(window)
+    }
+}
+
+pub fn install(hwnd: HWND) {
+    let dpi = dpi(hwnd);
+    let scale = |v: i32| (i64::from(v) * i64::from(dpi) / 96) as i32;
+    update(|s| {
+        s.dpi = dpi;
+        s.button = (scale(super::BUTTON.0), scale(super::BUTTON.1));
+    });
+    unsafe {
+        let _ = SetWindowSubclass(hwnd, Some(frame_proc), SUBCLASS, 0);
+    }
+    if let Some(overlay) = create_overlay(hwnd) {
+        update(|s| s.overlay = overlay.0 as isize);
+    }
+    // Makes Windows measure the frame again, and the webview follow it.
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+    place(hwnd);
+}

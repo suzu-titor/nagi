@@ -82,7 +82,10 @@ fn an_agent_that_keeps_a_tool_is_stopped() {
     for run in runs.iter().chain([&silent]) {
         let (state, message, review) = w.ended(run);
         assert_eq!((&*state, &*review), ("failed", "none"));
-        assert_eq!(message.as_deref(), Some(ask::TOOLS_NOT_OFF_MESSAGE));
+        assert_eq!(
+            message.as_deref(),
+            Some(&*ask::tools_not_off(Provider::Claude))
+        );
     }
 }
 

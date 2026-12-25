@@ -8,7 +8,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, RecvTimeoutError},
+        mpsc::{self, Receiver, RecvTimeoutError},
         Arc,
     },
     time::Duration,
@@ -152,14 +152,21 @@ fn last_lines(from: impl Read) -> String {
     tail.make_contiguous().join("\n")
 }
 
-/// Starts `command` in `folder`, gives it `input`, and hands each line of output
+/// Input that is known from the start.
+pub fn all_at_once(text: String) -> Receiver<String> {
+    let (say, input) = mpsc::channel();
+    let _ = say.send(text);
+    input
+}
+
+/// Starts `command` in `folder`, passes on `input` until nobody can add to it, and hands each line of output
 /// to `on_line`. `started` is called with the process and says whether to go on.
 /// When this returns, the process and all it started are gone. Fails only if it
 /// could not start.
 pub fn run(
     mut command: Command,
     folder: &Path,
-    input: String,
+    input: Receiver<String>,
     started: impl FnOnce(Arc<Tree>) -> bool,
     mut on_line: impl FnMut(&str) -> Next,
 ) -> Result<Ran> {
@@ -178,7 +185,11 @@ pub fn run(
     let (tell_errors, errors) = mpsc::channel();
 
     std::thread::spawn(move || {
-        let _ = stdin.write_all(input.as_bytes());
+        for text in input {
+            if stdin.write_all(text.as_bytes()).is_err() || stdin.flush().is_err() {
+                break;
+            }
+        }
     });
     std::thread::spawn(move || tell_errors.send(last_lines(stderr)));
     let lines = tell.clone();

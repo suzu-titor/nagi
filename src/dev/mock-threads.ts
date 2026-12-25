@@ -3,6 +3,7 @@
  * Development only. Nothing here runs an assistant.
  */
 import { emit } from "@tauri-apps/api/event";
+import type { ProjectLook, ThreadMark } from "../lib/commands/threads";
 import type {
   AgentEvent,
   AgentItem,
@@ -11,6 +12,7 @@ import type {
   Thread,
   ThreadContent,
   ThreadDraft,
+  ThreadSummary,
 } from "../lib/contracts";
 import { asContext, capture } from "./mock-pages";
 import { type Handlers, HOUR, id, missing, now, start } from "./mock-tools";
@@ -47,7 +49,9 @@ const emptyDraft = (): ThreadDraft => ({
   mode: "ask",
   provider: null,
   model: null,
+  effort: null,
   helpers: true,
+  helpersAtOnce: null,
   left: [],
   withReading: false,
 });
@@ -57,8 +61,19 @@ const tool = (name: string, detail: string): AgentItem => ({ kind: "tool", name,
 
 /** `reading` is the tab that the made-up article is open in. */
 export function threadHandlers(workspaces: string[], reading: Tab | undefined): Handlers {
-  const [tide, lantern] = workspaces;
-  const threads: { thread: Thread; draft: ThreadDraft; runs: AgentRun[] }[] = [];
+  const [tide, lantern, recorder, weights] = workspaces;
+  type Marks = Pick<ThreadSummary, "pinned" | "settled" | "archived" | "unread" | "asks">;
+  const threads: {
+    thread: Thread;
+    draft: ThreadDraft;
+    runs: AgentRun[];
+    marks: Marks;
+    branch: string | null;
+  }[] = [];
+  const looks: ProjectLook[] = workspaces.map((workspaceId, i) => ({
+    ...{ workspaceId, branch: ["main", "dimmer", "main", null][i] ?? null },
+    ...{ logo: null, folded: i > 3 },
+  }));
   const prompts = new Map<string, string>();
 
   const add = (
@@ -77,7 +92,10 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       createdAt: now - (ago + 1) * HOUR,
       updatedAt: now - ago * HOUR,
     };
-    const entry = { thread, draft: emptyDraft(), runs: [] as AgentRun[] };
+    const entry = {
+      ...{ thread, draft: emptyDraft(), runs: [] as AgentRun[], branch: null as string | null },
+      marks: { pinned: false, settled: false, archived: false, unread: false, asks: false },
+    };
     threads.push(entry);
     return entry;
   };
@@ -93,6 +111,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       mode: "ask",
       provider: "claude",
       model: null,
+      effort: null,
       context: [],
       earlier: [],
       target: null,
@@ -199,6 +218,35 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       text: "Why does linear dimming look wrong?",
       transcript: [text("Eyes answer to ratios, not to steps.")],
     });
+    const more = (
+      place: string | undefined,
+      title: string,
+      ago: number,
+      patch: Partial<AgentRun>,
+      marks: Partial<Marks> = {},
+      branch: string | null = "main",
+    ) => {
+      if (!place) return;
+      const entry = add(place, title, ago);
+      Object.assign(entry, { branch, marks: { ...entry.marks, ...marks } });
+      run(entry, { mode: "build", text: title, transcript: [text("Done.")], ...patch });
+    };
+    const going = { state: "running", endedAt: null } as const;
+    const wants = { ...going, state: "waiting" } as const;
+    const asked = { name: "Bash", detail: "cargo bench", answer: null, askedAt: now };
+    more(lantern, "Fade the lamps in at dusk", 0.1, { ...going, provider: "grok" }, {}, "dimmer");
+    const approvals = [{ ...asked, requestId: "ask-2" }];
+    more(lantern, "Measure the driver", 0.4, { ...wants, model: "opus", approvals }, {}, "dimmer");
+    more(lantern, "Which lamps come first", 3, { model: "sonnet" }, { asks: true }, "dimmer");
+    more(lantern, "Colour temperature table", 20, {}, { unread: true }, "dimmer");
+    more(recorder, "Gapless files over 4 GB", 6, { model: "opus" }, { pinned: true });
+    more(recorder, "Wind filter", 9, { state: "failed", message: "Claude Code stopped." });
+    more(recorder, "Rename takes by location", 50, { model: "sonnet" });
+    more(recorder, "Battery estimate", 52, { state: "cancelled", provider: "grok" });
+    more(weights, "Product page copy", 90, { mode: "ask" }, {}, null);
+    more(tide, "Harbour names in two languages", 120, {}, { settled: true });
+    more(recorder, "Import from the old app", 300, {}, { settled: true });
+    more(lantern, "First sketch", 900, {}, { archived: true });
   }
 
   const entryOf = (threadId: string) => threads.find((t) => t.thread.id === threadId) ?? missing();
@@ -254,6 +302,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
   const begin = (
     args: Pick<AgentRun, "threadId" | "provider" | "model" | "text" | "context" | "earlier"> & {
       prompt: string;
+      effort?: string | null;
     },
     patch: Partial<AgentRun>,
   ) => {
@@ -263,29 +312,65 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     }
     if (entry.runs.length === 0) entry.thread.title = args.text.slice(0, 60);
     entry.thread.updatedAt = Date.now();
-    const { threadId: _, prompt, ...rest } = args;
+    const { threadId: _, prompt, effort = null, ...rest } = args;
     const fresh = {
       state: "queued",
       queuedAt: Date.now(),
       startedAt: null,
       endedAt: null,
     } as const;
-    return run(entry, { ...rest, ...patch, ...fresh }, prompt);
+    return run(entry, { ...rest, effort, ...patch, ...fresh }, prompt);
   };
 
-  return {
-    thread_list: ({ workspaceId }) =>
-      threads
-        .filter((t) => t.thread.workspaceId === workspaceId && !t.thread.parentThreadId)
-        .sort((a, b) => b.thread.updatedAt - a.thread.updatedAt)
-        .map((t) => ({
-          ...t.thread,
-          state: t.runs.at(-1)?.state ?? null,
+  const summaries = (workspaceId: string | null): ThreadSummary[] =>
+    threads
+      .filter((t) => !t.thread.parentThreadId)
+      .filter((t) => (workspaceId ? t.thread.workspaceId === workspaceId : !t.thread.temporary))
+      .sort((a, b) => b.thread.updatedAt - a.thread.updatedAt)
+      .map((t) => {
+        const latest = t.runs.at(-1);
+        return {
+          ...{ ...t.thread, ...t.marks, state: latest?.state ?? null },
           reviewOpen: openReview(t.thread.id),
           needsAnswer: family(t.thread.id).some((r) => r.approvals.some((q) => !q.answer)),
           helpersActive: family(t.thread.id).filter((r) => r.threadId !== t.thread.id && active(r))
             .length,
-        })),
+          activeAt: Math.max(t.thread.updatedAt, latest?.endedAt ?? 0),
+          mode: latest?.mode ?? null,
+          provider: latest?.provider ?? null,
+          model: latest?.model ?? null,
+          branch: t.runs.some((r) => r.mode === "build") ? (t.branch ?? "main") : null,
+          helpers: threads.filter((h) => h.thread.parentThreadId === t.thread.id).length,
+        };
+      });
+  const change: Record<ThreadMark, Partial<Marks>> = {
+    pin: { pinned: true, settled: false, archived: false },
+    unpin: { pinned: false },
+    settle: { settled: true, archived: false, pinned: false, unread: false },
+    archive: { archived: true, pinned: false, unread: false },
+    restore: { settled: false, archived: false },
+    seen: { unread: false },
+    unread: { unread: true },
+  };
+  const lookOf = (workspaceId: string) =>
+    looks.find((l) => l.workspaceId === workspaceId) ?? missing();
+
+  return {
+    thread_list: ({ workspaceId }) => summaries(workspaceId),
+    rail_load: () => ({ projects: looks, threads: summaries(null) }),
+    thread_mark: ({ threadId, mark }) => {
+      Object.assign(entryOf(threadId).marks, change[mark]);
+      changed(threadId);
+      return null;
+    },
+    project_fold: ({ workspaceId, folded }) => {
+      lookOf(workspaceId).folded = folded;
+      return null;
+    },
+    project_set_logo: ({ workspaceId, png }) => {
+      lookOf(workspaceId).logo = png && `data:image/png;base64,${png}`;
+      return null;
+    },
     thread_create: ({ workspaceId }) => {
       const made = add(workspaceId, "New conversation", 0).thread;
       made.temporary = workspaceId === "browsing";
@@ -317,10 +402,12 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
         reason: null,
         readingReason: null,
         helpersReason: null,
+        asksEdits: true,
+        efforts: ["low", "medium", "high", "xhigh", "max"],
         models: [
-          { id: "opus", name: "Opus" },
-          { id: "sonnet", name: "Sonnet" },
-          { id: "haiku", name: "Haiku" },
+          { id: "opus", name: "Opus", efforts: ["low", "medium", "high", "xhigh", "max"] },
+          { id: "sonnet", name: "Sonnet", efforts: ["low", "medium", "high", "xhigh", "max"] },
+          { id: "haiku", name: "Haiku", efforts: [] },
         ],
       },
       {
@@ -331,7 +418,33 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
         reason: null,
         readingReason:
           "Codex can't turn off its tools, so Nagi uses it only for building. Choose Claude Code to ask questions.",
-        helpersReason: "Codex can't hand work to helpers from Nagi yet.",
+        helpersReason: "Only Claude Code can start helpers by itself for now.",
+        asksEdits: false,
+        efforts: [],
+        models: [],
+      },
+      {
+        id: "grok",
+        name: "Grok",
+        available: true,
+        version: "mock",
+        reason: null,
+        readingReason: null,
+        helpersReason: "Only Claude Code can start helpers by itself for now.",
+        asksEdits: true,
+        efforts: ["low", "medium", "high", "xhigh"],
+        models: [{ id: "grok-4.5", name: "Grok 4.5", efforts: ["low", "medium", "high"] }],
+      },
+      {
+        id: "kimi",
+        name: "Kimi Code",
+        available: false,
+        version: null,
+        reason: "Kimi Code is not installed on this computer.",
+        readingReason: null,
+        helpersReason: "Only Claude Code can start helpers by itself for now.",
+        asksEdits: false,
+        efforts: [],
         models: [],
       },
     ],
@@ -355,8 +468,9 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       changed(args.threadId);
       return r.id;
     },
-    agent_start: ({ continueRunId, helpers: _, ...args }) => {
+    agent_start: ({ continueRunId, helpers: _, helpersAtOnce: __, ...args }) => {
       const r = begin(args, { mode: "build" });
+      Object.assign(entryOf(args.threadId).marks, change.restore);
       if (continueRunId) runOf(continueRunId).review = "continued";
       r.transcript.push(tool("Read", "src/tide.ts"), tool("Edit", "src/tide.ts"));
       r.seq = 2;

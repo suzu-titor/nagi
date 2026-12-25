@@ -1,0 +1,28 @@
+/** MOCK BACKEND for the window's frame. A browser tab has no frame of its own, so it pretends. */
+import { emit } from "@tauri-apps/api/event";
+import type { FrameState } from "../lib/commands/system";
+import type { Handlers } from "./mock-tools";
+
+export function windowHandlers(): Handlers {
+  const state: FrameState = { maximized: false, fullscreen: false, focused: true };
+  const say = () => void emit("frame:state", { ...state });
+  return {
+    frame_state: () => ({ ...state }),
+    frame_buttons: () => null,
+    frame_menu: () => null,
+    frame_end_page_fullscreen: () => null,
+    frame_corners: () => null,
+    frame_action: ({ action }) => {
+      if (action === "maximize") {
+        state.maximized = !state.maximized;
+        say();
+      }
+      return null;
+    },
+    frame_fullscreen: ({ on }) => {
+      state.fullscreen = on === true;
+      say();
+      return null;
+    },
+  };
+}

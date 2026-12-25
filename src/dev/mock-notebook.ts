@@ -27,6 +27,8 @@ export function notebookHandlers(workspaces: string[]): Handlers {
     title,
     color,
     symbol,
+    texture: "cloth" as Notebook["texture"],
+    picture: null as string | null,
     createdAt: now - (ago + 200) * HOUR,
     updatedAt: now - ago * HOUR,
     deleted: false,
@@ -91,6 +93,8 @@ export function notebookHandlers(workspaces: string[]): Handlers {
       ]
     : [];
 
+  const pictures = new Map<string, string>();
+
   type Book = (typeof books)[number];
   type Page = (typeof notes)[number];
   const live = <T extends { deleted: boolean }>(all: T[]) => all.filter((x) => !x.deleted);
@@ -122,13 +126,21 @@ export function notebookHandlers(workspaces: string[]): Handlers {
         .filter((b) => b.workspaceId === workspaceId)
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .map(shownBook),
-    notebook_create: ({ workspaceId, title, color, symbol }) => {
-      const added = book(workspaceId, title, color, symbol, 0);
+    notebook_create: ({ workspaceId, title, color, symbol, texture }) => {
+      const added = { ...book(workspaceId, title, color, symbol, 0), texture };
       books.push(added);
       return shownBook(added);
     },
-    notebook_update: ({ id, title, color, symbol }) =>
-      shownBook(Object.assign(theBook(id), { title, color, symbol, updatedAt: Date.now() })),
+    notebook_update: ({ id, title, color, symbol, texture }) =>
+      shownBook(
+        Object.assign(theBook(id), { title, color, symbol, texture, updatedAt: Date.now() }),
+      ),
+    notebook_set_picture: ({ id: wanted, data }) => {
+      const picture = data && id("picture");
+      if (picture) pictures.set(picture, `data:image/webp;base64,${data}`);
+      return shownBook(Object.assign(theBook(wanted), { picture }));
+    },
+    notebook_picture: ({ id }) => pictures.get(theBook(id).picture ?? "") ?? null,
     notebook_delete: ({ id }) => {
       theBook(id).deleted = true;
       return null;

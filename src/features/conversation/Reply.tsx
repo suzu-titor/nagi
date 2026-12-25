@@ -86,6 +86,7 @@ function Answers(props: { questions: AgentApproval[] }) {
 
 const PROBLEM = {
   changed: "This page has changed since it was read. This is the passage as it was.",
+  unmarked: "Nagi can't mark a passage in a PDF. This is the passage as it was read.",
   failed: "The page could not be opened. This is the passage as it was read.",
 } as const;
 
@@ -190,7 +191,7 @@ export function Reply(props: { run: AgentRun; onOpenUrl: (url: string) => void }
     }
     const result = await reveal({ url: c.url, text: c.text, tabId: c.tabId });
     if (open() !== c.id) return;
-    if (result === "changed" || result === "failed") setProblem(result);
+    if (result !== "shown" && result !== "stopped") setProblem(result);
   };
   const goTo = (id: string) => {
     const c = cited().found.find((x) => x.id === id);

@@ -111,7 +111,9 @@ describe("a table in a page", () => {
     const openSource = vi.fn();
     setHost(view, { openSource } as unknown as PageHost);
     const sources = [source("aaaaaa"), source("bbbbbb")];
-    view.dispatch({ effects: setPageData.of({ sources, titles: new Map(), active: null }) });
+    view.dispatch({
+      effects: setPageData.of({ sources, titles: new Map(), active: null, named: false }),
+    });
     const marker = table(view)?.querySelector<HTMLElement>(".md-cite");
     expect(marker?.textContent).toBe("2");
     marker?.click();

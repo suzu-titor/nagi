@@ -159,6 +159,9 @@
 .nt-row:active {
   background: var(--press);
 }
+.nt-row > :is(.bw-glyph, .bw-tile, .nb-mini) {
+  flex: none;
+}
 .nt-row > span {
   flex: 0 1 auto;
   min-width: 0;
@@ -496,33 +499,6 @@
 .nt-empty .ui-button {
   margin-left: -14px;
 }
-.nt-state {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-.nt-state[data-shape="dot"] {
-  background: var(--ink);
-}
-.nt-state[data-shape="turning"] {
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid var(--line);
-  border-top-color: var(--ink);
-  animation: nt-turn 1s linear infinite;
-}
-@keyframes nt-turn {
-  to {
-    rotate: 1turn;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .nt-state[data-shape="turning"] {
-    animation: none;
-  }
-}
-
 .nt-tasks li {
   display: flex;
   align-items: center;
@@ -1188,7 +1164,6 @@
     forced-color-adjust: none;
   }
   .nt-day-line > i,
-  .nt-state[data-shape="dot"],
   .nt-nine label:has(:checked) {
     background: Highlight;
   }

@@ -1,6 +1,6 @@
 import { createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
-import { saveSession, session, setSession, workspace } from "../../lib/app-state";
+import { saveSession, session, setSession, settings, workspace } from "../../lib/app-state";
 import type {
   AgentEvent,
   AgentItem,
@@ -18,7 +18,7 @@ import type {
 import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { withAttachment } from "./attachments";
-import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn } from "./turn";
+import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
 
 const DRAFT_DELAY = 400;
 const RELOAD_DELAY = 30;
@@ -34,7 +34,9 @@ export const emptyDraft = (): ThreadDraft => ({
   mode: "ask",
   provider: null,
   model: null,
-  helpers: true,
+  effort: null,
+  helpers: settings()?.ai?.helpers ?? true,
+  helpersAtOnce: null,
   left: [],
   withReading: false,
 });
@@ -215,10 +217,14 @@ export async function newThread(): Promise<void> {
   remember(null);
 }
 
-/** The provider carries over to a new conversation. Its content does not. */
-const choices = () => {
-  const { provider, model, helpers } = draft();
-  return { provider, model, helpers };
+/**
+ * What a new conversation starts with: the choices from the settings or, where
+ * there are none, the ones made last. Its content does not carry over.
+ */
+const choices = (): Partial<ThreadDraft> => {
+  if (usual(usualMode()).provider) return {};
+  const { provider, model, effort } = draft();
+  return { provider, model, effort };
 };
 
 /** Build is for changing a project, so a message there starts out as a change. */
@@ -364,7 +370,9 @@ export function patchDraft(patch: Partial<ThreadDraft>): void {
     queueDraft();
   } else {
     setConversation("loose", patch);
-    if (patch.text || patch.attachments?.length) void ensureThread().catch(() => {});
+    // A command such as "/new" is not a message, so it makes no conversation.
+    const text = patch.text && !/^\/[a-z]*$/i.test(patch.text);
+    if (text || patch.attachments?.length) void ensureThread().catch(() => {});
   }
 }
 
@@ -417,9 +425,12 @@ export function carryOn(yes: boolean): void {
 
 /** The highest label given in this conversation, also to sources that are just being sent. */
 let labelled = { place: -1, highest: 0 };
-export function addCapture(capture: PageCapture): boolean {
+export function nextSourceLabel(): number {
   const free = Number(nextLabel(runs(), draft()).slice(1));
-  const highest = Math.max(free, labelled.place === place ? labelled.highest + 1 : 1);
+  return Math.max(free, labelled.place === place ? labelled.highest + 1 : 1);
+}
+export function addCapture(capture: PageCapture): boolean {
+  const highest = nextSourceLabel();
   const again = draft().attachments.filter(
     (a) => a.kind === "page" && capture.scope === "page" && a.source.url === capture.source.url,
   );
@@ -442,25 +453,83 @@ export function addCapture(capture: PageCapture): boolean {
 
 /* Sending -------------------------------------------------------------- */
 
-export const canUse = (p: AgentProvider, mode: RunMode) =>
-  p.available && (mode === "build" || p.readingReason === null);
+/** Why this provider can't do this now, or null when it can. */
+export function whyNot(p: AgentProvider, mode: RunMode): string | null {
+  if (!p.available) return p.reason ?? `${p.name} is not ready.`;
+  if (mode === "ask") return p.readingReason;
+  return settings()?.ai?.approvals === "all" && !p.asksEdits
+    ? `${p.name} can't ask before it changes a file. Settings say that every change waits for you.`
+    : null;
+}
+export const canUse = (p: AgentProvider, mode: RunMode) => whyNot(p, mode) === null;
+
+/** What the settings say questions and builds start with. */
+function usual(mode: RunMode) {
+  const ai = settings()?.ai;
+  const [provider, model] =
+    mode === "ask" ? [ai?.askProvider, ai?.askModel] : [ai?.buildProvider, ai?.buildModel];
+  return { provider: provider ?? null, model: model ?? null, effort: ai?.effort ?? null };
+}
 
 /** The chosen provider. Never another one in its place. */
 export function chosenProvider(): AgentProvider | undefined {
   const all = providers() ?? [];
-  const { provider, mode } = draft();
-  if (provider) return all.find((p) => p.id === provider);
+  const { mode } = draft();
+  const wanted = draft().provider ?? usual(mode).provider;
+  if (wanted) return all.find((p) => p.id === wanted);
   return all.find((p) => canUse(p, mode));
 }
+
+/** The model that answers. Null is the provider's own default. */
+export function chosenModel(): string | null {
+  const using = chosenProvider();
+  const { provider, model, mode } = draft();
+  if (provider) return model;
+  const from = usual(mode);
+  // A model belongs to one provider, so it only counts with the one it was chosen for.
+  return from.provider && using?.models.some((m) => m.id === from.model) ? from.model : null;
+}
+
+/** How hard it can be told to think with this model. */
+export const effortsOf = (p: AgentProvider | undefined, model: string | null): string[] =>
+  (model ? p?.models.find((m) => m.id === model)?.efforts : p?.efforts) ?? [];
+
+/** What a model is called, or null for the provider's own default. */
+export const modelName = (provider: AgentProvider["id"], model: string | null): string | null =>
+  model &&
+  (providers()
+    ?.find((p) => p.id === provider)
+    ?.models.find((m) => m.id === model)?.name ??
+    model);
+
+/** A provider and its model, without saying "Grok, Grok 4.5". */
+export function fullName(p: AgentProvider, model: string | null): string {
+  const name = modelName(p.id, model);
+  if (!name) return p.name;
+  return name.startsWith(p.name) ? name : `${p.name}, ${name}`;
+}
+
+/** Null is what the model does by itself. */
+export function chosenEffort(): string | null {
+  const { provider, effort, mode } = draft();
+  const wanted = provider ? effort : usual(mode).effort;
+  return wanted && effortsOf(chosenProvider(), chosenModel()).includes(wanted) ? wanted : null;
+}
+
+/** Puts one choice in the draft along with the ones it depends on. */
+export function choose(patch: Partial<Pick<ThreadDraft, "provider" | "model" | "effort">>): void {
+  const now = { provider: chosenProvider()?.id ?? null, model: chosenModel() };
+  patchDraft({ ...now, effort: chosenEffort(), ...patch });
+}
+
+/** How many helpers may work at once in the settings, which a message can only lower. */
+export const mostHelpers = () => settings()?.ai?.helpersAtOnce ?? 2;
+export const helpersAtOnce = () => Math.min(draft().helpersAtOnce ?? mostHelpers(), mostHelpers());
 
 /** Why nothing can answer, in the providers' own words. */
 export const unready = (mode: RunMode) =>
   ["No provider is ready."]
-    .concat(
-      (providers() ?? []).flatMap(
-        (p) => p.reason ?? (mode === "ask" ? p.readingReason : null) ?? [],
-      ),
-    )
+    .concat((providers() ?? []).flatMap((p) => whyNot(p, mode) ?? []))
     .join(" ");
 
 const [agreed, setAgreed] = createSignal<ReadonlySet<string>>(new Set());
@@ -491,7 +560,11 @@ export async function loadProviders(): Promise<void> {
 }
 
 /** Takes off what was sent. Anything written or added since stays. */
-function clearSent(id: string, sent: ThreadDraft, provider: AgentProvider["id"]): void {
+function clearSent(
+  id: string,
+  sent: ThreadDraft,
+  used: Pick<ThreadDraft, "provider" | "model" | "effort">,
+): void {
   const here = threadId() === id;
   const now = here ? unwrap(draft()) : (unsaved.get(id) ?? sent);
   const keys = new Set(sent.attachments.map(contextKey));
@@ -500,8 +573,9 @@ function clearSent(id: string, sent: ThreadDraft, provider: AgentProvider["id"])
     text: now.text.startsWith(sent.text) ? now.text.slice(sent.text.length).trimStart() : now.text,
     attachments: now.attachments.filter((a) => !keys.has(contextKey(a))),
     withReading: false,
+    left: now.left.filter((key) => !key.startsWith(OFF)),
     // From here on this conversation belongs with one provider until the person changes it.
-    provider: now.provider ?? provider,
+    ...(now.provider ? {} : used),
   };
   if (here) setConversation("open", "draft", next);
   queueDraft(id, next);
@@ -536,9 +610,9 @@ async function sendNow(): Promise<void> {
   const sent = structuredClone(unwrap(draft()));
   if (!using || !canUse(using, sent.mode) || !sent.text.trim() || next.problem) return;
   if (activeRun() || newRecipient()) return;
+  const used = { provider: using.id, model: chosenModel(), effort: chosenEffort() };
   const common = {
-    provider: using.id,
-    model: sent.model,
+    ...used,
     text: sent.text.trim(),
     prompt: next.prompt,
     context: structuredClone(unwrap(next.context)),
@@ -550,8 +624,14 @@ async function sendNow(): Promise<void> {
   try {
     const id = await ensureThread();
     if (sent.mode === "ask") await call("ask_start", { threadId: id, ...common, target: null });
-    else await call("agent_start", { threadId: id, ...common, continueRunId, helpers });
-    clearSent(id, sent, using.id);
+    else {
+      const atOnce = helpers ? sent.helpersAtOnce : null;
+      await call("agent_start", {
+        ...{ threadId: id, ...common, continueRunId },
+        ...{ helpers, helpersAtOnce: atOnce },
+      });
+    }
+    clearSent(id, sent, used);
     await showStarted(id);
   } catch (e) {
     // What was typed stays in the box, so nothing needs to be written again.
@@ -570,26 +650,25 @@ export async function askNow(request: {
   target: NoteTarget;
 }): Promise<string> {
   if (!providers()) await loadProviders();
+  const from = draft().provider ? draft() : usual("ask");
   const using = (providers() ?? []).find((p) =>
-    draft().provider ? p.id === draft().provider : canUse(p, "ask"),
+    from.provider ? p.id === from.provider : canUse(p, "ask"),
   );
   if (!using) throw new AppError("unavailable", unready("ask"));
-  if (!canUse(using, "ask")) {
-    throw new AppError(
-      "unavailable",
-      using.reason ?? using.readingReason ?? `${using.name} is not ready.`,
-    );
-  }
+  const problem = whyNot(using, "ask");
+  if (problem) throw new AppError("unavailable", problem);
   if (activeRun()) throw new AppError("invalid", "Wait for the current reply, or stop it first.");
   const { text, attachments, target } = request;
   const next = nextTurn([], { ...emptyDraft(), text, attachments });
   if (next.problem) throw new AppError("invalid", next.problem);
-  const { model } = draft();
+  const model = from.provider ? from.model : null;
+  const effort = effortsOf(using, model).find((e) => e === from.effort) ?? null;
   const id = await ensureThread();
   const run = await call("ask_start", {
     threadId: id,
     provider: using.id,
     model,
+    effort,
     text,
     prompt: next.prompt,
     context: structuredClone(unwrap(next.context)),

@@ -15,6 +15,7 @@ const SAID = {
   opening: "Opening the page…",
   shown: null,
   changed: "This page has changed since you captured it. This is the saved passage.",
+  unmarked: "Nagi can't mark a passage in a PDF. This is the saved passage.",
   failed: "The page could not be opened. This is the saved passage.",
 } as const;
 
@@ -46,7 +47,7 @@ export function SourceList(props: {
   // The saved passage only takes over when the page itself cannot show it.
   createEffect(() => {
     const now = props.showing;
-    if (!now || (now.result !== "changed" && now.result !== "failed")) return;
+    if (!now || now.result === "shown" || now.result === "opening") return;
     toggle(true);
     // The list may only be on its way.
     requestAnimationFrame(() =>
@@ -93,7 +94,7 @@ export function SourceList(props: {
                         {sourceTitle(source)}
                       </button>
                       <p class="nb-source-facts">
-                        <span>{siteName(source.url)}</span>
+                        <span>{siteName(source.url) || "Kept in Research"}</span>
                         <span>Captured {when(source.capturedAt)}</span>
                         <Show when={!number()}>
                           <span>Not cited</span>

@@ -254,7 +254,6 @@ export function themeVars(theme: Theme, look: Look, solidly = false): Record<str
 
   vars["corner-scale"] = String(look.corners);
   for (const [name, size] of Object.entries(RADII)) vars[name] = px(size * look.corners);
-  vars["page-inset"] = px(Math.round(5 * look.corners));
 
   if (look.motion !== "system") {
     Object.assign(vars, look.motion === "less" ? LESS_MOTION : FULL_MOTION);

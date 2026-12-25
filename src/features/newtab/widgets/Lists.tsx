@@ -1,26 +1,26 @@
 /** The lists of what is already in Nagi: notebooks, projects, agents, bookmarks, closed tabs. */
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js";
+import { createEffect, createSignal, For, type JSX, on, Show } from "solid-js";
 import { tabs, workspace, workspaces } from "../../../lib/app-state";
 import type { ClosedTab } from "../../../lib/commands/newtab";
 import type { Notebook, ThreadSummary, Workspace } from "../../../lib/contracts";
-import { call, on as listen } from "../../../lib/ipc";
+import { call } from "../../../lib/ipc";
 import { Button } from "../../../ui";
-import { focusComposer, openThread } from "../../conversation";
+import { conversation, focusComposer, openThread } from "../../conversation";
 import { openPage } from "../../notebook";
+import { MiniCover } from "../../notebook/library";
 import { attempt, bookmarks } from "../../shell/data";
 import { goToBuild } from "../../shell/navigate";
+import { ProjectTile } from "../../shell/ProjectTile";
+import { rail, railProjects, useRail } from "../../shell/rail";
+import { StateGlyph } from "../../shell/StateGlyph";
 import { siteName, when } from "../../shell/sites";
-import { type ThreadWord, threadWord } from "../../shell/threads";
+import {
+  isWorking,
+  needsYou,
+  STATE_WORD,
+  type ThreadState,
+  threadState,
+} from "../../shell/threads";
 import { showNotebook } from "../../shell/view";
 import { usePage } from "../context";
 
@@ -102,6 +102,7 @@ export function Notebooks() {
         <Row
           name={book.title}
           detail={book.pages === 1 ? "1 page" : `${book.pages} pages`}
+          mark={<MiniCover notebook={book} width={14} />}
           onOpen={() => open(book)}
         />
       )}
@@ -114,6 +115,8 @@ const others = () => workspaces().filter((w) => w.path !== null && w.id !== work
 
 export function Projects() {
   const page = usePage();
+  // Their pictures come with the list of all conversations.
+  useRail();
   const open = (project: Workspace) =>
     void attempt(`Couldn't open ${project.name}`, () => page.shell.actions.openWorkspace(project));
   return (
@@ -134,6 +137,7 @@ export function Projects() {
           name={project.name}
           detail={when(project.lastOpenedAt)}
           title={project.path ?? undefined}
+          mark={<ProjectTile project={project} small />}
           onOpen={() => open(project)}
         />
       )}
@@ -141,74 +145,29 @@ export function Projects() {
   );
 }
 
-/** How many projects are asked for their agents, the most recently used first. */
-const PROJECTS_ASKED = 8;
-const BUSY: ThreadWord[] = ["Waiting for you", "Working"];
-
 interface Agent {
   thread: ThreadSummary;
   project: Workspace;
-  word: ThreadWord;
+  state: ThreadState;
 }
 
-/** Conversations that are working or waiting, in any project, as it happens. */
+/** Conversations that are working or waiting for the person, in any project. */
 export function Agents() {
   const page = usePage();
-  const [agents, setAgents] = createSignal<Agent[]>();
-  const projects = createMemo(() => {
-    const here = workspace();
-    const rest = workspaces().filter((w) => w.id !== here?.id);
-    return (here ? [here, ...rest] : rest).slice(0, PROJECTS_ASKED);
-  });
-  let asked = 0;
-  const read = async () => {
-    asked += 1;
-    const mine = asked;
-    const found = await Promise.all(
-      projects().map(async (project) => {
-        const threads = await call("thread_list", { workspaceId: project.id }).catch(() => []);
-        return threads.flatMap((thread): Agent[] => {
-          const word = threadWord(thread, null);
-          return word && BUSY.includes(word) ? [{ thread, project, word }] : [];
-        });
-      }),
-    );
-    if (mine !== asked) return;
-    const order = (a: Agent) => (a.word === "Waiting for you" ? 0 : 1);
-    setAgents(
-      found.flat().sort((a, b) => order(a) - order(b) || b.thread.updatedAt - a.thread.updatedAt),
-    );
-  };
-  createEffect(
-    on(
-      () =>
-        projects()
-          .map((p) => p.id)
-          .join(),
-      () => void read(),
-    ),
-  );
-
-  onMount(() => {
-    let soon: ReturnType<typeof setTimeout> | undefined;
-    const again = () => {
-      soon ??= setTimeout(() => {
-        soon = undefined;
-        void read();
-      }, 300);
-    };
-    // Only a change of state or a new run moves this list. Words arriving do not.
-    const stops = [
-      listen("thread:changed", again),
-      listen("agent:event", (e) => {
-        if (e.kind === "state" || e.kind === "approval" || e.kind === "answered") again();
-      }),
-    ];
-    onCleanup(() => {
-      clearTimeout(soon);
-      for (const stop of stops) void stop.then((off) => off());
+  useRail();
+  const agents = (): Agent[] | undefined => {
+    if (!rail.ready) return undefined;
+    const projects = new Map(railProjects().map((p) => [p.id, p]));
+    const found = rail.threads.flatMap((thread): Agent[] => {
+      const project = projects.get(thread.workspaceId);
+      const state = threadState(thread, conversation.open);
+      return project && (needsYou(state) || isWorking(state))
+        ? [{ thread, project, state }]
+        : [];
     });
-  });
+    const order = (a: Agent) => (needsYou(a.state) ? 0 : 1);
+    return found.sort((a, b) => order(a) - order(b) || b.thread.activeAt - a.thread.activeAt);
+  };
 
   const open = async (agent: Agent) => {
     await attempt("Couldn't open that conversation", async () => {
@@ -220,18 +179,12 @@ export function Agents() {
   };
 
   return (
-    <List title="Coding agents" items={agents()} empty={<p>Nothing is working right now.</p>}>
+    <List title="Coding agents" items={agents()} empty={<p>Nothing is working or waiting.</p>}>
       {(agent) => (
         <Row
           name={agent.thread.title}
-          detail={`${agent.word}, in ${agent.project.name}`}
-          mark={
-            <i
-              class="nt-state"
-              data-shape={agent.word === "Working" ? "turning" : "dot"}
-              aria-hidden="true"
-            />
-          }
+          detail={`${STATE_WORD[agent.state]}, in ${agent.project.name}`}
+          mark={<StateGlyph state={agent.state} />}
           onOpen={() => void open(agent)}
         />
       )}

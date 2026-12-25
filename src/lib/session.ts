@@ -1,4 +1,4 @@
-import type { BuildTool, Layout, PanelState, SessionState } from "./contracts";
+import type { BuildTool, Layout, PanelState, ResearchPlace, SessionState } from "./contracts";
 
 const panels: Record<Layout, PanelState> = {
   browse: {
@@ -40,6 +40,7 @@ export function defaultSession(): SessionState {
     openNotebookId: null,
     openNoteId: null,
     notebookFull: false,
+    research: { id: null, view: "desk", sourceId: null, beside: [], list: "sources" },
     openFiles: [],
     activeFile: null,
     previewUrl: null,
@@ -65,6 +66,22 @@ function clamp(value: unknown, key: keyof typeof LIMITS, fallback: number): numb
 
 const TOOLS: BuildTool[] = ["browser", "files", "editor", "changes", "terminal", "preview"];
 
+/** Without an open research there is only the home and the browser. */
+function normalizeResearch(saved: Partial<ResearchPlace> | null | undefined): ResearchPlace {
+  const base = defaultSession().research;
+  const text = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const id = text(saved?.id);
+  const page = saved?.view === "page";
+  if (!id) return { ...base, view: page ? "page" : "desk" };
+  const sourceId = text(saved?.sourceId);
+  const beside = Array.isArray(saved?.beside) ? saved.beside.filter(text).slice(0, 3) : [];
+  const reads = saved?.view === "reader" && sourceId;
+  const compares = saved?.view === "compare" && beside.length > 1;
+  const list = saved?.list === "highlights" || saved?.list === "tabs" ? saved.list : "sources";
+  const view = page ? "page" : reads ? "reader" : compares ? "compare" : "desk";
+  return { id, view, sourceId, beside, list };
+}
+
 /** Restores saved state, repairing anything missing or out of range. */
 export function normalizeSession(saved: Partial<SessionState> | null): SessionState {
   const base = defaultSession();
@@ -77,6 +94,7 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
     drafts: saved.drafts ?? {},
     openFiles: saved.openFiles ?? [],
     panels: base.panels,
+    research: normalizeResearch(saved.research),
   };
   if (!(merged.layout in base.panels)) merged.layout = "browse";
   if (merged.splitTabId === merged.activeTabId) merged.splitTabId = null;

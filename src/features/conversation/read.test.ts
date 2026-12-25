@@ -182,12 +182,11 @@ describe("when a page can't be read", () => {
       ["Try again"],
     ],
     [
-      "a PDF",
+      "a scanned PDF",
       () => {
-        core.pages.b = "unreadable";
-        setRuntime("b", "url", "https://b.example.com/tables.pdf");
+        core.pages.b = "pdf_scanned";
       },
-      /is a PDF.*paste it here/,
+      /is a scan, a picture without text.*paste it here/,
       ["Paste"],
     ],
     [

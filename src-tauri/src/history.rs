@@ -550,7 +550,7 @@ mod tests {
                 assert_eq!(results[0].url, expected);
             }
             assert!(
-                elapsed.as_millis() < 10,
+                elapsed.as_millis() < crate::store::within_ms(10),
                 "suggest({query:?}) at 50,000 rows took {} ms (limit: 10 ms)",
                 elapsed.as_millis()
             );

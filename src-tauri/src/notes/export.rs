@@ -1,12 +1,33 @@
 //! Writes notebook pages as Markdown files. Citations and note links are
 //! rewritten only outside code, so a sample in a fence stays as typed.
 use super::{format_utc, format_utc_date, Note, PageSource};
+use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
-pub fn export_markdown(note: &Note, file_of: &HashMap<String, String>, self_path: &str) -> String {
+/// What becomes of a page's sources in its file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportSources {
+    /// Markdown footnotes where a source is cited.
+    Footnotes,
+    /// Plain numbers, and one numbered list at the end.
+    List,
+    /// The text alone.
+    None,
+}
+
+pub fn export_markdown(
+    note: &Note,
+    file_of: &HashMap<String, String>,
+    self_path: &str,
+    style: ExportSources,
+) -> String {
     let cited = cited_ids(&note.body, &note.sources);
-    let numbers = footnote_numbers(&note.body, &cited);
-    let rewritten = rewrite_body(&note.body, &note.sources, &numbers, file_of, self_path);
+    let numbers = match style {
+        ExportSources::Footnotes => footnote_numbers(&note.body, &cited),
+        _ => cited.iter().cloned().zip(1..).collect(),
+    };
+    let body = rewrite_body(note, &numbers, file_of, self_path, style);
     let mut out = String::new();
     let heading = if note.title.trim().is_empty() {
         "Untitled"
@@ -17,42 +38,55 @@ pub fn export_markdown(note: &Note, file_of: &HashMap<String, String>, self_path
     out.push_str(heading);
     out.push_str("\n\n");
 
-    let uncited: Vec<&PageSource> = note
+    let (used, unused): (Vec<_>, Vec<_>) = note
         .sources
         .iter()
-        .filter(|source| !cited.iter().any(|id| id == &source.id))
-        .collect();
+        .partition(|source| cited.contains(&source.id));
+    let footnotes = style == ExportSources::Footnotes;
     // A migrated page with one unused source still reads like the old export.
-    if cited.is_empty() && uncited.len() == 1 {
-        write_old_source(&mut out, uncited[0]);
+    let old = footnotes && used.is_empty() && unused.len() == 1;
+    if old {
+        write_old_source(&mut out, unused[0]);
     }
 
-    out.push_str(&rewritten);
-    if !rewritten.ends_with('\n') {
+    out.push_str(&body);
+    if !body.ends_with('\n') {
         out.push('\n');
     }
 
-    if !cited.is_empty() {
-        out.push('\n');
-        for id in &cited {
-            if let Some(source) = note.sources.iter().find(|source| source.id == *id) {
-                if let Some(number) = numbers.get(id) {
-                    out.push_str(&footnote_line(*number, source));
-                    out.push('\n');
+    let in_order = cited
+        .iter()
+        .filter_map(|id| used.iter().find(|source| source.id == *id));
+    match style {
+        ExportSources::Footnotes => {
+            if !cited.is_empty() {
+                out.push('\n');
+            }
+            for source in in_order {
+                out.push_str(&footnote_line(numbers[&source.id], source));
+                out.push('\n');
+            }
+            if !old && !unused.is_empty() {
+                out.push_str("\nSources\n");
+                for source in unused {
+                    out.push_str(&format!("- {}\n", source_summary(source)));
                 }
             }
         }
-    }
-
-    if !(cited.is_empty() && uncited.len() == 1) && !uncited.is_empty() {
-        out.push_str("\nSources\n");
-        for source in uncited {
-            out.push_str("- ");
-            out.push_str(&source_summary(source));
-            out.push('\n');
+        ExportSources::List if !note.sources.is_empty() => {
+            out.push_str("\n## Sources\n\n");
+            for (at, source) in in_order.chain(unused.iter()).enumerate() {
+                out.push_str(&format!("{}. {}\n", at + 1, source_summary(source)));
+            }
         }
+        ExportSources::List | ExportSources::None => {}
     }
     out
+}
+
+/// A file or note that Nagi kept has an address only Nagi understands.
+fn web_address(source: &PageSource) -> Option<&str> {
+    Some(source.url.as_str()).filter(|url| !url.starts_with("nagi:"))
 }
 
 fn write_old_source(out: &mut String, source: &PageSource) {
@@ -61,8 +95,10 @@ fn write_old_source(out: &mut String, source: &PageSource) {
         out.push_str(&source.url);
     } else {
         out.push_str(source.title.trim());
-        out.push_str("\nURL: ");
-        out.push_str(&source.url);
+        if let Some(url) = web_address(source) {
+            out.push_str("\nURL: ");
+            out.push_str(url);
+        }
     }
     out.push('\n');
     if source.captured_at > 0 {
@@ -96,9 +132,9 @@ fn source_summary(source: &PageSource) -> String {
         out.push_str(&excerpt);
         out.push_str(".\"");
     }
-    out.push_str(" <");
-    out.push_str(&source.url);
-    out.push('>');
+    if let Some(url) = web_address(source) {
+        out.push_str(&format!(" <{url}>"));
+    }
     if source.captured_at > 0 {
         out.push_str(" Captured ");
         out.push_str(&format_utc_date(source.captured_at));
@@ -185,26 +221,30 @@ fn used_numeric_footnotes(body: &str) -> HashSet<usize> {
 }
 
 fn rewrite_body(
-    body: &str,
-    sources: &[PageSource],
+    note: &Note,
     numbers: &HashMap<String, usize>,
     file_of: &HashMap<String, String>,
     self_path: &str,
+    style: ExportSources,
 ) -> String {
-    let known: HashSet<&str> = sources.iter().map(|source| source.id.as_str()).collect();
     let mut out = String::new();
-    walk_markup(body, |kind, text| match kind {
+    walk_markup(&note.body, |kind, text| match kind {
         Markup::Text | Markup::Code => out.push_str(text),
         Markup::Citation => {
-            if let Some(id) = citation_id(text) {
-                if known.contains(id) {
-                    if let Some(number) = numbers.get(id) {
-                        out.push_str(&format!("[^{number}]"));
-                        return;
+            // Only sources of this page have a number.
+            let Some(number) = citation_id(text).and_then(|id| numbers.get(id)) else {
+                out.push_str(text);
+                return;
+            };
+            match style {
+                ExportSources::Footnotes => out.push_str(&format!("[^{number}]")),
+                ExportSources::List => out.push_str(&format!("[{number}]")),
+                ExportSources::None => {
+                    if out.ends_with(' ') {
+                        out.pop();
                     }
                 }
             }
-            out.push_str(text);
         }
         Markup::NoteLink => {
             if let Some((title, target)) = parse_note_link(text) {

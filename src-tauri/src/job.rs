@@ -30,8 +30,39 @@ pub fn tie(child: &Child) {
     }
 }
 
+/// Ends a child that asks for more memory than this. The limit stays with the
+/// child after the handle is closed.
+#[cfg(windows)]
+pub fn limit_memory(child: &Child, bytes: usize) {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        System::JobObjects::*,
+    };
+    unsafe {
+        let Ok(job) = CreateJobObjectW(None, None) else {
+            return;
+        };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.ProcessMemoryLimit = bytes;
+        let set = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of_val(&limits) as u32,
+        );
+        if set.is_ok() {
+            let _ = AssignProcessToJobObject(job, HANDLE(child.as_raw_handle()));
+        }
+        let _ = CloseHandle(job);
+    }
+}
+
 #[cfg(not(windows))]
 pub fn tie(_: &Child) {}
+#[cfg(not(windows))]
+pub fn limit_memory(_: &Child, _: usize) {}
 
 #[cfg(all(test, windows))]
 mod tests {

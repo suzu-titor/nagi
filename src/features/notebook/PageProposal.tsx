@@ -153,6 +153,7 @@ export function PageProposal(props: {
           </button>
         </Show>
       </header>
+      <Show when={ask()?.aside}>{(what) => <p class="nb-aside">{what()}</p>}</Show>
       <Show when={before()}>
         <div class="nb-before">
           <MarkdownText

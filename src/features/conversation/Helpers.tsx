@@ -5,7 +5,7 @@ import { Button, Icon } from "../../ui";
 import type { ConversationProps } from "./Conversation";
 import { Proposal } from "./Proposal";
 import { Reply } from "./Reply";
-import { chosenProvider, draft, threadId } from "./state";
+import { chosenEffort, chosenModel, chosenProvider, threadId } from "./state";
 import { isActive } from "./turn";
 import { firstLine, REVIEW, STATE } from "./words";
 
@@ -15,7 +15,7 @@ export interface Helper {
 }
 
 /** A turning ring, a still ring, a check or a cross. The word beside it says the same. */
-function Glyph(props: { state: AgentRun["state"] }) {
+export function Glyph(props: { state: AgentRun["state"] }) {
   const shape = () =>
     ({
       queued: "ring",
@@ -161,7 +161,8 @@ export function HandOver(props: { run: AgentRun; onDone: () => void }) {
         title: TASKS.find((t) => t.text === text)?.label ?? firstLine(text),
         task: text,
         provider: provider.id,
-        model: draft().model,
+        model: chosenModel(),
+        effort: chosenEffort(),
         shareRunId: props.run.review === "open" ? props.run.id : null,
       });
       props.onDone();

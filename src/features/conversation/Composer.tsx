@@ -5,8 +5,11 @@ import { AppError, call } from "../../lib/ipc";
 import { Button, type Command, CommandPalette, Icon, openMenu, Segmented } from "../../ui";
 import { hasAttachmentDrag, noteToAttachment, readDroppedAttachment } from "./attachments";
 import { ContextList } from "./ContextList";
+import { lineKey, PageLine } from "./PageLine";
+import { createPage } from "./page";
 import { readPage } from "./read";
 import { BuildOptions, ProviderPicker } from "./SendOptions";
+import { SlashMenu } from "./SlashMenu";
 import {
   activeRun,
   addContext,
@@ -29,6 +32,7 @@ import {
   takeFocus,
   turn,
   unready,
+  whyNot,
 } from "./state";
 import { contextKey, isActive } from "./turn";
 
@@ -93,10 +97,18 @@ export function Composer(props: {
   const [sendNext, setSendNext] = createSignal(false);
   const [over, setOver] = createSignal(false);
   const [exact, setExact] = createSignal(false);
+  /** The item whose exact text is shown. */
+  const [open, setOpen] = createSignal<string | null>(null);
+  const toggle = (key: string | null) => setOpen((now) => (now === key ? null : key));
   const [pasting, setPasting] = createSignal(false);
   const [picking, setPicking] = createSignal<Command[] | null>(null);
   /** Stop takes Send's place, so the second half of a double click must not press it. */
   const [canStop, setCanStop] = createSignal(false);
+
+  const page = createPage(
+    () => props.pageId,
+    () => root.isConnected && !root.closest("[hidden]"),
+  );
 
   onMount(() => {
     if (!providers()) void loadProviders().catch((e) => setNotice(message(e)));
@@ -161,12 +173,17 @@ export function Composer(props: {
         action: { label: "Check again", run: () => void loadProviders().catch(() => {}) },
       };
     }
-    if (!p.available) return { text: p.reason ?? `${p.name} is not ready.` };
-    if (!building() && p.readingReason) return { text: p.readingReason };
+    const why = whyNot(p, draft().mode);
+    if (why) return { text: why };
     return turn().problem ? { text: turn().problem as string } : null;
   };
   const ready = () =>
-    !!using() && !blocked() && !newRecipient() && draft().text.trim() !== "" && !sending();
+    !!using() &&
+    !blocked() &&
+    !newRecipient() &&
+    draft().text.trim() !== "" &&
+    !sending() &&
+    !page.sending();
 
   createEffect(() => {
     if (!sendNext() || !ready() || activeRun()) return;
@@ -174,13 +191,14 @@ export function Composer(props: {
     sendButton?.focus();
   });
 
-  const submit = () => {
+  const submit = async () => {
     if (!ready() || activeRun()) return;
-    void send().then(() => {
-      // The person may already be writing somewhere else.
-      const at = document.activeElement;
-      if (!at || at === document.body || root.contains(at)) box.focus();
-    });
+    // What the page says now goes along, or nothing is sent and its line says why.
+    const whole = await page.prepare();
+    if (whole && ready()) await send();
+    // The person may already be writing somewhere else.
+    const at = document.activeElement;
+    if (!at || at === document.body || root.contains(at)) box.focus();
   };
 
   /** Everything from before, not only what fits now: the rest would move up. */
@@ -346,23 +364,42 @@ export function Composer(props: {
           }}
         />
       </Show>
+      <PageLine
+        page={page}
+        open={open() !== null && open() === lineKey(page)}
+        onOpen={() => toggle(lineKey(page))}
+        onPaste={() => setPasting(true)}
+        onDone={() => box.focus()}
+        onSend={() => {
+          page.leaveOut();
+          void submit();
+        }}
+      />
       <div class="cv-box">
-        <ContextList onOpenUrl={props.onOpenUrl} exact={exact()} />
+        <ContextList
+          onOpenUrl={props.onOpenUrl}
+          exact={exact()}
+          above={lineKey(page)}
+          open={open()}
+          onToggle={toggle}
+        />
         <textarea
           ref={box}
           rows={props.compact ? 2 : 3}
           aria-label={building() ? "What should change?" : "Ask a question"}
           placeholder={building() ? "Describe the change" : "Ask a question"}
+          readOnly={page.sending()}
           onInput={(e) => patchDraft({ text: e.currentTarget.value })}
           onBlur={() => setSendNext(false)}
           onKeyDown={(e) => {
             setSendNext(false);
             if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
-              submit();
+              void submit();
             }
           }}
         />
+        <SlashMenu box={() => box} />
         <div class="cv-bar">
           <button
             type="button"
@@ -385,7 +422,12 @@ export function Composer(props: {
           <Show
             when={activeRun()}
             fallback={
-              <Button ref={sendButton} kind="primary" disabled={!ready()} onClick={submit}>
+              <Button
+                ref={sendButton}
+                kind="primary"
+                disabled={!ready()}
+                onClick={() => void submit()}
+              >
                 Send
               </Button>
             }

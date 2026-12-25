@@ -30,10 +30,12 @@ configure({ asyncUtilTimeout: 5_000 });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Ask a question" });
 const send = () => button("Send") as HTMLButtonElement;
+/** The page on screen, which has a line of its own, and then everything else. */
 const along = () =>
-  within(screen.getByRole("list", { name: "Goes with this message" }))
+  within(screen.getByRole("region", { name: "Write a message" }))
     .getAllByTitle("Show the exact text")
-    .map((c) => c.textContent);
+    .map((c) => [c.textContent, c.parentElement?.querySelector("[role=status]")?.textContent])
+    .map((c) => c.filter(Boolean).join(": "));
 const sent = () => [...core.named("ask_start"), ...core.named("agent_start")];
 const names = () => screen.getAllByRole("option").map((o) => o.textContent);
 const settle = () => new Promise((done) => setTimeout(done, 60));
@@ -77,7 +79,7 @@ describe("asking about the page on screen", () => {
     await command("Summarize this page");
     await waitFor(() => expect(document.activeElement).toBe(send()));
     expect(box().value).toBe("Summarize this page");
-    expect(along()).toEqual(["S1How tide predictions workwhole page"]);
+    expect(along()).toEqual(["How tide predictions work: Whole page, 7 words"]);
     expect(button(/Claude Code/)).toBeTruthy();
     expect(sent()).toEqual([]);
 
@@ -93,7 +95,7 @@ describe("asking about the page on screen", () => {
     await waitFor(() => expect(document.activeElement).toBe(send()));
     expect(core.named("browser_focus_ui")).toHaveLength(1);
     expect(box().value).toBe("Explain this passage");
-    expect(along()).toEqual(["S1How tide predictions workselected text"]);
+    expect(along()).toEqual(["How tide predictions work: 4 selected words"]);
     expect(sent()).toEqual([]);
   });
 
@@ -174,7 +176,7 @@ describe("comparing tabs", () => {
     fireEvent.click(button("Compare 3 tabs"));
     await waitFor(() => expect(along()).toHaveLength(2));
     expect(along()).toEqual([
-      "S1How tide predictions workwhole page",
+      "How tide predictions work: Whole page, 7 words",
       "S2The harbour sillwhole page",
     ]);
     expect(screen.getByText(/^“Notices” is not loaded, so it is not part of this/)).toBeTruthy();

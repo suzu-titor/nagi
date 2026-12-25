@@ -24,6 +24,7 @@ Each area has one owner at a time. Shared files change through integration.
 | Browser and storage             | `src/features/browser`                                 | `browser*`, `store/`, `workspace.rs`, `migrations/` |
 | Conversation                    | `src/features/conversation`, `src/features/markdown`   | `agent/`                                            |
 | Notebook                        | `src/features/notebook`                                | `notes/`                                            |
+| Research                        | `src/features/research`                                | `research/`                                         |
 | Build tools                     | `src/features/build`                                   | `files`, `git`, `terminal`, `preview`, `job.rs`     |
 | Integration                     | `src/lib`, `src/App.tsx`, manifests, CI                | `lib.rs`, `error.rs`, `main.rs`                     |
 
@@ -37,9 +38,9 @@ A conversation (a thread) belongs to a project and is the same one beside a web
 page, in the notebook and in Build. It is a list of runs. A run is one message
 and its reply, in one of two modes:
 
-- **Ask** (Claude Code only) answers from what you attach. The provider gets no
-  tools at all: it cannot read files, run commands or open pages, and Nagi stops
-  it unless it confirms that at startup.
+- **Ask** (Claude Code and Grok) answers from what you attach. The provider gets
+  no tools: it cannot read files, run commands or open pages, and Nagi stops it
+  unless its first line confirms that.
 - **Build** changes a separate copy of the project.
 
 Every run starts a fresh provider process. The interface builds the whole
@@ -51,15 +52,54 @@ The core stores what was sent with the run and never runs it again.
 Unsent text is a draft, saved per conversation. Conversations held without a
 project are temporary and end with Nagi, unless you move them into a project.
 
+## The list of conversations
+
+Build lists the conversations of every project. One command, `rail_load`, reads
+them all, and the interface reads them again when a run changes. What a row says
+is worked out from the runs each time, never stored:
+
+| Word on the row   | When                                                              |
+| ----------------- | ----------------------------------------------------------------- |
+| Needs permission  | A request of the conversation or a helper waits for an answer     |
+| Has a question    | See the rule below                                                |
+| Working, Waiting  | A run is live, or waits for a free place                          |
+| Changes to review | A finished build has changes that are neither added nor discarded |
+| Failed, Cut off   | The last run failed, or Nagi closed while it worked               |
+
+**The question rule.** A conversation has a question if its last run is a build
+that ended well, and the last thing the agent said ends in a question mark.
+Closing quotes, brackets and Markdown marks after it do not count. Nothing said
+before a last tool call counts, and a reply to a question of yours never does.
+It is a rule about punctuation, so it can miss a question that ends otherwise.
+The rule is `ends_with_question` in `agent/protocol.rs`.
+
+What you decide is stored with the conversation: pinned, **settled** (done for
+now, in a section of its own), **archived** (out of the list, still found by
+search) and when you last saw it. Whatever ended after that is unread. Settings
+can settle conversations after some quiet days. That leaves out the pinned, the
+unread, and those with work or changes that wait. A new message brings a settled
+or archived conversation back.
+
 ## Reading a page
 
-Nothing reads a page until you ask. The core then runs one script in a world of
-its own inside the tab, separate from the page's scripts, and uses the browser's
+A page is read when a question is about it, or with every question if you chose
+that for all sites or for one. The interface decides this from the words of the
+message alone (`conversation/about.ts`); no model is asked. The line above the
+message box shows the page before anything is sent, and Send reads it once more, so
+a page that changed or a tab that moved on is never sent as it was. If the page
+cannot be read, nothing is sent and the line says why.
+
+The core runs one script in a world of its own inside the tab, separate from the page's scripts, and uses the browser's
 own getters, because a page can name a field after a built-in property. It
 returns the text as numbered blocks (`p1`, `p2`, ...), and leaves out form
 fields, frames, scripts and most hidden text. The core checks the reply again,
 removes invisible characters, limits its size, and refuses it if the tab moved
-on meanwhile.
+on meanwhile. A page that is still filling in gets a few seconds to finish.
+
+A PDF is taken from the tab and parsed by a second copy of Nagi without a window
+(`nagi --read-pdf`), with limits on time and memory. Its pages become headings. A
+scan has no text to read, and Nagi says so. A video gives its title, channel,
+description, and the transcript only while the page itself shows it.
 
 A page can still hide words in ways the script does not notice, such as a mask, a
 cover or a closed shadow tree. "Show exactly what will be sent" shows them.
@@ -75,10 +115,12 @@ passage, its address and the date are kept with the page.
 1. The core makes a Git worktree outside the project and starts your own
    installed agent there. It holds the last commit, your uncommitted edits and
    new files, except those that look like secrets.
-2. When Claude Code wants to do something it has not been allowed to do, it asks
-   through a small local bridge and waits for your answer. No answer means no.
-   Codex builds run under Codex's own workspace-write sandbox and do not use
-   that bridge.
+2. When the agent wants to do something it has not been allowed to do, it asks
+   and waits for your answer. No answer means no. Claude Code asks through a
+   small local bridge, Grok over the Agent Client Protocol. By default they ask
+   before commands. With **Commands and changes to files** in Settings they ask
+   before each edit too. Codex builds run under Codex's own workspace-write
+   sandbox and cannot ask, so that setting turns them off.
 3. The result is a diff. You can preview the copy, add all or some of its files,
    or discard it. Adding checks first whether each file still fits. It never
    touches your index or stashes.
@@ -86,8 +128,20 @@ passage, its address and the date are kept with the page.
 A build can hand work to **helpers** through the same bridge (`delegate`,
 `wait_for_helpers`, `read_helper`, `take_changes`). A helper is an ordinary run
 in its own copy, with its own permission questions, shown under the message that
-started it. Helpers cannot have helpers. Two builds, two helpers and three
-questions can run at once; the rest wait in line.
+started it. Only Claude Code can lead helpers. Helpers cannot have helpers.
+Settings say how many builds and how many helpers run at once, from one to four
+and two of each at first. A message can ask for fewer helpers, not more. Three
+questions can run at once. The rest wait in line.
+
+| Agent       | Ask | Build | Lead helpers | Ask before edits |
+| ----------- | --- | ----- | ------------ | ---------------- |
+| Claude Code | Yes | Yes   | Yes          | Yes              |
+| Grok        | Yes | Yes   | No           | Yes              |
+| Codex       | No  | Yes   | No           | No               |
+| Kimi Code   | No  | No    | No           | No               |
+
+Kimi Code is named in the list with the reason: Nagi cannot turn off its tools or
+pass on its questions yet.
 
 Every change to a run is one numbered event. The core changes the saved run and
 hands out the event under one lock, so the interface can tell which events a
@@ -113,10 +167,30 @@ project. Keeping a passage from a web page or choosing **Save to notebook** on a
 reply creates or appends to a page and stores its cited sources as `[^id]`
 records alongside the text.
 
+## Research
+
+A research project has a title, a question, sources, highlights, a notebook and
+a conversation. The last two are ordinary ones: deleting the research leaves
+them where they are, and deleting either leaves the research.
+
+A source keeps the text as it was read, in the same blocks a page is read into,
+apart from the list so that listing never loads it. Highlights name a block and
+offsets in it. When a source is read again, each highlight moves to where its
+words are now. One whose words are gone keeps them and says so.
+
+Chosen sources go into a message as ordinary attachments, so the same limits,
+labels and preview apply. When they do not all fit, long ones are shortened to
+their first part and the notice says which. A file or a notebook page has no web
+address, so its citation is `nagi:source/<id>`. That address opens the kept text
+in Nagi and is never sent to an assistant.
+
+A picture on a cover is made small in the interface and stored as a file under
+a name of Nagi's own. The place it came from is not kept.
+
 ## Storage
 
 Projects, tabs, notebooks and conversations live in one SQLite database in your
-Windows profile (schema version 6, append-only migrations `0001` through `0006`
+Windows profile (schema version 9, append-only migrations `0001` through `0009`
 in `src-tauri/migrations/`). Writes made while you browse go through a
 background queue, so the interface does not wait for the disk. A damaged
 database is set aside, never deleted, and Nagi starts with a new one.
