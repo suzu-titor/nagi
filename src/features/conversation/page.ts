@@ -8,7 +8,7 @@ import { batch, createEffect, createMemo, createSignal, on, onCleanup } from "so
 import { runtime, session, settings, tabs } from "../../lib/app-state";
 import type { ContextAttachment, Note, PageCapture, Tab } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
-import { AI, accessFor, type SiteAccess } from "../../lib/prefs/ai";
+import { AI, accessFor, hostOf, isPersonal, type SiteAccess } from "../../lib/prefs/ai";
 import { tabTitle } from "../shell/tab-title";
 import { type About, aboutPage, namesPage } from "./about";
 import {
@@ -132,8 +132,10 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
     const at = here();
     if (mode !== "ask" || !at || !text.trim()) return null;
     // A question in the page's own words is about it too, unless something else was chosen.
+    // Mail, a bank or a sign-in page is only read when the question asks for it.
     const always = access() === "always";
-    const named = access() !== "never" && !chosen && !about && namesPage(text, at.title);
+    const open = access() !== "never" && !isPersonal(hostOf(at.url));
+    const named = open && !chosen && !about && namesPage(text, at.title);
     return always || named ? { what: "page", all: false, gist: false, asked: false } : null;
   });
   const need = () => (leftOff() ? null : wanted());
@@ -375,7 +377,8 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
       return true;
     }
     // The line has said that this page can't be read, and the question is not about it.
-    if (!wants.asked && trouble()) return true;
+    // It may have come right since, so it is tried once more before the question goes alone.
+    if (!wants.asked && trouble()) return (await readFor("sending")) || trouble() !== null;
     return readFor("sending");
   }
 

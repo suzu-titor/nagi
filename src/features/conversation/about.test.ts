@@ -235,6 +235,9 @@ describe("questions in the page's own words", () => {
     ["how do I make a website?", "Home page"],
     ["what is the best way to learn this language?", "Best tools for learning online"],
     ["hello there", "Inbox (3) - Mail"],
+    ["how do I press flowers?", "Pressure cooking basics"],
+    ["what class is this for?", "Classic literature"],
+    ["what is the state of the economy?", "Statement of account"],
     ["", "Tide"],
     ["anything", ""],
   ])("not: %s beside %s", (question, title) => {

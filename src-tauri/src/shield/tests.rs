@@ -211,7 +211,7 @@ fn damaged_lists_are_ignored() {
 fn no_network_still_has_basic_protection() {
     let dir = tempfile::tempdir().unwrap();
     std::env::set_var("NAGI_SHIELD_OFFLINE", "1");
-    let fetched = lists::update(dir.path(), true).unwrap();
+    let fetched = lists::update(dir.path(), true, || true).unwrap();
     std::env::remove_var("NAGI_SHIELD_OFFLINE");
     assert_eq!(fetched, 0);
     let shield = Shield::open(dir.path());
@@ -359,7 +359,7 @@ fn every_hiding_rule_stands_alone() {
 #[ignore]
 fn real_lists_load_and_answer_in_time() {
     let data = PathBuf::from(std::env::var("NAGI_SHIELD_DATA").expect("NAGI_SHIELD_DATA"));
-    println!("fetched {}", lists::update(&data, false).unwrap());
+    println!("fetched {}", lists::update(&data, false, || true).unwrap());
     let at = Instant::now();
     rebuild(&data);
     println!("build {:?}", at.elapsed());

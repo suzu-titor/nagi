@@ -101,7 +101,7 @@ export function isPersonal(host: string): boolean {
     .some((part) => PERSONAL_SITES.has(part));
 }
 
-const hostOf = (url: string) => {
+export const hostOf = (url: string) => {
   try {
     return new URL(url).hostname.toLowerCase();
   } catch {
