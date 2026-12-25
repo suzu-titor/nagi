@@ -158,6 +158,8 @@ function Panel(props: {
   onCleanup(() => clearTimeout(wait));
   const rest = (row: HTMLElement, item: Row) => {
     clearTimeout(wait);
+    // The tone of the row is enough under a pointer. The ring is for the keyboard.
+    root.dataset.pointed = "";
     row.focus({ preventScroll: true });
     if (item.items) {
       if (props.opened() !== row) wait = setTimeout(() => props.open(row, item, false), 90);
@@ -184,6 +186,7 @@ function Panel(props: {
 
   const key = (e: KeyboardEvent) => {
     if (e.key === "Control" || e.key === "Shift" || e.key === "Alt" || e.key === "Meta") return;
+    delete root.dataset.pointed;
     const list = rows();
     const at = list.indexOf(document.activeElement as HTMLElement);
     const go = (i: number) => list[(i + list.length) % list.length]?.focus();

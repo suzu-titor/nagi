@@ -15,17 +15,25 @@ function tidy(rows: MenuItem[]): MenuItem[] {
   return out;
 }
 
-/** A web page's menu: the same rows, in the same order. */
+/** Nagi's own rows come first, named as they are labelled. WebView2's begin in lower case. */
+const isOwn = (item: NativeMenuItem | undefined) => /^\p{Lu}/u.test(item?.name ?? "");
+
+/** A web page's menu: the same rows, in the same order, with a line after Nagi's own. */
 export function pageRows(list: NativeMenuItem[], pick: Pick): MenuItem[] {
   return tidy(
-    list.map((item): MenuItem => {
-      if (item.kind === "separator") return "separator";
-      const row = { label: item.label, hint: item.shortcut || undefined, disabled: !item.enabled };
-      if (item.kind === "submenu") return { ...row, items: pageRows(item.children, pick) };
-      const checked = item.kind === "command" ? undefined : item.checked;
-      return { ...row, checked, onSelect: () => pick(item.id) };
+    list.flatMap((item, i): MenuItem[] => {
+      const row = rowOf(item, pick);
+      return isOwn(item) && !isOwn(list[i + 1]) ? [row, "separator"] : [row];
     }),
   );
+}
+
+function rowOf(item: NativeMenuItem, pick: Pick): MenuItem {
+  if (item.kind === "separator") return "separator";
+  const row = { label: item.label, hint: item.shortcut || undefined, disabled: !item.enabled };
+  if (item.kind === "submenu") return { ...row, items: pageRows(item.children, pick) };
+  const checked = item.kind === "command" ? undefined : item.checked;
+  return { ...row, checked, onSelect: () => pick(item.id) };
 }
 
 /** What an editor of code or Markdown does itself, where WebView2 cannot. */
