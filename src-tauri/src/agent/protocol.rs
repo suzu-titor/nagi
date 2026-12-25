@@ -25,15 +25,17 @@ pub enum Parsed {
 pub enum Provider {
     Claude,
     Codex,
+    Grok,
 }
 
 impl Provider {
-    pub const ALL: [Self; 2] = [Self::Claude, Self::Codex];
+    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Grok];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Grok => "grok",
         }
     }
 
@@ -41,6 +43,7 @@ impl Provider {
         match self {
             Self::Claude => "Claude Code",
             Self::Codex => "Codex",
+            Self::Grok => "Grok",
         }
     }
 
@@ -53,7 +56,8 @@ impl Provider {
             return vec![];
         };
         match self {
-            Self::Claude => claude(&v),
+            // When Grok answers a question it speaks the way Claude Code does.
+            Self::Claude | Self::Grok => claude(&v, self.name()),
             Self::Codex => codex(&v),
         }
     }
@@ -81,8 +85,8 @@ pub enum AskCheck {
     Other,
 }
 
-/// Inspects a raw JSON line from Claude Code during an `ask` run.
-pub fn check_claude_ask(line: &str) -> AskCheck {
+/// Inspects a raw JSON line from the agent during an `ask` run.
+pub fn check_ask(provider: Provider, line: &str) -> AskCheck {
     let Ok(v) = serde_json::from_str::<Value>(line) else {
         return AskCheck::Other;
     };
@@ -92,10 +96,12 @@ pub fn check_claude_ask(line: &str) -> AskCheck {
                 .get("tools")
                 .and_then(Value::as_array)
                 .is_some_and(Vec::is_empty);
-            let mcp_empty = v
-                .get("mcp_servers")
-                .and_then(Value::as_array)
-                .is_some_and(Vec::is_empty);
+            // Grok also names servers from its own settings. It has lost the
+            // tools that would reach them, and those would be listed above.
+            let mcp_empty = provider == Provider::Grok
+                || v.get("mcp_servers")
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty);
             if tools_empty && mcp_empty {
                 AskCheck::InitClean
             } else {
@@ -196,7 +202,7 @@ fn text(t: &str) -> Vec<Parsed> {
     }
 }
 
-fn claude(v: &Value) -> Vec<Parsed> {
+fn claude(v: &Value, name: &str) -> Vec<Parsed> {
     match str_at(v, "/type") {
         "stream_event" if str_at(v, "/event/type") == "content_block_delta" => {
             text(str_at(v, "/event/delta/text"))
@@ -219,9 +225,12 @@ fn claude(v: &Value) -> Vec<Parsed> {
         "result" => {
             let ok = str_at(v, "/subtype") == "success" && v["is_error"] != Value::Bool(true);
             vec![Parsed::Finished((!ok).then(|| {
-                let said = str_at(v, "/result");
+                let said = match str_at(v, "/result") {
+                    "" => str_at(v, "/errors/0"),
+                    said => said,
+                };
                 if said.is_empty() {
-                    "Claude Code stopped before finishing.".into()
+                    format!("{name} stopped before finishing.")
                 } else {
                     clip(said)
                 }
@@ -262,6 +271,17 @@ fn codex(v: &Value) -> Vec<Parsed> {
         ("turn.failed", _) => vec![Parsed::Finished(Some(clip(str_at(v, "/error/message"))))],
         _ => vec![],
     }
+}
+
+/// Whether what was said last is a question. That is the whole rule, so the same
+/// words always count the same way: marks that only close or style the sentence
+/// are skipped, and what is left has to end with a question mark.
+pub fn ends_with_question(items: &[Item]) -> bool {
+    let Some(Item::Text { text }) = items.last() else {
+        return false;
+    };
+    text.trim_end_matches(|c: char| c.is_whitespace() || "*_`~\"')]}»”’".contains(c))
+        .ends_with(['?', '？', '؟'])
 }
 
 /// Appends an item, joining consecutive text so transcripts stay small.
@@ -333,6 +353,29 @@ mod tests {
             push(&mut items, Item::Text { text: t.into() });
         }
         assert_eq!(items, vec![Item::Text { text: "ab".into() }]);
+    }
+
+    #[test]
+    fn only_a_question_at_the_very_end_counts_as_one() {
+        let says = |t: &str| vec![Item::Text { text: t.into() }];
+        for yes in [
+            "Which one?",
+            "Done.\n\n**Shall I go on?**\n",
+            "(Or both?)",
+            "次は？",
+        ] {
+            assert!(ends_with_question(&says(yes)), "{yes}");
+        }
+        for no in ["Why? Because.", "Done.", "", "Is it?\n\n1. Yes\n2. No"] {
+            assert!(!ends_with_question(&says(no)), "{no}");
+        }
+        let mut then_a_tool = says("Ready?");
+        then_a_tool.push(Item::Tool {
+            name: "Bash".into(),
+            detail: "ls".into(),
+        });
+        assert!(!ends_with_question(&then_a_tool));
+        assert!(!ends_with_question(&[]));
     }
 
     #[test]

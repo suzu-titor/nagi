@@ -52,11 +52,31 @@ pub enum Lane {
     Ask = 2,
 }
 
-impl Lane {
-    pub const fn limit(self) -> usize {
-        match self {
-            Self::Build | Self::Helper => 2,
-            Self::Ask => 3,
+/// Questions change nothing and are quick, so their number is not a setting.
+const ASKS_AT_ONCE: usize = 3;
+const MOST_AT_ONCE: u64 = 4;
+
+/// What the person has set for all agents.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Choices {
+    pub builds: usize,
+    pub helpers: usize,
+    /// Changes to files wait for the person too, not only commands.
+    pub ask_edits: bool,
+    /// Conversations without activity for this long are settled. 0 is never.
+    pub settle_after_days: i64,
+}
+
+impl Choices {
+    /// Reads the saved settings. What is missing or damaged has its usual value.
+    pub fn from(settings: &Value) -> Self {
+        let ai = &settings["ai"];
+        let count = |key: &str| ai[key].as_u64().unwrap_or(2).clamp(1, MOST_AT_ONCE) as usize;
+        Self {
+            builds: count("builds"),
+            helpers: count("helpersAtOnce"),
+            ask_edits: ai["approvals"] == "all",
+            settle_after_days: ai["settleAfterDays"].as_i64().unwrap_or(0).clamp(0, 365),
         }
     }
 }
@@ -94,6 +114,8 @@ pub struct Reservation {
     pub parent_run_id: Option<String>,
     pub parent_thread_id: Option<String>,
     pub lane: Lane,
+    /// How many helpers of the same lead may work at once, if it set fewer.
+    pub at_once: Option<usize>,
 }
 
 pub struct LiveRun {
@@ -125,6 +147,7 @@ struct Scheduler {
     runs: HashMap<String, LiveRun>,
     queues: [VecDeque<String>; 3],
     active: [usize; 3],
+    choices: Choices,
     /// Nagi is closing. Nothing starts and nothing more is saved.
     closing: bool,
     out: mpsc::Sender<Out>,
@@ -176,11 +199,30 @@ impl Scheduler {
         self.tell_lead(about);
     }
 
+    /// Whether a run may start now, next to those that already work.
+    fn has_place(&self, about: &Reservation) -> bool {
+        let limit = match about.lane {
+            Lane::Build => self.choices.builds,
+            Lane::Helper => self.choices.helpers,
+            Lane::Ask => ASKS_AT_ONCE,
+        };
+        let busy = || {
+            self.runs.values().filter(|r| {
+                r.state != LiveState::Queued && r.about.parent_run_id == about.parent_run_id
+            })
+        };
+        self.active[about.lane as usize] < limit
+            && about.at_once.is_none_or(|most| busy().count() < most)
+    }
+
     /// Gives free places to the runs that have waited longest.
     fn promote(&mut self, lane: Lane) -> Vec<Starter> {
         let mut starters = Vec::new();
-        while !self.closing && self.active[lane as usize] < lane.limit() {
-            let Some(id) = self.queues[lane as usize].pop_front() else {
+        while !self.closing {
+            let next = self.queues[lane as usize]
+                .iter()
+                .position(|id| self.runs.get(id).is_none_or(|r| self.has_place(&r.about)));
+            let Some(id) = next.and_then(|at| self.queues[lane as usize].remove(at)) else {
                 break;
             };
             let Some(live) = self.runs.get_mut(&id) else {
@@ -254,7 +296,14 @@ fn patiently<T>(mut save: impl FnMut() -> Result<T>) -> Result<T> {
     last
 }
 
-fn save_end(store: &Store, run_id: &str, transcript: &str, seq: u64, end: &End) -> Result<()> {
+fn save_end(
+    store: &Store,
+    run_id: &str,
+    transcript: &str,
+    seq: u64,
+    asks: bool,
+    end: &End,
+) -> Result<()> {
     let mut conn = store.conn();
     let tx = conn.transaction()?;
     let now = now_ms();
@@ -265,7 +314,8 @@ fn save_end(store: &Store, run_id: &str, transcript: &str, seq: u64, end: &End) 
     )?;
     tx.execute(
         "UPDATE agent_runs
-         SET state = ?2, message = ?3, review = ?4, transcript = ?5, seq = ?6, ended_at = ?7
+         SET state = ?2, message = ?3, review = ?4, transcript = ?5, seq = ?6, ended_at = ?7,
+             asks = ?8
          WHERE id = ?1",
         params![
             run_id,
@@ -274,7 +324,8 @@ fn save_end(store: &Store, run_id: &str, transcript: &str, seq: u64, end: &End) 
             end.review,
             transcript,
             seq as i64,
-            now
+            now,
+            asks
         ],
     )?;
     if !end.ran {
@@ -303,6 +354,7 @@ impl Agents {
                 runs: HashMap::new(),
                 queues: Default::default(),
                 active: [0; 3],
+                choices: Choices::from(&Value::Null),
                 closing: false,
                 out,
             }),
@@ -314,6 +366,22 @@ impl Agents {
 
     fn lock(&self) -> MutexGuard<'_, Scheduler> {
         self.0.sched.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Follows the saved settings from here on. More room is used at once.
+    pub fn follow(&self, settings: &Value) {
+        let starters = {
+            let mut s = self.lock();
+            s.choices = Choices::from(settings);
+            let mut starters = s.promote(Lane::Build);
+            starters.extend(s.promote(Lane::Helper));
+            starters
+        };
+        start_all(starters);
+    }
+
+    pub fn choices(&self) -> Choices {
+        self.lock().choices
     }
 
     /// Held by whoever decides what becomes of undecided changes.
@@ -363,7 +431,7 @@ impl Agents {
             lead.helpers_started += 1;
         }
         let lane = about.lane;
-        let now = s.active[lane as usize] < lane.limit();
+        let now = s.has_place(&about);
         if now {
             s.active[lane as usize] += 1;
         } else {
@@ -671,13 +739,16 @@ impl Agents {
     /// Saves how a sealed run ended, then sends its last event and passes its
     /// place on. This is the only way a run ends.
     pub fn finish(&self, store: &Store, run_id: &str, mut end: End) {
-        let Some((transcript, seq)) = self.lock().runs.get(run_id).map(|l| {
+        let Some((transcript, seq, asks)) = self.lock().runs.get(run_id).map(|l| {
             let last = l.seq + l.questions.len() as u64 + 1;
-            (json!(l.transcript).to_string(), last)
+            let asks = l.about.lane != Lane::Ask
+                && end.state == "done"
+                && protocol::ends_with_question(&l.transcript);
+            (json!(l.transcript).to_string(), last, asks)
         }) else {
             return;
         };
-        let saved = patiently(|| save_end(store, run_id, &transcript, seq, &end));
+        let saved = patiently(|| save_end(store, run_id, &transcript, seq, asks, &end));
         if let Err(e) = saved {
             end.state = "failed";
             end.message = Some(format!("Nagi could not save how this ended. {e}"));

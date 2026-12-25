@@ -366,13 +366,18 @@ pub fn settings_load(store: State<'_, Store>) -> Result<Value> {
     preferences(&store)
 }
 #[tauri::command(async)]
-pub fn settings_save(store: State<'_, Store>, settings: Value) -> Result<()> {
+pub fn settings_save(
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+    settings: Value,
+) -> Result<()> {
     let raw = settings.to_string();
     validate(raw.as_bytes(), false)?;
     store.conn().execute(
         "INSERT OR REPLACE INTO settings VALUES('preferences',?)",
         [raw],
     )?;
+    agents.follow(&settings);
     Ok(())
 }
 #[cfg(test)]

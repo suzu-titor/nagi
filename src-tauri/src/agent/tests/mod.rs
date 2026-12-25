@@ -24,6 +24,8 @@ use std::{
 
 mod asking;
 mod helping;
+mod limits;
+mod marking;
 mod previewing;
 mod restarting;
 mod reviewing;
@@ -228,6 +230,7 @@ impl World {
                         Lane::Build
                     },
                     parent_thread_id: parent,
+                    at_once: None,
                 },
                 delegate::MAX_HELPERS_PER_LEAD,
             )
@@ -351,6 +354,7 @@ impl World {
     fn message(&self, text: &str) -> Message {
         Message {
             model: None,
+            effort: None,
             text: text.into(),
             prompt: text.into(),
             context: vec![],
@@ -370,6 +374,7 @@ impl World {
             continue_run_id: None,
             base: None,
             helpers: false,
+            helpers_at_once: None,
             program,
             own_exe: "nagi.exe".into(),
             project_root: self.root.clone(),

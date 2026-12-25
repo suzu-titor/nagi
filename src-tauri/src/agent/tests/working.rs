@@ -268,6 +268,7 @@ fn closing_nagi_starts_nothing_and_frees_whoever_waits() {
             parent_run_id: None,
             parent_thread_id: None,
             lane: Lane::Build,
+            at_once: None,
         };
         let now = w.agents.reserve(about, 6)?;
         let count = started.clone();
