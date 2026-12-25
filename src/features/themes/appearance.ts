@@ -33,12 +33,15 @@ export function mode(): Theme["base"] {
 
 export const look = (): Look => ({ ...(settings()?.look ?? LOOK), ...draftLook() });
 
-/** The theme the window wears. */
-export function shownTheme(): Theme {
+/** The theme the person has chosen for now. */
+export function chosenTheme(): Theme {
   const base = mode();
   const id = base === "dark" ? look().darkTheme : look().lightTheme;
-  return draftTheme() ?? themeFor(base, id, settings()?.customThemes ?? []);
+  return themeFor(base, id, settings()?.customThemes ?? []);
 }
+
+/** The theme the window wears: the chosen one, or the one being edited. */
+export const shownTheme = (): Theme => draftTheme() ?? chosenTheme();
 
 export const solidly = () => (settings()?.reduceTransparency ?? false) || systemSolid();
 
@@ -77,7 +80,8 @@ export function useAppearance(): void {
     const theme = shownTheme();
     const now = look();
     return {
-      id: theme.id,
+      // Editing changes the window as it goes. Only choosing a theme fades.
+      id: draftTheme() ? null : theme.id,
       base: theme.base,
       motion: now.motion,
       density: now.density,
@@ -89,6 +93,7 @@ export function useAppearance(): void {
   let apply = () => {};
   /** The theme on screen, once the settings have said what it is. */
   let shown: string | undefined;
+  let editing = false;
   createEffect(() => {
     const next = wanted();
     // The title bar continues whatever is at the top of the window.
@@ -115,8 +120,9 @@ export function useAppearance(): void {
       }).catch(() => {});
       setPainted((n) => n + 1);
     };
-    const changed = shown !== undefined && shown !== next.id;
-    if (settings()) shown = next.id;
+    const changed = !editing && next.id !== null && shown !== undefined && shown !== next.id;
+    editing = next.id === null;
+    if (settings() && next.id !== null) shown = next.id;
     if (changed) crossfade(() => apply());
     else apply();
   });

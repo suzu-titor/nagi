@@ -254,6 +254,12 @@
 .th-own-name .th-sheet i + i {
   display: none;
 }
+.th-own-name .th-sheet b {
+  width: 20px;
+}
+.th-own-name .th-sheet i {
+  width: 30px;
+}
 .th-own-name .th-button {
   width: 14px;
   height: 5px;
@@ -313,11 +319,13 @@
 .th-name-field input {
   flex: 1;
   max-width: 280px;
+  /* Room for the focus ring when the editor scrolls itself into view. */
+  scroll-margin: 8px;
 }
 .th-colours {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 8px 32px;
+  grid-template-columns: repeat(auto-fill, minmax(264px, 1fr));
+  gap: 8px 24px;
 }
 .th-colour label {
   flex: 1;
@@ -345,7 +353,7 @@
   border-radius: 50%;
 }
 .th-hex {
-  width: 88px;
+  width: 84px;
   font-family: var(--font-code);
   font-size: var(--text-s);
 }

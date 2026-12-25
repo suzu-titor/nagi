@@ -11,7 +11,7 @@ import {
 import { createStore, unwrap } from "solid-js/store";
 import { isHex, isLight, mix } from "../../lib/colour";
 import { COLOUR_NAMES, MAX_NAME, repairTheme, type Theme, type ThemeColors } from "../../lib/theme";
-import { Button, IconButton } from "../../ui";
+import { Button } from "../../ui";
 import { setDraftTheme } from "./appearance";
 
 const LABELS: Record<keyof ThemeColors, string> = {
@@ -21,11 +21,11 @@ const LABELS: Record<keyof ThemeColors, string> = {
   field: "Fields",
   raised: "Raised parts",
   ink: "Text",
-  accent: "Main buttons and switches",
-  onAccent: "Text on main buttons",
+  accent: "Buttons and switches",
+  onAccent: "Text on buttons",
   float: "Menus",
   floatInk: "Menu text",
-  page: "New tab and greeting",
+  page: "New tab, greeting",
 };
 
 /** A picker and the same value in letters, for typing or pasting a colour. */
@@ -187,11 +187,9 @@ export function ThemeEditor(props: {
         <Button kind="quiet" onClick={() => props.cancel()}>
           Cancel
         </Button>
-        <IconButton
-          icon="reload"
-          label="Undo all changes to this theme"
-          onClick={() => setDraft(structuredClone(unwrap(props.theme)))}
-        />
+        <Button kind="quiet" onClick={() => setDraft(structuredClone(unwrap(props.theme)))}>
+          Undo changes
+        </Button>
       </div>
     </form>
   );

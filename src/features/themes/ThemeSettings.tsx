@@ -4,7 +4,7 @@ import type { Theme } from "../../lib/theme";
 import { Button, Segmented } from "../../ui";
 import { Group, Row } from "../settings/parts";
 import { saveSettings } from "../shell/data";
-import { look, mode, shownTheme } from "./appearance";
+import { chosenTheme, look, mode, shownTheme } from "./appearance";
 import {
   chooseTheme,
   copyOf,
@@ -148,15 +148,15 @@ export function ThemeSettings() {
           <Button
             icon="edit"
             disabled={editing() !== null}
-            onClick={() => edit(copyOf(shownTheme()))}
+            onClick={() => edit(copyOf(chosenTheme()))}
           >
-            Make your own from {shownTheme().name}
+            Make your own from {chosenTheme().name}
           </Button>
           <Button icon="folder" onClick={() => void report(importTheme)}>
             Import a theme
           </Button>
-          <Button kind="quiet" onClick={() => void report(() => exportTheme(shownTheme()))}>
-            Export {shownTheme().name}
+          <Button kind="quiet" onClick={() => void report(() => exportTheme(chosenTheme()))}>
+            Export {chosenTheme().name}
           </Button>
         </div>
         <Show when={outcome()}>

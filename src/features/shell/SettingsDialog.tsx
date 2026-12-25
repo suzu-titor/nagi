@@ -242,8 +242,10 @@ export function SettingsDialog(props: { open: boolean; onClose: () => void }) {
         <Show when={settings()}>
           {(s) => (
             <>
-              <ThemeSettings />
-              <LookSettings />
+              <div style={{ "margin-bottom": "30px" }}>
+                <ThemeSettings />
+                <LookSettings />
+              </div>
               <Content settings={s()} edit={setEdit} />
             </>
           )}
