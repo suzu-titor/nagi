@@ -138,6 +138,8 @@
   box-shadow: var(--lift-small);
 }
 .ui-segmented[data-look="float"] {
+  /* Large text gets a second row and not a cut word. */
+  flex-wrap: wrap;
   width: 100%;
   padding: 3px;
   border-radius: 18px;
@@ -145,7 +147,7 @@
 }
 .ui-segmented[data-look="float"] button {
   flex: 1 1 auto;
-  height: 28px;
+  min-height: 28px;
   padding: 0 6px;
   border-radius: 15px;
   color: var(--float-ink-2);
@@ -431,7 +433,9 @@
   overflow: auto;
   padding: 6px 6px 10px;
   scrollbar-color: color-mix(in srgb, var(--float-ink) 45%, transparent) transparent;
-  /* Fades the last rows while there is more below. */
+}
+/* Whatever is cut off at the foot fades out while there is more below. */
+:is(.ui-palette-list, .cv-ask pre, .nb-places, .pa-rows) {
   mask-image: linear-gradient(#000 calc(100% - var(--more-below)), transparent);
   /* Longhand: the minifier folds a shorthand and its timeline into something browsers reject. */
   animation-name: more-below;
@@ -562,7 +566,7 @@
 }
 /* The caret already shows the place, so the ring is thin. */
 :where(input:not([type="checkbox"], [type="radio"]), textarea):focus-visible {
-  outline: 1px solid var(--focus);
+  outline: 1px solid var(--typing);
   outline-offset: -1px;
 }
 /* A field that stands by itself. One inside a larger box leaves the ring to the box. */
@@ -590,7 +594,17 @@
     no-repeat;
 }
 
-/* Checkboxes and radio buttons */
+/*
+ * Checkboxes and radio buttons. Where being ticked is the usual state, a column of solid
+ * boxes would outweigh the one dark button, so there the tick is ink on a quiet fill.
+ */
+:is(.diff[data-choose], .cv-terms, .cv-check) {
+  --check: var(--fill);
+  --check-over: var(--fill-hover);
+  --check-edge: var(--control-line);
+  --check-edge-over: var(--ink-2);
+  --check-ink: var(--ink);
+}
 :where([type="checkbox"]:not(.ui-switch), [type="radio"]) {
   flex: none;
   display: inline-grid;
@@ -615,15 +629,15 @@
   :checked,
   [type="checkbox"]:indeterminate
 ):enabled {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--check-edge, var(--accent));
+  background: var(--check, var(--accent));
 }
 :where([type="checkbox"]:not(.ui-switch), [type="radio"]):is(
   :checked,
   [type="checkbox"]:indeterminate
 ):hover:enabled {
-  border-color: var(--accent-hover);
-  background: var(--accent-hover);
+  border-color: var(--check-edge-over, var(--accent-hover));
+  background: var(--check-over, var(--accent-hover));
 }
 :where([type="checkbox"]:not(.ui-switch), [type="radio"]):focus-visible {
   outline-offset: 2px;
@@ -632,7 +646,7 @@
   content: "";
   width: 10px;
   height: 10px;
-  background: var(--on-accent);
+  background: var(--check-ink, var(--on-accent));
   clip-path: var(--tick);
 }
 :where([type="checkbox"]:not(.ui-switch)):indeterminate::before {
@@ -640,7 +654,7 @@
   width: 8px;
   height: 2px;
   border-radius: 1px;
-  background: var(--on-accent);
+  background: var(--check-ink, var(--on-accent));
   clip-path: none;
 }
 :where([type="radio"]):checked::before {

@@ -94,7 +94,7 @@
   border-radius: 18px 18px 6px;
   corner-shape: var(--curve);
   background: var(--said);
-  font: 15px / 1.55 var(--font-ui);
+  font: var(--read-weight) 15px / 1.55 var(--font-ui);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   -webkit-user-select: text;
@@ -179,6 +179,26 @@
 .cv-state {
   margin: 12px 0 0;
   color: var(--ink-3);
+}
+/* The ring that a helper has, so a word that stands still is not all there is. */
+.cv-state[data-turning]::before {
+  content: "";
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 8px;
+  border: 1.5px solid;
+  border-top-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: cv-turn 0.9s linear infinite;
+}
+/* A helper right above already turns. Said twice it is noise, so it is only read out. */
+.cv-helpers:has(.cv-glyph[data-shape="turning"]) + .cv-state[data-turning] {
+  height: 1px;
+  margin-bottom: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* Sources: serif, because the words are the page's */
@@ -385,7 +405,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cv-glyph[data-shape="turning"] {
+  .cv-glyph[data-shape="turning"],
+  .cv-state[data-turning]::before {
     animation: none;
   }
 }
@@ -498,6 +519,8 @@
 .cv-proposal [data-decide] {
   position: sticky;
   bottom: 0;
+  /* Above the file rows, which stick to the top while they are open. */
+  z-index: 2;
   margin-top: 4px;
   padding: 10px 0;
   background: var(--surface);
@@ -539,8 +562,8 @@
   box-shadow: var(--lift);
 }
 .cv-box:has(> textarea:focus-visible) {
-  outline: 1px solid var(--focus);
-  outline-offset: 0;
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
   box-shadow: var(--halo), var(--lift);
 }
 .cv-composer[data-over] .cv-box {
@@ -554,7 +577,7 @@
   border: 0;
   outline: 0;
   background: none;
-  font: 15px / 1.5 var(--font-ui);
+  font: var(--read-weight) 15px / 1.5 var(--font-ui);
   resize: none;
 }
 .cv[data-compact] .cv-box > textarea {
@@ -647,6 +670,18 @@
   min-height: 24px;
   color: var(--ink-2);
 }
+/* Among words, what can be pressed stands out from what is only said. In a sentence it has a line. */
+.cv-terms :is(span > .cv-link, .cv-exact:not(:only-child)) {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.cv-terms span > .cv-link {
+  text-decoration-color: var(--control-line);
+}
+.cv-terms .cv-link.cv-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
 .cv-check {
   margin: 4px;
   font-size: var(--text-s);
@@ -710,6 +745,9 @@
   padding: 0 2px 0 8px;
   border-radius: inherit;
 }
+.cv-chip small:empty {
+  display: none;
+}
 .cv-chip span {
   max-width: 200px;
   overflow: hidden;
@@ -768,7 +806,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cv-exact {
+/* Alone it stands under Send. Among other words it starts where they do. */
+.cv-exact:only-child {
   margin-left: auto;
 }
 .cv-paste {

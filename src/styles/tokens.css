@@ -38,9 +38,11 @@
 
   /*
    * Where the keyboard is: a 2px ring of --focus. What is being typed in already has a
-   * caret, so it gets a 1px line of --focus and a soft 4px --halo around it.
+   * caret, so it gets a soft 4px --halo and, just inside its edge, a 1px line of --typing,
+   * the lightest that still makes 3:1.
    */
   --focus: rgb(24 24 24 / 0.55);
+  --typing: rgb(24 24 24 / 0.475);
   --halo: 0 0 0 4px rgb(24 24 24 / 0.08);
 
   /*
@@ -130,7 +132,8 @@
   --text-m: 13px;
   --text-l: 15px;
   /* Replies and notes, which are read rather than scanned. */
-  --read: 15px / 1.65 var(--font-ui);
+  --read-weight: 400;
+  --read: var(--read-weight) 15px / 1.65 var(--font-ui);
   --space: 4px;
   /*
    * Radii by role. An inner radius is the outer one less the padding between them, so a menu
@@ -176,6 +179,7 @@
   --selected: rgb(255 255 255 / 0.1);
   --selection: rgb(255 255 255 / 0.22);
   --focus: rgb(232 232 232 / 0.55);
+  --typing: rgb(232 232 232 / 0.42);
   --halo: 0 0 0 4px rgb(232 232 232 / 0.1);
   --lift-small: inset 0 0.5px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.2);
   --lift: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 6px 20px rgb(0 0 0 / 0.16);
@@ -183,6 +187,8 @@
   --marked-ink: #fff6d9;
   --marked-edge: #d9b54a;
   --said: #2b2b2a;
+  /* Light letters on a dark page spread, so the same weight reads heavier. */
+  --read-weight: 360;
   --paper-edge: #b9b5aa;
   --paper-line: #7d796f;
   --book-shadow: 0 1px 1px rgb(0 0 0 / 0.5), 0 3px 6px rgb(0 0 0 / 0.35);

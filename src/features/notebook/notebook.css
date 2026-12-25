@@ -247,9 +247,25 @@
   font-family: var(--font-code);
   font-variant-ligatures: none;
 }
-.nb-bullet {
+/*
+ * The same 20px as a list in the reading view, made of the mark and the space after it.
+ * A nested list keeps its own spaces in front.
+ */
+.nb-editor .nb-item {
+  --hang: calc(20px + var(--in) * 0.28em);
+  padding-left: var(--hang);
+  text-indent: calc(var(--hang) * -1);
+}
+.nb-item > * {
+  text-indent: 0;
+}
+:is(.nb-bullet, .nb-mark) {
   display: inline-block;
+  min-width: calc(20px - 0.28em);
   color: var(--ink-3);
+  text-align: center;
+}
+.nb-bullet {
   font-weight: 600;
 }
 .nb-link {
@@ -303,8 +319,7 @@
 .nb-proposal > header {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 2px 10px;
   margin-bottom: 10px;
   font-size: var(--text-m);
 }
@@ -312,12 +327,21 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-/* Who wrote it, beside its title. */
+/* Who wrote it, beside its title. A name is never broken: the title gives way. */
 .nb-from {
-  flex: 1;
-  margin-left: -6px;
+  flex: 1 0 auto;
   color: var(--ink-3);
   font-size: var(--text-s);
+  white-space: nowrap;
+}
+/* In a side panel the title has the first line to itself. */
+@container (max-width: 480px) {
+  .nb-proposal > header {
+    flex-wrap: wrap;
+  }
+  .nb-proposal > header b {
+    flex: 1 0 100%;
+  }
 }
 .nb-quiet {
   flex: none;
@@ -515,8 +539,12 @@ li[data-showing] blockquote span {
   margin: 0;
   overflow: hidden;
   color: var(--float-ink-2);
-  font: 400 var(--text-m) / 1.45 var(--font-serif);
+  font-style: normal;
   text-overflow: ellipsis;
+}
+/* What a page says, beside the number of its source. */
+.nb-menu [data-number] ~ .cm-completionDetail {
+  font-family: var(--font-serif);
 }
 .nb-menu-lead {
   flex: none;
@@ -579,7 +607,7 @@ li[data-showing] blockquote span {
   outline: 2px solid var(--float-focus);
   outline-offset: -2px;
 }
-/* Who gets it, before it is sent. */
+/* Who gets it, before it is sent. In a side panel it is a caption under the first word. */
 .nb-bar-to {
   align-self: center;
   margin-left: auto;
@@ -587,6 +615,13 @@ li[data-showing] blockquote span {
   color: var(--float-ink-2);
   font-size: var(--text-s);
   white-space: nowrap;
+}
+@container (max-width: 480px) {
+  .nb-bar-to {
+    flex: 1 0 100%;
+    margin: 0;
+    padding: 0 9px 4px;
+  }
 }
 .nb-bar[data-asking] {
   width: min(520px, calc(100cqi - 16px));

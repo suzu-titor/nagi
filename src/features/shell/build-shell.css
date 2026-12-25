@@ -23,10 +23,13 @@
 .bw-head {
   flex: none;
   display: flex;
+  /* Large text gives the tools a row of their own, so none of them is cut off. */
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 9px;
+  align-content: center;
+  gap: 4px 8px;
+  min-height: 48px;
+  padding: 4px 9px;
 }
 .bw[data-narrow] .bw-head {
   padding-left: 18px;
@@ -38,8 +41,9 @@
   align-items: baseline;
   /* One line high. What does not fit beside a long title wraps out of sight, whole. */
   gap: 24px 8px;
-  height: 26px;
-  min-width: 0;
+  height: max(26px, 1lh + 7px);
+  /* Always enough of the name to know it by. */
+  min-width: 112px;
   overflow: clip;
   overflow-clip-margin: 5px;
 }
@@ -90,15 +94,23 @@ button.bw-title:hover {
   flex: none;
 }
 .bw-end {
-  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   margin-left: auto;
 }
+/* Scrolls when even a whole row is too short, so More never leaves the window. */
 .bw-tools {
   display: flex;
   gap: 2px;
+  min-width: 0;
+  /* Room for focus rings, which the scrolling edge would cut off. */
+  margin: -4px;
+  padding: 4px;
+  overflow: auto hidden;
+  scroll-padding: 4px;
+  scrollbar-width: none;
 }
 .bw-tools button {
   display: flex;
@@ -205,9 +217,9 @@ button.bw-title:hover {
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 32px;
+  min-height: 32px;
   margin-bottom: 8px;
-  padding: 0 8px;
+  padding: 4px 8px;
   border-radius: var(--radius-s);
   font-weight: 500;
   text-align: left;
@@ -236,13 +248,24 @@ button.bw-title:hover {
   flex: none;
 }
 .bw-threads .sb-row[data-two] {
-  height: 48px;
+  height: auto;
+  min-height: 48px;
 }
+/* The text of every row starts where it does beside an icon, and only the project stands out. */
 .bw-threads .sb-row-main {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   gap: 1px;
+  padding-left: 33px;
+}
+.bw-threads .sb-row[data-two] .sb-row-main {
+  align-self: stretch;
+  height: auto;
+  padding-block: 5px;
+}
+.bw-threads .sb-empty {
+  padding-left: 33px;
 }
 .bw-row-title,
 .bw-row-state {
@@ -269,7 +292,7 @@ button.bw-title:hover {
 }
 .bw-threads .bw-rename {
   flex: 1;
-  margin: 0 2px;
+  margin: 0 2px 0 26px;
 }
 .bw-projects {
   flex: none;

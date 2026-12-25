@@ -52,19 +52,23 @@ const ANSWER: Record<ApprovalAnswer, string> = {
 function Answers(props: { questions: AgentApproval[] }) {
   const count = (answer: ApprovalAnswer) =>
     props.questions.filter((q) => q.answer === answer).length;
-  const summary = () =>
-    [
-      count("allowed") && `you allowed ${count("allowed")}`,
-      count("refused") && `didn't allow ${count("refused")}`,
-      count("expired") && `${count("expired")} ended before you answered`,
-    ]
+  /** "You allowed 2 requests, didn't allow 1". Only the first number says of what. */
+  const summary = () => {
+    const [yes, no, late] = [count("allowed"), count("refused"), count("expired")];
+    const said = [
+      yes && `You allowed ${yes}`,
+      no && `${yes ? "didn't" : "You didn't"} allow ${no}`,
+      late && `${late} ended before you answered`,
+    ];
+    return said
       .filter(Boolean)
-      .join(", ");
+      .join(", ")
+      .replace(/\d+/, (n) => `${n} ${n === "1" ? "request" : "requests"}`);
+  };
   return (
     <details class="cv-work">
       <summary>
         <Icon name="right" size={12} />
-        {props.questions.length === 1 ? "1 request" : `${props.questions.length} requests`}:{" "}
         {summary()}
       </summary>
       <ol>

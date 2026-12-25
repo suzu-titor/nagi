@@ -124,6 +124,36 @@ describe("a reply", () => {
     expect(steps.open).toBe(true);
     expect(container.querySelector("a.md-cite")?.hasAttribute("data-open")).toBe(true);
   });
+
+  it("says what was allowed, and names a helper's task in quotes and a command in code", () => {
+    const answered = (requestId: string, answer: AgentApproval["answer"]): AgentApproval => ({
+      ...{ requestId, name: "Bash", detail: requestId, answer, askedAt: 1 },
+    });
+    const shown = (...answers: AgentApproval["answer"][]) => {
+      const { container, unmount } = render(() => (
+        <Reply
+          run={run("r1", {
+            approvals: answers.map((answer, i) => answered(`q${i}`, answer)),
+            transcript: [
+              { kind: "tool", name: "mcp__nagi__delegate", detail: "Edge cases" },
+              { kind: "tool", name: "Bash", detail: "pnpm test" },
+            ],
+          })}
+          onOpenUrl={() => {}}
+        />
+      ));
+      const text = container.textContent;
+      expect(container.querySelector("li q")?.textContent).toBe("Edge cases");
+      expect(container.querySelector("li code")?.textContent).toBe("pnpm test");
+      unmount();
+      return text;
+    };
+    expect(shown("allowed")).toContain("You allowed 1 request");
+    expect(shown("refused", "refused")).toContain("You didn't allow 2 requests");
+    expect(shown("allowed", "allowed", "refused", "expired")).toContain(
+      "You allowed 2 requests, didn't allow 1, 1 ended before you answered",
+    );
+  });
 });
 
 describe("proposed changes", () => {

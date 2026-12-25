@@ -95,7 +95,11 @@ export function RunView(props: {
       </Show>
 
       <Show when={active() || props.run.state !== "done" || props.run.message}>
-        <p class="cv-state" role="status" data-active={active() ? "" : undefined}>
+        <p
+          class="cv-state"
+          role="status"
+          data-turning={props.run.state === "running" ? "" : undefined}
+        >
           {STATE[props.run.state]}
           <Show when={props.run.message}>. {props.run.message}</Show>
         </p>
