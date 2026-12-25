@@ -1,7 +1,7 @@
 //! The Win32 half. Everything here runs on the window's thread.
 
 use super::{
-    client_area, emit, part_at, Area, Bar, Caption, FrameState, Hidden, Part, WindowAction,
+    client_area, corners, emit, part_at, Area, Bar, Caption, FrameState, Hidden, Part, WindowAction,
 };
 use std::cell::Cell;
 use windows::{
@@ -422,6 +422,7 @@ unsafe extern "system" fn frame_proc(
             let _ = PostMessageW(Some(hwnd), REPLACE, WPARAM(0), LPARAM(0));
         }
         REPLACE => {
+            corners::raise();
             place(hwnd);
             return LRESULT(0);
         }

@@ -112,9 +112,6 @@
   border-radius: 0;
   box-shadow: none;
 }
-.sh[data-page-fullscreen] .sh-half[data-page] > .sh-half-body:first-child {
-  padding: 0;
-}
 
 @media (forced-colors: active) {
   .ui-caption button:is(:hover, [data-hover]) {

@@ -4,6 +4,7 @@ import { call } from "../../lib/ipc";
 import { Button } from "../../ui";
 import { settling } from "../../ui/motion";
 import "./browser.css";
+import { roundPage, sheetAround } from "./corners";
 
 // Keep a previous mount's delayed hide ahead of a replacement mount's show.
 const pending = new Map<string, Promise<void>>();
@@ -75,7 +76,8 @@ export function BrowserPane(props: { tabId: string }) {
       const covered = overlays() > 0;
       const show =
         !covered && !document.hidden && !error() && width >= 1 && height >= 1 && x >= 0 && y >= 0;
-      const key = [x, y, width, height, devicePixelRatio].join(",");
+      const sheet = show ? sheetAround(pane) : null;
+      const key = [x, y, width, height, devicePixelRatio, JSON.stringify(sheet)].join(",");
       if (show === visible && (!show || last === key)) return;
       // A panel is still on its way out: the page grows once it has gone.
       if (show && visible && settling()) return;
@@ -87,12 +89,14 @@ export function BrowserPane(props: { tabId: string }) {
             const png = await call("browser_snapshot", { id }).catch(() => null);
             if (!disposed) setSnapshot(png);
           }
+          await roundPage(id, null);
           await call("browser_hide", { id });
         } else {
           await call(visible ? "browser_set_bounds" : "browser_show", {
             id,
             bounds: { x, y, width, height },
           });
+          await roundPage(id, sheet);
           if (!disposed) setSnapshot(null);
         }
         visible = show;
@@ -122,11 +126,15 @@ export function BrowserPane(props: { tabId: string }) {
       error();
       wake();
     });
+    // A change of theme or corners moves nothing, but the page's corners follow it.
+    const themed = new MutationObserver(wake);
+    themed.observe(document.documentElement, { attributes: true });
     // A slow safety net for moves that no event reports.
     const timer = setInterval(wake, 500);
     const visibility = () => {
       if (document.hidden) {
         void queue(id, async () => {
+          await roundPage(id, null);
           await call("browser_hide", { id });
           visible = false;
         }).catch(() => {});
@@ -140,10 +148,12 @@ export function BrowserPane(props: { tabId: string }) {
       cancelAnimationFrame(frame);
       clearInterval(timer);
       observer.disconnect();
+      themed.disconnect();
       window.removeEventListener("resize", wake);
       document.removeEventListener("transitionend", wake);
       document.removeEventListener("visibilitychange", visibility);
       void queue(id, async () => {
+        await roundPage(id, null);
         await call("browser_hide", { id });
       }).catch(() => {});
     });

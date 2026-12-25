@@ -97,13 +97,9 @@
   border-radius: inherit;
   corner-shape: inherit;
 }
-/* A native page is always square, so it is inset just enough to stay inside the bend. */
+/* A native page is square; the core rounds its corners to the sheet's. */
 .sh-half[data-page] {
   background: light-dark(var(--raised), var(--chrome));
-}
-.sh-half[data-page] > .sh-half-body:first-child {
-  padding: min(var(--page-inset), max(var(--left), var(--right)))
-    min(var(--page-inset), var(--right)) 0 min(var(--page-inset), var(--left));
 }
 .sh-half-bar,
 .sh-panel-bar {

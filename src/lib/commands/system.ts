@@ -12,6 +12,17 @@ export interface FrameState {
   focused: boolean;
 }
 
+/** The sheet's corners over a page, as they are styled. */
+export interface Sheet {
+  /** Radius of the top corners in CSS pixels. */
+  left: number;
+  right: number;
+  /** The power of the curve: 2 is a circle's. */
+  exponent: number;
+  /** What lies behind the sheet, as #rrggbb. */
+  color: string;
+}
+
 export interface SystemCommands {
   /** The size of one caption button on screen, in physical pixels. */
   frame_buttons: [{ width: number; height: number }, null];
@@ -22,6 +33,8 @@ export interface SystemCommands {
   frame_fullscreen: [{ on: boolean }, null];
   /** Asks a tab's page to leave its own fullscreen. */
   frame_end_page_fullscreen: [{ id: string }, null];
+  /** Rounds a page's top corners as its sheet is, or with no sheet squares them. */
+  frame_corners: [{ id: string; sheet: Sheet | null }, null];
 }
 
 export interface SystemEvents {

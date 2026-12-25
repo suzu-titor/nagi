@@ -1,13 +1,14 @@
 # Asks the real window of one process about its frame, and acts on it the way Windows does.
 # Prints one line of JSON. Coordinates are physical pixels of the window's client area.
-#   info    rectangles, styles, scale, and whether it is maximized or minimized
+#   info    rectangles, styles, scale, whether it is maximized or minimized, and where the
+#           page corners are
 #   hit     what WM_NCHITTEST answers at each point, following HTTRANSPARENT as Windows does
 #   place   move and size it without activating it; top keeps it above other windows
 #   sys     a system command, such as maximize
 #   post    a non-client mouse message to whatever is at a point
 #   mouse   real pointer input; only used when nobody is at the computer
 #   keys    a real key chord; only used when nobody is at the computer
-#   shot    a picture of the window as it is on screen
+#   shot    a picture of the screen where the window is, only while it is in front
 #   idle    milliseconds since the last input of any kind
 param(
   [Parameter(Mandatory)][int]$ProcessId,
@@ -116,6 +117,13 @@ public static class NagiFrame {
       overlay = "{\"visible\":" + (IsWindowVisible(child) ? "true" : "false") + ",\"rect\":" + Box(r) + "}";
       break;
     }
+    var corners = new List<string>();
+    for (var child = GetWindow(window, 5); child != IntPtr.Zero; child = GetWindow(child, 2)) {
+      if (ClassName(child) != "NAGI_CORNER" || !IsWindowVisible(child)) continue;
+      Rect r;
+      GetWindowRect(child, out r);
+      corners.Add(Box(new Rect { Left = r.Left - origin.X, Top = r.Top - origin.Y, Right = r.Right - origin.X, Bottom = r.Bottom - origin.Y }));
+    }
     var title = new StringBuilder(64);
     GetWindowTextW(window, title, title.Capacity);
     return "{\"window\":" + Box(outer) + ",\"client\":" + Box(screen) + ",\"frame\":" + Box(frame) +
@@ -123,7 +131,7 @@ public static class NagiFrame {
       ",\"style\":" + GetWindowLongPtr(window, -16).ToInt64() + ",\"dpi\":" + GetDpiForWindow(window) +
       ",\"maximized\":" + (IsZoomed(window) ? "true" : "false") + ",\"minimized\":" + (IsIconic(window) ? "true" : "false") +
       ",\"foreground\":" + (GetForegroundWindow() == window ? "true" : "false") +
-      ",\"title\":\"" + title + "\",\"overlay\":" + overlay + "}";
+      ",\"title\":\"" + title + "\",\"overlay\":" + overlay + ",\"corners\":[" + string.Join(",", corners.ToArray()) + "]}";
   }
 
   // The window that would get the pointer at a screen point, among this window and its children.
@@ -233,6 +241,8 @@ public static class NagiFrame {
   }
 
   public static void Shot(IntPtr window, string file, int margin) {
+    // This reads the screen: never when something else is in front of the window.
+    if (GetForegroundWindow() != window) return;
     Rect frame;
     DwmGetWindowAttribute(window, 9, out frame, Marshal.SizeOf(typeof(Rect)));
     var width = frame.Right - frame.Left + margin * 2;

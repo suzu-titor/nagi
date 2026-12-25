@@ -218,6 +218,7 @@ pub fn run() {
             frame::frame_menu,
             frame::frame_fullscreen,
             frame::frame_end_page_fullscreen,
+            frame::frame_corners,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.

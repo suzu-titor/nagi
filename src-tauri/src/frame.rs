@@ -14,6 +14,8 @@ use std::{cell::Cell, sync::OnceLock};
 use tauri::{AppHandle, Emitter, Manager, Window};
 
 #[cfg(windows)]
+mod corners;
+#[cfg(windows)]
 mod native;
 
 /// Caption buttons at 100% scale, in pixels. The interface says what they are on screen.
@@ -232,6 +234,106 @@ pub fn frame_end_page_fullscreen(app: AppHandle, id: String) {
     }
 }
 
+/// One corner window: where it goes in the window, in physical pixels, and what it paints.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Corner {
+    pub x: i32,
+    pub y: i32,
+    pub size: i32,
+    pub right: bool,
+    pub exponent: f64,
+    pub color: [u8; 3],
+}
+
+/// The sheet's corners over a page, as the interface styles them.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sheet {
+    /// Radius of the top corners in CSS pixels. Zero is a square corner.
+    pub left: f64,
+    pub right: f64,
+    /// The power of the curve: 2 is a circle's.
+    pub exponent: f64,
+    /// What lies behind the sheet, as `#rrggbb`.
+    pub color: String,
+}
+
+fn color(hex: &str) -> Option<[u8; 3]> {
+    let digits = hex.strip_prefix('#').filter(|d| d.len() == 6)?;
+    let value = u32::from_str_radix(digits, 16).ok()?;
+    let [_, r, g, b] = value.to_be_bytes();
+    Some([r, g, b])
+}
+
+/// Where a page's corners go. `page` is its left, top and width in physical pixels.
+pub fn corners(page: (i32, i32, i32), sheet: &Sheet, scale: f64) -> Vec<Corner> {
+    let (x, y, width) = page;
+    let Some(color) = color(&sheet.color) else {
+        return Vec::new();
+    };
+    let exponent = sheet.exponent.clamp(0.5, 16.0);
+    [(sheet.left, false), (sheet.right, true)]
+        .into_iter()
+        .filter_map(|(radius, right)| {
+            let size = ((radius.clamp(0.0, 64.0) * scale).round() as i32).min(width / 2);
+            (size > 0).then_some(Corner {
+                x: if right { x + width - size } else { x },
+                y,
+                size,
+                right,
+                exponent,
+                color,
+            })
+        })
+        .collect()
+}
+
+/// How much of each pixel of a top left corner lies outside the curve, row by row.
+pub fn corner_alpha(size: i32, exponent: f64) -> Vec<u8> {
+    const SAMPLES: i32 = 4;
+    let radius = f64::from(size);
+    let outside = |x: i32, y: i32| {
+        let mut count = 0;
+        for i in 0..SAMPLES {
+            for j in 0..SAMPLES {
+                // Measured from the centre of the curve towards the corner.
+                let at = |v: i32, n: i32| {
+                    1.0 - (f64::from(v) + (f64::from(n) + 0.5) / f64::from(SAMPLES)) / radius
+                };
+                if at(x, i).powf(exponent) + at(y, j).powf(exponent) > 1.0 {
+                    count += 1;
+                }
+            }
+        }
+        (count * 255 / (SAMPLES * SAMPLES)) as u8
+    };
+    (0..size)
+        .flat_map(|y| (0..size).map(move |x| (x, y)))
+        .map(|(x, y)| outside(x, y))
+        .collect()
+}
+
+/// Rounds the top corners of a page as its sheet is rounded, or squares them again.
+#[tauri::command(async)]
+pub fn frame_corners(app: AppHandle, id: String, sheet: Option<Sheet>) {
+    let Some(window) = main_window(&app) else {
+        return;
+    };
+    // Read from the page itself, so the corners can never be a pixel out.
+    let places = sheet
+        .zip(app.get_webview(&format!("tab-{id}")))
+        .and_then(|(sheet, page)| {
+            let scale = window.scale_factor().ok()?;
+            let bounds = page.bounds().ok()?;
+            let at = bounds.position.to_physical::<i32>(scale);
+            let size = bounds.size.to_physical::<i32>(scale);
+            Some(corners((at.x, at.y, size.width), &sheet, scale))
+        })
+        .unwrap_or_default();
+    #[cfg(windows)]
+    on_window(&app, move |hwnd| corners::set(hwnd, id, &places));
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PageFullscreen {
@@ -350,6 +452,62 @@ mod tests {
             );
             assert_eq!(part_at(0, 0, full), None, "{scale}");
         }
+    }
+
+    #[test]
+    fn a_corner_paints_outside_the_curve_and_nothing_inside_it() {
+        for scale in SCALES {
+            let size = (20.0 * scale).round() as i32;
+            let alpha = corner_alpha(size, 2.0);
+            let at = |x: i32, y: i32| alpha[(y * size + x) as usize];
+            assert_eq!(at(0, 0), 255, "{scale}");
+            assert_eq!(at(size - 1, size - 1), 0, "{scale}");
+            assert_eq!(at(size - 1, 0), 0, "the curve meets the top edge, {scale}");
+            assert!(
+                alpha.iter().any(|a| (1..255).contains(a)),
+                "soft edge, {scale}"
+            );
+            for y in 0..size {
+                for x in 0..size {
+                    assert_eq!(at(x, y), at(y, x), "the same both ways");
+                    assert!(x == 0 || at(x, y) <= at(x - 1, y), "fades inwards");
+                }
+            }
+            // A fuller curve leaves less to paint.
+            let painted = |a: &[u8]| a.iter().map(|&v| u32::from(v)).sum::<u32>();
+            assert!(
+                painted(&corner_alpha(size, 2.639)) < painted(&alpha),
+                "{scale}"
+            );
+        }
+    }
+
+    #[test]
+    fn corners_sit_on_the_pages_top_corners_at_every_scale() {
+        let sheet = Sheet {
+            left: 20.0,
+            right: 0.0,
+            exponent: 2.0,
+            color: "#e4e4e2".into(),
+        };
+        for scale in SCALES {
+            let placed = corners((300, 55, 900), &sheet, scale);
+            assert_eq!(placed.len(), 1, "a square corner needs no window");
+            let size = (20.0 * scale).round() as i32;
+            assert_eq!((placed[0].x, placed[0].y, placed[0].size), (300, 55, size));
+            assert_eq!(placed[0].color, [0xe4, 0xe4, 0xe2]);
+            let both = Sheet {
+                right: 20.0,
+                ..sheet.clone()
+            };
+            let placed = corners((300, 55, 900), &both, scale);
+            assert_eq!(placed[1].x + placed[1].size, 1200);
+        }
+        let wrong = Sheet {
+            color: "red".into(),
+            ..sheet
+        };
+        assert!(corners((0, 0, 900), &wrong, 1.0).is_empty());
     }
 
     const fn area(left: i32, top: i32, right: i32, bottom: i32) -> Area {

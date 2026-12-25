@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -211,6 +212,57 @@ for (const scale of [1, 1.25, 1.5, 2]) {
     assert.deepEqual(w.app.errors, []);
   });
 }
+
+test("a page's top corners are rounded to its sheet", { timeout: 240_000 }, async (t) => {
+  const server = createServer((_, response) => {
+    response.setHeader("content-type", "text/html");
+    response.end('<!doctype html><title>Red</title><body style="margin:0;background:#c33">');
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => server.close());
+  const w = await start(t);
+  const { ui } = w.app;
+  await ui.getByRole("button", { name: "Try a sample project" }).click();
+  await ui.locator("#nagi-address").fill(`http://127.0.0.1:${server.address().port}/`);
+  await ui.locator("#nagi-address").press("Enter");
+
+  const count = (n, what) =>
+    until(() => {
+      const { corners } = w.info();
+      return corners.length === n && corners;
+    }, what);
+  /** Where the page is, in physical pixels. */
+  const page = () =>
+    ui.evaluate(() => {
+      const box = document.querySelector(".browser-pane").getBoundingClientRect();
+      const px = (v) => Math.round(v * devicePixelRatio);
+      return { left: px(box.left), top: px(box.top), right: px(box.right) };
+    });
+  const radius = Math.round(20 * w.dpr);
+  const near = (a, b) => assert.ok(Math.abs(a - b) <= 1, `${a} is not at ${b}`);
+
+  const [beside] = await count(1, "one corner beside the sidebar");
+  const at = await page();
+  near(beside[0], at.left);
+  near(beside[1], at.top);
+  assert.deepEqual([beside[2] - beside[0], beside[3] - beside[1]], [radius, radius]);
+
+  await ui.getByRole("button", { name: "Ask Nagi" }).click();
+  const both = await count(2, "a corner on each side of a page between two panels");
+  await sleep(600);
+  near(Math.max(...both.map((corner) => corner[2])), (await page()).right);
+
+  await ui.getByRole("button", { name: "Split view" }).click();
+  await count(0, "square corners under a bar");
+  await ui.getByRole("button", { name: "Close split view" }).first().click();
+  await count(2, "the corners to come back");
+
+  await ui.keyboard.press("Control+k");
+  await count(0, "no corners while the page is put away");
+  await ui.keyboard.press("Escape");
+  await count(2, "the corners to come back with the page");
+  await ui.screenshot({ path: join(output, "corners.png") });
+});
 
 test("real input: drag, double-click and Snap with the arrows", { timeout: 240_000 }, async (t) => {
   if (process.env.NAGI_REAL_INPUT !== "1") {
