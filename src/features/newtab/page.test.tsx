@@ -2,6 +2,7 @@
 /** What a person does on the new tab page: change it, undo it, and write in it. */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setSettings, settings, setWorkspace } from "../../lib/app-state";
 import type { Settings } from "../../lib/contracts";
@@ -11,6 +12,7 @@ import { ToastHost } from "../../ui";
 import type { ShellController } from "../shell/controller";
 import { NewTab } from "./NewTab";
 import { NewTabSettings } from "./NewTabSettings";
+import { searchFieldFor } from "./search-field";
 import { tasks } from "./widgets/Tasks";
 
 let saved: Settings[] = [];
@@ -73,6 +75,23 @@ describe("the page as it is first seen", () => {
     ).toBeTruthy();
     expect(screen.getByRole("list", { name: "Favourite sites" })).toBeTruthy();
     expect(screen.queryByRole("complementary", { name: "Customize new tab" })).toBeNull();
+  });
+});
+
+describe("going from one new tab to another", () => {
+  it("gives each its own search field, known by its tab", async () => {
+    const [tab, setTab] = createSignal("a");
+    render(() => <NewTab shell={shell as unknown as ShellController} tabId={tab()} />);
+    const field = () =>
+      screen.getByRole<HTMLInputElement>("combobox", {
+        name: "Search the web or enter an address",
+      });
+    await waitFor(() => expect(searchFieldFor("a")).toBe(field()));
+    fireEvent.input(field(), { target: { value: "half a thought" } });
+    setTab("b");
+    await waitFor(() => expect(searchFieldFor("b")).toBe(field()));
+    expect(searchFieldFor("a")).toBeUndefined();
+    expect(field().value).toBe("");
   });
 });
 
