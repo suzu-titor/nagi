@@ -31,7 +31,7 @@ pub(crate) use native::watch_focus;
 const SLEEP_AFTER: Duration = Duration::from_secs(30);
 const CLOSE_AFTER: Duration = Duration::from_secs(300);
 /// A first page that has nothing to show by then is shown as it is.
-const ARRIVE_WITHIN: Duration = Duration::from_secs(12);
+const ARRIVE_WITHIN: Duration = Duration::from_secs(30);
 /// How far to the side a page waits until it has something to show. It keeps its full size and
 /// counts as seen, so it loads as it would on screen.
 const OUT_OF_SIGHT: f64 = 20_000.0;
@@ -335,13 +335,7 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
     }
     watch(app);
     tell(app, state_of(app, id));
-    let (late, late_id) = (app.clone(), id.to_owned());
-    std::thread::spawn(move || {
-        std::thread::sleep(ARRIVE_WITHIN);
-        if is_current(&late, &late_id, instance) && !state_of(&late, &late_id).ready {
-            update(&late, &late_id, instance, |p| p.state.ready = true);
-        }
-    });
+    await_picture(app, id, instance);
     Ok(w)
 }
 
@@ -353,6 +347,37 @@ fn page_or_new(app: &AppHandle, id: &str) -> Result<Webview> {
     }
     destroy(app, id);
     create(app, id)
+}
+
+/// True once there are words, a picture or a field to look at. Large sites are an empty
+/// page for seconds after their markup has arrived.
+const HAS_PICTURE: &str = r#"(() => {
+  const body = document.body;
+  if (!body) return false;
+  if (body.innerText.trim()) return true;
+  for (const el of body.querySelectorAll('img,svg,canvas,video,input,iframe')) {
+    const { width, height } = el.getBoundingClientRect();
+    if (width > 16 && height > 16) return true;
+  }
+  return false;
+})()"#;
+/// Shows a page as soon as it has something to show, or when it has taken too long.
+fn await_picture(app: &AppHandle, id: &str, instance: u64) {
+    let (app, id) = (app.clone(), id.to_owned());
+    let end = Instant::now() + ARRIVE_WITHIN;
+    std::thread::spawn(move || {
+        while is_current(&app, &id, instance) && !state_of(&app, &id).ready {
+            let limit = Duration::from_millis(1500);
+            let drawn = view(&app, &id)
+                .and_then(|w| crate::browser::script_with_limit(&w, HAS_PICTURE, limit, 16))
+                .is_ok_and(|drawn| drawn == true);
+            if drawn || Instant::now() >= end {
+                update(&app, &id, instance, |p| p.state.ready = true);
+            } else {
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        }
+    });
 }
 
 /// Where a page goes: its place in the panel, or beside the window until it has something to show.
