@@ -1,0 +1,109 @@
+/**
+ * The window itself, as the interface sees it: maximized, fullscreen, what the pointer is doing
+ * with a caption button, and a page that has gone fullscreen.
+ */
+import { createEffect, createSignal, onCleanup, onMount, on as track } from "solid-js";
+import { previewTabId, session, workspace } from "../../lib/app-state";
+import type { CaptionPart, FrameState } from "../../lib/commands/system";
+import { call, on } from "../../lib/ipc";
+
+export const [frameState, setFrameState] = createSignal<FrameState>({
+  maximized: false,
+  fullscreen: false,
+  focused: true,
+});
+export const [caption, setCaption] = createSignal<{
+  hover: CaptionPart | null;
+  pressed: CaptionPart | null;
+}>({ hover: null, pressed: null });
+/** The tab whose page is showing something of its own fullscreen. */
+export const [pageFullscreen, setPageFullscreen] = createSignal<string | null>(null);
+
+const quietly = (done: Promise<unknown>) => void done.catch(() => {});
+
+/** Set when a page made the window fullscreen, so leaving the page's also leaves the window's. */
+let forPage = false;
+
+function fill(on: boolean): void {
+  setFrameState((s) => ({ ...s, fullscreen: on }));
+  quietly(call("frame_fullscreen", { on }));
+}
+
+function leftPage(): void {
+  setPageFullscreen(null);
+  if (forPage) fill(false);
+  forPage = false;
+}
+
+export function onPageFullscreen({ tabId, on }: { tabId: string; on: boolean }): void {
+  if (!on) {
+    if (pageFullscreen() === tabId) leftPage();
+    return;
+  }
+  setPageFullscreen(tabId);
+  if (!frameState().fullscreen) {
+    forPage = true;
+    fill(true);
+  }
+}
+
+/** Takes the page out of its fullscreen, when the person looks elsewhere. */
+export function endPageFullscreen(): void {
+  const id = pageFullscreen();
+  if (!id) return;
+  quietly(call("frame_end_page_fullscreen", { id }));
+  leftPage();
+}
+
+export function toggleFullscreen(): void {
+  if (pageFullscreen()) endPageFullscreen();
+  else fill(!frameState().fullscreen);
+}
+
+/** The window's own keys. Returns false for any other. */
+export function windowCombo(combo: string): boolean {
+  if (combo === "f11") toggleFullscreen();
+  else if (combo === "alt+space") quietly(call("frame_menu", {}));
+  else return false;
+  return true;
+}
+
+/** Follows the window for as long as the app is on screen. */
+export function useWindowFrame(): void {
+  onMount(() => {
+    const stops = [
+      on("frame:state", setFrameState),
+      on("frame:caption", setCaption),
+      on("frame:page-fullscreen", onPageFullscreen),
+    ];
+    void call("frame_state")
+      .then((now) => now && setFrameState(now))
+      .catch(() => {});
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const combo = e.key === "F11" ? "f11" : e.altKey && e.code === "Space" ? "alt+space" : null;
+      if (combo && windowCombo(combo)) e.preventDefault();
+    };
+    addEventListener("keydown", key, true);
+    onCleanup(() => {
+      removeEventListener("keydown", key, true);
+      for (const stop of stops) void stop.then((off) => off());
+    });
+  });
+
+  createEffect(() => {
+    document.documentElement.toggleAttribute("data-fullscreen", frameState().fullscreen);
+  });
+  // A page that is no longer on screen cannot stay fullscreen.
+  createEffect(
+    track(
+      [workspace, () => session.activeTabId, () => session.splitTabId, previewTabId],
+      () => {
+        const id = pageFullscreen();
+        if (id && ![session.activeTabId, session.splitTabId, previewTabId()].includes(id))
+          endPageFullscreen();
+      },
+      { defer: true },
+    ),
+  );
+}

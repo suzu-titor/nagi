@@ -1,5 +1,6 @@
 import { call } from "../../lib/ipc";
 import { modalOpen } from "../../ui/overlay";
+import { windowCombo } from "./window-frame";
 
 export type ShortcutId =
   | "address"
@@ -116,7 +117,7 @@ function dispatch(combo: string, fromPage: boolean): boolean {
  * the keyboard. Returns false when nothing handles it.
  */
 export function runCombo(combo: string): boolean {
-  return dispatch(combo, true);
+  return windowCombo(normalizeCombo(combo)) || dispatch(combo, true);
 }
 
 /** Connects the shell's handlers and the window's keyboard. Returns a disconnect function. */

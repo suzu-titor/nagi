@@ -10,6 +10,7 @@ import { BuildRail } from "./BuildRail";
 import { CodeTool } from "./CodeTool";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
+import { EdgeRail } from "./EdgeRail";
 import { previewProposal, showPage } from "./navigate";
 import { clampSize, fitColumns, GUTTER, LIMITS, largestColumn, NARROW } from "./panels";
 import { Guarded, Keep, useSize } from "./parts";
@@ -17,6 +18,7 @@ import { waitingCount } from "./threads";
 import { toolLabel } from "./tools";
 import type { ShellPanes } from "./types";
 import {
+  arrangement,
   closeTool,
   type NarrowPane,
   narrowPane,
@@ -43,8 +45,12 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
   const panels = () => session.panels.build;
   const tool = () => session.buildTool;
   const narrow = () => size().width < NARROW;
+  const mirrored = () => arrangement().sidebar === "right";
+  const compact = () => arrangement().compact && !narrow();
   const rail = () =>
-    narrow() || !panels().railOpen ? 0 : fitColumns(size().width, panels().rail, 0).rail;
+    narrow() || compact() || !panels().railOpen
+      ? 0
+      : fitColumns(size().width, panels().rail, 0).rail;
   const area = () => size().width - (rail() ? rail() + GUTTER : 0);
   const single = () => narrow() || area() < SINGLE_SURFACE;
 
@@ -55,7 +61,8 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
     if (!narrow()) return !covered();
     return narrowPane() === "document" || (narrowPane() === "tool" && !tool());
   };
-  const railShown = () => props.shown && (narrow() ? narrowPane() === "tabs" : panels().railOpen);
+  const railShown = () =>
+    props.shown && (narrow() ? narrowPane() === "tabs" : !compact() && panels().railOpen);
   const split = () => !single() && !!tool();
 
   let toolPane!: HTMLElement;
@@ -64,7 +71,9 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
     open: () => !!railShown(),
     active: slides,
     el: () => root?.querySelector<HTMLElement>(".bw-row > .sb"),
-    edge: "left",
+    get edge() {
+      return arrangement().sidebar;
+    },
   });
   panelMotion({ open: () => split(), active: slides, el: () => toolPane, edge: "right" });
   useSwapIn(
@@ -124,6 +133,11 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
   return (
     <div class="bw" ref={root} data-narrow={narrow() ? "" : undefined}>
       <div class="bw-row">
+        <Show when={props.shown && compact()}>
+          <EdgeRail side={arrangement().sidebar} width={clampSize("rail", panels().rail)}>
+            <BuildRail shell={props.shell} width={null} />
+          </EdgeRail>
+        </Show>
         <Show when={railShown()}>
           <BuildRail shell={props.shell} width={narrow() ? null : rail()} />
         </Show>
@@ -132,6 +146,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
             label="Sidebar width"
             controls="nagi-rail"
             orientation="vertical"
+            invert={mirrored()}
             value={rail()}
             min={LIMITS.rail[0]}
             max={largestColumn("rail", size().width, 0)}

@@ -15,7 +15,7 @@ import { goToLayout } from "./navigate";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
-import { closeTool, openTool, setNarrowPane, setSidePanel, showPanel } from "./view";
+import { arrangement, closeTool, openTool, setNarrowPane, setSidePanel, showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
 
 type Source = (shell: ShellController) => Command[];
@@ -144,7 +144,7 @@ const appCommands: Source = (shell) => [
   ),
   action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
     icon: "rail",
-    keys: shell.building() ? "Ctrl+B" : undefined,
+    keys: shell.building() || arrangement().compact ? "Ctrl+B" : undefined,
   }),
   action("settings", "Settings", shell.openSettings, { icon: "settings" }),
 ];

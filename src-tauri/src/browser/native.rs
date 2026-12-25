@@ -436,6 +436,8 @@ fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String> {
         (true, true, false, 9) => "ctrl+shift+tab".into(),
         (false, false, false, 0x74) => "f5".into(),
         (false, false, false, 0x75) => "f6".into(),
+        (false, false, false, 0x7a) => "f11".into(),
+        (false, false, true, 0x20) => "alt+space".into(),
         (false, true, false, 0x75) => "shift+f6".into(),
         (true, false, false, 0xdc) => "ctrl+\\".into(),
         (false, false, true, 0x25) => "alt+left".into(),
@@ -513,6 +515,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         if init_profile {
             crate::site::apply_tracking_on_core(&core, tracking);
         }
+        crate::frame::watch_page(&core, app.clone(), id.clone())?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         crate::downloads::attach_download_handler(&core, app.clone())?;

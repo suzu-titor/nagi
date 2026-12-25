@@ -30,6 +30,7 @@ import { systemHandlers } from "./mock-system";
 import { themeHandlers } from "./mock-themes";
 import { threadHandlers } from "./mock-threads";
 import { type Handlers, HOUR, id, now, start as options } from "./mock-tools";
+import { windowHandlers } from "./mock-window";
 
 export const MOCK_MARKER = "nagi-mock-backend";
 
@@ -193,6 +194,7 @@ const handlers: Handlers = {
   ...pages.handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
+  ...windowHandlers(),
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {

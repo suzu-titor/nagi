@@ -205,9 +205,9 @@ export function BuildHead(props: {
       <Show when={!props.narrow}>
         <IconButton
           icon="rail"
-          label={props.shell.panels().railOpen ? "Hide sidebar" : "Show sidebar"}
+          label={props.shell.railOpen() ? "Hide sidebar" : "Show sidebar"}
           keys="Ctrl+B"
-          aria-expanded={props.shell.panels().railOpen}
+          aria-expanded={props.shell.railOpen()}
           aria-controls="nagi-rail"
           onClick={props.shell.toggleRail}
         />

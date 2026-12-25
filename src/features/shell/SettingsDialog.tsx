@@ -4,6 +4,7 @@ import type { Settings, Shortcut } from "../../lib/contracts";
 import { Button, Dialog, IconButton, Segmented } from "../../ui";
 import { LookSettings, ThemeSettings } from "../themes";
 import { removeSite, saveSettings } from "./data";
+import { LayoutSettings } from "./LayoutSettings";
 import { SiteDialog, type SiteEdit, type SiteList, SiteMark } from "./SiteDialog";
 import { searchUrlProblem, siteName } from "./sites";
 
@@ -166,6 +167,7 @@ function Content(props: { settings: Settings; edit: (edit: SiteEdit) => void }) 
           />
         </Row>
       </section>
+      <LayoutSettings />
       <section>
         <h3>Browsing</h3>
         <SearchSetting value={props.settings.searchUrl} />

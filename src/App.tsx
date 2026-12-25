@@ -40,6 +40,7 @@ import { showCitedInResearch } from "./features/research";
 import {
   attempt,
   bookmarks,
+  CaptionButtons,
   type ConversationPaneProps,
   Greeting,
   missedPassage,
@@ -52,6 +53,7 @@ import {
   type ShellPanes,
   showNotebook,
   showPage,
+  useWindowFrame,
 } from "./features/shell";
 import { useAppearance } from "./features/themes/appearance";
 import {
@@ -188,6 +190,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
     await call("app_stay");
   };
   useAppearance();
+  useWindowFrame();
   createEffect(() => {
     const theme = settings()?.theme;
     if (!theme || props.panes) return;
@@ -280,6 +283,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
           Quitting now loses it.
         </p>
       </Dialog>
+      <CaptionButtons />
       <MenuHost />
       <ToastHost />
     </>
