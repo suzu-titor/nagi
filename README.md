@@ -71,8 +71,9 @@ the first start after a reboot will be slower.
   submodule contents, and new files that are locked, over 5 MB or look like
   secrets, such as `.env` or `credentials.json`.
 - Asking questions and delegating to helpers need Claude Code, which is tested
-  with a real account. Codex can only run builds, does not use Nagi's approval
-  bridge, and has not been tested against the real service.
+  with a real account. Codex can only run builds. It runs commands in a sandbox
+  of its own without asking you first, and has not been tested against the real
+  service.
 - A sleeping tab with back and forward history, typed text or embedded frames
   keeps its memory.
 - Preview addresses change between runs, so a note kept from a preview cannot

@@ -467,7 +467,9 @@ export function Composer(props: {
             when={undecidedRun()}
             fallback={
               <span>
-                Works in a separate copy. Commands you allow still run with your own rights.
+                {using()?.id === "codex"
+                  ? "Works in a separate copy. Codex runs commands in a sandbox of its own, without asking you first."
+                  : "Works in a separate copy. Commands you allow still run with your own rights."}
               </span>
             }
           >

@@ -48,8 +48,8 @@ agent. This page says what keeps them apart, and what does not.
 - A trusted project's code, terminal and preview command run as you, with your
   permissions. Trust is not a sandbox.
 - If you allow a Claude Code command, it runs as you and can reach outside the
-  copy. Read each command before you allow it. Codex builds run under Codex's
-  own sandbox rather than Nagi's approval bridge.
+  copy. Read each command before you allow it. Codex builds never ask:
+  Codex runs commands in a sandbox of its own, which Nagi does not control.
 - Text on a page can still mislead a reply, or an agent that you give it to.
   Attachments are marked as reference material, which lowers the risk without
   removing it. Check the sources, and read each command.

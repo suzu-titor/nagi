@@ -86,6 +86,17 @@ describe("what will be sent", () => {
   });
 });
 
+describe("what a build may do", () => {
+  it.each([
+    ["claude", "Commands you allow still run with your own rights."],
+    ["codex", "without asking you first."],
+  ] as const)("says before sending how %s runs commands", async (id, words) => {
+    await open({ draft: draft({ text: "Fix it", mode: "build", provider: id }) });
+    show();
+    expect(screen.getByText(words, { exact: false })).toBeTruthy();
+  });
+});
+
 describe("stopping a reply", () => {
   it("does not take Stop from the rest of a double click, then stops that run", async () => {
     await open({ runs: [run("r1", { threadId: "a", state: "running" })] });
