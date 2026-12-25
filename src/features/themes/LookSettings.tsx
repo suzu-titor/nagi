@@ -114,7 +114,7 @@ export function LookSettings() {
         />
         <Choice
           label="Reading font"
-          note="For replies and notes."
+          note="For replies and notebook pages, unless Notebook font says otherwise."
           also="typeface conversation notebook"
           value={saved().readFont}
           options={fonts}

@@ -40,8 +40,12 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   const url = () => live()?.url ?? tab()?.url ?? NEW_TAB;
   const bookmarked = () => bookmarks().some((b) => b.url === url());
 
-  const focusAddress = () =>
-    requestAnimationFrame(() => document.getElementById("nagi-address")?.focus());
+  /** At once, so no key typed after the shortcut is lost, and again once it has drawn. */
+  const focusAddress = () => {
+    const focus = () => document.getElementById("nagi-address")?.focus();
+    focus();
+    requestAnimationFrame(focus);
+  };
 
   /** Puts a page on screen: Build opens its Browser tool, the others clear the way. */
   const revealBrowser = () => {
