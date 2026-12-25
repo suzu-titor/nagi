@@ -17,9 +17,9 @@ Pictures and logs go to `.local/desktop/<part>`.
 | ---------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------- |
 | `journey.mjs`    | Article to summary, follow-up, note, Build draft, two concurrent helpers, partial accept, return and restart         | yes               |
 | `reading.mjs`    | Asking without Git or trust, citations, changed pages, unknown ids, two tabs, navigation during a read, hidden words | yes               |
-| `delegation.mjs` | Simultaneous permission questions, one cancelled helper                                                              | yes               |
+| `delegation.mjs` | Simultaneous permission questions, cancelled helpers, one helper at a time, approving every change to a file         | yes               |
 | `review.mjs`     | Stale and overlapping changes, the project left alone                                                                | yes               |
-| `restart.mjs`    | A CLI that reports tools, noise, crashes, sign-out, a killed app                                                     | yes               |
+| `restart.mjs`    | A CLI that reports tools, noise, crashes, sign-out, a killed app, settled and archived conversations                 | yes               |
 | `upgrade.mjs`    | A copy of an old database keeps notes and runs (`NAGI_OLD_DB`, default `.local/fixtures/cycle1.db`)                  | no runs           |
 | `keyboard.mjs`   | Keyboard-only use and accessible names at two widths                                                                 | yes               |
 | `failures.mjs`   | Offline, a password prompt, refused addresses, no assistant, damaged data                                            | no runs           |
