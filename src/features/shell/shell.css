@@ -498,7 +498,10 @@
   overflow: hidden auto;
   /* Room for focus rings. */
   margin: 0 -2px;
-  padding: 2px;
+  padding: 2px 2px 14px;
+  scroll-padding-bottom: 16px;
+  /* A long list fades out and is not cut through a word. */
+  mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
 }
 .sb-row {
   position: relative;

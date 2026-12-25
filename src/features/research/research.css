@@ -102,6 +102,10 @@
   letter-spacing: -0.012em;
   text-wrap: balance;
 }
+.rs-leaf :is(h2 button, .rs-resume, li button) {
+  border-radius: 6px;
+  outline-offset: 3px;
+}
 .rs-leaf h2 button {
   display: -webkit-box;
   overflow: hidden;

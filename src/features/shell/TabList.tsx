@@ -46,6 +46,15 @@ export function TabList(props: {
   const chord = () => (props.across ? "Ctrl+Shift+" : "Alt+");
   useGlide(() => list, focusedTabId, ".sb-row[data-current]");
   useListMotion(() => list);
+  // The strip along the top does this itself, once it knows its own width.
+  createEffect(
+    on([() => tabs.length, focusedTabId], () => {
+      if (props.across) return;
+      queueMicrotask(() =>
+        list?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest" }),
+      );
+    }),
+  );
 
   const focusRow = (id: string) =>
     list.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`)?.focus();

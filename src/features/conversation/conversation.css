@@ -64,8 +64,8 @@
   padding-bottom: 18px;
 }
 .cv[data-empty]:not([data-compact]) {
-  justify-content: center;
-  padding-bottom: 14vh;
+  /* Held from the top, so it only ever grows downwards and the words being typed stay put. */
+  padding-top: 25vh;
 }
 .cv[data-empty]:not([data-compact]) .cv-scroll {
   flex: none;
