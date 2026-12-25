@@ -60,6 +60,32 @@ code {
   color: var(--ink-3);
   opacity: 1;
 }
+/* A title in any language is cut at its end, not its beginning, and still starts by its icon. */
+[dir="auto"] {
+  text-align: left;
+}
+/* A list that scrolls fades where there is more of it, and nowhere else. The place says how far
+   the two lengths reach and which way they lie. */
+@property --more-before {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --more-after {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes more-before {
+  to {
+    --more-before: 24px;
+  }
+}
+@keyframes more-after {
+  from {
+    --more-after: 24px;
+  }
+}
 [hidden] {
   /* biome-ignore lint/complexity/noImportantStyles: hidden must win over any layout */
   display: none !important;

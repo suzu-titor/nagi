@@ -1,8 +1,8 @@
 import { createSignal, onCleanup, Show } from "solid-js";
-import { overlays, session } from "../../lib/app-state";
+import { overlays } from "../../lib/app-state";
 import { APP_WIDTH } from "../../lib/prefs/apps";
 import type { Side } from "../../lib/prefs/frame";
-import { holdOverlay, modalOpen, panelMotion, play, Splitter, useSwapIn } from "../../ui";
+import { holdOverlay, modalOpen, panelMotion, play, Splitter, useAppear } from "../../ui";
 import { AddApp } from "./AddApp";
 import { AppPanel } from "./AppPanel";
 import { AppRail } from "./AppRail";
@@ -29,9 +29,6 @@ export function AppDock(props: {
   const [dragging, setDragging] = createSignal<number>();
   const sized = () => panelFit(props.width, dragging() ?? app()?.width);
 
-  /** In Build, and by itself, the panel reaches the window's top edge as its neighbours do. */
-  const tall = () => session.layout === "build" || sized().alone;
-
   let sheet: HTMLDivElement | undefined;
   panelMotion({
     open: () => apps().shown && !!panel(),
@@ -39,7 +36,7 @@ export function AppDock(props: {
     el: () => sheet?.parentElement,
     edge: props.side,
   });
-  useSwapIn(() => sheet, panel);
+  useAppear(() => sheet?.children ?? [], panel);
 
   const rail = (
     <Show when={apps().shown}>
@@ -53,13 +50,13 @@ export function AppDock(props: {
       <aside
         id="nagi-app-panel"
         class="ap-panel"
+        data-side={props.side}
         data-region
         data-app={openId() ?? undefined}
         data-filling={openId() && props.filling === openId() ? "" : undefined}
         aria-label={app()?.title ?? "Add an app"}
         tabIndex={-1}
         data-alone={sized().alone ? "" : undefined}
-        data-tall={tall() ? "" : undefined}
         style={{ width: sized().alone ? undefined : `${sized().width}px` }}
         onKeyDown={(e) => {
           if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
@@ -69,7 +66,7 @@ export function AppDock(props: {
           document.querySelector<HTMLElement>(`.ap-app[data-id="${back}"]`)?.focus();
         }}
       >
-        <div ref={sheet} class="ap-sheet">
+        <div ref={sheet} class="ap-sheet sheet">
           <Show when={panel() === "add"}>
             <AddApp />
           </Show>

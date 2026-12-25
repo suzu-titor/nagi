@@ -5,13 +5,6 @@
 .sh[data-sidebar="right"]:not([data-narrow]) :is(.sh-body, .bw-row) {
   flex-direction: row-reverse;
 }
-/* --left and --right are told apart by what comes first, which is now on the other side. */
-.sh[data-sidebar="right"]:not([data-narrow]) :is(.sh-half, .sh-right, .bw-main) {
-  border-radius: var(--right) var(--left) 0 0;
-}
-.sh[data-sidebar="right"]:not([data-narrow]) .sb {
-  padding: 0 8px 10px 2px;
-}
 
 /* Tabs along the top --------------------------------------------------- */
 :root {
@@ -28,10 +21,6 @@
   height: var(--strip);
   padding: 0 9px 4px;
 }
-/* Tabs that run on past the strip fade out rather than being cut. */
-.sh-strip[data-over] .sh-strip-scroll {
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-}
 .sh-strip-scroll {
   flex: 0 1 auto;
   min-width: 0;
@@ -40,6 +29,22 @@
   /* Room for focus rings. */
   margin: 0 -2px;
   padding: 2px;
+  /* Tabs that run on past an end fade out there. The one in use is brought clear of that. */
+  scroll-padding-inline: 28px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--more-before),
+    #000 calc(100% - var(--more-after)),
+    transparent
+  );
+  animation-name: more-before, more-after;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(self inline);
+  animation-range:
+    0px 24px,
+    calc(100% - 24px) 100%;
 }
 .sh-strip .sb-list {
   display: flex;
@@ -61,7 +66,13 @@
 .sh-edge {
   position: relative;
   flex: none;
-  width: 6px;
+  width: var(--desk);
+  /* The sliver is the desk's own margin, not one more. */
+  margin-left: calc(-1 * var(--desk));
+}
+.sh-edge[data-side="right"] {
+  margin-right: calc(-1 * var(--desk));
+  margin-left: 0;
 }
 .sh-peek {
   position: absolute;
@@ -72,37 +83,22 @@
   display: flex;
   background: var(--chrome);
   box-shadow: var(--float-shadow);
-  border-radius: 0 var(--radius-sheet) 0 0;
+  padding: 0 var(--desk);
+  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
   corner-shape: var(--curve);
 }
 .sh-edge[data-side="right"] .sh-peek {
   right: 0;
   left: auto;
-  border-radius: var(--radius-sheet) 0 0 0;
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
 }
 .sh-peek > .sb {
   flex: 1;
   min-width: 0;
 }
-.sh-edge + .sh-center .sh-half:first-child,
-.sh-edge + .bw-main {
-  --left: var(--radius-sheet);
-}
-.sh-body:has(> .sh-edge) .sh-right[data-full] {
-  --left: var(--radius-sheet);
-}
-
 /* Split, one above the other ------------------------------------------- */
 .sh-documents[data-rows] {
   flex-direction: column;
-}
-/* Both halves reach the sides of the page area, so both bend where there is chrome. */
-.ui-splitter + .sh-center [data-rows] .sh-half,
-.sh-edge + .sh-center [data-rows] .sh-half {
-  --left: var(--radius-sheet);
-}
-.sh-center:has(+ .ui-splitter) [data-rows] .sh-half {
-  --right: var(--radius-sheet);
 }
 .sh-documents[data-rows] .sh-half {
   min-height: 0;

@@ -1,9 +1,12 @@
 import { createEffect, Show } from "solid-js";
 import { saveSession, session } from "../../lib/app-state";
 import { defaultSession } from "../../lib/session";
-import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useSwapIn } from "../../ui";
+import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useAppear } from "../../ui";
+import { apps, dockWidth } from "../apps";
+import { RAIL } from "../apps/model";
 import { createGitSummary } from "../build";
-import { conversation, focusComposer } from "../conversation";
+import { conversation, focusComposer, threadId } from "../conversation";
+import { look } from "../themes/appearance";
 import { BrowserTool, shownPage } from "./BrowserTool";
 import { BuildHead } from "./BuildHead";
 import { BuildRail } from "./BuildRail";
@@ -29,19 +32,24 @@ import {
 } from "./view";
 
 /** Below this much room beside the rail, an open tool takes all of it. */
-export const SINGLE_SURFACE = 900;
+export const SINGLE_SURFACE = 884;
 const MIN_TALK = 420;
 /** Files fit beside the editor from this width of tool. */
 const FILES_BESIDE = 760;
-/** The row of tool names needs this much room, a little more beside "Back to conversation". */
-const TOOL_ROW = 640;
-const TOOL_ROW_COVERED = 700;
+/**
+ * The row of tool names needs a window this wide, for the window's own buttons and the name of
+ * the conversation beside it. "Back to conversation" takes a little more.
+ */
+const TOOL_ROW = 860;
+const TOOL_ROW_COVERED = 900;
 const DEFAULTS = defaultSession().panels.build;
 
 /** Build: conversations on the left, the open one in the middle, one tool beside it. */
 export function BuildShell(props: { shell: ShellController; panes: ShellPanes; shown: boolean }) {
   let root!: HTMLDivElement;
   const size = useSize(() => root);
+  /** The bar runs over the application rail and its panel too. */
+  const frame = useSize(() => root.closest<HTMLElement>(".sh-frame") ?? root);
   const panels = () => session.panels.build;
   const tool = () => session.buildTool;
   const narrow = () => size().width < NARROW;
@@ -52,6 +60,13 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
       ? 0
       : fitColumns(size().width, panels().rail, 0).rail;
   const area = () => size().width - (rail() ? rail() + GUTTER : 0);
+  /** Where the first sheet begins, for the name in the bar above it. */
+  const sheetAt = () => {
+    const start = apps().side === "left" ? dockWidth(frame().width) - GUTTER : GUTTER;
+    if (mirrored() || !rail()) return start;
+    // A sidebar keeps clear of a bare rail, where a sheet would touch it.
+    return start + (start === RAIL ? GUTTER : 0) + rail() + GUTTER;
+  };
   const single = () => narrow() || area() < SINGLE_SURFACE;
 
   /** The tool has taken the conversation's place. */
@@ -76,11 +91,11 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
     },
   });
   panelMotion({ open: () => split(), active: slides, el: () => toolPane, edge: "right" });
-  useSwapIn(
-    () => toolPane,
+  useAppear(
+    () => toolPane.children,
     () => session.buildTool,
-    [{ opacity: 0.3 }, { opacity: 1 }],
   );
+  useAppear(() => root.querySelectorAll(".bw-talk .cv-scroll"), threadId);
 
   const talkRange = () => [MIN_TALK, Math.floor((area() - GUTTER) / 2)] as const;
   const talkWidth = () => {
@@ -111,7 +126,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
    */
   const onToolKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || !tool() || modalOpen()) return;
-    if ((e.target as Element).closest(".xterm, dialog, .ui-menu, .bw-talk")) return;
+    if ((e.target as Element).closest(".xterm, dialog, .ui-menu, .bw-talk, .sb")) return;
     e.preventDefault();
     if (single()) closeTool();
     focusComposer();
@@ -131,7 +146,20 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
   };
 
   return (
-    <div class="bw" ref={root} data-narrow={narrow() ? "" : undefined}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: hears Escape from the controls inside
+    <div class="bw" ref={root} data-narrow={narrow() ? "" : undefined} onKeyDown={onToolKey}>
+      <Show when={props.shown}>
+        <BuildHead
+          shell={props.shell}
+          narrow={narrow()}
+          covered={covered()}
+          compact={frame().width < (covered() ? TOOL_ROW_COVERED : TOOL_ROW) * look().textSize}
+          sheet={sheetAt()}
+          waiting={waiting()}
+          git={git()}
+          onBack={back}
+        />
+      </Show>
       <div class="bw-row">
         <Show when={props.shown && compact()}>
           <EdgeRail side={arrangement().sidebar} width={clampSize("rail", panels().rail)}>
@@ -156,22 +184,10 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
           />
         </Show>
 
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: hears Escape from the controls inside */}
-        <div class="bw-main" hidden={narrow() && narrowPane() === "tabs"} onKeyDown={onToolKey}>
-          <Show when={props.shown}>
-            <BuildHead
-              shell={props.shell}
-              narrow={narrow()}
-              covered={covered()}
-              compact={area() < (covered() ? TOOL_ROW_COVERED : TOOL_ROW)}
-              waiting={waiting()}
-              git={git()}
-              onBack={back}
-            />
-          </Show>
+        <div class="bw-main" hidden={narrow() && narrowPane() === "tabs"}>
           <div class="bw-surfaces">
             <section
-              class="bw-talk"
+              class="bw-talk sheet"
               data-region="document"
               data-beside={split() ? "" : undefined}
               aria-label="Conversation"
@@ -208,7 +224,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
             </Show>
             <section
               ref={toolPane}
-              class="bw-tool"
+              class="bw-tool sheet"
               data-region="tool"
               data-page={
                 toolShown() && tool() === "browser" ? (shownPage() ?? undefined) : undefined

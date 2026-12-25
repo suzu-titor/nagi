@@ -51,7 +51,7 @@ export function clockOptions(raw: Record<string, unknown> = {}): ClockOptions {
     size: within(0.5, 1.5, Number(raw.size) || 1),
     color: color && /^#[\da-f]{6}$/i.test(color) ? color : null,
     opacity: within(0.4, 1, Number(raw.opacity) || 1),
-    alignX: oneOf(PLACES, raw.alignX, preset === "ledger" ? "start" : "center"),
+    alignX: oneOf(PLACES, raw.alignX, "center"),
     alignY: oneOf(PLACES, raw.alignY, "center"),
     hours: oneOf(["system", "12", "24"], raw.hours, "system"),
     seconds: raw.seconds === true,

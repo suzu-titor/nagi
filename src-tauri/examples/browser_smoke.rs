@@ -134,6 +134,7 @@ fn run(
         y: 10.,
         width: 480.,
         height: 320.,
+        scale: None,
     };
     for (origin, host) in [("loopback", "127.0.0.1"), ("remote", "nagi-smoke.invalid")] {
         let url = format!("http://{host}:{port}/?token=private#fragment");

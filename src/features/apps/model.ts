@@ -60,9 +60,8 @@ export function saysUnread(title: string, known: string | null): boolean {
   return known === "gmail" && /^[^-]*\(\d[\d,.]*\+?\)\s+-\s/.test(title);
 }
 
-/** The rail's width, and that of the sliver it leaves when hidden, as apps.css draws them. */
+/** The rail's width, as apps.css draws it. */
 export const RAIL = 48;
-export const EDGE = 6;
 /** The least a page is given beside a panel. */
 const PAGE_ROOM = 520;
 
@@ -72,9 +71,10 @@ const PAGE_ROOM = 520;
  * chosen one may take more, and in a window too small for both the panel stands alone.
  */
 export function panelFit(window: number, wanted: number = APP_WIDTH.start) {
-  const room = window - RAIL - GUTTER - PAGE_ROOM;
+  /** Beside the rail lie the panel, the gap it is dragged by, the page and the margin. */
+  const room = window - RAIL - GUTTER * 2 - PAGE_ROOM;
   const most = Math.max(APP_WIDTH.min, Math.min(APP_WIDTH.max, room));
-  const easy = window - RAIL - GUTTER - NARROW;
+  const easy = window - RAIL - GUTTER * 2 - NARROW;
   const chosen = wanted !== APP_WIDTH.start || easy < APP_WIDTH.min;
   const width = Math.min(most, wanted, chosen ? most : easy);
   return { width, most, alone: room < APP_WIDTH.min };

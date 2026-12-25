@@ -122,6 +122,8 @@ export interface Bounds {
   y: number;
   width: number;
   height: number;
+  /** Pixels of the screen to one of these. Without it the window's own scale is used. */
+  scale?: number;
 }
 
 export interface NoteSource {

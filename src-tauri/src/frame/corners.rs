@@ -1,4 +1,4 @@
-//! The windows that round a page's top corners. Everything here runs on the window's thread.
+//! The windows that round a page's corners. Everything here runs on the window's thread.
 //!
 //! A page is a square child window. Over each rounded corner lies a small layered window that
 //! paints, with per-pixel alpha, what lies behind the sheet. A window region would cut the
@@ -21,8 +21,8 @@ use windows::{
 };
 
 thread_local! {
-    /// The corner windows of each page on screen.
-    static CAPS: RefCell<HashMap<String, Vec<isize>>> = RefCell::default();
+    /// The corner windows of each page on screen, with what each of them shows.
+    static CAPS: RefCell<HashMap<String, Vec<(isize, Corner)>>> = RefCell::default();
 }
 
 fn handle(raw: isize) -> HWND {
@@ -32,7 +32,7 @@ fn handle(raw: isize) -> HWND {
 /// Puts every corner back above the pages, after a page was added.
 pub fn raise() {
     CAPS.with_borrow(|caps| {
-        for raw in caps.values().flatten() {
+        for (raw, _) in caps.values().flatten() {
             let _ = unsafe {
                 SetWindowPos(
                     handle(*raw),
@@ -48,18 +48,52 @@ pub fn raise() {
     });
 }
 
-/// Replaces one page's corners. No corners takes them away.
+/// Whether two corners look the same, wherever they are.
+fn alike(a: &Corner, b: &Corner) -> bool {
+    Corner {
+        x: b.x,
+        y: b.y,
+        ..*a
+    } == *b
+}
+
+/// Moves one page's corners, or draws them anew where they look different. No corners takes
+/// them away.
 pub fn set(parent: HWND, page: String, corners: &[Corner]) {
     let old = CAPS
         .with_borrow_mut(|caps| caps.remove(&page))
         .unwrap_or_default();
+    let same = old.len() == corners.len() && old.iter().zip(corners).all(|((_, a), b)| alike(a, b));
+    if same {
+        let moved = old
+            .into_iter()
+            .zip(corners)
+            .map(|((raw, _), corner)| {
+                let _ = unsafe {
+                    SetWindowPos(
+                        handle(raw),
+                        None,
+                        corner.x,
+                        corner.y,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                };
+                (raw, *corner)
+            })
+            .collect::<Vec<_>>();
+        if !moved.is_empty() {
+            CAPS.with_borrow_mut(|caps| caps.insert(page, moved));
+        }
+        return;
+    }
     // The new ones first, so a corner never shows square in between.
-    let new: Vec<isize> = corners
+    let new: Vec<_> = corners
         .iter()
-        .filter_map(|corner| create(parent, corner))
-        .map(|window| window.0 as isize)
+        .filter_map(|corner| Some((create(parent, corner)?.0 as isize, *corner)))
         .collect();
-    for raw in old {
+    for (raw, _) in old {
         let _ = unsafe { DestroyWindow(handle(raw)) };
     }
     if !new.is_empty() {
@@ -146,13 +180,13 @@ unsafe fn paint(window: HWND, corner: &Corner) -> Option<()> {
             let alpha = corner_alpha(size, corner.exponent);
             let pixels = std::slice::from_raw_parts_mut(bits.cast::<[u8; 4]>(), alpha.len());
             let [r, g, b] = corner.color;
-            for (i, (pixel, a)) in pixels.iter_mut().zip(&alpha).enumerate() {
-                // The right corner is the left one in a mirror.
-                let a = if corner.right {
-                    alpha[i - i % size as usize + size as usize - 1 - i % size as usize]
-                } else {
-                    *a
-                };
+            let side = size as usize;
+            for (i, pixel) in pixels.iter_mut().enumerate() {
+                // The others are the top left corner in a mirror.
+                let (x, y) = (i % side, i / side);
+                let x = if corner.right { side - 1 - x } else { x };
+                let y = if corner.bottom { side - 1 - y } else { y };
+                let a = alpha[y * side + x];
                 let premultiplied = |c: u8| (u16::from(c) * u16::from(a) / 255) as u8;
                 *pixel = [premultiplied(b), premultiplied(g), premultiplied(r), a];
             }

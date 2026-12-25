@@ -335,13 +335,7 @@ export function AddressField(props: {
         aria-expanded={open()}
         aria-controls={open() ? listId : undefined}
         aria-activedescendant={open() && highlight() >= 0 ? `${listId}-${highlight()}` : undefined}
-        placeholder={
-          engine()
-            ? `Search ${engine()?.name}`
-            : props.page
-              ? "Search the web or enter an address"
-              : "Search or enter an address"
-        }
+        placeholder={engine() ? `Search ${engine()?.name}` : "Search or enter an address"}
         spellcheck={false}
         autocomplete="off"
         title={isPage() ? url() : undefined}

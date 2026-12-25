@@ -97,22 +97,22 @@ describe("panels", () => {
   });
 
   it("shrinks the right panel first, then the rail, and never the document below 360", () => {
-    expect(fitColumns(1000, 240, 600)).toEqual({ rail: 240, right: 388 });
+    expect(fitColumns(1000, 240, 600)).toEqual({ rail: 240, right: 384 });
     const tight = fitColumns(880, 360, 900);
     expect(tight.right).toBe(300);
-    expect(880 - tight.rail - tight.right - 12).toBeGreaterThanOrEqual(360);
+    expect(880 - tight.rail - tight.right - 16).toBeGreaterThanOrEqual(360);
   });
 
   it("limits a drag to the room that is left", () => {
-    expect(largestColumn("right", 1280, 220)).toBe(688);
+    expect(largestColumn("right", 1280, 220)).toBe(684);
     expect(largestColumn("rail", 1920, 0)).toBe(360);
     expect(largestColumn("right", 700, 300)).toBe(300);
   });
 
   it("keeps both halves of a split usable", () => {
-    expect(canSplit(486)).toBe(true);
-    expect(canSplit(485)).toBe(false);
-    expect(fitSplit(606, 0.2)).toBeCloseTo(0.4);
+    expect(canSplit(488)).toBe(true);
+    expect(canSplit(487)).toBe(false);
+    expect(fitSplit(608, 0.2)).toBeCloseTo(0.4);
     expect(splitRange(2000)).toEqual([0.2, 0.8]);
   });
 });

@@ -1,6 +1,7 @@
 .mk-page {
   position: relative;
   overflow: auto;
+  border-radius: inherit;
   background: #fff;
   color: #222;
   color-scheme: light;

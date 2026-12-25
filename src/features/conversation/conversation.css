@@ -630,6 +630,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.cv-slash-row:is(:hover, [aria-selected="true"]) > small {
+  color: var(--float-ink);
+}
 .cv-slash-row > .ui-icon {
   margin-left: auto;
 }

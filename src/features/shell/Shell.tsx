@@ -1,7 +1,7 @@
 import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { type Command, CommandPalette, modalOpen, play } from "../../ui";
+import { appear, type Command, CommandPalette, modalOpen, slideIn } from "../../ui";
 import { AppDock, apps, dockWidth } from "../apps";
 import { findStep, openFind } from "../browser/find";
 import { zoomPage } from "../browser/zoom";
@@ -36,24 +36,47 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     onSettings: () => props.onSettings(),
   });
 
-  /** Browse and Research share a frame. Build has its own, which settles into place. */
-  const arrive = () => {
-    const layout = root.querySelector(".sh-layout:not([hidden])");
-    if (!layout) return;
-    play(layout, [{ opacity: 0.3 }, { opacity: 1 }], "--t-space");
-    const rail = layout.querySelector(".sb");
-    if (rail) play(rail, [{ translate: "-12px 0" }, { translate: "0 0" }], "--t-space");
-    // A part holding a native page only fades: moving it would move the page.
-    for (const part of layout.querySelectorAll(".sh-center, .bw-surfaces")) {
-      if (part.querySelector(".browser-pane")) continue;
-      play(part, [{ translate: "0 8px" }, { translate: "0 0" }], "--t-space");
-    }
+  /**
+   * Another workspace: the desk, the bar, the sidebar and the sheets keep their places, and only
+   * what is written on them is new. The switch between them glides by itself.
+   */
+  const SHEETS = ".sheet > *";
+  const AROUND = ".sb > :not(.sb-foot), .sh-address, .bw-name, .bw-tools, .sh-strip-scroll";
+  const arrive = (parts: string) => {
+    // A workspace that was never open is made in this same turn, just after this.
+    queueMicrotask(() => {
+      const layout = root.querySelector(".sh-layout:not([hidden])");
+      if (layout) appear(layout.querySelectorAll(parts));
+    });
   };
-  const building = createMemo(() => shell.building());
-  createEffect(on(building, arrive, { defer: true }));
+  const place = createMemo(() => session.layout);
+  createEffect(
+    on(
+      place,
+      (now, before) => {
+        // Browse and Research share all but the sheet.
+        const apart = now === "build" || before === "build";
+        arrive(apart ? `${SHEETS}, ${AROUND}` : SHEETS);
+      },
+      { defer: true },
+    ),
+  );
+  // Moved to another side, the sidebar comes in from there. The page is already in its place.
+  createEffect(
+    on(
+      () => [arrangement().sidebar, arrangement().tabs] as const,
+      ([side, tabs], before) => {
+        const rail = root.querySelector<HTMLElement>(".sh-layout:not([hidden]) .sb");
+        if (rail && before && before[0] !== side) slideIn(rail, side);
+        const strip = root.querySelector(".sh-strip");
+        if (strip && before && before[1] !== tabs) appear([strip]);
+      },
+      { defer: true },
+    ),
+  );
   onMount(() => {
     // Opening a project eases in. The first screen of a launch is just there.
-    if (performance.now() > 3000) arrive();
+    if (performance.now() > 3000) arrive(`${SHEETS}, ${AROUND}`);
   });
 
   // Trusting a project replaces its record, so watch which project it is.
