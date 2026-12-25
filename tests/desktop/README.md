@@ -11,6 +11,9 @@ Build once with `pnpm build` (or set `NAGI_EXE`), then run one part:
 moves the real pointer when nobody is at the computer. It puts the window on
 screen for a moment, so it is run by hand.
 
+`sheets.mjs` takes a while at every scale. `NAGI_SHEETS_SCALE`, `NAGI_SHEETS_PART`
+and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme.
+
 All parts, two at a time (use 1 when memory is short):
 
     node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,reading,research,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks}.mjs
@@ -31,6 +34,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `settings.mjs`       | Browsing settings take effect and are still there after a restart: search, history, downloads, permissions, keys     | no runs           |
 | `settings-looks.mjs` | Appearance, theme files through the real file dialog, AI choices, builds at once, citations and notebook rows        | yes               |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                      | no runs           |
+| `sheets.mjs`         | Equal gaps and corners in 30 arrangements, pages cut to their sheets at four scales, also while a panel is dragged   | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                               | it is the subject |
 
 Selectors for the window around the conversation are in `ui.mjs`.

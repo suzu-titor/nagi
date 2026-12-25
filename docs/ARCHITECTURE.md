@@ -45,8 +45,16 @@ edge and the three caption buttons. The interface paints those buttons and says
 where they are. Windows does the hit testing, so holding the pointer on maximize
 offers Snap layouts.
 
-Pages are native surfaces, so CSS cannot round them. `frame/corners.rs` clips
-each one to the shape the interface reports.
+The window is a desk with sheets on it. The title bar, the sidebar and the app
+rail lie on the desk. Every surface with content has the class `sheet`, which
+gives it its paper, its four round corners and its shadow. The gap between sheets
+is `--desk`, and it belongs to the desk, so no sheet knows what stands beside it.
+Splitters lie inside that gap. Fullscreen has no desk and square sheets.
+
+Pages are native surfaces, so CSS cannot round them. `frame/corners.rs` lays four
+small windows in the desk's colour over a page's corners, cut to the curve the
+interface reports. They are placed together with the page, so they stay on it
+while a panel is dragged.
 
 If WebView2 loses the process that draws the interface, `recover.rs` hides the
 pages and loads the interface again, at most three times in a minute. Pages,
