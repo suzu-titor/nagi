@@ -10,6 +10,14 @@ agent. This page says what keeps them apart, and what does not.
   The interface webview has a content security policy, and tabs may open only
   `http` or `https` addresses, never `javascript:` or Nagi's own hosts. A page
   cannot show Nagi's window in a frame.
+- **Apps in the side rail are web pages too.** An app's page (`app-*`), its own
+  window (`appwindow-*`) and the small windows sites open for signing in
+  (`signin-*`) hold no capability and follow the tabs' address rules. They share
+  the tabs' profile, so signing in to a site in one signs you in to it in the
+  other. The assistant does not read them. An app shows notifications only when
+  its switch is on, and only for its own site. In an app's own window, camera and
+  microphone requests are asked by WebView2, not by Nagi, and choices saved in
+  Nagi are not used there.
 - **Pages are read only when you ask.** A message about "this page" reads the page
   beside it. If you choose to add pages to every question, for all sites or one,
   the page beside the conversation is read as you write. Banks, mail, messages,

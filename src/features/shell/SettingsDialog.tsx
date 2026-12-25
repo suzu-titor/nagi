@@ -2,6 +2,7 @@ import { createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { Settings, Shortcut } from "../../lib/contracts";
 import { Button, Dialog, IconButton, Segmented } from "../../ui";
+import { AppsSettings } from "../apps";
 import { NewTabSettings } from "../newtab";
 import { LookSettings, ThemeSettings } from "../themes";
 import { removeSite, saveSettings } from "./data";
@@ -152,6 +153,7 @@ function Content(props: { settings: Settings; edit: (edit: SiteEdit) => void }) 
         </Row>
       </section>
       <LayoutSettings />
+      <AppsSettings />
       <section>
         <h3>Browsing</h3>
         <SearchSetting value={props.settings.searchUrl} />
