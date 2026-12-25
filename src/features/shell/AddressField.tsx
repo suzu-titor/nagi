@@ -114,6 +114,8 @@ export function AddressField(props: {
   tab: Tab | undefined;
   runtime: TabRuntime | undefined;
   bookmarked: boolean;
+  /** A new tab was asked for and is not here yet. The field is already that tab's. */
+  coming: boolean;
   onSubmit: (text: string) => void;
   onSelectTab: (id: string) => void;
   onToggleBookmark: () => void;
@@ -127,7 +129,7 @@ export function AddressField(props: {
   const [highlight, setHighlight] = createSignal(-1);
   const [sources, setSources] = createSignal<SuggestionPage[]>([]);
   const url = () => props.runtime?.url ?? props.tab?.url ?? "";
-  const isPage = () => url() !== "" && url() !== NEW_TAB;
+  const isPage = () => !props.coming && url() !== "" && url() !== NEW_TAB;
   const full = () => (isPage() ? url() : "");
 
   const matches = createMemo(() => {
@@ -181,8 +183,9 @@ export function AddressField(props: {
     if (shown !== null) input.value = shown;
   });
   createEffect((before: string | undefined) => {
-    const id = props.tab?.id;
-    if (id !== before && editing()) {
+    const id = props.coming ? "coming" : props.tab?.id;
+    // Text for a tab that has just arrived is already its own.
+    if (id !== before && editing() && !(before === "coming" && typed())) {
       input.value = full();
       input.select();
       setQuery(full());

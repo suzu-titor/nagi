@@ -239,7 +239,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       {(shown) => (
         <Show
           when={p.id && shown() !== NEW_TAB}
-          fallback={<NewTab onNavigate={(text) => props.shell.navigate(text, p.id)} />}
+          fallback={<NewTab onNavigate={(text) => void props.shell.navigate(text, p.id)} />}
         >
           <props.panes.browser tabId={p.id as string} />
         </Show>
@@ -356,7 +356,8 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             tab={props.shell.tab()}
             runtime={props.shell.live()}
             bookmarked={props.shell.bookmarked()}
-            onSubmit={(text) => props.shell.navigate(text)}
+            coming={props.shell.coming()}
+            onSubmit={(text) => void props.shell.navigate(text)}
             onSelectTab={props.shell.selectTab}
             onToggleBookmark={() => void props.shell.toggleBookmark()}
           />

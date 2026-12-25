@@ -136,6 +136,12 @@ async function open(width: number, layout: "browse" | "build", actions = plain) 
   await showWorkspace();
 }
 
+/** Actions of which some are watched or slow. */
+const withActions = (own: Partial<ShellActions>) =>
+  new Proxy(own as ShellActions, {
+    get: (target, name) => target[name as keyof ShellActions] ?? (async () => {}),
+  });
+
 beforeEach(async () => {
   calls.length = 0;
   answer = {};
@@ -375,5 +381,56 @@ describe("Changes", () => {
     projectChanged();
     expect((await screen.findByRole("alert")).textContent).toContain("Git stopped.");
     expect(screen.queryByText("No changes since the last commit.")).toBeNull();
+  });
+});
+
+describe("typing right after Ctrl+T", () => {
+  const field = () => screen.getByLabelText<HTMLInputElement>("Address or search");
+  const old = {
+    ...{ id: "a", workspaceId: "w1", url: "https://old.example/", title: "Old", position: 0 },
+    ...{ pinned: false, scrollY: 0, lastActiveAt: 1 },
+  };
+  const start = async () => {
+    let arrive!: () => void;
+    const navigateInput = vi.fn(async () => {});
+    const actions = withActions({
+      navigateInput,
+      newTab: () =>
+        new Promise<void>((done) => {
+          arrive = () => {
+            setTabs([old, { ...old, id: "b", url: "nagi:newtab", title: "", position: 1 }]);
+            setSession("activeTabId", "b");
+            done();
+          };
+        }),
+    });
+    await open(1400, "browse", actions);
+    setTabs([old]);
+    setSession("activeTabId", "a");
+    fireEvent.keyDown(document.body, { key: "t", code: "KeyT", ctrlKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(field()));
+    expect(field().value).toBe("");
+    return { arrive: () => arrive(), navigateInput };
+  };
+
+  it("keeps the words when the tab arrives", async () => {
+    const { arrive } = await start();
+    fireEvent.input(field(), { target: { value: "tides" } });
+    arrive();
+    await settle();
+    expect(field().value).toBe("tides");
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("opens the address in the new tab, never in the old one", async () => {
+    const { arrive, navigateInput } = await start();
+    fireEvent.input(field(), { target: { value: "tides" } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await settle();
+    expect(navigateInput).not.toHaveBeenCalled();
+    arrive();
+    await waitFor(() => expect(navigateInput).toHaveBeenCalledWith("tides", "b"));
+    await settle();
+    expect(document.activeElement).not.toBe(field());
   });
 });

@@ -73,7 +73,8 @@ export function BrowserTool(props: { shell: ShellController; panes: ShellPanes }
           tab={props.shell.tab()}
           runtime={props.shell.live()}
           bookmarked={props.shell.bookmarked()}
-          onSubmit={(text) => props.shell.navigate(text)}
+          coming={props.shell.coming()}
+          onSubmit={(text) => void props.shell.navigate(text)}
           onSelectTab={props.shell.selectTab}
           onToggleBookmark={() => void props.shell.toggleBookmark()}
         />
@@ -85,7 +86,7 @@ export function BrowserTool(props: { shell: ShellController; panes: ShellPanes }
       <div class="sh-half-body">
         <Show
           when={shownPage()}
-          fallback={<NewTab onNavigate={(text) => props.shell.navigate(text)} />}
+          fallback={<NewTab onNavigate={(text) => void props.shell.navigate(text)} />}
         >
           {(id) => <props.panes.browser tabId={id()} />}
         </Show>

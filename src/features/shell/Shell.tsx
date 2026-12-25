@@ -179,7 +179,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
             group: "Web",
             label: `Search for “${query}”`,
             icon: "search",
-            run: () => shell.navigate(query),
+            run: () => void shell.navigate(query),
           })
         }
         onClose={closePalette}

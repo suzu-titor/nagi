@@ -58,20 +58,39 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
       saveSession();
     } else void attempt("Couldn't open that tab", () => props.actions.selectTab(id));
   };
+  /** An empty tab that is on its way. What is typed until it is here is meant for it. */
+  const [coming, setComing] = createSignal<Promise<true | undefined> | null>(null);
+  let sent = false;
   const newTab = async (to?: string) => {
     revealBrowser();
     setFocusedSide("main");
-    await attempt("Couldn't open a new tab", () => props.actions.newTab(to));
-    if (!to) focusAddress();
+    const opened = attempt("Couldn't open a new tab", async () => {
+      await props.actions.newTab(to);
+      return true as const;
+    });
+    if (to) return void (await opened);
+    setComing(opened);
+    sent = false;
+    focusAddress();
+    await opened;
+    if (coming() !== opened) return;
+    setComing(null);
+    // Not after Enter, when the keyboard belongs to the page.
+    if (!sent) focusAddress();
   };
   const openSite = (site: Shortcut) => {
     const open = sorted().find((t) => siteName(runtime[t.id]?.url ?? t.url) === siteName(site.url));
     if (open) selectTab(open.id);
     else void newTab(site.url);
   };
-  const navigate = (text: string, id: string | null = focusedTabId()) => {
+  const navigate = async (text: string, id?: string | null) => {
     revealBrowser();
-    void attempt("Couldn't open that address", () => props.actions.navigateInput(text, id));
+    sent = true;
+    const tab = coming();
+    if (!id && tab && !(await tab)) return;
+    await attempt("Couldn't open that address", () =>
+      props.actions.navigateInput(text, id ?? focusedTabId()),
+    );
   };
   const onTab = (what: "back" | "forward" | "reload" | "stop") => {
     const id = focusedTabId();
@@ -156,6 +175,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     revealBrowser,
     selectTab,
     newTab,
+    /** True until a new tab that was asked for is here. */
+    coming: () => coming() !== null,
     openSite,
     navigate,
     onTab,
