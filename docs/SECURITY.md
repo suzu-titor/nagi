@@ -76,9 +76,9 @@ agent. This page says what keeps them apart, and what does not.
   - EasyList and EasyPrivacy from `easylist.to`
   - uBlock Origin's own filters from `raw.githubusercontent.com/uBlockOrigin/uAssets`
   - Peter Lowe's list from `pgl.yoyo.org`
-  Those requests carry no cookies, no page address, and nothing about you or
-  the pages you open. Nagi asks only those hosts. Sign-in pages of Google,
-  Microsoft and Apple, and payment pages of PayPal and Stripe, stay open.
+    Those requests carry no cookies, no page address, and nothing about you or
+    the pages you open. Nagi asks only those hosts. Sign-in pages of Google,
+    Microsoft and Apple, and payment pages of PayPal and Stripe, stay open.
 - **The weather widget** asks Open-Meteo: it gets the place name you type and
   that place's coordinates.
 

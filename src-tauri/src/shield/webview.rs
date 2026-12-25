@@ -11,6 +11,10 @@ use webview2_com::{
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows_core::{w, Interface, HSTRING, PCWSTR, PWSTR};
 
+/// Hooks request blocking and cosmetic injection on one page.
+///
+/// # Safety
+/// `core` must be the WebView2 instance for this page, used on its STA thread.
 pub unsafe fn attach(core: &ICoreWebView2, app: AppHandle, id: String) -> windows_core::Result<()> {
     if let Ok(wv22) = core.cast::<ICoreWebView2_22>() {
         wv22.AddWebResourceRequestedFilterWithRequestSourceKinds(

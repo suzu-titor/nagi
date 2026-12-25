@@ -12,7 +12,7 @@ fn unreachable() -> AppError {
 }
 
 pub fn allowed(host: &str) -> bool {
-    HOSTS.iter().any(|h| *h == host)
+    HOSTS.contains(&host)
 }
 
 /// Splits an https URL into host and path. Refuses anything else.

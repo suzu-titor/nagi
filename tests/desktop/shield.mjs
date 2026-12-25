@@ -2,8 +2,8 @@
 // like ad servers are served from this computer, so the test needs no internet.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { part } from "./part.mjs";
 import { until } from "./app.mjs";
+import { part } from "./part.mjs";
 
 async function listen(handler) {
   const server = createServer(handler);
@@ -28,7 +28,7 @@ part("shield", async ({ run, ui, step }) => {
     res.end("<!doctype html><title>ad frame</title><p id='ad'>sponsored</p>");
   });
   const adsOrigin = `http://127.0.0.1:${ads.port}`;
-  const site = await listen((req, res) => {
+  const site = await listen((_req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
     res.end(`<!doctype html><title>News</title>
 <h1>News</h1>
@@ -45,11 +45,8 @@ part("shield", async ({ run, ui, step }) => {
       await run.app.invoke("shield_set_custom", {
         text: "||127.0.0.1^\n",
       });
-      await ui.go(siteOrigin + "/");
-      const page = await run.app.page(
-        async (p) => (await p.title()) === "News",
-        "the news page",
-      );
+      await ui.go(`${siteOrigin}/`);
+      const page = await run.app.page(async (p) => (await p.title()) === "News", "the news page");
       await until(async () => (await page.locator("#mark").count()) === 1, "the page text");
       const loaded = await page.evaluate(() => window.adLoaded === true);
       assert.equal(loaded, false, "the ad script ran");
