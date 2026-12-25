@@ -16,7 +16,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | File             | What it proves                                                                                                       | Simulated CLI     |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------- |
 | `journey.mjs`    | Article to summary, follow-up, note, Build draft, two concurrent helpers, partial accept, return and restart         | yes               |
-| `reading.mjs`    | Asking without Git or trust, citations, changed pages, unknown ids, two tabs, navigation during a read, hidden words | yes               |
+| `reading.mjs`    | Asking without Git or trust, typed questions, pages with every question, sites turned off, PDFs, citations, two tabs | yes               |
 | `delegation.mjs` | Simultaneous permission questions, one cancelled helper                                                              | yes               |
 | `review.mjs`     | Stale and overlapping changes, the project left alone                                                                | yes               |
 | `restart.mjs`    | A CLI that reports tools, noise, crashes, sign-out, a killed app                                                     | yes               |

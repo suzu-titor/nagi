@@ -8,20 +8,23 @@ import { isPdf, NEARLY_EMPTY, setAccess } from "./read";
 import { draft, turn } from "./state";
 import { contextKey } from "./turn";
 
+/** Pages that draw their content, such as maps, come with a few stray words. */
+const BARELY = 120;
 const count = new Intl.NumberFormat("en");
 
-/** How much of a page goes along, such as "Whole page, 9,200 words". */
-export function extent(item: Source): string {
+function size(item: Source, which = ""): string {
   const text = item.blocks.map((b) => b.text).join(" ");
   const words = text.split(/\s+/).filter(Boolean).length;
   // Some languages put no spaces between their words.
-  const size =
-    text.length > words * 25
-      ? `${count.format(text.length)} characters`
-      : `${count.format(words)} ${words === 1 ? "word" : "words"}`;
-  if (item.kind === "selection") return `Selected text, ${size}`;
-  if (item.omitted.truncated) return `First part, ${size}`;
-  return `Whole ${isPdf(item.source.url) ? "PDF" : "page"}, ${size}`;
+  return text.length > words * 25
+    ? `${count.format(text.length)} ${which}characters`
+    : `${count.format(words)} ${which}${words === 1 ? "word" : "words"}`;
+}
+/** How much of a page goes along, such as "Whole page, 9,200 words". */
+function extent(item: Source): string {
+  if (item.kind === "selection") return size(item, "selected ");
+  if (item.omitted.truncated) return `First part, ${size(item)}`;
+  return `Whole ${isPdf(item.source.url) ? "PDF" : "page"}, ${size(item)}`;
 }
 
 /** What is on the page but not in what was read, when that is likely to matter. */
@@ -36,9 +39,11 @@ function lacks(item: Source): string | null {
     return `${scans === 1 ? "1 of its pages is a picture" : `${scans} of its pages are pictures`} without text.`;
   }
   const length = item.blocks.reduce((n, b) => n + b.text.length, 0);
-  return item.kind === "page" && frames > 0 && length < NEARLY_EMPTY
-    ? "Most of this page is in a frame that Nagi can't read."
-    : null;
+  if (item.kind !== "page") return null;
+  if (frames > 0 && length < NEARLY_EMPTY) {
+    return "Most of this page is in a frame that Nagi can't read.";
+  }
+  return length < BARELY ? "There is hardly any text on this page that Nagi can read." : null;
 }
 
 /**
@@ -72,7 +77,7 @@ export function PageLine(props: {
     switch (page().state()) {
       case "goes": {
         const item = page().item() as Source;
-        return again() ? `${extent(item)}, sent before` : extent(item);
+        return again() ? `Sent before, ${size(item)}` : extent(item);
       }
       case "reading":
         return page().here() ? "Reading…" : "";

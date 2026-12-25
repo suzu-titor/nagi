@@ -65,7 +65,7 @@ export function screen(run) {
     async addPage(what = "The whole page") {
       await self.add().click();
       await self.menu(what).click();
-      const added = what.startsWith("Selected") ? /^Selected text,/ : /^Whole page,/;
+      const added = what.startsWith("Selected") ? / selected words$/ : /^Whole page,/;
       await self.pageLine().getByText(added).waitFor();
     },
     /** What Nagi may do with pages of the site that is open, from the page's line. */

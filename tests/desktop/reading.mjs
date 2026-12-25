@@ -218,7 +218,7 @@ part("reading", async ({ run, docs, ui, step }) => {
     await ui.say("How early can I come?");
     const first = await ui.lastRun(workspaceId);
     assert.equal(pagesOf(first).length, 1);
-    await line(/sent before$/);
+    await line(/^Sent before,/);
     await ui.say("And how late?");
     const second = await ui.lastRun(workspaceId);
     assert.deepEqual(second.context, first.context, "an unchanged page is not sent twice");

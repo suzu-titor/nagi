@@ -95,7 +95,7 @@ describe("asking about the page on screen", () => {
     await waitFor(() => expect(document.activeElement).toBe(send()));
     expect(core.named("browser_focus_ui")).toHaveLength(1);
     expect(box().value).toBe("Explain this passage");
-    expect(along()).toEqual(["How tide predictions work: Selected text, 4 words"]);
+    expect(along()).toEqual(["How tide predictions work: 4 selected words"]);
     expect(sent()).toEqual([]);
   });
 

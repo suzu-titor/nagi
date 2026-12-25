@@ -83,7 +83,7 @@ export function AiContextSettings() {
             </Show>
           }
         >
-          <form onSubmit={add}>
+          <form class="cv-add-site" onSubmit={add}>
             <input
               id={id}
               class="ui-field"

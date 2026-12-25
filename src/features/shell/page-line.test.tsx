@@ -226,7 +226,7 @@ describe("with every question", () => {
     await answer(first);
 
     type("And at night?");
-    await says("sent before");
+    await says("Sent before");
     await send();
     const second = await sent(2);
     expect(second.context.map((c) => c.label)).toEqual(["S1"]);
@@ -297,7 +297,7 @@ describe("selected text", () => {
     core.selected.tides = "a sum of waves";
     await open();
     type("Explain this");
-    await says("Selected text, 4 words");
+    await says("4 selected words");
     fireEvent.click(button("Use the whole page"));
     await says("Whole page, 7 words");
     await send();
