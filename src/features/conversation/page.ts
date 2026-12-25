@@ -10,7 +10,7 @@ import type { ContextAttachment, Note, PageCapture, Tab } from "../../lib/contra
 import { AppError } from "../../lib/ipc";
 import { AI, accessFor, type SiteAccess } from "../../lib/prefs/ai";
 import { tabTitle } from "../shell/tab-title";
-import { type About, aboutPage } from "./about";
+import { type About, aboutPage, namesPage } from "./about";
 import {
   allRead,
   clearPlaced,
@@ -129,8 +129,12 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
       const { what, all, gist } = about;
       return { what, all, gist, asked: true };
     }
-    const always = mode === "ask" && access() === "always" && here() && text.trim();
-    return always ? { what: "page", all: false, gist: false, asked: false } : null;
+    const at = here();
+    if (mode !== "ask" || !at || !text.trim()) return null;
+    // A question in the page's own words is about it too, unless something else was chosen.
+    const always = access() === "always";
+    const named = access() !== "never" && !chosen && !about && namesPage(text, at.title);
+    return always || named ? { what: "page", all: false, gist: false, asked: false } : null;
   });
   const need = () => (leftOff() ? null : wanted());
 

@@ -122,6 +122,43 @@ const unquoted = (text: string) =>
 const bringsOwnText = (text: string) =>
   /\bthis[^.:?!\n]{0,24}:\s*\S+(?:\s+\S+){1,}/i.test(text) || /:\s*\n\s*\S/.test(text);
 
+/** Words that stand in many titles and many questions, and say nothing about either. */
+const EVERYDAY = new Set(
+  `about after again also answer answers account article best better book build change check
+  code come complete could create data days does down draft easy email every example examples
+  file find first free from full give good guide have help here home into just know latest
+  learn learning like list login long look made mail make many message more most much name need
+  news next official online open other over page part people place plan post price product
+  question questions read results review right same search should show sign site some start
+  team tell text than that their them then there these they thing things think this those time
+  tips today tools tutorial under updated update using version very video view want watch ways
+  website welcome were what when where which while will with without word words work world would
+  write year years your yours`.split(/\s+/),
+);
+const telling = (text: string) =>
+  (text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((word) => !EVERYDAY.has(word));
+/** "cross" and "crossing", "tides" and "tide". Short words only match as they are. */
+const sameWord = (a: string, b: string) => {
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  if (short === long || long === `${short}s`) return true;
+  return short.length >= 5 && long.startsWith(short.replace(/(?:e|s|es|ed|ing)$/, ""));
+};
+/** Something new to be written needs no page, even if it is about the same thing. */
+const NEW_WORK =
+  /^(?:(?:please|can you|could you|help me|i want to|let's) )*(?:write|draft|compose|generate|create|make|build|code|imagine|invent|come up with|brainstorm)\b/i;
+
+/**
+ * Whether a question speaks of what the page is called: "when can I cross?" beside
+ * "Crossing the harbour sill". The name of the site at the end of a title does not count.
+ */
+export function namesPage(message: string, title: string): boolean {
+  const text = unquoted(message).trim();
+  if (!text || NEW_WORK.test(text) || bringsOwnText(text)) return false;
+  const parts = title.split(/\s+[-|·•—–:]\s+/);
+  const names = telling((parts.length > 1 ? parts.slice(0, -1) : parts).join(" "));
+  return names.length > 0 && telling(text).some((word) => names.some((n) => sameWord(word, n)));
+}
+
 export function aboutPage(message: string, building = false): About | null {
   const text = unquoted(message).trim();
   if (!text) return null;

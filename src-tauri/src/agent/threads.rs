@@ -755,7 +755,8 @@ pub fn find_threads(store: &Store, query: &str) -> Result<Vec<String>> {
         .join(" AND ");
     let conn = store.conn();
     let mut find = conn.prepare(&format!(
-        "SELECT t.id FROM threads t WHERE t.parent_thread_id IS NULL AND {said} LIMIT 200"
+        "SELECT t.id FROM threads t WHERE t.parent_thread_id IS NULL AND {said}
+         ORDER BY t.updated_at DESC LIMIT 200"
     ))?;
     let found = find.query_map(rusqlite::params_from_iter(words), |r| r.get(0))?;
     Ok(found.collect::<rusqlite::Result<_>>()?)
