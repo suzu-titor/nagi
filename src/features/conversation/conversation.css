@@ -110,7 +110,7 @@
   font: var(--read);
   overflow-wrap: anywhere;
 }
-.cv-text :is(p, ul, ol, pre, blockquote, table) {
+.cv-text :is(p, ul, ol, pre, blockquote, div) {
   margin-bottom: 12px;
 }
 .cv-reply > * + * {

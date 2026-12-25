@@ -55,6 +55,10 @@ md.renderer.rules.image = (tokens, idx) => {
   return `<span class="md-image">${md.utils.escapeHtml(alt)}</span>`;
 };
 
+// A box around it, so a wide table scrolls and stays a table for a screen reader.
+md.renderer.rules.table_open = () => '<div class="md-table"><table>\n';
+md.renderer.rules.table_close = () => "</table></div>\n";
+
 let hooked = false;
 
 function ensureHook(): void {

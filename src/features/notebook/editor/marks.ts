@@ -6,7 +6,6 @@ import {
   type Extension,
   type Range,
   RangeSet,
-  StateEffect,
   type Text,
 } from "@codemirror/state";
 import {
@@ -20,6 +19,7 @@ import {
 import { tags as t } from "@lezer/highlight";
 import { CITE, PAGE_LINK, sourceTitle } from "../cite";
 import { hostOf, pageData, setPageData } from "./state";
+import { released, tables } from "./tables";
 
 /** A paragraph is read in parts of about this many characters. */
 const PART = 2_000;
@@ -185,10 +185,11 @@ class Bullet extends WidgetType {
 }
 const bullet = Decoration.replace({ widget: new Bullet() });
 
-/** Lines touched by the caret or selection while the editor holds the keyboard. */
+/** Lines touched by the selection, or by the caret while the editor holds the keyboard. */
 function activeLines(view: EditorView): Set<number> {
   const out = new Set<number>();
-  if (!view.hasFocus) return out;
+  // The ask bar takes the keyboard. The passage it is about stays as it was.
+  if (!view.hasFocus && view.state.selection.main.empty) return out;
   const { doc, selection } = view.state;
   for (const range of selection.ranges) {
     const first = doc.lineAt(range.from).number;
@@ -265,7 +266,6 @@ function quietMarks(view: EditorView, active: ReadonlySet<number>): DecorationSe
   return Decoration.set(out, true);
 }
 
-const released = StateEffect.define<null>();
 /** About as long as the second click of a double click takes. */
 const SECOND_CLICK = 300;
 
@@ -555,4 +555,5 @@ export const marks: Extension = [
   // After the marks, so its box goes around the bullet too.
   listLines,
   inline,
+  tables,
 ];

@@ -9,6 +9,11 @@ describe("renderMarkdown", () => {
     expect(html).toContain("<strong>bold</strong>");
   });
 
+  it("puts a table in a box it can scroll in", () => {
+    const html = renderMarkdown("| A | B |\n|---|---|\n| 1 | 2 |");
+    expect(html).toMatch(/^<div class="md-table"><table>[\s\S]*<\/table><\/div>\s*$/);
+  });
+
   it("strips XSS payloads and unsafe URLs", () => {
     const html = renderMarkdown(
       [

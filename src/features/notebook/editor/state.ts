@@ -12,6 +12,7 @@ export interface PageHost {
   change: (body: string, addSources: PageSource[]) => void;
   openSource: (id: string, marker: HTMLElement | null) => void;
   openNote: (id: string) => void;
+  openUrl: (url: string) => void;
   /** Asks about a passage, or about the whole page when the span is empty. */
   ask: (
     view: EditorView,

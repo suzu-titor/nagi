@@ -37,7 +37,8 @@ const theme = EditorView.theme({
   "&": { color: "var(--ink)", backgroundColor: "transparent", font: "var(--read)" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { font: "inherit", lineHeight: "inherit", overflow: "visible" },
-  ".cm-content": { padding: "0", caretColor: "var(--ink)" },
+  // A wide table scrolls in its own box and does not make the text wider.
+  ".cm-content": { padding: "0", minWidth: "0", caretColor: "var(--ink)" },
   ".cm-line": { padding: "0" },
   ".cm-cursor": { borderLeftColor: "var(--ink)", borderLeftWidth: "1.5px" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground":
@@ -196,6 +197,7 @@ export function PageEditor(props: {
       if (source) props.onSource(source, marker);
     },
     openNote: (id) => props.onOpenNote(id),
+    openUrl: (url) => props.onOpenUrl(url),
     ask: (from, action, span, text) => {
       const original = from.state.sliceDoc(span.from, span.to);
       const id = startAsk(props.note, action, original, text);

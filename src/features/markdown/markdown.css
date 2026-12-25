@@ -8,7 +8,7 @@
 .md > :last-child {
   margin-bottom: 0;
 }
-.md :is(p, ul, ol, pre, blockquote, table) {
+.md :is(p, ul, ol, pre, blockquote, div) {
   margin: 0 0 10px;
 }
 .md :is(ul, ol) {
@@ -56,6 +56,12 @@
 .md pre code {
   padding: 0;
   background: none;
+}
+/* The only div in rendered Markdown. A table with too many columns scrolls in it, with its words whole. */
+.md-table {
+  overflow-x: auto;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .md table {
   border-collapse: collapse;

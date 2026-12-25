@@ -73,6 +73,41 @@ part("keyboard and names", async ({ run, docs, ui, step }) => {
     await press("Enter");
   });
 
+  await step("the arrow keys go into a table in the notebook and out of it", async () => {
+    await ui.button("Save to notebook", ui.messages()).first().click();
+    await ui.confirmSave();
+    const [{ title }] = await run.app.invoke("note_list", {
+      workspaceId: project.id,
+      notebookId: null,
+    });
+    await ui.showNotebook();
+    if (!(await ui.noteBody().isVisible())) await ui.openNote(title);
+    const table = ui.noteBody().getByRole("table");
+    await ui.noteBody().focus();
+    await press("Control+End");
+    for (const line of [
+      "",
+      "",
+      "| Height | Window |",
+      "|---|---|",
+      "| 4.6 m | 90 min |",
+      "",
+      "Then",
+    ]) {
+      if (line) await ui.page().keyboard.type(line);
+      await press("Enter");
+    }
+    await table.waitFor();
+    for (let i = 0; i < 3; i += 1) await press("ArrowUp");
+    await table.waitFor({ state: "detached" });
+    await press("End");
+    await press("ArrowLeft");
+    await ui.page().keyboard.type("or so ");
+    for (let i = 0; i < 2; i += 1) await press("ArrowDown");
+    await table.getByRole("cell", { name: "90 min or so" }).waitFor();
+    await run.shot("table");
+  });
+
   for (const [width, label] of [
     [1280, "wide"],
     [1024, "narrow"],

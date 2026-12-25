@@ -233,7 +233,7 @@
 .nb-text h2 {
   font-size: 16px;
 }
-.nb-text :is(p, ul, ol, pre, blockquote, table) {
+.nb-text :is(p, ul, ol, pre, blockquote, div) {
   margin-bottom: 12px;
 }
 .nb-text blockquote,
@@ -263,6 +263,19 @@
 /* A space in Inter is 0.28em wide, and one column before an item's text is 0.5em. */
 .nb-list-gap {
   word-spacing: 0.22em;
+}
+/* A table is as high as its box, because CodeMirror does not see margins. */
+.nb-table {
+  cursor: text;
+  white-space: normal;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.nb-table .md-table {
+  margin: 0;
+}
+.nb-table a {
+  cursor: pointer;
 }
 .nb-bullet {
   display: inline-block;
