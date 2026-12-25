@@ -154,6 +154,14 @@
   --text-s: 12px;
   --text-m: 13px;
   --text-l: 15px;
+  /*
+   * The serif has four sizes: a quoted line, what is read and names in a list, the title of a
+   * part, the title of a page. Only the greeting and the clock are larger.
+   */
+  --serif-s: 15px;
+  --serif-m: 18px;
+  --serif-l: 22px;
+  --serif-xl: 34px;
   /* Replies and notes, which are read rather than scanned. */
   --read-weight: 400;
   --read: var(--read-weight) 15px / 1.65 var(--font-read);

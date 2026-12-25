@@ -137,7 +137,7 @@
   border-radius: calc(20px * var(--r)) 0 0;
 }
 .th-title {
-  font: 500 24px / 1.15 var(--font-serif);
+  font: 500 var(--serif-l) / 1.15 var(--font-serif);
 }
 .th-text {
   max-width: 30ch;
