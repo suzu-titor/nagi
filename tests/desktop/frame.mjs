@@ -64,7 +64,12 @@ async function start(t, scale, again) {
         { encoding: "utf8", windowsHide: true },
       ),
     );
-  const info = () => ask("info");
+  const info = () => {
+    const seen = ask("info");
+    // Windows lists the topmost first, whatever its place. Here the top left one comes first.
+    seen.corners?.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+    return seen;
+  };
   const size = () => {
     const { client } = info();
     return [client[2] - client[0], client[3] - client[1]];
@@ -235,7 +240,7 @@ for (const scale of [1, 1.25, 1.5, 2]) {
   });
 }
 
-test("a page's top corners are rounded to its sheet", { timeout: 240_000 }, async (t) => {
+test("a page's corners are rounded to its sheet", { timeout: 240_000 }, async (t) => {
   const server = createServer((_, response) => {
     response.setHeader("content-type", "text/html");
     response.end('<!doctype html><title>Red</title><body style="margin:0;background:#c33">');
@@ -263,15 +268,15 @@ test("a page's top corners are rounded to its sheet", { timeout: 240_000 }, asyn
   const radius = Math.round(20 * w.dpr);
   const near = (a, b) => assert.ok(Math.abs(a - b) <= 1, `${a} is not at ${b}`);
 
-  const [beside] = await count(1, "one corner beside the sidebar");
+  const [first] = await count(4, "all four corners");
   const at = await page();
-  near(beside[0], at.left);
-  near(beside[1], at.top);
-  assert.deepEqual([beside[2] - beside[0], beside[3] - beside[1]], [radius, radius]);
+  near(first[0], at.left);
+  near(first[1], at.top);
+  assert.deepEqual([first[2] - first[0], first[3] - first[1]], [radius, radius]);
 
   await ui.getByRole("button", { name: "Ask Nagi" }).click();
-  const both = await count(2, "a corner on each side of a page between two panels");
   await sleep(600);
+  const both = await count(4, "the corners of a page between two panels");
   near(Math.max(...both.map((corner) => corner[2])), (await page()).right);
 
   // The corners take whatever the sheet's radius is, which themes and the corner setting change.
@@ -281,7 +286,7 @@ test("a page's top corners are rounded to its sheet", { timeout: 240_000 }, asyn
     until(() => {
       const { corners } = w.info();
       const px = Math.round(css * w.dpr);
-      return corners.length === 2 && corners.every((c) => c[2] - c[0] === px);
+      return corners.length === 4 && corners.every((c) => c[2] - c[0] === px);
     }, `corners of ${css}px`);
   await sheets("28px");
   await sized(28);
@@ -291,14 +296,14 @@ test("a page's top corners are rounded to its sheet", { timeout: 240_000 }, asyn
   await sized(20);
 
   await ui.getByRole("button", { name: "Split view" }).click();
-  await count(0, "square corners under a bar");
+  await count(2, "only the bottom corners under a bar");
   await ui.getByRole("button", { name: "Close split view" }).first().click();
-  await count(2, "the corners to come back");
+  await count(4, "the corners to come back");
 
   await ui.keyboard.press("Control+k");
   await count(0, "no corners while the page is put away");
   await ui.keyboard.press("Escape");
-  await count(2, "the corners to come back with the page");
+  await count(4, "the corners to come back with the page");
   await ui.screenshot({ path: join(output, "corners.png") });
 });
 
@@ -345,13 +350,15 @@ test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, asy
   const pick = (label, value) => (dialog) =>
     dialog.getByLabel(label, { exact: true }).selectOption({ label: value });
 
-  await t.test("with the sidebar on the right, the corner moves with it", async () => {
-    await corners(first, 1, "a corner beside the sidebar");
+  await t.test("with the sidebar on the right, the corners move with the page", async () => {
+    await corners(first, 4, "the corners");
+    const before = (await page(first)).left;
     await choose(pick("Sidebar", "On the right"));
     await until(async () => {
+      const { left } = await page(first);
       const [corner] = first.info().corners;
-      return corner && Math.abs(corner[2] - (await page(first)).right) <= 1;
-    }, "the corner to be on the right");
+      return left < before && corner && Math.abs(corner[0] - left) <= 1;
+    }, "the corners to follow");
     await sleep(600);
     await first.app.screenshot(join(output, "sidebar-right.png"));
   });
@@ -362,7 +369,7 @@ test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, asy
     await ui.locator('[data-region="tabs"]').waitFor();
     await until(async () => (await page(first)).top > before, "the page to make room");
     await sleep(600);
-    near((await corners(first, 1, "the corner"))[0][1], (await page(first)).top);
+    near((await corners(first, 4, "the corners"))[0][1], (await page(first)).top);
     // The strip drags the window where no tab is.
     const strip = await ui.locator('[data-region="tabs"]').boundingBox();
     const at = [(strip.x + strip.width - 12) * first.dpr, (strip.y + 16) * first.dpr];
@@ -373,7 +380,7 @@ test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, asy
   await t.test("a compact sidebar comes out over the page, which is put away", async () => {
     await choose((dialog) => dialog.getByRole("switch", { name: "Compact mode" }).click());
     await until(async () => (await ui.locator("#nagi-rail").count()) === 0, "the sidebar to go");
-    await corners(first, 1, "a corner beside the sliver at the edge");
+    await corners(first, 4, "the page to take its room");
     await ui.getByRole("button", { name: "Show sidebar" }).click();
     await ui.locator("#nagi-rail").waitFor();
     await corners(first, 0, "the page to be put away");
@@ -381,7 +388,7 @@ test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, asy
     await first.app.screenshot(join(output, "compact-open.png"));
     await ui.keyboard.press("Escape");
     await until(async () => (await ui.locator("#nagi-rail").count()) === 0, "Escape to close it");
-    await corners(first, 1, "the page to come back");
+    await corners(first, 4, "the page to come back");
   });
 
   assert.equal(await first.app.close(), 0);

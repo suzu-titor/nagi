@@ -10,7 +10,11 @@
 
 use crate::{MAIN_WINDOW, UI_WEBVIEW};
 use serde::{Deserialize, Serialize};
-use std::{cell::Cell, sync::OnceLock};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet},
+    sync::{LazyLock, Mutex, MutexGuard, OnceLock},
+};
 use tauri::{AppHandle, Emitter, Manager, Window};
 
 #[cfg(windows)]
@@ -247,6 +251,7 @@ pub struct Corner {
     pub y: i32,
     pub size: i32,
     pub right: bool,
+    pub bottom: bool,
     pub exponent: f64,
     pub color: [u8; 3],
 }
@@ -255,13 +260,27 @@ pub struct Corner {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sheet {
-    /// Radius of the top corners in CSS pixels. Zero is a square corner.
-    pub left: f64,
-    pub right: f64,
+    /// Radii in CSS pixels, clockwise from the top left. Zero is a square corner.
+    pub radii: [f64; 4],
+    /// Physical pixels to one of the interface's.
+    pub scale: f64,
     /// The power of the curve: 2 is a circle's.
     pub exponent: f64,
     /// What lies behind the sheet, as `#rrggbb`.
     pub color: String,
+}
+
+/// The sheets of the pages, and which of those pages are on screen.
+#[derive(Default)]
+struct Sheets {
+    of: HashMap<String, Sheet>,
+    shown: HashSet<String>,
+}
+
+static SHEETS: LazyLock<Mutex<Sheets>> = LazyLock::new(Mutex::default);
+
+fn sheets() -> MutexGuard<'static, Sheets> {
+    SHEETS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn color(hex: &str) -> Option<[u8; 3]> {
@@ -271,22 +290,26 @@ fn color(hex: &str) -> Option<[u8; 3]> {
     Some([r, g, b])
 }
 
-/// Where a page's corners go. `page` is its left, top and width in physical pixels.
-pub fn corners(page: (i32, i32, i32), sheet: &Sheet, scale: f64) -> Vec<Corner> {
-    let (x, y, width) = page;
+/// Where a page's corners go. `page` is its left, top, width and height in physical pixels.
+pub fn corners(page: (i32, i32, i32, i32), sheet: &Sheet) -> Vec<Corner> {
+    let (x, y, width, height) = page;
+    let scale = sheet.scale.clamp(0.25, 8.0);
     let Some(color) = color(&sheet.color) else {
         return Vec::new();
     };
     let exponent = sheet.exponent.clamp(0.5, 16.0);
-    [(sheet.left, false), (sheet.right, true)]
+    let most = width.min(height) / 2;
+    [(false, false), (true, false), (true, true), (false, true)]
         .into_iter()
-        .filter_map(|(radius, right)| {
-            let size = ((radius.clamp(0.0, 64.0) * scale).round() as i32).min(width / 2);
+        .zip(sheet.radii)
+        .filter_map(|((right, bottom), radius)| {
+            let size = ((radius.clamp(0.0, 64.0) * scale).round() as i32).min(most);
             (size > 0).then_some(Corner {
                 x: if right { x + width - size } else { x },
-                y,
+                y: if bottom { y + height - size } else { y },
                 size,
                 right,
+                bottom,
                 exponent,
                 color,
             })
@@ -319,25 +342,59 @@ pub fn corner_alpha(size: i32, exponent: f64) -> Vec<u8> {
         .collect()
 }
 
-/// Rounds the top corners of a page as its sheet is rounded, or squares them again.
+/// Says how a page's sheet is rounded, or that it is square. The page need not be on screen yet.
 #[tauri::command(async)]
 pub fn frame_corners(app: AppHandle, id: String, sheet: Option<Sheet>) {
-    let Some(window) = main_window(&app) else {
-        return;
+    let shown = {
+        let mut sheets = sheets();
+        match sheet {
+            Some(sheet) => sheets.of.insert(id.clone(), sheet),
+            None => sheets.of.remove(&id),
+        };
+        sheets.shown.contains(&id)
     };
-    // Read from the page itself, so the corners can never be a pixel out.
-    let places = sheet
-        .zip(native_page(&app, &id))
-        .and_then(|(sheet, page)| {
+    if shown {
+        fit_corners(&app, &id);
+    }
+}
+
+/// Lays a page's corners where the page now is. Whoever moves a page calls this right after, so
+/// the two arrive together and a page that is being resized keeps its shape.
+pub(crate) fn fit_corners(app: &AppHandle, id: &str) {
+    let sheet = {
+        let mut sheets = sheets();
+        sheets.shown.insert(id.to_owned());
+        sheets.of.get(id).cloned()
+    };
+    let places = main_window(app)
+        .zip(sheet)
+        .zip(native_page(app, id))
+        .and_then(|((window, sheet), page)| {
             let scale = window.scale_factor().ok()?;
+            // Read from the page itself, so the corners can never be a pixel out.
             let bounds = page.bounds().ok()?;
             let at = bounds.position.to_physical::<i32>(scale);
             let size = bounds.size.to_physical::<i32>(scale);
-            Some(corners((at.x, at.y, size.width), &sheet, scale))
+            Some(corners((at.x, at.y, size.width, size.height), &sheet))
         })
         .unwrap_or_default();
     #[cfg(windows)]
-    on_window(&app, move |hwnd| corners::set(hwnd, id, &places));
+    {
+        let id = id.to_owned();
+        on_window(app, move |hwnd| corners::set(hwnd, id, &places));
+    }
+}
+
+/// Takes a page's corners away with the page.
+pub(crate) fn drop_corners(app: &AppHandle, id: &str) {
+    if !sheets().shown.remove(id) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let id = id.to_owned();
+        on_window(app, move |hwnd| corners::set(hwnd, id, &[]));
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -489,31 +546,53 @@ mod tests {
     }
 
     #[test]
-    fn corners_sit_on_the_pages_top_corners_at_every_scale() {
+    fn corners_sit_on_the_pages_four_corners_at_every_scale() {
         let sheet = Sheet {
-            left: 20.0,
-            right: 0.0,
+            radii: [20.0; 4],
+            scale: 1.0,
             exponent: 2.0,
             color: "#e4e4e2".into(),
         };
         for scale in SCALES {
-            let placed = corners((300, 55, 900), &sheet, scale);
-            assert_eq!(placed.len(), 1, "a square corner needs no window");
-            let size = (20.0 * scale).round() as i32;
-            assert_eq!((placed[0].x, placed[0].y, placed[0].size), (300, 55, size));
-            assert_eq!(placed[0].color, [0xe4, 0xe4, 0xe2]);
-            let both = Sheet {
-                right: 20.0,
+            let sheet = Sheet {
+                scale,
                 ..sheet.clone()
             };
-            let placed = corners((300, 55, 900), &both, scale);
-            assert_eq!(placed[1].x + placed[1].size, 1200);
+            let size = (20.0 * scale).round() as i32;
+            let placed: Vec<_> = corners((300, 55, 900, 600), &sheet)
+                .iter()
+                .map(|c| (c.x, c.y, c.right, c.bottom))
+                .collect();
+            let (right, bottom) = (1200 - size, 655 - size);
+            assert_eq!(
+                placed,
+                [
+                    (300, 55, false, false),
+                    (right, 55, true, false),
+                    (right, bottom, true, true),
+                    (300, bottom, false, true),
+                ],
+                "{scale}"
+            );
+            let under_a_bar = Sheet {
+                radii: [0.0, 0.0, 20.0, 20.0],
+                ..sheet.clone()
+            };
+            let placed = corners((300, 55, 900, 600), &under_a_bar);
+            assert!(
+                placed.len() == 2 && placed.iter().all(|c| c.bottom),
+                "a square corner needs no window"
+            );
+            assert_eq!(placed[0].color, [0xe4, 0xe4, 0xe2]);
         }
+        // Two corners never meet over a page smaller than they are.
+        let small = corners((0, 0, 30, 24), &sheet);
+        assert!(small.iter().all(|c| c.size == 12));
         let wrong = Sheet {
             color: "red".into(),
             ..sheet
         };
-        assert!(corners((0, 0, 900), &wrong, 1.0).is_empty());
+        assert!(corners((0, 0, 900, 600), &wrong).is_empty());
     }
 
     const fn area(left: i32, top: i32, right: i32, bottom: i32) -> Area {

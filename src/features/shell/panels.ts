@@ -6,10 +6,10 @@ export const LIMITS = {
   split: [0.2, 0.8],
 } as const;
 
-/** Splitters take real space, because a native page would cover an overlap. */
-export const GUTTER = 6;
+/** The desk around a sheet and between two, as --desk draws it. Splitters lie inside it. */
+export const GUTTER = 8;
 /** Below this width the window shows one pane at a time. */
-export const NARROW = 860;
+export const NARROW = 844;
 const MIN_DOCUMENT = 360;
 const MIN_SPLIT_PANE = 240;
 

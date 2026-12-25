@@ -67,7 +67,7 @@ function Row(props: {
       onClick={() => props.onOpen()}
     >
       {props.mark}
-      <span>{props.name}</span>
+      <span dir="auto">{props.name}</span>
       <small>{props.detail}</small>
     </button>
   );
@@ -211,6 +211,7 @@ export function Bookmarks() {
         <Row
           name={mark.title || siteName(mark.url)}
           detail={siteName(mark.url)}
+          under
           title={mark.url}
           onOpen={() => void page.shell.navigate(mark.url, page.tabId())}
         />

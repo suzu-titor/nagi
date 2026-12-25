@@ -116,7 +116,9 @@ export function ProjectGroup(props: {
             <ProjectTile project={project()} />
           </Show>
           <span class="bw-project-text">
-            <span class="bw-project-name">{project().name}</span>
+            <span class="bw-project-name" dir="auto">
+              {project().name}
+            </span>
             <Show when={look()?.branch}>
               {(branch) => <span class="bw-branch">{branch()}</span>}
             </Show>

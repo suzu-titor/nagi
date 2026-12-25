@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 import { runtime, saveSession, session, setSession, tabs } from "../../lib/app-state";
 import type { RightPanel } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
@@ -9,15 +9,18 @@ import {
   modalOpen,
   openMenu,
   panelMotion,
+  play,
+  reducedMotion,
   type Segment,
   Segmented,
   Splitter,
   showToast,
+  useAppear,
 } from "../../ui";
 import { apps, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
-import { conversation } from "../conversation";
+import { conversation, threadId } from "../conversation";
 import { NewTab } from "../newtab";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
@@ -64,9 +67,9 @@ import { isBrowsing } from "./workspaces";
 
 const DEFAULTS = defaultSession().panels;
 /** From this width the tabs and a side panel fit beside a page. */
-const BOTH_SIDES = 1100;
+const BOTH_SIDES = 1084;
 /** A kept text reflows and its list is half the work, so Research holds on to both for longer. */
-const BOTH_SIDES_READING = 940;
+const BOTH_SIDES_READING = 924;
 const PANEL_NAMES = { notebook: "Notebook", agent: "Ask Nagi" } as const;
 
 /** Browse and Research: the toolbar, tabs, the page and whatever sits beside it. */
@@ -128,7 +131,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   const documentWidth = () => {
     if (narrow()) return size().width;
     const { rail, right } = columns();
-    const gutters = (rail || compact() ? GUTTER : 0) + (right ? GUTTER : 0);
+    const gutters = (rail ? GUTTER : 0) + (right ? GUTTER : 0);
     return size().width - rail - right - gutters;
   };
   /** The length a split divides. */
@@ -151,6 +154,26 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       return mirrored() ? ("left" as const) : ("right" as const);
     },
   });
+
+  useAppear(() => aside.querySelectorAll(".cv-scroll"), threadId);
+  // The notebook grows over the page from where it lies beside it.
+  createEffect(
+    on(
+      covered,
+      (full, before) => {
+        if (!full || before !== false || !aside || reducedMotion()) return;
+        const from = Math.max(0, aside.clientWidth - columns().right);
+        const cut = mirrored() ? `0 ${from}px 0 0` : `0 0 0 ${from}px`;
+        const round = getComputedStyle(aside).borderTopLeftRadius;
+        play(
+          aside,
+          [{ clipPath: `inset(${cut} round ${round})` }, { clipPath: `inset(0 round ${round})` }],
+          "--t-side",
+        );
+      },
+      { defer: true },
+    ),
+  );
 
   const splitOn = () => session.splitTabId !== null;
   const showSplit = () => splitOn() && !narrow() && canSplit(documentLength());
@@ -335,7 +358,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     };
     return (
       <section
-        class="sh-half"
+        class="sh-half sheet"
         data-region="document"
         data-page={page()}
         data-filling={page() && page() === pageFullscreen() ? "" : undefined}
@@ -467,7 +490,12 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
           {/* Research's own work, where the page would be. */}
           <Show when={props.shown && studying()}>
             <div class="sh-documents">
-              <section class="sh-half" data-region="document" tabIndex={-1} aria-label="Research">
+              <section
+                class="sh-half sheet"
+                data-region="document"
+                tabIndex={-1}
+                aria-label="Research"
+              >
                 <div class="sh-half-body">
                   <props.panes.research onBuild={props.shell.continueInBuild} />
                 </div>
@@ -510,7 +538,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         <aside
           ref={aside}
           id={props.shown ? "nagi-panel" : undefined}
-          class="sh-right"
+          class="sh-right sheet"
           hidden={!rightPanel()}
           data-full={covered() ? "" : undefined}
           aria-label={PANEL_NAMES[rightPanel() ?? "notebook"]}

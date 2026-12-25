@@ -70,7 +70,9 @@ export function ProjectHead(props: {
   return (
     <>
       <button type="button" class="sb-project" aria-haspopup="menu" onClick={menu}>
-        <span class="sb-label">{workspace()?.name}</span>
+        <span class="sb-label" dir="auto">
+          {workspace()?.name}
+        </span>
         <Icon name="down" size={14} />
       </button>
       <Show when={isBrowsing(workspace())}>

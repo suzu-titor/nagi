@@ -265,6 +265,7 @@ fn destroy(app: &AppHandle, id: &str) {
     crate::site::cancel_prompts_for_tab(app, id);
     native::forget(app, id);
     let had = lock(&app.state::<SideApps>().pages).remove(id);
+    crate::frame::drop_corners(app, id);
     if had.as_ref().is_some_and(|page| page.state.popped) {
         places::forget_window(app, id);
     }
@@ -584,6 +585,8 @@ pub fn apps_open(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
     }
     wake(&app, &id, &w)?;
     w.set_bounds(placed(bounds, state_of(&app, &id).ready)?)?;
+    // Before the page, which would otherwise be square for a moment.
+    crate::frame::fit_corners(&app, &id);
     w.show()?;
     tell(&app, state_of(&app, &id));
     Ok(())
@@ -600,6 +603,7 @@ pub fn apps_bounds(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
         .map(|p| p.state.ready);
     if let Some(ready) = ready {
         view(&app, &id)?.set_bounds(placed(bounds, ready)?)?;
+        crate::frame::fit_corners(&app, &id);
     }
     Ok(())
 }
@@ -626,6 +630,7 @@ pub fn apps_hide(app: AppHandle, id: String) -> Result<()> {
         return Ok(());
     }
     w.hide()?;
+    crate::frame::drop_corners(&app, &id);
     let (audible, background) = {
         let mut pages = lock(&side.pages);
         let audible = pages.get_mut(&id).is_some_and(|page| {
@@ -740,6 +745,7 @@ fn pop(app: &AppHandle, id: &str, before: Option<(places::Place, f64)>) -> Resul
             });
         }
     });
+    crate::frame::drop_corners(app, id);
     let moved = before
         .map_or(Ok(()), |(at, _)| places::put(&window, at))
         .and_then(|()| wake(app, id, &w))
@@ -811,6 +817,7 @@ mod tests {
             y: 82.0,
             width: 420.0,
             height: 700.0,
+            scale: None,
         };
         let at = |ready| {
             let rect = placed(panel, ready).unwrap();

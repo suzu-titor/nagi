@@ -195,8 +195,9 @@ describe("tools beside the conversation", () => {
   });
 
   it("shows one button for the tools when their names would not fit", async () => {
-    await open(900);
-    fireEvent.click(tool("Changes"));
+    await open(850);
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Changes" }));
     expect(screen.queryByRole("toolbar", { name: "Tools" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Changes" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Terminal" }));

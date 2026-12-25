@@ -16,9 +16,10 @@ export interface FrameState {
 
 /** The sheet's corners over a page, as they are styled. */
 export interface Sheet {
-  /** Radius of the top corners in CSS pixels. */
-  left: number;
-  right: number;
+  /** Radii in CSS pixels, clockwise from the top left. */
+  radii: [number, number, number, number];
+  /** Pixels of the screen to one of CSS. */
+  scale: number;
   /** The power of the curve: 2 is a circle's. */
   exponent: number;
   /** What lies behind the sheet, as #rrggbb. */
@@ -129,7 +130,7 @@ export interface SystemCommands {
   frame_fullscreen: [{ on: boolean }, null];
   /** Asks a tab's page to leave its own fullscreen. */
   frame_end_page_fullscreen: [{ id: string }, null];
-  /** Rounds a page's top corners as its sheet is, or with no sheet squares them. */
+  /** Says how a page's sheet is rounded, before or while it is on screen. None is square. */
   frame_corners: [{ id: string; sheet: Sheet | null }, null];
 
   // --- Native browser services (K) ---

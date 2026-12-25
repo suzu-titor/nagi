@@ -19,20 +19,26 @@
   min-height: 0;
 }
 
-/* Head: the conversation's name on the left, the tools on the right */
+/* The window's bar: the conversation's name over its sheet, the tools at the other end */
 .bw-head {
-  flex: none;
+  position: absolute;
+  inset: 0 0 auto;
   display: flex;
-  /* Large text gives the tools a row of their own, so none of them is cut off. */
-  flex-wrap: wrap;
   align-items: center;
-  align-content: center;
-  gap: 4px 8px;
-  min-height: 48px;
-  padding: 4px 9px;
+  gap: 8px;
+  height: var(--toolbar);
+  /* The same line of buttons as the bar in Browse. */
+  padding: 0 calc(var(--caption-room) + 8px) 0 9px;
 }
-.bw[data-narrow] .bw-head {
-  padding-left: 18px;
+/* Carries the name to the line of the words on the sheet below, and is the first to give way. */
+.bw-lead {
+  --before: 9px;
+  /* 24px into the sheet, less the bar's own gap and the name's padding. */
+  flex: 0 1000 max(0px, calc(var(--sheet) + 24px - 6px - 8px - var(--before)));
+  min-width: 0;
+}
+.bw-head > .ui-icon-button + .bw-lead {
+  --before: calc(9px + var(--control) + 8px);
 }
 .bw-name {
   flex: 1;
@@ -160,10 +166,6 @@ button.bw-title:hover {
   min-width: 0;
   min-height: 0;
 }
-/* Both halves share one sheet, so only a hairline runs between them. */
-.bw-surfaces > .ui-splitter {
-  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
-}
 .bw-talk > *,
 .bw-tool > * {
   flex: 1;
@@ -207,9 +209,6 @@ button.bw-title:hover {
  * Rail: every project and its conversations. All signs share one centre, 24px from the
  * window's edge, and all names start on one line, so the eye runs down either of them.
  */
-.bw-rail {
-  padding-top: 8px;
-}
 .bw-new,
 .bw-open {
   flex: none;
@@ -558,7 +557,8 @@ button.bw-title:hover {
   stroke: var(--danger);
 }
 
-/* What can be done with a row lies over its age, and only while the row is in hand */
+/* What can be done with a row lies over its age, and only while the row is in hand:
+   under the pointer, or where the keyboard is. A click alone does not hold them there. */
 .bw-row-actions {
   position: absolute;
   top: 4px;
@@ -572,10 +572,10 @@ button.bw-title:hover {
   overflow: clip;
   overflow-clip-margin: 4px;
 }
-.bw-group > header:not(:hover, :focus-within) > .bw-row-actions {
+.bw-group > header:not(:hover, :has(:focus-visible)) > .bw-row-actions {
   width: 0;
 }
-:is(.bw-thread, .bw-group > header):is(:hover, :focus-within) > .bw-row-actions {
+:is(.bw-thread, .bw-group > header):is(:hover, :has(:focus-visible)) > .bw-row-actions {
   opacity: 1;
 }
 .bw-row-actions .ui-icon-button {
@@ -583,10 +583,10 @@ button.bw-title:hover {
   height: 24px;
   border-radius: calc(var(--radius-s) - 2px);
 }
-.bw-thread:is(:hover, :focus-within) .bw-age {
+.bw-thread:is(:hover, :has(:focus-visible)) .bw-age {
   visibility: hidden;
 }
-.bw-thread:is(:hover, :focus-within) .bw-thread-name {
+.bw-thread:is(:hover, :has(:focus-visible)) .bw-thread-name {
   padding-right: 26px;
 }
 .bw-more {

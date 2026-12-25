@@ -97,7 +97,7 @@ export function ThreadRow(props: {
           </Show>
           <span class="bw-thread-text">
             <span class="bw-thread-name">
-              <span id={`${id}-name`} class="bw-row-title">
+              <span id={`${id}-name`} class="bw-row-title" dir="auto">
                 {t().title}
               </span>
               <Show when={t().pinned}>
