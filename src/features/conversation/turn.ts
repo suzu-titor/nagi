@@ -27,6 +27,9 @@ export const contextKey = (item: ContextAttachment) => `${item.kind}:${item.id}`
 /** In `left`, this starts the next build from the project instead of the undecided changes. */
 export const copyKey = (runId: string) => `copy:${runId}`;
 
+/** In `left`, this and a page's address keep the page beside the conversation off this message. */
+export const OFF = "off:";
+
 export const isSource = (
   item: ContextAttachment,
 ): item is Extract<ContextAttachment, { kind: "page" | "selection" }> =>
@@ -76,7 +79,10 @@ export function contextHead(item: ContextAttachment): string[] {
         sourceLine(item.source),
         `Captured: ${new Date(item.source.capturedAt).toISOString()}`,
       ];
-      if (item.omitted.truncated) lines.push("Only the first part of the page is included.");
+      const { truncated, scans, transcript } = item.omitted;
+      if (truncated) lines.push("Only the first part of the page is included.");
+      if (scans) lines.push(`${scans} of its pages are pictures, and their text is not included.`);
+      if (transcript) lines.push("This is a video. What is said in it is not included.");
       return lines;
     }
     case "note":

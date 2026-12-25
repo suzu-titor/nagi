@@ -4,11 +4,13 @@
  * Development only.
  *
  * Address options: ?selected=1 has some text selected on every page, and
- * ?page=pdf|changed|long|frames|loading|empty gives the page on screen a problem.
+ * ?page=pdf|check|video|changed|long|frames|loading|empty gives the page on screen a
+ * problem. ?pages=always adds pages to every question, and ?pages=never turns that site off.
  */
 import { emit } from "@tauri-apps/api/event";
 import { createSignal } from "solid-js";
 import type { ContextAttachment, PageBlock, PageCapture, Tab, TabRuntime } from "../lib/contracts";
+import { AI, type Ai } from "../lib/prefs/ai";
 import { type Handlers, id, start } from "./mock-tools";
 
 type Line = [PageBlock["kind"], string];
@@ -60,6 +62,12 @@ export const pageText = (url: string, title: string): Line[] => PAGES[url] ?? pl
 
 /** The passage that was last asked for, which its page marks. */
 export const [marked, setMarked] = createSignal<{ tabId: string; text: string } | null>(null);
+/** Which pages go along by themselves. */
+export const mockAi: Ai = {
+  ...AI,
+  pages: start.get("pages") === "always" ? "always" : "ask",
+  sites: start.get("pages") === "never" ? { "ocean.example.org": "never" } : {},
+};
 export const selecting = start.get("selected") === "1";
 const problem = start.get("page");
 
@@ -87,6 +95,7 @@ export function capture(scope: PageCapture["scope"], tab: Tab): PageCapture {
       truncated: scope === "page" && problem === "long",
       frames: scope === "page" && problem === "frames" ? 2 : 0,
       fields: 0,
+      ...(scope === "page" && problem === "video" ? { transcript: "closed" as const } : {}),
     },
   };
 }
@@ -143,7 +152,9 @@ export function pageHandlers(tabs: () => Tab[], onScreen: string) {
       if (!tab || !live.has(tabId)) return fail("unavailable", "Open this tab first.");
       if (tabId === onScreen) {
         if (problem === "changed") return fail("page_changed", "The page changed.");
-        if (problem === "pdf" || problem === "empty" || problem === "loading") {
+        if (problem === "pdf") return fail("pdf_scanned", "This PDF has no text.");
+        if (problem === "check") return fail("person_check", "This page wants a person.");
+        if (problem === "empty" || problem === "loading") {
           return fail("unreadable", "This page has no text.");
         }
       }

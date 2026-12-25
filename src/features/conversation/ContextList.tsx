@@ -1,4 +1,4 @@
-import { createResource, createSignal, For, type JSX, Show } from "solid-js";
+import { createResource, For, type JSX, Show } from "solid-js";
 import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { IconButton } from "../../ui";
@@ -13,11 +13,13 @@ const text = (item: ContextAttachment) => [...contextHead(item), "", contextText
 
 function missing(item: ContextAttachment): string | null {
   if (!isSource(item)) return null;
-  const { truncated, frames, fields } = item.omitted;
+  const { truncated, frames, fields, scans, transcript } = item.omitted;
   const parts = [
     truncated && "only the first part was read",
     frames > 0 && `${frames} embedded ${frames === 1 ? "frame" : "frames"} could not be read`,
     fields > 0 && "form fields were left out",
+    scans && `${scans} ${scans === 1 ? "page has" : "pages have"} no text`,
+    transcript && "what is said in the video was not read",
   ].filter(Boolean);
   return parts.length ? `Not everything is included: ${parts.join(", ")}.` : null;
 }
@@ -75,8 +77,12 @@ export function ContextList(props: {
   onOpenUrl: (url: string) => void;
   /** Shows the whole text that will go out. */
   exact: boolean;
+  /** The page that is named above the box already. */
+  above: string | null;
+  /** The item whose exact text is shown. */
+  open: string | null;
+  onToggle: (key: string) => void;
 }) {
-  const [open, setOpen] = createSignal<string | null>(null);
   const [rules] = createResource(
     // Codex has no place for instructions of Nagi's own.
     () =>
@@ -84,9 +90,9 @@ export function ContextList(props: {
       chosenProvider()?.id !== "codex" && { mode: draft().mode, helpers: draft().helpers },
     (about) => call("run_rules", about),
   );
-  const toggle = (key: string) => setOpen((now) => (now === key ? null : key));
-  const any = () => turn().earlier.length + turn().context.length > 0;
-  const shown = () => turn().context.find((item) => contextKey(item) === open());
+  const listed = () => turn().context.filter((item) => contextKey(item) !== props.above);
+  const any = () => turn().earlier.length + listed().length > 0;
+  const shown = () => turn().context.find((item) => contextKey(item) === props.open);
 
   const Detail = (p: { children: JSX.Element }) => <div class="cv-detail">{p.children}</div>;
   const earlierTitle = (list: AgentRun[]) =>
@@ -100,14 +106,14 @@ export function ContextList(props: {
             <Chip
               title={earlierTitle(turn().earlier)}
               detail=""
-              open={open() === "earlier"}
-              onOpen={() => toggle("earlier")}
+              open={props.open === "earlier"}
+              onOpen={() => props.onToggle("earlier")}
               onRemove={() => {
                 removeContext(...turn().earlier.map((run) => run.id));
               }}
             />
           </Show>
-          <For each={turn().context}>
+          <For each={listed()}>
             {(item) => (
               <Chip
                 mark={isSource(item) ? item.label : undefined}
@@ -119,15 +125,15 @@ export function ContextList(props: {
                       ? "helper's report"
                       : extent(item)
                 }
-                open={open() === contextKey(item)}
-                onOpen={() => toggle(contextKey(item))}
+                open={props.open === contextKey(item)}
+                onOpen={() => props.onToggle(contextKey(item))}
                 onRemove={() => removeContext(contextKey(item))}
               />
             )}
           </For>
         </ul>
       </Show>
-      <Show when={open() === "earlier" && turn().earlier.length > 0}>
+      <Show when={props.open === "earlier" && turn().earlier.length > 0}>
         <Detail>
           <p>
             Nagi sends these again each time. {chosenProvider()?.name ?? "The provider"} remembers

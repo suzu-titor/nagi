@@ -269,6 +269,25 @@
   color: var(--ink-2);
 }
 
+/* The next step someone asked for along with the question */
+.cv-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 16px;
+}
+.cv-offer p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.cv-offer .cv-link {
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 500;
+  text-decoration-color: var(--control-line);
+}
+
 /* What can be done with a reply */
 .cv-after {
   display: flex;
@@ -704,6 +723,76 @@
   font-size: var(--text-m);
   font-weight: 500;
   text-decoration-color: var(--control-line);
+}
+
+/* The page beside the message. Its words start where those in the box do. */
+.cv-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-width: 0;
+  min-height: 28px;
+  margin: 0 0 4px;
+  padding: 0 4px 0 var(--hang);
+  border: 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.cv-page-name {
+  flex: 0 1 auto;
+  min-width: 56px;
+  max-width: 46%;
+  min-height: 24px;
+  overflow: hidden;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-weight: 500;
+  line-height: 24px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* What goes along stands out from what only could. */
+.cv-page[data-state="goes"] .cv-page-name {
+  color: var(--ink);
+}
+button.cv-page-name:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--control-line);
+  text-underline-offset: 3px;
+}
+.cv-page-said {
+  min-width: 0;
+}
+.cv-page .cv-link {
+  color: var(--ink-2);
+  font-weight: 500;
+  text-decoration-color: var(--control-line);
+}
+.cv-page .cv-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
+.cv-page-ends {
+  display: flex;
+  margin-left: auto;
+}
+.cv-page-ends .ui-icon-button {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.cv-page > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  width: 100%;
+  margin: 0 0 4px;
+  color: var(--ink-2);
+}
+.cv-page > p > .cv-link {
+  color: var(--ink);
 }
 
 /* What goes along with the message */

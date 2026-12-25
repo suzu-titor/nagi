@@ -2,11 +2,12 @@ import { runtime, tabs, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 
 /**
- * "changed": the page is open, but this text is no longer on it. "stopped":
- * something newer was asked for, so this one has nothing left to say.
+ * "changed": the page is open, but this text is no longer on it. "unmarked": it is
+ * open, but it is a PDF, in which nothing can be marked. "stopped": something newer
+ * was asked for, so this one has nothing left to say.
  */
-export type RevealResult = "shown" | "changed" | "failed" | "stopped";
-export type RevealProblem = "changed" | "failed";
+export type RevealResult = "shown" | "changed" | "unmarked" | "failed" | "stopped";
+export type RevealProblem = "changed" | "unmarked" | "failed";
 
 interface Passage {
   url: string;
@@ -87,7 +88,7 @@ async function look(
   let settled = 0;
   for (;;) {
     if (stopped()) return "stopped";
-    if (found.status === "shown") return "shown";
+    if (found.status === "shown" || found.status === "unmarked") return found.status;
     const page = runtime[found.tabId ?? tabFor(url, tabId)?.id ?? ""];
     if (page?.error) return "failed";
     const loaded = page ? !page.loading : patience === 0;
@@ -118,6 +119,6 @@ export async function reveal(passage: Passage): Promise<RevealResult> {
   } finally {
     if (mine === latest) opened = null;
   }
-  if (result === "changed" || result === "failed") shell.missed(result);
+  if (result !== "shown" && result !== "stopped") shell.missed(result);
   return result;
 }
