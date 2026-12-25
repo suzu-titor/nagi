@@ -7,12 +7,13 @@
 //   NAGI_SHEETS_PART=1/3    a third of the arrangements, to run several at once
 //   NAGI_SHEETS_LOOK=dark   the theme it is measured and photographed in: light, dark, or an id
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 import { launch, pathWithoutAgents, repo, sleep, until } from "./app.mjs";
 
 const output = join(process.env.NAGI_TEST_OUTPUT ?? resolve(repo, ".local/desktop"), "sheets");
@@ -226,19 +227,17 @@ for (const scale of scales) {
       rmSync(data, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 });
     });
     const { ui } = started;
-    const window = (action, args = {}) =>
-      JSON.parse(
-        execFileSync(
-          "powershell",
-          [
-            ...["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"],
-            ...["-File", join(import.meta.dirname, "frame.ps1")],
-            ...["-ProcessId", String(started.child.pid), "-Do", action],
-            ...["-With", Buffer.from(JSON.stringify(args)).toString("base64")],
-          ],
-          { encoding: "utf8", windowsHide: true },
-        ),
-      );
+    const asking = (action, args) => [
+      "powershell",
+      [
+        ...["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"],
+        ...["-File", join(import.meta.dirname, "frame.ps1")],
+        ...["-ProcessId", String(started.child.pid), "-Do", action],
+        ...["-With", Buffer.from(JSON.stringify(args)).toString("base64")],
+      ],
+      { encoding: "utf8", windowsHide: true },
+    ];
+    const window = (action, args = {}) => JSON.parse(execFileSync(...asking(action, args)));
     const { work } = window("info");
     /** The size in CSS pixels, less what does not fit on this screen. */
     const place = ([width, height]) => {
@@ -325,6 +324,32 @@ for (const scale of scales) {
         }
         if (seen.pages.length) await checkPages(ui, file, seen, window("info"));
         if (layout.window === "maximized") window("sys", { command: 0xf120 });
+      });
+    }
+    if (part === 1) {
+      await t.test("a page keeps its corners while a panel is dragged", async () => {
+        place([1360, 860]);
+        await arrange();
+        await ask.do(ui);
+        await until(() => window("info").corners.length === 4, "the page and its corners");
+        const bar = await ui.getByRole("separator", { name: "Side panel width" }).boundingBox();
+        const [x, y] = [bar.x + bar.width / 2, bar.y + bar.height / 2];
+        await ui.mouse.move(x, y);
+        await ui.mouse.down();
+        const watched = promisify(execFile)(...asking("watch", { ms: 5_000 }));
+        let over = false;
+        watched.finally(() => {
+          over = true;
+        });
+        for (let i = 0; !over; i++) {
+          await ui.mouse.move(x + 90 * Math.sin(i / 9), y);
+          await sleep(16);
+        }
+        await ui.mouse.up();
+        const seen = JSON.parse((await watched).stdout);
+        t.diagnostic(JSON.stringify(seen));
+        assert.ok(seen.places > 20, `the page follows the drag: ${JSON.stringify(seen)}`);
+        assert.ok(seen.longest < 34, `the corners stay on it: ${JSON.stringify(seen)}`);
       });
     }
     assert.equal(await started.close(), 0);

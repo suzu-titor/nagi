@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "s
 import { Dynamic } from "solid-js/web";
 import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { holdOverlay, Icon, IconButton, leave, modalOpen, play } from "../../ui";
+import { appear, holdOverlay, Icon, IconButton, modalOpen } from "../../ui";
 import { look, shownTheme } from "../themes/appearance";
 import { WindowPreview } from "../themes/WindowPreview";
 import { CATEGORIES, VIEWS } from "./categories";
@@ -30,7 +30,6 @@ async function giveBack(id: string): Promise<void> {
 function Surface(props: { place: Place; openUrl: (url: string) => void }) {
   holdOverlay({ modal: true });
   let root!: HTMLDivElement;
-  onCleanup(() => leave(root, { opacity: 0 }, { overlay: true }));
   let column!: HTMLDivElement;
   let field!: HTMLInputElement;
   const back = document.activeElement as HTMLElement | null;
@@ -129,7 +128,8 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
     });
     changes.observe(column, { subtree: true, childList: true, characterData: true });
 
-    play(root, [{ opacity: 0 }, { opacity: 1 }], "--t-pop");
+    // Its desk and its sheet lie where the window's own do, so only the words come in.
+    appear(root.querySelectorAll(".se-lead h1, .se-search, .se-nav, .se-sheet > *"));
     field.focus();
 
     onCleanup(() => {

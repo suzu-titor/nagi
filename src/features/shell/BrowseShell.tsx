@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 import { runtime, saveSession, session, setSession, tabs } from "../../lib/app-state";
 import type { RightPanel } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
@@ -9,13 +9,16 @@ import {
   modalOpen,
   openMenu,
   panelMotion,
+  play,
+  reducedMotion,
   type Segment,
   Segmented,
   Splitter,
   showToast,
+  useAppear,
 } from "../../ui";
 import { apps, setShown } from "../apps";
-import { conversation, newThread } from "../conversation";
+import { conversation, newThread, threadId } from "../conversation";
 import { NewTab } from "../newtab";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
@@ -149,6 +152,26 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       return mirrored() ? ("left" as const) : ("right" as const);
     },
   });
+
+  useAppear(() => aside.querySelectorAll(".cv-scroll"), threadId);
+  // The notebook grows over the page from where it lies beside it.
+  createEffect(
+    on(
+      covered,
+      (full, before) => {
+        if (!full || before !== false || !aside || reducedMotion()) return;
+        const from = Math.max(0, aside.clientWidth - columns().right);
+        const cut = mirrored() ? `0 ${from}px 0 0` : `0 0 0 ${from}px`;
+        const round = getComputedStyle(aside).borderTopLeftRadius;
+        play(
+          aside,
+          [{ clipPath: `inset(${cut} round ${round})` }, { clipPath: `inset(0 round ${round})` }],
+          "--t-side",
+        );
+      },
+      { defer: true },
+    ),
+  );
 
   const splitOn = () => session.splitTabId !== null;
   const showSplit = () => splitOn() && !narrow() && canSplit(documentLength());

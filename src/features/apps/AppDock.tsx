@@ -2,7 +2,7 @@ import { createSignal, onCleanup, Show } from "solid-js";
 import { overlays } from "../../lib/app-state";
 import { APP_WIDTH } from "../../lib/prefs/apps";
 import type { Side } from "../../lib/prefs/frame";
-import { holdOverlay, modalOpen, panelMotion, play, Splitter, useSwapIn } from "../../ui";
+import { holdOverlay, modalOpen, panelMotion, play, Splitter, useAppear } from "../../ui";
 import { AddApp } from "./AddApp";
 import { AppPanel } from "./AppPanel";
 import { AppRail } from "./AppRail";
@@ -36,7 +36,7 @@ export function AppDock(props: {
     el: () => sheet?.parentElement,
     edge: props.side,
   });
-  useSwapIn(() => sheet, panel);
+  useAppear(() => sheet?.children ?? [], panel);
 
   const rail = (
     <Show when={apps().shown}>

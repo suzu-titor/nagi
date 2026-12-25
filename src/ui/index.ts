@@ -4,12 +4,15 @@ export { Dialog } from "./Dialog";
 export { Icon, type IconName } from "./Icon";
 export { closeMenu, MenuHost, type MenuItem, openMenu } from "./Menu";
 export {
+  appear,
   crossfade,
   leave,
   panelMotion,
   play,
   reducedMotion,
   settling,
+  slideIn,
+  useAppear,
   useGlide,
   useListMotion,
   useSwapIn,

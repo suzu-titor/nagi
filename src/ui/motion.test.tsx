@@ -4,7 +4,7 @@ import { createSignal, Show } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { overlays } from "../lib/app-state";
 import { closeMenu, Dialog, MenuHost, openMenu, Segmented } from ".";
-import { panelMotion, settling } from "./motion";
+import { appear, panelMotion, settling } from "./motion";
 
 /** Movements that only end when a test says so, which jsdom cannot run itself. */
 interface Running {
@@ -172,6 +172,30 @@ describe("a side panel", () => {
     expect(screen.getAllByRole("navigation")).toHaveLength(1);
     await finish();
     expect(settling()).toBe(false);
+  });
+});
+
+describe("new words on paper that stays", () => {
+  it("fade in, except around a page, which would show through", () => {
+    const { container } = render(() => (
+      <section>
+        <p>Words</p>
+        <div>
+          <div class="browser-pane" />
+        </div>
+      </section>
+    ));
+    const parts = container.querySelectorAll("section > *");
+    appear(parts);
+    expect(running.map((r) => r.el)).toEqual([parts[0]]);
+    expect(Object.keys(running[0]?.frames[0] ?? {})).toEqual(["opacity"]);
+  });
+
+  it("are simply there with reduced motion", () => {
+    reduced = true;
+    render(() => <p>Words</p>);
+    appear([screen.getByText("Words")]);
+    expect(running).toHaveLength(0);
   });
 });
 

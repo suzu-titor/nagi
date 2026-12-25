@@ -1,9 +1,9 @@
 import { createEffect, Show } from "solid-js";
 import { saveSession, session } from "../../lib/app-state";
 import { defaultSession } from "../../lib/session";
-import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useSwapIn } from "../../ui";
+import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useAppear } from "../../ui";
 import { createGitSummary } from "../build";
-import { conversation, focusComposer } from "../conversation";
+import { conversation, focusComposer, threadId } from "../conversation";
 import { look } from "../themes/appearance";
 import { BrowserTool, shownPage } from "./BrowserTool";
 import { BuildHead } from "./BuildHead";
@@ -82,11 +82,11 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
     },
   });
   panelMotion({ open: () => split(), active: slides, el: () => toolPane, edge: "right" });
-  useSwapIn(
-    () => toolPane,
+  useAppear(
+    () => toolPane.children,
     () => session.buildTool,
-    [{ opacity: 0.3 }, { opacity: 1 }],
   );
+  useAppear(() => root.querySelectorAll(".bw-talk .cv-scroll"), threadId);
 
   const talkRange = () => [MIN_TALK, Math.floor((area() - GUTTER) / 2)] as const;
   const talkWidth = () => {
