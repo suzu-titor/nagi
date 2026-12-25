@@ -57,6 +57,12 @@ describe("ids a reply may cite", () => {
     expect(citedIds(code)).toEqual([]);
   });
 
+  it("keeps code right before a marker, and drops the spaces between them", () => {
+    const { body, sources } = toNote("Use `x`[S1.p4] or `y `  [S1.p4].", sent);
+    const mark = `[^${sources[0]?.id}]`;
+    expect(body).toBe(`Use \`x\`${mark} or \`y \`${mark}.`);
+  });
+
   it("reads on after code, and after a backtick that opens nothing", () => {
     expect(citedIds("```\nx\n```\n\nHigh [S1.p1].")).toEqual(["S1.p1"]);
     expect(citedIds("A ` alone, then [S1.p1].")).toEqual(["S1.p1"]);

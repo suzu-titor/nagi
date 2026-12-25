@@ -29,7 +29,7 @@ const BLOCK =
 const SPAN = /(?<!`)(`+)(?!`)[^\n]*?[^`\n]\1(?!`)/g;
 const MAX_EXCERPT = 2_000;
 
-const blank = (code: string) => code.replace(/[^\n]/g, "\0");
+const blank = (code: string) => code.replace(/[^\n]/g, " ");
 /** The text with its code blanked out, because brackets mean themselves there. Places stay. */
 const withoutCode = (text: string) => text.replace(BLOCK, blank).replace(SPAN, blank);
 
@@ -105,10 +105,10 @@ export function toNote(
   }
   let body = "";
   let done = 0;
-  // The space before a marker goes too, so nothing is left hanging before a full stop.
-  for (const m of withoutCode(text).matchAll(new RegExp(` *(?:${ANY.source})`, "g"))) {
+  for (const m of withoutCode(text).matchAll(ANY)) {
     const kept = idsIn(m[1], m[2]).flatMap((id) => sources.get(id)?.id ?? []);
-    body += text.slice(done, m.index) + kept.map((id) => `[^${id}]`).join("");
+    // The space before a marker goes too, so nothing is left hanging before a full stop.
+    body += text.slice(done, m.index).replace(/ +$/, "") + kept.map((id) => `[^${id}]`).join("");
     done = m.index + m[0].length;
   }
   body += text.slice(done);
