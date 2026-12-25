@@ -38,8 +38,9 @@
   align-items: baseline;
   /* One line high. What does not fit beside a long title wraps out of sight, whole. */
   gap: 24px 8px;
-  height: 26px;
-  min-width: 0;
+  height: max(26px, 1lh + 7px);
+  /* The tools give way first, so there is always enough of the name to know it by. */
+  min-width: 112px;
   overflow: clip;
   overflow-clip-margin: 5px;
 }
@@ -90,15 +91,23 @@ button.bw-title:hover {
   flex: none;
 }
 .bw-end {
-  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   margin-left: auto;
 }
+/* Scrolls when words are larger than there is room for, so More never leaves the window. */
 .bw-tools {
   display: flex;
   gap: 2px;
+  min-width: 0;
+  /* Room for focus rings, which the scrolling edge would cut off. */
+  margin: -4px;
+  padding: 4px;
+  overflow: auto hidden;
+  scroll-padding: 4px;
+  scrollbar-width: none;
 }
 .bw-tools button {
   display: flex;
@@ -205,9 +214,9 @@ button.bw-title:hover {
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 32px;
+  min-height: 32px;
   margin-bottom: 8px;
-  padding: 0 8px;
+  padding: 4px 8px;
   border-radius: var(--radius-s);
   font-weight: 500;
   text-align: left;
@@ -236,7 +245,8 @@ button.bw-title:hover {
   flex: none;
 }
 .bw-threads .sb-row[data-two] {
-  height: 48px;
+  height: auto;
+  min-height: 48px;
 }
 /* The text of every row starts where it does beside an icon, and only the project stands out. */
 .bw-threads .sb-row-main {

@@ -138,6 +138,8 @@
   box-shadow: var(--lift-small);
 }
 .ui-segmented[data-look="float"] {
+  /* Large text gets a second row and not a cut word. */
+  flex-wrap: wrap;
   width: 100%;
   padding: 3px;
   border-radius: 18px;
@@ -145,7 +147,7 @@
 }
 .ui-segmented[data-look="float"] button {
   flex: 1 1 auto;
-  height: 28px;
+  min-height: 28px;
   padding: 0 6px;
   border-radius: 15px;
   color: var(--float-ink-2);

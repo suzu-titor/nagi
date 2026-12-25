@@ -769,11 +769,11 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  height: calc(var(--sky-height) - 60px - 72px);
+  min-height: calc(var(--sky-height) - 60px - 72px);
   max-width: 520px;
 }
 .gr[data-first] .gr-hello {
-  height: auto;
+  min-height: 0;
   margin-top: 21vh;
 }
 .gr h1 {
@@ -833,8 +833,8 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 36px;
-  padding: 0 12px;
+  min-height: 36px;
+  padding: 4px 12px;
   border-radius: var(--radius-m);
   text-align: left;
 }
