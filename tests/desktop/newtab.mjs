@@ -103,7 +103,9 @@ part("new tab page", async ({ run, ui, step }) => {
     const left = await seconds();
     assert.equal(await run.close(), 0);
     await run.start();
-    await page().getByRole("button", { name: /^Resume/ }).click();
+    await page()
+      .getByRole("button", { name: /^Resume/ })
+      .click();
     await widget("Focus timer").waitFor();
     assert.deepEqual(await saved(), arranged);
     await until(async () => (await seconds()) < left, "the timer to have carried on");
