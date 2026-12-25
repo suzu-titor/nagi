@@ -119,6 +119,9 @@
   --float-raised: rgb(255 255 255 / 0.16);
   --float-line: rgb(255 255 255 / 0.09);
   --float-focus: rgb(255 255 255 / 0.62);
+  /* What deletes or discards, on the glass: coral words, and a red row under the pointer. */
+  --float-danger: #ff9d93;
+  --float-danger-fill: #a8342c;
   --float-edge: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 0 0 1px rgb(255 255 255 / 0.06);
   --float-fill: linear-gradient(var(--float-top), var(--float-bottom));
   --float-shadow: 0 16px 48px rgb(16 16 17 / 0.2), 0 3px 10px rgb(16 16 17 / 0.1);
@@ -262,6 +265,7 @@
   --float-line: var(--line);
   --float-hover: var(--hover);
   --float-focus: var(--focus);
+  --float-danger: var(--danger);
 }
 :root[data-theme="dark"] .ui-dialog {
   --field: var(--dialog-field);
