@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Index, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import type { AgentApproval, AgentRun, ApprovalAnswer } from "../../lib/contracts";
 import { Icon } from "../../ui";
 import { MarkdownText } from "../markdown";
@@ -8,29 +9,35 @@ import { reveal, stopReveal } from "./reveal";
 import { parts, stepWords, type Tool, workSummary } from "./steps";
 import { isActive, replyText } from "./turn";
 
+/** Files and commands are set as code. What a helper is called is a name, in quotes. */
+const Detail = (props: { step: Tool }) => (
+  <Dynamic component={props.step.name.endsWith("__delegate") ? "q" : "code"}>
+    {stepWords(props.step).detail}
+  </Dynamic>
+);
+
 function Work(props: { steps: Tool[]; live: boolean }) {
-  const now = () => {
-    const last = props.steps.at(-1);
-    return last && stepWords(last, true);
-  };
   return (
     <details class="cv-work">
       <summary>
         <Icon name="right" size={12} />
         <Show when={props.live} fallback={workSummary(props.steps)}>
-          <span>{now()?.verb}</span> <code>{now()?.detail}</code>
+          <Show when={props.steps.at(-1)}>
+            {(step) => (
+              <>
+                <span>{stepWords(step(), true).verb}</span> <Detail step={step()} />
+              </>
+            )}
+          </Show>
         </Show>
       </summary>
       <ol>
         <For each={props.steps}>
-          {(s) => {
-            const { verb, detail } = stepWords(s);
-            return (
-              <li>
-                <span>{verb}</span> <code>{detail}</code>
-              </li>
-            );
-          }}
+          {(s) => (
+            <li>
+              <span>{stepWords(s).verb}</span> <Detail step={s} />
+            </li>
+          )}
         </For>
       </ol>
     </details>
@@ -47,19 +54,23 @@ const ANSWER: Record<ApprovalAnswer, string> = {
 function Answers(props: { questions: AgentApproval[] }) {
   const count = (answer: ApprovalAnswer) =>
     props.questions.filter((q) => q.answer === answer).length;
-  const summary = () =>
-    [
-      count("allowed") && `you allowed ${count("allowed")}`,
-      count("refused") && `didn't allow ${count("refused")}`,
-      count("expired") && `${count("expired")} ended before you answered`,
-    ]
+  /** "You allowed 2 requests, didn't allow 1". Only the first number says of what. */
+  const summary = () => {
+    const [yes, no, late] = [count("allowed"), count("refused"), count("expired")];
+    const said = [
+      yes && `You allowed ${yes}`,
+      no && `${yes ? "didn't" : "You didn't"} allow ${no}`,
+      late && `${late} ended before you answered`,
+    ];
+    return said
       .filter(Boolean)
-      .join(", ");
+      .join(", ")
+      .replace(/\d+/, (n) => `${n} ${n === "1" ? "request" : "requests"}`);
+  };
   return (
     <details class="cv-work">
       <summary>
         <Icon name="right" size={12} />
-        {props.questions.length === 1 ? "1 request" : `${props.questions.length} requests`}:{" "}
         {summary()}
       </summary>
       <ol>
