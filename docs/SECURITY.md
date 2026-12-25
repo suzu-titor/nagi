@@ -64,6 +64,13 @@ agent. This page says what keeps them apart, and what does not.
   repeats a command.
 - **Agents and previews end with Nagi.** Windows stops them even if Nagi is
   killed. A terminal's programs are closed when Nagi exits normally.
+- **Notices name the conversation.** While Nagi is behind other windows, a notice
+  that a conversation has finished goes through Windows, which shows its title and
+  may keep it in the notification centre. The interface webview may show
+  notifications for this and is given no other permission by it. The switch is in
+  Settings, AI and agents.
+- **Zoom names sites.** The sizes you choose are stored with the site's address on
+  this computer, also while history is off. Clearing the history clears them.
 - **Themes hold no code.** A theme file is checked field by field and can only set
   names and colours. It cannot hold CSS, an address or a script.
 - **No telemetry.** Nagi has no accounts and no analytics. The one service Nagi

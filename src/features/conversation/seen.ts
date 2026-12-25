@@ -6,6 +6,11 @@ import { conversation, threadId } from "./state";
 const [kept, setKept] = createSignal<string | null>(null);
 export const keepUnread = (id: string) => setKept(id);
 
+/** How many places on screen show the open conversation. */
+const [surfaces, setSurfaces] = createSignal(0);
+/** Whether a person looking at the window sees this conversation. */
+export const conversationInSight = (id: string) => surfaces() > 0 && threadId() === id;
+
 /** Marks the open conversation as read once a person can see it. */
 export function useSeen(surface: () => HTMLElement): void {
   const [visible, setVisible] = createSignal(false);
@@ -21,6 +26,11 @@ export function useSeen(surface: () => HTMLElement): void {
       watcher.disconnect();
       document.removeEventListener("visibilitychange", look);
     });
+  });
+  createEffect(() => {
+    if (!visible()) return;
+    setSurfaces((n) => n + 1);
+    onCleanup(() => setSurfaces((n) => n - 1));
   });
   createEffect(on(threadId, () => setKept(null), { defer: true }));
   createEffect(() => {

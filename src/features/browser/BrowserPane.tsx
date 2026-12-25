@@ -6,6 +6,7 @@ import { Button } from "../../ui";
 import { settling } from "../../ui/motion";
 import "./browser.css";
 import { roundPage, sheetAround } from "./corners";
+import { FindBar } from "./FindBar";
 
 /** The native page a pane places: a tab's unless told otherwise. */
 export interface Surface {
@@ -200,20 +201,26 @@ export function BrowserPane(props: {
     }
   }
   return (
-    <div ref={pane} class="browser-pane">
-      <Show when={!error() && !snapshot()}>{props.children}</Show>
-      <Show when={!error() && snapshot()}>{(src) => <img src={src()} alt="" />}</Show>
-      <Show when={error()}>
-        {(said) => (
-          <div role="alert">
-            <h2>{said()[0]}</h2>
-            <p>{said()[1]}</p>
-            <Button kind="primary" onClick={retry}>
-              Try again
-            </Button>
-          </div>
-        )}
+    <>
+      {/* An app searches with WebView2's own bar. */}
+      <Show when={!props.surface}>
+        <FindBar tabId={props.tabId} />
       </Show>
-    </div>
+      <div ref={pane} class="browser-pane">
+        <Show when={!error() && !snapshot()}>{props.children}</Show>
+        <Show when={!error() && snapshot()}>{(src) => <img src={src()} alt="" />}</Show>
+        <Show when={error()}>
+          {(said) => (
+            <div role="alert">
+              <h2>{said()[0]}</h2>
+              <p>{said()[1]}</p>
+              <Button kind="primary" onClick={retry}>
+                Try again
+              </Button>
+            </div>
+          )}
+        </Show>
+      </div>
+    </>
   );
 }

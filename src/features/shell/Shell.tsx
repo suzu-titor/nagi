@@ -3,6 +3,8 @@ import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { type Command, CommandPalette, modalOpen, play } from "../../ui";
 import { AppDock, apps, dockWidth } from "../apps";
+import { findStep, openFind } from "../browser/find";
+import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
@@ -149,6 +151,12 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           openedFrom = fromPage ? focusedTabId() : null;
           shell.setPalette((v) => !v);
         },
+        find: ({ tabId }) => openFind(tabId ?? focusedTabId()),
+        findNext: ({ tabId }) => findStep(tabId ?? focusedTabId(), false),
+        findPrevious: ({ tabId }) => findStep(tabId ?? focusedTabId(), true),
+        zoomIn: ({ tabId }) => zoomPage("in", tabId ?? focusedTabId()),
+        zoomOut: ({ tabId }) => zoomPage("out", tabId ?? focusedTabId()),
+        zoomReset: ({ tabId }) => zoomPage("reset", tabId ?? focusedTabId()),
         nextTab: () => shell.cycleTab(1),
         previousTab: () => shell.cycleTab(-1),
         reload: () => shell.onTab("reload"),

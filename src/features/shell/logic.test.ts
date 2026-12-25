@@ -65,6 +65,11 @@ describe("shortcuts", () => {
     );
     expect(comboFromEvent(event("&", "Digit1", { ctrlKey: true }))).toBe("ctrl+1");
     expect(comboFromEvent(event("#", "Backslash", { ctrlKey: true }))).toBe("ctrl+\\");
+    // Plus and minus, on the number pad and where a German keyboard has them.
+    for (const code of ["NumpadAdd", "BracketRight", "Equal"])
+      expect(comboFromEvent(event("+", code, { ctrlKey: true }))).toBe("ctrl+=");
+    for (const code of ["NumpadSubtract", "Slash", "Minus"])
+      expect(comboFromEvent(event("-", code, { ctrlKey: true }))).toBe("ctrl+-");
   });
 
   it("reports an unhandled combo when no shell is mounted", () => {

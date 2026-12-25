@@ -12,6 +12,7 @@ import { NewTabSettings } from "../newtab/NewTabSettings";
 import { WritingSettings } from "../notebook/WritingSettings";
 import { LayoutSettings } from "../shell/LayoutSettings";
 import { LookSettings, ThemeSettings } from "../themes";
+import { PageSettings } from "../themes/PageSettings";
 import { Downloads } from "./downloads/DownloadList";
 import { GeneralSettings } from "./General";
 import { History } from "./History";
@@ -33,7 +34,11 @@ export interface Category {
 const ALL: Category[] = [
   { id: "general", label: "General", sections: [GeneralSettings] },
   { id: "search", label: "Search", sections: [SearchSettings] },
-  { id: "appearance", label: "Appearance", sections: [ThemeSettings, LookSettings, StartScreen] },
+  {
+    id: "appearance",
+    label: "Appearance",
+    sections: [ThemeSettings, LookSettings, PageSettings, StartScreen],
+  },
   { id: "layout", label: "Layout", sections: [LayoutSettings] },
   { id: "newtab", label: "New tab", sections: [NewTabSettings, ShortcutSettings] },
   { id: "apps", label: "Applications", sections: [AppsSettings] },

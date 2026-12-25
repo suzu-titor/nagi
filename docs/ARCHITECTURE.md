@@ -60,6 +60,23 @@ sleeps soon after its panel closes and is closed a few minutes later, unless you
 chose to keep it running. Nagi changes nothing on these sites. What a site does
 not support in WebView2 does not work here either.
 
+An app moved to a window of its own is there again after a restart, where it was
+and without taking the keyboard. If that screen is gone, it opens in the middle
+of the first one (`apps/places.rs`).
+
+## Finding on a page and zoom
+
+WebView2 searches the page and marks what it finds; Nagi draws the field
+(`features/browser/find.ts`). A page is a native window that nothing in the
+interface can be drawn over while it stays live, so the field gets a strip above
+the page instead of lying on it. Runtimes without that search say so in the field.
+
+A size belongs to a site, which is a host and its port, and is kept in the table
+`site_zoom`. It is set again as each page arrives, because WebView2 forgets it
+there. Turning the wheel with Ctrl held is WebView2's own, and Nagi remembers
+what came of it (`browser/tools.rs`). While an app or a PDF has the keyboard,
+the keys for finding and zooming go to WebView2.
+
 ## New tab and themes
 
 The new tab is a grid of widgets you choose. Its layout, clock and backdrop are
@@ -120,6 +137,11 @@ search) and when you last saw it. Whatever ended after that is unread. Settings
 can settle conversations after some quiet days. That leaves out the pinned, the
 unread, and those with work or changes that wait. A new message brings a settled
 or archived conversation back.
+
+When a conversation that is not on screen finishes, fails or needs you, a line in
+the toolbar says so, with a way to it (`shell/notices.ts`). It is worked out from
+the same list, so helpers never speak for themselves, and several make one line.
+While Nagi is behind other windows, Windows shows it too.
 
 ## Reading a page
 
@@ -231,7 +253,7 @@ a name of Nagi's own. The place it came from is not kept.
 ## Storage
 
 Projects, tabs, notebooks and conversations live in one SQLite database in your
-Windows profile (schema version 9, append-only migrations `0001` through `0009`
+Windows profile (schema version 10, append-only migrations `0001` through `0010`
 in `src-tauri/migrations/`). Writes made while you browse go through a
 background queue, so the interface does not wait for the disk. A damaged
 database is set aside, never deleted, and Nagi starts with a new one.

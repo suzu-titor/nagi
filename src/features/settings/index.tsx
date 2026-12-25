@@ -3,7 +3,7 @@ import { createEffect, createMemo, onCleanup, onMount } from "solid-js";
 import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { attempt } from "../shell/data";
-import { bindShortcuts, keymap, WINDOW_KEYS } from "../shell/shortcuts";
+import { bindShortcuts, keymap, PAGE_TOOLS, WINDOW_KEYS } from "../shell/shortcuts";
 import { focusedTabId } from "../shell/view";
 import { followDownloads } from "./downloads/store";
 import { followPermissions, PermissionPrompt } from "./PermissionPrompt";
@@ -38,9 +38,13 @@ export function SettingsLayers(props: { actions: Opener }) {
   const combos = createMemo(() =>
     settings() ? [...keymap().keys(), ...WINDOW_KEYS].join(" ") : "",
   );
+  const tools = createMemo(() =>
+    [...keymap()].flatMap(([combo, id]) => (PAGE_TOOLS.has(id) ? [combo] : [])).join(" "),
+  );
   createEffect(() => {
     const list = combos();
-    if (list) void call("keys_forward", { combos: list.split(" ") }).catch(() => {});
+    const own = tools().split(" ").filter(Boolean);
+    if (list) void call("keys_forward", { combos: list.split(" "), tools: own }).catch(() => {});
   });
 
   return (

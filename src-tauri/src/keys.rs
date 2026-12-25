@@ -48,34 +48,68 @@ pub const DEFAULTS: &[&str] = &[
     "ctrl+alt+7",
     "ctrl+alt+8",
     "ctrl+alt+9",
+    // Finding on a page, and its size.
+    "ctrl+f",
+    "f3",
+    "shift+f3",
+    "ctrl+=",
+    "ctrl+shift+=",
+    "ctrl+-",
+    "ctrl+0",
+];
+
+/// The ones among them that WebView2 also answers itself. An app and a PDF keep them.
+pub const TOOLS: &[&str] = &[
+    "ctrl+f",
+    "f3",
+    "shift+f3",
+    "ctrl+=",
+    "ctrl+shift+=",
+    "ctrl+-",
+    "ctrl+0",
 ];
 
 const MOST: usize = 200;
 const LONGEST: usize = 40;
 
-pub struct Forwarded(RwLock<HashSet<String>>);
+#[derive(Default)]
+struct Keys {
+    all: HashSet<String>,
+    tools: HashSet<String>,
+}
+
+pub struct Forwarded(RwLock<Keys>);
 
 impl Default for Forwarded {
     fn default() -> Self {
-        Self(RwLock::new(
-            DEFAULTS.iter().map(|&c| c.to_owned()).collect(),
-        ))
+        let named = |list: &[&str]| list.iter().map(|&c| c.to_owned()).collect();
+        Self(RwLock::new(Keys {
+            all: named(DEFAULTS),
+            tools: named(TOOLS),
+        }))
     }
 }
 
 impl Forwarded {
     pub fn has(&self, combo: &str) -> bool {
-        self.0
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains(combo)
+        let keys = self.0.read().unwrap_or_else(|e| e.into_inner());
+        keys.all.contains(combo)
     }
 
-    pub fn set(&self, combos: Vec<String>) -> Result<()> {
-        if combos.len() > MOST || combos.iter().any(|c| !forwardable(c)) {
+    /// Whether it finds or zooms on the page it was pressed in.
+    pub fn is_tool(&self, combo: &str) -> bool {
+        let keys = self.0.read().unwrap_or_else(|e| e.into_inner());
+        keys.tools.contains(combo)
+    }
+
+    pub fn set(&self, combos: Vec<String>, tools: Vec<String>) -> Result<()> {
+        if combos.len() > MOST || tools.len() > MOST || combos.iter().any(|c| !forwardable(c)) {
             return Err(AppError::Invalid("Those are not keys Nagi can use.".into()));
         }
-        *self.0.write().unwrap_or_else(|e| e.into_inner()) = combos.into_iter().collect();
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = Keys {
+            all: combos.into_iter().collect(),
+            tools: tools.into_iter().collect(),
+        };
         Ok(())
     }
 }
@@ -113,9 +147,10 @@ pub fn combo_name(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String
         0x2d => "insert".into(),
         0x2e => "delete".into(),
         0xba => ";".into(),
-        0xbb => "=".into(),
+        // The number pad's plus and minus are the ones above the letters.
+        0xbb | 0x6b => "=".into(),
         0xbc => ",".into(),
-        0xbd => "-".into(),
+        0xbd | 0x6d => "-".into(),
         0xbe => ".".into(),
         0xbf => "/".into(),
         0xc0 => "`".into(),
@@ -136,8 +171,12 @@ pub fn combo_name(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String
 }
 
 #[tauri::command]
-pub fn keys_forward(forwarded: State<'_, Forwarded>, combos: Vec<String>) -> Result<()> {
-    forwarded.set(combos)
+pub fn keys_forward(
+    forwarded: State<'_, Forwarded>,
+    combos: Vec<String>,
+    tools: Vec<String>,
+) -> Result<()> {
+    forwarded.set(combos, tools)
 }
 
 #[cfg(test)]
@@ -165,6 +204,8 @@ mod tests {
         assert_eq!(name(0x75, false, true, false).as_deref(), Some("shift+f6"));
         assert_eq!(name(0xdc, true, false, false).as_deref(), Some("ctrl+\\"));
         assert_eq!(name(0xbc, true, false, false).as_deref(), Some("ctrl+,"));
+        assert_eq!(name(0x6b, true, false, false).as_deref(), Some("ctrl+="));
+        assert_eq!(name(0x6d, true, false, false).as_deref(), Some("ctrl+-"));
         assert_eq!(name(0x61, true, false, false).as_deref(), Some("ctrl+1"));
         assert_eq!(name(0x32, true, false, true).as_deref(), Some("ctrl+alt+2"));
         assert_eq!(
@@ -183,22 +224,25 @@ mod tests {
         let forwarded = Forwarded::default();
         assert!(forwarded.has("ctrl+t") && !forwarded.has("ctrl+c"));
         forwarded
-            .set(vec!["ctrl+shift+y".into(), "f8".into()])
+            .set(vec!["ctrl+shift+y".into(), "f8".into()], vec!["f8".into()])
             .unwrap();
         assert!(forwarded.has("ctrl+shift+y") && forwarded.has("f8"));
         assert!(
             !forwarded.has("ctrl+t"),
             "a changed key stops being forwarded"
         );
+        assert!(forwarded.is_tool("f8") && !forwarded.is_tool("ctrl+f"));
     }
 
     #[test]
     fn typing_can_never_be_taken_from_a_page() {
         let forwarded = Forwarded::default();
         for bad in ["a", "shift+a", "enter", "f25", ""] {
-            assert!(forwarded.set(vec![bad.into()]).is_err(), "{bad}");
+            assert!(forwarded.set(vec![bad.into()], vec![]).is_err(), "{bad}");
         }
-        assert!(forwarded.set(vec!["ctrl+a".into(); MOST + 1]).is_err());
+        assert!(forwarded
+            .set(vec!["ctrl+a".into(); MOST + 1], vec![])
+            .is_err());
         assert!(forwarded.has("ctrl+t"), "a refused list changes nothing");
     }
 }

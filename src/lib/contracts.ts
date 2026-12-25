@@ -3,8 +3,10 @@
  * crosses IPC serialises as camelCase and must match these shapes.
  * Change this file only through the integration owner (docs/ARCHITECTURE.md).
  */
+
 import type { AppCommands, AppEvents } from "./commands/apps";
 import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
+import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
 import type { SettingsCommands } from "./commands/settings";
 import type { SystemCommands, SystemEvents } from "./commands/system";
@@ -15,6 +17,7 @@ import type { Apps } from "./prefs/apps";
 import type { Frame } from "./prefs/frame";
 import type { Look } from "./prefs/look";
 import type { NewTabPrefs } from "./prefs/newtab";
+import type { Pages } from "./prefs/pages";
 import type { Search } from "./prefs/search";
 import type { General, Performance, Privacy, Writing } from "./prefs/use";
 import type { Theme } from "./theme";
@@ -109,6 +112,8 @@ export interface TabRuntime {
   /** False until first shown after launch, and after idle suspension. */
   live: boolean;
   audible: boolean;
+  /** 1 is the size the site made it. */
+  zoom: number;
   error: { code: string; message: string } | null;
 }
 
@@ -262,6 +267,7 @@ export interface Settings {
   search: Search;
   look: Look;
   frame: Frame;
+  pages: Pages;
   newTab: NewTabPrefs;
   apps: Apps;
   ai: Ai;
@@ -507,7 +513,8 @@ export interface Commands
     NewTabCommands,
     SystemCommands,
     ThemeCommands,
-    SettingsCommands {
+    SettingsCommands,
+    PageToolCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
   app_appearance: [{ dark: boolean; bar: number; ink: number }, null];
@@ -757,7 +764,8 @@ export interface Events
     ResearchEvents,
     ThreadEvents,
     NewTabEvents,
-    SystemEvents {
+    SystemEvents,
+    PageToolEvents {
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;
   "browser:tab": TabRuntime;

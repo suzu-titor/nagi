@@ -12,6 +12,7 @@ import {
 import { useApps } from "./features/apps";
 import {
   attachBrowserEvents,
+  attachFind,
   BrowserPane,
   closeTab,
   navigateInput,
@@ -54,6 +55,7 @@ import {
   type ShellPanes,
   showNotebook,
   showPage,
+  useNotices,
   useWindowFrame,
 } from "./features/shell";
 import { useAppearance } from "./features/themes/appearance";
@@ -192,6 +194,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   };
   useAppearance();
   useWindowFrame();
+  useNotices(actions);
   useApps({
     openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
   });
@@ -213,7 +216,8 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
     const stops = [
       attachBrowserEvents(),
       attachConversationEvents(),
-      on("browser:shortcut", ({ combo }) => void runCombo(combo)),
+      attachFind(),
+      on("browser:shortcut", ({ combo, tabId }) => void runCombo(combo, tabId)),
       on("browser:action", runPageAction),
       on(
         "browser:capture",
