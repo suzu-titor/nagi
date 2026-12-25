@@ -1,10 +1,32 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { overlays, runtime } from "../../lib/app-state";
+import type { Bounds } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button } from "../../ui";
 import { settling } from "../../ui/motion";
 import "./browser.css";
 import { roundPage, sheetAround } from "./corners";
+
+/** The native page a pane places: a tab's unless told otherwise. */
+export interface Surface {
+  show: (id: string, bounds: Bounds) => Promise<unknown>;
+  move: (id: string, bounds: Bounds) => Promise<unknown>;
+  hide: (id: string) => Promise<unknown>;
+  snapshot: (id: string) => Promise<string | null>;
+  reload: (id: string) => Promise<unknown>;
+  page: (
+    id: string,
+  ) => { url: string; error?: { code: string; message: string } | null } | undefined;
+}
+
+const TAB: Surface = {
+  show: (id, bounds) => call("browser_show", { id, bounds }),
+  move: (id, bounds) => call("browser_set_bounds", { id, bounds }),
+  hide: (id) => call("browser_hide", { id }),
+  snapshot: (id) => call("browser_snapshot", { id }),
+  reload: (id) => call("browser_reload", { id }),
+  page: (id) => runtime[id],
+};
 
 // Keep a previous mount's delayed hide ahead of a replacement mount's show.
 const pending = new Map<string, Promise<void>>();
@@ -43,19 +65,21 @@ function problem(code: string, url: string, message: string): [title: string, te
       return ["This page didn't load", message];
   }
 }
-export function BrowserPane(props: { tabId: string }) {
+export function BrowserPane(props: { tabId: string; surface?: Surface }) {
   let pane!: HTMLDivElement;
+  const surface = () => props.surface ?? TAB;
   const [snapshot, setSnapshot] = createSignal<string | null>(null);
   const [failure, setFailure] = createSignal<string>();
   const [attempt, setAttempt] = createSignal(0);
   const error = () => {
-    const page = runtime[props.tabId];
+    const page = surface().page(props.tabId);
     if (page?.error) return problem(page.error.code, page.url, page.error.message);
     const message = failure();
     return message ? problem("", "", message) : undefined;
   };
   createEffect(() => {
     const id = props.tabId;
+    const own = surface();
     attempt();
     setFailure(undefined);
     setSnapshot(null);
@@ -86,16 +110,13 @@ export function BrowserPane(props: { tabId: string }) {
         if (disposed) return;
         if (!show) {
           if (covered) {
-            const png = await call("browser_snapshot", { id }).catch(() => null);
+            const png = await own.snapshot(id).catch(() => null);
             if (!disposed) setSnapshot(png);
           }
           await roundPage(id, null);
-          await call("browser_hide", { id });
+          await own.hide(id);
         } else {
-          await call(visible ? "browser_set_bounds" : "browser_show", {
-            id,
-            bounds: { x, y, width, height },
-          });
+          await (visible ? own.move : own.show)(id, { x, y, width, height });
           await roundPage(id, sheet);
           if (!disposed) setSnapshot(null);
         }
@@ -135,7 +156,7 @@ export function BrowserPane(props: { tabId: string }) {
       if (document.hidden) {
         void queue(id, async () => {
           await roundPage(id, null);
-          await call("browser_hide", { id });
+          await own.hide(id);
           visible = false;
         }).catch(() => {});
       }
@@ -154,14 +175,14 @@ export function BrowserPane(props: { tabId: string }) {
       document.removeEventListener("visibilitychange", visibility);
       void queue(id, async () => {
         await roundPage(id, null);
-        await call("browser_hide", { id });
+        await own.hide(id);
       }).catch(() => {});
     });
   });
   async function retry() {
     const id = props.tabId;
     try {
-      if (runtime[id]?.error) await call("browser_reload", { id });
+      if (surface().page(id)?.error) await surface().reload(id);
       setAttempt((n) => n + 1);
     } catch (e) {
       setFailure(plain(e));

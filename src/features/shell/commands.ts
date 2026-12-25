@@ -5,6 +5,7 @@
 import { runtime, session, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
 import type { Command } from "../../ui";
+import { addAnApp, apps, openApp, setShown } from "../apps";
 import { conversation, newThread, openThread } from "../conversation";
 import { collecting } from "../research";
 import type { ShellController } from "./controller";
@@ -146,6 +147,18 @@ const appCommands: Source = (shell) => [
     icon: "rail",
     keys: shell.building() || arrangement().compact ? "Ctrl+B" : undefined,
   }),
+  action(
+    "app-rail",
+    apps().shown ? "Hide app rail" : "Show app rail",
+    () => setShown(!apps().shown),
+    { icon: "rail", keys: "Ctrl+Alt+0" },
+  ),
+  action("add-app", "Add an app to the rail", addAnApp, { icon: "plus" }),
+  ...apps().items.map((app, i) =>
+    action(`app-${app.id}`, `Open ${app.title}`, () => openApp(app.id), {
+      keys: i < 9 ? `Ctrl+Alt+${i + 1}` : undefined,
+    }),
+  ),
   action("settings", "Settings", shell.openSettings, { icon: "settings" }),
 ];
 

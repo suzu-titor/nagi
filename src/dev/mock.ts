@@ -23,6 +23,7 @@ import type {
 } from "../lib/contracts";
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
+import { appHandlers, mockApps } from "./mock-apps";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
 import { researchHandlers } from "./mock-research";
@@ -132,6 +133,7 @@ let settings: Settings = {
     site("Mail", "https://mail.example.com/"),
   ],
   suspendAfterMinutes: 30,
+  apps: mockApps,
 };
 
 const sessions = new Map<string, SessionState>();
@@ -195,6 +197,7 @@ const handlers: Handlers = {
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
   ...windowHandlers(),
+  ...appHandlers(),
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {

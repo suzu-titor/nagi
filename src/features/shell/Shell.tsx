@@ -1,7 +1,8 @@
-import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { type Command, CommandPalette, modalOpen, play } from "../../ui";
+import { AppDock, apps, dockWidth } from "../apps";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
@@ -24,6 +25,8 @@ import { pageFullscreen } from "./window-frame";
 export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSettings: () => void }) {
   let root!: HTMLDivElement;
   const size = useSize(() => root);
+  /** Small is what is left beside the application rail, which is all the layout has. */
+  const narrow = () => size().width - dockWidth(size().width) < NARROW;
   const shell = createShell({
     get actions() {
       return props.actions;
@@ -116,7 +119,9 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       : all.findIndex((r) => r.contains(document.activeElement));
     const next = all[(at + by + all.length) % all.length];
     const page = next?.dataset.page;
+    const app = next?.dataset.app;
     if (page) void call("browser_focus", { id: page }).catch(() => next.focus());
+    else if (app) void call("apps_focus", { id: app }).catch(() => next.focus());
     // Panels keep hidden parts, which can't take the keyboard.
     const first = (what: string) =>
       [...(next?.querySelectorAll<HTMLElement>(what) ?? [])].find((el) => el.offsetParent !== null);
@@ -126,7 +131,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       first(
         'input, [contenteditable="true"], textarea, [aria-current="page"], button:not(:disabled)',
       );
-    (page ? next : (target ?? next))?.focus();
+    (page || app ? next : (target ?? next))?.focus();
   };
 
   onMount(() => {
@@ -159,24 +164,32 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     );
   });
 
+  /** The application rail and its panel, on whichever side the person keeps them. */
+  const dock = (side: "left" | "right") => (
+    <Show when={apps().side === side}>
+      <AppDock side={side} width={size().width} filling={pageFullscreen()} />
+    </Show>
+  );
+
   return (
     <div
       ref={root}
       class="sh"
       data-layout={session.layout}
-      data-narrow={size().width < NARROW ? "" : undefined}
+      data-narrow={narrow() ? "" : undefined}
       data-sidebar={arrangement().sidebar}
       data-page-fullscreen={pageFullscreen() ? "" : undefined}
     >
       <FullscreenNotice />
       <div class="sh-frame">
-        {/* The application rail takes this place, beside the layout. */}
+        {dock("left")}
         <Keep when={!shell.building()} class="sh-layout">
           <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />
         </Keep>
         <Keep when={shell.building()} class="sh-layout">
           <BuildShell shell={shell} panes={props.panes} shown={shell.building()} />
         </Keep>
+        {dock("right")}
       </div>
 
       <CommandPalette
