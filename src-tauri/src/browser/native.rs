@@ -486,6 +486,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                 })),
                 &mut token,
             );
+            let _ = core.CallDevToolsProtocolMethod(w!("Page.enable"), w!("{}"), None);
             let _ = core.CallDevToolsProtocolMethod(w!("Runtime.enable"), w!("{}"), None);
             let binding_params = windows_core::HSTRING::from(
                 json!({

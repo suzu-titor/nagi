@@ -969,6 +969,9 @@ pub fn clear_browsing_data(
     }
     let since = span.since_ms(now_ms());
     if kinds.contains(&BrowsingDataKind::History) {
+        if let Some(browser) = app.try_state::<crate::browser::Browser>() {
+            browser.flush();
+        }
         match since {
             Some(ts) => {
                 crate::history::delete_range(store, ts, None)?;

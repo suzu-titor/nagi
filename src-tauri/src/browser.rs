@@ -465,6 +465,7 @@ fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
     )
     .data_directory(app.state::<Store>().1.join("pages"))
     .focused(false)
+    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .on_navigation(|u| u.as_str() == "about:blank")
     .on_new_window(|_, _| NewWindowResponse::Deny);
     if let Some(args) = hardware_acceleration_args(app) {
