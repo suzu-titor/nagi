@@ -43,4 +43,23 @@ describe("ids a reply may cite", () => {
       `Use \`[S1.p4]\` or \`[^abc123]\` as examples[^${sources[0]?.id}].\n\n\`\`\`\n[S2.p1]\n\`\`\``,
     );
   });
+
+  it.each([
+    ["words before it", "Read `row[S1.p4]` here"],
+    ["double backticks", "Read ``a ` row[S1.p4]`` here"],
+    ["a block with an empty line", "```ts\nconst a = 1;\n\nrow[S1.p4];\n```"],
+    ["a block with other fences inside", "~~~\n```\n\nrow[S1.p4]\n~~~"],
+    ["a block inside a list", "1. Run\n\n   ```\n   row[S1.p4]\n\n   more[S1.p4]\n   ```"],
+    ["a block that is not closed", "```\none\n\nrow[S1.p4]"],
+  ])("keeps code as it was written: %s", (_, code) => {
+    const { body, sources } = toNote(`Low water [S1.p4].\n\n${code}`, sent);
+    expect(body).toBe(`Low water[^${sources[0]?.id}].\n\n${code}`);
+    expect(citedIds(code)).toEqual([]);
+  });
+
+  it("reads on after code, and after a backtick that opens nothing", () => {
+    expect(citedIds("```\nx\n```\n\nHigh [S1.p1].")).toEqual(["S1.p1"]);
+    expect(citedIds("A ` alone, then [S1.p1].")).toEqual(["S1.p1"]);
+    expect(citedIds("Use `x` then [S1.p1] and `y`.")).toEqual(["S1.p1"]);
+  });
 });
