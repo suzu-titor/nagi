@@ -2,7 +2,8 @@
 // src/features/conversation. Those under "shell and notebook" are the ones to
 // correct first if the window around it changes.
 import assert from "node:assert/strict";
-import { until } from "./app.mjs";
+import { join } from "node:path";
+import { powershell, until } from "./app.mjs";
 
 /** Everything here takes a running suite, so it keeps working across restarts. */
 export function screen(run) {
@@ -111,6 +112,82 @@ export function screen(run) {
       const session = await run.app.invoke("session_load", { workspaceId });
       if (!session?.threadId) return null;
       return run.app.invoke("thread_open", { workspaceId, threadId: session.threadId });
+    },
+
+    /**
+     * Answers the Windows file dialog that is about to open: with `file` it takes
+     * that path, without one it is cancelled. Returns the dialog's title.
+     */
+    answerDialog(file) {
+      const args = ["-File", join(import.meta.dirname, "dialog.ps1")];
+      args.push("-ProcessId", String(run.app.child.pid), ...(file ? ["-File", file] : []));
+      return powershell(args);
+    },
+
+    // ----- settings -------------------------------------------------------
+    settingsScreen: () => page().getByRole("dialog", { name: "Settings" }),
+    /** Opens Settings at a category, from anywhere. Returns what that category holds. */
+    async settings(category) {
+      if (!(await self.settingsScreen().isVisible())) await page().keyboard.press("Control+,");
+      await page()
+        .getByRole("navigation", { name: "Settings categories" })
+        .getByRole("button", { name: category, exact: true })
+        .click();
+      return self.settingsScreen().getByRole("region", { name: category, exact: true });
+    },
+    async closeSettings() {
+      const screen = self.settingsScreen();
+      if (await screen.isVisible()) await button("Close settings", screen).click();
+      await screen.waitFor({ state: "detached" });
+    },
+    async setSwitch(category, name, on) {
+      const shown = await self.settings(category);
+      await shown.getByRole("switch", { name, exact: true }).setChecked(on);
+    },
+    async choose(category, name, option) {
+      const shown = await self.settings(category);
+      await shown.getByRole("combobox", { name, exact: true }).selectOption({ label: option });
+    },
+    async pick(category, group, option) {
+      const shown = await self.settings(category);
+      await shown
+        .getByRole("radiogroup", { name: group })
+        .getByRole("radio", { name: option, exact: true })
+        .click();
+    },
+    /** Every choice on show in every category, as a person would read it. */
+    async choices() {
+      const all = {};
+      const names = await page()
+        .getByRole("navigation", { name: "Settings categories" })
+        .getByRole("button")
+        .allTextContents();
+      for (const category of names) {
+        const shown = await self.settings(category);
+        all[category] = await shown.evaluate((root) =>
+          [
+            ...root.querySelectorAll(
+              "select, input[type=checkbox], input[type=range], [role=radio]",
+            ),
+          ]
+            .map((control) => {
+              const group = control.closest("[role=radiogroup]")?.getAttribute("aria-label");
+              const own =
+                control.getAttribute("aria-label") ??
+                control.labels?.[0]?.textContent ??
+                control.textContent.trim();
+              const value =
+                control.type === "checkbox"
+                  ? control.checked
+                  : control.type === "range"
+                    ? control.value
+                    : (control.selectedOptions?.[0]?.text ?? control.getAttribute("aria-checked"));
+              return `${group ? `${group}: ` : ""}${own} = ${value}`;
+            })
+            .sort(),
+        );
+      }
+      return all;
     },
 
     // ----- shell and notebook ---------------------------------------------

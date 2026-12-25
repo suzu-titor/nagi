@@ -84,18 +84,25 @@ process.on("exit", () => {
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
 
-/** Moves, photographs or closes the window of one process. */
-function windowDo(pid, action, out) {
-  const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"];
-  args.push("-File", windowScript, "-ProcessId", String(pid), "-Do", action);
-  if (out) args.push("-Out", out);
+/** Runs PowerShell and returns what it wrote. */
+export function powershell(args) {
   return new Promise((done, fail) => {
     const options = { timeout: 60_000, windowsHide: true };
-    const child = execFile("powershell", args, options, (error, _, stderr) =>
-      error ? fail(new Error(`Window ${action} failed: ${stderr || error.message}`)) : done(),
+    const all = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", ...args];
+    const child = execFile("powershell", all, options, (error, out, problem) =>
+      error ? fail(new Error(problem || error.message)) : done(out.trim()),
     );
     // Windows keeps hidden helpers on its slowest cores while it saves power.
     if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_ABOVE_NORMAL);
+  });
+}
+
+/** Moves, photographs or closes the window of one process. */
+async function windowDo(pid, action, out) {
+  const args = ["-File", windowScript, "-ProcessId", String(pid), "-Do", action];
+  if (out) args.push("-Out", out);
+  await powershell(args).catch((error) => {
+    throw new Error(`Window ${action} failed: ${error.message}`);
   });
 }
 
