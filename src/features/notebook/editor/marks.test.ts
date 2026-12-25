@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { ensureSyntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, forceParsing } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
@@ -20,6 +20,8 @@ function mount(doc: string): EditorView {
     state: EditorState.create({ doc, extensions: [pageData, marks] }),
   });
   views.push(view);
+  // The first reading stops after 20 ms and goes on later, which a busy PC notices.
+  forceParsing(view, doc.length, 10_000);
   return view;
 }
 
