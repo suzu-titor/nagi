@@ -6,7 +6,7 @@ import { runtime, session, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
 import type { Command } from "../../ui";
 import { addAnApp, apps, openApp, setShown } from "../apps";
-import { conversation, newThread, openThread } from "../conversation";
+import { conversation, openThread } from "../conversation";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
@@ -125,14 +125,7 @@ const conversationCommands: Source = (shell) => [
   ...(canMove()
     ? [action("move", "Move conversation to a project…", () => askMove(), { icon: "folder" })]
     : []),
-  action(
-    "new-conversation",
-    "New conversation",
-    () => {
-      void attempt("Couldn't start a conversation", newThread).then(shell.askNagi);
-    },
-    { icon: "plus" },
-  ),
+  action("new-conversation", "New conversation", () => void shell.newTalk(), { icon: "plus" }),
   ...conversation.list.map((t) => ({
     id: t.id,
     group: "Conversations",

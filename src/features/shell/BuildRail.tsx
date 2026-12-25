@@ -170,7 +170,8 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
       showTalk();
       await then();
     });
-  const start = (target: Workspace) => void inProject(target, newThread).then(props.shell.askNagi);
+  const start = (target: Workspace) =>
+    void props.shell.askAfter(() => inProject(target, newThread));
   const open = (t: ThreadSummary) => {
     const target = projects().find((p) => p.id === t.workspaceId);
     if (!target) return;

@@ -39,6 +39,7 @@ import {
   draft,
   newThread,
   openThread,
+  patchDraft,
   runs,
   setConversation,
   showWorkspace,
@@ -305,6 +306,35 @@ describe("the list of conversations", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Conversations" }));
     fireEvent.click(await screen.findByRole("button", { name: "Tide tables" }));
     await waitFor(() => expect(document.activeElement).toBe(message()));
+  });
+
+  // On a slow computer an address typed right after a new conversation went into its message.
+  it.each([
+    ["stays where the person has begun to write", true],
+    ["goes to a new conversation's message", false],
+  ])("%s", async (_, elsewhere) => {
+    let saved = () => {};
+    answer = {
+      thread_list: () => [summary({})],
+      thread_open: () => content(),
+      thread_save_draft: () => new Promise((done) => (saved = () => done(null))),
+    };
+    await open(1440, "browse");
+    await openThread("t1");
+    fireEvent.click(screen.getByRole("button", { name: "Ask Nagi" }));
+    await waitFor(() => expect(document.activeElement).toBe(message()));
+    patchDraft({ text: "Not sent yet" });
+    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    const address = screen.getByLabelText("Search the web or enter an address");
+    if (elsewhere) {
+      address.focus();
+      fireEvent.input(address, { target: { value: "example.com" } });
+    }
+    await waitFor(() => expect(named("thread_save_draft")).toHaveLength(1));
+    saved();
+    await waitFor(() => expect(draft().text).toBe(""));
+    await settle();
+    expect(document.activeElement).toBe(elsewhere ? address : message());
   });
 
   it("goes on from the next conversation after one is deleted, and from the last one after that", async () => {

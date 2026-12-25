@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "s
 import { tabs, workspace } from "../../lib/app-state";
 import type { ContextAttachment, Note } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
-import { Button, type Command, CommandPalette, Icon, openMenu, Segmented } from "../../ui";
+import { Button, type Command, CommandPalette, Icon, movedOn, openMenu, Segmented } from "../../ui";
 import { hasAttachmentDrag, noteToAttachment, readDroppedAttachment } from "./attachments";
 import { ContextList } from "./ContextList";
 import { lineKey, PageLine } from "./PageLine";
@@ -118,7 +118,9 @@ export function Composer(props: {
       if (!root.isConnected || root.closest("[hidden]")) return;
       const wanted = takeFocus();
       if (!wanted) return;
+      const began = performance.now();
       requestAnimationFrame(() => {
+        if (movedOn(began)) return;
         box.focus();
         setSendNext(wanted === "send" && document.activeElement === box);
       });

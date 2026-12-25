@@ -76,6 +76,7 @@ const openWorkspace = vi.fn(async (target: Workspace) => {
 const shell = {
   actions: { openWorkspace },
   askNagi: () => {},
+  askAfter: async (work: () => Promise<unknown>) => void (await work()),
   askTrust: () => {},
   openFolder: async () => {},
 } as unknown as ShellController;
