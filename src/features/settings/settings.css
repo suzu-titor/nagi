@@ -1,5 +1,7 @@
 /* Settings: the categories on the chrome, one column of rows on a sheet of paper. */
 .se {
+  /* Where the words begin, the same for every category and for the search above them. */
+  --se-in: calc(max(0px, (100vw - 220px - 624px) / 2) + 32px);
   position: fixed;
   inset: 0;
   z-index: 30;
@@ -30,11 +32,12 @@
   font-weight: 600;
 }
 .se-search {
-  justify-self: center;
+  justify-self: start;
+  margin-left: var(--se-in);
   display: flex;
   align-items: center;
   gap: 8px;
-  width: min(420px, 100% - 24px);
+  width: min(420px, 100% - var(--se-in) - 12px);
   height: 34px;
   padding: 0 6px 0 13px;
   border-radius: var(--radius-field);
@@ -88,7 +91,6 @@
 
 /* The sheet and its column ---------------------------------------- */
 .se-sheet {
-  container: se / inline-size;
   min-width: 0;
   overflow: auto;
   border-radius: var(--radius-sheet) 0 0 0;
@@ -99,14 +101,14 @@
 .se-column {
   /* Holds the row highlights above the paper and below the words. */
   isolation: isolate;
-  max-width: 704px;
-  margin: 0 auto;
-  padding: 28px 32px 72px;
+  max-width: 560px;
+  margin: 0 32px 0 var(--se-in);
+  padding: 28px 0 72px;
 }
 .se-category > h2,
 .se-view > h2 {
-  margin-bottom: 22px;
-  font: 500 26px / 1.2 var(--font-serif);
+  margin-bottom: 20px;
+  font: 500 var(--serif-l) / 1.2 var(--font-serif);
 }
 .se-category > h2 button {
   border-radius: var(--radius-s);
@@ -139,14 +141,17 @@
   display: none;
 }
 
-/* Appearance, with room: the little window stays beside what changes it. */
-@container se (min-width: 1040px) {
+/* With room, the little window of Appearance stays beside what changes it. */
+@media (min-width: 1256px) {
+  .se {
+    --se-in: calc((100vw - 220px - 1020px) / 2 + 32px);
+  }
   .se-column[data-wide] {
     display: grid;
-    grid-template-columns: minmax(0, 640px) minmax(0, 1fr);
+    grid-template-columns: 560px 360px;
     align-items: start;
     column-gap: 36px;
-    max-width: 1100px;
+    max-width: none;
   }
   .se-column[data-wide] .se-category {
     grid-column: 1;
@@ -158,7 +163,7 @@
     top: 28px;
     grid-column: 2;
     grid-row: 1;
-    margin-top: 60px;
+    margin-top: 48px;
   }
   .se-column[data-wide] .se-preview .th-window[data-large] {
     height: 260px;
@@ -178,6 +183,11 @@
 }
 .se-column[data-searching] .se-category ~ .se-category {
   margin-top: 40px;
+}
+/* The rows are what was looked for, so their category speaks more softly. */
+.se-column[data-searching] .se-category > h2 {
+  margin-bottom: 12px;
+  font-size: var(--serif-m);
 }
 .se-column[data-searching] .st-row {
   border-top: 0;
@@ -264,6 +274,11 @@
 .se-sites li > span:not(.sh-mark) {
   min-width: 0;
 }
+/* The bin, not the space around it, ends where the switches end. */
+.se-sites li > :last-child,
+.se-day li > :last-child {
+  margin-right: -8px;
+}
 .se-sites small {
   flex: 1;
   min-width: 0;
@@ -284,6 +299,13 @@
   background: var(--track);
   font: 500 var(--text-s) / 1.4 var(--font-ui);
   white-space: nowrap;
+}
+/* Words to press at every row are quiet, and end where the row ends. */
+.se-column .st-control > .ui-button[data-change] {
+  margin-right: -10px;
+}
+.se-column .st-row:not(:hover, :focus-within) .ui-button[data-change] {
+  color: var(--ink-3);
 }
 .se-keys kbd[data-recording] {
   outline: 1px solid var(--typing);
@@ -433,8 +455,14 @@
   .se-sheet {
     border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   }
+  .se-search {
+    margin-left: 12px;
+    width: min(420px, 100% - 24px);
+  }
   .se-column {
-    padding: 22px 20px 56px;
+    max-width: none;
+    margin: 0 20px;
+    padding: 22px 0 56px;
   }
   .se-column .st-row {
     flex-wrap: wrap;

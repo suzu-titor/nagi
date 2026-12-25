@@ -21,8 +21,8 @@ use std::{
 use tauri::{
     webview::{NewWindowFeatures, NewWindowResponse, ScrollBarStyle, WebviewBuilder},
     window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Theme, Url, Webview, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, Theme, Url, Webview,
+    WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 pub(crate) use native::watch_focus;
@@ -30,6 +30,11 @@ pub(crate) use native::watch_focus;
 /// How long a page whose panel is closed stays awake, and how long it stays at all.
 const SLEEP_AFTER: Duration = Duration::from_secs(30);
 const CLOSE_AFTER: Duration = Duration::from_secs(300);
+/// A first page that has nothing to show by then is shown as it is.
+const ARRIVE_WITHIN: Duration = Duration::from_secs(12);
+/// How far to the side a page waits until it has something to show. It keeps its full size and
+/// counts as seen, so it loads as it would on screen.
+const OUT_OF_SIGHT: f64 = 20_000.0;
 /// The rail holds no more, and the core does not rely on the interface to say so.
 const LIMIT: usize = 24;
 
@@ -63,6 +68,8 @@ pub struct AppState {
     live: bool,
     asleep: bool,
     loading: bool,
+    /// It has had something to show. Before that the panel says it is opening.
+    ready: bool,
     can_go_back: bool,
     can_go_forward: bool,
     audible: bool,
@@ -328,6 +335,13 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
     }
     watch(app);
     tell(app, state_of(app, id));
+    let (late, late_id) = (app.clone(), id.to_owned());
+    std::thread::spawn(move || {
+        std::thread::sleep(ARRIVE_WITHIN);
+        if is_current(&late, &late_id, instance) && !state_of(&late, &late_id).ready {
+            update(&late, &late_id, instance, |p| p.state.ready = true);
+        }
+    });
     Ok(w)
 }
 
@@ -339,6 +353,19 @@ fn page_or_new(app: &AppHandle, id: &str) -> Result<Webview> {
     }
     destroy(app, id);
     create(app, id)
+}
+
+/// Where a page goes: its place in the panel, or beside the window until it has something to show.
+fn placed(bounds: Bounds, ready: bool) -> Result<Rect> {
+    let here = bounds.rect()?;
+    if ready {
+        return Ok(here);
+    }
+    Bounds {
+        x: bounds.x + OUT_OF_SIGHT,
+        ..bounds
+    }
+    .rect()
 }
 
 /// Marks a page as wanted on screen, and undoes any sleep.
@@ -509,7 +536,7 @@ pub fn apps_sync(app: AppHandle, apps: Vec<AppEntry>) -> Result<Vec<AppState>> {
 
 #[tauri::command(async)]
 pub fn apps_open(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
-    let rect = bounds.rect()?;
+    bounds.rect()?;
     let side = app.state::<SideApps>();
     let _gate = lock(&side.gate);
     let w = page_or_new(&app, &id)?;
@@ -520,7 +547,7 @@ pub fn apps_open(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
         return Ok(());
     }
     wake(&app, &id, &w)?;
-    w.set_bounds(rect)?;
+    w.set_bounds(placed(bounds, state_of(&app, &id).ready)?)?;
     w.show()?;
     tell(&app, state_of(&app, &id));
     Ok(())
@@ -528,14 +555,15 @@ pub fn apps_open(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
 
 #[tauri::command(async)]
 pub fn apps_bounds(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
-    let rect = bounds.rect()?;
+    bounds.rect()?;
     let side = app.state::<SideApps>();
     let _gate = lock(&side.gate);
-    let shown = lock(&side.pages)
+    let ready = lock(&side.pages)
         .get(&id)
-        .is_some_and(|p| p.hidden.is_none() && !p.state.popped);
-    if shown {
-        view(&app, &id)?.set_bounds(rect)?;
+        .filter(|p| p.hidden.is_none() && !p.state.popped)
+        .map(|p| p.state.ready);
+    if let Some(ready) = ready {
+        view(&app, &id)?.set_bounds(placed(bounds, ready)?)?;
     }
     Ok(())
 }
@@ -704,6 +732,24 @@ mod tests {
     const LIMITS: (Duration, Duration) = (SLEEP_AFTER, CLOSE_AFTER);
     fn after(seconds: u64) -> Option<Duration> {
         Some(Duration::from_secs(seconds))
+    }
+
+    #[test]
+    fn a_page_waits_out_of_sight_at_its_full_size_until_it_has_something_to_show() {
+        let panel = Bounds {
+            x: 48.0,
+            y: 82.0,
+            width: 420.0,
+            height: 700.0,
+        };
+        let at = |ready| {
+            let rect = placed(panel, ready).unwrap();
+            let place = rect.position.to_logical::<f64>(1.0);
+            let size = rect.size.to_logical::<f64>(1.0);
+            (place.x, place.y, size.width, size.height)
+        };
+        assert_eq!(at(true), (48.0, 82.0, 420.0, 700.0));
+        assert_eq!(at(false), (20_048.0, 82.0, 420.0, 700.0));
     }
 
     #[test]

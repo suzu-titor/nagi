@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Widget, WidgetKind } from "../../lib/prefs/newtab";
-import { freeSpot, join, moveTo, overlaps, readingOrder, resizeTo, rows, settle } from "./grid";
+import {
+  freeSpot,
+  join,
+  lift,
+  moveTo,
+  overlaps,
+  readingOrder,
+  resizeTo,
+  rows,
+  settle,
+} from "./grid";
 
 const widget = (id: string, x: number, y: number, w = 4, h = 2): Widget => ({
   ...{ id, kind: "notes" as WidgetKind, x, y, w, h },
@@ -58,6 +68,13 @@ describe("the widget grid", () => {
   it("leaves a row the person arranged as it is", () => {
     const page = join([widget("a", 1, 0)], widget("b", 0, 0));
     expect(at(page)).toEqual({ a: [1, 0, 4, 2], b: [5, 0, 4, 2] });
+  });
+
+  it("gives up the empty rows on top only when the page has more than fits", () => {
+    const page = [widget("clock", 2, 1, 8), widget("tasks", 4, 5, 4)];
+    expect(lift(page, 7)).toBe(0);
+    expect(lift(page, 6)).toBe(1);
+    expect(lift([], 6)).toBe(0);
   });
 
   it("reads top to bottom, left to right", () => {

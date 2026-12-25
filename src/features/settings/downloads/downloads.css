@@ -126,6 +126,27 @@
   gap: 2px;
   margin-left: -10px;
 }
+.dl-actions .ui-button:not(:hover) {
+  color: var(--ink-2);
+}
+/* The page in Settings has the width to keep what to do on the line of the file. */
+.se-view .dl-item {
+  align-items: center;
+}
+.se-view .dl-item > .ui-icon {
+  align-self: start;
+}
+@media (min-width: 720px) {
+  .se-view .dl-item {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    column-gap: 12px;
+  }
+  .se-view .dl-actions {
+    grid-column: 3;
+    flex-wrap: nowrap;
+    margin: 0 -10px 0 0;
+  }
+}
 @media (forced-colors: active) {
   .dl-pop {
     border: 1px solid CanvasText;

@@ -1,12 +1,15 @@
 /**
  * MOCK BACKEND for the application rail. A browser tab has no pages of its own, so apps are
  * only names here. "?apps" starts with a rail that already holds a few, "?apps=right" on the
- * right.
+ * right. "?rail=hides" keeps the rail away until it is wanted, "?app=loading" keeps a page from
+ * ever arriving, and "?app=error" fails to load it.
  */
 import { emit } from "@tauri-apps/api/event";
 import type { AppState } from "../lib/commands/apps";
 import { APPS, type Apps, normalizeApps } from "../lib/prefs/apps";
 import { type Handlers, start } from "./mock-tools";
+
+const away = { autoHide: start.get("rail") === "hides" };
 
 const app = (known: string | null, title: string, url: string) => ({
   id: `mock-app-${known ?? title.replace(/\W/g, "")}`,
@@ -18,6 +21,7 @@ const app = (known: string | null, title: string, url: string) => ({
 export const mockApps: Apps = start.has("apps")
   ? normalizeApps({
       shown: true,
+      ...away,
       side: start.get("apps") === "right" ? "right" : "left",
       items: [
         app("discord", "Discord", "https://discord.com/app"),
@@ -28,7 +32,7 @@ export const mockApps: Apps = start.has("apps")
         app(null, "intranet.example.org", "https://intranet.example.org/"),
       ],
     })
-  : APPS;
+  : { ...APPS, ...away };
 
 export function appHandlers(): Handlers {
   const pages = new Map<string, AppState>();
@@ -43,6 +47,7 @@ export function appHandlers(): Handlers {
         live: false,
         asleep: false,
         loading: false,
+        ready: false,
         canGoBack: false,
         canGoForward: false,
         audible: false,
@@ -66,7 +71,13 @@ export function appHandlers(): Handlers {
         Object.assign(page(entry.id), waiting ? { live: true, title: "(2) Telegram" } : {});
         return { ...page(entry.id) };
       }),
-    apps_open: ({ id }) => change(id, { live: true, popped: page(id).popped }),
+    apps_open: ({ id }) =>
+      change(id, {
+        live: true,
+        loading: start.get("app") === "loading",
+        ready: start.get("app") !== "loading",
+        error: start.get("app") === "error" ? { code: "offline", message: "No connection." } : null,
+      }),
     apps_bounds: () => null,
     apps_hide: () => null,
     apps_snapshot: () => null,

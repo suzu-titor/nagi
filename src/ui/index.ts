@@ -8,6 +8,7 @@ export {
   leave,
   panelMotion,
   play,
+  reducedMotion,
   settling,
   useGlide,
   useListMotion,

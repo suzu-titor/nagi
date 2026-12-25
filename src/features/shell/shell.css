@@ -9,7 +9,8 @@
 .sh-toolbar {
   /* Equal sides keep the address in the middle of the window, whatever the sides hold. */
   --side: calc(var(--caption-room) + 125px);
-  flex: none;
+  position: absolute;
+  inset: 0 0 auto;
   display: grid;
   grid-template-columns: minmax(var(--side), 1fr) minmax(200px, 560px) minmax(var(--side), 1fr);
   align-items: center;
@@ -31,11 +32,24 @@
   /* Room for the window's own buttons, which lie over the end of the bar. */
   padding-right: max(0px, var(--caption-room) - 1px);
 }
-.sh[data-narrow] .sh-toolbar {
-  grid-template-columns: auto 1fr auto;
+/* With the sidebar on the right, its button joins the others at that end. */
+.sh[data-sidebar="right"] .sh-toolbar {
+  --side: calc(var(--caption-room) + 157px);
 }
-/* The application rail, when there is one, stands beside the layout. */
+@media (max-width: 860px) {
+  .sh .sh-toolbar {
+    grid-template-columns: auto 1fr auto;
+  }
+}
+/*
+ * The application rail, when there is one, stands beside the layout. The bar runs over both, so
+ * everything under it starts --bar below the top. Build has no bar.
+ */
 .sh-frame {
+  --bar: 0px;
+  /* The rail keeps its place in every workspace. */
+  --rail-top: max(var(--bar), var(--toolbar));
+  position: relative;
   flex: 1;
   display: flex;
   min-height: 0;
@@ -46,6 +60,19 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+.sh-frame:has(> .sh-layout > .sh-toolbar) {
+  --bar: var(--toolbar);
+}
+.sh-frame:has(> .sh-layout > .sh-strip) {
+  --bar: calc(var(--toolbar) + var(--strip));
+}
+:root[data-fullscreen] .sh .sh-frame,
+.sh[data-page-fullscreen] .sh-frame.sh-frame {
+  --bar: 0px;
+}
+.sh-layout:has(> .sh-toolbar) {
+  padding-top: var(--bar);
 }
 .sh-body {
   flex: 1;
@@ -513,9 +540,29 @@
   /* Room for focus rings. */
   margin: 0 -2px;
   padding: 2px 2px 14px;
-  scroll-padding-bottom: 16px;
-  /* A long list fades out and is not cut through a word. */
-  mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
+  scroll-padding-block: 20px 16px;
+  /* A long list fades out at both ends and is not cut through a word. */
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--more-above),
+    #000 calc(100% - 14px),
+    transparent
+  );
+  animation-name: more-above;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(self);
+  animation-range: 0px 24px;
+}
+@property --more-above {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes more-above {
+  to {
+    --more-above: 18px;
+  }
 }
 .sb-row {
   position: relative;

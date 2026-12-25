@@ -26,6 +26,8 @@ export interface AppState {
   live: boolean;
   asleep: boolean;
   loading: boolean;
+  /** It has had something to show. Before that the core keeps it out of sight. */
+  ready: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
   audible: boolean;

@@ -6,7 +6,7 @@ import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js
 import { previewTabId, session, workspace } from "../../lib/app-state";
 import type { PermissionRequest } from "../../lib/commands/system";
 import { call, on } from "../../lib/ipc";
-import { Button, holdOverlay } from "../../ui";
+import { Button, holdOverlay, leave } from "../../ui";
 import { attempt } from "../shell/data";
 import { siteName } from "../shell/sites";
 import { PERMISSIONS } from "./permission-words";
@@ -42,11 +42,12 @@ function Card(props: { request: PermissionRequest }) {
   const [ready, setReady] = createSignal(false);
   const [spot, setSpot] = createSignal<{ x: number; y: number }>();
   let root!: HTMLDivElement;
+  onCleanup(() => leave(root, { opacity: 0, scale: "0.97" }, { overlay: true }));
 
   const place = () => {
     const field = document.querySelector(".sh-address")?.getBoundingClientRect();
     const width = root.offsetWidth;
-    const x = field?.width ? field.left : (innerWidth - width) / 2;
+    const x = (field?.width ? field.left + field.right : innerWidth) / 2 - width / 2;
     setSpot({
       x: Math.max(8, Math.min(x, innerWidth - width - 8)),
       y: field?.width ? field.bottom + 8 : 56,

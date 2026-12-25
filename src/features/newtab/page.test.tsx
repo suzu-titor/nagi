@@ -131,6 +131,36 @@ describe("changing the page with the keyboard", () => {
   });
 });
 
+describe("keeping sight of what is being changed", () => {
+  it("scrolls the chosen widget clear of the tray, and back to the top once done", async () => {
+    open();
+    const page = document.querySelector(".nt-scroll") as HTMLElement;
+    const scrolled = vi.fn();
+    page.scrollTo = scrolled as never;
+    page.scrollTop = 300;
+    customize();
+    // The clock is above what can be seen, and the tray covers the lower half.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const across = { left: 0, right: 600, width: 600, x: 0 };
+      const [top, bottom] = this.matches(".nt-scroll")
+        ? [40, 800]
+        : this.matches(".nt-tray")
+          ? [400, 790]
+          : [-200, 0];
+      return { ...across, top, bottom, y: top, height: bottom - top } as DOMRect;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Clock options" }));
+    await waitFor(() => expect(scrolled).toHaveBeenCalled());
+    // Its top comes to 16 below the top of the page: 300 + (-200 - 56).
+    expect(scrolled.mock.lastCall?.[0]).toMatchObject({ top: 44 });
+    vi.restoreAllMocks();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(scrolled.mock.lastCall?.[0]).toMatchObject({ top: 0 });
+  });
+});
+
 describe("the backdrop and layouts", () => {
   it("keeps a gradient and a layout by name", async () => {
     open();

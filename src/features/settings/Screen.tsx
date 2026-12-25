@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "s
 import { Dynamic } from "solid-js/web";
 import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { holdOverlay, Icon, IconButton, modalOpen, play } from "../../ui";
+import { holdOverlay, Icon, IconButton, leave, modalOpen, play } from "../../ui";
 import { look, shownTheme } from "../themes/appearance";
 import { WindowPreview } from "../themes/WindowPreview";
 import { CATEGORIES, VIEWS } from "./categories";
@@ -30,6 +30,7 @@ async function giveBack(id: string): Promise<void> {
 function Surface(props: { place: Place; openUrl: (url: string) => void }) {
   holdOverlay({ modal: true });
   let root!: HTMLDivElement;
+  onCleanup(() => leave(root, { opacity: 0 }, { overlay: true }));
   let column!: HTMLDivElement;
   let field!: HTMLInputElement;
   const back = document.activeElement as HTMLElement | null;

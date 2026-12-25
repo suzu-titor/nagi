@@ -118,5 +118,12 @@ export function join(widgets: Widget[], added: Widget): Widget[] {
   return [...widgets, { ...added, ...freeSpot(widgets, { w: added.w, h: added.h }) }];
 }
 
+/**
+ * Empty rows above the first widget are air. They give way where the page has more on it than
+ * the `fits` rows in sight, so that the widgets come up instead of falling under the edge.
+ */
+export const lift = (widgets: Widget[], fits: number): number =>
+  widgets.length && rows(widgets) > fits ? Math.min(...widgets.map((w) => w.y)) : 0;
+
 /** Rows the grid needs for everything on it. */
 export const rows = (widgets: Widget[]): number => Math.max(0, ...widgets.map((w) => w.y + w.h));

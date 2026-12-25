@@ -52,7 +52,7 @@
 .nt-cell {
   position: relative;
   grid-column: var(--x) / span var(--w);
-  grid-row: var(--y) / span var(--h);
+  grid-row: calc(var(--y) - var(--air, 0)) / span var(--h);
   min-width: 0;
   min-height: 0;
 }
@@ -288,16 +288,32 @@
   font-family: var(--clock-font, var(--font-ui));
 }
 .nt-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: inherit;
+  position: relative;
   font-size: min(calc(112px * var(--clock-size, 1)), calc((100cqh - var(--under)) / 1.74), 34cqw);
   font-weight: var(--clock-weight, 800);
   letter-spacing: -0.045em;
   line-height: 0.87;
 }
-.nt-face[data-preset="stacked"] .nt-date:empty {
-  display: none;
+.nt-stack span {
+  display: block;
+}
+.nt-stack .nt-figures {
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+.nt-stack .nt-small {
+  position: absolute;
+  bottom: 0.4em;
+  left: 100%;
+  display: flex;
+  font-size: max(12px, 0.16em);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.nt-clock[data-x="end"] .nt-stack .nt-small:not(:empty) {
+  right: 100%;
+  left: auto;
+  margin: 0 0.6em 0 0;
 }
 
 .nt-said {
@@ -973,16 +989,22 @@
     padding-left: 356px;
   }
 }
-@container nt (max-width: 760px) {
+/* Where there is not, the tray lies along the bottom and leaves the top to what is changing. */
+@container nt (max-width: 1099px) {
   .nt-tray {
     right: 8px;
     bottom: 8px;
     left: 8px;
-    width: auto;
+    width: min(560px, 100% - 16px);
+    margin: 0 auto;
     max-height: 58%;
   }
   .nt[data-editing] .nt-wrap {
     padding-bottom: 70vh;
+  }
+  /* Where the keyboard goes stays above the tray too. */
+  .nt[data-editing] .nt-scroll {
+    scroll-padding-bottom: 60%;
   }
 }
 .nt-tray > header {

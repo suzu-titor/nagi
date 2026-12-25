@@ -1,7 +1,7 @@
 /** In the bar while something downloads, and until the list is cleared. */
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { Button, holdOverlay, IconButton } from "../../../ui";
+import { Button, holdOverlay, IconButton, leave } from "../../../ui";
 import { openSettings } from "../state";
 import { DownloadList } from "./DownloadList";
 import { forget, running, setUnseen, shown, unseen } from "./store";
@@ -9,6 +9,7 @@ import { forget, running, setUnseen, shown, unseen } from "./store";
 function Popover(props: { anchor: HTMLElement; onClose: () => void }) {
   holdOverlay();
   let root!: HTMLDivElement;
+  onCleanup(() => leave(root, { opacity: 0, scale: "0.97" }, { overlay: true }));
   const [spot, setSpot] = createSignal({ x: 0, y: 0 });
   const place = () => {
     const box = props.anchor.getBoundingClientRect();

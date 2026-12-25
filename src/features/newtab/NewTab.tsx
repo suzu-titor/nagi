@@ -12,7 +12,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, reducedMotion } from "../../ui";
 import type { ShellController } from "../shell/controller";
 import { useSize } from "../shell/parts";
 import { shownTheme } from "../themes/appearance";
@@ -20,19 +20,33 @@ import { BackdropLayer, painted } from "./BackdropLayer";
 import { INKS } from "./backdrop";
 import { Cell, type Editing } from "./Cell";
 import { Page } from "./context";
-import { readingOrder } from "./grid";
+import { COLUMNS, lift, readingOrder } from "./grid";
 import { dropPreview, layout, TITLES, widgets } from "./model";
 import { type Part, Tray } from "./Tray";
 
 /** Narrower than this and the grid is one column. The stylesheet says the same. */
 const ONE_COLUMN = 620;
+/** The gaps between columns and rows, as the stylesheet has them. */
+const GAP = 24;
+const ROW_GAP = 28;
+/** Left free around a widget that was scrolled into sight. */
+const CLEAR = 16;
 
 export function NewTab(props: { shell: ShellController; tabId?: string | null }) {
   let root!: HTMLDivElement;
   let wrap!: HTMLDivElement;
+  let scroller!: HTMLDivElement;
   let customize: HTMLButtonElement | undefined;
   const keys = createUniqueId();
   const size = useSize(() => wrap);
+  const view = useSize(() => scroller);
+  /** Whole rows in sight at once. The stylesheet makes them as high as a column is wide. */
+  const fits = () => {
+    const column = (size().width - (COLUMNS - 1) * GAP) / COLUMNS;
+    const row = Math.min(80, Math.max(72, column)) + ROW_GAP;
+    const above = Math.min(56, Math.max(12, innerHeight * 0.04));
+    return Math.floor((view().height - above + ROW_GAP) / row);
+  };
   const [editing, setEditing] = createSignal(false);
   const [selected, setSelected] = createSignal<string | null>(null);
   const [part, setPart] = createSignal<Part>("widgets");
@@ -84,6 +98,24 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
     return widget && widget.x + widget.w / 2 > 7 ? "start" : "end";
   });
 
+  const scroll = (top: number) =>
+    scroller.scrollTo?.({ top, behavior: reducedMotion() ? "auto" : "smooth" });
+  /** Brings a widget to where it can be watched while it changes: in view, clear of the tray. */
+  const reveal = (id: string | null) => {
+    const cell = root.querySelector(`[data-grab="${id}"]`)?.getBoundingClientRect();
+    if (!cell) return;
+    const tray = root.querySelector(".nt-tray")?.getBoundingClientRect();
+    const page = scroller.getBoundingClientRect();
+    const top = page.top + CLEAR;
+    const under = tray && tray.left < cell.right && tray.right > cell.left && tray.top > top;
+    const bottom = (under ? tray.top : page.bottom) - CLEAR;
+    // One that is taller than the room there is starts at the top of it.
+    const by = Math.max(0, cell.bottom - bottom);
+    scroll(scroller.scrollTop + (cell.top - by < top ? cell.top - top : by));
+  };
+  // Its options have to be there first: they decide how high the tray stands.
+  createEffect(on(selected, (id) => id && requestAnimationFrame(() => reveal(id))));
+
   const start = () => {
     setPart("widgets");
     setEditing(true);
@@ -92,7 +124,8 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
     dropPreview();
     setSelected(null);
     setEditing(false);
-    queueMicrotask(() => customize?.focus());
+    scroll(0);
+    queueMicrotask(() => customize?.focus({ preventScroll: true }));
   };
   onCleanup(dropPreview);
 
@@ -105,9 +138,7 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
         const widget = widgets().find((w) => w.id === added);
         if (widget) {
           say(`${TITLES[widget.kind]} added.`);
-          queueMicrotask(() =>
-            root.querySelector(`[data-grab="${added}"]`)?.scrollIntoView?.({ block: "nearest" }),
-          );
+          requestAnimationFrame(() => reveal(widget.id));
         } else if (ids.length < before.length) {
           // The one that had the keyboard is gone.
           queueMicrotask(() => {
@@ -143,7 +174,7 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
         onKeyDown={leave}
       >
         <BackdropLayer backdrop={backdrop()} painted={paint()} />
-        <div class="nt-scroll">
+        <div ref={scroller} class="nt-scroll">
           <div ref={wrap} class="nt-wrap">
             <Show
               when={order().length || editing()}
@@ -154,7 +185,7 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
                 </div>
               }
             >
-              <div class="nt-grid">
+              <div class="nt-grid" style={{ "--air": editing() ? 0 : lift(widgets(), fits()) }}>
                 <For each={order()}>{(id) => <Cell id={id} editing={mode} />}</For>
               </div>
             </Show>

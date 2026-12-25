@@ -38,6 +38,7 @@ const page = (id: string, extra: Partial<AppState> = {}): AppState => ({
   live: true,
   asleep: false,
   loading: false,
+  ready: true,
   canGoBack: false,
   canGoForward: false,
   audible: false,

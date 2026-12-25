@@ -1,6 +1,6 @@
-import { createMemo, createSignal, For } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Side } from "../../lib/prefs/frame";
-import { IconButton, openMenu, useListMotion } from "../../ui";
+import { Icon, IconButton, openMenu, useGlide, useListMotion } from "../../ui";
 import { keysOf, type ShortcutId } from "../shell/shortcuts";
 import { AppMark } from "./AppMark";
 import { appMenu } from "./menu";
@@ -23,13 +23,13 @@ import {
 const PITCH = 40;
 const DRAG_START = 5;
 
-/** The strip of apps. One Tab stop: arrows move along it, Alt+arrows reorder. */
 /** The app's name, with the keys that open it where it has some. */
 function titled(name: string, place: number): string {
   const keys = place <= 9 ? keysOf(`app${place}` as ShortcutId) : undefined;
   return keys ? `${name} (${keys})` : name;
 }
 
+/** The strip of apps. One Tab stop: arrows move along it, Alt+arrows reorder. */
 export function AppRail(props: { side: Side }) {
   let list!: HTMLDivElement;
   // By id, so that changing an app keeps its button, and with it the keyboard.
@@ -142,7 +142,9 @@ export function AppRail(props: { side: Side }) {
         ref={(el) => {
           list = el;
           useListMotion(() => el);
+          useGlide(() => el, openId, ".ap-app[data-current]");
         }}
+        hidden={!ids().length}
         class="ap-list"
         role="toolbar"
         aria-label="Your apps"
@@ -196,14 +198,35 @@ export function AppRail(props: { side: Side }) {
           }}
         </For>
       </div>
-      <IconButton icon="plus" label="Add an app" pressed={panel() === "add"} onClick={toggleAdd} />
-      <span class="ap-spacer" />
-      <IconButton
-        icon="more"
-        label="App rail options"
-        aria-haspopup="menu"
-        onClick={(e) => options(e.currentTarget)}
-      />
+      {/* An empty rail says in words what it is for. With apps on it, it speaks for itself. */}
+      <Show
+        when={ids().length}
+        fallback={
+          <button
+            type="button"
+            class="ap-first"
+            aria-pressed={panel() === "add"}
+            onClick={toggleAdd}
+          >
+            <Icon name="apps" size={20} />
+            Add an app
+          </button>
+        }
+      >
+        <IconButton
+          icon="plus"
+          label="Add an app"
+          pressed={panel() === "add"}
+          onClick={toggleAdd}
+        />
+        <span class="ap-spacer" />
+        <IconButton
+          icon="more"
+          label="App rail options"
+          aria-haspopup="menu"
+          onClick={(e) => options(e.currentTarget)}
+        />
+      </Show>
       <span class="ui-hidden" role="status">
         {said()}
       </span>

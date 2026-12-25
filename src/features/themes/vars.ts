@@ -59,16 +59,16 @@ export const LESS_MOTION: Record<string, string> = {
 
 /** And the full ones, for someone who wants movement although Windows says less. */
 export const FULL_MOTION: Record<string, string> = {
-  "t-press": "90ms",
+  "t-press": "120ms",
   "t-hover": "120ms",
-  "t-focus": "160ms",
-  "t-pop": "190ms",
+  "t-focus": "120ms",
+  "t-pop": "200ms",
   "t-pop-out": "120ms",
-  "t-tab": "210ms",
-  "t-side": "260ms",
-  "t-side-out": "190ms",
-  "t-space": "300ms",
-  "t-book": "340ms",
+  "t-tab": "200ms",
+  "t-side": "280ms",
+  "t-side-out": "200ms",
+  "t-space": "280ms",
+  "t-book": "280ms",
   rise: "6px",
   "grow-from": "0.96",
   "press-scale": "0.97",
@@ -245,6 +245,10 @@ export function themeVars(theme: Theme, look: Look, solidly = false): Record<str
   vars["text-s"] = px(12 * look.textSize);
   vars["text-m"] = px(13 * look.textSize);
   vars["text-l"] = px(15 * look.textSize);
+  vars["serif-s"] = px(15 * look.textSize);
+  vars["serif-m"] = px(18 * look.textSize);
+  vars["serif-l"] = px(22 * look.textSize);
+  vars["serif-xl"] = px(34 * look.textSize);
   vars.read = `var(--read-weight) ${px(15 * look.textSize)} / 1.65 var(--font-read)`;
 
   const density = DENSITY[look.density];

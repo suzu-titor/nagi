@@ -114,7 +114,7 @@ code {
   justify-content: space-between;
   gap: 20px;
   min-height: calc(46px + var(--row-step));
-  padding: var(--space) 0;
+  padding: calc(var(--space) + 4px) 0;
 }
 .st-row + .st-row {
   border-top: 1px solid var(--line);

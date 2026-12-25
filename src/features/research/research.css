@@ -44,7 +44,7 @@
   gap: 16px;
 }
 .rs-top h1 {
-  font: 500 34px / 1.15 var(--font-serif);
+  font: 500 var(--serif-xl) / 1.15 var(--font-serif);
   letter-spacing: -0.015em;
 }
 .rs-desk {
@@ -98,7 +98,7 @@
   padding: 28px 30px 20px;
 }
 .rs-leaf :is(h1, h2) {
-  font: 500 26px / 1.18 var(--font-serif);
+  font: 500 var(--serif-l) / 1.18 var(--font-serif);
   letter-spacing: -0.012em;
   text-wrap: balance;
 }
@@ -129,7 +129,7 @@
 .rs-question {
   margin-top: 10px;
   color: var(--ink-2);
-  font: 400 17px / 1.45 var(--font-serif);
+  font: 400 var(--serif-m) / 1.45 var(--font-serif);
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
@@ -148,7 +148,7 @@
 }
 .rs-resume {
   margin-bottom: 22px;
-  font: 500 19px / 1.3 var(--font-serif);
+  font: 500 var(--serif-m) / 1.3 var(--font-serif);
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -224,7 +224,7 @@
   padding: 14px;
   border: 1px dashed var(--control-line);
   border-radius: 3px 7px 7px 3px;
-  font: 500 15px / 1.2 var(--font-serif);
+  font: 500 var(--serif-s) / 1.2 var(--font-serif);
   overflow: hidden;
   overflow-wrap: anywhere;
   text-align: left;
@@ -346,7 +346,7 @@
   min-width: 0;
 }
 .rs-lead h1 {
-  font: 500 34px / 1.15 var(--font-serif);
+  font: 500 var(--serif-xl) / 1.15 var(--font-serif);
   letter-spacing: -0.018em;
   text-wrap: balance;
 }
@@ -358,7 +358,7 @@
 .rs-ask {
   margin-top: 10px;
   color: var(--ink-3);
-  font: 400 19px / 1.45 var(--font-serif);
+  font: 400 var(--serif-m) / 1.45 var(--font-serif);
 }
 .rs-ask:hover {
   color: var(--ink);
@@ -382,7 +382,7 @@
   width: 132px;
 }
 .rs-first h2 {
-  font: 500 22px / 1.25 var(--font-serif);
+  font: 500 var(--serif-l) / 1.25 var(--font-serif);
 }
 .rs-first p {
   max-width: 52ch;
@@ -465,7 +465,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
-  font: 400 15px / 1.4 var(--font-serif);
+  font: 400 var(--serif-s) / 1.4 var(--font-serif);
   overflow-wrap: anywhere;
   quotes: none;
 }
@@ -525,13 +525,13 @@
   max-width: calc(66ch + 64px);
   margin: 0 auto;
   padding: 24px 32px 30vh;
-  font: 400 18px / 1.62 var(--font-serif);
+  font: 400 var(--serif-m) / 1.62 var(--font-serif);
 }
 .rs-title {
   margin-bottom: 28px;
 }
 .rs-title h1 {
-  font: 500 34px / 1.15 var(--font-serif);
+  font: 500 var(--serif-xl) / 1.15 var(--font-serif);
   letter-spacing: -0.015em;
   text-wrap: balance;
 }
@@ -779,7 +779,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
-  font: 500 19px / 1.25 var(--font-serif);
+  font: 500 var(--serif-m) / 1.25 var(--font-serif);
 }
 .rs-column > header button:first-child:hover strong {
   text-decoration: underline;
@@ -792,7 +792,7 @@
 }
 .rs-column .rs-scroll {
   padding: 6px 28px 24vh 24px;
-  font: 400 16px / 1.58 var(--font-serif);
+  font: 400 var(--serif-m) / 1.58 var(--font-serif);
 }
 .rs-column .rs-text [data-kind="heading"] {
   font-size: 18px;
@@ -837,7 +837,7 @@
 }
 .rs-up + .rs-place {
   color: var(--ink);
-  font: 500 17px / 1.2 var(--font-serif);
+  font: 500 var(--serif-m) / 1.2 var(--font-serif);
 }
 .rs-place span:last-child {
   display: -webkit-box;

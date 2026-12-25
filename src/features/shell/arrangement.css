@@ -14,14 +14,18 @@
 }
 
 /* Tabs along the top --------------------------------------------------- */
+:root {
+  --strip: 38px;
+}
 .sh-strip {
   --lit: color-mix(in srgb, var(--current) 45%, transparent);
-  flex: none;
+  position: absolute;
+  inset: var(--toolbar) 0 auto;
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  height: 38px;
+  height: var(--strip);
   padding: 0 9px 4px;
 }
 /* Tabs that run on past the strip fade out rather than being cut. */

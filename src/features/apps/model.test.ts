@@ -88,11 +88,11 @@ describe("the panel's width", () => {
   });
 
   it("starts narrow enough to leave the window beside it in its full arrangement", () => {
-    expect(panelFit(1280)).toMatchObject({ width: 1280 - 52 - 6 - 860, alone: false });
+    expect(panelFit(1280)).toMatchObject({ width: 1280 - 48 - 6 - 860, alone: false });
   });
 
   it("can still be dragged wider, for a site that needs the room", () => {
-    expect(panelFit(1280)).toMatchObject({ most: 1280 - 52 - 6 - 520 });
+    expect(panelFit(1280)).toMatchObject({ most: 1280 - 48 - 6 - 520 });
     expect(panelFit(1280, 640)).toMatchObject({ width: 640, alone: false });
   });
 

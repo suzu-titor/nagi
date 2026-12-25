@@ -121,8 +121,6 @@ export function GeneralSettings() {
           on={general().restoreTabs}
           set={(restoreTabs) => void saveSection("general", { restoreTabs })}
         />
-      </Group>
-      <Group title="Default browser">
         <DefaultBrowser />
       </Group>
       <Group title="Downloads">

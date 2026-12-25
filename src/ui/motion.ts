@@ -44,7 +44,7 @@ export function play(
   const reduced = reducedMotion();
   const ms = duration(reduced ? "--t-fade" : time);
   if (!ms) return undefined;
-  const { ease = "--ease-out", ...rest } = options;
+  const { ease = "--ease", ...rest } = options;
   return el.animate(reduced ? still(frames) : frames, {
     duration: ms,
     easing: token(ease) || "ease-out",
@@ -186,7 +186,7 @@ export function leave(
 
   const time = options.time ?? "--t-pop-out";
   const animation = play(copy, [from, ...[to].flat()], time, {
-    ease: options.ease ?? "--ease-in",
+    ease: options.ease ?? "--ease",
     fill: "forwards",
   });
   if (!animation) {
@@ -235,7 +235,7 @@ function slideAway(el: HTMLElement, edge: "left" | "right") {
       { translate: away, opacity: 0 },
     ],
     "--t-side-out",
-    { ease: "--ease", fill: "forwards" },
+    { fill: "forwards" },
   );
   if (!animation) {
     clip.remove();
@@ -338,7 +338,6 @@ export function glide(from: HTMLElement, to: HTMLElement): void {
           { transform: "none" },
         ],
         "--t-tab",
-        { ease: "--ease-spring" },
       )
     : undefined;
   const clear = () => {

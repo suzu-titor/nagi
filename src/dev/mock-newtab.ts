@@ -20,6 +20,20 @@ export const FILLED: NewTabPrefs = {
     }, NEW_TAB.current.widgets),
   },
 };
+/** The page with another clock, on a 12 hour one, where am and pm need a place too. */
+export const withFace = (page: NewTabPrefs, preset: string | null): NewTabPrefs =>
+  preset
+    ? {
+        ...page,
+        current: {
+          ...page.current,
+          widgets: page.current.widgets.map((w) =>
+            w.kind === "clock" ? { ...w, options: { preset, hours: "12" } } : w,
+          ),
+        },
+      }
+    : page;
+
 const TASKS = {
   active: "list",
   lists: [

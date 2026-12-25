@@ -210,7 +210,7 @@ describe("the look", () => {
       expect(reduced[name], name).toBe(value);
     expect(themeVars(NAGI_LIGHT, LOOK)["t-tab"]).toBeUndefined();
     expect(themeVars(NAGI_LIGHT, { ...LOOK, motion: "less" })["t-tab"]).toBe("0ms");
-    expect(themeVars(NAGI_LIGHT, { ...LOOK, motion: "full" })["t-tab"]).toBe("210ms");
+    expect(themeVars(NAGI_LIGHT, { ...LOOK, motion: "full" })["t-tab"]).toBe("200ms");
   });
 
   it("moves an accent only as far as it takes to see it", () => {
