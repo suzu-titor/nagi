@@ -439,20 +439,100 @@ fn compose_latin(base: char, mark: char) -> Option<char> {
     })
 }
 
-fn contains_unicode(haystack: &str, needle: &str) -> bool {
-    fold_search(haystack).contains(&fold_search(needle))
+fn contains_folded(haystack: &str, folded_needle: &str) -> bool {
+    if folded_needle.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() {
+        if !folded_needle.is_ascii() {
+            return false;
+        }
+        let nb = folded_needle.as_bytes();
+        return haystack
+            .as_bytes()
+            .windows(nb.len())
+            .any(|w| w.eq_ignore_ascii_case(nb));
+    }
+    fold_search(haystack).contains(folded_needle)
 }
 
-fn note_matches(note: &Note, needle: &str) -> bool {
-    contains_unicode(&note.title, needle)
-        || contains_unicode(&note.body, needle)
+fn note_matches_folded(note: &Note, folded_needle: &str) -> bool {
+    contains_folded(&note.title, folded_needle)
+        || contains_folded(&note.body, folded_needle)
         || note.sources.iter().any(|source| {
-            contains_unicode(&source.title, needle)
+            contains_folded(&source.title, folded_needle)
                 || source
                     .excerpt
                     .as_deref()
-                    .is_some_and(|excerpt| contains_unicode(excerpt, needle))
+                    .is_some_and(|excerpt| contains_folded(excerpt, folded_needle))
         })
+}
+
+/// Builds an escaped FTS5 trigram query from maximal ASCII runs (>= 3 chars) in `folded_needle`.
+/// Because `notes_fts` and `note_sources_fts` fold Turkish `ı`/`İ` to `i` and FTS5 trigram
+/// folds ASCII case, every matching note is guaranteed to contain every returned run.
+fn fts_trigram_query(folded_needle: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    let mut run = String::new();
+    let push_run = |run: &mut String, parts: &mut Vec<String>| {
+        if run.len() >= 3 {
+            parts.push(format!("\"{}\"", run.replace('"', "\"\"")));
+        }
+        run.clear();
+    };
+    for ch in folded_needle.chars() {
+        if ch.is_ascii() {
+            run.push(ch);
+        } else {
+            push_run(&mut run, &mut parts);
+        }
+    }
+    push_run(&mut run, &mut parts);
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" "))
+    }
+}
+
+fn load_fts_candidates(
+    conn: &Connection,
+    workspace_id: &str,
+    notebook_id: Option<&str>,
+    fts_query: &str,
+) -> Result<Vec<Note>> {
+    if let Some(notebook_id) = notebook_id {
+        load_notebook(conn, workspace_id, notebook_id, false)?;
+    }
+    let order = if notebook_id.is_some() {
+        "n.position, n.id"
+    } else {
+        "n.updated_at DESC, n.id DESC"
+    };
+    let sql = format!(
+        "SELECT {NOTE_COLUMNS} FROM notes n
+         JOIN notebooks b ON b.id = n.notebook_id
+         WHERE n.workspace_id = ?1
+           AND (?2 IS NULL OR n.notebook_id = ?2)
+           AND n.deleted_at IS NULL AND b.deleted_at IS NULL
+           AND (
+             n.rowid IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?3)
+             OR n.id IN (
+               SELECT s.note_id FROM note_sources_fts sf
+               JOIN note_sources s ON s.rowid = sf.rowid
+               WHERE note_sources_fts MATCH ?3
+             )
+           )
+         ORDER BY {order}"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mut rows = stmt
+        .query_map(params![workspace_id, notebook_id, fts_query], read_note_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for note in &mut rows {
+        note.sources = load_sources(conn, &note.id)?;
+    }
+    Ok(rows)
 }
 
 fn touch_notebook(conn: &Connection, notebook_id: &str, now: i64) -> Result<()> {
@@ -721,14 +801,21 @@ pub fn search(
     if char_len(query) > MAX_QUERY {
         return Err(AppError::Invalid("That search is too long.".into()));
     }
-    let notes = list(store, workspace_id, notebook_id)?;
-    let needle = query.trim().to_lowercase();
-    if needle.is_empty() {
-        return Ok(notes);
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return list(store, workspace_id, notebook_id);
     }
-    Ok(notes
+    let folded_needle = fold_search(trimmed);
+    let conn = store.conn();
+    require_workspace(&conn, workspace_id)?;
+    let candidates = if let Some(fts) = fts_trigram_query(&folded_needle) {
+        load_fts_candidates(&conn, workspace_id, notebook_id, &fts)?
+    } else {
+        load_live_notes(&conn, workspace_id, notebook_id)?
+    };
+    Ok(candidates
         .into_iter()
-        .filter(|note| note_matches(note, &needle))
+        .filter(|note| note_matches_folded(note, &folded_needle))
         .collect())
 }
 
@@ -1290,3 +1377,98 @@ pub fn note_export(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod fts_tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn fts5_search_escapes_syntax_syncs_triggers_and_stays_under_30ms_at_500_pages() {
+        let store = Store::in_memory().unwrap();
+        store
+            .conn()
+            .execute(
+                "INSERT INTO workspaces (id, name, path, trusted, created_at, last_opened_at)
+                 VALUES ('w', 'Bench', NULL, 0, 1, 1)",
+                [],
+            )
+            .unwrap();
+        let book = notebook_create_one(&store, "w", "Library", "sand", "book").unwrap();
+
+        let filler = "The harbour timetable records high and low tides across every lunar cycle. "
+            .repeat(40);
+        let mut target_id = String::new();
+        {
+            let mut conn = store.conn();
+            let tx = conn.transaction().unwrap();
+            for i in 0..500i64 {
+                let id = format!("note-{i:04}");
+                let (title, body) = if i == 321 {
+                    target_id = id.clone();
+                    (
+                        "Breakwater calibration".to_string(),
+                        format!(
+                            "{filler} Special marker: \"quartz-barometer\" 100% AND NOT * (exact)."
+                        ),
+                    )
+                } else {
+                    (format!("Field page {i}"), format!("{filler} Entry {i}."))
+                };
+                tx.execute(
+                    "INSERT INTO notes (
+                        id, workspace_id, notebook_id, title, body, position, created_at, updated_at, deleted_at
+                     ) VALUES (?1, 'w', ?2, ?3, ?4, ?5, ?6, ?6, NULL)",
+                    params![id, book.id, title, body, i, 1_000 + i],
+                )
+                .unwrap();
+            }
+            tx.commit().unwrap();
+        }
+
+        // Warm once, then verify performance and FTS5 escaping at 500 pages.
+        let _ = search(&store, "w", None, "quartz-barometer").unwrap();
+
+        for (query, expected_count) in [
+            ("quartz-barometer", 1),
+            ("QUARTZ-BAROMETER", 1),
+            ("barometer", 1),
+            ("\"quartz-barometer\" 100% AND NOT * (exact)", 1),
+            ("title:breakwater OR NEAR(a b) \"unbalanced", 0),
+        ] {
+            let start = Instant::now();
+            let found = search(&store, "w", None, query).unwrap();
+            let elapsed = start.elapsed();
+            assert_eq!(found.len(), expected_count, "query: {query:?}");
+            assert!(
+                elapsed.as_millis() < 30,
+                "note_search({query:?}) at 500 pages took {} ms (limit: 30 ms)",
+                elapsed.as_millis()
+            );
+        }
+
+        // Triggers must stay in sync on update and delete.
+        update(
+            &store,
+            "w",
+            &target_id,
+            "Breakwater calibration",
+            "Updated to brass-chronometer only.",
+            vec![],
+        )
+        .unwrap();
+        assert!(search(&store, "w", None, "quartz-barometer")
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            search(&store, "w", None, "brass-chronometer")
+                .unwrap()
+                .len(),
+            1
+        );
+        delete(&store, "w", &target_id).unwrap();
+        assert!(search(&store, "w", None, "brass-chronometer")
+            .unwrap()
+            .is_empty());
+    }
+}

@@ -1,0 +1,462 @@
+//! Typed access to saved settings JSON and immediate application of live changes.
+use crate::{error::Result, store::Store};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use tauri::{AppHandle, Manager, State};
+
+pub const DEFAULT_SUSPEND_MINUTES: u64 = 30;
+pub const MAX_SUSPEND_MINUTES: u64 = 525_600;
+pub const DEFAULT_HISTORY_DAYS: u32 = 90;
+pub const MAX_HISTORY_DAYS: u32 = 3_650;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum StartupMode {
+    #[default]
+    Greeting,
+    Resume,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackingLevel {
+    Off,
+    Basic,
+    #[default]
+    Balanced,
+    Strict,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneralPrefs {
+    pub startup: StartupMode,
+    pub restore_tabs: bool,
+    pub downloads: Option<String>,
+    pub ask_where_to_save: bool,
+}
+
+impl Default for GeneralPrefs {
+    fn default() -> Self {
+        Self {
+            startup: StartupMode::Greeting,
+            restore_tabs: true,
+            downloads: None,
+            ask_where_to_save: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivacyPrefs {
+    pub history: bool,
+    pub history_days: u32,
+    pub tracking: TrackingLevel,
+    pub clear_on_close: bool,
+}
+
+impl Default for PrivacyPrefs {
+    fn default() -> Self {
+        Self {
+            history: true,
+            history_days: DEFAULT_HISTORY_DAYS,
+            tracking: TrackingLevel::Balanced,
+            clear_on_close: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PerformancePrefs {
+    pub save_memory: bool,
+    pub hardware_acceleration: bool,
+}
+
+impl Default for PerformancePrefs {
+    fn default() -> Self {
+        Self {
+            save_memory: true,
+            hardware_acceleration: true,
+        }
+    }
+}
+
+/// The native-relevant subset of saved settings, always complete and in range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prefs {
+    pub suspend_after_minutes: u64,
+    pub general: GeneralPrefs,
+    pub privacy: PrivacyPrefs,
+    pub performance: PerformancePrefs,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            suspend_after_minutes: DEFAULT_SUSPEND_MINUTES,
+            general: GeneralPrefs::default(),
+            privacy: PrivacyPrefs::default(),
+            performance: PerformancePrefs::default(),
+        }
+    }
+}
+
+fn non_empty_string(v: Option<&Value>) -> Option<String> {
+    v.and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn bool_or(v: Option<&Value>, default: bool) -> bool {
+    v.and_then(Value::as_bool).unwrap_or(default)
+}
+
+impl Prefs {
+    /// Parses settings JSON saved by any version, repairing missing or invalid fields.
+    pub fn from_json(saved: &Value) -> Self {
+        let Some(root) = saved.as_object() else {
+            return Self::default();
+        };
+        let suspend_after_minutes = root
+            .get("suspendAfterMinutes")
+            .and_then(|v| {
+                v.as_u64().or_else(|| {
+                    v.as_f64()
+                        .filter(|f| f.is_finite() && *f >= 0.0)
+                        .map(|f| f as u64)
+                })
+            })
+            .unwrap_or(DEFAULT_SUSPEND_MINUTES)
+            .min(MAX_SUSPEND_MINUTES);
+
+        let general = match root.get("general").and_then(Value::as_object) {
+            Some(g) => GeneralPrefs {
+                startup: match g.get("startup").and_then(Value::as_str) {
+                    Some("resume") => StartupMode::Resume,
+                    _ => StartupMode::Greeting,
+                },
+                restore_tabs: bool_or(g.get("restoreTabs"), true),
+                downloads: non_empty_string(g.get("downloads")),
+                ask_where_to_save: bool_or(g.get("askWhereToSave"), false),
+            },
+            None => GeneralPrefs::default(),
+        };
+
+        let privacy = match root.get("privacy").and_then(Value::as_object) {
+            Some(p) => PrivacyPrefs {
+                history: bool_or(p.get("history"), true),
+                history_days: p
+                    .get("historyDays")
+                    .and_then(|v| {
+                        v.as_u64().or_else(|| {
+                            v.as_f64()
+                                .filter(|f| f.is_finite() && *f >= 0.0)
+                                .map(|f| f.round() as u64)
+                        })
+                    })
+                    .unwrap_or(u64::from(DEFAULT_HISTORY_DAYS))
+                    .min(u64::from(MAX_HISTORY_DAYS)) as u32,
+                tracking: match p.get("tracking").and_then(Value::as_str) {
+                    Some("off") => TrackingLevel::Off,
+                    Some("basic") => TrackingLevel::Basic,
+                    Some("strict") => TrackingLevel::Strict,
+                    _ => TrackingLevel::Balanced,
+                },
+                clear_on_close: bool_or(p.get("clearOnClose"), false),
+            },
+            None => PrivacyPrefs::default(),
+        };
+
+        let performance = match root.get("performance").and_then(Value::as_object) {
+            Some(perf) => PerformancePrefs {
+                save_memory: bool_or(perf.get("saveMemory"), true),
+                hardware_acceleration: bool_or(perf.get("hardwareAcceleration"), true),
+            },
+            None => PerformancePrefs::default(),
+        };
+
+        Self {
+            suspend_after_minutes,
+            general,
+            privacy,
+            performance,
+        }
+    }
+
+    pub fn load(store: &Store) -> Self {
+        crate::workspace::preferences(store)
+            .map(|v| Self::from_json(&v))
+            .unwrap_or_default()
+    }
+}
+
+/// Live settings cache plus startup facts read before any webview exists.
+pub struct PrefsState {
+    current: RwLock<Prefs>,
+    hardware_acceleration_active: bool,
+    launch_urls: Vec<String>,
+}
+
+impl PrefsState {
+    pub fn new(initial: Prefs, launch_urls: Vec<String>) -> Self {
+        let hardware_acceleration_active = initial.performance.hardware_acceleration;
+        Self {
+            current: RwLock::new(initial),
+            hardware_acceleration_active,
+            launch_urls,
+        }
+    }
+
+    fn read_lock(&self) -> RwLockReadGuard<'_, Prefs> {
+        self.current.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn write_lock(&self) -> RwLockWriteGuard<'_, Prefs> {
+        self.current.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn get(&self) -> Prefs {
+        self.read_lock().clone()
+    }
+
+    pub fn hardware_acceleration_active(&self) -> bool {
+        self.hardware_acceleration_active
+    }
+
+    pub fn launch_urls(&self) -> Vec<String> {
+        self.launch_urls.clone()
+    }
+
+    /// Replaces cached preferences and returns `(previous, next)`.
+    pub fn replace(&self, next: Prefs) -> (Prefs, Prefs) {
+        let mut guard = self.write_lock();
+        let prev = std::mem::replace(&mut *guard, next.clone());
+        (prev, next)
+    }
+}
+
+/// Default WebView2 arguments that wry passes when no custom args are provided.
+const WRY_DEFAULT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+/// Computes WebView2 additional browser arguments for hardware acceleration.
+/// Returns `None` when hardware acceleration is enabled (leaving defaults alone).
+pub fn browser_args_for_hw_accel(
+    hardware_acceleration: bool,
+    existing_env: Option<&str>,
+) -> Option<String> {
+    if hardware_acceleration {
+        return None;
+    }
+    let base = existing_env
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(WRY_DEFAULT_ARGS);
+    if base.split_whitespace().any(|tok| tok == "--disable-gpu") {
+        Some(base.to_owned())
+    } else {
+        Some(format!("{base} --disable-gpu"))
+    }
+}
+
+/// Extracts validated http(s) URLs from process arguments, ignoring flags and internal hosts.
+pub fn parse_launch_urls<I, S>(args: I) -> Vec<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut out = Vec::new();
+    for raw in args.into_iter().skip(1) {
+        let s = raw.as_ref().trim();
+        if s.is_empty() || s.starts_with('-') {
+            continue;
+        }
+        if let Ok(url) = crate::browser::web_url(s) {
+            let clean: String = url.into();
+            if !out.contains(&clean) {
+                out.push(clean);
+            }
+        }
+    }
+    out
+}
+
+/// Applies saved settings immediately after `settings_save` persists them.
+pub fn apply(app: &AppHandle, store: &Store, saved: &Value) {
+    let next = Prefs::from_json(saved);
+    let prev = if let Some(state) = app.try_state::<PrefsState>() {
+        state.replace(next.clone()).0
+    } else {
+        Prefs::default()
+    };
+
+    if prev.privacy.history_days != next.privacy.history_days && next.privacy.history_days > 0 {
+        let _ = crate::history::expire(store, next.privacy.history_days);
+    }
+    if prev.privacy.tracking != next.privacy.tracking {
+        let _ = crate::site::apply_tracking_if_live(app, next.privacy.tracking);
+    }
+    if prev.general.downloads != next.general.downloads {
+        let _ =
+            crate::downloads::apply_default_folder_if_live(app, next.general.downloads.as_deref());
+    }
+    if prev.performance.save_memory != next.performance.save_memory {
+        crate::browser::apply_save_memory(app, next.performance.save_memory);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupInfo {
+    pub startup: StartupMode,
+    pub restore_tabs: bool,
+    pub hardware_acceleration_active: bool,
+    pub last_workspace_id: Option<String>,
+    pub launch_urls: Vec<String>,
+}
+
+pub fn startup_info(store: &Store, state: &PrefsState) -> Result<StartupInfo> {
+    let prefs = state.get();
+    let last_workspace_id: Option<String> = {
+        use rusqlite::OptionalExtension;
+        store
+            .conn()
+            .query_row(
+                "SELECT id FROM workspaces ORDER BY last_opened_at DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+    };
+    Ok(StartupInfo {
+        startup: prefs.general.startup,
+        restore_tabs: prefs.general.restore_tabs,
+        hardware_acceleration_active: state.hardware_acceleration_active(),
+        last_workspace_id,
+        launch_urls: state.launch_urls(),
+    })
+}
+
+#[tauri::command(async)]
+pub fn app_startup(store: State<'_, Store>, prefs: State<'_, PrefsState>) -> Result<StartupInfo> {
+    startup_info(&store, &prefs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn fills_defaults_for_missing_or_corrupt_sections() {
+        assert_eq!(Prefs::from_json(&json!({})), Prefs::default());
+        assert_eq!(Prefs::from_json(&json!(null)), Prefs::default());
+        let repaired = Prefs::from_json(&json!({
+            "suspendAfterMinutes": 999_999_999,
+            "general": { "startup": "invalid", "restoreTabs": "yes", "downloads": "   ", "askWhereToSave": 1 },
+            "privacy": { "history": 1, "historyDays": 99_999, "tracking": "turbo", "clearOnClose": "no" },
+            "performance": { "saveMemory": "off", "hardwareAcceleration": null }
+        }));
+        assert_eq!(repaired.suspend_after_minutes, MAX_SUSPEND_MINUTES);
+        assert_eq!(repaired.general, GeneralPrefs::default());
+        assert!(repaired.privacy.history);
+        assert_eq!(repaired.privacy.history_days, MAX_HISTORY_DAYS);
+        assert_eq!(repaired.privacy.tracking, TrackingLevel::Balanced);
+        assert!(!repaired.privacy.clear_on_close);
+        assert_eq!(repaired.performance, PerformancePrefs::default());
+    }
+
+    #[test]
+    fn parses_valid_sections_accurately() {
+        let p = Prefs::from_json(&json!({
+            "suspendAfterMinutes": 15,
+            "general": {
+                "startup": "resume",
+                "restoreTabs": false,
+                "downloads": "C:\\Downloads",
+                "askWhereToSave": true
+            },
+            "privacy": {
+                "history": false,
+                "historyDays": 30,
+                "tracking": "strict",
+                "clearOnClose": true
+            },
+            "performance": {
+                "saveMemory": false,
+                "hardwareAcceleration": false
+            }
+        }));
+        assert_eq!(p.suspend_after_minutes, 15);
+        assert_eq!(p.general.startup, StartupMode::Resume);
+        assert!(!p.general.restore_tabs);
+        assert_eq!(p.general.downloads.as_deref(), Some("C:\\Downloads"));
+        assert!(p.general.ask_where_to_save);
+        assert!(!p.privacy.history);
+        assert_eq!(p.privacy.history_days, 30);
+        assert_eq!(p.privacy.tracking, TrackingLevel::Strict);
+        assert!(p.privacy.clear_on_close);
+        assert!(!p.performance.save_memory);
+        assert!(!p.performance.hardware_acceleration);
+    }
+
+    #[test]
+    fn browser_args_adds_disable_gpu_without_clobbering_existing() {
+        assert_eq!(browser_args_for_hw_accel(true, None), None);
+        assert_eq!(
+            browser_args_for_hw_accel(true, Some("--remote-debugging-port=0")),
+            None
+        );
+        let default = browser_args_for_hw_accel(false, None).unwrap();
+        assert!(default.contains("--disable-gpu"));
+        assert!(default.contains("msSmartScreenProtection"));
+        let merged = browser_args_for_hw_accel(false, Some("--remote-debugging-port=0")).unwrap();
+        assert_eq!(merged, "--remote-debugging-port=0 --disable-gpu");
+        let dedup = browser_args_for_hw_accel(false, Some("--disable-gpu --foo")).unwrap();
+        assert_eq!(dedup, "--disable-gpu --foo");
+    }
+
+    #[test]
+    fn parse_launch_urls_filters_unsafe_and_flags() {
+        let urls = parse_launch_urls([
+            "nagi.exe",
+            "--flag",
+            "javascript:alert(1)",
+            "file:///C:/secret.txt",
+            "http://tauri.localhost/",
+            "https://example.invalid/page?q=1",
+            "https://example.invalid/page?q=1",
+            "http://127.0.0.1:8080/test",
+        ]);
+        assert_eq!(
+            urls,
+            vec![
+                "https://example.invalid/page?q=1",
+                "http://127.0.0.1:8080/test",
+            ]
+        );
+    }
+
+    #[test]
+    fn startup_info_reads_last_workspace_and_flags() {
+        let store = Store::in_memory().unwrap();
+        store
+            .conn()
+            .execute_batch(
+                "INSERT INTO workspaces (id, name, path, trusted, created_at, last_opened_at)
+                 VALUES ('w1','Old',NULL,0,1,10), ('w2','Recent',NULL,0,1,20);",
+            )
+            .unwrap();
+        let mut initial = Prefs::default();
+        initial.general.startup = StartupMode::Resume;
+        initial.general.restore_tabs = false;
+        initial.performance.hardware_acceleration = false;
+        let state = PrefsState::new(initial, vec!["https://example.invalid/".into()]);
+        let info = startup_info(&store, &state).unwrap();
+        assert_eq!(info.startup, StartupMode::Resume);
+        assert!(!info.restore_tabs);
+        assert!(!info.hardware_acceleration_active);
+        assert_eq!(info.last_workspace_id.as_deref(), Some("w2"));
+        assert_eq!(info.launch_urls, vec!["https://example.invalid/"]);
+    }
+}
