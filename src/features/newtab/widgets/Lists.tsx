@@ -169,9 +169,7 @@ export function Agents() {
     const found = rail.threads.flatMap((thread): Agent[] => {
       const project = projects.get(thread.workspaceId);
       const state = threadState(thread, conversation.open);
-      return project && (needsYou(state) || isWorking(state))
-        ? [{ thread, project, state }]
-        : [];
+      return project && (needsYou(state) || isWorking(state)) ? [{ thread, project, state }] : [];
     });
     const order = (a: Agent) => (needsYou(a.state) ? 0 : 1);
     return found.sort((a, b) => order(a) - order(b) || b.thread.activeAt - a.thread.activeAt);
