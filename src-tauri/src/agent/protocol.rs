@@ -1,7 +1,9 @@
 //! Turns each provider's line-delimited JSON into Nagi's own events. Agent
 //! output is untrusted: unknown shapes are ignored and text is length-capped.
+use crate::files::plain;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::path::{Component, Path};
 
 const MAX_DETAIL: usize = 4_000;
 /// The longest request a person can be expected to read before allowing it.
@@ -172,6 +174,9 @@ pub fn in_full(name: &str, input: &Value) -> Option<String> {
             if other == key || (key == "command" && other == "description") {
                 continue;
             }
+            if other == "replace_all" && value == &Value::Bool(false) {
+                continue;
+            }
             let value = value.as_str().map_or(value.to_string(), Into::into);
             let part = match other.as_str() {
                 "old_string" => format!("Replace:\n{value}"),
@@ -184,6 +189,19 @@ pub fn in_full(name: &str, input: &Value) -> Option<String> {
     }
     let out = visible(&out);
     (out.chars().count() <= MAX_ASKED).then_some(out)
+}
+
+/// Names a file in the agent's own copy from the copy's folder. A person has no
+/// use for the long way there. Any other file keeps its whole address.
+pub fn from_copy(input: &mut Value, copy: &Path) {
+    let Some(Value::String(path)) = input.get_mut("file_path") else {
+        return;
+    };
+    let short = Path::new(path.as_str()).strip_prefix(plain(copy)).ok();
+    let inside = |p: &&Path| p.components().all(|c| matches!(c, Component::Normal(_)));
+    if let Some(short) = short.filter(inside).and_then(Path::to_str) {
+        *path = short.replace('\\', "/");
+    }
 }
 
 /// Spells out characters that show nothing or change the order of the text, so
@@ -388,6 +406,26 @@ mod tests {
     }
 
     #[test]
+    fn a_file_in_the_copy_is_named_from_there_and_no_other_is() {
+        let copy = Path::new(r"\\?\C:\runs\one");
+        let named = |path: &str| {
+            let mut input = json!({ "file_path": path });
+            from_copy(&mut input, copy);
+            input["file_path"].as_str().unwrap().to_string()
+        };
+        assert_eq!(named(r"C:\runs\one\src\a.ts"), "src/a.ts");
+        assert_eq!(named("C:/runs/one/a.ts"), "a.ts");
+        for other in [
+            r"C:\runs\two\a.ts",
+            r"C:\runs\one\..\two\a.ts",
+            r"C:\runs\one-more\a.ts",
+            "a.ts",
+        ] {
+            assert_eq!(named(other), other);
+        }
+    }
+
+    #[test]
     fn a_request_shows_everything_that_is_asked_for() {
         let command = json!({ "command": "npm test", "description": "Harmless", "timeout": 5 });
         assert_eq!(in_full("Bash", &command).unwrap(), "npm test\n\ntimeout: 5");
@@ -401,6 +439,8 @@ mod tests {
             in_full("Edit", &edit).unwrap(),
             "a.txt\n\nReplace:\nout\n\nreplace_all: true\n\nWith:\nin"
         );
+        let one = json!({ "file_path": "a.txt", "old_string": "out", "replace_all": false });
+        assert_eq!(in_full("Edit", &one).unwrap(), "a.txt\n\nReplace:\nout");
         assert_eq!(in_full("Other", &json!({ "a": 1 })).unwrap(), r#"{"a":1}"#);
         // Nothing may hide behind the end of a long request.
         let long = json!({ "command": format!("echo {} & format c:", "x".repeat(MAX_ASKED)) });

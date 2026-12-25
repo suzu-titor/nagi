@@ -785,9 +785,12 @@ impl Agents {
 
     /// Asks the person and blocks until they answer. Anything else is a refusal,
     /// also what is too long to be shown in full.
-    pub fn ask(&self, store: &Store, run_id: &str, question: Question) -> bool {
+    pub fn ask(&self, store: &Store, run_id: &str, mut question: Question) -> bool {
         if self.stopping(run_id) {
             return false;
+        }
+        if let Some(copy) = self.sandbox_of(run_id) {
+            protocol::from_copy(&mut question.input, &copy.root);
         }
         let request = new_id();
         let name: String = question.name.chars().take(MAX_TOOL_NAME).collect();
