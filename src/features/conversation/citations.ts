@@ -22,12 +22,16 @@ export interface Citation {
 const READ = /\[(S\d+\.p\d+(?:\s*[,;]\s*S\d+\.p\d+)*)\]/;
 const KEPT = /\[\^([a-z0-9]{6,12})\]/;
 const ANY = new RegExp(`${READ.source}|${KEPT.source}`, "g");
-const CODE =
-  /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[`~]*[ \t]*$|$(?![\s\S]))|(`+)(?!`)[^\n]*?[^`\n]\2(?!`)/gm;
+/** A code block, also inside a list or a quote and also without an end. */
+const BLOCK =
+  /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}(?![^\n]*`)|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t>]*\1[`~]*[ \t]*$|$(?![\s\S]))/gm;
+/** Code in a line, between backticks of the same number. */
+const SPAN = /(?<!`)(`+)(?!`)[^\n]*?[^`\n]\1(?!`)/g;
 const MAX_EXCERPT = 2_000;
 
-/** Blanks out fenced and inline code, where brackets mean literal text. */
-const withoutCode = (text: string) => text.replace(CODE, (code) => code.replace(/[^\n]/g, " "));
+const blank = (code: string) => code.replace(/[^\n]/g, " ");
+/** The text with its code blanked out, because brackets mean themselves there. Places stay. */
+const withoutCode = (text: string) => text.replace(BLOCK, blank).replace(SPAN, blank);
 
 const idsIn = (read: string | undefined, kept: string | undefined) =>
   read ? read.split(/\s*[,;]\s*/) : [kept as string];
@@ -99,24 +103,15 @@ export function toNote(
       excerpt: excerpt || null,
     });
   }
-  // The space before a marker goes too, so nothing is left hanging before a full stop.
-  // Code spans and fenced blocks stay untouched.
-  const body = text.replace(
-    new RegExp(`(${CODE.source})| *(?:${ANY.source})`, "gm"),
-    (
-      match,
-      code: string | undefined,
-      _fence: string | undefined,
-      _ticks: string | undefined,
-      read: string | undefined,
-      kept: string | undefined,
-    ) => {
-      if (code !== undefined) return match;
-      return idsIn(read, kept)
-        .flatMap((id) => (sources.has(id) ? [`[^${sources.get(id)?.id}]`] : []))
-        .join("");
-    },
-  );
+  let body = "";
+  let done = 0;
+  for (const m of withoutCode(text).matchAll(ANY)) {
+    const kept = idsIn(m[1], m[2]).flatMap((id) => sources.get(id)?.id ?? []);
+    // The space before a marker goes too, so nothing is left hanging before a full stop.
+    body += text.slice(done, m.index).replace(/ +$/, "") + kept.map((id) => `[^${id}]`).join("");
+    done = m.index + m[0].length;
+  }
+  body += text.slice(done);
   return { body: body.trim(), sources: [...sources.values()] };
 }
 
@@ -124,8 +119,8 @@ export function toNote(
 export function briefFrom(run: AgentRun): ContextAttachment {
   const { body, sources } = toNote(replyText(run), run.context);
   // Its own heading says more than the question that led to it.
-  const heading = /^#{1,6}[ \t]+(.*\w.*)$/m.exec(withoutCode(body))?.[1]?.replace(/[*_`#]+/g, "");
-  const title = firstLine(heading ?? run.text);
+  const heading = /^#{1,6}[ \t]+(.*\w.*)$/m.exec(body.replace(BLOCK, blank))?.[1];
+  const title = firstLine(heading?.replace(ANY, "").replace(/[*_`#]+/g, "") ?? run.text);
   return { kind: "note", id: run.id, title, content: body, sources };
 }
 

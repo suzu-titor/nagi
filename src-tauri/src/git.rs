@@ -95,6 +95,13 @@ fn command<'a>(at: impl Into<Checkout<'a>>) -> Command {
             "-c",
             "diff.mnemonicPrefix=false",
             "-c",
+            "diff.srcPrefix=a/",
+            "-c",
+            "diff.dstPrefix=b/",
+            // Without lines around a change, Git refuses to apply it.
+            "-c",
+            "diff.context=3",
+            "-c",
             "color.ui=false",
             "-c",
             "color.diff=false",
@@ -108,6 +115,8 @@ fn command<'a>(at: impl Into<Checkout<'a>>) -> Command {
         "GIT_WORK_TREE",
         "GIT_INDEX_FILE",
         "GIT_OBJECT_DIRECTORY",
+        // Sets the lines around a change, and goes before diff.context.
+        "GIT_DIFF_OPTS",
     ] {
         c.env_remove(inherited);
     }
@@ -660,6 +669,17 @@ fn apply<'a>(into: impl Into<Checkout<'a>>, patch: &[u8], check: bool) -> Result
     fed(c, patch)
 }
 
+/// The files a patch would write, named the way `git apply` reads them.
+fn written_by<'a>(into: impl Into<Checkout<'a>>, patch: &[u8]) -> Result<HashSet<String>> {
+    let mut c = command(into);
+    c.args(["apply", "--numstat", "-z", "-"]);
+    Ok(names(&checked(fed(c, patch)?)?)
+        .iter()
+        .filter_map(|entry| entry.splitn(3, '\t').nth(2))
+        .map(Into::into)
+        .collect())
+}
+
 /// Both sides already have the same file, or both have none.
 fn same_file(a: &Path, b: &Path) -> bool {
     let size = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.is_file(), m.len()));
@@ -889,8 +909,16 @@ pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String
             .collect();
         (patch_of(copy, &open)?, open)
     };
-    if patch.is_empty() {
+    if open.is_empty() {
         return Ok(());
+    }
+    // A setting Nagi does not know of could name other files in the patch, and
+    // Git would write to those without a word.
+    let written = written_by(into, &patch).unwrap_or_default();
+    if written.len() != open.len() || !open.iter().all(|p| written.contains(*p)) {
+        return Err(AppError::Unavailable(
+            "Git did not describe these changes as chosen, so nothing was applied.".into(),
+        ));
     }
     let checked = apply(into, &patch, true)?;
     if !checked.status.success() {
@@ -907,14 +935,19 @@ pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String
         ),
         Err(e) => (None, e.to_string()),
     };
-    if ended == Some(0) {
+    // Git only warns about a file it could not delete, and says all went well.
+    let stayed = open
+        .iter()
+        .filter(|_| ended == Some(0))
+        .find(|p| !copy.root.join(p).exists() && root.join(p).is_file());
+    if ended == Some(0) && stayed.is_none() {
         before.forget();
         return Ok(());
     }
     // The person may have saved a file since the check. Then Git wrote nothing,
     // and what is there now is theirs.
     let writing = ["unable to ", "failed to write", "closing file"];
-    if ended.is_some() && !writing.iter().any(|w| said.contains(w)) {
+    if stayed.is_none() && ended.is_some() && !writing.iter().any(|w| said.contains(w)) {
         before.forget();
         return Err(no_longer_fits(&said));
     }
@@ -926,12 +959,18 @@ pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String
             plain(&aside).display()
         )
     };
-    let file = said
-        .split_once("unable to write file '")
-        .and_then(|(_, rest)| rest.split_once("' mode"))
-        .map_or("A file", |(name, _)| name);
+    let what = match stayed {
+        Some(path) => format!("{path} could not be deleted."),
+        None => {
+            let file = said
+                .split_once("unable to write file '")
+                .and_then(|(_, rest)| rest.split_once("' mode"))
+                .map_or("A file", |(name, _)| name);
+            format!("{file} could not be written.")
+        }
+    };
     Err(AppError::Unavailable(format!(
-        "{file} could not be written. {undone} Check that no other program uses it and that the disk is not full."
+        "{what} {undone} Check that no other program uses it and that the disk is not full."
     )))
 }
 
@@ -1341,6 +1380,32 @@ mod tests {
         assert_eq!(beside, 2);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_cannot_be_deleted_leaves_every_file_as_it_was() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let r = repo();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        fs::write(s.root.join("a.txt"), "agent\n").unwrap();
+        fs::remove_file(s.root.join("b.txt")).unwrap();
+        let paths = ["a.txt", "b.txt"].map(String::from);
+
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3) // Others may read and write it, but not delete it.
+            .open(r.root.join("b.txt"))
+            .unwrap();
+        let e = accept(&r.root, &s, &paths).unwrap_err().to_string();
+        assert!(e.starts_with("b.txt could not be deleted. Nothing"), "{e}");
+        assert_eq!(text(r.root.join("a.txt")), "one\ntwo\nthree\n");
+        assert_eq!(text(r.root.join("b.txt")), "b\n");
+
+        drop(held);
+        accept(&r.root, &s, &paths).unwrap();
+        assert_eq!(text(r.root.join("a.txt")), "agent\n");
+        assert!(!r.root.join("b.txt").exists());
+    }
+
     #[test]
     fn accept_ignores_diff_noprefix_and_writes_only_the_chosen_path() {
         let r = repo();
@@ -1356,6 +1421,67 @@ mod tests {
         accept(&r.root, &s, &["src/a.txt".into()]).unwrap();
         assert_eq!(text(r.root.join("a.txt")), "same-original\n");
         assert_eq!(text(r.root.join("src/a.txt")), "nested-agent\n");
+    }
+
+    /// Settings a person or a project may have, one at a time.
+    #[test]
+    fn a_git_setting_never_sends_a_change_to_another_file() {
+        let r = repo();
+        fs::create_dir(r.root.join("src")).unwrap();
+        let lines = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+        fs::write(r.root.join("a.txt"), lines).unwrap();
+        fs::write(r.root.join("src/a.txt"), lines).unwrap();
+        git(&r.root, &["add", "-A"]).unwrap();
+        git(&r.root, &["commit", "-q", "-m", "nested"]).unwrap();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        let changed = lines.replace('5', "five");
+        fs::write(s.root.join("src/a.txt"), &changed).unwrap();
+
+        let config = r.root.join(".git/config");
+        let usual = fs::read(&config).unwrap();
+        for settings in [
+            &[("diff.srcPrefix", ""), ("diff.dstPrefix", "")][..],
+            &[("diff.srcPrefix", "x/y/"), ("diff.dstPrefix", "x/y/")],
+            &[("diff.context", "0")],
+            &[("diff.interHunkContext", "50")],
+            &[("diff.wsErrorHighlight", "all")],
+            &[("apply.whitespace", "error")],
+        ] {
+            for (name, value) in settings {
+                git(&r.root, &["config", name, value]).unwrap();
+            }
+            accept(&r.root, &s, &["src/a.txt".into()])
+                .unwrap_or_else(|e| panic!("{settings:?}: {e:?}"));
+            assert_eq!(text(r.root.join("a.txt")), lines, "{settings:?}");
+            assert_eq!(text(r.root.join("src/a.txt")), changed, "{settings:?}");
+            fs::write(r.root.join("src/a.txt"), lines).unwrap();
+            fs::write(&config, &usual).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_patch_tells_which_files_it_would_write() {
+        let r = repo();
+        let s = create_sandbox(&r.root, &r.copy).unwrap();
+        fs::write(s.root.join("a.txt"), "changed\n").unwrap();
+        fs::remove_file(s.root.join("b.txt")).unwrap();
+        fs::write(s.root.join("na\u{ef}ve new.bin"), [0u8, 1, 2, 0]).unwrap();
+        let (files, _) = proposal(&s, None).unwrap();
+        let chosen: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        let patch = patch_of(&s, &chosen).unwrap();
+        assert_eq!(chosen.len(), 3);
+        assert_eq!(
+            written_by(&r.root, &patch).unwrap(),
+            chosen.iter().map(|p| p.to_string()).collect()
+        );
+        // The same change without a folder in front of its name is about another file.
+        let other = String::from_utf8(patch_of(&s, &["a.txt"]).unwrap())
+            .unwrap()
+            .replace("a/a.txt", "a/other/a.txt")
+            .replace("b/a.txt", "b/other/a.txt");
+        assert!(written_by(&r.root, other.as_bytes())
+            .unwrap()
+            .contains("other/a.txt"));
     }
 
     #[test]

@@ -353,6 +353,34 @@ describe("asking Nagi in a page", () => {
     }
   });
 
+  it.each([
+    { what: "follows a reply that grows", key: null, top: 196 },
+    { what: "stays with someone who writes on while a reply grows", key: "a", top: 0 },
+  ])("$what", async ({ key, top }) => {
+    const { native } = await open();
+    const scroller = document.querySelector<HTMLElement>(".nb-scroll") as HTMLElement;
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this === scroller) return new DOMRect(0, 0, 400, 300);
+        if (this.classList.contains("nb-proposal")) return new DOMRect(0, 360, 380, 120);
+        return new DOMRect(0, 0, 0, 0);
+      });
+    try {
+      const run = await ask("Rewrite", native);
+      await waitFor(() => expect(scroller.scrollTop).toBe(196));
+      scroller.scrollTop = 0;
+      const text = document.querySelector(".cm-content") as HTMLElement;
+      if (key) fireEvent.keyDown(text, { key });
+      reply(run, "Two tides a day.");
+      await button("Replace");
+      await new Promise((done) => setTimeout(done, 100));
+      expect(scroller.scrollTop).toBe(top);
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
   it("leaves the scroll position alone for a waiting reply from before", async () => {
     const text = [{ kind: "text" as const, text: "Two tides a day." }];
     const rectSpy = vi

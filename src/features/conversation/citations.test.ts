@@ -73,6 +73,7 @@ describe("a reply taken to Build", () => {
     const named = (text: string) =>
       briefFrom({ ...answer, transcript: [{ kind: "text", text }] }).title;
     expect(named("Here it is.\n\n## Show **safe** heights\n\n- One.")).toBe("Show safe heights");
+    expect(named("# Add `crossing.js`\n\nOne file.")).toBe("Add crossing.js");
     expect(named("```sh\n# A comment\n```\nDone.")).toBe("Summarize this page");
   });
 

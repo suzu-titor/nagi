@@ -153,6 +153,34 @@ describe("Menu", () => {
   });
 });
 
+describe("where a menu opens", () => {
+  it("keeps all of it in the window, also while it still grows into place", () => {
+    const size = (name: "offsetWidth" | "offsetHeight", value: number) =>
+      vi.spyOn(HTMLElement.prototype, name, "get").mockReturnValue(value);
+    const spies = [size("offsetWidth", 200), size("offsetHeight", 300)];
+    const small = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 20, 30));
+    try {
+      const one = { label: "One", onSelect: () => {} };
+      render(() => (
+        <>
+          <button type="button" onContextMenu={(e) => openMenu(e, "Things", [one])}>
+            Corner
+          </button>
+          <MenuHost />
+        </>
+      ));
+      const at = { clientX: innerWidth - 5, clientY: innerHeight - 5 };
+      fireEvent.contextMenu(screen.getByText("Corner"), at);
+      const { left, top } = screen.getByRole("menu").style;
+      expect([left, top]).toEqual([`${innerWidth - 208}px`, `${innerHeight - 308}px`]);
+    } finally {
+      for (const spy of [...spies, small]) spy.mockRestore();
+    }
+  });
+});
+
 describe("Splitter", () => {
   const setup = (invert = false) => {
     const [value, setValue] = createSignal(200);

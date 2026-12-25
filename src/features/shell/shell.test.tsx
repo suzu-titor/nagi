@@ -163,6 +163,9 @@ beforeEach(async () => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true;
   };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
   // jsdom has no layout: what is under a hidden element has no place on screen.
   Object.defineProperty(HTMLElement.prototype, "offsetParent", {
     configurable: true,
@@ -286,6 +289,30 @@ describe("the list of conversations", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Conversations" }));
     fireEvent.click(await screen.findByRole("button", { name: "Tide tables" }));
     await waitFor(() => expect(document.activeElement).toBe(message()));
+  });
+
+  it("goes on from the next conversation after one is deleted, and from the last one after that", async () => {
+    const titles = ["First", "Second", "Third"];
+    let list = titles.map((title) => summary({ id: title, title }));
+    answer = {
+      thread_list: () => list,
+      thread_open: () => content(),
+      thread_delete: ({ threadId }) => {
+        list = list.filter((t) => t.id !== threadId);
+        return null;
+      },
+    };
+    await open(1440, "build");
+    for (const [title, next] of [
+      ["Second", "Third"],
+      ["Third", "First"],
+    ]) {
+      const row = await screen.findByRole("button", { name: title });
+      row.focus();
+      fireEvent.keyDown(row, { key: "Delete" });
+      fireEvent.click(await screen.findByRole("button", { name: "Delete conversation" }));
+      await waitFor(() => expect(document.activeElement?.textContent).toBe(next));
+    }
   });
 
   it("keeps the keyboard on the name after it is renamed or left as it was", async () => {

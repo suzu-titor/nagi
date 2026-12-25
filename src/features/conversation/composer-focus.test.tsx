@@ -52,6 +52,23 @@ describe("a message that only needs a look", () => {
     await waitFor(() => expect(document.activeElement).toBe(send()));
   });
 
+  it("goes to the message box that can be seen, not to one that is hidden", async () => {
+    const surface = { compact: true, pageId: "t1", onOpenUrl: () => {}, onTrust: () => {} };
+    render(() => (
+      <>
+        <div hidden>
+          <Composer {...surface} />
+        </div>
+        <main>
+          <Composer {...surface} />
+        </main>
+      </>
+    ));
+    state.focusComposer();
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("TEXTAREA"));
+    expect(document.activeElement?.closest("main")).not.toBeNull();
+  });
+
   it("leaves the keyboard with someone who has started to type", async () => {
     show();
     state.focusSend();
