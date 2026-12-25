@@ -63,6 +63,18 @@ pub struct PageCapture {
     pub omitted: PageOmitted,
 }
 
+impl PageCapture {
+    /// The words alone, block by block, and whether some had to go.
+    pub(super) fn as_text(&self, most: usize) -> (String, bool) {
+        let blocks: Vec<_> = self.blocks.iter().map(|b| b.text.as_str()).collect();
+        let whole = blocks.join("\n\n");
+        match whole.char_indices().nth(most) {
+            Some((end, _)) => (whole[..end].into(), true),
+            None => (whole, false),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RevealStatus {
@@ -1834,6 +1846,21 @@ mod tests {
             let res = validate_capture(bad.clone(), "t1", ReadScope::Page, sample_source());
             assert!(res.is_err(), "should reject hostile reply: {bad}");
         }
+    }
+
+    #[test]
+    fn a_kept_passage_is_the_blocks_as_text_up_to_a_limit() {
+        let reply = json!({"status": "ok", "blocks": [
+            {"kind": "heading", "level": 2, "text": "The sill"},
+            {"kind": "paragraph", "text": "Wait for hé\u{200B}ight."}
+        ]});
+        let kept = validate_capture(reply, "t1", ReadScope::Selection, sample_source())
+            .unwrap()
+            .unwrap();
+        let whole = "The sill\n\nWait for héight.";
+        assert_eq!(kept.as_text(100), (whole.into(), false));
+        assert_eq!(kept.as_text(whole.chars().count()), (whole.into(), false));
+        assert_eq!(kept.as_text(21), ("The sill\n\nWait for hé".into(), true));
     }
 
     #[test]

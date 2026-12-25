@@ -173,6 +173,12 @@ export function site() {
     ),
     "/ferry": html("Ferry office", `<p id="passage">${OTHER}</p>${filler}`),
     "/replaced": html("Harbour notice", `<p id="passage">${REPLACED}</p>`),
+    "/lying": html(
+      "A page that lies about its selection",
+      `<p id="passage">${OTHER} <span style="display:none">Hidden words.</span></p>
+       <p>Your note <textarea>Typed and private.</textarea></p>
+       <script>getSelection = () => ({ toString: () => "Planted by the page.", rangeCount: 1 });</script>`,
+    ),
   };
   const server = createServer((request, response) => {
     response.setHeader("content-type", "text/html; charset=utf-8");
@@ -187,6 +193,7 @@ export function site() {
         guide: `${origin}/guide`,
         ferry: `${origin}/ferry`,
         replaced: `${origin}/replaced`,
+        lying: `${origin}/lying`,
         close: () => {
           server.closeAllConnections();
           server.close();

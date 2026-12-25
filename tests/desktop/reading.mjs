@@ -124,6 +124,27 @@ part("reading", async ({ run, docs, ui, step }) => {
     }
   });
 
+  await step(
+    "a kept selection is what the person sees, whatever the page's scripts say",
+    async () => {
+      await ui.go(docs.lying);
+      const page = await run.app.page((p) => p.url() === docs.lying, "the lying page");
+      await page.evaluate(() => {
+        const range = document.createRange();
+        range.selectNodeContents(document.body);
+        const real = document.getSelection();
+        real.removeAllRanges();
+        real.addRange(range);
+      });
+      const tabs = await run.app.invoke("tab_list", { workspaceId });
+      const { id } = tabs.find((t) => t.url === docs.lying);
+      const kept = await run.app.invoke("browser_capture_selection", { id });
+      assert.ok(kept.text.includes(OTHER), kept.text);
+      assert.doesNotMatch(kept.text, /Planted|Hidden words|Typed and private/);
+      assert.equal(kept.source.url, docs.lying);
+    },
+  );
+
   await step("a new conversation knows nothing of the last one", async () => {
     const before = await ui.thread(workspaceId);
     await ui.newConversation();

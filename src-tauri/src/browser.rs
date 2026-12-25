@@ -973,39 +973,30 @@ pub fn browser_focus_ui(app: AppHandle) -> Result<()> {
 pub fn browser_snapshot(app: AppHandle, id: String) -> Result<Option<String>> {
     native::snapshot(&view(&app, &id)?)
 }
+/// As much as a page of a notebook quotes.
+const MAX_PASSAGE_CHARS: usize = 20_000;
+
+/// Read like any page: apart from its scripts, and without what is in its fields.
 #[tauri::command(async)]
 pub fn browser_capture_selection(app: AppHandle, id: String) -> Result<Option<Value>> {
-    let w = view(&app, &id)?;
-    let url = w.url()?;
-    let v = script(
-        &w,
-        r#"(() => {
-        const s = window.getSelection()?.toString();
-        if (typeof s !== 'string') return null;
-        // Leave room for 20,001 surrogate pairs. Avoid cutting a pair in half.
-        const end = 40002;
-        const cut = s.charCodeAt(end - 1);
-        return s.slice(0, cut >= 0xd800 && cut <= 0xdbff ? end - 1 : end);
-    })()"#,
-    )?;
-    let Some(s) = v.as_str().filter(|s| !s.trim().is_empty()) else {
-        return Ok(None);
-    };
-    if w.url()? != url {
-        return Ok(None);
-    }
-    let title = app
+    let workspace_id = app
         .state::<Browser>()
         .pages()
         .get(&id)
         .ok_or_else(missing)?
-        .title
+        .workspace_id
         .clone();
-    let mut chars = s.chars();
-    let text: String = chars.by_ref().take(20000).collect();
-    Ok(Some(
-        json!({"tabId":id,"text":text,"truncated":chars.next().is_some(),"source":{"url":crate::notes::clean_source_url(url.as_str())?,"title":title,"capturedAt":now_ms()}}),
-    ))
+    let Some(capture) = read::browser_read(app, workspace_id, id, read::ReadScope::Selection)?
+    else {
+        return Ok(None);
+    };
+    let (text, cut) = capture.as_text(MAX_PASSAGE_CHARS);
+    Ok(Some(json!({
+        "tabId": capture.tab_id,
+        "text": text,
+        "truncated": cut || capture.omitted.truncated,
+        "source": capture.source,
+    })))
 }
 fn suspend_policy(minutes: u64, env_seconds: Option<&str>) -> (Duration, Option<Duration>) {
     if let Some(secs) = env_seconds
