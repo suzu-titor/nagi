@@ -357,11 +357,10 @@
 
 /*
  * The rail at the window's edge, then its panel and the bar that sizes it, on the chosen side.
- * The layout stands between. Tab follows what is seen.
+ * The layout stands between.
+ * Note: reading-flow: flex-visual is omitted because Chromium skips descendants of
+ * tabindex="-1" flex items (such as .ap-panel) during Tab traversal.
  */
-.sh-frame {
-  reading-flow: flex-visual;
-}
 .sh-frame > :is(.ap-rail, .ap-edge)[data-side="left"] {
   order: 1;
 }

@@ -4,13 +4,11 @@
 /*
  * Sides ----------------------------------------------------------------
  * Nothing moves in the document, so a panel keeps its scroll and the keyboard when it changes
- * sides: CSS places it, and Tab follows the eye. From the left: the edge or the sidebar and its
- * bar, a panel and its bar, the page, the other panel's bar and the panel, then the sidebar.
+ * sides: CSS places it. From the left: the edge or the sidebar and its bar, a panel and its
+ * bar, the page, the other panel's bar and the panel, then the sidebar.
+ * Note: reading-flow: flex-visual is omitted because Chromium skips descendants of
+ * tabindex="-1" flex items (such as the Ask Nagi and Notebook panels) during Tab traversal.
  */
-.sh-body,
-.bw-row {
-  reading-flow: flex-visual;
-}
 .sh-body > .sb,
 .bw-row > .sb {
   order: 1;
