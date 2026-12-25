@@ -30,7 +30,8 @@ function squares(handle: HTMLElement) {
   const style = grid ? getComputedStyle(grid) : null;
   const gap = Number.parseFloat(style?.columnGap ?? "") || 16;
   const width = ((grid?.clientWidth ?? 1100) + gap) / 12;
-  const height = (Number.parseFloat(style?.gridAutoRows ?? "") || 72) + gap;
+  const rowGap = Number.parseFloat(style?.rowGap ?? "") || 28;
+  const height = (Number.parseFloat(style?.gridAutoRows ?? "") || 72) + rowGap;
   return (dx: number, dy: number) => [Math.round(dx / width), Math.round(dy / height)] as const;
 }
 

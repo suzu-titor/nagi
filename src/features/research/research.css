@@ -98,7 +98,7 @@
   padding: 28px 30px 20px;
 }
 .rs-leaf :is(h1, h2) {
-  font: 500 27px / 1.18 var(--font-serif);
+  font: 500 26px / 1.18 var(--font-serif);
   letter-spacing: -0.012em;
   text-wrap: balance;
 }
@@ -190,6 +190,9 @@
 }
 .rs-home[data-empty] .rs-lead {
   align-items: center;
+}
+.rs-home[data-empty] .rs-question {
+  text-wrap: balance;
 }
 
 /* The shelf: books that stand on one line */
@@ -339,7 +342,7 @@
   min-width: 0;
 }
 .rs-lead h1 {
-  font: 500 36px / 1.12 var(--font-serif);
+  font: 500 34px / 1.15 var(--font-serif);
   letter-spacing: -0.018em;
   text-wrap: balance;
 }
@@ -523,7 +526,7 @@
   margin-bottom: 28px;
 }
 .rs-title h1 {
-  font: 500 32px / 1.16 var(--font-serif);
+  font: 500 34px / 1.15 var(--font-serif);
   letter-spacing: -0.015em;
   text-wrap: balance;
 }
@@ -1311,7 +1314,7 @@
     padding: 22px 22px 16px;
   }
   .rs-leaf :is(h1, h2) {
-    font-size: 23px;
+    font-size: 22px;
   }
   .rs-lead {
     gap: 18px;
@@ -1320,7 +1323,7 @@
     gap: 6px;
   }
   .rs-lead h1 {
-    font-size: 28px;
+    font-size: 26px;
   }
 }
 @container research (width < 600px) {

@@ -17,7 +17,7 @@ export const WIDGETS = [
 ] as const;
 export type WidgetKind = (typeof WIDGETS)[number];
 
-/** Placed on a grid of 12 columns. Rows are as high as a column is wide, up to 88 pixels. */
+/** Placed on a grid of 12 columns. Rows are as high as a column is wide, up to 80 pixels. */
 export interface Widget {
   id: string;
   kind: WidgetKind;
