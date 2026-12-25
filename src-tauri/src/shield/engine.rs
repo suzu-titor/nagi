@@ -171,7 +171,6 @@ fn decode_redirect(redirect: &str) -> Option<(String, Vec<u8>)> {
     Some((mime, body))
 }
 
-#[allow(dead_code)]
 pub fn request_type_from_context(kind: u32) -> &'static str {
     // COREWEBVIEW2_WEB_RESOURCE_CONTEXT values.
     match kind {

@@ -12,6 +12,25 @@ fn engine_with(extra: &str) -> Compiled {
 }
 
 #[test]
+fn opening_the_builtin_engine_is_quick() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = Instant::now();
+    let shield = Shield::open(dir.path());
+    let ms = start.elapsed().as_millis();
+    assert!(ms < 250, "opening the shield took {ms} ms");
+    assert_eq!(
+        shield.engine().decide(
+            "https://googleads.g.doubleclick.net/pagead/id",
+            "https://news.example/",
+            "script",
+            "GET",
+            false,
+        ),
+        Decision::Block
+    );
+}
+
+#[test]
 fn builtin_blocks_a_known_ad_host_and_allows_the_page() {
     let engine = Compiled::builtin();
     assert_eq!(

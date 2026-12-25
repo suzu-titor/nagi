@@ -3,6 +3,8 @@
 mod engine;
 mod http;
 mod lists;
+#[cfg(windows)]
+pub mod webview;
 
 pub use engine::{Compiled, Decision, ListInfo};
 pub use lists::{info as list_info, CATALOG};
@@ -66,7 +68,8 @@ impl Shield {
         let started = Instant::now();
         let compiled = load_compiled(data);
         let ready = compiled.is_some();
-        let engine = compiled.unwrap_or_else(Compiled::builtin);
+        let engine =
+            compiled.unwrap_or_else(|| Compiled::from_lists(&lists::texts_for_engine(data)));
         let shield = Self {
             data: data.to_owned(),
             engine: RwLock::new(Arc::new(engine)),

@@ -281,6 +281,7 @@ pub(super) fn install(
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         crate::downloads::attach_download_handler(&core, app.clone())?;
+        crate::shield::webview::attach(&core, app.clone(), id.clone())?;
         if muted {
             core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
         }
@@ -527,6 +528,7 @@ pub(super) fn install_popup(window: &WebviewWindow, app: &AppHandle) {
             let _ = settings.SetAreHostObjectsAllowed(false);
         }
         let _ = crate::downloads::attach_download_handler(&core, handle.clone());
+        let _ = crate::shield::webview::attach(&core, handle.clone(), label.clone());
         if let Ok(wv18) = core.cast::<ICoreWebView2_18>() {
             let _ = wv18.add_LaunchingExternalUriScheme(
                 &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
