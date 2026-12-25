@@ -36,12 +36,22 @@ public static class NagiDialog {
   public static string Title(IntPtr h) { var s = new StringBuilder(128); GetWindowText(h, s, 128); return s.ToString(); }
   public static void Cancel(IntPtr dialog) { PostMessage(dialog, 0x0010, IntPtr.Zero, IntPtr.Zero); }
 
-  // The box for the file name is the edit field inside a combo box. The address
-  // bar's has the same shape but is not shown. True if the path was already there.
+  // The address bar's box has the same shape as the one for the name, and some Windows
+  // versions show it.
+  static bool Address(IntPtr h) {
+    for (; h != IntPtr.Zero; h = GetParent(h)) {
+      var kind = Kind(h);
+      if (kind == "Address Band Root" || kind == "Breadcrumb Parent") return true;
+    }
+    return false;
+  }
+
+  // The box for the file name is the edit field inside a combo box. True if the path was
+  // already there.
   public static bool Name(IntPtr dialog, string path) {
     var box = IntPtr.Zero;
     EnumChildWindows(dialog, (h, p) => {
-      if (Kind(h) != "Edit" || Kind(GetParent(h)) != "ComboBox" || !IsWindowVisible(h)) return true;
+      if (Kind(h) != "Edit" || Kind(GetParent(h)) != "ComboBox" || !IsWindowVisible(h) || Address(h)) return true;
       box = h;
       return false;
     }, IntPtr.Zero);
