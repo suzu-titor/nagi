@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, Show } from "solid-js";
 import { overlays, runtime } from "../../lib/app-state";
 import type { Bounds } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
@@ -16,7 +16,9 @@ export interface Surface {
   reload: (id: string) => Promise<unknown>;
   page: (
     id: string,
-  ) => { url: string; error?: { code: string; message: string } | null } | undefined;
+  ) =>
+    | { url: string; error?: { code: string; message: string } | null; ready?: boolean }
+    | undefined;
 }
 
 const TAB: Surface = {
@@ -65,7 +67,12 @@ function problem(code: string, url: string, message: string): [title: string, te
       return ["This page didn't load", message];
   }
 }
-export function BrowserPane(props: { tabId: string; surface?: Surface }) {
+export function BrowserPane(props: {
+  tabId: string;
+  surface?: Surface;
+  /** Lies under the page, for while there is none to see yet. */
+  children?: JSX.Element;
+}) {
   let pane!: HTMLDivElement;
   const surface = () => props.surface ?? TAB;
   const [snapshot, setSnapshot] = createSignal<string | null>(null);
@@ -101,7 +108,10 @@ export function BrowserPane(props: { tabId: string; surface?: Surface }) {
       const show =
         !covered && !document.hidden && !error() && width >= 1 && height >= 1 && x >= 0 && y >= 0;
       const sheet = show ? sheetAround(pane) : null;
-      const key = [x, y, width, height, devicePixelRatio, JSON.stringify(sheet)].join(",");
+      // A page that has just become ready is asked to its place again.
+      const { ready } = own.page(id) ?? {};
+      const at = [x, y, width, height, devicePixelRatio, ready, JSON.stringify(sheet)];
+      const key = at.join(",");
       if (show === visible && (!show || last === key)) return;
       // A panel is still on its way out: the page grows once it has gone.
       if (show && visible && settling()) return;
@@ -145,6 +155,7 @@ export function BrowserPane(props: { tabId: string; surface?: Surface }) {
       overlays();
       settling();
       error();
+      own.page(id)?.ready;
       wake();
     });
     // A change of theme or corners moves nothing, but the page's corners follow it.
@@ -190,6 +201,7 @@ export function BrowserPane(props: { tabId: string; surface?: Surface }) {
   }
   return (
     <div ref={pane} class="browser-pane">
+      <Show when={!error() && !snapshot()}>{props.children}</Show>
       <Show when={!error() && snapshot()}>{(src) => <img src={src()} alt="" />}</Show>
       <Show when={error()}>
         {(said) => (

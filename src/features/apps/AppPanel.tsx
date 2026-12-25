@@ -26,7 +26,8 @@ const APP: Surface = {
   },
   move: (id, bounds) => call("apps_bounds", { id, bounds }),
   hide: (id) => call("apps_hide", { id }),
-  snapshot: (id) => call("apps_snapshot", { id }),
+  // Before it is ready the picture would be of an empty page.
+  snapshot: async (id) => (live[id]?.ready ? call("apps_snapshot", { id }) : null),
   reload: (id) => call("apps_reload", { id }),
   page: (id) => live[id],
 };
@@ -63,7 +64,9 @@ export function AppPanel(props: { id: string }) {
       {(app) => (
         <>
           <header class="ap-bar">
-            <AppMark app={app()} size={16} />
+            <Show when={page()?.loading} fallback={<AppMark app={app()} size={16} />}>
+              <span class="sb-loading" role="img" aria-label="Loading" />
+            </Show>
             <h2>{app().title}</h2>
             <IconButton
               icon="back"
@@ -121,7 +124,15 @@ export function AppPanel(props: { id: string }) {
             )}
           </Show>
           <div class="ap-page">
-            <BrowserPane tabId={props.id} surface={APP} />
+            <BrowserPane tabId={props.id} surface={APP}>
+              <Show when={!page()?.ready}>
+                <div class="ap-wait" role="status">
+                  <AppMark app={app()} size={28} />
+                  <p>Opening {app().title}</p>
+                  <small>The first time takes a little longer.</small>
+                </div>
+              </Show>
+            </BrowserPane>
           </div>
         </>
       )}

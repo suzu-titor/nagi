@@ -374,6 +374,15 @@ pub(super) fn install(
             })),
             &mut token,
         )?;
+        // The page is built and its styles are known, which for most sites is their first picture.
+        let (a, i) = (app.clone(), id.clone());
+        core.cast::<ICoreWebView2_2>()?.add_DOMContentLoaded(
+            &DOMContentLoadedEventHandler::create(Box::new(move |_, _| {
+                update(&a, &i, instance, |p| p.state.ready = true);
+                Ok(())
+            })),
+            &mut token,
+        )?;
         let (a, i) = (app.clone(), id.clone());
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
@@ -383,6 +392,7 @@ pub(super) fn install(
                     let error = browser::page_error(status);
                     update(&a, &i, instance, |p| {
                         p.state.loading = false;
+                        p.state.ready = true;
                         p.state.error = error;
                     });
                 }
