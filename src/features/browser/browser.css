@@ -132,7 +132,7 @@ div.browser-find {
   .browser-find search {
     border: 1px solid CanvasText;
   }
-  .browser-find button[aria-pressed="true"] {
+  .browser-find search .browser-find-case[aria-pressed="true"]:enabled {
     background: Highlight;
     color: HighlightText;
     forced-color-adjust: none;
