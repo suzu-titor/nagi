@@ -4,6 +4,7 @@ version = "0.3.0"
 description = "A quiet, local-first desktop workspace for people who build things"
 edition = "2021"
 rust-version = "1.92"
+license = "MIT"
 publish = false
 
 [lib]
