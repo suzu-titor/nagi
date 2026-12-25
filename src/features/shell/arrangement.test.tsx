@@ -16,8 +16,9 @@ import { call } from "../../lib/ipc";
 import { FRAME, type Frame } from "../../lib/prefs/frame";
 import { defaultSession } from "../../lib/session";
 import { SETTINGS } from "../../lib/settings";
-import { MenuHost } from "../../ui";
+import { dismissToast, MenuHost, ToastHost } from "../../ui";
 import { showWorkspace } from "../conversation/state";
+import { closeSettings, settingsPlace } from "../settings/state";
 import { LayoutSettings } from "./LayoutSettings";
 import { Shell } from "./Shell";
 import type { ShellActions, ShellPanes } from "./types";
@@ -61,6 +62,7 @@ async function open(frame: Partial<Frame>, split = false) {
     <>
       <Shell panes={panes} actions={actions} onSettings={() => {}} />
       <MenuHost />
+      <ToastHost />
     </>
   ));
   await showWorkspace();
@@ -95,6 +97,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  dismissToast();
+  closeSettings();
   setSettings(null);
   vi.unstubAllGlobals();
 });
@@ -146,7 +150,7 @@ it("takes the chosen buttons off the toolbar", async () => {
 });
 
 it("moves the sidebar's button to its side of the bar", async () => {
-  await open({ sidebar: "right" });
+  await open({ tabs: "right", sidebar: "right" });
   expect(document.querySelector(".sh")?.getAttribute("data-sidebar")).toBe("right");
   const end = document.querySelector("[data-end]") as HTMLElement;
   expect(within(end).getByRole("button", { name: "Hide sidebar" })).toBeTruthy();
@@ -162,7 +166,7 @@ it("splits one page above the other when asked", async () => {
 it("saves a choice as soon as it is made", async () => {
   arrange({});
   render(() => <LayoutSettings />);
-  fireEvent.click(screen.getByRole("switch", { name: "Compact mode" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Hide sidebar automatically" }));
   fireEvent.click(screen.getByRole("switch", { name: "Notebook button" }));
   expect(settings()?.frame).toMatchObject({
     compact: true,
@@ -171,4 +175,94 @@ it("saves a choice as soon as it is made", async () => {
   await waitFor(() =>
     expect(calls.filter((c) => c.command === "settings_save").length).toBeGreaterThan(0),
   );
+});
+
+describe("Ask Nagi and the notebook", () => {
+  const panel = (name: string) =>
+    document.querySelector<HTMLElement>(`.sh-right[data-panel="${name}"]`) as HTMLElement;
+  const press = (name: string) => fireEvent.click(button(name) as HTMLElement);
+
+  it("are open together on different sides", async () => {
+    await open({ notebook: "left" });
+    press("Ask Nagi");
+    press("Notebook");
+    expect(panel("agent").hidden).toBe(false);
+    expect(panel("notebook").hidden).toBe(false);
+    expect(panel("agent").dataset.side).toBe("right");
+    expect(panel("notebook").dataset.side).toBe("left");
+    press("Close Ask Nagi");
+    expect(panel("agent").hidden).toBe(true);
+    expect(panel("notebook").hidden).toBe(false);
+  });
+
+  it("take each other's place on the same side", async () => {
+    await open({});
+    press("Ask Nagi");
+    press("Notebook");
+    expect(panel("agent").hidden).toBe(true);
+    expect(panel("notebook").hidden).toBe(false);
+  });
+
+  it("change sides without being made again", async () => {
+    await open({});
+    press("Ask Nagi");
+    const before = panel("agent");
+    const page = document.querySelector(".sh-half");
+    arrange({ ask: "left" });
+    expect(panel("agent")).toBe(before);
+    expect(before.dataset.side).toBe("left");
+    expect(document.querySelector(".sh-half")).toBe(page);
+  });
+});
+
+describe("the layout menu", () => {
+  const menu = () => screen.queryByRole("menu", { name: "Layout" });
+  const item = (name: string) => {
+    const rows = within(menu() as HTMLElement);
+    return (rows.queryByRole("menuitem", { name }) ??
+      rows.getByRole("menuitemradio", { name })) as HTMLElement;
+  };
+
+  it("opens on an empty part of the sidebar with the present choice checked", async () => {
+    await open({});
+    fireEvent.contextMenu(rail() as HTMLElement);
+    expect(item("Move tabs to the left").getAttribute("aria-checked")).toBe("true");
+    expect(item("Move tabs to the top").getAttribute("aria-checked")).toBe("false");
+    expect(item("App rail on the right").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(item("Move tabs to the top"));
+    expect(settings()?.frame.tabs).toBe("top");
+    expect(strip()).not.toBeNull();
+  });
+
+  it("opens on the strip along the top and on the sidebar's button", async () => {
+    await open({ tabs: "top" });
+    fireEvent.contextMenu(strip() as HTMLElement);
+    expect(menu()).not.toBeNull();
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    fireEvent.contextMenu(button("Hide sidebar") as HTMLElement);
+    expect(menu()).not.toBeNull();
+  });
+
+  it("leaves a tab its own menu", async () => {
+    await open({});
+    fireEvent.contextMenu(rail()?.querySelector('[data-tab="first"]') as HTMLElement);
+    expect(menu()).toBeNull();
+    expect(screen.getByRole("menu", { name: "first" })).toBeTruthy();
+  });
+
+  it("opens Settings at Layout", async () => {
+    await open({});
+    fireEvent.contextMenu(rail() as HTMLElement);
+    fireEvent.click(item("Customize layout…"));
+    expect(settingsPlace()?.category).toBe("layout");
+  });
+
+  it("resets the arrangement, and Undo brings it back", async () => {
+    await open({ tabs: "right", compactTabs: true, ask: "left" });
+    fireEvent.contextMenu(rail() as HTMLElement);
+    fireEvent.click(item("Reset layout"));
+    expect(settings()?.frame).toEqual(FRAME);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(settings()?.frame).toMatchObject({ tabs: "right", compactTabs: true, ask: "left" });
+  });
 });

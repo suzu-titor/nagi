@@ -1,8 +1,9 @@
 import { createEffect, Show } from "solid-js";
 import { saveSession, session } from "../../lib/app-state";
+import { sidebarSide } from "../../lib/prefs/frame";
 import { defaultSession } from "../../lib/session";
 import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useAppear } from "../../ui";
-import { apps, dockWidth } from "../apps";
+import { panel as appPanel, apps, dockWidth } from "../apps";
 import { RAIL } from "../apps/model";
 import { createGitSummary } from "../build";
 import { conversation, focusComposer, threadId } from "../conversation";
@@ -15,7 +16,7 @@ import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { EdgeRail } from "./EdgeRail";
 import { previewProposal, showPage } from "./navigate";
-import { clampSize, fitColumns, GUTTER, LIMITS, largestColumn, NARROW } from "./panels";
+import { clampSize, fitColumns, GUTTER, LIMITS, largestColumn, NARROW, railGap } from "./panels";
 import { Guarded, Keep, useSize } from "./parts";
 import { waitingCount } from "./threads";
 import { toolLabel } from "./tools";
@@ -53,16 +54,20 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
   const panels = () => session.panels.build;
   const tool = () => session.buildTool;
   const narrow = () => size().width < NARROW;
-  const mirrored = () => arrangement().sidebar === "right";
+  const side = () => sidebarSide(arrangement());
+  const mirrored = () => side() === "right";
+  /** What the sidebar keeps from a bare application rail on its own side. */
+  const gap = () =>
+    railGap(apps().shown && !apps().autoHide && !appPanel() ? arrangement().apps : null, side());
   const compact = () => arrangement().compact && !narrow();
   const rail = () =>
     narrow() || compact() || !panels().railOpen
       ? 0
-      : fitColumns(size().width, panels().rail, 0).rail;
-  const area = () => size().width - (rail() ? rail() + GUTTER : 0);
+      : fitColumns(size().width, panels().rail, [], gap()).rail;
+  const area = () => size().width - (rail() ? rail() + GUTTER + gap() : 0);
   /** Where the first sheet begins, for the name in the bar above it. */
   const sheetAt = () => {
-    const start = apps().side === "left" ? dockWidth(frame().width) - GUTTER : GUTTER;
+    const start = arrangement().apps === "left" ? dockWidth(frame().width) - GUTTER : GUTTER;
     if (mirrored() || !rail()) return start;
     // A sidebar keeps clear of a bare rail, where a sheet would touch it.
     return start + (start === RAIL ? GUTTER : 0) + rail() + GUTTER;
@@ -87,7 +92,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
     active: slides,
     el: () => root?.querySelector<HTMLElement>(".bw-row > .sb"),
     get edge() {
-      return arrangement().sidebar;
+      return side();
     },
   });
   panelMotion({ open: () => split(), active: slides, el: () => toolPane, edge: "right" });
@@ -162,7 +167,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
       </Show>
       <div class="bw-row">
         <Show when={props.shown && compact()}>
-          <EdgeRail side={arrangement().sidebar} width={clampSize("rail", panels().rail)}>
+          <EdgeRail side={side()} width={clampSize("rail", panels().rail)}>
             <BuildRail shell={props.shell} width={null} />
           </EdgeRail>
         </Show>
@@ -177,7 +182,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
             invert={mirrored()}
             value={rail()}
             min={LIMITS.rail[0]}
-            max={largestColumn("rail", size().width, 0)}
+            max={largestColumn("rail", size().width - gap(), [])}
             onInput={(v) => patchPanels({ rail: clampSize("rail", v) }, false)}
             onCommit={saveSession}
             onReset={() => patchPanels({ rail: DEFAULTS.rail })}

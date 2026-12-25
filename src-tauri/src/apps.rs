@@ -265,10 +265,10 @@ fn destroy(app: &AppHandle, id: &str) {
     crate::site::cancel_prompts_for_tab(app, id);
     native::forget(app, id);
     let had = lock(&app.state::<SideApps>().pages).remove(id);
+    crate::frame::drop_corners(app, id);
     if had.as_ref().is_some_and(|page| page.state.popped) {
         places::forget_window(app, id);
     }
-    crate::frame::drop_corners(app, id);
     if let Ok(w) = view(app, id) {
         let _ = w.hide();
         let _ = w.close();

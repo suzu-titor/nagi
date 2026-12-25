@@ -22,7 +22,6 @@ export const mockApps: Apps = start.has("apps")
   ? normalizeApps({
       shown: true,
       ...away,
-      side: start.get("apps") === "right" ? "right" : "left",
       items: [
         app("discord", "Discord", "https://discord.com/app"),
         app("telegram", "Telegram", "https://web.telegram.org/"),

@@ -109,7 +109,6 @@ describe("the saved rail", () => {
   it("starts on screen and empty", () => {
     expect(normalizeApps(undefined)).toEqual({
       shown: true,
-      side: "left",
       autoHide: false,
       items: [],
     });
@@ -118,7 +117,6 @@ describe("the saved rail", () => {
   it("drops what is not an app and repairs the rest", () => {
     const good = { id: "a", title: "A", url: "https://a.example/" };
     const saved = normalizeApps({
-      side: "top",
       items: [
         good,
         { ...good },
@@ -128,7 +126,6 @@ describe("the saved rail", () => {
         null,
       ],
     });
-    expect(saved.side).toBe("left");
     expect(names(saved.items)).toEqual(["a", "d"]);
     expect(saved.items[1]).toMatchObject({ width: APP_WIDTH.min, icon: null, muted: false });
   });

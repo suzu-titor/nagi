@@ -15,8 +15,8 @@ const OPEN_AFTER = 80;
 const CLOSE_AFTER = 320;
 
 /**
- * The rail and the panel beside it, on one side of the window. They are written in the order they
- * stand on screen, so that Tab follows the eye.
+ * The rail and the panel beside it, on one side of the window. CSS places them by that side and
+ * Tab follows the eye, so changing sides moves them without remounting anything.
  */
 export function AppDock(props: {
   side: Side;
@@ -34,7 +34,9 @@ export function AppDock(props: {
     open: () => apps().shown && !!panel(),
     active: () => !sized().alone,
     el: () => sheet?.parentElement,
-    edge: props.side,
+    get edge() {
+      return props.side;
+    },
   });
   useAppear(() => sheet?.children ?? [], panel);
 
@@ -79,7 +81,7 @@ export function AppDock(props: {
   );
   const bar = (
     <Show when={apps().shown && panel() && !sized().alone}>
-      <div class="ap-splitter">
+      <div class="ap-splitter" data-side={props.side}>
         <Splitter
           label="App panel width"
           orientation="vertical"
@@ -101,7 +103,7 @@ export function AppDock(props: {
     </Show>
   );
 
-  return props.side === "left" ? [rail, column, bar] : [bar, column, rail];
+  return [rail, column, bar];
 }
 
 /** The rail, out over the page. */

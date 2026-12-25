@@ -6,7 +6,7 @@ import type { ResearchPlace } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { conversation, newThread, openThread } from "../conversation";
 import { loadNotebooks, notebooks, openPage } from "../notebook/pages";
-import { setNarrowPane, setSidePanel } from "../shell/view";
+import { closePanels, setNarrowPane } from "../shell/view";
 import {
   all,
   attempt,
@@ -43,12 +43,12 @@ function go(place: Partial<ResearchPlace>): void {
 export const [shelf, setShelf] = createSignal<"sources" | "favorites" | null>(null);
 export function showShelf(what: "sources" | "favorites" | null): void {
   // First of all, so that a notebook covering the home goes back into it and is no side panel.
-  if (session.research.id === null) setSidePanel(null);
+  if (session.research.id === null) closePanels();
   setShelf(what);
   setSpot(null);
   chooseNone();
   go({ id: null, view: "desk", sourceId: null, beside: [], list: "sources" });
-  setSidePanel(null);
+  closePanels();
   refresh();
 }
 export const goHome = () => showShelf(null);

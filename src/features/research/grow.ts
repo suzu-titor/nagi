@@ -1,9 +1,9 @@
 import { createComputed, createEffect, on, onCleanup } from "solid-js";
 import { session } from "../../lib/app-state";
 import { after, play, stand } from "../../ui";
-import { sidePanel } from "../shell/view";
+import { openPanels } from "../shell/view";
 
-const covering = () => session.notebookFull && sidePanel() === "notebook";
+const covering = () => session.notebookFull && openPanels().includes("notebook");
 
 /** What puts something of the size of `whole` where `part` is. */
 const into = (part: DOMRect, whole: DOMRect) =>
@@ -32,7 +32,8 @@ export function useGrowth(root: () => HTMLElement | undefined): void {
     copy = mine;
     return el;
   };
-  const sheet = () => root()?.closest(".sh")?.querySelector<HTMLElement>(".sh-right");
+  const sheet = () =>
+    root()?.closest(".sh")?.querySelector<HTMLElement>('.sh-right[data-panel="notebook"]');
   const pageOf = (id: string | null) =>
     id
       ? root()?.querySelector<HTMLElement>(`[data-notebook="${CSS.escape(id)}"] .out-page`)

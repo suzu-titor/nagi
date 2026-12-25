@@ -1,6 +1,4 @@
-import { fill, oneOf, textOrNull, within } from "./fill";
-import { SIDES, type Side } from "./frame";
-
+import { fill, textOrNull, within } from "./fill";
 /** A website kept in the application rail. It has its own page, not a tab. */
 export interface SideApp {
   id: string;
@@ -24,13 +22,12 @@ export interface SideApp {
 
 export interface Apps {
   shown: boolean;
-  side: Side;
   /** Slides away until the mouse is at the edge. */
   autoHide: boolean;
   items: SideApp[];
 }
 
-export const APPS: Apps = { shown: true, side: "left", autoHide: false, items: [] };
+export const APPS: Apps = { shown: true, autoHide: false, items: [] };
 
 export const APP_WIDTH = { min: 320, max: 900, start: 420 } as const;
 /** The rail holds this many, so that each keeps a readable target and Ctrl+Alt+digits mean something. */
@@ -57,7 +54,6 @@ export function normalizeApps(saved: unknown): Apps {
   const seen = new Set<string>();
   return {
     ...apps,
-    side: oneOf(SIDES, apps.side, APPS.side),
     items: apps.items
       .filter(isApp)
       .filter((app) => !seen.has(app.id) && seen.add(app.id))

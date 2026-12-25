@@ -241,6 +241,9 @@ export function stand(el: HTMLElement): HTMLElement | undefined {
 
 /** The panel copies on their way out, so one that comes straight back starts from there. */
 const panels = new Map<string, { inner: HTMLElement; done: () => void }>();
+/** Two panels can share a side, such as the sidebar and Ask Nagi, so a side is not enough. */
+const keyOf = (el: Element, edge: "left" | "right") =>
+  `${edge} ${el.getAttribute("data-panel") ?? el.classList[0]}`;
 
 /**
  * A native page is placed by measuring, so a panel holding one must not move:
@@ -307,12 +310,13 @@ function slideAway(el: HTMLElement, edge: "left" | "right") {
     return;
   }
   setLeaving((n) => n + 1);
+  const key = keyOf(el, edge);
   const done = after(animation, () => {
     clip.remove();
-    if (panels.get(edge)?.inner === inner) panels.delete(edge);
+    if (panels.get(key)?.inner === inner) panels.delete(key);
     setLeaving((n) => Math.max(0, n - 1));
   });
-  panels.set(edge, { inner, done });
+  panels.set(key, { inner, done });
 }
 
 /** Brings a part in from one side, from wherever its own copy had got to on its way out. */
@@ -323,7 +327,7 @@ export function slideIn(el: HTMLElement, edge: "left" | "right") {
     return;
   }
   if (reducedMotion()) return;
-  const interrupted = panels.get(edge);
+  const interrupted = panels.get(keyOf(el, edge));
   const from = interrupted
     ? {
         translate: getComputedStyle(interrupted.inner).translate,

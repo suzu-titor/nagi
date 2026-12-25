@@ -12,7 +12,7 @@ import {
 } from "../notebook/library";
 import { ago, count } from "../notebook/library/dates";
 import { flushPages, loadNotebooks, nameOf, notebooks, openPage } from "../notebook/pages";
-import { showPanel, sidePanel, uncoverPage } from "../shell/view";
+import { openPanels, showPanel, uncoverPage } from "../shell/view";
 import { many } from "./collect";
 import { all } from "./state";
 
@@ -89,15 +89,18 @@ export function usePreviews(): void {
     if (id) void loadPreviews(id).catch(() => {});
   };
   createEffect(
-    on([() => workspace()?.id, sidePanel, () => session.notebookFull], ([id]) => {
-      if (!id) return;
-      // The time a notebook was edited is known only once its last words are saved.
-      void flushPages()
-        .catch(() => {})
-        .then(() => loadNotebooks(id))
-        .catch(() => {})
-        .then(() => load(id));
-    }),
+    on(
+      [() => workspace()?.id, () => openPanels().join(","), () => session.notebookFull],
+      ([id]) => {
+        if (!id) return;
+        // The time a notebook was edited is known only once its last words are saved.
+        void flushPages()
+          .catch(() => {})
+          .then(() => loadNotebooks(id))
+          .catch(() => {})
+          .then(() => load(id));
+      },
+    ),
   );
   const seen = createMemo(() => notebooks.map((b) => `${b.id} ${b.updatedAt} ${b.pages}`).join());
   createEffect(on(seen, () => load(workspace()?.id), { defer: true }));

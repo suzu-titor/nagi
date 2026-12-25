@@ -5,7 +5,7 @@ import { Icon, IconButton, type IconName, openMenu } from "../../ui";
 import { MiniCover } from "../notebook/library";
 import { notebooks } from "../notebook/pages";
 import { RecentConversations } from "../shell";
-import { showPanel, sidePanel } from "../shell/view";
+import { openPanels, showPanel } from "../shell/view";
 import { setSearching } from "./dialog-state";
 import { goHome, openResearch, shelf, showShelf } from "./place";
 import { focusQuestion } from "./QuestionBox";
@@ -60,7 +60,7 @@ function RecentResearch(props: { research: Research }) {
 
 /** The sidebar while no research is open: ways to begin, and what was open last. */
 export function HomeSide() {
-  const covered = () => session.notebookFull && sidePanel() === "notebook";
+  const covered = () => session.notebookFull && openPanels().includes("notebook");
   const library = () => covered() && !session.openNotebookId;
   const recent = () => all.filter((r) => !r.archived).slice(0, RECENT);
   return (

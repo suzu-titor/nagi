@@ -46,10 +46,10 @@ const app = {
   },
 };
 
-const right = { frame: { sidebar: "right" } };
+const right = { frame: { tabs: "right", sidebar: "right" } };
 const top = { frame: { tabs: "top" } };
 /** The application rail is on the right unless an arrangement says otherwise. */
-const railLeft = { apps: { side: "left" } };
+const railLeft = { frame: { apps: "left" } };
 const withApp = { apps: { items: [{ id: "red", known: null, title: "Red", url: "$page" }] } };
 
 /** What the window looks like, and how it gets there. */
@@ -69,13 +69,25 @@ const LAYOUTS = [
   { name: "rail left", set: railLeft },
   {
     name: "rail left with app",
-    set: { apps: { ...railLeft.apps, ...withApp.apps } },
+    set: { ...railLeft, ...withApp },
     steps: [app],
   },
   { name: "rail left in build", set: railLeft, steps: [mode("Build"), tool("Changes")] },
   { name: "tabs right", set: right },
   { name: "tabs right with ask", set: right, steps: [ask] },
-  { name: "tabs right and rail left", set: { ...right, ...railLeft }, steps: [ask] },
+  {
+    name: "tabs right and rail left",
+    set: { frame: { ...right.frame, ...railLeft.frame } },
+    steps: [ask],
+  },
+  {
+    name: "ask left and notebook right",
+    set: { frame: { ask: "left", notebook: "right" } },
+    wide: true,
+    steps: [ask, notebook],
+  },
+  { name: "compact tabs", set: { frame: { compactTabs: true } } },
+  { name: "compact tabs top", set: { frame: { tabs: "top", compactTabs: true } } },
   { name: "tabs top", set: top },
   { name: "tabs top and ask", set: top, steps: [ask] },
   { name: "compact", set: { frame: { compact: true } } },
@@ -293,7 +305,7 @@ for (const scale of scales) {
       const settings = {
         ...plain,
         ...themed(plain),
-        apps: { ...plain.apps, side: "right" },
+        frame: { ...plain.frame, apps: "right" },
       };
       for (const [section, patch] of Object.entries(filled)) {
         settings[section] = { ...settings[section], ...patch };
@@ -358,7 +370,9 @@ for (const scale of scales) {
         await arrange();
         await ask.do(ui);
         await until(() => window("info").corners.length === 4, "the page and its corners");
-        const bar = await ui.getByRole("separator", { name: "Side panel width" }).boundingBox();
+        const bar = await ui
+          .getByRole("separator", { name: /^(Ask Nagi|Notebook) width$/ })
+          .boundingBox();
         const [x, y] = [bar.x + bar.width / 2, bar.y + bar.height / 2];
         await ui.mouse.move(x, y);
         await ui.mouse.down();

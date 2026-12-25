@@ -12,6 +12,8 @@ export interface SplitterProps {
   /** Pixels per unit of value. 1 for pixel sizes, the container size for a fraction. */
   scale?: number;
   controls?: string;
+  /** Which side of its neighbour it is placed on, for a layout that places it with CSS. */
+  side?: string;
   onInput: (value: number) => void;
   /** Called once when a drag or key press settles. */
   onCommit: () => void;
@@ -78,6 +80,7 @@ export function Splitter(props: SplitterProps) {
       aria-label={props.label}
       aria-orientation={props.orientation}
       aria-controls={props.controls}
+      data-side={props.side}
       aria-valuenow={now(props.value)}
       aria-valuemin={now(props.min)}
       aria-valuemax={now(props.max)}

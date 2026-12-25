@@ -1,6 +1,5 @@
 import { Show } from "solid-js";
-import type { RightPanel } from "../../lib/contracts";
-import type { ToolbarItem } from "../../lib/prefs/frame";
+import { sidebarSide, type ToolbarItem } from "../../lib/prefs/frame";
 import { IconButton } from "../../ui";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { AddressField } from "./AddressField";
@@ -17,14 +16,15 @@ export function Toolbar(props: {
   narrow: boolean;
   railOpen: boolean;
   splitOn: boolean;
-  panel: RightPanel;
+  askOpen: boolean;
+  notebookOpen: boolean;
   onSplit: () => void;
   onNotebook: () => void;
   onAsk: () => void;
   onMore: (e: Press) => void;
 }) {
   const shown = (item: ToolbarItem) => arrangement().toolbar.includes(item);
-  const mirrored = () => arrangement().sidebar === "right";
+  const mirrored = () => sidebarSide(arrangement()) === "right";
   /** Stands at the sidebar's own end of the bar. */
   const railButton = () => (
     <IconButton
@@ -92,7 +92,7 @@ export function Toolbar(props: {
           <IconButton
             icon="notebook"
             label="Notebook"
-            pressed={props.panel === "notebook"}
+            pressed={props.notebookOpen}
             onClick={() => props.onNotebook()}
           />
         </Show>
@@ -101,7 +101,7 @@ export function Toolbar(props: {
             icon="agent"
             label="Ask Nagi"
             keys={keysOf("ask")}
-            pressed={props.panel === "agent"}
+            pressed={props.askOpen}
             onClick={() => props.onAsk()}
           />
         </Show>
