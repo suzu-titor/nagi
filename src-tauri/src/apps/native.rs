@@ -431,6 +431,19 @@ pub(super) fn install(
             )?;
         }
         let (a, i) = (app.clone(), id.clone());
+        core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
+            &ContextMenuRequestedEventHandler::create(Box::new(move |sender, args| {
+                if let (Some(sender), Some(args)) = (sender, args) {
+                    // In a window of its own there is no interface to draw the menu.
+                    if is_current(&a, &i, instance) && !state_of(&a, &i).popped {
+                        crate::menu::ask(&a, Some(i.clone()), &sender, &args)?;
+                    }
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let (a, i) = (app.clone(), id.clone());
         core.add_ProcessFailed(
             &ProcessFailedEventHandler::create(Box::new(move |_, args| {
                 if let Some(args) = args {

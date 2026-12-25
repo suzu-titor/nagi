@@ -18,6 +18,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
   Bookmark,
   Commands,
+  NativeMenu,
+  NativeMenuItem,
   SessionState,
   Settings,
   Tab,
@@ -300,6 +302,7 @@ const handlers: Handlers = {
     bookmarks = bookmarks.filter((b) => b.id !== id);
     return null;
   },
+  menu_done: () => null,
   browser_navigate: ({ id, url }) => {
     visit(find(tabs, id), url);
     return null;
@@ -310,6 +313,46 @@ const handlers: Handlers = {
     return null;
   },
 };
+
+/** Stands in for WebView2, which asks Nagi to draw each right click it has not taken. */
+function rightClick(event: MouseEvent): void {
+  if (event.defaultPrevented) return;
+  event.preventDefault();
+  const target = event.target as HTMLElement;
+  const editable = !!target.closest("input, textarea, [contenteditable=true]");
+  const selection = String(window.getSelection() ?? "");
+  const row = (name: string, label: string, enabled = true): NativeMenuItem => ({
+    ...{ id: 1, name, label, shortcut: "", checked: false, children: [] },
+    kind: "command",
+    enabled,
+  });
+  const spelling = target.matches("textarea")
+    ? [row("spellcheck", "harbour"), row("spellcheck", "harbours")]
+    : [];
+  const items = editable
+    ? [
+        ...spelling,
+        row("undo", "Undo", false),
+        row("redo", "Redo", false),
+        row("cut", "Cut"),
+        row("copy", "Copy"),
+        row("paste", "Paste"),
+        row("selectAll", "Select all"),
+      ]
+    : [row("copy", "Copy")];
+  const asked: NativeMenu = {
+    token: 1,
+    page: null,
+    items: [...items, row("inspectElement", "Inspect")],
+    x: event.clientX,
+    y: event.clientY,
+    editable,
+    selection,
+    link: target.closest("a")?.href ?? null,
+    still: null,
+  };
+  void emit("menu:open", asked);
+}
 
 export function installMock(): void {
   document.title = "nagi (mock data)";
@@ -325,5 +368,6 @@ export function installMock(): void {
     },
     { shouldMockEvents: true },
   );
+  window.addEventListener("contextmenu", rightClick);
   console.info("Using the mock backend with made-up data. Nothing is saved.");
 }

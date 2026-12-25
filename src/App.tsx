@@ -30,6 +30,7 @@ import {
   refreshOpenFiles,
   TerminalPane,
 } from "./features/build";
+import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
 import {
   keepSelection,
@@ -213,6 +214,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   onRevealPage((url, tabId) => showPage(url, tabId, actions), missedPassage);
   showCitedInResearch();
   onMount(async () => {
+    onCleanup(attachContextMenu());
     const stops = [
       attachBrowserEvents(),
       attachConversationEvents(),

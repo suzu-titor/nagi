@@ -524,6 +524,8 @@ export interface Commands
   app_quit: [undefined, null];
   /** Something needs an answer before Nagi can close. Ends the four seconds. */
   app_stay: [undefined, null];
+  /** Answers a right click: the row of WebView2's list that was chosen, or none. */
+  menu_done: [{ token: number; command: number | null }, null];
   workspace_list: [undefined, Workspace[]];
   workspace_open_folder: [{ path: string }, Workspace];
   workspace_create_sample: [undefined, Workspace];
@@ -760,6 +762,35 @@ export interface Commands
   run_set_outcome: [{ runId: string; outcome: NoteTarget["outcome"] }, null];
 }
 
+/** A row of the menu WebView2 would have drawn. */
+export interface NativeMenuItem {
+  id: number;
+  /** WebView2's own name for it, the same in every language. */
+  name: string;
+  label: string;
+  shortcut: string;
+  kind: "command" | "separator" | "submenu" | "checkbox" | "radio";
+  enabled: boolean;
+  checked: boolean;
+  children: NativeMenuItem[];
+}
+
+/** A right click that waits for Nagi to draw its menu. Answered with `menu_done`. */
+export interface NativeMenu {
+  token: number;
+  /** The tab or app whose page was clicked. Null for the interface itself. */
+  page: string | null;
+  items: NativeMenuItem[];
+  /** Where, counted from the corner of the clicked webview. */
+  x: number;
+  y: number;
+  editable: boolean;
+  selection: string;
+  link: string | null;
+  /** A picture of the page, since a menu cannot lie over the page itself. */
+  still: string | null;
+}
+
 /** Events emitted only to the trusted UI webview. */
 export interface Events
   extends AppEvents,
@@ -770,6 +801,7 @@ export interface Events
     PageToolEvents {
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;
+  "menu:open": NativeMenu;
   "browser:tab": TabRuntime;
   /** The user chose "Keep in Notebook" from a page's context menu. */
   "browser:capture": SelectionCapture;
