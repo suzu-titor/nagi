@@ -103,6 +103,12 @@
   /* What reaches an edge bends with it. Clip, so that nothing can scroll the sheet itself. */
   overflow: clip;
 }
+/* In the dark a sheet is nearly as deep as the desk, so a thread of light draws all of its bends. */
+:root[data-theme="dark"] .sheet:not(:has(.browser-pane)) {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.06),
+    var(--lift-small);
+}
 /* A native page is square; the core rounds its corners to the sheet's. */
 .sh-half[data-page] {
   background: light-dark(var(--raised), var(--chrome));
