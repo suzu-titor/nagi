@@ -57,11 +57,14 @@
  * Settings > Appearance > Motion "Less", for those whose Windows says nothing. The
  * durations come with the theme; these are the loops, and the crossfade between themes.
  */
-:root[data-motion="less"] :is(.sb-loading, .sh-address[data-loading]::after) {
+:root[data-motion="less"] .sb-loading,
+:root[data-motion="less"] .cv-glyph[data-shape="turning"],
+:root[data-motion="less"] .cv-state[data-turning]::before {
   animation: none;
 }
 :root[data-motion="less"] .sh-address[data-loading]::after {
   width: 100%;
+  animation: none;
 }
 :root[data-motion="less"]::view-transition-group(root),
 :root[data-motion="less"]::view-transition-old(root),
