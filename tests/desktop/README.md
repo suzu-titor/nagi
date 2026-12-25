@@ -13,7 +13,7 @@ screen for a moment, so it is run by hand.
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,reading,research,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,reading,research,home,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -22,6 +22,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `journey.mjs`        | Article to summary, follow-up, note, Build draft, two concurrent helpers, partial accept, return and restart         | yes               |
 | `reading.mjs`        | Asking without Git or trust, typed questions, pages with every question, sites turned off, PDFs, citations, two tabs | yes               |
 | `research.mjs`       | Collecting pages and files, highlights, asking across sources, a cited summary, side by side, a brief, and a restart | yes               |
+| `home.mjs`           | Starting research from a question with tabs, a file and a notebook, notebook pictures, View all, an unsent question  | yes               |
 | `delegation.mjs`     | Simultaneous permission questions, cancelled helpers, one helper at a time, approving every change to a file         | yes               |
 | `review.mjs`         | Stale and overlapping changes, the project left alone                                                                | yes               |
 | `restart.mjs`        | A CLI that reports tools, noise, crashes, sign-out, a killed app, settled and archived conversations                 | yes               |

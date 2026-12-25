@@ -64,7 +64,8 @@ part("research", async ({ run, docs, ui, step }) => {
     await ui.layout("Research").click();
     await page().getByRole("heading", { name: "What do you want to find out?" }).waitFor();
     await run.shot("empty desk");
-    await button("Start research").click();
+    await button("Start with").click();
+    await ui.menu("Without a question…").click();
     const dialog = page().getByRole("dialog", { name: "New research" });
     await dialog.getByLabel("Title").fill(TITLE);
     await dialog.getByLabel("Question").fill(QUESTION);
@@ -233,7 +234,7 @@ part("research", async ({ run, docs, ui, step }) => {
     await page()
       .getByRole("region", { name: `Open on the desk: ${TITLE}` })
       .waitFor();
-    const cover = page().locator(".rs-cover img");
+    const cover = page().locator(".rs-recent .out-book img");
     await until(() => cover.evaluate((img) => img.naturalWidth === 480), "the picture");
     // The picture of the window is one frame behind.
     await page().waitForTimeout(400);
@@ -252,7 +253,7 @@ part("research", async ({ run, docs, ui, step }) => {
   });
 
   await step("the research becomes a brief that is not sent", async () => {
-    await button("Open").click();
+    await page().getByRole("button", { name: "Open", exact: true }).click();
     const runs = run.agent("run").length;
     await button(/^Turn into a Build task/).click();
     await ui.box("Build").waitFor();
