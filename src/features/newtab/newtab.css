@@ -1,0 +1,1195 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by widget, and none of the flagged pairs set the same property on one element */
+
+/* The new tab page: a pale desk, and one large thing on it, the time. */
+.nt {
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  overflow: hidden;
+  container: nt / inline-size;
+  /* Or a picture would square off the sheet it lies on. */
+  border-radius: inherit;
+  corner-shape: inherit;
+}
+.nt-backdrop,
+.nt-wall,
+.nt-shade {
+  position: absolute;
+  inset: 0;
+}
+.nt-backdrop {
+  z-index: -1;
+  overflow: hidden;
+}
+.nt-picture {
+  position: absolute;
+  background-position: center;
+  background-size: cover;
+}
+.nt-scroll {
+  height: 100%;
+  overflow: auto;
+}
+.nt-wrap {
+  container: nt-wrap / inline-size;
+  width: min(1232px, 100% - 48px);
+  margin: 0 auto;
+  padding: clamp(12px, 4vh, 56px) 0 80px;
+}
+
+/* Twelve columns. A row is about as high as a column is wide. */
+.nt-grid {
+  --gap: 16px;
+  --cell: clamp(68px, calc((100cqw - 11 * var(--gap)) / 12), 88px);
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: var(--cell);
+  gap: var(--gap);
+}
+.nt-cell {
+  position: relative;
+  grid-column: var(--x) / span var(--w);
+  grid-row: var(--y) / span var(--h);
+  min-width: 0;
+  min-height: 0;
+}
+.nt-widget {
+  width: 100%;
+  height: 100%;
+  container-type: size;
+}
+/* A background appears only where the person raised one. */
+.nt-cell[data-fill] > .nt-widget {
+  padding: 14px 16px;
+  border-radius: var(--radius-panel);
+  corner-shape: var(--curve);
+  background: color-mix(in srgb, var(--raised) var(--fill), transparent);
+}
+.nt-cell[data-fill="solid"] > .nt-widget {
+  box-shadow: var(--lift);
+}
+.nt-cell[data-fill="part"] {
+  --ink-2: var(--ink);
+  --ink-3: var(--ink);
+}
+
+/* Words lying straight on a backdrop take the one ink that reads on it. */
+:root[data-backdrop] .nt[data-backdrop="theme"] .nt-cell:not([data-fill], [data-kind="search"]) {
+  --ink: var(--backdrop-ink);
+  --ink-2: var(--backdrop-ink);
+  --ink-3: var(--backdrop-ink);
+  color: var(--ink);
+}
+.nt:not([data-backdrop="theme"]) .nt-cell:not([data-fill], [data-kind="search"]),
+.nt:not([data-backdrop="theme"]) .nt-nothing {
+  --ink: var(--nt-ink);
+  --ink-2: var(--nt-ink);
+  --ink-3: var(--nt-ink);
+  --line: color-mix(in srgb, var(--nt-ink) 20%, transparent);
+  --hover: color-mix(in srgb, var(--nt-ink) 8%, transparent);
+  --press: color-mix(in srgb, var(--nt-ink) 14%, transparent);
+  --selected: color-mix(in srgb, var(--nt-ink) 14%, transparent);
+  --field: color-mix(in srgb, var(--nt-ink) 8%, transparent);
+  --fill: color-mix(in srgb, var(--nt-ink) 10%, transparent);
+  --fill-hover: color-mix(in srgb, var(--nt-ink) 16%, transparent);
+  --fill-press: color-mix(in srgb, var(--nt-ink) 22%, transparent);
+  --control-line: color-mix(in srgb, var(--nt-ink) 70%, transparent);
+  --focus: color-mix(in srgb, var(--nt-ink) 75%, transparent);
+  --typing: color-mix(in srgb, var(--nt-ink) 60%, transparent);
+  --halo: 0 0 0 4px color-mix(in srgb, var(--nt-ink) 12%, transparent);
+  --accent: var(--nt-ink);
+  --accent-hover: var(--nt-ink);
+  --accent-press: var(--nt-ink);
+  --on-accent: var(--nt-inverse);
+  color: var(--ink);
+}
+
+/* One column when the page is narrow, read in the same order. */
+@container nt-wrap (max-width: 600px) {
+  .nt-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
+  .nt-cell {
+    grid-column: 1;
+    grid-row: auto;
+    order: calc(var(--y) * 100 + var(--x));
+    height: calc(var(--h) * 64px);
+  }
+}
+.nt-nothing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-top: 18vh;
+  color: var(--ink-3);
+}
+
+/* Parts shared by widgets ------------------------------------------- */
+.nt-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+}
+.nt-head h3 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  padding: 3px 8px;
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+.nt-row:hover {
+  background: var(--hover);
+}
+.nt-row:active {
+  background: var(--press);
+}
+.nt-row > :is(.bw-glyph, .bw-tile, .nb-mini) {
+  flex: none;
+}
+.nt-row > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-row > small {
+  /* The detail gives way long before the name does. */
+  flex: 0 1000 auto;
+  min-width: 7ch;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-row[data-under] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 10px;
+  padding-block: 4px;
+  line-height: 1.4;
+}
+.nt-row[data-under] > small {
+  grid-column: 2;
+  margin-left: 0;
+}
+.nt-input {
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--field);
+}
+.nt-input:focus-visible {
+  outline: 1px solid var(--typing);
+  outline-offset: -2px;
+  box-shadow: var(--halo);
+}
+.nt-note {
+  margin: 4px 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+
+/* The clock: figures on the page with nothing around them ------------ */
+.nt-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+.nt-clock[data-x="start"] {
+  align-items: flex-start;
+  text-align: left;
+}
+.nt-clock[data-x="center"] {
+  text-align: center;
+}
+.nt-clock[data-x="end"] {
+  align-items: flex-end;
+  text-align: right;
+}
+.nt-clock[data-y="start"] {
+  justify-content: flex-start;
+}
+.nt-clock[data-y="end"] {
+  justify-content: flex-end;
+}
+.nt-face {
+  /* What the date takes from the height, so the figures never push it out. */
+  --under: 0px;
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  max-width: 100%;
+  color: var(--clock-ink, var(--ink));
+  font-family: var(--clock-font, var(--font-serif));
+  font-variant-numeric: tabular-nums lining-nums;
+  font-optical-sizing: auto;
+  line-height: 1;
+  opacity: var(--clock-opacity, 1);
+  white-space: nowrap;
+}
+.nt-face[data-date] {
+  --under: 30px;
+}
+.nt-time {
+  display: flex;
+  align-items: baseline;
+  font-size: min(calc(132px * var(--clock-size, 1)), calc(100cqh - var(--under)), 27cqw);
+}
+.nt-figures {
+  font-weight: var(--clock-weight, 300);
+  letter-spacing: -0.025em;
+}
+.nt-small {
+  display: flex;
+  gap: 0.35em;
+  font-size: max(12px, 0.18em);
+  font-weight: var(--clock-weight, 400);
+}
+.nt-small:not(:empty) {
+  margin-left: 0.6em;
+}
+.nt-date {
+  margin-top: 8px;
+  font-size: min(17px, 12cqh, 7cqw);
+  line-height: 1.3;
+}
+
+.nt-face[data-preset="stacked"] {
+  font-family: var(--clock-font, var(--font-ui));
+}
+.nt-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  font-size: min(calc(112px * var(--clock-size, 1)), calc((100cqh - var(--under)) / 1.74), 34cqw);
+  font-weight: var(--clock-weight, 800);
+  letter-spacing: -0.045em;
+  line-height: 0.87;
+}
+.nt-face[data-preset="stacked"] .nt-date:empty {
+  display: none;
+}
+
+.nt-said {
+  font-size: min(calc(60px * var(--clock-size, 1)), calc((100cqh - var(--under)) / 2.3), 10cqw);
+  font-weight: var(--clock-weight, 300);
+  letter-spacing: -0.015em;
+  line-height: 1.12;
+  text-wrap: balance;
+  white-space: normal;
+}
+
+.nt-face[data-preset="daylight"] {
+  width: min(520px, 100%);
+}
+.nt-daylight {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  width: 100%;
+}
+.nt-daylight .nt-time {
+  margin-bottom: 14px;
+  font-size: min(calc(44px * var(--clock-size, 1)), calc(100cqh - var(--under) - 24px), 14cqw);
+}
+.nt-day-line {
+  align-self: stretch;
+  height: 1px;
+  background: color-mix(in srgb, currentcolor 24%, transparent);
+}
+.nt-day-line > i {
+  display: block;
+  height: 3px;
+  margin-top: -1px;
+  border-radius: 2px;
+  background: currentcolor;
+}
+
+.nt-face[data-preset="ledger"] {
+  font-family: var(--clock-font, var(--font-code));
+  font-variant-ligatures: none;
+}
+.nt-ledger {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+}
+.nt-ledger .nt-time {
+  font-size: min(calc(30px * var(--clock-size, 1)), calc(100cqh - var(--under) * 1.6), 14cqw);
+}
+.nt-ledger .nt-date {
+  margin-top: 6px;
+  font-size: min(12px, 14cqh, 7cqw);
+}
+
+.nt-dial {
+  width: min(calc(200px * var(--clock-size, 1)), calc(100cqh - var(--under)), 100cqw);
+  aspect-ratio: 1;
+  fill: currentcolor;
+  stroke: currentcolor;
+  stroke-linecap: round;
+}
+.nt-dial circle {
+  stroke: none;
+}
+.nt-tick,
+.nt-hand {
+  vector-effect: non-scaling-stroke;
+}
+.nt-tick {
+  stroke-width: 1px;
+  opacity: 0.5;
+}
+.nt-tick[data-quarter] {
+  stroke-width: 1.5px;
+  opacity: 0.9;
+}
+.nt-hand[data-hand="hour"] {
+  stroke-width: 3px;
+}
+.nt-hand[data-hand="minute"] {
+  stroke-width: 1.75px;
+}
+.nt-hand[data-hand="second"] {
+  stroke-width: 0.75px;
+  opacity: 0.65;
+}
+
+/* The page's own search field: the one place to type ----------------- */
+.nt-search {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+.nt-search .sh-address {
+  height: 52px;
+  padding: 0 10px;
+  border-radius: calc(var(--radius-field) + 8px);
+  /* Seen only where the system draws its own colours and drops the shadow. */
+  border: 1px solid transparent;
+  background: var(--raised);
+  background-clip: padding-box;
+  box-shadow: var(--lift);
+}
+.nt-search .sh-address:is(:hover, [data-editing]) {
+  background: var(--raised);
+}
+.nt-search .sh-address[data-editing] {
+  box-shadow: var(--halo), var(--lift);
+}
+.nt-search .sh-address input {
+  font-size: var(--text-l);
+  text-align: left;
+}
+/* While the page has its own, the toolbar's field is only the words "New tab". */
+/* Twice over, to beat the fill each bar gives its own field. */
+.sh-address[data-receded][data-receded] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.sh-address[data-receded][data-receded]:hover {
+  background: var(--hover);
+}
+.sh-address[data-receded] input::placeholder {
+  color: var(--ink-3);
+}
+.sh-address[data-receded] > :not(input) {
+  visibility: hidden;
+}
+
+/* Favourite sites ---------------------------------------------------- */
+.nt-sites {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  overflow: auto;
+}
+.nt-sites li {
+  position: relative;
+  width: 88px;
+}
+.nt-site {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 4px 9px;
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.nt-site > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-site:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.sh-mark.nt-add {
+  background: none;
+  color: var(--ink-3);
+}
+.nt-more {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-s);
+  opacity: 0;
+}
+.nt-more:hover {
+  background: var(--press);
+}
+.nt-sites li:is(:hover, :focus-within) .nt-more {
+  opacity: 1;
+}
+
+/* Lists, tasks and the note ------------------------------------------ */
+.nt-list,
+.nt-tasks,
+.nt-notes,
+.nt-calendar,
+.nt-weather {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+}
+.nt-list > ul,
+.nt-tasks > ul {
+  flex: 1;
+  min-height: 0;
+  /* Rows reach past the heading, so their words line up with it. */
+  margin: 0 -8px;
+  overflow: auto;
+}
+.nt-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--ink-3);
+}
+.nt-empty .ui-button {
+  margin-left: -14px;
+}
+.nt-tasks li {
+  display: flex;
+  align-items: center;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius-s);
+}
+.nt-tasks li:hover {
+  background: var(--hover);
+}
+.nt-tasks li label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 30px;
+}
+.nt-tasks li label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nt-tasks li[data-done] span {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.nt-tasks li .ui-icon-button {
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+.nt-tasks li:is(:hover, :focus-within) .ui-icon-button {
+  opacity: 1;
+}
+.nt-add-task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-3);
+}
+.nt-add-task input,
+.nt-tasks .nt-head input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+}
+.nt-add-task input:focus-visible,
+.nt-tasks .nt-head input:focus-visible {
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
+  box-shadow: var(--halo);
+}
+
+.nt-notes textarea {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--field);
+  color: var(--ink);
+  font: var(--read);
+  resize: none;
+}
+.nt-notes textarea:focus-visible {
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
+  box-shadow: var(--halo);
+}
+.nt-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Calendar ------------------------------------------------------------ */
+.nt-calendar .nt-head h3 {
+  color: var(--ink);
+}
+.nt-calendar table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  table-layout: fixed;
+}
+.nt-calendar th {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.nt-calendar th,
+.nt-calendar td {
+  padding: 0;
+}
+.nt-calendar td {
+  height: min(40px, calc((100cqh - 60px) / 6));
+}
+.nt-calendar td span {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  font-size: var(--text-s);
+}
+.nt-calendar td[data-outside] {
+  color: var(--ink-3);
+  font-weight: 300;
+  opacity: 0.6;
+}
+.nt-calendar td[aria-current] span {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+/* Weather ------------------------------------------------------------- */
+.nt-weather {
+  overflow: auto;
+}
+.nt-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.nt-waiting h3,
+.nt-now h3 {
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.nt-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.nt-now p {
+  color: var(--ink-2);
+}
+.nt-now .nt-degrees {
+  color: var(--ink);
+  font: 300 48px / 1 var(--font-serif);
+  font-variant-numeric: tabular-nums;
+}
+.nt-feel,
+.nt-stale {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.nt-credit {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+.nt-credit:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
+.nt-days {
+  display: flex;
+  justify-content: space-between;
+  margin-top: auto;
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.nt-days li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+/* Fewer days rather than days squeezed together. */
+@container (max-width: 280px) {
+  .nt-days li:nth-child(n + 5) {
+    display: none;
+  }
+}
+.nt-days small {
+  color: var(--ink-3);
+  font-size: inherit;
+}
+.nt-places {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.nt-places form {
+  display: flex;
+  gap: 6px;
+}
+.nt-places input {
+  flex: 1;
+}
+.nt-places ul {
+  margin: 0 -8px;
+}
+.nt-problem {
+  color: var(--danger);
+  font-size: var(--text-s);
+}
+
+/* Focus timer --------------------------------------------------------- */
+.nt-timer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+}
+.nt-phase {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.nt-left {
+  font-family: var(--font-serif);
+  font-size: min(60px, 34cqh, 28cqw);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-weight: 300;
+  line-height: 1;
+}
+.nt-timer .nt-day-line {
+  align-self: center;
+  width: min(180px, 80%);
+}
+.nt-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Changing the page --------------------------------------------------- */
+.nt-customize {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 4;
+}
+/* Faint dots where the columns and rows meet. */
+.nt[data-editing] .nt-grid {
+  /* Room below to drag into. */
+  padding-bottom: calc(3 * (var(--cell) + var(--gap)));
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    color-mix(in srgb, var(--nt-ink) 34%, transparent) 1px,
+    transparent 1.6px
+  );
+  background-position: calc(var(--gap) / -2 - 1px) calc(var(--gap) / -2 - 1px);
+  background-size: calc((100% + var(--gap)) / 12) calc(var(--cell) + var(--gap));
+}
+.nt-handle {
+  position: absolute;
+  inset: -6px;
+  border-radius: var(--radius-panel);
+  corner-shape: var(--curve);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nt-ink) 24%, transparent);
+}
+.nt-handle[data-selected] {
+  box-shadow: inset 0 0 0 2px var(--nt-ink);
+}
+.nt-grab {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  corner-shape: inherit;
+  cursor: grab;
+  touch-action: none;
+}
+.nt-grab:active {
+  cursor: grabbing;
+}
+.nt-grab:focus-visible {
+  outline: 2px solid var(--nt-ink);
+  outline-offset: 1px;
+}
+.nt-tag,
+.nt-remove {
+  position: absolute;
+  top: -10px;
+  background: var(--float-fill);
+  box-shadow: var(--float-edge), var(--float-shadow-small);
+  color: var(--float-ink);
+}
+.nt-tag {
+  left: 12px;
+  padding: 2px 9px;
+  border-radius: var(--radius-s);
+  font-size: var(--text-s);
+  pointer-events: none;
+  opacity: 0;
+}
+.nt-cell:is(:hover, :focus-within) .nt-tag,
+.nt-handle[data-selected] .nt-tag {
+  opacity: 1;
+}
+.nt-remove.ui-icon-button {
+  right: -8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--float-ink);
+}
+.nt-remove.ui-icon-button:hover:enabled {
+  background: var(--float-fill);
+  color: var(--float-ink);
+  box-shadow: var(--float-edge), var(--float-shadow);
+}
+.nt-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 24px;
+  height: 24px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.nt-resize::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid var(--nt-ink);
+  border-bottom: 2px solid var(--nt-ink);
+  border-bottom-right-radius: 7px;
+}
+
+/* The tray: a small graphite instrument, here only while the page is changed. */
+.nt-tray {
+  --ink: var(--float-ink);
+  --ink-2: var(--float-ink-2);
+  --ink-3: var(--float-ink-2);
+  --line: var(--float-line);
+  --hover: var(--float-hover);
+  --press: var(--float-raised);
+  --selected: var(--float-raised);
+  --field: var(--float-hover);
+  --fill: var(--float-hover);
+  --fill-hover: var(--float-raised);
+  --fill-press: var(--float-raised);
+  --track: var(--float-hover);
+  --thumb: var(--float-raised);
+  --control-line: color-mix(in srgb, var(--float-ink) 55%, transparent);
+  --focus: var(--float-focus);
+  --typing: var(--float-focus);
+  --halo: 0 0 0 4px var(--float-hover);
+  --accent: var(--float-ink);
+  --accent-hover: var(--float-ink);
+  --accent-press: var(--float-ink-2);
+  --on-accent: var(--float-bottom);
+  --danger: #ff9a90;
+  position: absolute;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(344px, 100% - 24px);
+  max-height: calc(100% - 24px);
+  padding: 10px 12px 12px;
+  overflow: hidden;
+  border-radius: var(--radius-dialog);
+  corner-shape: var(--curve);
+  background: var(--float-fill);
+  box-shadow: var(--float-edge), var(--float-shadow);
+  color: var(--float-ink);
+  color-scheme: dark;
+  -webkit-backdrop-filter: var(--float-blur);
+  backdrop-filter: var(--float-blur);
+}
+.nt-tray[data-side="end"] {
+  right: 12px;
+}
+.nt-tray[data-side="start"] {
+  left: 12px;
+}
+/* Where there is room, the page moves over so nothing lies under the tray. */
+@container nt (min-width: 1100px) {
+  .nt[data-editing][data-tray="end"] .nt-scroll {
+    padding-right: 356px;
+  }
+  .nt[data-editing][data-tray="start"] .nt-scroll {
+    padding-left: 356px;
+  }
+}
+@container nt (max-width: 760px) {
+  .nt-tray {
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    width: auto;
+    max-height: 58%;
+  }
+  .nt[data-editing] .nt-wrap {
+    padding-bottom: 70vh;
+  }
+}
+.nt-tray > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nt-tray-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.nt-tray-title h2 {
+  margin: 0;
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.nt-tray-body {
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 2px 6px;
+  overflow: auto;
+}
+.nt-kinds li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+.nt-kinds li > span {
+  flex: 1;
+  /* In line with the names that carry a tick. */
+  padding-left: 32px;
+}
+.nt-kinds .nt-row {
+  flex: 1;
+  min-width: 0;
+}
+.nt-kinds .ui-button {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+.nt-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nt-tray .st-row {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-height: 40px;
+  padding: 2px 0;
+}
+.nt-tray .st-row + .st-row {
+  border-top: 0;
+}
+.nt-tray .ui-slider {
+  width: 148px;
+}
+.nt-options > .ui-button {
+  align-self: flex-start;
+}
+
+.nt-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px 2px;
+}
+.nt-preset,
+.nt-gradients label {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  text-align: center;
+}
+.nt-preset input,
+.nt-gradients input,
+.nt-swatch input,
+.nt-nine input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+.nt-thumb {
+  display: flex;
+  width: 100%;
+  height: 60px;
+  padding: 7px 4px;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--hover);
+  color: var(--ink);
+  container-type: size;
+  pointer-events: none;
+}
+.nt-thumb > .nt-face {
+  align-items: center;
+  margin: auto;
+}
+.nt-thumb .nt-face[data-preset="daylight"] {
+  width: 100%;
+}
+.nt-thumb .nt-ledger .nt-time {
+  font-size: 17px;
+}
+.nt-thumb .nt-ledger .nt-date {
+  margin-top: 2px;
+  font-size: 7px;
+}
+.nt-preset:has(:checked) .nt-thumb {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.nt-preset:has(:checked),
+.nt-gradients label:has(:checked) {
+  color: var(--ink);
+}
+.nt-preset:has(:focus-visible) .nt-thumb,
+.nt-gradients label:has(:focus-visible) span,
+.nt-swatch:has(:focus-visible),
+.nt-nine label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.nt-gradients {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 8px;
+  padding: 4px 2px;
+}
+.nt-gradients span {
+  width: 100%;
+  height: 46px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+}
+.nt-gradients label:has(:checked) span {
+  box-shadow:
+    0 0 0 2px var(--float-bottom),
+    0 0 0 3.5px var(--ink);
+}
+.nt-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px;
+}
+.nt-swatch {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px var(--control-line);
+}
+.nt-swatch[data-large] {
+  width: 32px;
+  height: 32px;
+}
+.nt-swatch[data-plain] {
+  background: linear-gradient(135deg, var(--ink) 50%, transparent 50%);
+}
+.nt-swatch:has(:checked) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.nt-colour {
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.nt-colour::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.nt-colour::-webkit-color-swatch {
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+}
+.nt-nine {
+  display: grid;
+  grid-template-columns: repeat(3, 24px);
+  gap: 3px;
+}
+.nt-nine label {
+  position: relative;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--hover);
+}
+.nt-nine label:has(:checked) {
+  background: var(--ink);
+}
+.nt-stops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+.nt-stops > span {
+  flex: 1;
+}
+.nt-save {
+  display: flex;
+  gap: 6px;
+}
+.nt-save input {
+  flex: 1;
+}
+.nt-layouts li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.nt-layouts li .nt-row,
+.nt-layouts li .nt-input {
+  flex: 1;
+  min-width: 0;
+}
+.nt-layouts .nt-row[aria-current] {
+  background: var(--selected);
+}
+
+@media (forced-colors: active) {
+  .nt-tray,
+  .nt-tag,
+  .nt-remove,
+  .nt-cell[data-fill] > .nt-widget {
+    border: 1px solid;
+  }
+  .nt-handle {
+    border: 1px dashed;
+  }
+  .nt-handle[data-selected] {
+    border: 2px solid Highlight;
+  }
+  .nt-search .sh-address[data-editing],
+  .nt-grab:focus-visible {
+    outline: 2px solid Highlight;
+  }
+  .nt-day-line {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+  .nt-day-line > i,
+  .nt-nine label:has(:checked) {
+    background: Highlight;
+  }
+  .nt-calendar td[aria-current] span {
+    outline: 2px solid Highlight;
+  }
+  .nt-swatch,
+  .nt-gradients span {
+    forced-color-adjust: none;
+  }
+}
+
+/* The rows in Settings take the full width, though they sit inside a section of the dialog. */
+.sh-settings section.st-group {
+  align-self: stretch;
+  align-items: stretch;
+  gap: 0;
+}

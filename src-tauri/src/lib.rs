@@ -8,6 +8,7 @@ pub mod frame;
 pub mod git;
 pub mod history;
 pub mod job;
+pub mod newtab;
 pub mod notes;
 pub mod prefs;
 pub mod preview;
@@ -255,6 +256,15 @@ pub fn run() {
             site::default_browser_open_settings,
             themes::theme_import,
             themes::theme_export,
+            newtab::newtab_locale,
+            newtab::newtab_closed,
+            newtab::newtab_list_read,
+            newtab::newtab_list_write,
+            newtab::newtab_picture_save,
+            newtab::newtab_picture_read,
+            newtab::newtab_picture_prune,
+            newtab::newtab_places,
+            newtab::newtab_weather,
             notes::covers::notebook_picture,
             notes::covers::notebook_set_picture,
             research::research_list,
@@ -300,6 +310,7 @@ pub fn run() {
                 None => app.path().app_local_data_dir()?,
             };
             std::fs::create_dir_all(&data)?;
+            app.manage(newtab::NewTabData::new(&data));
             let store = Store::open(&data.join("nagi.db"))?;
             agent::recover(&store)?;
             downloads::recover(&store)?;

@@ -15,12 +15,12 @@ import {
   showToast,
 } from "../../ui";
 import { conversation, newThread } from "../conversation";
+import { NewTab } from "../newtab";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { EdgeRail } from "./EdgeRail";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
-import { NewTab } from "./NewTab";
 import { goToLayout, previewProposal, showPage } from "./navigate";
 import {
   canSplit,
@@ -283,7 +283,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       {(shown) => (
         <Show
           when={p.id && shown() !== NEW_TAB}
-          fallback={<NewTab onNavigate={(text) => void props.shell.navigate(text, p.id)} />}
+          fallback={<NewTab shell={props.shell} tabId={p.id} />}
         >
           <props.panes.browser tabId={p.id as string} />
         </Show>

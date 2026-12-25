@@ -72,9 +72,9 @@ export const NEW_TAB: NewTabPrefs = {
     name: "Nagi",
     backdrop: BACKDROP,
     widgets: [
-      { id: "clock", kind: "clock", x: 3, y: 1, w: 6, h: 2, fill: 0, options: {} },
+      { id: "clock", kind: "clock", x: 2, y: 1, w: 8, h: 2, fill: 0, options: {} },
       { id: "search", kind: "search", x: 3, y: 3, w: 6, h: 1, fill: 0, options: {} },
-      { id: "sites", kind: "sites", x: 3, y: 4, w: 6, h: 2, fill: 0, options: {} },
+      { id: "sites", kind: "sites", x: 2, y: 4, w: 8, h: 2, fill: 0, options: {} },
     ],
   },
   saved: [],
@@ -84,8 +84,10 @@ function layout(saved: unknown, base: NewTabLayout): NewTabLayout {
   const from = fill(base, saved);
   const backdrop = fill(BACKDROP, from.backdrop);
   const picture = (saved as NewTabLayout | null)?.backdrop?.picture;
+  const seen = new Set<string>();
   return {
     ...from,
+    name: from.name.slice(0, 60),
     backdrop: {
       ...backdrop,
       kind: oneOf(["theme", "color", "gradient", "picture"], backdrop.kind, "theme"),
@@ -95,7 +97,13 @@ function layout(saved: unknown, base: NewTabLayout): NewTabLayout {
       brightness: within(0.3, 1.5, backdrop.brightness),
     },
     widgets: from.widgets
+      // One of each kind: they share their notes, tasks and timer.
       .filter((w) => w && typeof w.id === "string" && WIDGETS.includes(w.kind))
+      .filter((w) => {
+        if (seen.has(w.id) || seen.has(w.kind)) return false;
+        seen.add(w.id).add(w.kind);
+        return true;
+      })
       .map((w) => {
         const size = Math.round(within(1, 12, Number(w.w) || 1));
         return {

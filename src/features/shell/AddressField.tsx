@@ -13,6 +13,7 @@ import { runtime, settings, tabs, workspace } from "../../lib/app-state";
 import type { Tab, TabRuntime } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
+import { searchFieldFor } from "../newtab/search-field";
 import { bookmarks } from "./data";
 import { isHttps, isInsecure, isLoopbackHttp, NEW_TAB, siteName } from "./sites";
 import {
@@ -120,6 +121,8 @@ export function AddressField(props: {
   onSubmit: (text: string) => void;
   onSelectTab: (id: string) => void;
   onToggleBookmark: () => void;
+  /** The field on the new tab page, which is this one in another place. */
+  page?: boolean;
 }) {
   let field!: HTMLDivElement;
   let input!: HTMLInputElement;
@@ -178,9 +181,28 @@ export function AddressField(props: {
     else props.onSubmit(item.url);
   };
 
+  /** While the page under this bar has a search field, this one steps back for it. */
+  const beside = () =>
+    props.page || props.coming || isPage() ? undefined : searchFieldFor(props.tab?.id);
+  const handOver = (to: HTMLInputElement) => {
+    const text = editing() && typed() ? input.value : "";
+    input.blur();
+    to.focus();
+    if (!text) return;
+    to.value = text;
+    to.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  // A new tab that arrives takes what was already being typed for it.
+  createEffect(() => {
+    const to = beside();
+    if (to) queueMicrotask(() => document.activeElement === input && handOver(to));
+  });
+
   // Follow the page, but never replace what someone is typing.
   createEffect(() => {
-    const shown = editing() ? null : isPage() ? siteName(url()) : "";
+    // The field on the new tab page has no page to follow, and keeps its words.
+    const shown =
+      editing() || props.page ? null : isPage() ? siteName(url()) : beside() ? "New tab" : "";
     if (shown !== null) input.value = shown;
   });
   createEffect((before: string | undefined) => {
@@ -204,6 +226,7 @@ export function AddressField(props: {
       class="sh-address"
       data-editing={editing() ? "" : undefined}
       data-loading={props.runtime?.loading ? "" : undefined}
+      data-receded={beside() ? "" : undefined}
     >
       <span class="sh-address-lead">
         <Show when={isPage() && !editing()} fallback={<Icon name="search" size={14} />}>
@@ -234,23 +257,29 @@ export function AddressField(props: {
       </span>
       <input
         ref={input}
-        id="nagi-address"
+        id={props.page ? undefined : "nagi-address"}
         type="text"
         role="combobox"
-        aria-label="Address or search"
+        aria-label={props.page ? "Search the web or enter an address" : "Address or search"}
         aria-autocomplete="list"
         aria-expanded={open()}
         aria-controls={open() ? listId : undefined}
         aria-activedescendant={open() && highlight() >= 0 ? `${listId}-${highlight()}` : undefined}
-        placeholder="Search or enter an address"
+        placeholder={
+          props.page ? "Search the web or enter an address" : "Search or enter an address"
+        }
         spellcheck={false}
         autocomplete="off"
         title={isPage() ? url() : undefined}
         onFocus={() => {
+          const to = beside();
+          if (to) return handOver(to);
           setEditing(true);
-          input.value = full();
-          input.select();
-          setQuery(full());
+          if (!props.page) {
+            input.value = full();
+            input.select();
+          }
+          setQuery(input.value);
           closeList();
           void loadSources();
         }}
