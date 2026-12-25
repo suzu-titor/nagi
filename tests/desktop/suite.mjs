@@ -78,12 +78,13 @@ export function suite(name) {
      * Starts the app, ending one that is still running. `agent` puts the
      * simulated CLI on PATH; without it no agent is installed at all.
      */
-    async start({ agent = true } = {}) {
+    async start({ agent = true, args = [] } = {}) {
       await app?.kill();
       app = null;
       app = await launch({
         data,
         output,
+        args,
         path: agent ? `${simulatedCli}${delimiter}${bare}` : bare,
         env: {
           SIMULATED_AGENT_NODE: process.execPath,

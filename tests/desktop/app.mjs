@@ -84,18 +84,25 @@ process.on("exit", () => {
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
 
-/** Moves, photographs or closes the window of one process. */
-function windowDo(pid, action, out) {
-  const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"];
-  args.push("-File", windowScript, "-ProcessId", String(pid), "-Do", action);
-  if (out) args.push("-Out", out);
+/** Runs PowerShell and returns what it wrote. */
+export function powershell(args) {
   return new Promise((done, fail) => {
     const options = { timeout: 60_000, windowsHide: true };
-    const child = execFile("powershell", args, options, (error, _, stderr) =>
-      error ? fail(new Error(`Window ${action} failed: ${stderr || error.message}`)) : done(),
+    const all = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", ...args];
+    const child = execFile("powershell", all, options, (error, out, problem) =>
+      error ? fail(new Error(problem || error.message)) : done(out.trim()),
     );
     // Windows keeps hidden helpers on its slowest cores while it saves power.
     if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_ABOVE_NORMAL);
+  });
+}
+
+/** Moves, photographs or closes the window of one process. */
+async function windowDo(pid, action, out) {
+  const args = ["-File", windowScript, "-ProcessId", String(pid), "-Do", action];
+  if (out) args.push("-Out", out);
+  await powershell(args).catch((error) => {
+    throw new Error(`Window ${action} failed: ${error.message}`);
   });
 }
 
@@ -131,11 +138,20 @@ function released(data) {
  * @param options.data    disposable data folder (NAGI_DATA_DIR)
  * @param options.output  folder for logs and screenshots
  * @param options.path    PATH the app sees
+ * @param options.args    addresses to open, as Windows hands over a clicked link
  * @param options.env     further variables, inherited by the app's children
  * @param options.online  lets pages reach the internet
  * @param options.browser further WebView2 switches, such as a forced scale
  */
-export async function launch({ data, output, path, env = {}, online = false, browser = "" }) {
+export async function launch({
+  data,
+  output,
+  path,
+  args = [],
+  env = {},
+  online = false,
+  browser = "",
+}) {
   // Lets whoever shares this computer hold launches back, for example while
   // performance is being measured.
   const hold = process.env.NAGI_TEST_HOLD;
@@ -151,7 +167,7 @@ export async function launch({ data, output, path, env = {}, online = false, bro
   }
 
   const log = openSync(join(output, "app.log"), "a");
-  const child = spawn(exe, [], {
+  const child = spawn(exe, args, {
     env: environment(path, {
       ...env,
       NAGI_DATA_DIR: data,

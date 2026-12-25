@@ -195,7 +195,12 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function nextTurn(
   runs: AgentRun[],
   draft: ThreadDraft,
-  more: { continues?: string | null; reports?: ContextAttachment[] } = {},
+  more: {
+    continues?: string | null;
+    reports?: ContextAttachment[];
+    /** Whether Nagi may no longer read this site. What it read before stays here then. */
+    off?: (url: string) => boolean;
+  } = {},
 ): NextTurn {
   const continues = more.continues ?? null;
   const left = new Set(draft.left);
@@ -223,6 +228,7 @@ export function nextTurn(
     if (have.has(key) || left.has(key)) continue;
     // What a build was given, such as its brief, is still needed. Pages are not.
     if (isSource(item) && !withReading) continue;
+    if (isSource(item) && more.off?.(item.source.url)) continue;
     have.add(key);
     if (item.kind === "file") {
       files += 1;

@@ -13,23 +13,25 @@ screen for a moment, so it is run by hand.
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,reading,research,delegation,review,restart,upgrade,keyboard,failures}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,reading,research,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
-| File             | What it proves                                                                                                       | Simulated CLI     |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `journey.mjs`    | Article to summary, follow-up, note, Build draft, two concurrent helpers, partial accept, return and restart         | yes               |
-| `reading.mjs`    | Asking without Git or trust, typed questions, pages with every question, sites turned off, PDFs, citations, two tabs | yes               |
-| `research.mjs`   | Collecting pages and files, highlights, asking across sources, a cited summary, side by side, a brief, and a restart | yes               |
-| `delegation.mjs` | Simultaneous permission questions, cancelled helpers, one helper at a time, approving every change to a file         | yes               |
-| `review.mjs`     | Stale and overlapping changes, the project left alone                                                                | yes               |
-| `restart.mjs`    | A CLI that reports tools, noise, crashes, sign-out, a killed app, settled and archived conversations                 | yes               |
-| `upgrade.mjs`    | A copy of an old database keeps notes and runs (`NAGI_OLD_DB`, default `.local/fixtures/cycle1.db`)                  | no runs           |
-| `keyboard.mjs`   | Keyboard-only use and accessible names at two widths                                                                 | yes               |
-| `failures.mjs`   | Offline, a password prompt, refused addresses, no assistant, damaged data                                            | no runs           |
-| `frame.mjs`      | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                      | no runs           |
-| `check-cli.mjs`  | The simulated CLI itself. Needs no app                                                                               | it is the subject |
+| File                 | What it proves                                                                                                       | Simulated CLI     |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `journey.mjs`        | Article to summary, follow-up, note, Build draft, two concurrent helpers, partial accept, return and restart         | yes               |
+| `reading.mjs`        | Asking without Git or trust, typed questions, pages with every question, sites turned off, PDFs, citations, two tabs | yes               |
+| `research.mjs`       | Collecting pages and files, highlights, asking across sources, a cited summary, side by side, a brief, and a restart | yes               |
+| `delegation.mjs`     | Simultaneous permission questions, cancelled helpers, one helper at a time, approving every change to a file         | yes               |
+| `review.mjs`         | Stale and overlapping changes, the project left alone                                                                | yes               |
+| `restart.mjs`        | A CLI that reports tools, noise, crashes, sign-out, a killed app, settled and archived conversations                 | yes               |
+| `upgrade.mjs`        | A copy of an old database keeps notes and runs (`NAGI_OLD_DB`, default `.local/fixtures/cycle1.db`)                  | no runs           |
+| `keyboard.mjs`       | Keyboard-only use and accessible names at two widths                                                                 | yes               |
+| `failures.mjs`       | Offline, a password prompt, refused addresses, no assistant, damaged data                                            | no runs           |
+| `settings.mjs`       | Browsing settings take effect and are still there after a restart: search, history, downloads, permissions, keys     | no runs           |
+| `settings-looks.mjs` | Appearance, theme files through the real file dialog, AI choices, builds at once, citations and notebook rows        | yes               |
+| `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                      | no runs           |
+| `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                               | it is the subject |
 
 Selectors for the window around the conversation are in `ui.mjs`.
 

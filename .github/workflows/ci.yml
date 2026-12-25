@@ -52,7 +52,7 @@ jobs:
       # Drives the built app with a simulated agent, so no account is involved.
       # The installed copy is what people run, so that is what is tested.
       - name: Install, test, uninstall
-        timeout-minutes: 10
+        timeout-minutes: 25
         shell: pwsh
         run: |
           $setup = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
