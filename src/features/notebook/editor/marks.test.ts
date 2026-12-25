@@ -85,4 +85,22 @@ describe("quiet Markdown marks", () => {
     ]);
     expect(view.state.doc.toString()).toBe(SAMPLE);
   });
+
+  it("hangs a list line by its mark, the same with and without the caret", () => {
+    const view = mount("- one\n  - two\n1. three\nplain");
+    const items = () =>
+      [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].map((el) => [
+        el.classList.contains("nb-item") ? el.style.getPropertyValue("--in") : null,
+        el.querySelector(".nb-bullet, .nb-mark")?.textContent ?? null,
+      ]);
+    expect(items()).toEqual([
+      ["0", "•"],
+      ["2", "•"],
+      ["0", "1."],
+      [null, null],
+    ]);
+    view.focus();
+    view.dispatch({ selection: { anchor: 2 } });
+    expect(items()[0]).toEqual(["0", "-"]);
+  });
 });

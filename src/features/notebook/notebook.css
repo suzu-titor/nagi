@@ -247,9 +247,25 @@
   font-family: var(--font-code);
   font-variant-ligatures: none;
 }
-.nb-bullet {
+/*
+ * The same 20px as a list in the reading view, made of the mark and the space after it.
+ * A nested list keeps its own spaces in front.
+ */
+.nb-editor .nb-item {
+  --hang: calc(20px + var(--in) * 0.28em);
+  padding-left: var(--hang);
+  text-indent: calc(var(--hang) * -1);
+}
+.nb-item > * {
+  text-indent: 0;
+}
+:is(.nb-bullet, .nb-mark) {
   display: inline-block;
+  min-width: calc(20px - 0.28em);
   color: var(--ink-3);
+  text-align: center;
+}
+.nb-bullet {
   font-weight: 600;
 }
 .nb-link {

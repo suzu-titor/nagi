@@ -162,6 +162,11 @@ const LAST_WORD = /[^\s[]{0,24}(?:\[\^[a-z0-9]{6,12}\])*$/;
 
 const quote = Decoration.line({ class: "nb-quote" });
 const code = Decoration.line({ class: "nb-code" });
+/** A list line, whose second row starts under its first word. Knows the spaces before its mark. */
+const item = (spaces: number) =>
+  Decoration.line({ class: "nb-item", attributes: { style: `--in: ${spaces}` } });
+/** As wide as the bullet that takes its place, so nothing moves when the caret comes. */
+const listMark = Decoration.mark({ class: "nb-mark" });
 const hidden = Decoration.replace({});
 
 class Bullet extends WidgetType {
@@ -202,6 +207,12 @@ function quietMarks(view: EditorView): DecorationSet {
       to,
       enter: (node) => {
         const line = doc.lineAt(node.from);
+        if (node.name === "ListMark") {
+          const dash = /^[-*+]$/.test(doc.sliceString(node.from, node.to));
+          const deco = dash && !active.has(line.number) ? bullet : listMark;
+          found.push({ from: node.from, to: node.to, deco });
+          return false;
+        }
         if (active.has(line.number)) return true;
         if (node.name === "HeaderMark" && node.node.parent?.name.startsWith("ATXHeading")) {
           const leading = doc.sliceString(line.from, node.from).trim() === "";
@@ -223,13 +234,6 @@ function quietMarks(view: EditorView): DecorationSet {
         }
         if (node.name === "CodeMark" && node.node.parent?.name === "InlineCode") {
           found.push({ from: node.from, to: node.to, deco: hidden });
-          return false;
-        }
-        if (node.name === "ListMark") {
-          const raw = doc.sliceString(node.from, node.to);
-          if (raw === "-" || raw === "*" || raw === "+") {
-            found.push({ from: node.from, to: node.to, deco: bullet });
-          }
           return false;
         }
         if (node.name === "QuoteMark") {
@@ -273,6 +277,15 @@ function lines(view: EditorView): DecorationSet {
       from,
       to,
       enter: (node) => {
+        if (node.name === "ListMark") {
+          const line = doc.lineAt(node.from);
+          const before = doc.sliceString(line.from, node.from);
+          // A list inside a list on one line, "- - a", hangs from the first mark.
+          if (!before.trim()) {
+            out.push(item(before.replaceAll("\t", "    ").length).range(line.from));
+          }
+          return false;
+        }
         const kind = node.name === "Blockquote" ? quote : node.name === "FencedCode" ? code : null;
         if (!kind) return true;
         const last = doc.lineAt(Math.min(node.to, to)).number;
