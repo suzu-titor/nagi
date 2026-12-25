@@ -136,6 +136,7 @@ pub fn workspace_forget(
     // Asked again with the database held, so that no run slips in.
     crate::agent::require_idle(&agents, &id)?;
     conn.execute("DELETE FROM workspaces WHERE id=?", [id])?;
+    crate::notes::sweep(&store, &conn);
     Ok(())
 }
 #[tauri::command(async)]
@@ -259,27 +260,29 @@ fn valid_session(v: &Value) -> bool {
                 })
         })
 }
+/// Checks what the core itself reads. The interface completes and repairs the rest
+/// (`src/lib/settings.ts`), so a new preference needs no change here.
 fn valid_settings(v: &Value) -> bool {
-    matches!(v["theme"].as_str(), Some("system" | "light" | "dark"))
-        && matches!(v["greeting"].as_str(), Some("plain" | "sky"))
-        && v["reduceTransparency"].is_boolean()
-        && v["showClock"].is_boolean()
+    let sites = |key: &str| {
+        v[key].as_array().is_some_and(|a| {
+            a.iter().all(|item| {
+                strings(item, &["id", "title"])
+                    && item["url"]
+                        .as_str()
+                        .is_some_and(|s| crate::browser::web_url(s).is_ok())
+            })
+        })
+    };
+    v.is_object()
+        && matches!(v["theme"].as_str(), Some("system" | "light" | "dark"))
         && v["searchUrl"]
             .as_str()
             .is_some_and(|s| crate::browser::web_url(s).is_ok())
         && v["suspendAfterMinutes"]
             .as_u64()
             .is_some_and(|m| m <= 525600)
-        && ["shortcuts", "pinnedSites"].iter().all(|k| {
-            v[*k].as_array().is_some_and(|a| {
-                a.iter().all(|item| {
-                    strings(item, &["id", "title"])
-                        && item["url"]
-                            .as_str()
-                            .is_some_and(|s| crate::browser::web_url(s).is_ok())
-                })
-            })
-        })
+        && sites("shortcuts")
+        && sites("pinnedSites")
 }
 const SESSION_LIMIT: usize = 32 * 1024 * 1024;
 const SETTINGS_LIMIT: usize = 1024 * 1024;
@@ -364,13 +367,20 @@ pub fn settings_load(store: State<'_, Store>) -> Result<Value> {
     preferences(&store)
 }
 #[tauri::command(async)]
-pub fn settings_save(store: State<'_, Store>, settings: Value) -> Result<()> {
+pub fn settings_save(
+    app: AppHandle,
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+    settings: Value,
+) -> Result<()> {
     let raw = settings.to_string();
     validate(raw.as_bytes(), false)?;
     store.conn().execute(
         "INSERT OR REPLACE INTO settings VALUES('preferences',?)",
         [raw],
     )?;
+    crate::prefs::apply(&app, &store, &settings);
+    agents.follow(&settings);
     Ok(())
 }
 #[cfg(test)]

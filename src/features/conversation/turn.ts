@@ -27,6 +27,9 @@ export const contextKey = (item: ContextAttachment) => `${item.kind}:${item.id}`
 /** In `left`, this starts the next build from the project instead of the undecided changes. */
 export const copyKey = (runId: string) => `copy:${runId}`;
 
+/** In `left`, this and a page's address keep the page beside the conversation off this message. */
+export const OFF = "off:";
+
 export const isSource = (
   item: ContextAttachment,
 ): item is Extract<ContextAttachment, { kind: "page" | "selection" }> =>
@@ -51,9 +54,13 @@ const plainIds = (text: string) => text.replace(/\[(S\d+\.p\d+)/g, "($1");
 /** Titles and addresses stay on the line Nagi puts them on. */
 const oneLine = (text: string) => plainIds(text.replace(/\s+/g, " ").trim());
 
-function sourceLine(source: NoteSource): string {
-  return `Source: ${oneLine(source.title) || "Untitled page"} <${oneLine(source.url)}>`;
-}
+/** Text that Research kept from a file or a notebook page. Its address means nothing outside Nagi. */
+export const isKept = (url: string) => url.startsWith("nagi:source/");
+const named = ({ title, url }: Pick<NoteSource, "title" | "url">, none = "") => {
+  const name = oneLine(title) || none;
+  return isKept(url) ? name : `${name} <${oneLine(url)}>`;
+};
+const sourceLine = (source: NoteSource) => `Source: ${named(source, "Untitled page")}`;
 
 /** The exact text one attachment contributes. */
 export function contextText(item: ContextAttachment): string {
@@ -72,20 +79,25 @@ export function contextHead(item: ContextAttachment): string[] {
     case "page":
     case "selection": {
       const lines = [
-        item.kind === "page" ? "Kind: web page" : "Kind: passage selected on a web page",
+        isKept(item.source.url)
+          ? "Kind: text the user kept from a file or a note"
+          : item.kind === "page"
+            ? "Kind: web page"
+            : "Kind: passage selected on a web page",
         sourceLine(item.source),
         `Captured: ${new Date(item.source.capturedAt).toISOString()}`,
       ];
-      if (item.omitted.truncated) lines.push("Only the first part of the page is included.");
+      const { truncated, scans, transcript } = item.omitted;
+      if (truncated) lines.push("Only the first part of the page is included.");
+      if (scans) lines.push(`${scans} of its pages are pictures, and their text is not included.`);
+      if (transcript) lines.push("This is a video. What is said in it is not included.");
       return lines;
     }
     case "note":
       return [
         item.part ? "Kind: selected part of the user's note" : "Kind: the user's note",
         `Title: ${oneLine(item.title)}`,
-        ...item.sources.map(
-          (s) => `Cited in it as [^${s.id}]: ${oneLine(s.title)} <${oneLine(s.url)}>`,
-        ),
+        ...item.sources.map((s) => `Cited in it as [^${s.id}]: ${named(s)}`),
       ];
     case "file":
       return [
@@ -183,7 +195,12 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function nextTurn(
   runs: AgentRun[],
   draft: ThreadDraft,
-  more: { continues?: string | null; reports?: ContextAttachment[] } = {},
+  more: {
+    continues?: string | null;
+    reports?: ContextAttachment[];
+    /** Whether Nagi may no longer read this site. What it read before stays here then. */
+    off?: (url: string) => boolean;
+  } = {},
 ): NextTurn {
   const continues = more.continues ?? null;
   const left = new Set(draft.left);
@@ -211,6 +228,7 @@ export function nextTurn(
     if (have.has(key) || left.has(key)) continue;
     // What a build was given, such as its brief, is still needed. Pages are not.
     if (isSource(item) && !withReading) continue;
+    if (isSource(item) && more.off?.(item.source.url)) continue;
     have.add(key);
     if (item.kind === "file") {
       files += 1;

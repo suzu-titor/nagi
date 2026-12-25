@@ -1,2 +1,2 @@
-export { BrowserPane } from "./BrowserPane";
+export { BrowserPane, type Surface } from "./BrowserPane";
 export * from "./tab-actions";

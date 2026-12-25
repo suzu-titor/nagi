@@ -28,6 +28,10 @@ export interface ShellPanes {
   /** These stay mounted, hidden, once opened, so a running task keeps its output. */
   notebook: Component<NotebookPaneProps>;
   conversation: Component<ConversationPaneProps>;
+  /** Research's home, a source or a comparison, where the page would be. */
+  research: Component<{ onBuild: () => void }>;
+  /** Research's own part of the sidebar. */
+  researchList: Component;
   changes: Component;
   files: Component;
   editor: Component;
@@ -38,7 +42,8 @@ export interface ShellActions {
   /** Creates a tab and makes it active. Opens the new tab page without a url. */
   newTab: (url?: string) => Work;
   closeTab: (id: string) => Work;
-  reopenTab: () => Work;
+  /** The tab closed last, or the one with this id. */
+  reopenTab: (id?: string) => Work;
   /** Makes a tab the active one. The shell handles the second pane itself. */
   selectTab: (id: string) => Work;
   /** Typed text: an address or words to search for. */

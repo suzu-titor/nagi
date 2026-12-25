@@ -2,7 +2,8 @@
 // src/features/conversation. Those under "shell and notebook" are the ones to
 // correct first if the window around it changes.
 import assert from "node:assert/strict";
-import { until } from "./app.mjs";
+import { join } from "node:path";
+import { powershell, until } from "./app.mjs";
 
 /** Everything here takes a running suite, so it keeps working across restarts. */
 export function screen(run) {
@@ -36,6 +37,11 @@ export function screen(run) {
     modeChoice,
     send: () => button("Send", composer()),
     stop: () => button("Stop", composer()),
+    /** The line that says what goes along of the page beside the conversation. */
+    pageLine: () => composer().getByRole("group", { name: "Page beside this message" }),
+    /** That line, once the page is part of the message. */
+    pageAdded: () => composer().locator('.cv-page[data-state="goes"]'),
+    /** Everything else that goes along. */
     context: () => page().getByRole("list", { name: "Goes with this message" }),
     sources: () => region("Sources").last(),
     marker: (n) =>
@@ -56,11 +62,34 @@ export function screen(run) {
       sent = text.trim();
       await self.send().click();
     },
+    /** The list of all conversations, in Build. */
+    rail: () => page().getByRole("navigation", { name: "Conversations" }),
+    railRow: (title, within = self.rail()) =>
+      within.getByRole("button", { name: title, exact: true }),
+    /** What a screen reader hears after the name of a row. */
+    async railSays(title) {
+      const id = await self.railRow(title).getAttribute("aria-describedby");
+      return page().evaluate((id) => document.getElementById(id)?.textContent, id);
+    },
+    /** Something from the menu of a conversation in the rail. */
+    async railDo(title, what) {
+      await self.railRow(title).click({ button: "right" });
+      await self.menu(what).click();
+    },
     /** Adds the page beside the conversation to the next message. */
     async addPage(what = "The whole page") {
       await self.add().click();
       await self.menu(what).click();
-      await self.context().waitFor();
+      const added = what.startsWith("Selected") ? / selected words$/ : /^Whole page,/;
+      await self.pageLine().getByText(added).waitFor();
+    },
+    /** What Nagi may do with pages of the site that is open, from the page's line. */
+    async allow(what) {
+      await self
+        .pageLine()
+        .getByRole("button", { name: /^What Nagi may read/ })
+        .click();
+      await page().getByRole("menuitemradio", { name: what, exact: true }).click();
     },
     /** The newest run of the open conversation that is new here, once it is in `state`. */
     async lastRun(workspaceId, state = "done") {
@@ -85,6 +114,82 @@ export function screen(run) {
       return run.app.invoke("thread_open", { workspaceId, threadId: session.threadId });
     },
 
+    /**
+     * Answers the Windows file dialog that is about to open: with `file` it takes
+     * that path, without one it is cancelled. Returns the dialog's title.
+     */
+    answerDialog(file) {
+      const args = ["-File", join(import.meta.dirname, "dialog.ps1")];
+      args.push("-ProcessId", String(run.app.child.pid), ...(file ? ["-File", file] : []));
+      return powershell(args);
+    },
+
+    // ----- settings -------------------------------------------------------
+    settingsScreen: () => page().getByRole("dialog", { name: "Settings" }),
+    /** Opens Settings at a category, from anywhere. Returns what that category holds. */
+    async settings(category) {
+      if (!(await self.settingsScreen().isVisible())) await page().keyboard.press("Control+,");
+      await page()
+        .getByRole("navigation", { name: "Settings categories" })
+        .getByRole("button", { name: category, exact: true })
+        .click();
+      return self.settingsScreen().getByRole("region", { name: category, exact: true });
+    },
+    async closeSettings() {
+      const screen = self.settingsScreen();
+      if (await screen.isVisible()) await button("Close settings", screen).click();
+      await screen.waitFor({ state: "detached" });
+    },
+    async setSwitch(category, name, on) {
+      const shown = await self.settings(category);
+      await shown.getByRole("switch", { name, exact: true }).setChecked(on);
+    },
+    async choose(category, name, option) {
+      const shown = await self.settings(category);
+      await shown.getByRole("combobox", { name, exact: true }).selectOption({ label: option });
+    },
+    async pick(category, group, option) {
+      const shown = await self.settings(category);
+      await shown
+        .getByRole("radiogroup", { name: group })
+        .getByRole("radio", { name: option, exact: true })
+        .click();
+    },
+    /** Every choice on show in every category, as a person would read it. */
+    async choices() {
+      const all = {};
+      const names = await page()
+        .getByRole("navigation", { name: "Settings categories" })
+        .getByRole("button")
+        .allTextContents();
+      for (const category of names) {
+        const shown = await self.settings(category);
+        all[category] = await shown.evaluate((root) =>
+          [
+            ...root.querySelectorAll(
+              "select, input[type=checkbox], input[type=range], [role=radio]",
+            ),
+          ]
+            .map((control) => {
+              const group = control.closest("[role=radiogroup]")?.getAttribute("aria-label");
+              const own =
+                control.getAttribute("aria-label") ??
+                control.labels?.[0]?.textContent ??
+                control.textContent.trim();
+              const value =
+                control.type === "checkbox"
+                  ? control.checked
+                  : control.type === "range"
+                    ? control.value
+                    : (control.selectedOptions?.[0]?.text ?? control.getAttribute("aria-checked"));
+              return `${group ? `${group}: ` : ""}${own} = ${value}`;
+            })
+            .sort(),
+        );
+      }
+      return all;
+    },
+
     // ----- shell and notebook ---------------------------------------------
     async openSample() {
       await button("Try a sample project").click();
@@ -105,7 +210,8 @@ export function screen(run) {
     address: () => page().locator("#nagi-address"),
     async go(url) {
       await self.address().fill(url);
-      await page().keyboard.press("Enter");
+      // In the field itself: a new conversation may take the keyboard a moment later.
+      await self.address().press("Enter");
       const web = await run.app.page((p) => p.url() === url, url);
       await web.waitForLoadState();
       return web;

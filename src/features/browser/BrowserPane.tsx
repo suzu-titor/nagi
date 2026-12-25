@@ -1,9 +1,34 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, Show } from "solid-js";
 import { overlays, runtime } from "../../lib/app-state";
+import type { Bounds } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button } from "../../ui";
 import { settling } from "../../ui/motion";
 import "./browser.css";
+import { roundPage, sheetAround } from "./corners";
+
+/** The native page a pane places: a tab's unless told otherwise. */
+export interface Surface {
+  show: (id: string, bounds: Bounds) => Promise<unknown>;
+  move: (id: string, bounds: Bounds) => Promise<unknown>;
+  hide: (id: string) => Promise<unknown>;
+  snapshot: (id: string) => Promise<string | null>;
+  reload: (id: string) => Promise<unknown>;
+  page: (
+    id: string,
+  ) =>
+    | { url: string; error?: { code: string; message: string } | null; ready?: boolean }
+    | undefined;
+}
+
+const TAB: Surface = {
+  show: (id, bounds) => call("browser_show", { id, bounds }),
+  move: (id, bounds) => call("browser_set_bounds", { id, bounds }),
+  hide: (id) => call("browser_hide", { id }),
+  snapshot: (id) => call("browser_snapshot", { id }),
+  reload: (id) => call("browser_reload", { id }),
+  page: (id) => runtime[id],
+};
 
 // Keep a previous mount's delayed hide ahead of a replacement mount's show.
 const pending = new Map<string, Promise<void>>();
@@ -42,19 +67,26 @@ function problem(code: string, url: string, message: string): [title: string, te
       return ["This page didn't load", message];
   }
 }
-export function BrowserPane(props: { tabId: string }) {
+export function BrowserPane(props: {
+  tabId: string;
+  surface?: Surface;
+  /** Lies under the page, for while there is none to see yet. */
+  children?: JSX.Element;
+}) {
   let pane!: HTMLDivElement;
+  const surface = () => props.surface ?? TAB;
   const [snapshot, setSnapshot] = createSignal<string | null>(null);
   const [failure, setFailure] = createSignal<string>();
   const [attempt, setAttempt] = createSignal(0);
   const error = () => {
-    const page = runtime[props.tabId];
+    const page = surface().page(props.tabId);
     if (page?.error) return problem(page.error.code, page.url, page.error.message);
     const message = failure();
     return message ? problem("", "", message) : undefined;
   };
   createEffect(() => {
     const id = props.tabId;
+    const own = surface();
     attempt();
     setFailure(undefined);
     setSnapshot(null);
@@ -75,7 +107,11 @@ export function BrowserPane(props: { tabId: string }) {
       const covered = overlays() > 0;
       const show =
         !covered && !document.hidden && !error() && width >= 1 && height >= 1 && x >= 0 && y >= 0;
-      const key = [x, y, width, height, devicePixelRatio].join(",");
+      const sheet = show ? sheetAround(pane) : null;
+      // A page that has just become ready is asked to its place again.
+      const { ready } = own.page(id) ?? {};
+      const at = [x, y, width, height, devicePixelRatio, ready, JSON.stringify(sheet)];
+      const key = at.join(",");
       if (show === visible && (!show || last === key)) return;
       // A panel is still on its way out: the page grows once it has gone.
       if (show && visible && settling()) return;
@@ -84,15 +120,14 @@ export function BrowserPane(props: { tabId: string }) {
         if (disposed) return;
         if (!show) {
           if (covered) {
-            const png = await call("browser_snapshot", { id }).catch(() => null);
+            const png = await own.snapshot(id).catch(() => null);
             if (!disposed) setSnapshot(png);
           }
-          await call("browser_hide", { id });
+          await roundPage(id, null);
+          await own.hide(id);
         } else {
-          await call(visible ? "browser_set_bounds" : "browser_show", {
-            id,
-            bounds: { x, y, width, height },
-          });
+          await (visible ? own.move : own.show)(id, { x, y, width, height });
+          await roundPage(id, sheet);
           if (!disposed) setSnapshot(null);
         }
         visible = show;
@@ -120,14 +155,19 @@ export function BrowserPane(props: { tabId: string }) {
       overlays();
       settling();
       error();
+      own.page(id)?.ready;
       wake();
     });
+    // A change of theme or corners moves nothing, but the page's corners follow it.
+    const themed = new MutationObserver(wake);
+    themed.observe(document.documentElement, { attributes: true });
     // A slow safety net for moves that no event reports.
     const timer = setInterval(wake, 500);
     const visibility = () => {
       if (document.hidden) {
         void queue(id, async () => {
-          await call("browser_hide", { id });
+          await roundPage(id, null);
+          await own.hide(id);
           visible = false;
         }).catch(() => {});
       }
@@ -140,18 +180,20 @@ export function BrowserPane(props: { tabId: string }) {
       cancelAnimationFrame(frame);
       clearInterval(timer);
       observer.disconnect();
+      themed.disconnect();
       window.removeEventListener("resize", wake);
       document.removeEventListener("transitionend", wake);
       document.removeEventListener("visibilitychange", visibility);
       void queue(id, async () => {
-        await call("browser_hide", { id });
+        await roundPage(id, null);
+        await own.hide(id);
       }).catch(() => {});
     });
   });
   async function retry() {
     const id = props.tabId;
     try {
-      if (runtime[id]?.error) await call("browser_reload", { id });
+      if (surface().page(id)?.error) await surface().reload(id);
       setAttempt((n) => n + 1);
     } catch (e) {
       setFailure(plain(e));
@@ -159,6 +201,7 @@ export function BrowserPane(props: { tabId: string }) {
   }
   return (
     <div ref={pane} class="browser-pane">
+      <Show when={!error() && !snapshot()}>{props.children}</Show>
       <Show when={!error() && snapshot()}>{(src) => <img src={src()} alt="" />}</Show>
       <Show when={error()}>
         {(said) => (

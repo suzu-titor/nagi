@@ -12,6 +12,7 @@ import {
 } from "../../lib/app-state";
 import type { Tab } from "../../lib/contracts";
 import { AppError, call, on } from "../../lib/ipc";
+import { keywordSearch, SEARCH } from "../../lib/prefs/search";
 
 export function selectTab(id: string) {
   if (!tabs.some((t) => t.id === id)) return;
@@ -30,9 +31,9 @@ export async function newTab(url = "nagi:newtab") {
   const workspaceId = workspace()?.id;
   if (workspaceId) return add(await call("tab_create", { workspaceId, url }));
 }
-export async function reopenTab() {
+export async function reopenTab(id?: string) {
   const workspaceId = workspace()?.id;
-  if (workspaceId) return add(await call("tab_reopen", { workspaceId }));
+  if (workspaceId) return add(await call("tab_reopen", { workspaceId, id }));
 }
 export async function closeTab(id: string | null = session.activeTabId) {
   if (!id) return;
@@ -74,7 +75,9 @@ export function address(text: string, template: string) {
   return /%s|\{query\}/.test(template) ? template.replace(/%s|\{query\}/, query) : template + query;
 }
 export async function navigateInput(text: string, id: string | null = session.activeTabId) {
-  const url = address(text, settings()?.searchUrl ?? "https://duckduckgo.com/?q=%s");
+  const url =
+    keywordSearch(settings()?.search ?? SEARCH, text) ??
+    address(text, settings()?.searchUrl ?? "https://duckduckgo.com/?q=%s");
   if (!url) return;
   if (!id || !tabs.some((t) => t.id === id)) {
     await newTab(url);

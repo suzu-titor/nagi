@@ -70,10 +70,12 @@ the first start after a reboot will be slower.
 - An agent's copy leaves out ignored files (including installed dependencies),
   submodule contents, and new files that are locked, over 5 MB or look like
   secrets, such as `.env` or `credentials.json`.
-- Asking questions and delegating to helpers need Claude Code, which is tested
-  with a real account. Codex can only run builds. It runs commands in a sandbox
-  of its own without asking you first, and has not been tested against the real
-  service.
+- Asking questions needs Claude Code or Grok, and leading helpers needs Claude
+  Code. Codex can only run builds. It runs commands in a sandbox of its own
+  without asking you first, and has not been tested against the real service.
+  Kimi Code cannot be used yet.
+- Apps in the side rail are ordinary websites. One that needs something WebView2
+  lacks, such as a sign-in that refuses embedded browsers, will not work.
 - A conversation holds up to 200 messages. After that you start a new one.
 - A sleeping tab with back and forward history, typed text or embedded frames
   keeps its memory.

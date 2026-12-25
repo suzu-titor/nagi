@@ -14,13 +14,14 @@ import {
   Splitter,
   showToast,
 } from "../../ui";
-import { conversation, newThread } from "../conversation";
-import { AddressField } from "./AddressField";
+import { apps, setShown } from "../apps";
+import { conversation } from "../conversation";
+import { NewTab } from "../newtab";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
+import { EdgeRail } from "./EdgeRail";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
-import { NewTab } from "./NewTab";
 import { goToLayout, previewProposal, showPage } from "./navigate";
 import {
   canSplit,
@@ -35,22 +36,35 @@ import {
 } from "./panels";
 import { Keep, useSize } from "./parts";
 import { Sidebar } from "./Sidebar";
+import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
+import { TabStrip } from "./TabList";
+import { Toolbar } from "./Toolbar";
 import { tabTitle } from "./tab-title";
 import type { ShellPanes } from "./types";
 import {
+  arrangement,
   focusedSide,
   focusedTabId,
   type NarrowPane,
   narrowPane,
+  peek,
   setFocusedSide,
   setNarrowPane,
+  setPeek,
+  setSidePanel,
+  sidePanel,
+  studying,
+  uncoverPage,
 } from "./view";
+import { pageFullscreen } from "./window-frame";
 import { isBrowsing } from "./workspaces";
 
 const DEFAULTS = defaultSession().panels;
 /** From this width the tabs and a side panel fit beside a page. */
 const BOTH_SIDES = 1100;
+/** A kept text reflows and its list is half the work, so Research holds on to both for longer. */
+const BOTH_SIDES_READING = 940;
 const PANEL_NAMES = { notebook: "Notebook", agent: "Ask Nagi" } as const;
 
 /** Browse and Research: the toolbar, tabs, the page and whatever sits beside it. */
@@ -60,10 +74,17 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   const panels = () => props.shell.panels();
   const narrow = () => size().width < NARROW;
   const layout = () => session.layout;
+  const side = () => arrangement().sidebar;
+  const mirrored = () => side() === "right";
+  /** A compact sidebar takes no room: it comes out over the page when asked. */
+  const compact = () => arrangement().compact && !narrow();
+  const tabsAbove = () => arrangement().tabs === "top" && !narrow();
+  /** Halves of a split one above the other, not side by side. */
+  const rows = () => arrangement().split === "rows" && !narrow();
 
   const rightPanel = createMemo<RightPanel>(() => {
     if (!props.shown) return null;
-    if (!narrow()) return panels().rightPanel;
+    if (!narrow()) return sidePanel();
     const open = narrowPane();
     return open === "notebook" || open === "agent" ? open : null;
   });
@@ -71,13 +92,18 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
    * A small window has room for the page and one side. The tabs step aside while
    * a panel is open, and come back with it closed or when asked for.
    */
-  const tight = () => !narrow() && !!rightPanel() && size().width < BOTH_SIDES;
+  const reading = () => studying() && session.research.id !== null;
+  const tight = () =>
+    !narrow() && !!rightPanel() && size().width < (reading() ? BOTH_SIDES_READING : BOTH_SIDES);
   const [railAnyway, setRailAnyway] = createSignal(false);
   createEffect(() => {
     if (!tight()) setRailAnyway(false);
   });
   const railOpen = () => panels().railOpen && (!tight() || railAnyway());
-  const showRail = () => props.shown && (narrow() ? narrowPane() === "tabs" : railOpen());
+  const showRail = () =>
+    props.shown && (narrow() ? narrowPane() === "tabs" : !compact() && railOpen());
+  /** The sidebar's share of the width. A compact one only ever lies over it. */
+  const railWidth = () => (compact() ? 0 : panels().rail);
   props.shell.rail.isOpen = railOpen;
   props.shell.side.shown = rightPanel;
   props.shell.rail.toggle = () => {
@@ -95,26 +121,38 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     (!narrow() || narrowPane() === "document" || narrowPane() === "tool");
 
   const columns = createMemo(() =>
-    fitColumns(size().width, railOpen() ? panels().rail : 0, rightPanel() ? panels().right : 0),
+    fitColumns(size().width, railOpen() ? railWidth() : 0, rightPanel() ? panels().right : 0),
   );
   const documentWidth = () => {
     if (narrow()) return size().width;
     const { rail, right } = columns();
-    return size().width - rail - right - (rail ? GUTTER : 0) - (right ? GUTTER : 0);
+    const gutters = (rail || compact() ? GUTTER : 0) + (right ? GUTTER : 0);
+    return size().width - rail - right - gutters;
   };
+  /** The length a split divides. */
+  const documentLength = () => (rows() ? size().height : documentWidth());
   let aside!: HTMLElement;
   const slides = () => props.shown && !narrow();
   panelMotion({
     open: () => !!showRail(),
     active: slides,
     el: () => body?.querySelector<HTMLElement>(":scope > .sb"),
-    edge: "left",
+    get edge() {
+      return side();
+    },
   });
-  panelMotion({ open: () => !!rightPanel(), active: slides, el: () => aside, edge: "right" });
+  panelMotion({
+    open: () => !!rightPanel(),
+    active: slides,
+    el: () => aside,
+    get edge() {
+      return mirrored() ? ("left" as const) : ("right" as const);
+    },
+  });
 
   const splitOn = () => session.splitTabId !== null;
-  const showSplit = () => splitOn() && !narrow() && canSplit(documentWidth());
-  const split = () => fitSplit(documentWidth(), panels().split);
+  const showSplit = () => splitOn() && !narrow() && canSplit(documentLength());
+  const split = () => fitSplit(documentLength(), panels().split);
 
   const conversationTitle = () => conversation.open?.thread.title ?? "New conversation";
   /** The page a question would be about, if one is on screen. */
@@ -138,12 +176,20 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     setFocusedSide("main");
   };
   const toggleSplit = async () => {
+    if (studying()) {
+      uncoverPage();
+      if (splitOn()) return;
+    }
     if (splitOn()) {
       closeSplit();
       return;
     }
-    if (narrow() || !canSplit(documentWidth())) {
-      showToast("Not enough room to split. Widen the window or close a side panel.");
+    if (narrow() || !canSplit(documentLength())) {
+      showToast(
+        rows()
+          ? "Not enough room to split. Make the window taller."
+          : "Not enough room to split. Widen the window or close a side panel.",
+      );
       return;
     }
     const main = session.activeTabId;
@@ -166,11 +212,11 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
 
   const togglePanel = (next: Exclude<RightPanel, null>) => {
     if (narrow()) setNarrowPane(narrowPane() === next ? "document" : next);
-    else patchPanels({ rightPanel: panels().rightPanel === next ? null : next });
+    else setSidePanel(sidePanel() === next ? null : next);
   };
   const closePanel = () => {
     setNarrowPane("document");
-    patchPanels({ rightPanel: null });
+    setSidePanel(null);
   };
   const toggleAsk = () => {
     if (rightPanel() === "agent") closePanel();
@@ -199,10 +245,10 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       {
         label: "Search commands",
         icon: "search",
-        hint: "Ctrl+K",
+        hint: keysOf("palette"),
         onSelect: () => props.shell.setPalette(true),
       },
-      { label: "Reopen closed tab", hint: "Ctrl+Shift+T", onSelect: props.shell.reopenTab },
+      { label: "Reopen closed tab", hint: keysOf("reopenTab"), onSelect: props.shell.reopenTab },
       "separator",
       { heading: "Layout" },
       ...LAYOUTS.map((l) => ({
@@ -216,6 +262,12 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         label: isBrowsing(props.shell.project()) ? "Go to the start screen" : "Close project",
         icon: "home",
         onSelect: props.shell.closeProject,
+      },
+      {
+        label: apps().shown ? "Hide app rail" : "Show app rail",
+        icon: "rail",
+        hint: "Ctrl+Alt+0",
+        onSelect: () => setShown(!apps().shown),
       },
       { label: "Settings", icon: "settings", onSelect: props.shell.openSettings },
     ];
@@ -239,7 +291,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       {(shown) => (
         <Show
           when={p.id && shown() !== NEW_TAB}
-          fallback={<NewTab onNavigate={(text) => void props.shell.navigate(text, p.id)} />}
+          fallback={<NewTab shell={props.shell} tabId={p.id} />}
         >
           <props.panes.browser tabId={p.id as string} />
         </Show>
@@ -259,6 +311,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         class="sh-half"
         data-region="document"
         data-page={page()}
+        data-filling={page() && page() === pageFullscreen() ? "" : undefined}
         data-controlled={showSplit() && focusedSide() === p.side ? "" : undefined}
         tabIndex={-1}
         aria-label="Page"
@@ -282,7 +335,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                 icon="close"
                 size={14}
                 label="Close split view"
-                keys="Ctrl+\"
+                keys={keysOf("split")}
                 onClick={closeSplit}
               />
             </Show>
@@ -290,7 +343,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         </Show>
         <div class="sh-half-body">
           {/* Native surfaces leave the page when hidden. */}
-          <Show when={showDocument()}>
+          <Show when={showDocument() && !studying()}>
             <BrowserView id={id()} />
           </Show>
         </div>
@@ -308,91 +361,56 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   return (
     <>
       <Show when={props.shown}>
-        <header class="sh-toolbar" data-region="toolbar">
-          <div class="sh-tools">
-            <Show when={!narrow()}>
-              <IconButton
-                icon="rail"
-                label={railOpen() ? "Hide sidebar" : "Show sidebar"}
-                aria-expanded={railOpen()}
-                aria-controls="nagi-rail"
-                onClick={() => props.shell.toggleRail()}
-              />
-            </Show>
-            <IconButton
-              icon="back"
-              label="Back"
-              keys="Alt+Left"
-              disabled={!props.shell.live()?.canGoBack}
-              onClick={() => props.shell.onTab("back")}
-            />
-            <IconButton
-              icon="forward"
-              label="Forward"
-              keys="Alt+Right"
-              disabled={!props.shell.live()?.canGoForward}
-              onClick={() => props.shell.onTab("forward")}
-            />
-            <Show
-              when={props.shell.live()?.loading}
-              fallback={
-                <IconButton
-                  icon="reload"
-                  label="Reload"
-                  keys="Ctrl+R"
-                  disabled={props.shell.url() === NEW_TAB}
-                  onClick={() => props.shell.onTab("reload")}
-                />
-              }
-            >
-              <IconButton
-                icon="close"
-                label="Stop loading"
-                onClick={() => props.shell.onTab("stop")}
-              />
-            </Show>
-          </div>
-          <AddressField
-            tab={props.shell.tab()}
-            runtime={props.shell.live()}
-            bookmarked={props.shell.bookmarked()}
-            coming={props.shell.coming()}
-            onSubmit={(text) => void props.shell.navigate(text)}
-            onSelectTab={props.shell.selectTab}
-            onToggleBookmark={() => void props.shell.toggleBookmark()}
-          />
-          <div class="sh-tools" data-end>
-            <Show when={!narrow()}>
-              <IconButton
-                icon="split"
-                label={splitOn() ? "Close split view" : "Split view"}
-                keys="Ctrl+\"
-                pressed={splitOn()}
-                onClick={() => void toggleSplit()}
-              />
-              <IconButton
-                icon="notebook"
-                label="Notebook"
-                pressed={rightPanel() === "notebook"}
-                onClick={() => togglePanel("notebook")}
-              />
-              <IconButton
-                icon="agent"
-                label="Ask Nagi"
-                keys="Ctrl+J"
-                pressed={rightPanel() === "agent"}
-                onClick={toggleAsk}
-              />
-            </Show>
-            <IconButton icon="more" label="More" aria-haspopup="menu" onClick={more} />
-          </div>
-        </header>
+        <Toolbar
+          shell={props.shell}
+          narrow={narrow()}
+          railOpen={compact() ? peek() !== null : railOpen()}
+          splitOn={splitOn()}
+          panel={rightPanel()}
+          onSplit={() => void toggleSplit()}
+          onNotebook={() => togglePanel("notebook")}
+          onAsk={toggleAsk}
+          onMore={more}
+        />
+      </Show>
+      <Show when={props.shown && tabsAbove()}>
+        <TabStrip
+          onSelect={props.shell.selectTab}
+          onNewTab={() => void props.shell.newTab()}
+          actions={props.shell.actions}
+        />
       </Show>
 
+      {/* A research desk can take this body's place. */}
       <div class="sh-body" ref={body}>
+        <Show when={props.shown && compact()}>
+          <EdgeRail side={side()} width={clampSize("rail", panels().rail)}>
+            <Sidebar
+              width={null}
+              tabsAbove={tabsAbove()}
+              actions={props.shell.actions}
+              onSelectTab={(id) => {
+                setPeek(null);
+                props.shell.selectTab(id);
+              }}
+              onNewTab={() => {
+                setPeek(null);
+                void props.shell.newTab();
+              }}
+              onOpenSite={(site) => {
+                setPeek(null);
+                props.shell.openSite(site);
+              }}
+              onLayout={goToLayout}
+              onTrust={props.shell.askTrust}
+              onOpenProject={() => void props.shell.openFolder()}
+            />
+          </EdgeRail>
+        </Show>
         <Show when={showRail()}>
           <Sidebar
             width={narrow() ? null : columns().rail}
+            tabsAbove={tabsAbove()}
             actions={props.shell.actions}
             onSelectTab={props.shell.selectTab}
             onNewTab={() => void props.shell.newTab()}
@@ -400,6 +418,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             onLayout={goToLayout}
             onTrust={props.shell.askTrust}
             onOpenProject={() => void props.shell.openFolder()}
+            research={layout() === "research" ? props.panes.researchList : undefined}
           />
         </Show>
         <Show when={showRail() && !narrow()}>
@@ -407,6 +426,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             label="Sidebar width"
             controls="nagi-rail"
             orientation="vertical"
+            invert={mirrored()}
             value={columns().rail}
             min={LIMITS.rail[0]}
             max={largestColumn("rail", size().width, columns().right)}
@@ -417,16 +437,26 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         </Show>
 
         <div class="sh-center" hidden={!showDocument()}>
-          <div class="sh-documents">
+          {/* Research's own work, where the page would be. */}
+          <Show when={props.shown && studying()}>
+            <div class="sh-documents">
+              <section class="sh-half" data-region="document" tabIndex={-1} aria-label="Research">
+                <div class="sh-half-body">
+                  <props.panes.research onBuild={props.shell.continueInBuild} />
+                </div>
+              </section>
+            </div>
+          </Show>
+          <div class="sh-documents" hidden={studying()} data-rows={rows() ? "" : undefined}>
             <Half side="main" />
             <Show when={showSplit()}>
               <Splitter
                 label="Split position"
-                orientation="vertical"
+                orientation={rows() ? "horizontal" : "vertical"}
                 value={split()}
-                min={splitRange(documentWidth())[0]}
-                max={splitRange(documentWidth())[1]}
-                scale={documentWidth()}
+                min={splitRange(documentLength())[0]}
+                max={splitRange(documentLength())[1]}
+                scale={documentLength()}
                 onInput={(v) => patchPanels({ split: clampSize("split", v) }, false)}
                 onCommit={saveSession}
                 onReset={() => patchPanels({ split: DEFAULTS[layout()].split })}
@@ -441,7 +471,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             label="Side panel width"
             controls="nagi-panel"
             orientation="vertical"
-            invert
+            invert={!mirrored()}
             value={columns().right}
             min={LIMITS.right[0]}
             max={largestColumn("right", size().width, columns().rail)}
@@ -468,9 +498,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               <IconButton
                 icon="plus"
                 label="New conversation"
-                onClick={() =>
-                  void attempt("Couldn't start a conversation", newThread).then(props.shell.askNagi)
-                }
+                onClick={() => void props.shell.newTalk()}
               />
               <Show when={canMove()}>
                 <IconButton

@@ -1,0 +1,446 @@
+/* The theme chooser, the little windows, the editor and the accent swatches. */
+
+/* A window in miniature -------------------------------------------- */
+.th-window {
+  --r: var(--corner-scale, 1);
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: 14px 1fr;
+  grid-template-rows: 13px 1fr;
+  width: 92px;
+  height: 62px;
+  overflow: hidden;
+  border-radius: calc(8px * var(--r));
+  background: var(--chrome);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  box-shadow: var(--lift-small);
+}
+.th-window i,
+.th-window b {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ink-3);
+  opacity: 0.55;
+}
+.th-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 5px;
+}
+.th-bar i {
+  width: 9px;
+}
+.th-address {
+  width: 36px;
+  height: 6px;
+  border-radius: calc(3px * var(--r));
+  background: var(--current);
+}
+.th-side {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 3px 0;
+  background: var(--sidebar);
+}
+.th-side i {
+  width: 8px;
+}
+.th-side i[data-on] {
+  background: var(--ink);
+  opacity: 0.9;
+}
+.th-sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px 7px 0;
+  border-radius: calc(8px * var(--r)) 0 0;
+  background: var(--surface);
+}
+.th-sheet b {
+  width: 34px;
+  background: var(--ink);
+  opacity: 0.9;
+}
+.th-sheet i {
+  width: 52px;
+}
+.th-sheet i + i {
+  width: 40px;
+}
+.th-button {
+  width: 22px;
+  height: 8px;
+  margin-top: 2px;
+  border-radius: calc(4px * var(--r));
+  background: var(--accent);
+}
+.th-menu {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 30px;
+  padding: 5px;
+  border-radius: calc(6px * var(--r));
+  background: linear-gradient(var(--float-top), var(--float-bottom));
+  color: var(--float-ink);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.22);
+}
+.th-menu i {
+  background: var(--float-ink);
+  opacity: 0.8;
+}
+
+/* The large one, with words, so fonts and corners show. */
+.th-window[data-large] {
+  grid-template-columns: 56px 1fr;
+  grid-template-rows: 36px 1fr;
+  width: 100%;
+  height: 200px;
+  margin: 4px 0 8px;
+  border-radius: calc(14px * var(--r));
+}
+.th-window[data-large] .th-bar {
+  padding: 0 14px;
+}
+.th-window[data-large] .th-bar i {
+  width: 34px;
+  height: 5px;
+}
+.th-window[data-large] .th-address {
+  width: 200px;
+  height: 18px;
+  border-radius: calc(9px * var(--r));
+}
+.th-window[data-large] .th-side {
+  gap: 14px;
+  padding: 14px 14px 0;
+}
+.th-window[data-large] .th-side i {
+  width: 28px;
+  height: 5px;
+}
+.th-window[data-large] .th-sheet {
+  gap: 8px;
+  padding: 20px 28px 0;
+  border-radius: calc(20px * var(--r)) 0 0;
+}
+.th-title {
+  font: 500 var(--serif-l) / 1.15 var(--font-serif);
+}
+.th-text {
+  max-width: 30ch;
+  font: 400 13px / 1.55 var(--font-read);
+  color: var(--ink);
+}
+.th-window[data-large] .th-button {
+  width: auto;
+  height: 28px;
+  margin-top: 6px;
+  padding: 0 13px;
+  border-radius: calc(12px * var(--r));
+  color: var(--on-accent);
+  font-size: var(--text-s);
+  font-weight: 500;
+  line-height: 28px;
+}
+.th-window[data-large] .th-menu {
+  right: 22px;
+  bottom: 20px;
+  width: 144px;
+  gap: 2px;
+  padding: 6px;
+  border-radius: calc(14px * var(--r));
+  font-size: var(--text-s);
+}
+.th-menu span {
+  padding: 4px 8px;
+}
+.th-menu span[data-quiet] {
+  color: var(--float-ink-2);
+}
+
+/* Choosing ---------------------------------------------------------- */
+.th-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* The little windows and their names begin where the words above them begin. */
+.th-themes {
+  margin-left: -4px;
+}
+.th-themes button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-m);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.th-themes button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.th-themes button[aria-checked="true"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.th-themes button[aria-checked="true"] .th-window {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.th-themes button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+/* Chosen for the other side of the day: kept, but not what you see now. */
+.th-idle button[aria-checked="true"] .th-window {
+  outline: 1px dashed var(--control-line);
+}
+.th-label {
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Your own ---------------------------------------------------------- */
+.th-own li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 48px;
+}
+.th-own li + li {
+  border-top: 1px solid var(--line);
+}
+.th-own-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin-left: -4px;
+  padding: 6px 4px;
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+.th-own-name:hover {
+  background: var(--hover);
+}
+.th-own-name .th-window {
+  width: 56px;
+  height: 36px;
+  grid-template-columns: 9px 1fr;
+  grid-template-rows: 8px 1fr;
+}
+.th-own-name .th-window :is(.th-menu, .th-bar i, .th-address, .th-side i) {
+  display: none;
+}
+.th-own-name .th-sheet {
+  gap: 3px;
+  padding: 4px 4px 0;
+}
+.th-own-name .th-sheet i + i {
+  display: none;
+}
+.th-own-name .th-sheet b {
+  width: 20px;
+}
+.th-own-name .th-sheet i {
+  width: 30px;
+}
+.th-own-name .th-button {
+  width: 14px;
+  height: 5px;
+}
+.th-own-name span:not(.th-window, .th-window *) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.th-own-name small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.th-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.th-outcome {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.th-outcome[data-failed="true"] {
+  color: var(--danger);
+}
+
+/* The editor -------------------------------------------------------- */
+.th-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.th-editor h4 {
+  margin: 0;
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.th-name-field,
+.th-colour {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.th-name-field label {
+  width: 48px;
+}
+.th-name-field input {
+  flex: 1;
+  max-width: 280px;
+  /* Room for the focus ring when the editor scrolls itself into view. */
+  scroll-margin: 8px;
+}
+.th-colours {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(264px, 1fr));
+  gap: 8px 24px;
+}
+.th-colour label {
+  flex: 1;
+  min-width: 0;
+}
+.th-colour input[type="color"],
+.th-custom input[type="color"] {
+  flex: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.th-colour input[type="color"]::-webkit-color-swatch-wrapper,
+.th-custom input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.th-colour input[type="color"]::-webkit-color-swatch,
+.th-custom input[type="color"]::-webkit-color-swatch {
+  border: 1px solid var(--control-line);
+  border-radius: 50%;
+}
+.th-hex {
+  width: 84px;
+  font-family: var(--font-code);
+  font-size: var(--text-s);
+}
+.th-hex[aria-invalid="true"] {
+  outline: 1px solid var(--danger);
+  outline-offset: -1px;
+}
+.th-backdrop {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.th-backdrop legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.th-notice {
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  background: var(--track);
+  font-size: var(--text-s);
+}
+.th-notice ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+/* Accent ------------------------------------------------------------ */
+.th-accents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.th-swatches {
+  gap: 6px;
+}
+.th-swatches button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.th-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+/* The theme's own is told apart by a ring, not by its colour alone. */
+.th-swatch[data-own] {
+  box-shadow:
+    inset 0 0 0 4px var(--surface),
+    0 0 0 1.5px var(--swatch);
+}
+.th-swatches button[aria-checked="true"] {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.th-swatches button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.th-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-s);
+  color: var(--ink-2);
+}
+.th-custom[data-chosen] input[type="color"] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .th-themes button[aria-checked="true"],
+  .th-swatches button[aria-checked="true"] {
+    outline: 2px solid Highlight;
+  }
+  .th-window,
+  .th-swatch {
+    forced-color-adjust: none;
+  }
+}

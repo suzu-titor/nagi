@@ -1,9 +1,10 @@
 [package]
 name = "nagi"
-version = "0.1.0"
+version = "0.3.0"
 description = "A quiet, local-first desktop workspace for people who build things"
 edition = "2021"
 rust-version = "1.92"
+license = "MIT"
 publish = false
 
 [lib]
@@ -26,21 +27,29 @@ thiserror = "2"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
+pdf-extract = "0.12"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Networking_WinHttp",
   "Win32_Security",
   "Win32_System_Com",
   "Win32_System_JobObjects",
+  "Win32_System_LibraryLoader",
   "Win32_System_Threading",
   "Win32_System_ProcessStatus",
+  "Win32_System_Registry",
   "Win32_Storage_FileSystem",
+  "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
   "Win32_UI_WindowsAndMessaging",
 ] }
 
@@ -52,6 +61,15 @@ tempfile = "3"
 debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
+# Unpacking and parsing a paper takes a quarter of a minute without this.
+[profile.dev.package.pdf-extract]
+opt-level = 2
+[profile.dev.package.lopdf]
+opt-level = 2
+[profile.dev.package.adobe-cmap-parser]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
 
 [profile.release]
 codegen-units = 4

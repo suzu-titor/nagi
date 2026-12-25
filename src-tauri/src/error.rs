@@ -20,6 +20,11 @@ pub enum AppError {
     PageChanged,
     #[error("Nagi can't read text from this page. Select some text and copy it into your question instead.")]
     Unreadable,
+    /// The person turned reading off for this site.
+    #[error("Reading is off for this site.")]
+    NotAllowed,
+    #[error("{0}")]
+    CannotRead(Unread),
     #[error("{0}")]
     Unavailable(String),
     #[error("Nagi could not read or write its saved data: {0}")]
@@ -40,10 +45,42 @@ impl AppError {
             Self::Untrusted => "untrusted",
             Self::PageChanged => "page_changed",
             Self::Unreadable => "unreadable",
+            Self::NotAllowed => "not_allowed",
+            Self::CannotRead(why) => why.code(),
             Self::Unavailable(_) => "unavailable",
             Self::Database(_) => "database",
             Self::Io(_) => "io",
             Self::Internal(_) => "internal",
+        }
+    }
+}
+
+/// Why a page that is there gives no text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Unread {
+    #[error("This PDF is made of pictures of its pages, so it has no text to read.")]
+    ScannedPdf,
+    #[error("This PDF needs a password, so Nagi can't read it.")]
+    LockedPdf,
+    #[error("This PDF is too large for Nagi to read.")]
+    LargePdf,
+    #[error("Nagi could not read this PDF.")]
+    BadPdf,
+    #[error("Nagi can't see what is selected in a PDF.")]
+    PdfSelection,
+    #[error("This site is checking that you are a person. Finish its check, then try again.")]
+    PersonCheck,
+}
+
+impl Unread {
+    fn code(self) -> &'static str {
+        match self {
+            Self::ScannedPdf => "pdf_scanned",
+            Self::LockedPdf => "pdf_locked",
+            Self::LargePdf => "pdf_large",
+            Self::BadPdf => "pdf_damaged",
+            Self::PdfSelection => "pdf_selection",
+            Self::PersonCheck => "person_check",
         }
     }
 }

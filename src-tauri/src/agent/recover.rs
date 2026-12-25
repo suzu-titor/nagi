@@ -136,6 +136,7 @@ pub fn forget(store: &Store, agents: &Agents, workspace_id: &str) -> Result<()> 
     let _deciding = agents.deciding();
     require_idle(agents, workspace_id)?;
     agents.previews().stop(workspace_id);
+    super::rail::remove_logo(store, workspace_id);
     // The project's folder may be gone, so this must not stop it being removed.
     let project = project_root(store, workspace_id).ok();
     let copies: Vec<Sandbox> = {

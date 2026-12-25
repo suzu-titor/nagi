@@ -7,14 +7,21 @@
   background: var(--chrome);
 }
 .sh-toolbar {
-  flex: none;
+  /* Equal sides keep the address in the middle of the window, whatever the sides hold. */
+  --side: calc(var(--caption-room) + 125px);
+  position: absolute;
+  inset: 0 0 auto;
   display: grid;
-  grid-template-columns: 1fr minmax(200px, 560px) 1fr;
+  grid-template-columns: minmax(var(--side), 1fr) minmax(200px, 560px) minmax(var(--side), 1fr);
   align-items: center;
   gap: 12px;
   height: var(--toolbar);
   /* The icons sit on the same line as the marks in the sidebar below. */
   padding: 0 9px;
+}
+/* The downloads button joins the end only while there is something to show. */
+.sh-toolbar:has(.dl-button) {
+  --side: calc(var(--caption-room) + 159px);
 }
 .sh-tools {
   display: flex;
@@ -22,15 +29,50 @@
 }
 .sh-tools[data-end] {
   justify-content: flex-end;
+  /* Room for the window's own buttons, which lie over the end of the bar. */
+  padding-right: max(0px, var(--caption-room) - 1px);
 }
-.sh[data-narrow] .sh-toolbar {
-  grid-template-columns: auto 1fr auto;
+/* With the sidebar on the right, its button joins the others at that end. */
+.sh[data-sidebar="right"] .sh-toolbar {
+  --side: calc(var(--caption-room) + 157px);
+}
+@media (max-width: 860px) {
+  .sh .sh-toolbar {
+    grid-template-columns: auto 1fr auto;
+  }
+}
+/*
+ * The application rail, when there is one, stands beside the layout. The bar runs over both, so
+ * everything under it starts --bar below the top. Build has no bar.
+ */
+.sh-frame {
+  --bar: 0px;
+  /* The rail keeps its place in every workspace. */
+  --rail-top: max(var(--bar), var(--toolbar));
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 0;
 }
 .sh-layout {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+.sh-frame:has(> .sh-layout > .sh-toolbar) {
+  --bar: var(--toolbar);
+}
+.sh-frame:has(> .sh-layout > .sh-strip) {
+  --bar: calc(var(--toolbar) + var(--strip));
+}
+:root[data-fullscreen] .sh .sh-frame,
+.sh[data-page-fullscreen] .sh-frame.sh-frame {
+  --bar: 0px;
+}
+.sh-layout:has(> .sh-toolbar) {
+  padding-top: var(--bar);
 }
 .sh-body {
   flex: 1;
@@ -86,13 +128,9 @@
   border-radius: inherit;
   corner-shape: inherit;
 }
-/* A native page is always square, so it is inset just enough to stay inside the bend. */
+/* A native page is square; the core rounds its corners to the sheet's. */
 .sh-half[data-page] {
   background: light-dark(var(--raised), var(--chrome));
-}
-.sh-half[data-page] > .sh-half-body:first-child {
-  padding: min(var(--page-inset), max(var(--left), var(--right)))
-    min(var(--page-inset), var(--right)) 0 min(var(--page-inset), var(--left));
 }
 .sh-half-bar,
 .sh-panel-bar {
@@ -259,6 +297,16 @@
 .sh-insecure {
   padding: 0 8px;
   font-size: var(--text-s);
+}
+.sh-address-engine {
+  flex: none;
+  margin-inline: 2px 4px;
+  padding: 3px 10px;
+  border-radius: var(--radius-s);
+  background: var(--track);
+  font-size: var(--text-s);
+  font-weight: 500;
+  white-space: nowrap;
 }
 .sh-local {
   display: grid;
@@ -491,7 +539,30 @@
   overflow: hidden auto;
   /* Room for focus rings. */
   margin: 0 -2px;
-  padding: 2px;
+  padding: 2px 2px 14px;
+  scroll-padding-block: 20px 16px;
+  /* A long list fades out at both ends and is not cut through a word. */
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--more-above),
+    #000 calc(100% - 14px),
+    transparent
+  );
+  animation-name: more-above;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(self);
+  animation-range: 0px 24px;
+}
+@property --more-above {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes more-above {
+  to {
+    --more-above: 18px;
+  }
 }
 .sb-row {
   position: relative;
@@ -568,6 +639,31 @@
 .sb-foot {
   flex: none;
 }
+/* Build's rail reaches the top. On the right, or filling a narrow window, the window's buttons
+   would lie over it, so it starts below them with a strip to drag by. */
+.sh[data-narrow] .bw-rail::before,
+.sh[data-sidebar="right"] .bw-rail::before {
+  content: "";
+  flex: none;
+  height: var(--toolbar);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.bw-rail {
+  padding-top: 6px;
+}
+.sh[data-narrow] .bw-rail,
+.sh[data-sidebar="right"] .bw-rail {
+  padding-top: 0;
+}
+.sh .bw-head {
+  min-height: var(--toolbar);
+  padding-right: calc(var(--caption-room) + 9px);
+}
+.sh[data-sidebar="right"]:not([data-narrow]) .bw-head {
+  padding-right: 9px;
+}
+
 /* The bar for panes already floats below it, and one dark bar is enough. */
 :is(.sh, .bw)[data-narrow] .sb-foot .ui-segmented {
   background: var(--track);
@@ -580,121 +676,6 @@
   background: var(--current);
   box-shadow: var(--lift-small);
   color: var(--ink);
-}
-
-/* New tab ------------------------------------------------------------ */
-.nt {
-  height: 100%;
-  overflow: auto;
-}
-.nt-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 36px;
-  width: min(600px, 100% - 48px);
-  margin: 0 auto;
-  padding: clamp(48px, 20vh, 220px) 0 48px;
-}
-.nt-clock {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  color: var(--ink-2);
-}
-.nt-clock time {
-  color: var(--ink);
-  font-size: 52px;
-  font-weight: 300;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-}
-.nt-search {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  height: 52px;
-  padding: 0 18px;
-  /* Seen only where the system draws its own colours and drops the shadow. */
-  border: 1px solid transparent;
-  border-radius: calc(var(--radius-field) + 4px);
-  corner-shape: var(--curve);
-  background: var(--raised);
-  background-clip: padding-box;
-  box-shadow: var(--lift);
-  color: var(--ink-3);
-}
-.nt-search:focus-within {
-  outline: 1px solid var(--typing);
-  outline-offset: -1px;
-  box-shadow: var(--halo), var(--lift);
-}
-.nt-search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: none;
-  color: var(--ink);
-  font-size: var(--text-l);
-}
-.nt-sites {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, 92px);
-  justify-content: center;
-  gap: 12px 8px;
-  width: 100%;
-}
-.nt-sites li {
-  position: relative;
-}
-.nt-site {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 10px 4px 9px;
-  border-radius: var(--radius-l);
-  corner-shape: var(--curve);
-  color: var(--ink-2);
-  font-size: var(--text-s);
-}
-.nt-site > span:last-child {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nt-site:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.sh-mark.nt-add {
-  background: none;
-  color: var(--ink-3);
-}
-.nt-more {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-s);
-  opacity: 0;
-}
-.nt-more:hover {
-  background: var(--press);
-}
-.nt-sites li:is(:hover, :focus-within) .nt-more {
-  opacity: 1;
 }
 
 /* Greeting ----------------------------------------------------------- */
@@ -745,6 +726,30 @@
 :root[data-theme="dark"] .gr-dusk {
   display: block;
 }
+/* A strip to drag the window by, which stays at the top and fills in once the page scrolls. */
+.gr-drag {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  height: var(--toolbar);
+  margin-bottom: calc(-1 * var(--toolbar));
+  animation-name: gr-under;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(nearest);
+  animation-range: 0px 24px;
+}
+@keyframes gr-under {
+  from {
+    background: transparent;
+  }
+  to {
+    background: var(--page);
+  }
+}
+.gr:not([data-sky]) .gr-drag {
+  --page: var(--ground);
+}
 .gr-page {
   position: relative;
   display: flex;
@@ -757,7 +762,15 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 26px 0 0;
+  padding: calc(var(--toolbar) + 12px) 0 0;
+}
+/* In the window's own bar, beside its buttons, as More is everywhere else. */
+.gr-settings.ui-icon-button {
+  position: fixed;
+  z-index: 3;
+  top: calc((var(--toolbar) - 30px) / 2);
+  right: calc(var(--caption-room) + 8px);
+  color: var(--ink);
 }
 .sh-wordmark {
   display: block;
@@ -770,7 +783,7 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  min-height: calc(var(--sky-height) - 60px - 72px);
+  min-height: calc(var(--sky-height) - 90px - 72px);
   max-width: 520px;
 }
 .gr[data-first] .gr-hello {
@@ -927,60 +940,8 @@
   }
 }
 
-/* Settings, sites and trust ----------------------------------------- */
-.sh-settings section + section {
-  margin-top: 30px;
-}
-.sh-settings section {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-}
-.sh-settings h3 {
-  color: var(--ink-3);
-  font-size: var(--text-m);
-  font-weight: 500;
-}
-.sh-setting {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  width: 100%;
-  min-height: 30px;
-}
-/* A name that toggles is a target too, so it is 24 high without moving the row. */
-.sh-setting label {
-  display: inline-block;
-  margin-block: -4px;
-  padding-block: 4px;
-}
-.sh-setting p,
+/* Sites and trust ------------------------------------------------- */
 .sh-quiet {
-  color: var(--ink-3);
-  font-size: var(--text-s);
-}
-.sh-sites {
-  width: 100%;
-}
-.sh-sites li {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 32px;
-}
-.sh-sites li > span:not(.sh-mark) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sh-sites small {
-  flex: 1;
-  min-width: 60px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ink-3);
   font-size: var(--text-s);
 }
@@ -1055,7 +1016,6 @@
     outline-offset: -2px;
   }
   .sh-address[data-editing],
-  .nt-search:focus-within,
   .sh-form input:focus-visible {
     outline: 2px solid Highlight;
   }

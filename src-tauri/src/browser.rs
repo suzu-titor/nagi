@@ -1,4 +1,5 @@
 mod native;
+pub mod pdf;
 mod read;
 mod tabs;
 use crate::{
@@ -7,6 +8,8 @@ use crate::{
     MAIN_WINDOW, UI_WEBVIEW,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+/// What the application rail shares with tabs.
+pub(crate) use native::{page_error, read_stream_capped, scheme, set_memory_low, snapshot};
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -73,7 +76,7 @@ pub struct Bounds {
     pub height: f64,
 }
 impl Bounds {
-    fn rect(self) -> Result<Rect> {
+    pub(crate) fn rect(self) -> Result<Rect> {
         if ![self.x, self.y, self.width, self.height]
             .into_iter()
             .all(|v| (0.0..=65536.0).contains(&v))
@@ -88,10 +91,10 @@ impl Bounds {
         })
     }
 }
-pub(super) const MAX_FAVICON_BYTES: usize = 32 * 1024;
+pub(crate) const MAX_FAVICON_BYTES: usize = 32 * 1024;
 /// Checks untrusted PNG bytes (signature, IHDR dimensions <= 256x256, <= 32 KiB)
 /// before encoding as a data URL for `<img src>`.
-pub(super) fn encode_favicon(bytes: &[u8]) -> Option<String> {
+pub(crate) fn encode_favicon(bytes: &[u8]) -> Option<String> {
     if bytes.len() < 33
         || bytes.len() > MAX_FAVICON_BYTES
         || &bytes[..8] != b"\x89PNG\r\n\x1a\n"
@@ -119,6 +122,15 @@ enum WriteOp {
         url: String,
         scroll_y: f64,
     },
+    HistoryVisit {
+        url: String,
+        title: String,
+        visited_at: i64,
+    },
+    HistoryTitle {
+        url: String,
+        title: String,
+    },
     Flush(mpsc::Sender<()>),
 }
 fn apply_write(store: &Store, op: WriteOp) {
@@ -134,6 +146,16 @@ fn apply_write(store: &Store, op: WriteOp) {
                 "UPDATE tabs SET scroll_y=?1 WHERE id=?2 AND url=?3 AND scroll_y<>?1",
                 rusqlite::params![scroll_y, id, url],
             );
+        }
+        WriteOp::HistoryVisit {
+            url,
+            title,
+            visited_at,
+        } => {
+            let _ = crate::history::record_visit(store, &url, &title, visited_at);
+        }
+        WriteOp::HistoryTitle { url, title } => {
+            let _ = crate::history::update_title(store, &url, &title);
         }
         WriteOp::Flush(ack) => {
             let _ = ack.send(());
@@ -262,6 +284,11 @@ struct Runtime {
     favicon_gen: u64,
     #[serde(skip)]
     restore: f64,
+    /// Until then the page is being returned to its place.
+    #[serde(skip)]
+    returning: Option<Instant>,
+    #[serde(skip)]
+    last_history_url: Option<String>,
 }
 impl Runtime {
     fn new(t: &Tab, instance: u64) -> Self {
@@ -287,6 +314,8 @@ impl Runtime {
             discardable: false,
             favicon_gen: 0,
             restore: t.scroll_y,
+            returning: None,
+            last_history_url: None,
         }
     }
     fn idle_action(&self, threshold: Option<Duration>) -> IdleAction {
@@ -297,6 +326,11 @@ impl Runtime {
             self.loading || self.audible || self.suspending.is_some(),
             self.discardable && !self.preview,
         )
+    }
+    /// Whether a scroll position is one the reader chose. A page that is loading,
+    /// or still being returned to its place, stands at the top by itself.
+    fn chosen(&self, scroll_y: f64, now: Instant) -> bool {
+        scroll_y > 0. || !(self.loading || self.returning.is_some_and(|end| now < end))
     }
     fn wake(&mut self, show: bool) {
         if show {
@@ -370,6 +404,8 @@ pub struct Browser {
     active: Mutex<Option<String>>,
     pages: Mutex<HashMap<String, Runtime>>,
     closing: Mutex<HashMap<String, usize>>,
+    profile_host: Mutex<()>,
+    profile_initialized: AtomicBool,
     next_instance: AtomicU64,
     writer: TabWriter,
     dark: AtomicBool,
@@ -400,6 +436,9 @@ impl Browser {
             Box::new(move |item| apply_write(&app.state::<Store>(), item))
         });
     }
+    pub(crate) fn claim_profile_init(&self) -> bool {
+        !self.profile_initialized.swap(true, Ordering::AcqRel)
+    }
     pub fn flush(&self) {
         self.writer.flush();
     }
@@ -407,15 +446,181 @@ impl Browser {
         self.writer.shutdown();
     }
 }
+const PROFILE_HOST: &str = "pages-profile";
+
+fn find_live_pages_webview(app: &AppHandle) -> Option<Webview> {
+    app.webviews()
+        .into_values()
+        // Apps live in the same profile, so any of them answers for it.
+        .find(|w| {
+            let label = w.label();
+            label.starts_with("tab-") || label.starts_with("app-") || label == PROFILE_HOST
+        })
+}
+
+pub(crate) fn hardware_acceleration_args(app: &AppHandle) -> Option<String> {
+    let hw = app
+        .try_state::<crate::prefs::PrefsState>()
+        .is_none_or(|p| p.hardware_acceleration_active());
+    let env_args = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
+    crate::prefs::browser_args_for_hw_accel(hw, env_args.as_deref())
+}
+
+fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
+    if let Some(w) = find_live_pages_webview(app) {
+        return Ok(w);
+    }
+    let b = app.state::<Browser>();
+    let _guard = b.profile_host.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(w) = find_live_pages_webview(app) {
+        return Ok(w);
+    }
+    let mut builder = WebviewBuilder::new(
+        PROFILE_HOST,
+        WebviewUrl::External("about:blank".parse().unwrap()),
+    )
+    .data_directory(app.state::<Store>().1.join("pages"))
+    .focused(false)
+    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+    .on_navigation(|u| u.as_str() == "about:blank")
+    .on_new_window(|_, _| NewWindowResponse::Deny);
+    if let Some(args) = hardware_acceleration_args(app) {
+        builder = builder.additional_browser_args(&args);
+    }
+    let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
+        builder,
+        LogicalPosition::new(-100., -100.),
+        LogicalSize::new(1., 1.),
+    )?;
+    let _ = w.hide();
+    native::install_profile_host(&w, app)?;
+    Ok(w)
+}
+
+pub fn close_profile_host(app: &AppHandle) {
+    if let Some(w) = app.get_webview(PROFILE_HOST) {
+        let _ = w.hide();
+        let _ = w.close();
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn with_pages_profile(
+    app: &AppHandle,
+    f: impl FnOnce(
+            &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+        ) -> windows_core::Result<()>
+        + Send
+        + 'static,
+) -> Result<()> {
+    let w = ensure_pages_webview(app)?;
+    native::with_core(&w, f)
+}
+
+#[cfg(windows)]
+pub(crate) fn with_live_pages_core(
+    app: &AppHandle,
+    f: impl FnOnce(
+            &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+        ) -> windows_core::Result<()>
+        + Send
+        + 'static,
+) -> Result<()> {
+    if let Some(w) = find_live_pages_webview(app) {
+        native::with_core(&w, f)?;
+    }
+    Ok(())
+}
+
+/// Applies `performance.saveMemory` to every currently hidden, non-audible tab.
+pub fn apply_save_memory(app: &AppHandle, save_memory: bool) {
+    let hidden_ids: Vec<String> = app
+        .state::<Browser>()
+        .pages()
+        .values()
+        .filter(|p| p.hidden.is_some() && !p.audible)
+        .map(|p| p.id.clone())
+        .collect();
+    for id in hidden_ids {
+        if let Ok(w) = view(app, &id) {
+            let _ = native::set_memory_low_view(&w, save_memory);
+        }
+    }
+}
+
+pub(crate) fn save_memory_enabled(app: &AppHandle) -> bool {
+    app.try_state::<crate::prefs::PrefsState>()
+        .is_none_or(|p| p.get().performance.save_memory)
+}
+
+fn history_enabled(app: &AppHandle) -> bool {
+    app.try_state::<crate::prefs::PrefsState>()
+        .is_none_or(|p| p.get().privacy.history)
+}
+
+pub(super) fn record_history_visit(app: &AppHandle, id: &str, instance: u64) {
+    if !history_enabled(app) {
+        return;
+    }
+    let state = app.state::<Browser>();
+    let mut pages = state.pages();
+    let Some(page) = pages.get_mut(id).filter(|p| p.instance == instance) else {
+        return;
+    };
+    if page.preview || page.last_history_url.as_deref() == Some(page.url.as_str()) {
+        return;
+    }
+    if web_url(&page.url).is_err() {
+        return;
+    }
+    page.last_history_url = Some(page.url.clone());
+    state.enqueue_write(
+        app,
+        WriteOp::HistoryVisit {
+            url: page.url.clone(),
+            title: page.title.clone(),
+            visited_at: now_ms(),
+        },
+    );
+}
+
+pub(super) fn record_scroll_push(
+    app: &AppHandle,
+    id: &str,
+    instance: u64,
+    url: String,
+    scroll_y: f64,
+) {
+    let state = app.state::<Browser>();
+    let ok = {
+        let pages = state.pages();
+        pages.get(id).is_some_and(|p| {
+            p.instance == instance
+                && same_origin(&p.url, &url)
+                && p.chosen(scroll_y, Instant::now())
+        })
+    };
+    if ok {
+        state.enqueue_write(
+            app,
+            WriteOp::Scroll {
+                id: id.to_owned(),
+                url,
+                scroll_y: scroll_y.clamp(0., 1e9),
+            },
+        );
+    }
+}
+
+/// Whether pages are told that Nagi is dark.
+pub(crate) fn is_dark(app: &AppHandle) -> bool {
+    app.state::<Browser>().dark.load(Ordering::Relaxed)
+}
 /// Tells pages which theme Nagi uses, as sites with their own dark style expect.
 pub fn set_dark(app: &AppHandle, dark: bool) {
     app.state::<Browser>().dark.store(dark, Ordering::Relaxed);
     // Every page shares one profile, so telling any one of them is enough.
-    let page = app
-        .webviews()
-        .into_values()
-        .find(|w| w.label().starts_with("tab-"));
-    if let Some(w) = page {
+    if let Some(w) = find_live_pages_webview(app) {
         let _ = native::set_dark(&w, dark);
     }
 }
@@ -505,6 +710,7 @@ fn view(app: &AppHandle, id: &str) -> Result<Webview> {
     app.get_webview(&format!("tab-{id}")).ok_or_else(missing)
 }
 fn destroy(app: &AppHandle, id: &str) -> Result<()> {
+    crate::site::cancel_prompts_for_tab(app, id);
     app.state::<Browser>().pages().remove(id);
     if let Ok(w) = view(app, id) {
         let _ = w.hide();
@@ -543,14 +749,21 @@ fn save_scroll(app: &AppHandle, id: &str) -> mpsc::Receiver<()> {
                 return;
             };
             let Ok(url) = web_url(&href) else { return };
-            app.state::<Browser>().enqueue_write(
-                &app,
-                WriteOp::Scroll {
-                    id: id.clone(),
-                    url: url.into(),
-                    scroll_y: y.clamp(0., 1e9),
-                },
-            );
+            let state = app.state::<Browser>();
+            let chosen = state
+                .pages()
+                .get(&id)
+                .is_none_or(|p| p.chosen(y, Instant::now()));
+            if chosen {
+                state.enqueue_write(
+                    &app,
+                    WriteOp::Scroll {
+                        id: id.clone(),
+                        url: url.into(),
+                        scroll_y: y.clamp(0., 1e9),
+                    },
+                );
+            }
             let _ = done.send(());
         });
     }
@@ -579,8 +792,18 @@ pub(crate) fn save_open(app: &AppHandle) {
 fn hide(app: &AppHandle, id: &str) -> Result<()> {
     if let Ok(w) = view(app, id) {
         w.hide()?;
-        if let Some(page) = app.state::<Browser>().pages().get_mut(id) {
-            page.mark_hidden(Instant::now());
+        let audible = {
+            let state = app.state::<Browser>();
+            let mut pages = state.pages();
+            if let Some(page) = pages.get_mut(id) {
+                page.mark_hidden(Instant::now());
+                page.audible
+            } else {
+                false
+            }
+        };
+        if save_memory_enabled(app) && !audible {
+            let _ = native::set_memory_low_view(&w, true);
         }
         save_scroll(app, id);
     }
@@ -595,6 +818,10 @@ pub(crate) fn activate(app: &AppHandle, next: Option<String>) -> Result<()> {
     }
     *gate = next;
     Ok(())
+}
+/// The project whose pages may be on screen.
+pub(crate) fn open_workspace(app: &AppHandle) -> Option<String> {
+    app.state::<Browser>().gate().clone()
 }
 pub(crate) fn forget(app: &AppHandle, workspace: &str) -> Result<()> {
     let b = app.state::<Browser>();
@@ -799,7 +1026,7 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     let handle = app.clone();
     let instance = app.state::<Browser>().next_instance();
 
-    let builder = WebviewBuilder::new(
+    let mut builder = WebviewBuilder::new(
         format!("tab-{id}"),
         WebviewUrl::External("about:blank".parse().unwrap()),
     )
@@ -810,10 +1037,28 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     .on_new_window(|_, _| NewWindowResponse::Deny)
     .initialization_script(PAGE_INIT)
     .on_document_title_changed(move |_, title| {
+        let clean: String = title.chars().take(512).collect();
+        let mut history_update = None;
         update_instance(&handle, &id, instance, |p| {
-            p.title = title.chars().take(512).collect()
-        })
+            p.title = clean.clone();
+            if !p.preview
+                && !clean.is_empty()
+                && p.last_history_url.as_deref() == Some(p.url.as_str())
+            {
+                history_update = Some(p.url.clone());
+            }
+        });
+        if let Some(url) = history_update {
+            if history_enabled(&handle) {
+                handle
+                    .state::<Browser>()
+                    .enqueue_write(&handle, WriteOp::HistoryTitle { url, title: clean });
+            }
+        }
     });
+    if let Some(args) = hardware_acceleration_args(app) {
+        builder = builder.additional_browser_args(&args);
+    }
     let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
         builder,
         LogicalPosition::new(-100., -100.),
@@ -923,6 +1168,16 @@ pub fn browser_navigate(app: AppHandle, id: String, url: String) -> Result<()> {
             page.wake(false);
         }
         native::action(&w, native::Action::Resume)?;
+        // The address that is already open is a reload to the reader, who keeps
+        // their place. An address with a # names a place of its own.
+        if t.url == url.as_str() && url.fragment().is_none() {
+            let _ = save_scroll(&app, &id).recv_timeout(Duration::from_millis(300));
+            b.flush();
+            let place = tab(&store, &id)?.scroll_y;
+            if let Some(page) = b.pages().get_mut(&id) {
+                page.restore = place;
+            }
+        }
         w.navigate(url)?
     } else {
         b.flush();
@@ -1016,63 +1271,79 @@ pub fn start(app: AppHandle) {
     tabs::forget_previews(&app.state::<Store>());
     let env_seconds = std::env::var("NAGI_SUSPEND_AFTER_SECONDS").ok();
     let (poll, _) = suspend_policy(0, env_seconds.as_deref());
-    std::thread::spawn(move || loop {
-        std::thread::sleep(poll);
-        let b = app.state::<Browser>();
-        let pages: Vec<_> = b.pages().values().cloned().collect();
-        if pages.is_empty() {
-            continue;
-        }
-        let Ok(settings) = crate::workspace::preferences(&app.state::<Store>()) else {
-            continue;
-        };
-        let minutes = settings["suspendAfterMinutes"].as_u64().unwrap_or(0);
-        let (_, threshold) = suspend_policy(minutes, env_seconds.as_deref());
-        for page in pages {
-            let id = page.id.clone();
-            if page.hidden.is_none() {
-                if page.live {
-                    save_scroll(&app, &id);
-                }
+    std::thread::spawn(move || {
+        let mut last_expire = Instant::now();
+        loop {
+            std::thread::sleep(poll);
+            let prefs = app
+                .try_state::<crate::prefs::PrefsState>()
+                .map(|p| p.get())
+                .unwrap_or_default();
+            if prefs.privacy.history_days > 0 && last_expire.elapsed() >= Duration::from_secs(3_600)
+            {
+                let _ = crate::history::expire(&app.state::<Store>(), prefs.privacy.history_days);
+                last_expire = Instant::now();
+            }
+            let b = app.state::<Browser>();
+            let pages: Vec<_> = b.pages().values().cloned().collect();
+            if pages.is_empty() {
                 continue;
             }
-            match page.idle_action(threshold) {
-                IdleAction::None => {}
-                IdleAction::Suspend => {
-                    let Ok(w) = view(&app, &id) else { continue };
-                    let Ok(probe) = script(&w, "window.__nagiIdle") else {
-                        continue;
-                    };
-                    if probe["sleep"] != true {
-                        continue;
+            let minutes = prefs.suspend_after_minutes;
+            let (_, threshold) = suspend_policy(minutes, env_seconds.as_deref());
+            for page in pages {
+                let id = page.id.clone();
+                if page.hidden.is_none() {
+                    if page.live {
+                        save_scroll(&app, &id);
                     }
-                    let can_discard = probe["discard"] == true;
-                    let _gate = b.gate();
-                    let attempt = b
-                        .pages()
-                        .get_mut(&id)
-                        .filter(|p| p.instance == page.instance)
-                        .and_then(|p| p.begin_suspend(page.hidden, can_discard));
-                    if let Some(generation) = attempt {
-                        let _ = native::suspend(&w, app.clone(), id, page.instance, generation);
-                    }
+                    continue;
                 }
-                IdleAction::Discard => {
-                    let _gate = b.gate();
-                    let snapshot = b
-                        .pages()
-                        .get(&id)
-                        .filter(|p| {
-                            p.instance == page.instance
-                                && p.hidden == page.hidden
-                                && p.idle_action(threshold) == IdleAction::Discard
-                        })
-                        .cloned();
-                    if let Some(mut snapshot) = snapshot {
-                        b.flush();
-                        let _ = destroy(&app, &id);
-                        snapshot.live = false;
-                        let _ = app.emit_to(UI_WEBVIEW, "browser:tab", snapshot);
+                match page.idle_action(threshold) {
+                    IdleAction::None => {}
+                    IdleAction::Suspend => {
+                        let Ok(w) = view(&app, &id) else { continue };
+                        let Ok(probe) = script(&w, "window.__nagiIdle") else {
+                            continue;
+                        };
+                        if probe["sleep"] != true {
+                            continue;
+                        }
+                        let can_discard = probe["discard"] == true;
+                        let _gate = b.gate();
+                        let attempt = b
+                            .pages()
+                            .get_mut(&id)
+                            .filter(|p| p.instance == page.instance)
+                            .and_then(|p| p.begin_suspend(page.hidden, can_discard));
+                        if let Some(generation) = attempt {
+                            let _ = native::suspend(
+                                &w,
+                                app.clone(),
+                                id,
+                                page.instance,
+                                generation,
+                                prefs.performance.save_memory,
+                            );
+                        }
+                    }
+                    IdleAction::Discard => {
+                        let _gate = b.gate();
+                        let snapshot = b
+                            .pages()
+                            .get(&id)
+                            .filter(|p| {
+                                p.instance == page.instance
+                                    && p.hidden == page.hidden
+                                    && p.idle_action(threshold) == IdleAction::Discard
+                            })
+                            .cloned();
+                        if let Some(mut snapshot) = snapshot {
+                            b.flush();
+                            let _ = destroy(&app, &id);
+                            snapshot.live = false;
+                            let _ = app.emit_to(UI_WEBVIEW, "browser:tab", snapshot);
+                        }
                     }
                 }
             }
@@ -1270,8 +1541,7 @@ mod tests {
         assert_eq!(row, ("https://b.invalid/".into(), "B final".into(), 42.0));
     }
 
-    #[test]
-    fn suspend_show_and_close_guard_lifecycle() {
+    fn runtime() -> Runtime {
         let t = Tab {
             id: "t1".into(),
             workspace_id: "w".into(),
@@ -1283,7 +1553,12 @@ mod tests {
             last_active_at: 1,
             preview: false,
         };
-        let mut page = Runtime::new(&t, 1);
+        Runtime::new(&t, 1)
+    }
+
+    #[test]
+    fn suspend_show_and_close_guard_lifecycle() {
+        let mut page = runtime();
         page.loading = false;
         let hidden = page.hidden;
         let g1 = page.begin_suspend(hidden, true).unwrap();
@@ -1317,5 +1592,54 @@ mod tests {
         }
         assert!(!browser.is_closing("t1"));
         assert!(browser.next_instance() < browser.next_instance());
+    }
+
+    #[test]
+    fn a_page_that_is_loading_or_returning_does_not_lose_its_place() {
+        let now = Instant::now();
+        let mut page = runtime();
+        page.loading = true;
+        assert!(!page.chosen(0., now));
+        assert!(page.chosen(40., now));
+        page.loading = false;
+        page.returning = Some(now + Duration::from_secs(1));
+        assert!(!page.chosen(0., now));
+        assert!(page.chosen(0., now + Duration::from_secs(2)));
+        page.returning = None;
+        assert!(page.chosen(0., now));
+    }
+
+    #[test]
+    fn tab_writer_records_history_visits_and_title_updates_in_order() {
+        let store = std::sync::Arc::new(Store::in_memory().unwrap());
+        let writer = TabWriter::default();
+        let start = || {
+            let s = store.clone();
+            Box::new(move |op| apply_write(&s, op)) as Box<dyn FnMut(WriteOp) + Send>
+        };
+        for op in [
+            WriteOp::HistoryVisit {
+                url: "https://example.invalid/a".into(),
+                title: String::new(),
+                visited_at: 1_000,
+            },
+            WriteOp::HistoryTitle {
+                url: "https://example.invalid/a".into(),
+                title: "Page A".into(),
+            },
+            WriteOp::HistoryVisit {
+                url: "https://example.invalid/a".into(),
+                title: "Page A".into(),
+                visited_at: 2_000,
+            },
+        ] {
+            writer.enqueue(op, start);
+        }
+        writer.shutdown();
+        let page = crate::history::list(&store, None, None, None, None, None).unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.entries[0].title, "Page A");
+        assert_eq!(page.entries[0].visit_count, 2);
+        assert_eq!(page.entries[0].visited_at, 2_000);
     }
 }

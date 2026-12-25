@@ -1,59 +1,97 @@
+/**
+ * Every shortcut Nagi has, the keys each one has now, and the window's keyboard. Changed
+ * keys are saved in `settings.keys`: an action's combos separated by spaces, or null
+ * for none. An action that is not there keeps the keys listed here.
+ */
+import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { modalOpen } from "../../ui/overlay";
+import { settingsOpen } from "../settings/state";
+import { windowCombo } from "./window-frame";
 
 export type ShortcutId =
   | "address"
   | "newTab"
   | "closeTab"
   | "reopenTab"
-  | "palette"
   | "nextTab"
   | "previousTab"
   | "reload"
   | "back"
   | "forward"
+  | "history"
+  | "palette"
+  | "ask"
+  | "split"
+  | "rail"
   | "nextRegion"
   | "previousRegion"
-  | "split"
-  | "ask"
-  | "rail"
-  | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
+  | "settings"
+  | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
+  | "appRail"
+  | `app${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
+
+export type ShortcutGroup = "Pages" | "Tabs" | "Window" | "Go to a tab" | "Apps";
+
+export interface KeyAction {
+  id: ShortcutId;
+  label: string;
+  group: ShortcutGroup;
+  keys: readonly string[];
+}
+
+const action = (
+  id: ShortcutId,
+  label: string,
+  group: ShortcutGroup,
+  ...keys: string[]
+): KeyAction => ({ id, label, group, keys });
+
+export const KEY_ACTIONS: readonly KeyAction[] = [
+  action("address", "Go to the address field", "Pages", "ctrl+l"),
+  action("back", "Back", "Pages", "alt+left"),
+  action("forward", "Forward", "Pages", "alt+right"),
+  action("reload", "Reload the page", "Pages", "ctrl+r", "f5"),
+  action("history", "Open history", "Pages", "ctrl+h"),
+  action("newTab", "New tab", "Tabs", "ctrl+t"),
+  action("closeTab", "Close tab", "Tabs", "ctrl+w"),
+  action("reopenTab", "Reopen closed tab", "Tabs", "ctrl+shift+t"),
+  action("nextTab", "Next tab", "Tabs", "ctrl+tab"),
+  action("previousTab", "Previous tab", "Tabs", "ctrl+shift+tab"),
+  action("palette", "Search commands", "Window", "ctrl+k"),
+  action("ask", "Ask Nagi", "Window", "ctrl+j"),
+  action("split", "Split view", "Window", "ctrl+\\"),
+  action("rail", "Show or hide the sidebar in Build and compact view", "Window", "ctrl+b"),
+  action("nextRegion", "Move to the next area", "Window", "f6"),
+  action("previousRegion", "Move to the area before", "Window", "shift+f6"),
+  action("settings", "Settings", "Window", "ctrl+,"),
+  ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) =>
+    action(`tab${n}`, n === 9 ? "Last tab" : `Tab ${n}`, "Go to a tab", `ctrl+${n}`),
+  ),
+  action("appRail", "Show or hide the app rail", "Apps", "ctrl+alt+0"),
+  ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) =>
+    action(`app${n}`, `App ${n} on the rail`, "Apps", `ctrl+alt+${n}`),
+  ),
+];
+
+export type KeyOverrides = Readonly<Record<string, string | null>>;
+
+/** The window's own keys. Pages hand them over too, and they can't be changed. */
+export const WINDOW_KEYS = ["f11", "alt+space"] as const;
 
 /** `fromPage` is true when a web page had the keyboard. Return false to leave the key alone. */
 export type ShortcutHandlers = Record<
-  Exclude<ShortcutId, `tab${number}`>,
+  Exclude<ShortcutId, `tab${number}` | `app${number}`>,
   (from: { fromPage: boolean }) => unknown
 > & {
   /** 1 to 8 count from the first tab. 9 is always the last. */
   tabNumber: (n: number) => void;
+  /** Returns false when the rail has no app at that place. */
+  appNumber: (n: number) => unknown;
 };
 
-const COMBOS: Record<string, ShortcutId> = {
-  "ctrl+l": "address",
-  "ctrl+t": "newTab",
-  "ctrl+w": "closeTab",
-  "ctrl+shift+t": "reopenTab",
-  "ctrl+k": "palette",
-  "ctrl+tab": "nextTab",
-  "ctrl+shift+tab": "previousTab",
-  "ctrl+r": "reload",
-  f5: "reload",
-  "alt+left": "back",
-  "alt+right": "forward",
-  f6: "nextRegion",
-  "shift+f6": "previousRegion",
-  "ctrl+\\": "split",
-  "ctrl+j": "ask",
-  "ctrl+b": "rail",
-  ...Object.fromEntries(
-    ([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => [`ctrl+${n}`, `tab${n}` as const]),
-  ),
-};
-
-/** Combos a shell or command-line program needs for itself. */
-const TERMINAL_KEEPS = new Set([
-  ...["ctrl+b", "ctrl+j", "ctrl+k", "ctrl+l", "ctrl+r", "ctrl+t", "ctrl+w", "ctrl+\\"],
-]);
+/** "tab3" and "app3" go to one handler each, with their number. */
+const NUMBERED = /^(tab|app)(\d)$/;
 
 /** These put the keyboard in Nagi's own interface. */
 const TAKES_FOCUS = new Set<ShortcutId>([
@@ -62,6 +100,8 @@ const TAKES_FOCUS = new Set<ShortcutId>([
   "nextRegion",
   "previousRegion",
   "ask",
+  "settings",
+  "history",
 ]);
 
 const ORDER = ["ctrl", "alt", "shift", "meta"];
@@ -69,7 +109,29 @@ const ALIASES: Record<string, string> = {
   control: "ctrl",
   arrowleft: "left",
   arrowright: "right",
+  arrowup: "up",
+  arrowdown: "down",
   backslash: "\\",
+  esc: "escape",
+};
+/** Keys that move with the layout or Shift are named by where they are. */
+const BY_POSITION: Record<string, string> = {
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Semicolon: ";",
+  Quote: "'",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Minus: "-",
+  Equal: "=",
+  Backquote: "`",
+  NumpadAdd: "numpad",
+  NumpadSubtract: "numpad",
+  NumpadMultiply: "numpad",
+  NumpadDivide: "numpad",
+  NumpadDecimal: "numpad",
 };
 
 /** Lowercase, modifiers in a fixed order, so "Shift+Ctrl+T" equals "ctrl+shift+t". */
@@ -83,31 +145,185 @@ export function normalizeCombo(combo: string): string {
   return [...held, ...parts.filter((p) => !ORDER.includes(p))].join("+");
 }
 
-export function comboFromEvent(
-  e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">,
-): string {
-  // Physical digits and backslash, so layouts that shift or move them still work.
+type KeyPress = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">;
+
+export function comboFromEvent(e: KeyPress): string {
+  // Physical digits and punctuation, so layouts that shift or move them still work.
   const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1];
-  const key = digit ?? (e.code === "Backslash" ? "\\" : e.key);
+  // A layout without Latin letters still has the letter keys where they are.
+  const letter = /^[a-z]$/i.test(e.key) ? undefined : /^Key([A-Z])$/.exec(e.code)?.[1];
+  const key = digit ?? BY_POSITION[e.code] ?? letter ?? (e.key === " " ? "space" : e.key);
   const mods = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "meta"];
   return normalizeCombo([...mods.filter(Boolean), key].join("+"));
 }
 
-export function shortcutFor(combo: string): ShortcutId | undefined {
-  return COMBOS[normalizeCombo(combo)];
+const USABLE =
+  /^([a-z0-9]|f([1-9]|1\d|2[0-4])|[,./;'[\]\\\-=`]|tab|enter|escape|space|backspace|delete|insert|home|end|pageup|pagedown|left|right|up|down)$/;
+
+/** Why these keys cannot be a shortcut, in words for the person, or null. */
+export function reservedReason(combo: string): string | null {
+  const parts = normalizeCombo(combo).split("+");
+  const key = parts.at(-1) ?? "";
+  const joined = parts.join("+");
+  const has = (m: string) => parts.slice(0, -1).includes(m);
+  if (has("meta")) return "The Windows key belongs to Windows.";
+  if (!USABLE.test(key)) return "That key can't be used.";
+  if (
+    /^(alt\+f4|alt\+(shift\+)?tab|alt\+escape|ctrl\+(shift\+)?escape|alt\+space|ctrl\+alt\+(delete|tab))$/.test(
+      joined,
+    )
+  )
+    return "Windows keeps these keys.";
+  if (key === "f11") return "F11 is kept for full screen.";
+  if (joined === "shift+f10") return "Shift+F10 opens menus.";
+  if (!has("ctrl") && !has("alt") && !/^f\d+$/.test(key))
+    return "Add Ctrl or Alt, so typing still works.";
+  if (has("ctrl") && has("alt") && key.length === 1)
+    return "Ctrl+Alt types characters on many keyboards.";
+  if (/^(ctrl\+[acvxyz]|ctrl\+shift\+[vz]|ctrl\+insert|shift\+(insert|delete))$/.test(joined))
+    return "These keys are kept for copying, pasting and undo.";
+  if (/^ctrl\+(shift\+)?(left|right|up|down|home|end|backspace|delete|enter)$/.test(joined))
+    return "These keys are kept for moving through text.";
+  return null;
 }
 
-let active: ShortcutHandlers | null = null;
+const usable = (saved: string) =>
+  saved
+    .split(" ")
+    .filter(Boolean)
+    .map(normalizeCombo)
+    .filter((combo) => reservedReason(combo) === null);
 
-function dispatch(combo: string, fromPage: boolean): boolean {
-  const id = shortcutFor(combo);
-  if (!id || !active) return false;
-  // Behind a dialog, tabs and pages must not change unseen.
-  if (modalOpen() && id !== "palette") return true;
+/** Combo to action. Keys the person chose win over keys that came with Nagi. */
+export function keymap(overrides: KeyOverrides = settings()?.keys ?? {}): Map<string, ShortcutId> {
+  const map = new Map<string, ShortcutId>();
+  const changed = (a: KeyAction) => Object.hasOwn(overrides, a.id);
+  for (const chosen of [true, false]) {
+    for (const a of KEY_ACTIONS) {
+      if (changed(a) !== chosen) continue;
+      for (const combo of chosen ? usable(overrides[a.id] ?? "") : a.keys) {
+        if (!map.has(combo)) map.set(combo, a.id);
+      }
+    }
+  }
+  return map;
+}
+
+/** The keys an action has now. */
+export function combosOf(id: ShortcutId, overrides?: KeyOverrides): string[] {
+  return [...keymap(overrides)].filter(([, owner]) => owner === id).map(([combo]) => combo);
+}
+
+export function shortcutFor(combo: string): ShortcutId | undefined {
+  return keymap().get(normalizeCombo(combo));
+}
+
+const NAMES: Record<string, string> = {
+  ctrl: "Ctrl",
+  alt: "Alt",
+  shift: "Shift",
+  meta: "Win",
+  left: "Left",
+  right: "Right",
+  up: "Up",
+  down: "Down",
+  pageup: "Page Up",
+  pagedown: "Page Down",
+  space: "Space",
+  tab: "Tab",
+  enter: "Enter",
+  escape: "Esc",
+  backspace: "Backspace",
+  delete: "Delete",
+  insert: "Insert",
+  home: "Home",
+  end: "End",
+};
+
+/** "ctrl+shift+t" as people read it: "Ctrl+Shift+T". */
+export function formatCombo(combo: string): string {
+  return normalizeCombo(combo)
+    .split("+")
+    .map((part) => NAMES[part] ?? part.toUpperCase())
+    .join("+");
+}
+
+/** For a tooltip or menu: the first keys of an action, or nothing if it has none. */
+export function keysOf(id: ShortcutId): string | undefined {
+  const first = combosOf(id)[0];
+  return first === undefined ? undefined : formatCombo(first);
+}
+
+const defaults = (id: ShortcutId) => KEY_ACTIONS.find((a) => a.id === id)?.keys ?? [];
+const same = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((combo, i) => combo === b[i]);
+
+/**
+ * The overrides with `id` given exactly `combos`, and those combos taken off whoever
+ * had them. An action back on its own keys is not recorded at all.
+ */
+export function withKeys(
+  overrides: KeyOverrides,
+  id: ShortcutId,
+  combos: readonly string[],
+): Record<string, string | null> {
+  const next: Record<string, string | null> = { ...overrides };
+  const set = (target: ShortcutId, keys: readonly string[]) => {
+    if (same(keys, defaults(target))) delete next[target];
+    else next[target] = keys.length ? keys.join(" ") : null;
+  };
+  const wanted = combos.map(normalizeCombo);
+  const map = keymap(overrides);
+  for (const combo of wanted) {
+    const owner = map.get(combo);
+    if (owner && owner !== id)
+      set(
+        owner,
+        combosOf(owner, overrides).filter((c) => !wanted.includes(c)),
+      );
+  }
+  set(id, wanted);
+  return next;
+}
+
+/** Who else has any of these keys now. */
+export function keyOwners(
+  overrides: KeyOverrides,
+  id: ShortcutId,
+  combos: readonly string[],
+): { combo: string; owner: KeyAction }[] {
+  const map = keymap(overrides);
+  return combos.flatMap((combo) => {
+    const owner = KEY_ACTIONS.find((a) => a.id === map.get(normalizeCombo(combo)));
+    return owner && owner.id !== id ? [{ combo: normalizeCombo(combo), owner }] : [];
+  });
+}
+
+const bound = new Set<Partial<ShortcutHandlers>>();
+let recorder: ((e: KeyboardEvent) => void) | null = null;
+let listeners = 0;
+
+function handlerFor(id: ShortcutId): Partial<ShortcutHandlers> | undefined {
+  const kind = NUMBERED.exec(id)?.[1];
+  const name = kind
+    ? (`${kind}Number` as "tabNumber" | "appNumber")
+    : (id as keyof ShortcutHandlers);
+  return [...bound].reverse().find((handlers) => handlers[name]);
+}
+
+function dispatch(id: ShortcutId, fromPage: boolean): boolean {
+  const handlers = handlerFor(id);
+  if (!handlers) return false;
+  // Behind Settings or a dialog, tabs and pages must not change unseen.
+  if (settingsOpen() || (modalOpen() && id !== "palette")) return true;
   if (fromPage && TAKES_FOCUS.has(id)) void call("browser_focus_ui").catch(() => {});
-  const number = /^tab(\d)$/.exec(id)?.[1];
-  if (number) active.tabNumber(Number(number));
-  else return active[id as Exclude<ShortcutId, `tab${number}`>]({ fromPage }) !== false;
+  const [, kind, number] = NUMBERED.exec(id) ?? [];
+  if (kind === "tab") handlers.tabNumber?.(Number(number));
+  else if (kind === "app") return handlers.appNumber?.(Number(number)) !== false;
+  else
+    return (
+      handlers[id as Exclude<ShortcutId, `tab${number}` | `app${number}`>]?.({ fromPage }) !== false
+    );
   return true;
 }
 
@@ -116,29 +332,64 @@ function dispatch(combo: string, fromPage: boolean): boolean {
  * the keyboard. Returns false when nothing handles it.
  */
 export function runCombo(combo: string): boolean {
-  return dispatch(combo, true);
+  if (windowCombo(normalizeCombo(combo))) return true;
+  const id = shortcutFor(combo);
+  return id ? dispatch(id, true) : false;
 }
 
-/** Connects the shell's handlers and the window's keyboard. Returns a disconnect function. */
-export function bindShortcuts(handlers: ShortcutHandlers): () => void {
-  active = handlers;
-  const listen = (e: KeyboardEvent) => {
-    if (e.isComposing || e.defaultPrevented) return;
-    const combo = comboFromEvent(e);
-    if (!shortcutFor(combo)) return;
-    const target = e.target instanceof Element ? e.target : null;
-    if (target?.closest(".xterm") && TERMINAL_KEEPS.has(combo)) return;
-    // In a notebook page, Ctrl+J asks about the text right there.
-    const writing = target?.closest(".cm-editor") && !target.closest(".build-code");
-    if (writing && shortcutFor(combo) === "ask") return;
-    if (!dispatch(combo, false)) return;
+/** Combos a shell or command-line program needs for itself. */
+const TERMINAL_KEEPS = /^(ctrl|alt)\+([a-z]|\\|\[|\]|\/)$/;
+
+function listen(e: KeyboardEvent): void {
+  if (e.isComposing) return;
+  if (recorder) {
     e.preventDefault();
     e.stopPropagation();
-  };
+    recorder(e);
+    return;
+  }
+  // Right Alt types characters on many keyboards, and reports Ctrl and Alt.
+  if (e.defaultPrevented || e.getModifierState?.("AltGraph")) return;
+  const combo = comboFromEvent(e);
+  const id = shortcutFor(combo);
+  if (!id) return;
+  const target = e.target instanceof Element ? e.target : null;
+  if (target?.closest(".xterm") && TERMINAL_KEEPS.test(combo)) return;
+  // A notebook page asks about the text right there, and does so itself.
+  const writing = target?.closest(".cm-editor") && !target.closest(".build-code");
+  if (writing && id === "ask") return;
+  if (!dispatch(id, false)) return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+function watch(): () => void {
   // Capture, so editors do not swallow window-level shortcuts first.
-  addEventListener("keydown", listen, true);
+  if (listeners++ === 0) addEventListener("keydown", listen, true);
+  let done = false;
   return () => {
-    removeEventListener("keydown", listen, true);
-    if (active === handlers) active = null;
+    if (done) return;
+    done = true;
+    if (--listeners === 0) removeEventListener("keydown", listen, true);
+  };
+}
+
+/** Connects handlers to the window's keyboard. Returns a disconnect function. */
+export function bindShortcuts(handlers: Partial<ShortcutHandlers>): () => void {
+  bound.add(handlers);
+  const stop = watch();
+  return () => {
+    bound.delete(handlers);
+    stop();
+  };
+}
+
+/** Every key press goes to `take` and nowhere else, until the returned function is called. */
+export function recordKeys(take: (e: KeyboardEvent) => void): () => void {
+  recorder = take;
+  const stop = watch();
+  return () => {
+    if (recorder === take) recorder = null;
+    stop();
   };
 }

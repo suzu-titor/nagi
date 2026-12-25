@@ -1,10 +1,11 @@
-import { createSignal, createUniqueId, For } from "solid-js";
-import type { CoverSymbol, Notebook } from "../../../lib/contracts";
+import { createSignal, createUniqueId } from "solid-js";
+import { createStore } from "solid-js/store";
+import type { Notebook } from "../../../lib/contracts";
 import { Button, Dialog } from "../../../ui";
 import type { Cover as CoverChoice } from "../pages";
-import { Cover, SymbolArt } from "./Cover";
-import { COLOURS, freshCover, SYMBOL_NAMES } from "./choices";
-import { SYMBOLS } from "./symbols";
+import { Cover } from "./Cover";
+import { CoverFields, type CoverLook, changedCover, lookOf } from "./CoverFields";
+import { freshCover } from "./choices";
 
 /** Makes a notebook, or changes the title and cover of one. The cover shows as it is chosen. */
 export function NotebookDialog(props: {
@@ -15,10 +16,9 @@ export function NotebookDialog(props: {
   /** Resolves true when the notebook was saved. */
   onSave: (cover: CoverChoice) => Promise<boolean>;
 }) {
-  const start = props.book ?? { title: "", ...freshCover(props.books) };
-  const [title, setTitle] = createSignal(start.title);
-  const [color, setColor] = createSignal(start.color);
-  const [symbol, setSymbol] = createSignal(start.symbol);
+  const before = props.book ? lookOf(props.book) : undefined;
+  const [title, setTitle] = createSignal(props.book?.title ?? "");
+  const [look, setLook] = createStore<CoverLook>({ ...(before ?? freshCover(props.books)) });
   const [busy, setBusy] = createSignal(false);
   const form = createUniqueId();
 
@@ -27,7 +27,7 @@ export function NotebookDialog(props: {
     const name = title().trim();
     if (!name || busy()) return;
     setBusy(true);
-    const saved = await props.onSave({ title: name, color: color(), symbol: symbol() });
+    const saved = await props.onSave(changedCover(name, look, before));
     if (!saved) setBusy(false);
   };
 
@@ -50,7 +50,7 @@ export function NotebookDialog(props: {
     >
       <form id={form} class="nb-form" onSubmit={(e) => void save(e)}>
         <div class="nb-form-book" aria-hidden="true">
-          <Cover title={title()} color={color()} symbol={symbol()} pages={props.book?.pages ?? 0} />
+          <Cover title={title()} {...look} pages={props.book?.pages ?? 0} />
         </div>
         <div class="nb-form-fields">
           <label class="nb-form-title">
@@ -67,48 +67,7 @@ export function NotebookDialog(props: {
               onFocus={(e) => e.currentTarget.select()}
             />
           </label>
-          <fieldset>
-            <legend>Cover colour</legend>
-            <div class="nb-swatches">
-              <For each={COLOURS}>
-                {(choice) => (
-                  <label class="nb-swatch" data-color={choice.value} title={choice.name}>
-                    <input
-                      type="radio"
-                      class="ui-hidden"
-                      name={`${form}-colour`}
-                      aria-label={choice.name}
-                      checked={color() === choice.value}
-                      onChange={() => setColor(choice.value)}
-                    />
-                    <span />
-                  </label>
-                )}
-              </For>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>Symbol</legend>
-            <div class="nb-symbols">
-              <For each={Object.keys(SYMBOLS) as CoverSymbol[]}>
-                {(choice) => (
-                  <label class="nb-symbol" title={SYMBOL_NAMES[choice]}>
-                    <input
-                      type="radio"
-                      class="ui-hidden"
-                      name={`${form}-symbol`}
-                      aria-label={SYMBOL_NAMES[choice]}
-                      checked={symbol() === choice}
-                      onChange={() => setSymbol(choice)}
-                    />
-                    <span>
-                      <SymbolArt symbol={choice} />
-                    </span>
-                  </label>
-                )}
-              </For>
-            </div>
-          </fieldset>
+          <CoverFields look={look} set={setLook} />
         </div>
       </form>
     </Dialog>

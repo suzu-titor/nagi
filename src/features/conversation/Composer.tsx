@@ -1,18 +1,20 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { tabs, workspace } from "../../lib/app-state";
-import type { AgentProvider, ContextAttachment, Note } from "../../lib/contracts";
+import type { ContextAttachment, Note } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
-import { Button, type Command, CommandPalette, Icon, openMenu, Segmented } from "../../ui";
+import { Button, type Command, CommandPalette, Icon, movedOn, openMenu, Segmented } from "../../ui";
 import { hasAttachmentDrag, noteToAttachment, readDroppedAttachment } from "./attachments";
 import { ContextList } from "./ContextList";
+import { lineKey, PageLine } from "./PageLine";
+import { createPage } from "./page";
 import { readPage } from "./read";
+import { BuildOptions, ProviderPicker } from "./SendOptions";
+import { SlashMenu } from "./SlashMenu";
 import {
   activeRun,
   addContext,
-  carryOn,
   chosenProvider,
   composerFocus,
-  continuedRun,
   draft,
   leftOut,
   loadProviders,
@@ -29,8 +31,8 @@ import {
   share,
   takeFocus,
   turn,
-  undecidedRun,
   unready,
+  whyNot,
 } from "./state";
 import { contextKey, isActive } from "./turn";
 
@@ -41,12 +43,6 @@ const MODES = [
 
 const message = (e: unknown) =>
   e instanceof AppError ? e.message : "That didn't work. Try again.";
-
-/** Where a message goes, in words. */
-const destination = (p: AgentProvider, model: string | null) => {
-  const name = p.models.find((m) => m.id === model)?.name;
-  return name ? `${p.name}, ${name}` : p.name;
-};
 
 function PasteBox(props: { onDone: () => void }) {
   const [text, setText] = createSignal("");
@@ -101,10 +97,18 @@ export function Composer(props: {
   const [sendNext, setSendNext] = createSignal(false);
   const [over, setOver] = createSignal(false);
   const [exact, setExact] = createSignal(false);
+  /** The item whose exact text is shown. */
+  const [open, setOpen] = createSignal<string | null>(null);
+  const toggle = (key: string | null) => setOpen((now) => (now === key ? null : key));
   const [pasting, setPasting] = createSignal(false);
   const [picking, setPicking] = createSignal<Command[] | null>(null);
   /** Stop takes Send's place, so the second half of a double click must not press it. */
   const [canStop, setCanStop] = createSignal(false);
+
+  const page = createPage(
+    () => props.pageId,
+    () => root.isConnected && !root.closest("[hidden]"),
+  );
 
   onMount(() => {
     if (!providers()) void loadProviders().catch((e) => setNotice(message(e)));
@@ -114,7 +118,9 @@ export function Composer(props: {
       if (!root.isConnected || root.closest("[hidden]")) return;
       const wanted = takeFocus();
       if (!wanted) return;
+      const began = performance.now();
       requestAnimationFrame(() => {
+        if (movedOn(began)) return;
         box.focus();
         setSendNext(wanted === "send" && document.activeElement === box);
       });
@@ -169,12 +175,17 @@ export function Composer(props: {
         action: { label: "Check again", run: () => void loadProviders().catch(() => {}) },
       };
     }
-    if (!p.available) return { text: p.reason ?? `${p.name} is not ready.` };
-    if (!building() && p.readingReason) return { text: p.readingReason };
+    const why = whyNot(p, draft().mode);
+    if (why) return { text: why };
     return turn().problem ? { text: turn().problem as string } : null;
   };
   const ready = () =>
-    !!using() && !blocked() && !newRecipient() && draft().text.trim() !== "" && !sending();
+    !!using() &&
+    !blocked() &&
+    !newRecipient() &&
+    draft().text.trim() !== "" &&
+    !sending() &&
+    !page.sending();
 
   createEffect(() => {
     if (!sendNext() || !ready() || activeRun()) return;
@@ -182,13 +193,14 @@ export function Composer(props: {
     sendButton?.focus();
   });
 
-  const submit = () => {
+  const submit = async () => {
     if (!ready() || activeRun()) return;
-    void send().then(() => {
-      // The person may already be writing somewhere else.
-      const at = document.activeElement;
-      if (!at || at === document.body || root.contains(at)) box.focus();
-    });
+    // What the page says now goes along, or nothing is sent and its line says why.
+    const whole = await page.prepare();
+    if (whole && ready()) await send();
+    // The person may already be writing somewhere else.
+    const at = document.activeElement;
+    if (!at || at === document.body || root.contains(at)) box.focus();
   };
 
   /** Everything from before, not only what fits now: the rest would move up. */
@@ -264,34 +276,6 @@ export function Composer(props: {
       { label: "A notebook page…", icon: "notebook", onSelect: () => void chooseNote() },
       { label: "Paste text…", icon: "edit", onSelect: () => setPasting(true) },
     ]);
-
-  const choose = (e: MouseEvent & { currentTarget: HTMLElement }) =>
-    openMenu(
-      e.currentTarget,
-      "Provider",
-      (providers() ?? []).flatMap((p) => {
-        const why = p.reason ?? (building() ? null : p.readingReason);
-        const pick = (model: string | null) => () => patchDraft({ provider: p.id, model });
-        const current = using()?.id === p.id;
-        return [
-          { heading: p.name },
-          ...(why
-            ? [{ label: why, disabled: true, onSelect: () => {} }]
-            : [
-                {
-                  label: "Its own default model",
-                  checked: current && draft().model === null,
-                  onSelect: pick(null),
-                },
-                ...p.models.map((m) => ({
-                  label: m.name,
-                  checked: current && draft().model === m.id,
-                  onSelect: pick(m.id),
-                })),
-              ]),
-        ];
-      }),
-    );
 
   return (
     <section
@@ -382,23 +366,42 @@ export function Composer(props: {
           }}
         />
       </Show>
+      <PageLine
+        page={page}
+        open={open() !== null && open() === lineKey(page)}
+        onOpen={() => toggle(lineKey(page))}
+        onPaste={() => setPasting(true)}
+        onDone={() => box.focus()}
+        onSend={() => {
+          page.leaveOut();
+          void submit();
+        }}
+      />
       <div class="cv-box">
-        <ContextList onOpenUrl={props.onOpenUrl} exact={exact()} />
+        <ContextList
+          onOpenUrl={props.onOpenUrl}
+          exact={exact()}
+          above={lineKey(page)}
+          open={open()}
+          onToggle={toggle}
+        />
         <textarea
           ref={box}
           rows={props.compact ? 2 : 3}
           aria-label={building() ? "What should change?" : "Ask a question"}
           placeholder={building() ? "Describe the change" : "Ask a question"}
+          readOnly={page.sending()}
           onInput={(e) => patchDraft({ text: e.currentTarget.value })}
           onBlur={() => setSendNext(false)}
           onKeyDown={(e) => {
             setSendNext(false);
             if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
-              submit();
+              void submit();
             }
           }}
         />
+        <SlashMenu box={() => box} />
         <div class="cv-bar">
           <button
             type="button"
@@ -417,26 +420,16 @@ export function Composer(props: {
             options={[...MODES]}
             onChange={(mode) => patchDraft({ mode })}
           />
-          <button
-            type="button"
-            class="cv-provider"
-            aria-haspopup="menu"
-            disabled={!providers()}
-            onClick={choose}
-          >
-            <span>
-              {using()
-                ? destination(using() as AgentProvider, draft().model)
-                : providers()
-                  ? "Provider"
-                  : "Checking…"}
-            </span>
-            <Icon name="down" size={12} />
-          </button>
+          <ProviderPicker />
           <Show
             when={activeRun()}
             fallback={
-              <Button ref={sendButton} kind="primary" disabled={!ready()} onClick={submit}>
+              <Button
+                ref={sendButton}
+                kind="primary"
+                disabled={!ready()}
+                onClick={() => void submit()}
+              >
                 Send
               </Button>
             }
@@ -454,44 +447,7 @@ export function Composer(props: {
       </div>
       <div class="cv-terms">
         <Show when={building()}>
-          <label title={using()?.helpersReason ?? undefined}>
-            <input
-              type="checkbox"
-              disabled={!!using()?.helpersReason}
-              checked={draft().helpers && !using()?.helpersReason}
-              onChange={(e) => patchDraft({ helpers: e.currentTarget.checked })}
-            />
-            Can hand work to helpers
-          </label>
-          <Show when={runs().some((r) => r.mode === "ask" && !isActive(r.state))}>
-            <label>
-              <input
-                type="checkbox"
-                checked={draft().withReading}
-                onChange={(e) => patchDraft({ withReading: e.currentTarget.checked })}
-              />
-              Also send earlier questions and pages
-            </label>
-          </Show>
-          <Show
-            when={undecidedRun()}
-            fallback={
-              <span>
-                {using()?.id === "codex"
-                  ? "Works in a separate copy. Codex runs commands in a sandbox of its own, without asking you first."
-                  : "Works in a separate copy. Commands you allow still run with your own rights."}
-              </span>
-            }
-          >
-            <span>
-              {continuedRun()
-                ? "Carries on from the changes that wait for your decision."
-                : "Starts from the project, without the changes that wait for your decision."}{" "}
-              <button type="button" class="cv-link" onClick={() => carryOn(!continuedRun())}>
-                {continuedRun() ? "Start from the project instead" : "Carry on from them instead"}
-              </button>
-            </span>
-          </Show>
+          <BuildOptions />
         </Show>
         <Show when={leftOut().length > 0}>
           <span>

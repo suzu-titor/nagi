@@ -61,6 +61,11 @@ if (!existsSync(source)) {
         assert.equal(await ui.prompt(now), before.prompt);
       }
       assert.equal(run.agent("run").length, 0);
+      for (const { id: workspaceId } of old.workspaces) {
+        const books = await run.app.invoke("notebook_list", { workspaceId });
+        assert.ok(books.every((b) => b.texture === "cloth" && b.picture === null));
+        assert.deepEqual(await run.app.invoke("research_list", { workspaceId }), []);
+      }
     });
 
     await step("the project opens on its conversation", async () => {

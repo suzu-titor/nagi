@@ -9,6 +9,7 @@ import {
   Show,
   on as track,
 } from "solid-js";
+import { useApps } from "./features/apps";
 import {
   attachBrowserEvents,
   BrowserPane,
@@ -36,23 +37,26 @@ import {
   saveToNotebook,
   unsavedPages,
 } from "./features/notebook";
+import { showCitedInResearch } from "./features/research";
+import { freshStart, openSettings, SettingsLayers, startUp } from "./features/settings";
 import {
   attempt,
   bookmarks,
+  CaptionButtons,
   type ConversationPaneProps,
   Greeting,
   missedPassage,
   type NotebookPaneProps,
   runCombo,
   runPageAction,
-  SettingsDialog,
   Shell,
   type ShellActions,
   type ShellPanes,
   showNotebook,
   showPage,
-  useAppearance,
+  useWindowFrame,
 } from "./features/shell";
+import { useAppearance } from "./features/themes/appearance";
 import {
   closeWorkspace,
   flushSession,
@@ -70,6 +74,7 @@ import {
 import type { SelectionCapture } from "./lib/contracts";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
+import { normalizeSettings } from "./lib/settings";
 import { Button, Dialog, MenuHost, showToast, ToastHost } from "./ui";
 
 /** Not needed for the first screen, so they load right after it. */
@@ -78,6 +83,15 @@ const Conversation = lazy(async () => ({
 }));
 const Notebook = lazy(async () => ({
   default: (await import("./features/notebook/Notebook")).Notebook,
+}));
+const Research = lazy(async () => ({
+  default: (await import("./features/research/Research")).Research,
+}));
+const ResearchSide = lazy(async () => ({
+  default: (await import("./features/research/Side")).ResearchSide,
+}));
+const ResearchDialogs = lazy(async () => ({
+  default: (await import("./features/research/Dialogs")).Dialogs,
 }));
 
 const keep = async (capture: SelectionCapture | null) => {
@@ -127,6 +141,7 @@ const actions: ShellActions = {
   openWorkspace: async (target) => {
     await Promise.all([flushAll(), endPreview()]);
     await openWorkspace(target);
+    await freshStart(actions);
   },
   closeWorkspace: async () => {
     await Promise.all([flushAll(), endPreview()]);
@@ -154,6 +169,8 @@ const realPanes: ShellPanes = {
   preview: () => <PreviewPane browser={BrowserPane} />,
   notebook: NotebookPane,
   conversation: ConversationPane,
+  research: Research,
+  researchList: ResearchSide,
   changes: ReviewPane,
   files: () => <FilesPane onOpen={() => setSession("buildTool", "editor")} />,
   editor: EditorPane,
@@ -163,7 +180,6 @@ const realPanes: ShellPanes = {
 /** `panes` replaces some of the real ones, for the browser-only preview of the interface. */
 export default function App(props: { panes?: Partial<ShellPanes> }) {
   const [ready, setReady] = createSignal(false);
-  const [settingsOpen, setSettingsOpen] = createSignal(false);
   /** How many pages could not be saved when the window was closing. */
   const [unsaved, setUnsaved] = createSignal(0);
   const quit = () => void call("app_quit");
@@ -175,6 +191,10 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
     await call("app_stay");
   };
   useAppearance();
+  useWindowFrame();
+  useApps({
+    openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
+  });
   createEffect(() => {
     const theme = settings()?.theme;
     if (!theme || props.panes) return;
@@ -188,6 +208,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
     track(projectId, () => void attempt("Couldn't load your conversations", showWorkspace)),
   );
   onRevealPage((url, tabId) => showPage(url, tabId, actions), missedPassage);
+  showCitedInResearch();
   onMount(async () => {
     const stops = [
       attachBrowserEvents(),
@@ -214,13 +235,15 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
         call("workspace_list"),
         call("storage_recovery"),
       ]);
-      setSettings(loaded);
+      setSettings(normalizeSettings(loaded));
       setWorkspaces(projects);
       if (repaired) showToast(repaired, { error: true });
       if (import.meta.env.DEV && props.panes && new URLSearchParams(location.search).has("open")) {
         if (projects[0]) await openWorkspace(projects[0]);
       }
     });
+    // Before the first screen, so the greeting does not flash past.
+    await attempt("Couldn't pick up where you left off", () => startUp(actions));
     setReady(true);
     requestAnimationFrame(() => {
       void call("app_ready").catch(() => {});
@@ -236,13 +259,14 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
       <Show when={ready()}>
         <Show
           when={workspace()}
-          fallback={<Greeting actions={actions} onSettings={() => setSettingsOpen(true)} />}
+          fallback={<Greeting actions={actions} onSettings={() => openSettings()} />}
         >
-          <Shell panes={panes()} actions={actions} onSettings={() => setSettingsOpen(true)} />
+          <Shell panes={panes()} actions={actions} onSettings={() => openSettings()} />
         </Show>
-        <SettingsDialog open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
+        <SettingsLayers actions={actions} />
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
+          <ResearchDialogs />
         </Show>
       </Show>
       <Dialog
@@ -265,6 +289,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
           Quitting now loses it.
         </p>
       </Dialog>
+      <CaptionButtons />
       <MenuHost />
       <ToastHost />
     </>

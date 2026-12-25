@@ -65,6 +65,8 @@ const provider = (id: AgentProvider["id"], patch: Partial<AgentProvider> = {}): 
   reason: null,
   readingReason: null,
   helpersReason: null,
+  asksEdits: true,
+  efforts: [],
   models: [],
   ...patch,
 });

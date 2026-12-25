@@ -1,7 +1,8 @@
 import { createMemo, createSignal } from "solid-js";
 import { runtime, saveSession, session, setSession, tabs, workspace } from "../../lib/app-state";
 import type { RightPanel, Shortcut } from "../../lib/contracts";
-import { focusComposer } from "../conversation";
+import { movedOn } from "../../ui";
+import { focusComposer, newThread } from "../conversation";
 import { attempt, bookmarks, patchPanels, pickFolder, refreshBookmarks } from "./data";
 import { askProjectForBuild } from "./move";
 import { goToBuild } from "./navigate";
@@ -10,11 +11,14 @@ import { neighbour, sortTabs } from "./reorder";
 import { NEW_TAB, siteName } from "./sites";
 import type { ShellActions } from "./types";
 import {
+  arrangement,
   focusedSide,
   focusedTabId,
   openTool,
+  peek,
   setFocusedSide,
   setNarrowPane,
+  setPeek,
   showPanel,
   showTalk,
   uncoverPage,
@@ -37,8 +41,12 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   const url = () => live()?.url ?? tab()?.url ?? NEW_TAB;
   const bookmarked = () => bookmarks().some((b) => b.url === url());
 
-  const focusAddress = () =>
-    requestAnimationFrame(() => document.getElementById("nagi-address")?.focus());
+  /** At once, so no key typed after the shortcut is lost, and again once it has drawn. */
+  const focusAddress = () => {
+    const focus = () => document.getElementById("nagi-address")?.focus();
+    focus();
+    requestAnimationFrame(focus);
+  };
 
   /** Puts a page on screen: Build opens its Browser tool, the others clear the way. */
   const revealBrowser = () => {
@@ -127,9 +135,14 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   };
   /** What Browse and Research show beside the page. In a narrow window it is not what is saved. */
   const side = { shown: (): RightPanel => null };
-  const railOpen = () => (building() ? panels().railOpen : rail.isOpen());
+  const railOpen = () => {
+    if (arrangement().compact) return peek() !== null;
+    return building() ? panels().railOpen : rail.isOpen();
+  };
   const toggleRail = () => {
-    if (building()) patchPanels({ railOpen: !panels().railOpen });
+    // A compact sidebar is only ever brought out for a moment.
+    if (arrangement().compact) setPeek((was) => (was ? null : "keys"));
+    else if (building()) patchPanels({ railOpen: !panels().railOpen });
     else rail.toggle();
   };
 
@@ -139,6 +152,18 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     else showPanel("agent");
     focusComposer();
   };
+  /**
+   * Shows the conversation that `work` makes. It has the keyboard, unless the person has
+   * begun to write somewhere else in the meantime.
+   */
+  const askAfter = async (work: () => Promise<unknown>) => {
+    const began = performance.now();
+    await work();
+    if (!movedOn(began)) return askNagi();
+    if (building()) showTalk();
+    else showPanel("agent");
+  };
+  const newTalk = () => askAfter(() => attempt("Couldn't start a conversation", newThread));
 
   const openFolder = async () => {
     const picked = await pickFolder();
@@ -189,6 +214,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     railOpen,
     toggleRail,
     askNagi,
+    askAfter,
+    newTalk,
     /** What the page can be asked for, from the palette, its menu and the conversation. */
     page: createPageActions({ actions: () => props.actions, askNagi }),
     /** For something that is already prepared. Without a project it asks for one first. */

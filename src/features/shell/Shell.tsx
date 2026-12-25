@@ -1,11 +1,13 @@
-import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { type Command, CommandPalette, modalOpen, play } from "../../ui";
+import { AppDock, apps, dockWidth } from "../apps";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
+import { FullscreenNotice } from "./CaptionButtons";
 import { CompareTabs } from "./CompareTabs";
 import { shellCommands } from "./commands";
 import { createShell } from "./controller";
@@ -16,12 +18,15 @@ import { Keep, useSize } from "./parts";
 import { bindShortcuts } from "./shortcuts";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
-import { focusedTabId, resetView } from "./view";
+import { arrangement, focusedTabId, resetView } from "./view";
+import { pageFullscreen } from "./window-frame";
 
 /** The window with a project open: Browse and Research, or Build. */
 export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSettings: () => void }) {
   let root!: HTMLDivElement;
   const size = useSize(() => root);
+  /** Small is what is left beside the application rail, which is all the layout has. */
+  const narrow = () => size().width - dockWidth(size().width) < NARROW;
   const shell = createShell({
     get actions() {
       return props.actions;
@@ -106,14 +111,17 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
   /** F6 moves between the main areas, including into a web page. */
   const cycleRegion = (by: 1 | -1, fromPage: boolean) => {
     const all = [...document.querySelectorAll<HTMLElement>("[data-region]")].filter(
-      (r) => r.offsetParent !== null,
+      // The window's own buttons are fixed, which leaves them without an offset parent.
+      (r) => r.offsetParent !== null || r.getClientRects().length > 0,
     );
     const at = fromPage
       ? all.findIndex((r) => r.dataset.page)
       : all.findIndex((r) => r.contains(document.activeElement));
     const next = all[(at + by + all.length) % all.length];
     const page = next?.dataset.page;
+    const app = next?.dataset.app;
     if (page) void call("browser_focus", { id: page }).catch(() => next.focus());
+    else if (app) void call("apps_focus", { id: app }).catch(() => next.focus());
     // Panels keep hidden parts, which can't take the keyboard.
     const first = (what: string) =>
       [...(next?.querySelectorAll<HTMLElement>(what) ?? [])].find((el) => el.offsetParent !== null);
@@ -123,7 +131,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       first(
         'input, [contenteditable="true"], textarea, [aria-current="page"], button:not(:disabled)',
       );
-    (page ? next : (target ?? next))?.focus();
+    (page || app ? next : (target ?? next))?.focus();
   };
 
   onMount(() => {
@@ -151,24 +159,38 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         ask: () => shell.askNagi(),
         // Declined, the key is left for whatever has the keyboard.
         split: () => (shell.building() ? false : shell.split.toggle()),
-        rail: () => (shell.building() ? shell.toggleRail() : false),
+        rail: () => (shell.building() || arrangement().compact ? shell.toggleRail() : false),
       }),
     );
   });
+
+  /** The application rail and its panel, on whichever side the person keeps them. */
+  const dock = (side: "left" | "right") => (
+    <Show when={apps().side === side}>
+      <AppDock side={side} width={size().width} filling={pageFullscreen()} />
+    </Show>
+  );
 
   return (
     <div
       ref={root}
       class="sh"
       data-layout={session.layout}
-      data-narrow={size().width < NARROW ? "" : undefined}
+      data-narrow={narrow() ? "" : undefined}
+      data-sidebar={arrangement().sidebar}
+      data-page-fullscreen={pageFullscreen() ? "" : undefined}
     >
-      <Keep when={!shell.building()} class="sh-layout">
-        <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />
-      </Keep>
-      <Keep when={shell.building()} class="sh-layout">
-        <BuildShell shell={shell} panes={props.panes} shown={shell.building()} />
-      </Keep>
+      <FullscreenNotice />
+      <div class="sh-frame">
+        {dock("left")}
+        <Keep when={!shell.building()} class="sh-layout">
+          <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />
+        </Keep>
+        <Keep when={shell.building()} class="sh-layout">
+          <BuildShell shell={shell} panes={props.panes} shown={shell.building()} />
+        </Keep>
+        {dock("right")}
+      </div>
 
       <CommandPalette
         open={shell.palette()}

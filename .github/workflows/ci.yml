@@ -48,11 +48,14 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      # The kept build folder may still hold the installer of an earlier version.
+      - run: Remove-Item -Recurse -Force src-tauri/target/release/bundle -ErrorAction Ignore
+        shell: pwsh
       - run: pnpm build
       # Drives the built app with a simulated agent, so no account is involved.
       # The installed copy is what people run, so that is what is tested.
       - name: Install, test, uninstall
-        timeout-minutes: 10
+        timeout-minutes: 25
         shell: pwsh
         run: |
           $setup = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
@@ -65,6 +68,7 @@ jobs:
           New-ItemProperty $policy -Name nagi.exe -Value $settings -Force | Out-Null
           Start-Process $setup -ArgumentList '/S' -Wait
           $env:NAGI_EXE = "$folder\nagi.exe"
+          $env:NAGI_TEST_OUTPUT = "$PWD\tests\desktop\output"
           if (-not (Test-Path $env:NAGI_EXE)) { throw "The installer did not put nagi.exe in place." }
           pnpm test:desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

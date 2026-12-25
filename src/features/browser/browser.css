@@ -7,6 +7,10 @@
   display: grid;
   place-items: center;
   color: var(--ink);
+  /* The still picture of a page bends with its sheet, as the page does. */
+  border-radius: inherit;
+  corner-shape: inherit;
+  overflow: hidden;
 }
 .browser-pane img {
   position: absolute;

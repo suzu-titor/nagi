@@ -3,6 +3,22 @@
  * crosses IPC serialises as camelCase and must match these shapes.
  * Change this file only through the integration owner (docs/ARCHITECTURE.md).
  */
+import type { AppCommands, AppEvents } from "./commands/apps";
+import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
+import type { ResearchCommands, ResearchEvents } from "./commands/research";
+import type { SettingsCommands } from "./commands/settings";
+import type { SystemCommands, SystemEvents } from "./commands/system";
+import type { ThemeCommands } from "./commands/themes";
+import type { ThreadCommands, ThreadEvents } from "./commands/threads";
+import type { Ai } from "./prefs/ai";
+import type { Apps } from "./prefs/apps";
+import type { Frame } from "./prefs/frame";
+import type { Look } from "./prefs/look";
+import type { NewTabPrefs } from "./prefs/newtab";
+import type { Search } from "./prefs/search";
+import type { General, Performance, Privacy, Writing } from "./prefs/use";
+import type { Theme } from "./theme";
+
 export type Layout = "browse" | "research" | "build";
 /** What opens beside the conversation in Build. */
 export type BuildTool = "browser" | "files" | "editor" | "changes" | "terminal" | "preview";
@@ -32,6 +48,20 @@ export interface PanelState {
   split: number;
 }
 
+/** Where someone is in Research. */
+export interface ResearchPlace {
+  /** The open research. Null is the home of all of them. */
+  id: string | null;
+  /** "desk" is the home, or the start of the open research. "page" is the browser. */
+  view: "desk" | "reader" | "compare" | "page";
+  /** The source in the reader. */
+  sourceId: string | null;
+  /** The sources side by side in a comparison. */
+  beside: string[];
+  /** What the left column lists while a research is open. */
+  list: "sources" | "highlights" | "tabs";
+}
+
 export interface SessionState {
   version: 1;
   layout: Layout;
@@ -45,6 +75,7 @@ export interface SessionState {
   openNoteId: string | null;
   /** The notebook covers the page instead of sitting beside it. */
   notebookFull: boolean;
+  research: ResearchPlace;
   openFiles: string[];
   activeFile: string | null;
   previewUrl: string | null;
@@ -107,12 +138,17 @@ export type CoverSymbol =
   "wave" | "leaf" | "lamp" | "compass" | "flask" | "book" | "gear" | "star" | "house" | "pencil";
 export type CoverColor = "sand" | "blue" | "rose" | "green" | "violet" | "amber" | "slate" | "teal";
 
+export type CoverTexture = "cloth" | "paper";
+
 export interface Notebook {
   id: string;
   workspaceId: string;
   title: string;
   color: CoverColor;
   symbol: CoverSymbol;
+  texture: CoverTexture;
+  /** Changes with the picture. `notebook_picture` has the picture itself. */
+  picture: string | null;
   pages: number;
   createdAt: number;
   updatedAt: number;
@@ -160,7 +196,15 @@ export interface PageCapture {
   /** Characters across all blocks. */
   characters: number;
   /** What is missing. All zero and false for a complete read. */
-  omitted: { truncated: boolean; frames: number; fields: number };
+  omitted: {
+    truncated: boolean;
+    frames: number;
+    fields: number;
+    /** Pages of a PDF that are pictures without text. */
+    scans?: number;
+    /** A video whose page keeps its transcript shut, or offers none. */
+    transcript?: "closed" | "missing";
+  };
 }
 
 /** Exactly what will be sent. Content is snapshotted when attached. */
@@ -213,6 +257,20 @@ export interface Settings {
   pinnedSites: Shortcut[];
   /** Minutes before a background tab is suspended. 0 disables. */
   suspendAfterMinutes: number;
+  /** Each section is described, defaulted and repaired in `src/lib/prefs`. */
+  general: General;
+  search: Search;
+  look: Look;
+  frame: Frame;
+  newTab: NewTabPrefs;
+  apps: Apps;
+  ai: Ai;
+  privacy: Privacy;
+  performance: Performance;
+  writing: Writing;
+  /** Shortcuts the person changed, by command. Null takes the keys off it. */
+  keys: Record<string, string | null>;
+  customThemes: Theme[];
 }
 
 export interface FileEntry {
@@ -243,7 +301,7 @@ export interface GitStatus {
 }
 
 export interface AgentProvider {
-  id: "claude" | "codex";
+  id: "claude" | "codex" | "grok" | "kimi";
   name: string;
   /** Can be used to build. */
   available: boolean;
@@ -254,8 +312,12 @@ export interface AgentProvider {
   readingReason: string | null;
   /** Null when a build can hand work to helpers. Otherwise says why not. */
   helpersReason: string | null;
+  /** Can ask before it changes a file in its copy. */
+  asksEdits: boolean;
+  /** How hard it can be told to think with its own default model. Empty when it can't be told. */
+  efforts: string[];
   /** Choices besides the account's own default. */
-  models: { id: string; name: string }[];
+  models: { id: string; name: string; efforts: string[] }[];
 }
 
 /**
@@ -322,6 +384,7 @@ export interface AgentRun {
   mode: RunMode;
   provider: AgentProvider["id"];
   model: string | null;
+  effort: string | null;
   /** What the person typed, or the task a lead handed over. */
   text: string;
   context: ContextAttachment[];
@@ -350,10 +413,14 @@ export interface ThreadDraft {
   text: string;
   attachments: ContextAttachment[];
   mode: RunMode;
+  /** Null follows the settings, and then `model` and `effort` do too. */
   provider: AgentProvider["id"] | null;
   model: string | null;
+  effort: string | null;
   /** Lets the lead hand work to helpers. */
   helpers: boolean;
+  /** Null is as many as the settings allow. */
+  helpersAtOnce: number | null;
   /** Ids of earlier runs and sources the person took off the next message. */
   left: string[];
   /** Sends earlier reading along with a build request. Off unless chosen. */
@@ -383,6 +450,25 @@ export interface ThreadSummary extends Thread {
   helpersActive: number;
   /** Changes from this thread or its helpers wait for a decision. */
   reviewOpen: boolean;
+  /** The latest build ended by asking the person something. */
+  asks: boolean;
+  /** When something last happened in it. */
+  activeAt: number;
+  pinned: boolean;
+  /** The person is done with it for now. A new message brings it back. */
+  settled: boolean;
+  /** Out of the list, but still found by searching. */
+  archived: boolean;
+  /** It ended after the person last looked. */
+  unread: boolean;
+  /** Of the latest run. Null before the first. */
+  mode: RunMode | null;
+  provider: AgentProvider["id"] | null;
+  model: string | null;
+  /** The branch the latest build started from. */
+  branch: string | null;
+  /** How many helpers it ever had. */
+  helpers: number;
 }
 
 export interface ThreadContent {
@@ -414,7 +500,14 @@ export interface AppErrorShape {
 }
 
 /** Command name -> [arguments, result]. */
-export interface Commands {
+export interface Commands
+  extends AppCommands,
+    ResearchCommands,
+    ThreadCommands,
+    NewTabCommands,
+    SystemCommands,
+    ThemeCommands,
+    SettingsCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
   app_appearance: [{ dark: boolean; bar: number; ink: number }, null];
@@ -432,7 +525,8 @@ export interface Commands {
   workspace_browsing: [undefined, Workspace];
   session_load: [{ workspaceId: string }, SessionState | null];
   session_save: [{ workspaceId: string; state: SessionState }, null];
-  settings_load: [undefined, Settings];
+  /** As it was saved. `normalizeSettings` completes it. */
+  settings_load: [undefined, unknown];
   /** A message to show if saved data had to be repaired at startup. */
   storage_recovery: [undefined, string | null];
   settings_save: [{ settings: Settings }, null];
@@ -441,7 +535,7 @@ export interface Commands {
   /** Preview tabs are left out of tab_list and are never reopened. */
   tab_create: [{ workspaceId: string; url: string; preview?: boolean }, Tab];
   tab_close: [{ id: string }, null];
-  tab_reopen: [{ workspaceId: string }, Tab | null];
+  tab_reopen: [{ workspaceId: string; id?: string }, Tab | null];
   tab_set_pinned: [{ id: string; pinned: boolean }, null];
   tab_reorder: [{ workspaceId: string; ids: string[] }, null];
   bookmark_list: [{ workspaceId: string | null }, Bookmark[]];
@@ -468,8 +562,10 @@ export interface Commands {
   /**
    * Reads the selection or the page's visible text, once. Null when nothing is
    * selected. Also reads an open tab that is not on screen. Fails with
-   * "page_changed" if the tab moved on meanwhile, "unreadable" for PDFs and pages
-   * without text, and "unavailable" for a tab that is not loaded.
+   * "page_changed" if the tab moved on meanwhile, "unreadable" for pages without text,
+   * "unavailable" for a tab that is not loaded, "not_allowed" for a site the person
+   * turned off, "person_check" for a page that first asks whether a person is there,
+   * and "pdf_scanned", "pdf_locked", "pdf_large", "pdf_damaged" or "pdf_selection".
    */
   browser_read: [
     { workspaceId: string; id: string; scope: "page" | "selection" },
@@ -481,19 +577,40 @@ export interface Commands {
     /**
      * "changed": the page is open but no longer has this text. "hidden": it is
      * open in a tab that is not on screen, so show that tab and ask again.
+     * "unmarked": it is a PDF, in which nothing can be marked.
      */
-    { status: "shown" | "changed" | "hidden" | "not_open"; tabId: string | null },
+    {
+      status: "shown" | "changed" | "hidden" | "not_open" | "unmarked";
+      tabId: string | null;
+    },
   ];
 
   notebook_list: [{ workspaceId: string }, Notebook[]];
   notebook_create: [
-    { workspaceId: string; title: string; color: CoverColor; symbol: CoverSymbol },
+    {
+      workspaceId: string;
+      title: string;
+      color: CoverColor;
+      symbol: CoverSymbol;
+      texture: CoverTexture;
+    },
     Notebook,
   ];
   notebook_update: [
-    { workspaceId: string; id: string; title: string; color: CoverColor; symbol: CoverSymbol },
+    {
+      workspaceId: string;
+      id: string;
+      title: string;
+      color: CoverColor;
+      symbol: CoverSymbol;
+      texture: CoverTexture;
+    },
     Notebook,
   ];
+  /** A PNG, JPEG or WebP in base64, at most 2 MB. Null takes the picture off. */
+  notebook_set_picture: [{ workspaceId: string; id: string; data: string | null }, Notebook];
+  /** The picture as a data address. Null when there is none. */
+  notebook_picture: [{ workspaceId: string; id: string }, string | null];
   /** Also hides its pages. Both come back with notebook_restore. */
   notebook_delete: [{ workspaceId: string; id: string }, null];
   notebook_restore: [{ workspaceId: string; id: string }, Notebook];
@@ -526,7 +643,15 @@ export interface Commands {
   note_delete: [{ workspaceId: string; id: string }, null];
   note_restore: [{ workspaceId: string; id: string }, Note];
   /** Writes one Markdown file per page into a folder the user picked. */
-  note_export: [{ workspaceId: string; notebookId: string | null; directory: string }, number];
+  note_export: [
+    {
+      workspaceId: string;
+      notebookId: string | null;
+      directory: string;
+      sources: Writing["exportSources"];
+    },
+    number,
+  ];
 
   file_list: [{ workspaceId: string; path: string }, FileEntry[]];
   file_read: [{ workspaceId: string; path: string }, FileContent];
@@ -549,6 +674,8 @@ export interface Commands {
 
   /** Newest first. Helpers' threads are left out. */
   thread_list: [{ workspaceId: string }, ThreadSummary[]];
+  /** Conversations in which all of these words were written. */
+  thread_find: [{ query: string }, string[]];
   /** Temporary in the browsing workspace, saved everywhere else. */
   thread_create: [{ workspaceId: string }, Thread];
   thread_open: [{ workspaceId: string; threadId: string }, ThreadContent];
@@ -561,7 +688,7 @@ export interface Commands {
 
   agent_providers: [undefined, AgentProvider[]];
   /** The fixed instructions Nagi sends with every message like this, for showing to the person. */
-  run_rules: [{ mode: RunMode; helpers: boolean }, string];
+  run_rules: [{ mode: RunMode; helpers: boolean; provider?: AgentProvider["id"] }, string];
   /** Exactly what a run was sent, including its context and earlier messages. */
   run_prompt: [{ runId: string }, string];
   /** Works without a folder, Git or trust. Never has tools. */
@@ -570,6 +697,7 @@ export interface Commands {
       threadId: string;
       provider: AgentProvider["id"];
       model: string | null;
+      effort?: string | null;
       text: string;
       /** Exactly the text the person was shown. */
       prompt: string;
@@ -585,6 +713,7 @@ export interface Commands {
       threadId: string;
       provider: AgentProvider["id"];
       model: string | null;
+      effort?: string | null;
       text: string;
       prompt: string;
       context: ContextAttachment[];
@@ -592,6 +721,8 @@ export interface Commands {
       /** Carries on in the copy of a run whose changes were not decided yet. */
       continueRunId: string | null;
       helpers: boolean;
+      /** Fewer helpers at once than the settings allow. */
+      helpersAtOnce?: number | null;
     },
     string,
   ];
@@ -604,6 +735,7 @@ export interface Commands {
       task: string;
       provider: AgentProvider["id"];
       model: string | null;
+      effort?: string | null;
       /** Puts this run's undecided changes into the helper's copy to start from. */
       shareRunId: string | null;
     },
@@ -620,7 +752,12 @@ export interface Commands {
 }
 
 /** Events emitted only to the trusted UI webview. */
-export interface Events {
+export interface Events
+  extends AppEvents,
+    ResearchEvents,
+    ThreadEvents,
+    NewTabEvents,
+    SystemEvents {
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;
   "browser:tab": TabRuntime;

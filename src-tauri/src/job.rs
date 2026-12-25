@@ -30,8 +30,39 @@ pub fn tie(child: &Child) {
     }
 }
 
+/// Ends a child that asks for more memory than this. The limit stays with the
+/// child after the handle is closed.
+#[cfg(windows)]
+pub fn limit_memory(child: &Child, bytes: usize) {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        System::JobObjects::*,
+    };
+    unsafe {
+        let Ok(job) = CreateJobObjectW(None, None) else {
+            return;
+        };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.ProcessMemoryLimit = bytes;
+        let set = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of_val(&limits) as u32,
+        );
+        if set.is_ok() {
+            let _ = AssignProcessToJobObject(job, HANDLE(child.as_raw_handle()));
+        }
+        let _ = CloseHandle(job);
+    }
+}
+
 #[cfg(not(windows))]
 pub fn tie(_: &Child) {}
+#[cfg(not(windows))]
+pub fn limit_memory(_: &Child, _: usize) {}
 
 #[cfg(all(test, windows))]
 mod tests {
@@ -54,5 +85,34 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(inside.as_bool());
+    }
+
+    /// A child that asks for more memory than the limit should be ended.
+    #[test]
+    fn a_memory_limit_ends_a_child_that_asks_for_too_much() {
+        use std::io::Read;
+        // Ask for ~80 MB in one go. The limit is 32 MB.
+        let mut child = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "$b = New-Object byte[] (80MB); $b[0] = 1; Start-Sleep -Seconds 8; exit 0",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        tie(&child);
+        limit_memory(&child, 32 * 1024 * 1024);
+        let status = child.wait().unwrap();
+        let mut err = String::new();
+        if let Some(mut pipe) = child.stderr.take() {
+            let _ = pipe.read_to_string(&mut err);
+        }
+        assert!(
+            !status.success(),
+            "the child kept running past the memory limit (status {status}, stderr {err})"
+        );
     }
 }

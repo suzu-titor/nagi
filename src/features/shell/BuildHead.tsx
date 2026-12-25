@@ -1,12 +1,17 @@
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../../ui";
+import { apps, setShown } from "../apps";
 import { conversation, threadId } from "../conversation";
+import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import type { ShellController } from "./controller";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
-import { RenameField, renameThread } from "./ThreadList";
+import { RenameField } from "./RenameField";
+import { openSummary } from "./rail";
+import { keysOf } from "./shortcuts";
+import { markThread, renameThread } from "./thread-actions";
 import { TOOLS, toolLabel } from "./tools";
 import { toggleTool } from "./view";
 import { isBrowsing } from "./workspaces";
@@ -105,7 +110,7 @@ export function BuildHead(props: {
       {
         label: "Search commands",
         icon: "search",
-        hint: "Ctrl+K",
+        hint: keysOf("palette"),
         onSelect: () => props.shell.setPalette(true),
       },
       ...(canMove()
@@ -130,6 +135,12 @@ export function BuildHead(props: {
         label: isBrowsing(workspace()) ? "Go to the start screen" : "Close project",
         icon: "home",
         onSelect: props.shell.closeProject,
+      },
+      {
+        label: apps().shown ? "Hide app rail" : "Show app rail",
+        icon: "rail",
+        hint: "Ctrl+Alt+0",
+        onSelect: () => setShown(!apps().shown),
       },
       { label: "Settings", icon: "settings", onSelect: props.shell.openSettings },
     ];
@@ -176,7 +187,24 @@ export function BuildHead(props: {
       </Show>
       <p class="bw-where">
         <span>{workspace()?.name}</span>
-        <Show when={props.git?.branch}>{(branch) => <span>{branch()}</span>}</Show>
+        <Show when={props.git?.branch}>
+          {(branch) => <span class="bw-branch">{branch()}</span>}
+        </Show>
+        <Show when={openSummary()?.settled || openSummary()?.archived}>
+          <span>
+            {openSummary()?.archived ? "Archived" : "Settled"}{" "}
+            <button
+              type="button"
+              class="cv-link"
+              onClick={() => {
+                const t = openSummary();
+                if (t) void markThread(t, "restore");
+              }}
+            >
+              Restore
+            </button>
+          </span>
+        </Show>
       </p>
     </div>
   );
@@ -186,9 +214,9 @@ export function BuildHead(props: {
       <Show when={!props.narrow}>
         <IconButton
           icon="rail"
-          label={props.shell.panels().railOpen ? "Hide sidebar" : "Show sidebar"}
-          keys="Ctrl+B"
-          aria-expanded={props.shell.panels().railOpen}
+          label={props.shell.railOpen() ? "Hide sidebar" : "Show sidebar"}
+          keys={keysOf("rail")}
+          aria-expanded={props.shell.railOpen()}
           aria-controls="nagi-rail"
           onClick={props.shell.toggleRail}
         />
@@ -201,6 +229,7 @@ export function BuildHead(props: {
         </Button>
       </Show>
       <div class="bw-end">
+        <DownloadsButton />
         <Show when={!props.compact} fallback={<ToolMenu changed={props.git?.changed ?? 0} />}>
           <ToolBar changed={props.git?.changed ?? 0} />
         </Show>

@@ -1,0 +1,44 @@
+import { createMemo, onCleanup, onMount, Show } from "solid-js";
+import { tabs } from "../../../lib/app-state";
+import { AddressField } from "../../shell/AddressField";
+import { usePage } from "../context";
+import { offerSearchField } from "../search-field";
+
+/**
+ * The page's own search field: the address field itself, so it suggests and opens
+ * exactly as the one in the toolbar does.
+ */
+function Field(props: { tabId: string | undefined }) {
+  const page = usePage();
+  let root!: HTMLDivElement;
+  const tab = createMemo(() => tabs.find((t) => t.id === props.tabId));
+  onMount(() => {
+    const input = root.querySelector("input");
+    if (input) onCleanup(offerSearchField(props.tabId, input));
+  });
+  return (
+    <div class="nt-search" ref={root}>
+      <AddressField
+        page
+        tab={tab()}
+        runtime={undefined}
+        bookmarked={false}
+        coming={false}
+        onSubmit={(text) => void page.shell.navigate(text, props.tabId)}
+        onSelectTab={page.shell.selectTab}
+        onToggleBookmark={() => {}}
+      />
+    </div>
+  );
+}
+
+export function Search() {
+  const page = usePage();
+  // A field of its own for each tab: the page stays while the tab under it changes,
+  // and what was typed for one tab never shows in another.
+  return (
+    <Show when={page.tabId() ?? "none"} keyed>
+      {(id) => <Field tabId={id === "none" ? undefined : id} />}
+    </Show>
+  );
+}

@@ -56,6 +56,16 @@ describe("what is sent", () => {
 
 describe("the next message", () => {
   const read = run("a", { context: [page("S1", ["Tides are waves."])] });
+
+  it("does not take a page along again once its site is turned off", () => {
+    const { url } = page("S1", []).source;
+    const asked = draft({ text: "And the moon?" });
+    expect(nextTurn([read], asked).carried).toHaveLength(1);
+    const next = nextTurn([read], asked, { off: (at) => at === url });
+    expect(next.carried).toEqual([]);
+    expect(next.prompt).not.toContain("Tides are waves.");
+  });
+
   const built = run("b", { mode: "build", review: "rejected", text: "Add a button" });
 
   it("carries on: earlier messages and their sources go along with a question", () => {

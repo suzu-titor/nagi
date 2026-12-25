@@ -10,16 +10,33 @@ agent. This page says what keeps them apart, and what does not.
   The interface webview has a content security policy, and tabs may open only
   `http` or `https` addresses, never `javascript:` or Nagi's own hosts. A page
   cannot show Nagi's window in a frame.
-- **Pages are read only when you ask.** Nagi never reads a tab by itself. The core
-  runs one script in an isolated DevTools world, takes visible text once from
-  the tab you chose, and leaves out form fields, passwords, frames and most
-  hidden text. A page can still slip in words you do not see, so look at what
+- **Apps in the side rail are web pages too.** An app's page (`app-*`), its own
+  window (`appwindow-*`) and the small windows sites open for signing in
+  (`signin-*`) hold no capability and follow the tabs' address rules. They share
+  the tabs' profile, so signing in to a site in one signs you in to it in the
+  other. The assistant does not read them. An app shows notifications only when
+  its switch is on, and only for its own site. In an app's own window, camera and
+  microphone requests are asked by WebView2, not by Nagi, and choices saved in
+  Nagi are not used there.
+- **Pages are read only when you ask.** A message about "this page" reads the page
+  beside it. If you choose to add pages to every question, for all sites or one,
+  the page beside the conversation is read as you write. Banks, mail, messages,
+  health and sign-in pages stay out of that unless you choose them, but Nagi knows
+  them only by their address, so check the line above the message box, which shows
+  what goes along before you send. A site you turn off is refused by the core too.
+  The core runs one script in an isolated DevTools world, takes visible text from
+  the tab, and leaves out form fields, passwords, frames and most hidden text. A page can still slip in words you do not see, so look at what
   will be sent when it matters. It removes credentials and known secret parameters from the address,
   and wraps attached text in `NAGI_UNTRUSTED_REFERENCE` fences. Reading a page
   does not send it anywhere.
-- **Asking has no tools.** A question about a page goes to Claude Code with
-  every tool turned off, and Nagi stops it unless it confirms that at startup.
-  Codex cannot ask. Instructions hidden in a page cannot run a command, open a
+- **PDFs are parsed apart.** A second copy of Nagi with no window, no data and a
+  limit on time and memory reads the file, so a broken one cannot take Nagi down.
+  That copy still runs with your own rights.
+- **Asking has no tools.** A question about a page goes to Claude Code or Grok
+  with its tools turned off, and Nagi stops it unless its first line confirms
+  that. Grok keeps one tool that only writes a list for itself. Grok would also
+  attach any file named after an `@`, so Nagi puts an invisible mark behind each
+  `@` in what it gets. Codex cannot answer questions here. Instructions hidden in a page cannot run a command, open a
   file, hand out work or give permission.
 - **Files stay inside the project.** Paths are resolved through symlinks and
   junctions first. Git's internal folder is off limits. The static preview
@@ -36,6 +53,10 @@ agent. This page says what keeps them apart, and what does not.
   above it and the earlier messages named there. You can read the exact text and
   remove any part. Nagi never adds other tabs, cookies or notes. When you change
   the provider, it gets the earlier part of the conversation only after you agree.
+- **Agents ask first.** Claude Code and Grok ask before they run a command, and
+  before each change to a file if Settings say so. The request shows everything
+  the agent asks for, spells out invisible characters, and is refused when it is
+  too long to read. Codex cannot ask, so it is off while edits need permission.
 - **Helpers get no more than their lead.** Work that an agent hands over runs in a
   copy of its own. A helper asks you for permission itself, and cannot hand work
   on. What a lead was allowed to do does not carry over.
@@ -43,7 +64,12 @@ agent. This page says what keeps them apart, and what does not.
   repeats a command.
 - **Agents and previews end with Nagi.** Windows stops them even if Nagi is
   killed. A terminal's programs are closed when Nagi exits normally.
-- **No telemetry.** Nagi has no accounts and no analytics.
+- **Themes hold no code.** A theme file is checked field by field and can only set
+  names and colours. It cannot hold CSS, an address or a script.
+- **No telemetry.** Nagi has no accounts and no analytics. The one service Nagi
+  itself asks is Open-Meteo, for the weather widget: it gets the place name you
+  type and that place's coordinates. Suggestions as you type come from your own
+  history and are not sent anywhere.
 
 ## What Nagi does not protect against
 
@@ -52,6 +78,10 @@ agent. This page says what keeps them apart, and what does not.
 - If you allow a Claude Code command, it runs as you and can reach outside the
   copy. Read each command before you allow it. Codex builds never ask:
   Codex runs commands in a sandbox of its own, which Nagi does not control.
+- Grok follows your own Grok settings. A command you chose to always allow there
+  runs without asking here. Nagi stops a build whose edits were not asked for,
+  but only after the first one, and in the copy. Grok also keeps its own record
+  of each session in your Windows profile.
 - Text on a page can still mislead a reply, or an agent that you give it to.
   Attachments are marked as reference material, which lowers the risk without
   removing it. Check the sources, and read each command.

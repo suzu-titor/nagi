@@ -81,24 +81,82 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
 
   await scenario("a page keeps its place when its tab or Nagi closes", async () => {
     await inProject({ agent: false });
-    const guide = () => run.app.page((p) => p.url() === docs.guide, "the page");
-    const place = (y) =>
-      until(async () => (await (await guide()).evaluate(() => scrollY)) === y, `the page at ${y}`);
-    await ui().locator("#nagi-address").fill(docs.guide);
-    await ui().keyboard.press("Enter");
-    await until(async () => {
-      await (await guide()).evaluate(() => scrollTo(0, 900));
-      return (await guide()).evaluate(() => document.readyState === "complete" && scrollY === 900);
-    }, "the page to load");
-    await ui().locator("#nagi-address").focus();
-    await ui().keyboard.press("Control+w");
-    await until(async () => (await run.app.pages()).every((p) => p.url() !== docs.guide), "closed");
-    await ui().keyboard.press("Control+Shift+t");
-    await place(900);
-    await (await guide()).evaluate(() => scrollTo(0, 1500));
+    const shown = (url) => run.app.page((p) => p.url() === url, "the page");
+    const place = (url, y) =>
+      until(
+        async () => (await (await shown(url)).evaluate(() => scrollY)) === y,
+        `the page at ${y}`,
+      );
+    const scrollTo = (url, y) =>
+      until(async () => {
+        const page = await shown(url);
+        await page.evaluate((to) => window.scrollTo(0, to), y);
+        return page.evaluate((to) => document.readyState === "complete" && scrollY === to, y);
+      }, "the page to scroll");
+    const reopen = async (url) => {
+      await ui().locator("#nagi-address").focus();
+      await ui().keyboard.press("Control+w");
+      await until(async () => (await run.app.pages()).every((p) => p.url() !== url), "closed");
+      await ui().keyboard.press("Control+Shift+t");
+    };
+    const go = async (url) => {
+      await ui().locator("#nagi-address").fill(url);
+      await ui().keyboard.press("Enter");
+      await shown(url);
+    };
+    await go(docs.ferry);
+    await go(docs.guide);
+    // Several times over, since a new page's empty start may or may not be heard.
+    for (const y of [900, 300, 1200, 700]) {
+      await scrollTo(docs.guide, y);
+      await reopen(docs.guide);
+      await place(docs.guide, y);
+    }
+    // The address that is already open, entered again, is a reload.
+    const asked = docs.asked.length;
+    await go(docs.guide);
+    await until(() => docs.asked.length > asked, "the page to be asked for again");
+    await sleep(500);
+    await place(docs.guide, 700);
+    await go(docs.growing);
+    await scrollTo(docs.growing, 1100);
+    await reopen(docs.growing);
+    await place(docs.growing, 1100);
+    await scrollTo(docs.growing, 1500);
     assert.equal(await run.close(), 0);
     await inProject({ agent: false });
-    await place(1500);
+    await place(docs.growing, 1500);
+  });
+
+  await scenario("a crash of Nagi's own window brings the project back", async () => {
+    await inProject({ agent: false });
+    await ui().locator("#nagi-address").fill(docs.guide);
+    await ui().keyboard.press("Enter");
+    const page = await run.app.page((p) => p.url() === docs.guide, "the page");
+    await page.evaluate(() => {
+      window.stillHere = true;
+    });
+    await run.app.crashInterface();
+    await ui().waitForSelector(".sh", { timeout: 30_000 });
+    await ui().locator(".ui-toast").filter({ hasText: "loaded again" }).waitFor();
+    const same = await run.app.page((p) => p.url() === docs.guide, "the page");
+    assert.equal(await same.evaluate(() => window.stillHere), true, "the page itself carried on");
+    await until(async () => (await same.evaluate(() => innerWidth)) > 200, "the page on screen");
+    await run.shot("after the window crashed");
+    // It answers as before.
+    await ui().locator("#nagi-address").fill(docs.ferry);
+    await ui().keyboard.press("Enter");
+    await run.app.page((p) => p.url() === docs.ferry, "the next page");
+  });
+
+  await scenario("a link clicked in another program opens when Nagi starts with it", async () => {
+    await run.start({ agent: false, args: [docs.guide, "file:///C:/private.txt"] });
+    mode = "";
+    await run.app.page((p) => p.url() === docs.guide, "the page of the link");
+    await until(async () => /127\.0\.0\.1/.test(await view.address().inputValue()), "its address");
+    const urls = (await run.app.pages()).map((p) => p.url());
+    assert.ok(!urls.some((url) => url.startsWith("file:")), urls.join(", "));
+    await run.shot("started with a link");
   });
 
   await scenario("a file address is refused", async () => {

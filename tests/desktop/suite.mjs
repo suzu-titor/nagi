@@ -78,12 +78,13 @@ export function suite(name) {
      * Starts the app, ending one that is still running. `agent` puts the
      * simulated CLI on PATH; without it no agent is installed at all.
      */
-    async start({ agent = true } = {}) {
+    async start({ agent = true, args = [] } = {}) {
       await app?.kill();
       app = null;
       app = await launch({
         data,
         output,
+        args,
         path: agent ? `${simulatedCli}${delimiter}${bare}` : bare,
         env: {
           SIMULATED_AGENT_NODE: process.execPath,
@@ -201,6 +202,31 @@ const tricks = () => {
     ${styled(SEEN, (words) => words)}`;
 };
 
+export const TABLES = ["High water stands at five metres.", "Low water leaves the sill dry."];
+/** A PDF with one line of text on each page. A page without one is only a grey box. */
+function pdf(lines) {
+  const parts = ["<</Type/Catalog/Pages 2 0 R>>"];
+  const kids = lines.map((_, i) => `${4 + i * 2} 0 R`);
+  parts.push(`<</Type/Pages/Count ${lines.length}/Kids[${kids.join(" ")}]>>`);
+  parts.push("<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>");
+  lines.forEach((line, i) => {
+    const drawn = line ? `BT /F1 14 Tf 60 700 Td (${line}) Tj ET` : "0.8 g 60 400 300 300 re f";
+    parts.push(
+      `<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>`,
+      `<</Length ${drawn.length}>>\nstream\n${drawn}\nendstream`,
+    );
+  });
+  let file = "%PDF-1.4\n";
+  const places = parts.map((part, i) => {
+    const at = file.length;
+    file += `${i + 1} 0 obj\n${part}\nendobj\n`;
+    return `${String(at).padStart(10, "0")} 00000 n \n`;
+  });
+  const size = parts.length + 1;
+  const table = file.length;
+  return `${file}xref\n0 ${size}\n0000000000 65535 f \n${places.join("")}trailer\n<</Size ${size}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF\n`;
+}
+
 /** An invented documentation site, served on this computer only. */
 export function site() {
   const filler = '<div style="height:4000px"></div>';
@@ -210,6 +236,11 @@ export function site() {
       `<p>A stone sill lies across the harbour mouth.</p><p id="passage">${PASSAGE}</p><p>If the pier gauge disagrees with the timetable, believe the gauge.</p>${filler}`,
     ),
     "/ferry": html("Ferry office", `<p id="passage">${OTHER}</p>${filler}`),
+    // Its length arrives after it has loaded, as on pages that fetch their text.
+    "/growing": html(
+      "Tide tables",
+      `<p>Loading.</p><script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", '${filler}'), 900)</script>`,
+    ),
     "/replaced": html("Harbour notice", `<p id="passage">${REPLACED}</p>`),
     "/tricks": html("Bridge notice", tricks()),
     "/lying": html(
@@ -229,6 +260,12 @@ export function site() {
       response.end(html("Staff only", "<p>This page needs a password.</p>"));
       return;
     }
+    const file = { "/tables.pdf": TABLES, "/scan.pdf": [""] }[request.url];
+    if (file) {
+      response.setHeader("content-type", "application/pdf");
+      response.end(pdf(file));
+      return;
+    }
     const page = pages[request.url];
     response.statusCode = page ? 200 : 404;
     response.end(page ?? html("Not found", ""));
@@ -239,10 +276,13 @@ export function site() {
       done({
         guide: `${origin}/guide`,
         ferry: `${origin}/ferry`,
+        growing: `${origin}/growing`,
         replaced: `${origin}/replaced`,
         lying: `${origin}/lying`,
         locked: `${origin}/locked`,
         tricks: `${origin}/tricks`,
+        tables: `${origin}/tables.pdf`,
+        scan: `${origin}/scan.pdf`,
         /** The paths asked for so far. */
         asked,
         close: () => {

@@ -52,6 +52,10 @@ pub struct PageOmitted {
     pub truncated: bool,
     pub frames: u32,
     pub fields: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scans: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,6 +133,7 @@ pub struct AgentRun {
     pub mode: String,
     pub provider: String,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub text: String,
     pub context: Vec<ContextAttachment>,
     pub earlier: Vec<String>,
@@ -154,7 +159,13 @@ pub struct ThreadDraft {
     pub mode: String,
     pub provider: Option<String>,
     pub model: Option<String>,
+    // Drafts from before these two do not have them.
+    #[serde(default)]
+    pub effort: Option<String>,
     pub helpers: bool,
+    /// None is as many as the settings allow.
+    #[serde(default)]
+    pub helpers_at_once: Option<usize>,
     pub left: Vec<String>,
     pub with_reading: bool,
 }
@@ -167,7 +178,9 @@ impl ThreadDraft {
             mode: mode.into(),
             provider: None,
             model: None,
+            effort: None,
             helpers: true,
+            helpers_at_once: None,
             left: Vec::new(),
             with_reading: false,
         }
@@ -196,6 +209,22 @@ pub struct ThreadSummary {
     pub needs_answer: bool,
     pub helpers_active: usize,
     pub review_open: bool,
+    /// When something last happened in it.
+    pub active_at: i64,
+    pub pinned: bool,
+    pub settled: bool,
+    pub archived: bool,
+    /// Something ended that the person has not seen.
+    pub unread: bool,
+    /// The agent ended with a question to the person.
+    pub asks: bool,
+    /// Of the latest message.
+    pub mode: Option<String>,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    /// Of the latest build.
+    pub branch: Option<String>,
+    pub helpers: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -217,8 +246,9 @@ pub struct ThreadContent {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: String,
+    pub name: String,
+    pub efforts: &'static [&'static str],
 }
 
 #[derive(Debug, Serialize)]
@@ -231,6 +261,10 @@ pub struct ProviderInfo {
     pub reason: Option<String>,
     pub reading_reason: Option<String>,
     pub helpers_reason: Option<&'static str>,
+    /// Whether it can ask before it changes a file.
+    pub asks_edits: bool,
+    /// How hard it can think when no model is chosen.
+    pub efforts: &'static [&'static str],
     pub models: Vec<ModelInfo>,
 }
 
@@ -409,7 +443,9 @@ pub fn parse_draft(raw: &str, default_mode: &str) -> ThreadDraft {
         mode,
         provider,
         model,
+        effort: None,
         helpers,
+        helpers_at_once: None,
         left,
         with_reading,
     }
@@ -504,11 +540,13 @@ pub(super) fn insert_helper(
     Ok(())
 }
 
-/// Marks a conversation and its lead's as used. The first message names it.
+/// Marks a conversation and its lead's as used, which also takes both back from
+/// among the settled and archived. The first message names it.
 pub fn touch(conn: &Connection, thread: &Thread, text: &str) -> Result<()> {
     let now = now_ms();
     conn.execute(
-        "UPDATE threads SET updated_at = ?3 WHERE id = ?1 OR id = ?2",
+        "UPDATE threads SET updated_at = ?3, settled_at = NULL, archived_at = NULL
+         WHERE id = ?1 OR id = ?2",
         params![thread.id, thread.parent_thread_id, now],
     )?;
     if thread.title == DEFAULT_TITLE {
@@ -538,10 +576,67 @@ pub fn list_threads(
     agents: &Agents,
     workspace_id: &str,
 ) -> Result<Vec<ThreadSummary>> {
+    summaries(&store.conn(), agents, Some(workspace_id))
+}
+
+/// The conversations in which all of these words were written, by the person or in a
+/// reply, a helper's included. What tools printed is left out: it would match anything.
+pub fn find_threads(store: &Store, query: &str) -> Result<Vec<String>> {
+    let words: Vec<String> = query
+        .split_whitespace()
+        .filter(|word| word.chars().count() > 1)
+        .take(8)
+        .map(|word| {
+            let plain = word
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            format!("%{plain}%")
+        })
+        .collect();
+    if words.is_empty() {
+        return Ok(Vec::new());
+    }
+    let said = (1..=words.len())
+        .map(|n| {
+            format!(
+                "EXISTS (
+                   SELECT 1 FROM agent_runs r JOIN threads f ON f.id = r.thread_id
+                   WHERE (f.id = t.id OR f.parent_thread_id = t.id) AND (
+                     r.text LIKE ?{n} ESCAPE '\\' OR EXISTS (
+                       SELECT 1 FROM json_each(r.transcript) item
+                       WHERE item.value ->> 'kind' = 'text'
+                         AND item.value ->> 'text' LIKE ?{n} ESCAPE '\\')))"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" AND ");
     let conn = store.conn();
+    let mut find = conn.prepare(&format!(
+        "SELECT t.id FROM threads t WHERE t.parent_thread_id IS NULL AND {said}"
+    ))?;
+    let found = find.query_map(rusqlite::params_from_iter(words), |r| r.get(0))?;
+    Ok(found.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The conversations of one project, or of all projects with a folder. One query
+/// either way.
+pub(super) fn summaries(
+    conn: &Connection,
+    agents: &Agents,
+    workspace_id: Option<&str>,
+) -> Result<Vec<ThreadSummary>> {
     let activity = agents.activity();
     let mut query = conn.prepare(
         "SELECT t.*, latest.id AS latest_id, latest.state AS latest_state,
+           latest.mode AS mode, latest.provider AS provider, latest.model AS model,
+           COALESCE(latest.asks, 0) AS asks,
+           max(t.updated_at, COALESCE(latest.ended_at, 0)) AS active_at,
+           COALESCE(latest.ended_at, 0) > t.seen_at
+             AND latest.state IN ('done', 'failed', 'interrupted') AS unread,
+           (SELECT b.branch FROM agent_runs b WHERE b.thread_id = t.id AND b.branch IS NOT NULL
+             ORDER BY b.queued_at DESC, b.rowid DESC LIMIT 1) AS branch,
+           (SELECT count(*) FROM threads h WHERE h.parent_thread_id = t.id) AS helpers,
            EXISTS(
              SELECT 1 FROM agent_runs r JOIN threads f ON f.id = r.thread_id
              WHERE (f.id = t.id OR f.parent_thread_id = t.id)
@@ -553,8 +648,10 @@ pub fn list_threads(
            SELECT r.rowid FROM agent_runs r WHERE r.thread_id = t.id
            ORDER BY r.queued_at DESC, r.rowid DESC LIMIT 1
          )
-         WHERE t.workspace_id = ?1 AND t.parent_thread_id IS NULL
-         ORDER BY t.updated_at DESC, t.created_at DESC",
+         WHERE t.parent_thread_id IS NULL AND CASE WHEN ?1 IS NULL
+           THEN t.workspace_id IN (SELECT id FROM workspaces WHERE path IS NOT NULL)
+           ELSE t.workspace_id = ?1 END
+         ORDER BY active_at DESC, t.created_at DESC",
     )?;
     let rows = query.query_map([workspace_id], |r| {
         let thread = thread_from_row(r)?;
@@ -571,6 +668,17 @@ pub fn list_threads(
             needs_answer,
             helpers_active,
             review_open: r.get("review_open")?,
+            active_at: r.get("active_at")?,
+            pinned: r.get::<_, Option<i64>>("pinned_at")?.is_some(),
+            settled: r.get::<_, Option<i64>>("settled_at")?.is_some(),
+            archived: r.get::<_, Option<i64>>("archived_at")?.is_some(),
+            unread: r.get::<_, Option<bool>>("unread")?.unwrap_or(false),
+            asks: r.get("asks")?,
+            mode: r.get("mode")?,
+            provider: r.get("provider")?,
+            model: r.get("model")?,
+            branch: r.get("branch")?,
+            helpers: r.get::<_, i64>("helpers")? as usize,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -593,6 +701,7 @@ fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<
             mode: r.get("mode")?,
             provider: r.get("provider")?,
             model: r.get("model")?,
+            effort: r.get("effort")?,
             text: r.get("text")?,
             context: serde_json::from_str(&context).unwrap_or_default(),
             earlier: list(r, "earlier")?,
@@ -745,7 +854,7 @@ pub fn save_draft(store: &Store, thread_id: &str, draft: &ThreadDraft) -> Result
 
 /// Refuses while something in this conversation or its helpers runs. Called with
 /// the database held, so a new run is either seen here or finds the change.
-fn require_quiet(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<()> {
+pub(super) fn require_quiet(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<()> {
     let family: Vec<String> = conn
         .prepare("SELECT id FROM threads WHERE id = ?1 OR parent_thread_id = ?1")?
         .query_map([thread_id], |r| r.get(0))?
@@ -758,7 +867,7 @@ fn require_quiet(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<
     Ok(())
 }
 
-fn has_open_review(conn: &Connection, thread_id: &str) -> Result<bool> {
+pub(super) fn has_open_review(conn: &Connection, thread_id: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(
            SELECT 1 FROM agent_runs r JOIN threads t ON t.id = r.thread_id

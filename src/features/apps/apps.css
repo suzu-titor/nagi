@@ -1,0 +1,464 @@
+/* The application rail ----------------------------------------------- */
+:root {
+  /* Marks stand on the line of the sidebar button, 24px from the window's edge. */
+  --ap-rail: 48px;
+  --ap-mark-box: 36px;
+}
+
+/* A strip of chrome with no line beside it, under the bar. Its empty parts drag the window. */
+.ap-rail {
+  flex: none;
+  position: relative;
+  /* The panel comes out from under it. */
+  z-index: 1;
+  background: var(--chrome);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: var(--ap-rail);
+  min-height: 0;
+  /* The first mark sits on the line of the first row in the sidebar. */
+  margin-top: calc(var(--rail-top) - 4px);
+  padding-bottom: 8px;
+}
+.ap-edge {
+  margin-top: var(--rail-top);
+}
+/* Where no bar runs over the rail, the place above it is a piece of the bar. */
+:is(.sh[data-layout="build"] .ap-rail, .ap-rail:has(~ .ap-panel[data-alone]))::before,
+.sh:not([data-layout="build"]) .ap-panel[data-alone] + .ap-rail::before {
+  content: "";
+  position: absolute;
+  inset: calc(4px - var(--rail-top)) 0 100%;
+  background: var(--chrome);
+}
+:root[data-fullscreen] .ap-rail,
+:root[data-fullscreen] .ap-edge {
+  display: none;
+}
+.ap-list {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 0;
+  /* Room for a focus ring, which the scrolling would otherwise cut. */
+  padding: 2px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ap-app,
+.ap-rail .ui-icon-button {
+  width: var(--ap-mark-box);
+  height: var(--ap-mark-box);
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+}
+.ap-app {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+  touch-action: none;
+}
+.ap-app:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ap-app[data-current] {
+  background: var(--current);
+  box-shadow: var(--lift-small);
+  color: var(--ink);
+}
+.ap-app[data-unread]::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--chrome);
+}
+.ap-list[data-sorting] .ap-app {
+  transition: translate var(--t-tab) var(--ease);
+}
+.ap-list[data-sorting] .ap-app[data-dragging] {
+  z-index: 1;
+  background: var(--current);
+  box-shadow: var(--lift);
+  transition: none;
+  cursor: grabbing;
+}
+.ap-spacer {
+  flex: 1;
+}
+.ap-first {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 44px;
+  margin-top: 4px;
+  padding: 8px 2px 7px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+}
+.ap-first:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ap-first[aria-pressed="true"] {
+  background: var(--current);
+  box-shadow: var(--lift-small);
+  color: var(--ink);
+}
+
+.ap-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.ap-mark img {
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+}
+/* A letter alone reads as a stroke, so it sits on a tile the size of a mark. */
+.ap-letter {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  corner-shape: var(--curve);
+  background: var(--press);
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* Away until wanted: a sliver at the edge, and the rail over the page. */
+.ap-edge {
+  flex: none;
+  position: relative;
+  width: 6px;
+}
+.ap-peek {
+  width: 100%;
+  height: 100%;
+}
+.ap-out {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  background: var(--chrome);
+  box-shadow: var(--float-shadow);
+  border-radius: 0 var(--radius-sheet) 0 0;
+  corner-shape: var(--curve);
+}
+.ap-edge[data-side="right"] .ap-out {
+  right: 0;
+  left: auto;
+  border-radius: var(--radius-sheet) 0 0 0;
+}
+.ap-out > .ap-rail {
+  margin-top: 6px;
+  background: none;
+}
+.ap-out > .ap-rail::before {
+  display: none;
+}
+
+/* The panel: a sheet like the pages beside it, and as high as they are. */
+.ap-panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin-top: var(--bar);
+}
+.ap-panel[data-tall] {
+  margin-top: 0;
+}
+.ap-sheet {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  corner-shape: var(--curve);
+  box-shadow: var(--lift-small);
+}
+.ap-splitter {
+  flex: none;
+  display: flex;
+  margin-top: var(--bar);
+}
+.ap-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 38px;
+  padding: 0 7px 0 13px;
+}
+/* Here it is a piece of the window's own bar: as high, and it drags the window. */
+.ap-panel[data-tall] .ap-bar {
+  height: var(--toolbar);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.ap-panel[data-tall] .ap-bar button {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* The window's buttons lie over its end, less what they cover of the rail. */
+.ap-panel[data-tall]:last-child .ap-bar {
+  padding-right: calc(var(--caption-room) + 7px);
+}
+.ap-panel[data-tall]:has(+ .ap-rail) .ap-bar {
+  padding-right: calc(var(--caption-room) - var(--ap-rail) + 7px);
+}
+.ap-bar h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px 0 7px;
+  overflow: hidden;
+  font-size: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ap-add > .ap-bar h2 {
+  margin-left: 3px;
+}
+.ap-bar .ui-icon-button {
+  width: 26px;
+  height: 26px;
+}
+.ap-page {
+  flex: 1;
+  min-height: 0;
+}
+/* What the panel says until its page has something to show. Quick pages never get this far. */
+.ap-wait {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-bottom: 12vh;
+  color: var(--ink-2);
+  text-align: center;
+  animation: ap-late 0s 0.3s both;
+}
+.ap-wait small {
+  color: var(--ink-3);
+  animation: ap-late 0s 5s both;
+}
+@keyframes ap-late {
+  from {
+    visibility: hidden;
+  }
+}
+.ap-ask {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 10px;
+}
+.ap-ask p {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ap-add {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.ap-add-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 8px 16px;
+}
+.ap-about {
+  margin: 0;
+  padding: 0 8px 12px;
+  color: var(--ink-2);
+}
+.ap-form {
+  display: flex;
+  gap: 6px;
+  padding: 2px 8px 8px;
+}
+.ap-form input {
+  flex: 1;
+  min-width: 0;
+}
+.ap-wrong {
+  margin: 0;
+  padding: 0 8px 8px;
+  color: var(--danger);
+}
+.ap-choices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ap-choices button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 42px;
+  padding: 5px 10px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  text-align: left;
+}
+.ap-choices button:hover {
+  background: var(--hover);
+}
+.ap-name {
+  flex: 1;
+  min-width: 0;
+}
+.ap-name small {
+  display: block;
+  color: var(--ink-3);
+}
+.ap-has,
+.ap-hint {
+  color: var(--ink-3);
+}
+.ap-hint {
+  margin: 10px 10px 0;
+}
+
+/*
+ * A sheet beside the rail or the panel has chrome there, so that corner bends too, as it does
+ * beside any other divider.
+ */
+:is(.ap-rail[data-side="left"], .ap-edge[data-side="left"], .ap-splitter)
+  ~ .sh-layout
+  :is(
+    .sh-body > .sh-center:first-child .sh-half:first-child,
+    .sh-body > .sh-right:first-child,
+    .bw-main:first-child
+  ) {
+  --left: var(--radius-sheet);
+}
+.sh-layout:has(~ :is(.ap-rail[data-side="right"], .ap-edge[data-side="right"], .ap-splitter))
+  :is(
+    .sh-body > .sh-center:last-child .sh-half:last-child,
+    .sh-body > .sh-right:last-child,
+    .bw-main:last-child
+  ) {
+  --right: var(--radius-sheet);
+}
+
+/*
+ * One frame. In Browse and Research the bar runs over the rail and the panel too. Build has no
+ * bar: its columns reach the top, and only the sidebar button takes its place above the rail.
+ */
+.sh-frame:has(> .ap-rail[data-side="left"]) .sh-tools:first-child > [aria-controls="nagi-rail"] {
+  /* Back stands on the line of the sidebar's words. */
+  margin-right: 16px;
+}
+.sh-frame:has(> .ap-edge[data-side="left"]) > .sh-layout > :is(.sh-toolbar, .sh-strip) {
+  left: 6px;
+}
+.sh[data-sidebar="left"]
+  .sh-frame:has(> .ap-rail[data-side="left"])
+  .bw-head
+  > [aria-controls="nagi-rail"] {
+  position: absolute;
+  z-index: 2;
+  top: calc((var(--toolbar) - var(--control)) / 2);
+  left: 9px;
+}
+/* With the rail on the right, the window's buttons lie over it and over the panel's end. */
+:root:not([data-fullscreen]) .sh-frame:has(> .ap-rail[data-side="right"]) .bw {
+  --caption-room: calc(var(--caption-button) * 3 - var(--ap-rail));
+}
+:root:not([data-fullscreen]) .sh-frame:has(> .ap-rail[data-side="right"]):has(> .ap-panel) .bw {
+  --caption-room: 0px;
+}
+.sh[data-sidebar="right"] .sh-frame:has(> .ap-splitter + .ap-panel + .ap-rail) .bw-rail::before {
+  display: none;
+}
+
+/* A small window holds the panel or the layout, not both. */
+.sh-frame:has(> .ap-panel[data-alone]) > .sh-layout {
+  display: none;
+}
+.ap-panel[data-alone] {
+  flex: 1;
+}
+
+/* A page's own fullscreen leaves only that page. */
+.sh[data-page-fullscreen] :is(.ap-rail, .ap-edge, .ap-splitter, .ap-bar, .ap-ask) {
+  display: none;
+}
+.sh[data-page-fullscreen] .ap-panel:not([data-filling]) {
+  display: none;
+}
+.sh[data-page-fullscreen] .ap-panel[data-filling] {
+  flex: 1;
+}
+.sh[data-page-fullscreen] .ap-panel[data-filling] .ap-sheet {
+  border-radius: 0;
+  box-shadow: none;
+}
+.sh[data-page-fullscreen] .sh-frame:has(> .ap-panel[data-filling]) > .sh-layout {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .ap-app[data-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .ap-app[data-unread]::after {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+  .ap-sheet,
+  .ap-out {
+    border: 1px solid;
+  }
+}
+
+/* Settings */
+.ap-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 14px;
+}
+.ap-settings label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

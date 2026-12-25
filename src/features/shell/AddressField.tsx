@@ -12,7 +12,9 @@ import { Portal } from "solid-js/web";
 import { runtime, settings, tabs, workspace } from "../../lib/app-state";
 import type { Tab, TabRuntime } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
+import { engineByKeyword, SEARCH, type SearchEngine, searchWith } from "../../lib/prefs/search";
 import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
+import { searchFieldFor } from "../newtab/search-field";
 import { bookmarks } from "./data";
 import { isHttps, isInsecure, isLoopbackHttp, NEW_TAB, siteName } from "./sites";
 import {
@@ -21,6 +23,7 @@ import {
   type SuggestionKind,
   type SuggestionPage,
 } from "./suggestions";
+import { arrangement } from "./view";
 
 const KIND_LABEL: Record<SuggestionKind, string> = {
   tab: "Open tab",
@@ -28,6 +31,7 @@ const KIND_LABEL: Record<SuggestionKind, string> = {
   pinned: "Pinned",
   shortcut: "Shortcut",
   note: "From a note",
+  history: "History",
 };
 
 const KIND_ICON: Record<SuggestionKind, IconName> = {
@@ -36,6 +40,7 @@ const KIND_ICON: Record<SuggestionKind, IconName> = {
   pinned: "pin",
   shortcut: "browse",
   note: "notebook",
+  history: "history",
 };
 
 function SuggestionList(props: {
@@ -119,6 +124,8 @@ export function AddressField(props: {
   onSubmit: (text: string) => void;
   onSelectTab: (id: string) => void;
   onToggleBookmark: () => void;
+  /** The field on the new tab page, which is this one in another place. */
+  page?: boolean;
 }) {
   let field!: HTMLDivElement;
   let input!: HTMLInputElement;
@@ -132,22 +139,70 @@ export function AddressField(props: {
   const isPage = () => !props.coming && url() !== "" && url() !== NEW_TAB;
   const full = () => (isPage() ? url() : "");
 
+  const search = () => settings()?.search ?? SEARCH;
+  /** The engine a keyword named. Only the words are in the field then. */
+  const [engine, setEngine] = createSignal<SearchEngine | null>(null);
+  /** The person backed out of a keyword, so what they typed is just words. */
+  let plain = false;
+  const [visited, setVisited] = createSignal<SuggestionPage[]>([]);
+  /** An answer to older typing must not replace a newer one. */
+  let asked = 0;
+
   const matches = createMemo(() => {
-    if (!typed()) return [];
+    if (!typed() || engine()) return [];
+    const from = search().suggest;
     return rankSuggestions(query(), {
-      tabs: tabs
-        .filter((tab) => tab.id !== props.tab?.id)
-        .map((tab) => ({
-          id: tab.id,
-          url: runtime[tab.id]?.url ?? tab.url,
-          title: runtime[tab.id]?.title || tab.title,
-        })),
-      bookmarks: bookmarks(),
-      pinned: settings()?.pinnedSites,
-      shortcuts: settings()?.shortcuts,
-      notes: sources(),
+      tabs: !from.tabs
+        ? []
+        : tabs
+            .filter((tab) => tab.id !== props.tab?.id)
+            .map((tab) => ({
+              id: tab.id,
+              url: runtime[tab.id]?.url ?? tab.url,
+              title: runtime[tab.id]?.title || tab.title,
+            })),
+      ...(from.bookmarks
+        ? {
+            bookmarks: bookmarks(),
+            pinned: settings()?.pinnedSites,
+            shortcuts: settings()?.shortcuts,
+            notes: sources(),
+          }
+        : {}),
+      history: from.history ? visited() : [],
     });
   });
+
+  const lookBack = (text: string) => {
+    const mine = ++asked;
+    if (!text.trim() || !search().suggest.history) return void setVisited([]);
+    void call("history_suggest", { query: text.trim(), limit: 8 })
+      .then((found) => {
+        if (mine === asked) setVisited(found.map(({ url, title }) => ({ url, title })));
+      })
+      .catch(() => {});
+  };
+
+  /** What Enter sends on: a search where a keyword or its refusal says so. */
+  const meant = (text: string) => {
+    const chosen = engine();
+    if (chosen) return searchWith(chosen.url, text);
+    const searchUrl = settings()?.searchUrl;
+    // Words that start like a keyword, after the person said they were not one.
+    if (
+      plain &&
+      searchUrl &&
+      /^\S+\s/.test(text) &&
+      engineByKeyword(search(), text.split(/\s/)[0] ?? "")
+    )
+      return searchWith(searchUrl, text);
+    return text;
+  };
+
+  const leaveKeyword = () => {
+    setEngine(null);
+    plain = false;
+  };
   const open = () => editing() && typed() && matches().length > 0;
 
   /** Pages this project's notes came from, read once each time the field is used. */
@@ -168,6 +223,8 @@ export function AddressField(props: {
   const closeList = () => {
     setTyped(false);
     setHighlight(-1);
+    asked += 1;
+    setVisited([]);
   };
 
   const choose = (item: Suggestion) => {
@@ -177,15 +234,40 @@ export function AddressField(props: {
     else props.onSubmit(item.url);
   };
 
+  /** While the page under this bar has a search field, this one steps back for it. */
+  const beside = () =>
+    props.page || props.coming || isPage() ? undefined : searchFieldFor(props.tab?.id);
+  const handOver = (to: HTMLInputElement) => {
+    const chosen = engine();
+    const words = chosen || (editing() && typed()) ? input.value : "";
+    input.blur();
+    to.focus();
+    const put = (value: string) => {
+      to.value = value;
+      to.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    // A keyword already named is named again first, so the other field shows its engine too.
+    if (chosen) put(`${chosen.keyword} `);
+    if (words) put(words);
+  };
+  // A new tab that arrives takes what was already being typed for it.
+  createEffect(() => {
+    const to = beside();
+    if (to) queueMicrotask(() => document.activeElement === input && handOver(to));
+  });
+
   // Follow the page, but never replace what someone is typing.
   createEffect(() => {
-    const shown = editing() ? null : isPage() ? siteName(url()) : "";
+    // The field on the new tab page has no page to follow, and keeps its words.
+    const shown =
+      editing() || props.page ? null : isPage() ? siteName(url()) : beside() ? "New tab" : "";
     if (shown !== null) input.value = shown;
   });
   createEffect((before: string | undefined) => {
     const id = props.coming ? "coming" : props.tab?.id;
     // Text for a tab that has just arrived is already its own.
-    if (id !== before && editing() && !(before === "coming" && typed())) {
+    if (id !== before && editing() && !(before === "coming" && (typed() || engine()))) {
+      leaveKeyword();
       input.value = full();
       input.select();
       setQuery(full());
@@ -203,8 +285,12 @@ export function AddressField(props: {
       class="sh-address"
       data-editing={editing() ? "" : undefined}
       data-loading={props.runtime?.loading ? "" : undefined}
+      data-receded={beside() ? "" : undefined}
     >
-      <span class="sh-address-lead">
+      <Show when={engine()}>
+        {(chosen) => <span class="sh-address-engine">{chosen().name}</span>}
+      </Show>
+      <span class="sh-address-lead" hidden={!!engine()}>
         <Show when={isPage() && !editing()} fallback={<Icon name="search" size={14} />}>
           <Show
             when={isHttps(url()) && !props.runtime?.error}
@@ -233,34 +319,64 @@ export function AddressField(props: {
       </span>
       <input
         ref={input}
-        id="nagi-address"
+        id={props.page ? undefined : "nagi-address"}
         type="text"
         role="combobox"
-        aria-label="Address or search"
+        aria-label={
+          engine()
+            ? `Search ${engine()?.name}`
+            : props.page
+              ? "Search the web or enter an address"
+              : "Address or search"
+        }
         aria-autocomplete="list"
         aria-expanded={open()}
         aria-controls={open() ? listId : undefined}
         aria-activedescendant={open() && highlight() >= 0 ? `${listId}-${highlight()}` : undefined}
-        placeholder="Search or enter an address"
+        placeholder={
+          engine()
+            ? `Search ${engine()?.name}`
+            : props.page
+              ? "Search the web or enter an address"
+              : "Search or enter an address"
+        }
         spellcheck={false}
         autocomplete="off"
         title={isPage() ? url() : undefined}
         onFocus={() => {
+          const to = beside();
+          if (to) return handOver(to);
           setEditing(true);
-          input.value = full();
-          input.select();
-          setQuery(full());
+          if (!props.page) {
+            input.value = full();
+            input.select();
+          }
+          setQuery(input.value);
           closeList();
           void loadSources();
         }}
         onBlur={() => {
           setEditing(false);
+          // The field on the new tab page keeps its words, so it keeps their engine too.
+          if (!props.page) leaveKeyword();
           closeList();
         }}
         onInput={(e) => {
-          setQuery(e.currentTarget.value);
+          const text = e.currentTarget.value;
+          if (!text) plain = false;
+          const word = plain || engine() ? undefined : /^(\S+)\s$/.exec(text)?.[1];
+          const named = word ? engineByKeyword(search(), word) : undefined;
+          if (named) {
+            setEngine(named);
+            e.currentTarget.value = "";
+            setQuery("");
+            closeList();
+            return;
+          }
+          setQuery(text);
           setTyped(true);
           setHighlight(-1);
+          if (!engine()) lookBack(text);
         }}
         // The first click selects everything instead of placing the caret.
         onMouseDown={(e) => {
@@ -271,7 +387,16 @@ export function AddressField(props: {
         }}
         onKeyDown={(e) => {
           if (e.isComposing) return;
-          if (e.key === "ArrowDown" && open()) {
+          const chosen = engine();
+          if (e.key === "Backspace" && chosen && !input.selectionStart && !input.selectionEnd) {
+            // The keyword comes back as ordinary text, the caret right after it.
+            e.preventDefault();
+            leaveKeyword();
+            plain = true;
+            input.value = `${chosen.keyword} ${input.value}`;
+            input.setSelectionRange(chosen.keyword.length + 1, chosen.keyword.length + 1);
+            setQuery(input.value);
+          } else if (e.key === "ArrowDown" && open()) {
             e.preventDefault();
             setHighlight((i) => (i + 1) % matches().length);
           } else if (e.key === "ArrowUp" && open()) {
@@ -284,11 +409,18 @@ export function AddressField(props: {
               choose(picked);
               return;
             }
-            const text = input.value.trim();
+            const text = meant(input.value.trim());
             input.blur();
             props.onSubmit(text);
           } else if (e.key === "Escape") {
-            if (open()) {
+            if (chosen) {
+              e.preventDefault();
+              leaveKeyword();
+              input.value = full();
+              input.select();
+              setQuery(full());
+              closeList();
+            } else if (open()) {
               e.preventDefault();
               closeList();
             } else if (input.value === full()) input.blur();
@@ -302,7 +434,10 @@ export function AddressField(props: {
           }
         }}
       />
-      <Show when={isPage()} fallback={<span class="sh-address-lead" />}>
+      <Show
+        when={isPage() && arrangement().toolbar.includes("bookmark")}
+        fallback={<span class="sh-address-lead" />}
+      >
         <IconButton
           icon="star"
           filled={props.bookmarked}

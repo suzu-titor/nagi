@@ -13,6 +13,7 @@ import {
   briefFrom,
   comparePages,
   focusComposer,
+  onPages,
   type PageQuestion,
   prepareBuild,
   replyText,
@@ -20,13 +21,14 @@ import {
   samePage,
   setNotice,
 } from "../conversation";
+import { openPage } from "../notebook";
 import { attempt } from "./data";
 import { askProjectForBuild } from "./move";
 import { goToBuild } from "./navigate";
 import { sortTabs } from "./reorder";
 import { NEW_TAB } from "./sites";
 import type { ShellActions } from "./types";
-import { focusedTabId, setFocusedSide } from "./view";
+import { focusedTabId, setFocusedSide, showNotebook } from "./view";
 import { isBrowsing } from "./workspaces";
 
 const urlOf = (t: Tab) => runtime[t.id]?.url ?? t.url;
@@ -105,6 +107,16 @@ export function createPageActions(shell: {
     if (items.length) prepareBuild(items);
     goToBuild(focusComposer);
   };
+
+  onPages({
+    others,
+    chooseTabs: () => setChoosing(true),
+    continueInBuild,
+    showNote: (note) => {
+      if (note.workspaceId === workspace()?.id) openPage(note.notebookId, note.id);
+      showNotebook();
+    },
+  });
 
   return {
     tabId,

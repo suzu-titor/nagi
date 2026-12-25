@@ -2,8 +2,10 @@ import "@xterm/xterm/css/xterm.css";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { createEffect, createSignal, onCleanup, onMount, Show, on as track } from "solid-js";
-import { settings, workspace } from "../../lib/app-state";
+import { workspace } from "../../lib/app-state";
 import { call, on } from "../../lib/ipc";
+import { reducedMotion } from "../../ui/motion";
+import { painted } from "../themes/appearance";
 
 const stopAll = (stops: (() => void)[]) => {
   for (const stop of stops) stop();
@@ -17,7 +19,7 @@ function Shell(props: { workspaceId: string }) {
     minimumContrastRatio: 4.5,
     fontFamily: '"JetBrains Mono Variable", Consolas, monospace',
     fontSize: 13,
-    cursorBlink: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+    cursorBlink: !reducedMotion(),
     scrollback: 5000,
   });
   const fit = new FitAddon();
@@ -36,6 +38,12 @@ function Shell(props: { workspaceId: string }) {
       cursor: get("--ink"),
       selectionBackground: get("--selection"),
     };
+    term.options.cursorBlink = !reducedMotion();
+    // The usual size times the person's text size.
+    const size = Math.round(13 * (Number(get("--text-scale")) || 1));
+    if (size === term.options.fontSize) return;
+    term.options.fontSize = size;
+    if (host.clientHeight > 0) fit.fit();
   };
 
   const start = async () => {
@@ -87,7 +95,7 @@ function Shell(props: { workspaceId: string }) {
   let onGone = () => {};
   createEffect(
     track(
-      () => settings()?.theme,
+      () => painted(),
       () => requestAnimationFrame(colours),
     ),
   );

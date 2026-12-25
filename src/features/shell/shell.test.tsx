@@ -39,6 +39,7 @@ import {
   draft,
   newThread,
   openThread,
+  patchDraft,
   runs,
   setConversation,
   showWorkspace,
@@ -46,7 +47,7 @@ import {
 } from "../conversation/state";
 import { setTrusted } from "./data";
 import { Shell } from "./Shell";
-import { keepReason, threadWord } from "./threads";
+import { holdReason, needsYou, threadState } from "./threads";
 import type { ShellActions, ShellPanes } from "./types";
 
 vi.mock("../../lib/ipc", () => {
@@ -75,9 +76,16 @@ const project = (id: string): Workspace => ({
 const summary = (patch: Partial<ThreadSummary>) =>
   ({
     ...{ id: "t1", workspaceId: "w1", title: "Tide tables", state: null },
-    ...{ reviewOpen: false, needsAnswer: false, helpersActive: 0 },
+    ...{ reviewOpen: false, needsAnswer: false, helpersActive: 0, activeAt: 1 },
     ...patch,
   }) as ThreadSummary;
+/** Everything the rail asks for, with these conversations. */
+const railOf = (threads: ThreadSummary[]) => ({
+  projects: ["w1", "w2"].map((workspaceId) => ({
+    ...{ workspaceId, branch: "main", logo: null, folded: false },
+  })),
+  threads,
+});
 const run = (patch: Partial<AgentRun> = {}) =>
   ({
     ...{ id: "r1", threadId: "t1", workspaceId: "w1", mode: "build", state: "done" },
@@ -100,6 +108,8 @@ const Nothing = () => <div />;
 const panes: ShellPanes = {
   browser: Nothing,
   preview: Nothing,
+  research: () => <p>Research desk</p>,
+  researchList: () => <p>Research list</p>,
   notebook: () => <textarea aria-label="Page text" />,
   changes: Nothing,
   files: Nothing,
@@ -221,9 +231,9 @@ describe("previewing proposed changes", () => {
 
 describe("no longer trusting a project", () => {
   it("takes the preview away, and the open build shows as stopped", async () => {
-    const heard: Record<string, (payload: unknown) => void> = {};
+    const heard: Record<string, ((payload: unknown) => void)[]> = {};
     vi.mocked(listen).mockImplementation((async (event: string, hear: (p: unknown) => void) => {
-      heard[event] = hear;
+      heard[event] = [...(heard[event] ?? []), hear];
       return () => {};
     }) as typeof listen);
     const stop = await attachConversationEvents();
@@ -233,10 +243,11 @@ describe("no longer trusting a project", () => {
       tab_create: () => ({ id: "preview-tab" }),
       // The core stops the project's builds and says so before it answers.
       workspace_set_trusted: () => {
-        heard["agent:event"]?.({
+        const said = {
           ...{ runId: "r1", threadId: "t1", at: 2, seq: 2, kind: "state" },
           ...{ state: "cancelled", message: null },
-        });
+        };
+        for (const hear of heard["agent:event"] ?? []) hear(said);
         return { ...project("w1"), trusted: false };
       },
     };
@@ -257,19 +268,21 @@ describe("no longer trusting a project", () => {
 describe("the list of conversations", () => {
   it("says a conversation waits when it or a helper of it needs an answer", () => {
     for (const state of ["running", "done"] as const) {
-      const word = threadWord(summary({ state, needsAnswer: true, helpersActive: 1 }), null);
-      expect(word).toBe("Waiting for you");
+      const now = threadState(summary({ state, needsAnswer: true, helpersActive: 1 }), null);
+      expect(now).toBe("approval");
+      expect(needsYou(now)).toBe(true);
     }
   });
 
   it("says a conversation works while its helpers do, and keeps it from being deleted", () => {
-    const word = threadWord(summary({ state: "done", helpersActive: 2 }), null);
-    expect(word).toBe("Working");
-    expect(keepReason(word)).not.toBeNull();
+    const t = summary({ state: "done", helpersActive: 2 });
+    expect(threadState(t, null)).toBe("working");
+    expect(holdReason(t, threadState(t, null))).not.toBeNull();
   });
 
   it("reads the open conversation from what is on screen, not from an older summary", () => {
-    expect(threadWord(summary({ needsAnswer: true, helpersActive: 1 }), content([]))).toBeNull();
+    const t = summary({ state: "done", needsAnswer: true, helpersActive: 1 });
+    expect(threadState(t, content([]))).toBe("done");
   });
 
   it("reads the list again after leaving a conversation", async () => {
@@ -284,18 +297,52 @@ describe("the list of conversations", () => {
   });
 
   it("puts the keyboard in the message box after a choice in a narrow window", async () => {
-    answer = { thread_list: () => [summary({})], thread_open: () => content() };
+    answer = {
+      thread_list: () => [summary({})],
+      rail_load: () => railOf([summary({})]),
+      thread_open: () => content(),
+    };
     await open(700, "build");
     fireEvent.click(screen.getByRole("radio", { name: "Conversations" }));
     fireEvent.click(await screen.findByRole("button", { name: "Tide tables" }));
     await waitFor(() => expect(document.activeElement).toBe(message()));
   });
 
+  // On a slow computer an address typed right after a new conversation went into its message.
+  it.each([
+    ["stays where the person has begun to write", true],
+    ["goes to a new conversation's message", false],
+  ])("%s", async (_, elsewhere) => {
+    let saved = () => {};
+    answer = {
+      thread_list: () => [summary({})],
+      thread_open: () => content(),
+      thread_save_draft: () => new Promise((done) => (saved = () => done(null))),
+    };
+    await open(1440, "browse");
+    await openThread("t1");
+    fireEvent.click(screen.getByRole("button", { name: "Ask Nagi" }));
+    await waitFor(() => expect(document.activeElement).toBe(message()));
+    patchDraft({ text: "Not sent yet" });
+    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    const address = screen.getByLabelText("Search the web or enter an address");
+    if (elsewhere) {
+      address.focus();
+      fireEvent.input(address, { target: { value: "example.com" } });
+    }
+    await waitFor(() => expect(named("thread_save_draft")).toHaveLength(1));
+    saved();
+    await waitFor(() => expect(draft().text).toBe(""));
+    await settle();
+    expect(document.activeElement).toBe(elsewhere ? address : message());
+  });
+
   it("goes on from the next conversation after one is deleted, and from the last one after that", async () => {
     const titles = ["First", "Second", "Third"];
-    let list = titles.map((title) => summary({ id: title, title }));
+    let list = titles.map((title, i) => summary({ id: title, title, activeAt: 9 - i }));
     answer = {
       thread_list: () => list,
+      rail_load: () => railOf(list),
       thread_open: () => content(),
       thread_delete: ({ threadId }) => {
         list = list.filter((t) => t.id !== threadId);
@@ -307,11 +354,12 @@ describe("the list of conversations", () => {
       ["Second", "Third"],
       ["Third", "First"],
     ]) {
-      const row = await screen.findByRole("button", { name: title });
+      const row = await screen.findByRole("button", { name: title as string });
       row.focus();
       fireEvent.keyDown(row, { key: "Delete" });
       fireEvent.click(await screen.findByRole("button", { name: "Delete conversation" }));
-      await waitFor(() => expect(document.activeElement?.textContent).toBe(next));
+      const expected = () => screen.getByRole("button", { name: next as string });
+      await waitFor(() => expect(document.activeElement).toBe(expected()));
     }
   });
 
@@ -350,8 +398,7 @@ describe("changing project from Build", () => {
     });
     await open(1440, "build", actions);
     calls.length = 0;
-    const others = screen.getByRole("list", { name: "Other projects" });
-    fireEvent.click(within(others).getByRole("button", { name: "w2" }));
+    fireEvent.click(screen.getByRole("button", { name: "New conversation in w2" }));
     await waitFor(() => {
       const saved = named("session_save");
       expect(saved.map((s) => [s.workspaceId, (s.state as SessionState).layout])).toContainEqual([
@@ -445,8 +492,25 @@ describe("typing right after Ctrl+T", () => {
     fireEvent.input(field(), { target: { value: "tides" } });
     arrive();
     await settle();
-    expect(field().value).toBe("tides");
-    expect(document.activeElement).toBe(field());
+    // The new page has a search field of its own, which takes over what was typed.
+    const page = screen.getByLabelText<HTMLInputElement>("Search the web or enter an address");
+    expect(page.value).toBe("tides");
+    expect(document.activeElement).toBe(page);
+    expect(field().value).toBe("New tab");
+  });
+
+  it("keeps a keyword named before the tab arrived", async () => {
+    const { arrive } = await start();
+    const bar = field();
+    fireEvent.input(bar, { target: { value: "g " } });
+    fireEvent.input(bar, { target: { value: "tides" } });
+    arrive();
+    await settle();
+    // The page's own field names the engine now.
+    const page = screen.getByLabelText<HTMLInputElement>("Search Google");
+    expect(page).not.toBe(bar);
+    expect(document.activeElement).toBe(page);
+    expect(page.value).toBe("tides");
   });
 
   it("opens the address in the new tab, never in the old one", async () => {

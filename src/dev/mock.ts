@@ -6,9 +6,12 @@
  *
  * Address options: ?state=first (no projects yet), ?theme=dark, ?greeting=plain,
  * ?clock=1, and ?open=browse|research|build to start inside a project.
- * ?notebooks=none and ?threads=none start without either, ?asks=1 shows a helper
+ * ?notebooks=none, ?research=none and ?threads=none start without them, ?asks=1 shows a helper
  * waiting for permission, and ?tool=files|editor|changes|terminal|preview opens
- * that tool in Build. mock-pages.ts lists the options for what is on a page.
+ * that tool in Build. ?look=sakura, or any built-in theme, chooses that theme for light
+ * and dark, and ?tab=filled opens a new tab page with several widgets on it. ?tabs=top puts tabs along the top.
+ * ?sidebar=right and ?compact=1 arrange the sidebar, and ?face=stacked, or any other, chooses the clock.
+ * mock-pages.ts lists the options for what is on a page.
  */
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
@@ -22,10 +25,18 @@ import type {
   Workspace,
 } from "../lib/contracts";
 import { defaultSession } from "../lib/session";
+import { SETTINGS } from "../lib/settings";
+import { appHandlers, mockApps } from "./mock-apps";
+import { FILLED, newtabHandlers, withFace } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
-import { pageHandlers } from "./mock-pages";
+import { mockAi, pageHandlers } from "./mock-pages";
+import { researchHandlers } from "./mock-research";
+import { settingsHandlers } from "./mock-settings";
+import { systemHandlers } from "./mock-system";
+import { themeHandlers } from "./mock-themes";
 import { threadHandlers } from "./mock-threads";
 import { type Handlers, HOUR, id, now, start as options } from "./mock-tools";
+import { windowHandlers } from "./mock-window";
 
 export const MOCK_MARKER = "nagi-mock-backend";
 
@@ -108,7 +119,18 @@ let bookmarks: Bookmark[] = tide
   : [];
 
 const site = (title: string, url: string) => ({ id: id("site"), title, url });
+const look = options.get("look") ?? "";
 let settings: Settings = {
+  ...SETTINGS,
+  ai: mockAi,
+  look: { ...SETTINGS.look, lightTheme: look, darkTheme: look },
+  frame: {
+    ...SETTINGS.frame,
+    tabs: options.get("tabs") === "top" ? "top" : SETTINGS.frame.tabs,
+    sidebar: options.get("sidebar") === "right" ? "right" : SETTINGS.frame.sidebar,
+    compact: options.get("compact") === "1",
+  },
+  newTab: withFace(options.get("tab") === "filled" ? FILLED : SETTINGS.newTab, options.get("face")),
   theme: options.get("theme") === "dark" ? "dark" : options.get("theme") ? "light" : "system",
   greeting: options.get("greeting") === "plain" ? "plain" : "sky",
   reduceTransparency: false,
@@ -125,6 +147,7 @@ let settings: Settings = {
     site("Mail", "https://mail.example.com/"),
   ],
   suspendAfterMinutes: 30,
+  apps: mockApps,
 };
 
 const sessions = new Map<string, SessionState>();
@@ -133,6 +156,11 @@ if (tide) {
   const layout = options.get("open");
   if (layout === "research" || layout === "build") session.layout = layout;
   session.activeTabId = tabs[1]?.id ?? null;
+  if (options.get("tab")) {
+    const fresh = tab(tide.id, "", "nagi:newtab", 5);
+    tabs.push(fresh);
+    session.activeTabId = fresh.id;
+  }
   session.activeFile = session.layout === "build" ? "src/tide.ts" : null;
   session.buildTool = (options.get("tool") as SessionState["buildTool"]) ?? null;
   if (options.get("split") === "1") session.splitTabId = tabs[2]?.id ?? null;
@@ -179,10 +207,18 @@ const browsing: Workspace = {
 const known = projects.map((p) => p.id);
 const pages = pageHandlers(() => tabs, tabs[1]?.id ?? "");
 
+const books = notebookHandlers(known);
 const handlers: Handlers = {
-  ...notebookHandlers(known),
+  ...books,
+  ...researchHandlers(known, books),
   ...threadHandlers(known, tabs[1]),
   ...pages.handlers,
+  ...systemHandlers(() => settings, tide?.id ?? null),
+  ...themeHandlers,
+  ...settingsHandlers,
+  ...newtabHandlers(closed),
+  ...windowHandlers(),
+  ...appHandlers(),
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {
@@ -240,8 +276,9 @@ const handlers: Handlers = {
     tabs = tabs.filter((t) => t.id !== id);
     return null;
   },
-  tab_reopen: () => {
-    const last = closed.pop();
+  tab_reopen: ({ id }) => {
+    const at = id ? closed.findIndex((t) => t.id === id) : closed.length - 1;
+    const [last] = at < 0 ? [] : closed.splice(at, 1);
     if (last) tabs.push(last);
     return last ?? null;
   },

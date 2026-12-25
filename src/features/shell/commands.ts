@@ -5,16 +5,20 @@
 import { runtime, session, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
 import type { Command } from "../../ui";
-import { conversation, newThread, openThread } from "../conversation";
+import { addAnApp, apps, openApp, setShown } from "../apps";
+import { conversation, openThread } from "../conversation";
+import { collecting } from "../research";
+import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
-import { attempt, bookmarks, patchPanels } from "./data";
+import { attempt, bookmarks } from "./data";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
+import { keysOf, type ShortcutId } from "./shortcuts";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
-import { closeTool, openTool, setNarrowPane, showPanel } from "./view";
+import { arrangement, closeTool, openTool, setNarrowPane, setSidePanel, showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
 
 type Source = (shell: ShellController) => Command[];
@@ -37,8 +41,11 @@ const tabCommands: Source = (shell) =>
   }));
 
 const pageCommands: Source = (shell) => [
-  action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: "Ctrl+T" }),
-  action("reopen", "Reopen closed tab", shell.reopenTab, { icon: "reload", keys: "Ctrl+Shift+T" }),
+  action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: keysOf("newTab") }),
+  action("reopen", "Reopen closed tab", shell.reopenTab, {
+    icon: "reload",
+    keys: keysOf("reopenTab"),
+  }),
   ...(shell.building()
     ? []
     : [
@@ -46,7 +53,7 @@ const pageCommands: Source = (shell) => [
           "split",
           shell.split.isOn() ? "Close split view" : "Split view",
           () => shell.split.toggle(),
-          { icon: "split", keys: "Ctrl+\\" },
+          { icon: "split", keys: keysOf("split") },
         ),
       ]),
 ];
@@ -58,7 +65,9 @@ const readingCommands: Source = (shell) => {
     ...{ id, group: "This page", label, run },
     ...extra,
   });
-  if (!page.tabId()) return [];
+  const tabId = page.tabId();
+  if (!tabId) return [];
+  const research = collecting();
   return [
     command("summarize", "Summarize this page", () => page.ask("summarize"), { icon: "file" }),
     command("ask-page", "Ask about this page", () => page.ask("ask"), { icon: "agent" }),
@@ -67,6 +76,13 @@ const readingCommands: Source = (shell) => {
       ? [command("compare", "Compare tabs…", page.chooseTabs, { icon: "split" })]
       : []),
     command("keep", "Keep in notebook", page.keep, { icon: "notebook" }),
+    ...(research
+      ? [
+          command("collect", `Add to “${research.title}”`, () => research.add(tabId), {
+            icon: "research",
+          }),
+        ]
+      : []),
   ];
 };
 
@@ -94,7 +110,7 @@ const surfaceCommands: Source = (shell) => {
       () => {
         if (!shown) return showPanel(p.panel);
         setNarrowPane("document");
-        patchPanels({ rightPanel: null });
+        setSidePanel(null);
       },
       { icon: p.icon },
     );
@@ -102,21 +118,14 @@ const surfaceCommands: Source = (shell) => {
 };
 
 const conversationCommands: Source = (shell) => [
-  action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: "Ctrl+J" }),
+  action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: keysOf("ask") }),
   ...(shell.building()
     ? []
     : [action("continue", "Continue in Build", shell.page.continueInBuild, { icon: "build" })]),
   ...(canMove()
     ? [action("move", "Move conversation to a project…", () => askMove(), { icon: "folder" })]
     : []),
-  action(
-    "new-conversation",
-    "New conversation",
-    () => {
-      void attempt("Couldn't start a conversation", newThread).then(shell.askNagi);
-    },
-    { icon: "plus" },
-  ),
+  action("new-conversation", "New conversation", () => void shell.newTalk(), { icon: "plus" }),
   ...conversation.list.map((t) => ({
     id: t.id,
     group: "Conversations",
@@ -134,9 +143,31 @@ const appCommands: Source = (shell) => [
   ),
   action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
     icon: "rail",
-    keys: shell.building() ? "Ctrl+B" : undefined,
+    keys: shell.building() || arrangement().compact ? keysOf("rail") : undefined,
   }),
-  action("settings", "Settings", shell.openSettings, { icon: "settings" }),
+  action("settings", "Settings", shell.openSettings, {
+    icon: "settings",
+    keys: keysOf("settings"),
+  }),
+  action("history", "Open history", () => openSettings("privacy", "history"), {
+    icon: "history",
+    keys: keysOf("history"),
+  }),
+  action("downloads", "Show downloads", () => openSettings("general", "downloads"), {
+    icon: "download",
+  }),
+  action(
+    "app-rail",
+    apps().shown ? "Hide app rail" : "Show app rail",
+    () => setShown(!apps().shown),
+    { icon: "rail", keys: keysOf("appRail") },
+  ),
+  action("add-app", "Add an app to the rail", addAnApp, { icon: "plus" }),
+  ...apps().items.map((app, i) =>
+    action(`app-${app.id}`, `Open ${app.title}`, () => openApp(app.id), {
+      keys: i < 9 ? keysOf(`app${i + 1}` as ShortcutId) : undefined,
+    }),
+  ),
 ];
 
 const projectCommands: Source = (shell) => [

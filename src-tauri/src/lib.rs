@@ -1,14 +1,25 @@
 //! Nagi's native core. See docs/ARCHITECTURE.md for the trust boundaries.
 pub mod agent;
+pub mod apps;
 pub mod browser;
+pub mod downloads;
 pub mod error;
 pub mod files;
+pub mod frame;
 pub mod git;
+pub mod history;
 pub mod job;
+pub mod keys;
+pub mod newtab;
 pub mod notes;
+pub mod prefs;
 pub mod preview;
+pub mod recover;
+pub mod research;
+pub mod site;
 pub mod store;
 pub mod terminal;
+pub mod themes;
 pub mod workspace;
 
 use std::{
@@ -99,7 +110,19 @@ fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
 #[tauri::command(async)]
 fn app_quit(app: AppHandle) {
     browser::save_open(&app);
+    site::clear_on_close_if_enabled(&app);
+    browser::close_profile_host(&app);
     app.exit(0);
+}
+
+/// Closes Nagi as `app_quit` does and starts it again, for settings that are only
+/// read at a start. Call only after everything is saved.
+#[tauri::command(async)]
+fn app_restart(app: AppHandle) {
+    browser::save_open(&app);
+    site::clear_on_close_if_enabled(&app);
+    browser::close_profile_host(&app);
+    app.restart();
 }
 
 /// Something needs an answer first. The window closes when it is asked to again.
@@ -113,16 +136,25 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     // A run with its own data folder is a separate copy, such as a test.
     if std::env::var_os("NAGI_DATA_DIR").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if let Some(w) = app.get_window(MAIN_WINDOW) {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
+            }
+            for url in prefs::parse_launch_urls(&args) {
+                let _ = app.emit_to(
+                    UI_WEBVIEW,
+                    "app:open-url",
+                    serde_json::json!({ "url": url }),
+                );
             }
         }));
     }
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(browser::Browser::default())
+        .manage(keys::Forwarded::default())
+        .manage(apps::SideApps::default())
         .manage(terminal::Terminals::default())
         .manage(preview::Previews::default())
         .invoke_handler(guarded(tauri::generate_handler![
@@ -178,6 +210,7 @@ pub fn run() {
             preview::preview_start,
             preview::preview_stop,
             agent::thread_list,
+            agent::thread_find,
             agent::thread_create,
             agent::thread_open,
             agent::thread_rename,
@@ -196,6 +229,10 @@ pub fn run() {
             agent::agent_accept,
             agent::agent_reject,
             agent::run_set_outcome,
+            agent::rail::rail_load,
+            agent::rail::thread_mark,
+            agent::rail::project_fold,
+            agent::rail::project_set_logo,
             notes::notebook_list,
             notes::notebook_create,
             notes::notebook_update,
@@ -210,6 +247,93 @@ pub fn run() {
             notes::note_delete,
             notes::note_restore,
             notes::note_export,
+            prefs::app_startup,
+            history::history_list,
+            history::history_suggest,
+            history::history_delete,
+            history::history_delete_range,
+            site::browsing_data_clear,
+            site::privacy_tracking_get,
+            site::privacy_tracking_set,
+            site::permissions_list,
+            site::permissions_set,
+            site::permission_respond,
+            downloads::downloads_list,
+            downloads::downloads_default_dir,
+            downloads::download_pause,
+            downloads::download_resume,
+            downloads::download_cancel,
+            downloads::download_open,
+            downloads::download_show,
+            downloads::download_remove,
+            site::default_browser_status,
+            site::default_browser_register,
+            site::default_browser_unregister,
+            site::default_browser_open_settings,
+            themes::theme_import,
+            themes::theme_export,
+            // Settings.
+            app_restart,
+            keys::keys_forward,
+            newtab::newtab_locale,
+            newtab::newtab_closed,
+            newtab::newtab_list_read,
+            newtab::newtab_list_write,
+            newtab::newtab_picture_save,
+            newtab::newtab_picture_read,
+            newtab::newtab_picture_prune,
+            newtab::newtab_places,
+            newtab::newtab_weather,
+            notes::covers::notebook_picture,
+            notes::covers::notebook_set_picture,
+            research::research_list,
+            research::research_create,
+            research::research_update,
+            research::research_open,
+            research::research_set_thread,
+            research::research_notebook,
+            research::research_delete,
+            research::research_restore,
+            research::research_folder_list,
+            research::research_folder_create,
+            research::research_folder_rename,
+            research::research_folder_delete,
+            research::research_folder_restore,
+            research::research_source_list,
+            research::research_source_add,
+            research::research_source_set_text,
+            research::research_source_text,
+            research::research_source_update,
+            research::research_source_move,
+            research::research_source_delete,
+            research::research_source_restore,
+            research::research_source_search,
+            research::research_highlight_list,
+            research::research_highlight_add,
+            research::research_highlight_update,
+            research::research_highlight_delete,
+            research::research_highlight_restore,
+            // The window's frame.
+            frame::frame_buttons,
+            frame::frame_state,
+            frame::frame_action,
+            frame::frame_menu,
+            frame::frame_fullscreen,
+            frame::frame_end_page_fullscreen,
+            frame::frame_corners,
+            // The application rail.
+            apps::apps_sync,
+            apps::apps_open,
+            apps::apps_bounds,
+            apps::apps_hide,
+            apps::apps_snapshot,
+            apps::apps_reload,
+            apps::apps_back,
+            apps::apps_forward,
+            apps::apps_focus,
+            apps::apps_pop_out,
+            apps::apps_pop_in,
+            apps::apps_notification_clicked,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -218,13 +342,34 @@ pub fn run() {
                 None => app.path().app_local_data_dir()?,
             };
             std::fs::create_dir_all(&data)?;
+            app.manage(newtab::NewTabData::new(&data));
             let store = Store::open(&data.join("nagi.db"))?;
             agent::recover(&store)?;
-            app.manage(store);
-            app.manage(agent::Agents::new(
+            downloads::recover(&store)?;
+            // Read preferences before any webview exists so hardware acceleration takes effect.
+            let initial_prefs = prefs::Prefs::load(&store);
+            let _ = history::expire(&store, initial_prefs.privacy.history_days);
+            let launch_urls = prefs::parse_launch_urls(std::env::args());
+            let ui_browser_args = {
+                let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
+                let merged = prefs::browser_args_for_hw_accel(
+                    initial_prefs.performance.hardware_acceleration,
+                    existing.as_deref(),
+                );
+                if let (Some(_), Some(ref args)) = (&existing, &merged) {
+                    // Keep test/user env flags while disabling GPU before any webview starts.
+                    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args);
+                }
+                merged
+            };
+            app.manage(prefs::PrefsState::new(initial_prefs, launch_urls));
+            let agents = agent::Agents::new(
                 app.state::<preview::Previews>().inner().clone(),
                 agent::tell_interface(app.handle().clone()),
-            ));
+            );
+            agents.follow(&workspace::preferences(&store)?);
+            app.manage(store);
+            app.manage(agents);
 
             browser::start(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
@@ -247,26 +392,41 @@ pub fn run() {
                 std::thread::spawn(move || {
                     std::thread::sleep(CLOSE_LIMIT);
                     if app.state::<Closing>().still(attempt) {
+                        browser::save_open(&app);
+                        site::clear_on_close_if_enabled(&app);
+                        browser::close_profile_host(&app);
                         app.exit(0);
                     }
                 });
             });
-            window.add_child(
+            let mut ui_builder =
                 WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
                     .data_directory(data.join("ui"))
                     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
                     // Tauri's own file-drop handler swallows HTML drag and drop.
                     .disable_drag_drop_handler()
-                    .auto_resize(),
+                    .auto_resize();
+            if let Some(ref args) = ui_browser_args {
+                ui_builder = ui_builder.additional_browser_args(args);
+            }
+            let ui = window.add_child(
+                ui_builder,
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1280.0, 800.0),
             )?;
+            app.manage(recover::Recovery::default());
+            recover::watch(&ui)?;
+            // After the webview, so that it follows the frame.
+            frame::install(&window)?;
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("Nagi could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                site::shutdown(app);
+                downloads::shutdown(app);
+                browser::close_profile_host(app);
                 app.state::<browser::Browser>().shutdown();
                 if let Some(agents) = app.try_state::<agent::Agents>() {
                     agents.close(&app.state::<Store>());

@@ -1,4 +1,4 @@
-use crate::error::Result;
+use crate::error::{Result, Unread};
 // WebView2 COM objects stay on the owning window's STA. Command workers
 // receive only owned values, and never pump a nested Windows message loop.
 use super::*;
@@ -38,7 +38,7 @@ pub(super) enum Action {
     Peek,
     EndPeek,
 }
-fn set_memory_low(core: &ICoreWebView2, low: bool) {
+pub(crate) fn set_memory_low(core: &ICoreWebView2, low: bool) {
     // Older WebView2 runtimes without ICoreWebView2_19 simply keep normal level.
     if let Ok(wv19) = core.cast::<ICoreWebView2_19>() {
         let level = if low {
@@ -68,7 +68,7 @@ pub(super) fn action(w: &Webview, action: Action) -> Result<()> {
         }
     })
 }
-fn scheme(core: &ICoreWebView2, dark: bool) -> Com {
+pub(crate) fn scheme(core: &ICoreWebView2, dark: bool) -> Com {
     unsafe {
         core.cast::<ICoreWebView2_13>()?
             .Profile()?
@@ -79,6 +79,100 @@ fn scheme(core: &ICoreWebView2, dark: bool) -> Com {
             })
     }
 }
+pub(super) fn with_core(
+    w: &Webview,
+    f: impl FnOnce(&ICoreWebView2) -> Com + Send + 'static,
+) -> Result<()> {
+    dispatch(w, move |_, core| f(&core))
+}
+
+pub(super) fn set_memory_low_view(w: &Webview, low: bool) -> Result<()> {
+    dispatch(w, move |_, core| {
+        set_memory_low(&core, low);
+        Ok(())
+    })
+}
+
+pub(super) fn install_profile_host(w: &Webview, app: &AppHandle) -> Result<()> {
+    let browser = app.state::<Browser>();
+    let dark = browser.dark.load(Ordering::Relaxed);
+    let init_profile = browser.claim_profile_init();
+    let prefs = app
+        .try_state::<crate::prefs::PrefsState>()
+        .map(|p| p.get())
+        .unwrap_or_default();
+    let app = app.clone();
+    dispatch(w, move |_, core| unsafe {
+        scheme(&core, dark)?;
+        core.Settings()?.SetIsWebMessageEnabled(false)?;
+        core.Settings()?.SetAreHostObjectsAllowed(false)?;
+        if init_profile {
+            crate::site::apply_tracking_on_core(&core, prefs.privacy.tracking);
+        }
+        let _ = crate::downloads::attach_download_handler(&core, app);
+        Ok(())
+    })
+}
+
+const SCROLL_BINDING: &str = "__nagiScroll";
+const SCROLL_WORLD: &str = "nagi_scroll";
+/// Runs inside a dedicated isolated world (`nagi_scroll`) so page scripts cannot
+/// see or invoke `__nagiScroll`, and pushes scroll position continuously and cheaply.
+const SCROLL_TRACKER: &str = r#"(() => {
+  if (window !== window.top) return;
+  const getY = Object.getOwnPropertyDescriptor(Window.prototype, 'scrollY')?.get;
+  let lastY = -1;
+  let lastHref = '';
+  let timer = 0;
+  const send = () => {
+    if (timer) { clearTimeout(timer); timer = 0; }
+    try {
+      const href = String(document.location?.href || '');
+      const raw = getY ? getY.call(window) : window.scrollY;
+      const y = Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+      if (y === lastY && href === lastHref) return;
+      lastY = y;
+      lastHref = href;
+      if (typeof __nagiScroll === 'function') {
+        __nagiScroll(JSON.stringify([href, y]));
+      }
+    } catch {}
+  };
+  const schedule = () => {
+    if (!timer) timer = setTimeout(send, 120);
+  };
+  addEventListener('scroll', schedule, { passive: true });
+  addEventListener('pagehide', send, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') send();
+  }, { passive: true });
+})()"#;
+
+/// How long a page that is still growing is tried again.
+const RETURNING: Duration = Duration::from_secs(5);
+/// Returns a page to where it was left. A page that is still growing is tried
+/// again for a few seconds; a reader who has already moved is left alone.
+fn return_to(scroll: f64) -> String {
+    format!(
+        r#"(() => {{
+  if (scrollY > 0 && !location.hash) return;
+  const until = Date.now() + {};
+  let moved = false;
+  const heard = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  const stop = () => {{ moved = true; for (const e of heard) removeEventListener(e, stop, true); }};
+  for (const e of heard) addEventListener(e, stop, {{ capture: true, passive: true }});
+  const go = () => {{
+    if (moved) return;
+    scrollTo({{ top: {scroll}, behavior: 'instant' }});
+    if (Math.abs(scrollY - {scroll}) > 1 && Date.now() < until) setTimeout(go, 100);
+    else stop();
+  }};
+  go();
+}})()"#,
+        RETURNING.as_millis()
+    )
+}
+
 pub(super) fn set_dark(w: &Webview, dark: bool) -> Result<()> {
     dispatch(w, move |_, core| scheme(&core, dark))
 }
@@ -119,6 +213,84 @@ fn call_cdp(
     }
     Ok(serde_json::from_str(&raw)?)
 }
+/// The page itself, without its embedded frames.
+pub(super) struct MainFrame {
+    id: String,
+    url: String,
+    pub pdf: bool,
+}
+pub(super) fn main_frame(w: &Webview, timeout: Duration) -> Result<MainFrame> {
+    let deadline = Instant::now() + timeout;
+    let tree = call_cdp(w, "Page.getFrameTree", &json!({}), deadline, 256 * 1024)?;
+    let text = |key: &str| {
+        let found = tree.pointer(&format!("/frameTree/frame/{key}"));
+        found.and_then(Value::as_str).map(str::to_owned)
+    };
+    Ok(MainFrame {
+        id: text("id").ok_or_else(failed)?,
+        url: text("url").unwrap_or_default(),
+        pdf: text("mimeType").as_deref() == Some("application/pdf"),
+    })
+}
+/// The file a page shows, from the cache or asked for once more the way the
+/// page would, with the person's own session for that site.
+pub(super) fn load_again(w: &Webview, frame: &MainFrame, max_bytes: usize) -> Result<Vec<u8>> {
+    const PIECE: usize = 1024 * 1024;
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let loaded = call_cdp(
+        w,
+        "Network.loadNetworkResource",
+        &json!({
+            "frameId": frame.id,
+            "url": frame.url,
+            "options": {"disableCache": false, "includeCredentials": true},
+        }),
+        deadline,
+        256 * 1024,
+    )?;
+    let found = loaded.pointer("/resource/success") == Some(&Value::Bool(true));
+    let stream = loaded.pointer("/resource/stream").and_then(Value::as_str);
+    let Some(stream) = stream.filter(|_| found) else {
+        return Err(failed());
+    };
+    let mut bytes = Vec::new();
+    let read = loop {
+        let piece = call_cdp(
+            w,
+            "IO.read",
+            &json!({"handle": stream, "size": PIECE}),
+            deadline,
+            PIECE * 2,
+        );
+        let Ok(piece) = piece else {
+            break Err(failed());
+        };
+        let data = piece["data"].as_str().unwrap_or_default();
+        if piece["base64Encoded"] == true {
+            match STANDARD.decode(data) {
+                Ok(more) => bytes.extend(more),
+                Err(_) => break Err(failed()),
+            }
+        } else {
+            bytes.extend(data.as_bytes());
+        }
+        if bytes.len() > max_bytes {
+            break Err(AppError::CannotRead(Unread::LargePdf));
+        }
+        if piece["eof"] == true {
+            break Ok(bytes);
+        }
+    };
+    let close = json!({"handle": stream});
+    let _ = call_cdp(
+        w,
+        "IO.close",
+        &close,
+        Instant::now() + Duration::from_secs(1),
+        1024,
+    );
+    read
+}
 /// Runs an expression in a freshly created isolated world for the main frame
 /// without enabling any DevTools domain or remote debugging port.
 pub(super) fn eval_isolated(
@@ -129,11 +301,7 @@ pub(super) fn eval_isolated(
     max_bytes: usize,
 ) -> Result<Value> {
     let deadline = Instant::now() + timeout;
-    let tree = call_cdp(w, "Page.getFrameTree", &json!({}), deadline, 256 * 1024)?;
-    let frame_id = tree
-        .pointer("/frameTree/frame/id")
-        .and_then(Value::as_str)
-        .ok_or_else(failed)?;
+    let frame_id = main_frame(w, timeout)?.id;
     let world = call_cdp(
         w,
         "Page.createIsolatedWorld",
@@ -169,7 +337,7 @@ pub(super) fn eval_isolated(
         .cloned()
         .unwrap_or(Value::Null))
 }
-pub(super) fn snapshot(w: &Webview) -> Result<Option<String>> {
+pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
     let (tx, rx) = mpsc::channel();
     dispatch(w, move |_, core| unsafe {
         let Some(stream) = SHCreateMemStream(None) else {
@@ -203,7 +371,7 @@ pub(super) fn snapshot(w: &Webview) -> Result<Option<String>> {
         .ok()
         .map(|bytes| format!("data:image/png;base64,{}", STANDARD.encode(bytes))))
 }
-unsafe fn read_stream_capped(stream: &IStream, max_bytes: usize) -> Option<Vec<u8>> {
+pub(crate) unsafe fn read_stream_capped(stream: &IStream, max_bytes: usize) -> Option<Vec<u8>> {
     let _ = stream.Seek(0, STREAM_SEEK_SET, None);
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
@@ -234,6 +402,7 @@ pub(super) fn suspend(
     id: String,
     instance: u64,
     generation: u64,
+    save_memory: bool,
 ) -> Result<()> {
     let cancel_app = app.clone();
     let cancel_id = id.clone();
@@ -247,7 +416,9 @@ pub(super) fn suspend(
         }
         let wv3 = core.cast::<ICoreWebView2_3>()?;
         let (resume_wv, mem_core) = (wv3.clone(), core.clone());
-        set_memory_low(&core, true);
+        if save_memory {
+            set_memory_low(&core, true);
+        }
         let started = wv3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(
             move |result, ok| {
                 let (action, visible) =
@@ -260,13 +431,17 @@ pub(super) fn suspend(
                             let _ = controller.SetIsVisible(true);
                         }
                     }
-                    SuspendAction::Noop => set_memory_low(&mem_core, false),
+                    SuspendAction::Noop => {
+                        if !save_memory {
+                            set_memory_low(&mem_core, false);
+                        }
+                    }
                     SuspendAction::Suspended => {}
                 }
                 Ok(())
             },
         )));
-        if started.is_err() {
+        if started.is_err() && !save_memory {
             set_memory_low(&core, false);
         }
         started
@@ -275,23 +450,6 @@ pub(super) fn suspend(
         complete_suspend(&cancel_app, &cancel_id, instance, generation, false);
     }
     res
-}
-fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String> {
-    Some(match (ctrl, shift, alt, key) {
-        (true, false, false, 0x4a | 0x4c | 0x54 | 0x57 | 0x4b | 0x52 | 0x31..=0x39) => {
-            format!("ctrl+{}", char::from_u32(key)?.to_ascii_lowercase())
-        }
-        (true, true, false, 0x54) => "ctrl+shift+t".into(),
-        (true, false, false, 9) => "ctrl+tab".into(),
-        (true, true, false, 9) => "ctrl+shift+tab".into(),
-        (false, false, false, 0x74) => "f5".into(),
-        (false, false, false, 0x75) => "f6".into(),
-        (false, true, false, 0x75) => "shift+f6".into(),
-        (true, false, false, 0xdc) => "ctrl+\\".into(),
-        (false, false, true, 0x25) => "alt+left".into(),
-        (false, false, true, 0x27) => "alt+right".into(),
-        _ => return None,
-    })
 }
 fn error(code: &str, message: &str) -> Value {
     json!({"code":code,"message":message})
@@ -317,6 +475,18 @@ fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
         ),
         _ => error("navigation", "This page could not load."),
     }
+}
+/// What to say when a page did not load, or nothing when it did or was only interrupted.
+pub(crate) fn page_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Value> {
+    (!matches!(
+        status,
+        COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN
+            | COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
+            // The empty page behind a password prompt.
+            | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED
+            | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED
+    ))
+    .then(|| navigation_error(status))
 }
 struct MenuTarget<'a> {
     app: &'a AppHandle,
@@ -350,16 +520,102 @@ unsafe fn add_action_item(
     items.InsertValueAtIndex(index, &item)
 }
 pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) -> Result<()> {
-    let dark = app.state::<Browser>().dark.load(Ordering::Relaxed);
+    let browser = app.state::<Browser>();
+    let dark = browser.dark.load(Ordering::Relaxed);
+    let init_profile = browser.claim_profile_init();
+    let tracking = app
+        .try_state::<crate::prefs::PrefsState>()
+        .map(|p| p.get().privacy.tracking)
+        .unwrap_or_default();
     dispatch(w, move |controller, core| unsafe {
         let mut token = 0;
         scheme(&core, dark)?;
+        if init_profile {
+            crate::site::apply_tracking_on_core(&core, tracking);
+        }
+        crate::frame::watch_page(&core, app.clone(), id.clone())?;
+        crate::apps::watch_focus(&controller, app.clone())?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
+        crate::downloads::attach_download_handler(&core, app.clone())?;
+
+        // Continuous isolated-world scroll reporting so a busy close cannot lose scroll place.
+        if let Ok(receiver) = core.GetDevToolsProtocolEventReceiver(w!("Runtime.bindingCalled")) {
+            let (handle, tab) = (app.clone(), id.clone());
+            let _ = receiver.add_DevToolsProtocolEventReceived(
+                &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else {
+                        return Ok(());
+                    };
+                    let mut raw_ptr = PWSTR::null();
+                    if args.ParameterObjectAsJson(&mut raw_ptr).is_err() {
+                        return Ok(());
+                    }
+                    let raw = take_pwstr(raw_ptr);
+                    if raw.len() > 8192 {
+                        return Ok(());
+                    }
+                    if let Ok(msg) = serde_json::from_str::<Value>(&raw) {
+                        if msg.get("name").and_then(Value::as_str) == Some(SCROLL_BINDING) {
+                            if let Some(payload) = msg.get("payload").and_then(Value::as_str) {
+                                if payload.len() <= 4096 {
+                                    if let Ok((href, y)) =
+                                        serde_json::from_str::<(String, f64)>(payload)
+                                    {
+                                        if y.is_finite() {
+                                            if let Ok(url) = web_url(&href) {
+                                                record_scroll_push(
+                                                    &handle,
+                                                    &tab,
+                                                    instance,
+                                                    url.into(),
+                                                    y,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
+            let _ = core.CallDevToolsProtocolMethod(w!("Page.enable"), w!("{}"), None);
+            let _ = core.CallDevToolsProtocolMethod(w!("Runtime.enable"), w!("{}"), None);
+            let binding_params = windows_core::HSTRING::from(
+                json!({
+                    "name": SCROLL_BINDING,
+                    "executionContextName": SCROLL_WORLD,
+                })
+                .to_string(),
+            );
+            let _ =
+                core.CallDevToolsProtocolMethod(w!("Runtime.addBinding"), &binding_params, None);
+            let script_params = windows_core::HSTRING::from(
+                json!({
+                    "source": SCROLL_TRACKER,
+                    "worldName": SCROLL_WORLD,
+                })
+                .to_string(),
+            );
+            let _ = core.CallDevToolsProtocolMethod(
+                w!("Page.addScriptToEvaluateOnNewDocument"),
+                &script_params,
+                None,
+            );
+        }
+
+        let (handle, tab) = (app.clone(), id.clone());
         core.add_PermissionRequested(
-            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
                 if let Some(a) = args {
-                    a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?
+                    if !is_current(&handle, &tab, instance) {
+                        a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                        return Ok(());
+                    }
+                    crate::site::handle_permission_requested(&handle, &tab, &a)?;
                 }
                 Ok(())
             })),
@@ -377,24 +633,51 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             )?;
         let (handle, tab) = (app.clone(), id.clone());
         core.add_NewWindowRequested(
-            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+            &NewWindowRequestedEventHandler::create(Box::new(move |sender, args| {
                 if let Some(a) = args {
                     // Refused first, whatever happens next.
                     a.SetHandled(true)?;
                     if !is_current(&handle, &tab, instance) {
                         return Ok(());
                     }
+                    let mut uri = PWSTR::null();
+                    a.Uri(&mut uri)?;
+                    let Ok(url) = web_url(&take_pwstr(uri)) else {
+                        return Ok(());
+                    };
                     let mut user = BOOL::default();
                     a.IsUserInitiated(&mut user)?;
-                    if user.as_bool() {
-                        let mut uri = PWSTR::null();
-                        a.Uri(&mut uri)?;
-                        if let Ok(url) = web_url(&take_pwstr(uri)) {
+                    let page_origin = sender
+                        .and_then(|s| {
+                            let mut src = PWSTR::null();
+                            s.Source(&mut src).ok().map(|()| take_pwstr(src))
+                        })
+                        .and_then(|s| crate::site::normalize_origin(&s).ok());
+                    let rule = page_origin
+                        .as_deref()
+                        .and_then(|origin| {
+                            crate::site::get_popup_permission(&handle.state::<Store>(), origin).ok()
+                        })
+                        .unwrap_or(crate::site::PermissionState::Default);
+                    match (rule, user.as_bool()) {
+                        (crate::site::PermissionState::Deny, _) => {}
+                        (crate::site::PermissionState::Allow, _)
+                        | (crate::site::PermissionState::Default, true) => {
                             let _ = handle.emit_to(
                                 UI_WEBVIEW,
                                 "browser:popup",
                                 json!({"tabId":tab,"url":url.as_str()}),
                             );
+                        }
+                        (crate::site::PermissionState::Default, false) => {
+                            if let Some(origin) = page_origin {
+                                crate::site::ask_popup_permission(
+                                    &handle,
+                                    &tab,
+                                    origin,
+                                    url.into(),
+                                );
+                            }
                         }
                     }
                 }
@@ -419,9 +702,16 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     let mut key = 0;
                     a.VirtualKey(&mut key)?;
                     let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
-                    if !down(VK_LWIN) && !down(VK_RWIN) {
-                        if let Some(combo) =
-                            shortcut(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
+                    // Ctrl with the right Alt is AltGr, which types characters.
+                    let altgr = down(VK_CONTROL) && down(VK_RMENU);
+                    if !down(VK_LWIN) && !down(VK_RWIN) && !altgr {
+                        if let Some(combo) = crate::keys::combo_name(
+                            key,
+                            down(VK_CONTROL),
+                            down(VK_SHIFT),
+                            down(VK_MENU),
+                        )
+                        .filter(|combo| handle.state::<crate::keys::Forwarded>().has(combo))
                         {
                             a.SetHandled(true)?;
                             let _ = handle.emit_to(
@@ -554,9 +844,11 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         a.SetCancel(true)?;
                         return Ok(());
                     };
+                    crate::site::cancel_prompts_for_tab(&handle, &tab);
                     update_instance(&handle, &tab, instance, |p| {
                         p.loading = true;
                         p.error = None;
+                        p.last_history_url = None;
                         p.navigation = p.navigation.wrapping_add(1);
                         if !same_origin(&p.url, next.as_str()) {
                             p.favicon = None;
@@ -578,14 +870,22 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     let mut uri = PWSTR::null();
                     s.Source(&mut uri)?;
                     let url = web_url(&take_pwstr(uri));
+                    let mut spa_nav = false;
                     update_instance(&handle, &tab, instance, |p| {
                         p.can_go_back = back.as_bool();
                         p.can_go_forward = next.as_bool();
                         p.navigation = p.navigation.wrapping_add(1);
                         if let Ok(url) = url {
-                            p.url = url.into();
+                            let next_url: String = url.into();
+                            if !p.loading && p.url != next_url {
+                                spa_nav = true;
+                            }
+                            p.url = next_url;
                         }
                     });
+                    if spa_nav {
+                        record_history_visit(&handle, &tab, instance);
+                    }
                 }
                 Ok(())
             })),
@@ -595,13 +895,24 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
                 if let (Some(s), Some(a)) = (sender, args) {
+                    // A new view opens on about:blank, which may finish after this is
+                    // listening. That is not the page: it must not use up the place to
+                    // return to, nor count as loaded or visited.
+                    let mut uri = PWSTR::null();
+                    s.Source(&mut uri)?;
+                    if web_url(&take_pwstr(uri)).is_err() {
+                        return Ok(());
+                    }
                     let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                     a.WebErrorStatus(&mut status)?;
                     let mut scroll = 0.;
+                    let mut succeeded = false;
                     update_instance(&handle, &tab, instance, |p| {
                         p.loading = false;
                         if status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN {
-                            scroll = std::mem::take(&mut p.restore)
+                            succeeded = true;
+                            scroll = std::mem::take(&mut p.restore);
+                            p.returning = (scroll > 0.).then(|| Instant::now() + RETURNING);
                         } else if !matches!(
                             status,
                             COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
@@ -612,9 +923,11 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                             p.error = Some(navigation_error(status))
                         }
                     });
+                    if succeeded {
+                        record_history_visit(&handle, &tab, instance);
+                    }
                     if scroll > 0. {
-                        let js =
-                            windows_core::HSTRING::from(format!("window.scrollTo(0,{scroll})"));
+                        let js = windows_core::HSTRING::from(return_to(scroll));
                         s.ExecuteScript(&js, None)?;
                     }
                 }
@@ -630,7 +943,16 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         let mut audio = BOOL::default();
                         s.cast::<ICoreWebView2_8>()?
                             .IsDocumentPlayingAudio(&mut audio)?;
-                        update_instance(&handle, &tab, instance, |p| p.audible = audio.as_bool())
+                        let audible = audio.as_bool();
+                        let mut hidden = false;
+                        update_instance(&handle, &tab, instance, |p| {
+                            p.audible = audible;
+                            hidden = p.hidden.is_some();
+                        });
+                        if hidden {
+                            let low = !audible && save_memory_enabled(&handle);
+                            set_memory_low(&s, low);
+                        }
                     }
                     Ok(())
                 })),
@@ -662,21 +984,6 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn shortcuts_leave_page_keys_alone() {
-        assert_eq!(
-            shortcut(0x4a, true, false, false).as_deref(),
-            Some("ctrl+j")
-        );
-        assert_eq!(shortcut(0x4a, true, true, false), None);
-        assert_eq!(
-            shortcut(0x54, true, true, false).as_deref(),
-            Some("ctrl+shift+t")
-        );
-        assert_eq!(shortcut(0x43, true, false, false), None);
-        assert_eq!(shortcut(0x4c, true, true, false), None);
-    }
-
     #[test]
     fn capped_stream_reader_enforces_hard_limit() {
         unsafe {

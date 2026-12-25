@@ -1,0 +1,125 @@
+/* The window's frame: one bar, its own buttons, and the places that drag the window. */
+:root {
+  --caption-button: 46px;
+  --caption-room: calc(var(--caption-button) * 3);
+}
+:root[data-fullscreen] {
+  --caption-room: 0px;
+}
+
+.ui-caption {
+  position: fixed;
+  z-index: 40;
+  top: 0;
+  right: 0;
+  display: flex;
+  height: var(--toolbar);
+}
+.ui-caption button {
+  display: grid;
+  place-items: center;
+  width: var(--caption-button);
+  height: 100%;
+  color: var(--ink);
+}
+.ui-caption[data-inactive] button {
+  color: var(--ink-3);
+}
+.ui-caption button:is(:hover, [data-hover]) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ui-caption button:is(:active, [data-pressed]) {
+  background: var(--press);
+}
+.ui-caption [data-part="close"]:is(:hover, [data-hover]) {
+  background: var(--close);
+  color: var(--on-close);
+}
+.ui-caption [data-part="close"]:is(:active, [data-pressed]) {
+  background: color-mix(in srgb, var(--close) 82%, var(--chrome));
+  color: var(--on-close);
+}
+.ui-caption button:focus-visible {
+  outline-offset: -3px;
+}
+:root[data-fullscreen] .ui-caption {
+  display: none;
+}
+
+/*
+ * Empty parts of the bar drag the window, double-click maximizes and right-click opens the
+ * window's menu. Anything that can be pressed or typed in is left out.
+ */
+.sh-toolbar,
+.bw-head,
+.gr-drag,
+[data-drag] {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+:is(.sh-toolbar, .bw-head, [data-drag])
+  :is(button, input, select, textarea, a, label, [role], .sh-address, .sb, .sb-row),
+.ui-caption,
+.gr-settings,
+.ui-menu,
+.ui-dialog,
+.ui-palette,
+.ui-toast-host,
+.sh-suggest {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* A notice along the top while the bar is away, so nobody is left wondering how to get back. */
+.sh-notice {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 32px;
+  background: var(--chrome);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.sh-notice[data-floating] {
+  position: fixed;
+  z-index: 40;
+  inset: 0 0 auto;
+}
+
+/* Fullscreen puts the bar away. */
+:root[data-fullscreen] :is(.sh-toolbar, .sh-strip, .sh-edge, .bw-head),
+:root[data-fullscreen] .sh:not([data-narrow]) .sh-body > :is(.sb, .sb + .ui-splitter) {
+  display: none;
+}
+
+/* A page's own fullscreen leaves only that page. */
+.sh[data-page-fullscreen]
+  :is(
+    .sh-toolbar,
+    .sh-strip,
+    .sh-edge,
+    .sb,
+    .ui-splitter,
+    .sh-right,
+    .sh-half-bar,
+    .sh-switcher,
+    .bw-head,
+    .bw-talk,
+    .bw-browser-bar,
+    .sh-half:not([data-filling])
+  ) {
+  display: none;
+}
+.sh[data-page-fullscreen] :is(.sh-half, .bw-main, .bw-tool) {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  .ui-caption button:is(:hover, [data-hover]) {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

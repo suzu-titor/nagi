@@ -93,3 +93,66 @@ code {
   scrollbar-width: thin;
   scrollbar-color: var(--control-line) transparent;
 }
+
+/* Rows of Settings (features/settings/parts.tsx), and its slider. */
+.st-group {
+  display: flex;
+  flex-direction: column;
+}
+.st-group + .st-group {
+  margin-top: 30px;
+}
+.st-group h3 {
+  margin-bottom: 6px;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+  font-weight: 500;
+}
+.st-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: calc(46px + var(--row-step));
+  padding: calc(var(--space) + 4px) 0;
+}
+.st-row + .st-row {
+  border-top: 1px solid var(--line);
+}
+.st-row[data-wide] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: calc(var(--space) * 3) 0;
+}
+.st-name {
+  min-width: 0;
+}
+.st-name p,
+.st-note {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.st-control {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.st-value {
+  min-width: 6ch;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.ui-slider {
+  width: 180px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  accent-color: var(--accent);
+}

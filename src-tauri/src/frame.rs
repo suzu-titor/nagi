@@ -1,0 +1,566 @@
+//! The frame of Nagi's window: one bar with the window's own buttons in it.
+//!
+//! The window stays an ordinary overlapped window, so Windows keeps its shadow,
+//! corners, animations, Snap and resizing at the sides and bottom. Two things
+//! change. The caption is taken out of the frame, so the interface reaches the
+//! top edge. And a child window that draws nothing lies over the top resize edge
+//! and over the three caption buttons, which the interface only paints. Windows
+//! hit tests that window, so maximize offers Snap Layouts and all three work
+//! while a dialog is open.
+
+use crate::{MAIN_WINDOW, UI_WEBVIEW};
+use serde::{Deserialize, Serialize};
+use std::{cell::Cell, sync::OnceLock};
+use tauri::{AppHandle, Emitter, Manager, Window};
+
+#[cfg(windows)]
+mod corners;
+#[cfg(windows)]
+mod native;
+
+/// Caption buttons at 100% scale, in pixels. The interface says what they are on screen.
+const BUTTON: (i32, i32) = (46, 44);
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// Where the pointer can be in the strip along the top of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Part {
+    Top,
+    TopLeft,
+    TopRight,
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// What the hit test needs to know, all in physical pixels.
+#[derive(Debug, Clone, Copy)]
+pub struct Bar {
+    /// Width of the window's client area.
+    pub width: i32,
+    /// Size of one caption button.
+    pub button: (i32, i32),
+    /// Thickness of the resize edge.
+    pub border: i32,
+    pub maximized: bool,
+}
+
+/// What is at a point of the client area. None is the interface's own.
+pub fn part_at(x: i32, y: i32, bar: Bar) -> Option<Part> {
+    if x < 0 || y < 0 || x >= bar.width {
+        return None;
+    }
+    // A maximized window has no edge to drag, so its buttons reach the screen's corner.
+    if !bar.maximized && y < bar.border {
+        let corner = bar.border * 2;
+        return Some(if x < corner {
+            Part::TopLeft
+        } else if x >= bar.width - corner {
+            Part::TopRight
+        } else {
+            Part::Top
+        });
+    }
+    if y >= bar.button.1 || bar.button.0 < 1 {
+        return None;
+    }
+    match (bar.width - 1 - x) / bar.button.0 {
+        0 => Some(Part::Close),
+        1 => Some(Part::Maximize),
+        2 => Some(Part::Minimize),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Area {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// An edge of the screen with a taskbar that hides itself.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Hidden {
+    pub left: bool,
+    pub top: bool,
+    pub right: bool,
+    pub bottom: bool,
+}
+
+/// How much is left free for a hidden taskbar to notice the pointer.
+const TASKBAR_EDGE: i32 = 2;
+
+/// The client area. `window` is the window as proposed, `framed` what Windows
+/// would leave of it with a caption.
+pub fn client_area(
+    window: Area,
+    framed: Area,
+    maximized: bool,
+    border: i32,
+    hidden: Hidden,
+) -> Area {
+    let mut client = Area {
+        top: window.top,
+        ..framed
+    };
+    if maximized {
+        // A maximized window hangs over the screen by its border on every side.
+        client.top += border;
+        let edge = |on: bool| if on { TASKBAR_EDGE } else { 0 };
+        client.left += edge(hidden.left);
+        client.top += edge(hidden.top);
+        client.right -= edge(hidden.right);
+        client.bottom -= edge(hidden.bottom);
+    }
+    client
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameState {
+    pub maximized: bool,
+    pub fullscreen: bool,
+    pub focused: bool,
+}
+
+/// What the pointer is doing with a caption button, for the interface to paint.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Caption {
+    pub hover: Option<Part>,
+    pub pressed: Option<Part>,
+}
+
+thread_local! {
+    static SHOWN: Cell<FrameState> = const { Cell::new(FrameState { maximized: false, fullscreen: false, focused: true }) };
+}
+
+fn emit<T: Serialize + Clone>(event: &str, payload: T) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit_to(UI_WEBVIEW, event, payload);
+    }
+}
+
+/// Takes over the frame of the main window. Call on the window's thread, after
+/// its webview exists.
+pub fn install(window: &Window) -> tauri::Result<()> {
+    let _ = APP.set(window.app_handle().clone());
+    #[cfg(windows)]
+    native::install(windows::Win32::Foundation::HWND(window.hwnd()?.0));
+    Ok(())
+}
+
+fn main_window(app: &AppHandle) -> Option<Window> {
+    app.get_window(MAIN_WINDOW)
+}
+
+/// Runs on the window's own thread with its handle.
+#[cfg(windows)]
+fn on_window(
+    app: &AppHandle,
+    work: impl FnOnce(windows::Win32::Foundation::HWND) + Send + 'static,
+) {
+    let Some(window) = main_window(app) else {
+        return;
+    };
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(hwnd) = target.hwnd() {
+            work(windows::Win32::Foundation::HWND(hwnd.0));
+        }
+    });
+}
+
+/// The size of one caption button as the interface paints it, in physical pixels.
+#[tauri::command(async)]
+pub fn frame_buttons(app: AppHandle, width: u32, height: u32) {
+    let size = (width.clamp(16, 400) as i32, height.clamp(16, 400) as i32);
+    #[cfg(windows)]
+    on_window(&app, move |hwnd| native::set_buttons(hwnd, size));
+}
+
+#[tauri::command(async)]
+pub fn frame_state(app: AppHandle) -> FrameState {
+    let Some(window) = main_window(&app) else {
+        return FrameState::default();
+    };
+    FrameState {
+        maximized: window.is_maximized().unwrap_or(false),
+        fullscreen: window.is_fullscreen().unwrap_or(false),
+        focused: window.is_focused().unwrap_or(true),
+    }
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowAction {
+    Minimize,
+    /// Or restore, when the window is maximized already.
+    Maximize,
+    /// As the close button does, so everything is saved first.
+    Close,
+}
+
+/// The caption buttons from the keyboard. The pointer reaches them natively.
+#[tauri::command(async)]
+pub fn frame_action(app: AppHandle, action: WindowAction) {
+    #[cfg(windows)]
+    on_window(&app, move |hwnd| native::act(hwnd, action));
+}
+
+/// The window's system menu, at a point of the interface in physical pixels.
+#[tauri::command(async)]
+pub fn frame_menu(app: AppHandle, x: Option<i32>, y: Option<i32>) {
+    #[cfg(windows)]
+    on_window(&app, move |hwnd| native::system_menu(hwnd, x.zip(y)));
+}
+
+#[tauri::command(async)]
+pub fn frame_fullscreen(app: AppHandle, on: bool) {
+    if let Some(window) = main_window(&app) {
+        let _ = window.set_fullscreen(on);
+    }
+}
+
+/// Asks a page to leave its own fullscreen, such as when another tab is chosen.
+#[tauri::command(async)]
+pub fn frame_end_page_fullscreen(app: AppHandle, id: String) {
+    if let Some(page) = native_page(&app, &id) {
+        let _ = page.eval("document.exitFullscreen?.().catch(() => {})");
+    }
+}
+
+/// A tab's page or an app's, by the tab or app it belongs to.
+fn native_page(app: &AppHandle, id: &str) -> Option<tauri::Webview> {
+    app.get_webview(&format!("tab-{id}"))
+        .or_else(|| app.get_webview(&format!("app-{id}")))
+}
+
+/// One corner window: where it goes in the window, in physical pixels, and what it paints.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Corner {
+    pub x: i32,
+    pub y: i32,
+    pub size: i32,
+    pub right: bool,
+    pub exponent: f64,
+    pub color: [u8; 3],
+}
+
+/// The sheet's corners over a page, as the interface styles them.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sheet {
+    /// Radius of the top corners in CSS pixels. Zero is a square corner.
+    pub left: f64,
+    pub right: f64,
+    /// The power of the curve: 2 is a circle's.
+    pub exponent: f64,
+    /// What lies behind the sheet, as `#rrggbb`.
+    pub color: String,
+}
+
+fn color(hex: &str) -> Option<[u8; 3]> {
+    let digits = hex.strip_prefix('#').filter(|d| d.len() == 6)?;
+    let value = u32::from_str_radix(digits, 16).ok()?;
+    let [_, r, g, b] = value.to_be_bytes();
+    Some([r, g, b])
+}
+
+/// Where a page's corners go. `page` is its left, top and width in physical pixels.
+pub fn corners(page: (i32, i32, i32), sheet: &Sheet, scale: f64) -> Vec<Corner> {
+    let (x, y, width) = page;
+    let Some(color) = color(&sheet.color) else {
+        return Vec::new();
+    };
+    let exponent = sheet.exponent.clamp(0.5, 16.0);
+    [(sheet.left, false), (sheet.right, true)]
+        .into_iter()
+        .filter_map(|(radius, right)| {
+            let size = ((radius.clamp(0.0, 64.0) * scale).round() as i32).min(width / 2);
+            (size > 0).then_some(Corner {
+                x: if right { x + width - size } else { x },
+                y,
+                size,
+                right,
+                exponent,
+                color,
+            })
+        })
+        .collect()
+}
+
+/// How much of each pixel of a top left corner lies outside the curve, row by row.
+pub fn corner_alpha(size: i32, exponent: f64) -> Vec<u8> {
+    const SAMPLES: i32 = 4;
+    let radius = f64::from(size);
+    let outside = |x: i32, y: i32| {
+        let mut count = 0;
+        for i in 0..SAMPLES {
+            for j in 0..SAMPLES {
+                // Measured from the centre of the curve towards the corner.
+                let at = |v: i32, n: i32| {
+                    1.0 - (f64::from(v) + (f64::from(n) + 0.5) / f64::from(SAMPLES)) / radius
+                };
+                if at(x, i).powf(exponent) + at(y, j).powf(exponent) > 1.0 {
+                    count += 1;
+                }
+            }
+        }
+        (count * 255 / (SAMPLES * SAMPLES)) as u8
+    };
+    (0..size)
+        .flat_map(|y| (0..size).map(move |x| (x, y)))
+        .map(|(x, y)| outside(x, y))
+        .collect()
+}
+
+/// Rounds the top corners of a page as its sheet is rounded, or squares them again.
+#[tauri::command(async)]
+pub fn frame_corners(app: AppHandle, id: String, sheet: Option<Sheet>) {
+    let Some(window) = main_window(&app) else {
+        return;
+    };
+    // Read from the page itself, so the corners can never be a pixel out.
+    let places = sheet
+        .zip(native_page(&app, &id))
+        .and_then(|(sheet, page)| {
+            let scale = window.scale_factor().ok()?;
+            let bounds = page.bounds().ok()?;
+            let at = bounds.position.to_physical::<i32>(scale);
+            let size = bounds.size.to_physical::<i32>(scale);
+            Some(corners((at.x, at.y, size.width), &sheet, scale))
+        })
+        .unwrap_or_default();
+    #[cfg(windows)]
+    on_window(&app, move |hwnd| corners::set(hwnd, id, &places));
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PageFullscreen {
+    tab_id: String,
+    on: bool,
+}
+
+/// Tells the interface when a page's own video or element goes fullscreen, and
+/// keeps the page from moving the window: web pages have no drag regions.
+#[cfg(windows)]
+pub(crate) unsafe fn watch_page(
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    app: AppHandle,
+    tab: String,
+) -> windows_core::Result<()> {
+    use webview2_com::{
+        ContainsFullScreenElementChangedEventHandler,
+        Microsoft::Web::WebView2::Win32::ICoreWebView2Settings9,
+    };
+    use windows_core::{Interface, BOOL};
+    if let Ok(settings) = core.Settings()?.cast::<ICoreWebView2Settings9>() {
+        settings.SetIsNonClientRegionSupportEnabled(false)?;
+    }
+    core.add_ContainsFullScreenElementChanged(
+        &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {
+            if let Some(sender) = sender {
+                let mut on = BOOL::default();
+                sender.ContainsFullScreenElement(&mut on)?;
+                let _ = app.emit_to(
+                    UI_WEBVIEW,
+                    "frame:page-fullscreen",
+                    PageFullscreen {
+                        tab_id: tab.clone(),
+                        on: on.as_bool(),
+                    },
+                );
+            }
+            Ok(())
+        })),
+        &mut 0,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bar at a scale: a 1280 pixel wide window, 46 by 44 buttons, an 8 pixel edge.
+    fn bar(scale: f64, maximized: bool) -> Bar {
+        let px = |v: i32| (f64::from(v) * scale).round() as i32;
+        Bar {
+            width: px(1280),
+            button: (px(BUTTON.0), px(BUTTON.1)),
+            border: px(8),
+            maximized,
+        }
+    }
+
+    const SCALES: [f64; 4] = [1.0, 1.25, 1.5, 2.0];
+
+    #[test]
+    fn caption_buttons_lie_at_the_right_at_every_scale() {
+        for scale in SCALES {
+            let bar = bar(scale, false);
+            let (w, h) = bar.button;
+            let mid = h / 2;
+            for (n, part) in [Part::Close, Part::Maximize, Part::Minimize]
+                .into_iter()
+                .enumerate()
+            {
+                let right = bar.width - w * n as i32;
+                assert_eq!(part_at(right - 1, mid, bar), Some(part), "{scale} {part:?}");
+                assert_eq!(part_at(right - w, mid, bar), Some(part), "{scale} {part:?}");
+                assert_eq!(part_at(right - 1, h - 1, bar), Some(part), "{scale}");
+                assert_eq!(part_at(right - 1, h, bar), None, "below the bar, {scale}");
+            }
+            assert_eq!(part_at(bar.width - 3 * w - 1, mid, bar), None, "{scale}");
+            assert_eq!(part_at(0, mid, bar), None);
+            assert_eq!(part_at(bar.width, mid, bar), None, "outside");
+            assert_eq!(part_at(-1, mid, bar), None);
+        }
+    }
+
+    #[test]
+    fn the_top_edge_resizes_until_the_window_is_maximized() {
+        for scale in SCALES {
+            let restored = bar(scale, false);
+            let edge = restored.border;
+            assert_eq!(part_at(0, 0, restored), Some(Part::TopLeft), "{scale}");
+            assert_eq!(
+                part_at(edge * 2 - 1, edge - 1, restored),
+                Some(Part::TopLeft)
+            );
+            assert_eq!(part_at(edge * 2, 0, restored), Some(Part::Top), "{scale}");
+            assert_eq!(
+                part_at(restored.width / 2, edge - 1, restored),
+                Some(Part::Top)
+            );
+            assert_eq!(part_at(restored.width / 2, edge, restored), None, "{scale}");
+            assert_eq!(
+                part_at(restored.width - 1, 0, restored),
+                Some(Part::TopRight)
+            );
+            assert_eq!(
+                part_at(restored.width - edge * 2 - 1, 0, restored),
+                Some(Part::Top),
+                "over close, the edge still resizes"
+            );
+
+            // Maximized, the corner of the screen closes.
+            let full = bar(scale, true);
+            assert_eq!(
+                part_at(full.width - 1, 0, full),
+                Some(Part::Close),
+                "{scale}"
+            );
+            assert_eq!(part_at(0, 0, full), None, "{scale}");
+        }
+    }
+
+    #[test]
+    fn a_corner_paints_outside_the_curve_and_nothing_inside_it() {
+        for scale in SCALES {
+            let size = (20.0 * scale).round() as i32;
+            let alpha = corner_alpha(size, 2.0);
+            let at = |x: i32, y: i32| alpha[(y * size + x) as usize];
+            assert_eq!(at(0, 0), 255, "{scale}");
+            assert_eq!(at(size - 1, size - 1), 0, "{scale}");
+            assert_eq!(at(size - 1, 0), 0, "the curve meets the top edge, {scale}");
+            assert!(
+                alpha.iter().any(|a| (1..255).contains(a)),
+                "soft edge, {scale}"
+            );
+            for y in 0..size {
+                for x in 0..size {
+                    assert_eq!(at(x, y), at(y, x), "the same both ways");
+                    assert!(x == 0 || at(x, y) <= at(x - 1, y), "fades inwards");
+                }
+            }
+            // A fuller curve leaves less to paint.
+            let painted = |a: &[u8]| a.iter().map(|&v| u32::from(v)).sum::<u32>();
+            assert!(
+                painted(&corner_alpha(size, 2.639)) < painted(&alpha),
+                "{scale}"
+            );
+        }
+    }
+
+    #[test]
+    fn corners_sit_on_the_pages_top_corners_at_every_scale() {
+        let sheet = Sheet {
+            left: 20.0,
+            right: 0.0,
+            exponent: 2.0,
+            color: "#e4e4e2".into(),
+        };
+        for scale in SCALES {
+            let placed = corners((300, 55, 900), &sheet, scale);
+            assert_eq!(placed.len(), 1, "a square corner needs no window");
+            let size = (20.0 * scale).round() as i32;
+            assert_eq!((placed[0].x, placed[0].y, placed[0].size), (300, 55, size));
+            assert_eq!(placed[0].color, [0xe4, 0xe4, 0xe2]);
+            let both = Sheet {
+                right: 20.0,
+                ..sheet.clone()
+            };
+            let placed = corners((300, 55, 900), &both, scale);
+            assert_eq!(placed[1].x + placed[1].size, 1200);
+        }
+        let wrong = Sheet {
+            color: "red".into(),
+            ..sheet
+        };
+        assert!(corners((0, 0, 900), &wrong, 1.0).is_empty());
+    }
+
+    const fn area(left: i32, top: i32, right: i32, bottom: i32) -> Area {
+        Area {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    #[test]
+    fn the_client_area_takes_the_captions_place_and_nothing_else() {
+        let window = area(100, 100, 1100, 900);
+        let framed = area(108, 131, 1092, 892);
+        assert_eq!(
+            client_area(window, framed, false, 8, Hidden::default()),
+            area(108, 100, 1092, 892)
+        );
+    }
+
+    #[test]
+    fn a_maximized_window_is_cut_to_the_screen_and_leaves_a_hidden_taskbar_a_way_up() {
+        // Maximized on a 1920 by 1080 screen: the window overhangs by 8 pixels.
+        let window = area(-8, -8, 1928, 1088);
+        let framed = area(0, 23, 1920, 1080);
+        assert_eq!(
+            client_area(window, framed, true, 8, Hidden::default()),
+            area(0, 0, 1920, 1080)
+        );
+        let hidden = Hidden {
+            bottom: true,
+            ..Hidden::default()
+        };
+        assert_eq!(
+            client_area(window, framed, true, 8, hidden),
+            area(0, 0, 1920, 1078)
+        );
+        let hidden = Hidden {
+            left: true,
+            top: true,
+            right: true,
+            bottom: false,
+        };
+        assert_eq!(
+            client_area(window, framed, true, 8, hidden),
+            area(2, 2, 1918, 1080)
+        );
+    }
+}

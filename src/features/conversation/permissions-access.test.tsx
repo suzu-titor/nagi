@@ -47,6 +47,8 @@ const provider = (id: AgentProvider["id"]): AgentProvider => ({
   reason: null,
   readingReason: null,
   helpersReason: null,
+  asksEdits: true,
+  efforts: [],
   models: [],
 });
 const ask = (requestId: string, detail: string, askedAt = 1): AgentApproval => ({

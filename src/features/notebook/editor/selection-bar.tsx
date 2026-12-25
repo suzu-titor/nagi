@@ -3,6 +3,7 @@ import { type EditorState, type Extension, StateEffect, StateField } from "@code
 import { EditorView, showTooltip, type Tooltip } from "@codemirror/view";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 import { render } from "solid-js/web";
+import { keysOf } from "../../shell/shortcuts";
 import { recipient } from "../asks";
 import { paragraphAround, type Span, trimmed } from "../passage";
 import type { Action } from "../requests";
@@ -61,7 +62,7 @@ function Bar(props: { view: EditorView; span: Span; asking: boolean }) {
           <button
             type="button"
             aria-label="Ask Nagi"
-            title="Ask Nagi (Ctrl+J)"
+            title={withAskKeys("Ask Nagi")}
             onClick={() => {
               setAsking(true);
               field?.focus();
@@ -182,12 +183,17 @@ export function closeBar(view: EditorView): boolean {
   return true;
 }
 
+function withAskKeys(label: string): string {
+  const keys = keysOf("ask");
+  return keys ? `${label} (${keys})` : label;
+}
+
 /** Opens the one-line question box. An empty span asks about the whole page. */
 export function openAskBox(view: EditorView, span: Span): void {
   view.dispatch({ effects: setBar.of({ span, asking: true }) });
 }
 
-/** Ctrl+J: the selection, or else the paragraph with the caret, or else the page. */
+/** The ask keys: the selection, or else the paragraph with the caret, or else the page. */
 export function askHere(view: EditorView): boolean {
   let span = selected(view.state);
   if (span.from === span.to) {

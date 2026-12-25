@@ -77,7 +77,7 @@ export function Notebook(props: {
         { opacity: 1, transform: swung(0.8, -25), offset: 0.55 },
         { opacity: 0, transform: swung(1, -85) },
       ],
-      { time: "--t-book", ease: "--ease-in-out", origin: "0 50%" },
+      { time: "--t-book", origin: "0 50%" },
     );
   };
   // Before the shelf is taken down, while the book can still be seen.

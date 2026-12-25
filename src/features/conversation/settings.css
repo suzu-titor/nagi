@@ -1,0 +1,14 @@
+/* The two sections of Settings that the conversation owns. */
+
+/* Whether an assistant is there */
+.ag-ready {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.cv-add-site {
+  display: flex;
+  gap: 8px;
+}

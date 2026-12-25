@@ -134,6 +134,12 @@ function otherMaterial() {
       texts: [asset("Newsreader-OFL.txt")],
     },
     {
+      name: "App marks from Simple Icons (15.22.0), copied as paths; the marks belong to their owners",
+      licence: "CC0-1.0",
+      url: "https://github.com/simple-icons/simple-icons",
+      texts: [asset("SimpleIcons-CC0.txt")],
+    },
+    {
       name: "Microsoft Edge WebView2 loader, linked in by webview2-com-sys",
       licence: "BSD-3-Clause",
       url: "https://www.nuget.org/packages/Microsoft.Web.WebView2",
@@ -210,8 +216,8 @@ This file lists other people's work that ships in the Windows app: production
 npm packages, the Rust crates built for x86_64 Windows (including procedural
 macros, whose output ends up in the app), fonts and other bundled material.
 
-Nagi's own licence has not been decided. Nothing here grants any right to
-Nagi's own code, artwork or name.
+Nagi's own code and artwork are under the MIT licence in the file LICENSE. What is
+listed here keeps its own licence. Names and marks belong to their owners.
 
 ## Licences to look at
 

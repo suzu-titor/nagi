@@ -9,27 +9,21 @@
  * Loops that show work in progress stay beside what they belong to.
  */
 :root {
-  --t-press: 90ms;
+  /* Three lengths: an answer under the finger, a thing that comes or goes, a whole part. */
+  --t-press: 120ms;
   --t-hover: 120ms;
-  --t-focus: 160ms;
-  --t-pop: 190ms;
+  --t-focus: 120ms;
   --t-pop-out: 120ms;
-  --t-tab: 210ms;
-  --t-side: 260ms;
-  --t-side-out: 190ms;
-  --t-space: 300ms;
-  --t-book: 340ms;
+  --t-pop: 200ms;
+  --t-tab: 200ms;
+  --t-side-out: 200ms;
+  --t-side: 280ms;
+  --t-space: 280ms;
+  --t-book: 280ms;
   /* What is left of any of them when movement is turned off. */
   --t-fade: 100ms;
-  /* Older names for the two most used. */
-  --quick: var(--t-hover);
-  --slow: var(--t-pop);
-  --ease: cubic-bezier(0.2, 0, 0, 1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
-  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
-  /* A hair past the mark and back, for things that are pushed along. */
-  --ease-spring: cubic-bezier(0.3, 1.2, 0.4, 1);
+  /* And one curve for all of them: off at once, then a long, soft landing. */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --rise: 6px;
   --grow-from: 0.96;
   --press-scale: 0.97;
@@ -51,6 +45,26 @@
     --grow-from: 1;
     --press-scale: 1;
   }
+}
+
+/*
+ * Settings > Appearance > Motion "Less", for those whose Windows says nothing. The
+ * durations come with the theme; these are the loops, and the crossfade between themes.
+ */
+:root[data-motion="less"] .bw-glyph[data-shape="arc"],
+:root[data-motion="less"] .sb-loading,
+:root[data-motion="less"] .cv-glyph[data-shape="turning"],
+:root[data-motion="less"] .cv-state[data-turning]::before {
+  animation: none;
+}
+:root[data-motion="less"] .sh-address[data-loading]::after {
+  width: 100%;
+  animation: none;
+}
+:root[data-motion="less"]::view-transition-group(root),
+:root[data-motion="less"]::view-transition-old(root),
+:root[data-motion="less"]::view-transition-new(root) {
+  animation-duration: var(--t-fade);
 }
 
 /* Entrances */
@@ -82,14 +96,18 @@
 
 /* Menus grow from where they were asked for. The component sets the origin. */
 .ui-menu {
-  animation: ui-pop-in var(--t-pop) var(--ease-out);
+  animation: ui-pop-in var(--t-pop) var(--ease);
+}
+.cv-slash {
+  transform-origin: bottom left;
+  animation: ui-pop-in var(--t-pop) var(--ease);
 }
 .sh-suggest {
   transform-origin: top center;
-  animation: ui-pop-in var(--t-pop) var(--ease-out);
+  animation: ui-pop-in var(--t-pop) var(--ease);
 }
 .ui-dialog[open] {
-  animation: ui-pop-in var(--t-pop) var(--ease-out);
+  animation: ui-pop-in var(--t-pop) var(--ease);
 }
 .ui-dialog::backdrop,
 .ui-palette::backdrop {
@@ -97,15 +115,38 @@
 }
 .ui-palette[open] {
   transform-origin: 50% 0;
-  animation: ui-drop-in var(--t-pop) var(--ease-out);
+  animation: ui-drop-in var(--t-pop) var(--ease);
 }
 .ui-toast {
-  animation: ui-drop-in var(--t-pop) var(--ease-spring);
+  animation: ui-drop-in var(--t-pop) var(--ease);
+}
+
+/* Cards that hang from the bar grow from what they hang from. */
+.se-ask {
+  transform-origin: top center;
+  animation: ui-pop-in var(--t-pop) var(--ease);
+}
+.dl-pop {
+  transform-origin: top right;
+  animation: ui-pop-in var(--t-pop) var(--ease);
+}
+/* The mark on the setting a search led to fades away. */
+.se-column [data-setting]::before {
+  transition: opacity var(--t-space) var(--ease);
 }
 
 /* Content that opens in place, only ever in answer to something. */
-:is(.cv-helper-body, .cv-handover, .cv-detail, .cv-asks, .cv-behind, .sh-gate) {
-  animation: ui-rise-in var(--t-tab) var(--ease-out);
+:is(
+  .cv-helper-body,
+  .cv-handover,
+  .cv-offer,
+  .cv-page > p,
+  .cv-detail,
+  .cv-asks,
+  .cv-behind,
+  .sh-gate
+) {
+  animation: ui-rise-in var(--t-tab) var(--ease);
 }
 .cv-work[open] > :not(summary) {
   animation: ui-fade-in var(--t-tab) var(--ease);
@@ -114,7 +155,7 @@
 .cv-run[data-live]
   :is(.cv-mine, .cv-state, .cv-helpers, .cv-helper, .cv-proposal, .cv-after, .cv-sources),
 .cv-run[data-live] .cv-work li:last-child {
-  animation: ui-rise-in var(--t-tab) var(--ease-out);
+  animation: ui-rise-in var(--t-tab) var(--ease);
 }
 .cv-glyph > * {
   animation: ui-fade-in var(--t-tab) var(--ease);
@@ -153,7 +194,15 @@
 
 /* Hover, focus and press */
 
-:is(.ui-button, .ui-toast-action, .bw-new, .bw-menu, .browser-pane button) {
+:is(
+  .ui-button,
+  .ui-toast-action,
+  .bw-new,
+  .bw-open,
+  .bw-menu,
+  .bw-find button,
+  .browser-pane button
+) {
   transition:
     background var(--t-hover) var(--ease),
     color var(--t-hover) var(--ease),
@@ -193,8 +242,8 @@
 }
 :is(.cv-work summary, .cv-helper > button, .nb-sources-toggle, .diff summary) > :is(.ui-icon, svg) {
   transition:
-    rotate var(--t-tab) var(--ease-out),
-    transform var(--t-tab) var(--ease-out);
+    rotate var(--t-tab) var(--ease),
+    transform var(--t-tab) var(--ease);
 }
 .ui-splitter::after {
   transition: background var(--t-hover) var(--ease);
@@ -205,12 +254,15 @@
   transition: background var(--t-focus) var(--ease);
 }
 .ui-switch::after {
-  transition: transform var(--t-tab) var(--ease-spring);
+  transition: transform var(--t-tab) var(--ease);
 }
 
 /* Rows */
-.sb-row {
+:is(.sb-row, .bw-group > header, .cv-slash-row, .cv-activity > button) {
   transition: background var(--t-hover) var(--ease);
+}
+.bw-row-actions {
+  transition: opacity var(--t-hover) var(--ease);
 }
 .sb-row > .ui-icon-button {
   transition:
@@ -229,11 +281,14 @@
 /* Books lift towards the hand. */
 .book {
   transition:
-    transform var(--t-tab) var(--ease-out),
+    transform var(--t-tab) var(--ease),
     scale var(--t-press) var(--ease);
 }
 .lib-open:active .book {
   scale: var(--press-scale);
+}
+.book-light {
+  transition: opacity var(--t-tab) var(--ease);
 }
 
 /* Light and dark change as one. Clicks go through while they do. */

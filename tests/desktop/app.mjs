@@ -28,6 +28,9 @@ export const BROWSER_ARGUMENTS = [
   `--host-resolver-rules="${["MAP * ~NOTFOUND", ...LOCAL.map((host) => `EXCLUDE ${host}`)].join(" , ")}"`,
 ].join(" ");
 
+/** For checks against real websites, which are never part of the suite. */
+const ONLINE_ARGUMENTS = BROWSER_ARGUMENTS.replace(/ --host-resolver-rules=".*"/, "");
+
 /** Tries until `work` returns something truthy, and says what was awaited. */
 export async function until(work, what, ms = 15_000) {
   const end = Date.now() + ms;
@@ -52,7 +55,7 @@ export async function until(work, what, ms = 15_000) {
 export function pathWithoutAgents() {
   const dirs = (process.env.PATH ?? "").split(delimiter).filter((dir) => {
     if (!dir) return false;
-    return !["claude", "codex"].some((name) =>
+    return !["claude", "codex", "grok", "kimi"].some((name) =>
       ["exe", "cmd"].some((extension) => existsSync(join(dir, `${name}.${extension}`))),
     );
   });
@@ -60,7 +63,7 @@ export function pathWithoutAgents() {
   try {
     execFileSync("git", ["--version"], { env: environment(path), stdio: "ignore" });
   } catch {
-    throw new Error("Git must be on PATH, in a folder that does not also hold claude or codex.");
+    throw new Error("Git must be on PATH, in a folder that does not also hold a coding agent.");
   }
   return path;
 }
@@ -81,18 +84,25 @@ process.on("exit", () => {
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
 
-/** Moves, photographs or closes the window of one process. */
-function windowDo(pid, action, out) {
-  const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"];
-  args.push("-File", windowScript, "-ProcessId", String(pid), "-Do", action);
-  if (out) args.push("-Out", out);
+/** Runs PowerShell and returns what it wrote. */
+export function powershell(args) {
   return new Promise((done, fail) => {
     const options = { timeout: 60_000, windowsHide: true };
-    const child = execFile("powershell", args, options, (error, _, stderr) =>
-      error ? fail(new Error(`Window ${action} failed: ${stderr || error.message}`)) : done(),
+    const all = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", ...args];
+    const child = execFile("powershell", all, options, (error, out, problem) =>
+      error ? fail(new Error(problem || error.message)) : done(out.trim()),
     );
     // Windows keeps hidden helpers on its slowest cores while it saves power.
     if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_ABOVE_NORMAL);
+  });
+}
+
+/** Moves, photographs or closes the window of one process. */
+async function windowDo(pid, action, out) {
+  const args = ["-File", windowScript, "-ProcessId", String(pid), "-Do", action];
+  if (out) args.push("-Out", out);
+  await powershell(args).catch((error) => {
+    throw new Error(`Window ${action} failed: ${error.message}`);
   });
 }
 
@@ -128,9 +138,20 @@ function released(data) {
  * @param options.data    disposable data folder (NAGI_DATA_DIR)
  * @param options.output  folder for logs and screenshots
  * @param options.path    PATH the app sees
+ * @param options.args    addresses to open, as Windows hands over a clicked link
  * @param options.env     further variables, inherited by the app's children
+ * @param options.online  lets pages reach the internet
+ * @param options.browser further WebView2 switches, such as a forced scale
  */
-export async function launch({ data, output, path, env = {} }) {
+export async function launch({
+  data,
+  output,
+  path,
+  args = [],
+  env = {},
+  online = false,
+  browser = "",
+}) {
   // Lets whoever shares this computer hold launches back, for example while
   // performance is being measured.
   const hold = process.env.NAGI_TEST_HOLD;
@@ -146,11 +167,12 @@ export async function launch({ data, output, path, env = {} }) {
   }
 
   const log = openSync(join(output, "app.log"), "a");
-  const child = spawn(exe, [], {
+  const child = spawn(exe, args, {
     env: environment(path, {
       ...env,
       NAGI_DATA_DIR: data,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: BROWSER_ARGUMENTS,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+        `${online ? ONLINE_ARGUMENTS : BROWSER_ARGUMENTS} ${browser}`.trim(),
     }),
     stdio: ["ignore", log, log],
   });
@@ -178,7 +200,7 @@ export async function launch({ data, output, path, env = {} }) {
   try {
     await windowDo(child.pid, "back");
     browsers.push(await connect(join(data, "ui")));
-    const ui = await until(() => browsers[0].contexts()[0]?.pages()[0], "the interface");
+    let ui = await until(() => browsers[0].contexts()[0]?.pages()[0], "the interface");
     ui.setDefaultTimeout(15_000);
     const errors = [];
     ui.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -200,6 +222,27 @@ export async function launch({ data, output, path, env = {} }) {
       ui,
       errors,
       pages,
+      /** Ends the process that draws the interface. Returns the interface that comes back. */
+      async crashInterface() {
+        const session = await ui.context().newCDPSession(ui);
+        const crashed = new Promise((done) => ui.once("crash", done));
+        session.send("Page.crash").catch(() => {});
+        await crashed;
+        // A connection made before it is loaded again never hears of it.
+        ui = await until(async () => {
+          const again = await connect(join(data, "ui"));
+          const page = again.contexts()[0]?.pages()[0];
+          if (page && (await page.locator(".gr, .sh").count())) {
+            browsers.push(again);
+            return page;
+          }
+          await again.close();
+          return null;
+        }, "the interface");
+        ui.setDefaultTimeout(15_000);
+        this.ui = ui;
+        return ui;
+      },
       /** The first web page for which `match` is true. */
       page: (match, what) =>
         until(
@@ -224,6 +267,7 @@ export async function launch({ data, output, path, env = {} }) {
         if (result.error) throw new Error(`${command}: ${result.error}`);
         return result.value;
       },
+      pid: child.pid,
       screenshot: (file) => windowDo(child.pid, "shot", file),
       /** Closes the window as a person does, with WM_CLOSE. Returns the exit code. */
       async close() {

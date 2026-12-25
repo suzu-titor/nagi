@@ -1,0 +1,485 @@
+/* Settings: the categories on the chrome, one column of rows on a sheet of paper. */
+.se {
+  /* Where the words begin, the same for every category and for the search above them. */
+  --se-in: calc(max(0px, (100vw - 220px - 624px) / 2) + 32px);
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: var(--toolbar) minmax(0, 1fr);
+  background: var(--chrome);
+  color: var(--ink);
+}
+
+/* The bar --------------------------------------------------------- */
+.se-head {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: center;
+  /* Room for the window's own buttons, where the bar holds them. */
+  padding-right: var(--caption-room, 0px);
+}
+.se-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+}
+.se-lead h1 {
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.se-search {
+  justify-self: start;
+  margin-left: var(--se-in);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(420px, 100% - var(--se-in) - 12px);
+  height: 34px;
+  padding: 0 6px 0 13px;
+  border-radius: var(--radius-field);
+  corner-shape: var(--curve);
+  background: var(--field);
+  color: var(--ink-3);
+}
+.se-search:focus-within {
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
+  box-shadow: var(--halo);
+}
+.se-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+}
+
+/* Categories ------------------------------------------------------ */
+.se-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 9px 16px;
+}
+.se-nav button {
+  flex: none;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  text-align: left;
+}
+.se-nav button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.se-nav button[aria-current] {
+  background: var(--current);
+  box-shadow: var(--lift-small);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* The sheet and its column ---------------------------------------- */
+.se-sheet {
+  min-width: 0;
+  overflow: auto;
+  border-radius: var(--radius-sheet) 0 0 0;
+  corner-shape: var(--curve);
+  background: var(--surface);
+  box-shadow: var(--lift-small);
+}
+.se-column {
+  /* Holds the row highlights above the paper and below the words. */
+  isolation: isolate;
+  max-width: 560px;
+  margin: 0 32px 0 var(--se-in);
+  padding: 28px 0 72px;
+}
+.se-category > h2,
+.se-view > h2 {
+  margin-bottom: 20px;
+  font: 500 var(--serif-l) / 1.2 var(--font-serif);
+}
+.se-category > h2 button {
+  border-radius: var(--radius-s);
+  font: inherit;
+}
+.se-category > h2 button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.se-category > .st-group + .st-group,
+.se-category > * + .st-group {
+  margin-top: 30px;
+}
+.se-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.se-back:hover {
+  color: var(--ink);
+}
+.se-none {
+  color: var(--ink-3);
+}
+.se-preview {
+  display: none;
+}
+
+/* With room, the little window of Appearance stays beside what changes it. */
+@media (min-width: 1256px) {
+  .se {
+    --se-in: calc((100vw - 220px - 1020px) / 2 + 32px);
+  }
+  .se-column[data-wide] {
+    display: grid;
+    grid-template-columns: 560px 360px;
+    align-items: start;
+    column-gap: 36px;
+    max-width: none;
+  }
+  .se-column[data-wide] .se-category {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .se-column[data-wide] .se-preview {
+    display: block;
+    position: sticky;
+    top: 28px;
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 48px;
+  }
+  .se-column[data-wide] .se-preview .th-window[data-large] {
+    height: 260px;
+  }
+  /* One miniature is enough. */
+  .se-column[data-wide] .st-group > .th-window[data-large] {
+    display: none;
+  }
+}
+
+/* A search keeps the matching rows, under their group and category. */
+.se-column[data-searching] :is(.se-category, .st-group):not(:has([data-hit])),
+.se-column[data-searching] [data-setting]:not([data-hit]),
+.se-column[data-searching] .st-group > :not(h3, [data-hit], :has([data-hit])),
+.se-column[data-searching] .se-category > :not(h2, [data-hit], :has([data-hit])) {
+  display: none;
+}
+.se-column[data-searching] .se-category ~ .se-category {
+  margin-top: 40px;
+}
+/* The rows are what was looked for, so their category speaks more softly. */
+.se-column[data-searching] .se-category > h2 {
+  margin-bottom: 12px;
+  font-size: var(--serif-m);
+}
+.se-column[data-searching] .st-row {
+  border-top: 0;
+}
+.se-column[data-searching] [data-hit] ~ .st-row[data-hit] {
+  border-top: 1px solid var(--line);
+}
+.se-column[data-searching] .st-name {
+  cursor: pointer;
+}
+
+/* The row a search is on, or has just led to. */
+.se-column [data-setting] {
+  position: relative;
+}
+.se-column [data-setting]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1px -12px;
+  border-radius: var(--radius-s);
+  background: var(--track);
+  opacity: 0;
+  pointer-events: none;
+}
+.se-column [data-setting]:is([data-active], [data-found])::before {
+  opacity: 1;
+}
+
+/* What sections put between rows ---------------------------------- */
+.se-column .st-note {
+  margin-bottom: 6px;
+}
+.se-empty {
+  padding: 10px 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.se-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 0 2px;
+}
+.se-tools {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+.se-tools .se-field {
+  flex: 1;
+  min-width: 0;
+}
+.se-keyword {
+  width: 88px;
+}
+.se-path {
+  overflow-wrap: anywhere;
+}
+.se-state {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.se-problem {
+  color: var(--danger);
+}
+
+/* Sites the person keeps */
+.se-sites li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.se-sites li + li {
+  border-top: 1px solid var(--line);
+}
+.se-sites li > span:not(.sh-mark),
+.se-sites small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.se-sites li > span:not(.sh-mark) {
+  min-width: 0;
+}
+/* The bin, not the space around it, ends where the switches end. */
+.se-sites li > :last-child,
+.se-day li > :last-child {
+  margin-right: -8px;
+}
+.se-sites small {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+
+/* Shortcuts */
+.se-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.se-keys kbd {
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: var(--track);
+  font: 500 var(--text-s) / 1.4 var(--font-ui);
+  white-space: nowrap;
+}
+/* Words to press at every row are quiet, and end where the row ends. */
+.se-column .st-control > .ui-button[data-change] {
+  margin-right: -10px;
+}
+.se-column .st-row:not(:hover, :focus-within) .ui-button[data-change] {
+  color: var(--ink-3);
+}
+.se-keys kbd[data-recording] {
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
+  box-shadow: var(--halo);
+  color: var(--ink-3);
+}
+.se-unset {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+
+/* History */
+.se-day li {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+.se-day li + li {
+  border-top: 1px solid var(--line);
+}
+.se-day time {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.se-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+.se-entry span,
+.se-entry small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.se-entry span {
+  min-width: 0;
+}
+.se-entry small {
+  flex: 1 2 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.se-entry:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Choosing what to clear */
+.se-clear {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.se-clear > label,
+.se-clear legend {
+  font-weight: 500;
+}
+.se-clear select {
+  align-self: flex-start;
+}
+.se-clear fieldset {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.se-clear legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+.se-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0;
+}
+.se-check input {
+  margin-top: 2px;
+}
+.se-check small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+
+/* A site asking, under the address. */
+.se-ask-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+}
+.se-ask {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, 100vw - 16px);
+  padding: 16px 18px 14px;
+  border-radius: var(--radius-panel);
+  corner-shape: var(--curve);
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: var(--sheet-edge), var(--sheet-shadow);
+  pointer-events: auto;
+}
+.se-ask p {
+  overflow-wrap: anywhere;
+}
+.se-ask-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The window's bar stays underneath, so what covers it must not drag the window. */
+.se-nav,
+.se-sheet,
+.se-ask {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* A narrow window puts the categories across the top. */
+@media (max-width: 719px) {
+  .se {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--toolbar) auto minmax(0, 1fr);
+  }
+  .se-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .se-nav {
+    flex-direction: row;
+    padding: 4px 9px 8px;
+  }
+  .se-nav button {
+    white-space: nowrap;
+  }
+  .se-sheet {
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  }
+  .se-search {
+    margin-left: 12px;
+    width: min(420px, 100% - 24px);
+  }
+  .se-column {
+    max-width: none;
+    margin: 0 20px;
+    padding: 22px 0 56px;
+  }
+  .se-column .st-row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (forced-colors: active) {
+  .se-search,
+  .se-sheet,
+  .se-ask,
+  .se-keys kbd {
+    border: 1px solid CanvasText;
+  }
+  .se-nav button[aria-current] {
+    border: 2px solid Highlight;
+  }
+  .se-column [data-setting]:is([data-active], [data-found])::before {
+    border: 2px solid Highlight;
+  }
+}
