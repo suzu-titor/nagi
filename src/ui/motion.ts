@@ -7,8 +7,12 @@ import { setOverlays } from "../lib/app-state";
  * distances come from the tokens in styles/motion.css.
  */
 
-export const reducedMotion = () =>
-  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** What Windows says, unless the person chose otherwise for Nagi. */
+export const reducedMotion = () => {
+  const chosen = document.documentElement.dataset.motion;
+  if (chosen === "less" || chosen === "full") return chosen === "less";
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+};
 
 const token = (name: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim();

@@ -9,7 +9,6 @@ export {
   reorderTabs,
   saveSettings,
   setTrusted,
-  useAppearance,
 } from "./data";
 export { Greeting } from "./Greeting";
 export { NewTab } from "./NewTab";

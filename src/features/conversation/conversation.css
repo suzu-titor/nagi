@@ -94,7 +94,7 @@
   border-radius: 18px 18px 6px;
   corner-shape: var(--curve);
   background: var(--said);
-  font: var(--read-weight) 15px / 1.55 var(--font-ui);
+  font: var(--read-weight) 15px / 1.55 var(--font-read);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   -webkit-user-select: text;
@@ -577,7 +577,7 @@
   border: 0;
   outline: 0;
   background: none;
-  font: var(--read-weight) 15px / 1.5 var(--font-ui);
+  font: var(--read-weight) 15px / 1.5 var(--font-read);
   resize: none;
 }
 .cv[data-compact] .cv-box > textarea {

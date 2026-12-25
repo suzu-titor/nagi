@@ -2,6 +2,7 @@ import { createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { Settings, Shortcut } from "../../lib/contracts";
 import { Button, Dialog, IconButton, Segmented } from "../../ui";
+import { LookSettings, ThemeSettings } from "../themes";
 import { removeSite, saveSettings } from "./data";
 import { SiteDialog, type SiteEdit, type SiteList, SiteMark } from "./SiteDialog";
 import { searchUrlProblem, siteName } from "./sites";
@@ -152,19 +153,7 @@ function Content(props: { settings: Settings; edit: (edit: SiteEdit) => void }) 
   return (
     <div class="sh-settings">
       <section>
-        <h3>Appearance</h3>
-        <Row label="Theme">
-          <Segmented
-            label="Theme"
-            value={props.settings.theme}
-            options={[
-              { value: "system", label: "Match Windows" },
-              { value: "light", label: "Light" },
-              { value: "dark", label: "Dark" },
-            ]}
-            onChange={(theme) => void saveSettings({ theme })}
-          />
-        </Row>
+        <h3>Greeting</h3>
         <Row label="Greeting">
           <Segmented
             label="Greeting"
@@ -176,12 +165,6 @@ function Content(props: { settings: Settings; edit: (edit: SiteEdit) => void }) 
             onChange={(greeting) => void saveSettings({ greeting })}
           />
         </Row>
-        <Toggle
-          label="Reduce transparency"
-          note="Makes menus and floating controls solid."
-          on={props.settings.reduceTransparency}
-          set={(reduceTransparency) => void saveSettings({ reduceTransparency })}
-        />
       </section>
       <section>
         <h3>Browsing</h3>
@@ -256,7 +239,15 @@ export function SettingsDialog(props: { open: boolean; onClose: () => void }) {
   return (
     <>
       <Dialog open={props.open} title="Settings" size="medium" onClose={() => props.onClose()}>
-        <Show when={settings()}>{(s) => <Content settings={s()} edit={setEdit} />}</Show>
+        <Show when={settings()}>
+          {(s) => (
+            <>
+              <ThemeSettings />
+              <LookSettings />
+              <Content settings={s()} edit={setEdit} />
+            </>
+          )}
+        </Show>
       </Dialog>
       <SiteDialog edit={edit()} onClose={() => setEdit(null)} />
     </>

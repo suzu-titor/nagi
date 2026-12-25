@@ -9,6 +9,7 @@ pub mod notes;
 pub mod preview;
 pub mod store;
 pub mod terminal;
+pub mod themes;
 pub mod workspace;
 
 use std::{
@@ -210,6 +211,8 @@ pub fn run() {
             notes::note_delete,
             notes::note_restore,
             notes::note_export,
+            themes::theme_import,
+            themes::theme_export,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.

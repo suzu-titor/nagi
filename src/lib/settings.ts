@@ -15,6 +15,7 @@ import {
   PRIVACY,
   WRITING,
 } from "./prefs/use";
+import { normalizeThemes } from "./theme";
 
 export const SETTINGS: Settings = {
   theme: "system",
@@ -62,6 +63,7 @@ export function normalizeSettings(saved: unknown): Settings {
     frame: normalizeFrame(from.frame),
     newTab,
     apps: normalizeApps(from.apps),
+    customThemes: normalizeThemes(from.customThemes),
     ai: normalizeAi(from.ai),
     privacy: normalizePrivacy(from.privacy),
     writing: normalizeWriting(from.writing),
