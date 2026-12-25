@@ -13,7 +13,7 @@ import { openSummary } from "./rail";
 import { keysOf } from "./shortcuts";
 import { markThread, renameThread } from "./thread-actions";
 import { TOOLS, toolLabel } from "./tools";
-import { toggleTool } from "./view";
+import { arrangement, toggleTool } from "./view";
 import { isBrowsing } from "./workspaces";
 
 interface GitSummary {
@@ -98,6 +98,8 @@ export function BuildHead(props: {
   /** Set when the row of tools would not fit. */
   compact: boolean;
   narrow: boolean;
+  /** The sidebar's width when it stands at the start, so the name begins over its sheet. */
+  beside: number;
   waiting: number;
   git: GitSummary | null;
   onBack: () => void;
@@ -146,6 +148,19 @@ export function BuildHead(props: {
     ];
     openMenu(e.currentTarget, "More", items, "end");
   };
+
+  const mirrored = () => arrangement().sidebar === "right";
+  /** At the sidebar's own end of the bar, as in Browse. */
+  const RailButton = () => (
+    <IconButton
+      icon="rail"
+      label={props.shell.railOpen() ? "Hide sidebar" : "Show sidebar"}
+      keys={keysOf("rail")}
+      aria-expanded={props.shell.railOpen()}
+      aria-controls="nagi-rail"
+      onClick={props.shell.toggleRail}
+    />
+  );
 
   let name: HTMLButtonElement | undefined;
   const endRename = () => {
@@ -218,17 +233,11 @@ export function BuildHead(props: {
   );
 
   return (
-    <header class="bw-head" data-region="toolbar">
-      <Show when={!props.narrow}>
-        <IconButton
-          icon="rail"
-          label={props.shell.railOpen() ? "Hide sidebar" : "Show sidebar"}
-          keys={keysOf("rail")}
-          aria-expanded={props.shell.railOpen()}
-          aria-controls="nagi-rail"
-          onClick={props.shell.toggleRail}
-        />
+    <header class="bw-head" data-region="toolbar" style={{ "--beside": `${props.beside}px` }}>
+      <Show when={!props.narrow && !mirrored()}>
+        <RailButton />
       </Show>
+      <span class="bw-lead" />
       <Show when={props.covered} fallback={<Name />}>
         <Button kind="quiet" icon="back" class="bw-back" onClick={() => props.onBack()}>
           {props.waiting > 0
@@ -242,6 +251,9 @@ export function BuildHead(props: {
           <ToolBar changed={props.git?.changed ?? 0} />
         </Show>
         <IconButton icon="more" label="More" aria-haspopup="menu" onClick={more} />
+        <Show when={!props.narrow && mirrored()}>
+          <RailButton />
+        </Show>
       </div>
     </header>
   );

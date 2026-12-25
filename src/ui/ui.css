@@ -190,20 +190,19 @@
   color: var(--ink);
 }
 
-/* Splitter: 6 px of real space with a hairline in the middle */
+/* Splitter: the desk between two sheets, drawn only when it is wanted */
 .ui-splitter {
   position: relative;
   flex: none;
-  background: var(--chrome);
   touch-action: none;
   outline: 0;
 }
 .ui-splitter[aria-orientation="vertical"] {
-  width: 6px;
+  width: var(--desk);
   cursor: col-resize;
 }
 .ui-splitter[aria-orientation="horizontal"] {
-  height: 6px;
+  height: var(--desk);
   cursor: row-resize;
 }
 .ui-splitter::after {
@@ -213,10 +212,10 @@
   background: transparent;
 }
 .ui-splitter[aria-orientation="vertical"]::after {
-  inset: 0 2px;
+  inset: var(--radius-sheet) 3px;
 }
 .ui-splitter[aria-orientation="horizontal"]::after {
-  inset: 2px 0;
+  inset: 3px var(--radius-sheet);
 }
 .ui-splitter:hover::after {
   background: var(--control-line);

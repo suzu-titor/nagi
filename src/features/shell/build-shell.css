@@ -19,17 +19,29 @@
   min-height: 0;
 }
 
-/* Head: the conversation's name on the left, the tools on the right */
+/* The window's bar: the conversation's name over its sheet, the tools at the other end */
 .bw-head {
-  flex: none;
+  position: absolute;
+  inset: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 4px 8px;
-  min-height: 48px;
-  padding: 4px 9px;
+  gap: 8px;
+  height: var(--toolbar);
+  /* The same line of buttons as the bar in Browse. */
+  padding: 0 calc(var(--caption-room) + 8px) 0 9px;
 }
-.bw[data-narrow] .bw-head {
-  padding-left: 18px;
+/* Carries the name past the sidebar, and is the first to give way. */
+.bw-lead {
+  --before: var(--desk);
+  flex: 0 1000 calc(var(--before) + var(--beside) + var(--desk) - 9px - var(--control) - 8px);
+  min-width: 0;
+}
+.sh-frame:has(> .ap-rail[data-side="left"]) .bw-lead {
+  --before: calc(var(--ap-rail) + var(--desk));
+}
+.bw-head:not(:has([aria-expanded="true"])) .bw-lead,
+.bw[data-narrow] .bw-lead {
+  flex-basis: 0;
 }
 .bw-name {
   flex: 1;
@@ -157,10 +169,6 @@ button.bw-title:hover {
   min-width: 0;
   min-height: 0;
 }
-/* Both halves share one sheet, so only a hairline runs between them. */
-.bw-surfaces > .ui-splitter {
-  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
-}
 .bw-talk > *,
 .bw-tool > * {
   flex: 1;
@@ -204,9 +212,6 @@ button.bw-title:hover {
  * Rail: every project and its conversations. All signs share one centre, 24px from the
  * window's edge, and all names start on one line, so the eye runs down either of them.
  */
-.bw-rail {
-  padding-top: 8px;
-}
 .bw-new,
 .bw-open {
   flex: none;

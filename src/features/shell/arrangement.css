@@ -5,13 +5,6 @@
 .sh[data-sidebar="right"]:not([data-narrow]) :is(.sh-body, .bw-row) {
   flex-direction: row-reverse;
 }
-/* --left and --right are told apart by what comes first, which is now on the other side. */
-.sh[data-sidebar="right"]:not([data-narrow]) :is(.sh-half, .sh-right, .bw-main) {
-  border-radius: var(--right) var(--left) 0 0;
-}
-.sh[data-sidebar="right"]:not([data-narrow]) .sb {
-  padding: 0 8px 10px 2px;
-}
 
 /* Tabs along the top --------------------------------------------------- */
 :root {
@@ -73,7 +66,13 @@
 .sh-edge {
   position: relative;
   flex: none;
-  width: 6px;
+  width: var(--desk);
+  /* The sliver is the desk's own margin, not one more. */
+  margin-left: calc(-1 * var(--desk));
+}
+.sh-edge[data-side="right"] {
+  margin-right: calc(-1 * var(--desk));
+  margin-left: 0;
 }
 .sh-peek {
   position: absolute;
@@ -84,37 +83,22 @@
   display: flex;
   background: var(--chrome);
   box-shadow: var(--float-shadow);
-  border-radius: 0 var(--radius-sheet) 0 0;
+  padding: 0 var(--desk);
+  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
   corner-shape: var(--curve);
 }
 .sh-edge[data-side="right"] .sh-peek {
   right: 0;
   left: auto;
-  border-radius: var(--radius-sheet) 0 0 0;
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
 }
 .sh-peek > .sb {
   flex: 1;
   min-width: 0;
 }
-.sh-edge + .sh-center .sh-half:first-child,
-.sh-edge + .bw-main {
-  --left: var(--radius-sheet);
-}
-.sh-body:has(> .sh-edge) .sh-right[data-full] {
-  --left: var(--radius-sheet);
-}
-
 /* Split, one above the other ------------------------------------------- */
 .sh-documents[data-rows] {
   flex-direction: column;
-}
-/* Both halves reach the sides of the page area, so both bend where there is chrome. */
-.ui-splitter + .sh-center [data-rows] .sh-half,
-.sh-edge + .sh-center [data-rows] .sh-half {
-  --left: var(--radius-sheet);
-}
-.sh-center:has(+ .ui-splitter) [data-rows] .sh-half {
-  --right: var(--radius-sheet);
 }
 .sh-documents[data-rows] .sh-half {
   min-height: 0;

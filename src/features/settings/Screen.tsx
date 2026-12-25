@@ -206,7 +206,7 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
           )}
         </For>
       </nav>
-      <main class="se-sheet">
+      <main class="se-sheet sheet">
         <p class="ui-hidden" role="status">
           {searching() ? `${hits().length} matching settings` : ""}
         </p>

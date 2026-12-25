@@ -1,5 +1,5 @@
 import { createSignal, onCleanup, Show } from "solid-js";
-import { overlays, session } from "../../lib/app-state";
+import { overlays } from "../../lib/app-state";
 import { APP_WIDTH } from "../../lib/prefs/apps";
 import type { Side } from "../../lib/prefs/frame";
 import { holdOverlay, modalOpen, panelMotion, play, Splitter, useSwapIn } from "../../ui";
@@ -29,9 +29,6 @@ export function AppDock(props: {
   const [dragging, setDragging] = createSignal<number>();
   const sized = () => panelFit(props.width, dragging() ?? app()?.width);
 
-  /** In Build, and by itself, the panel reaches the window's top edge as its neighbours do. */
-  const tall = () => session.layout === "build" || sized().alone;
-
   let sheet: HTMLDivElement | undefined;
   panelMotion({
     open: () => apps().shown && !!panel(),
@@ -59,7 +56,6 @@ export function AppDock(props: {
         aria-label={app()?.title ?? "Add an app"}
         tabIndex={-1}
         data-alone={sized().alone ? "" : undefined}
-        data-tall={tall() ? "" : undefined}
         style={{ width: sized().alone ? undefined : `${sized().width}px` }}
         onKeyDown={(e) => {
           if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
@@ -69,7 +65,7 @@ export function AppDock(props: {
           document.querySelector<HTMLElement>(`.ap-app[data-id="${back}"]`)?.focus();
         }}
       >
-        <div ref={sheet} class="ap-sheet">
+        <div ref={sheet} class="ap-sheet sheet">
           <Show when={panel() === "add"}>
             <AddApp />
           </Show>

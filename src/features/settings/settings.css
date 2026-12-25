@@ -92,11 +92,10 @@
 /* The sheet and its column ---------------------------------------- */
 .se-sheet {
   min-width: 0;
+  margin: 0 var(--desk) var(--desk) 0;
+}
+.se-sheet.sheet {
   overflow: auto;
-  border-radius: var(--radius-sheet) 0 0 0;
-  corner-shape: var(--curve);
-  background: var(--surface);
-  box-shadow: var(--lift-small);
 }
 .se-column {
   /* Holds the row highlights above the paper and below the words. */
@@ -474,7 +473,7 @@
     white-space: nowrap;
   }
   .se-sheet {
-    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    margin-left: var(--desk);
   }
   .se-search {
     margin-left: 12px;
