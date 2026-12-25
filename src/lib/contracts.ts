@@ -3,6 +3,20 @@
  * crosses IPC serialises as camelCase and must match these shapes.
  * Change this file only through the integration owner (docs/ARCHITECTURE.md).
  */
+import type { AppCommands, AppEvents } from "./commands/apps";
+import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
+import type { ResearchCommands, ResearchEvents } from "./commands/research";
+import type { SystemCommands, SystemEvents } from "./commands/system";
+import type { ThreadCommands, ThreadEvents } from "./commands/threads";
+import type { Ai } from "./prefs/ai";
+import type { Apps } from "./prefs/apps";
+import type { Frame } from "./prefs/frame";
+import type { Look } from "./prefs/look";
+import type { NewTabPrefs } from "./prefs/newtab";
+import type { Search } from "./prefs/search";
+import type { General, Performance, Privacy, Writing } from "./prefs/use";
+import type { Theme } from "./theme";
+
 export type Layout = "browse" | "research" | "build";
 /** What opens beside the conversation in Build. */
 export type BuildTool = "browser" | "files" | "editor" | "changes" | "terminal" | "preview";
@@ -213,6 +227,20 @@ export interface Settings {
   pinnedSites: Shortcut[];
   /** Minutes before a background tab is suspended. 0 disables. */
   suspendAfterMinutes: number;
+  /** Each section is described, defaulted and repaired in `src/lib/prefs`. */
+  general: General;
+  search: Search;
+  look: Look;
+  frame: Frame;
+  newTab: NewTabPrefs;
+  apps: Apps;
+  ai: Ai;
+  privacy: Privacy;
+  performance: Performance;
+  writing: Writing;
+  /** Shortcuts the person changed, by command. Null takes the keys off it. */
+  keys: Record<string, string | null>;
+  customThemes: Theme[];
 }
 
 export interface FileEntry {
@@ -414,7 +442,12 @@ export interface AppErrorShape {
 }
 
 /** Command name -> [arguments, result]. */
-export interface Commands {
+export interface Commands
+  extends AppCommands,
+    ResearchCommands,
+    ThreadCommands,
+    NewTabCommands,
+    SystemCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
   app_appearance: [{ dark: boolean; bar: number; ink: number }, null];
@@ -432,7 +465,8 @@ export interface Commands {
   workspace_browsing: [undefined, Workspace];
   session_load: [{ workspaceId: string }, SessionState | null];
   session_save: [{ workspaceId: string; state: SessionState }, null];
-  settings_load: [undefined, Settings];
+  /** As it was saved. `normalizeSettings` completes it. */
+  settings_load: [undefined, unknown];
   /** A message to show if saved data had to be repaired at startup. */
   storage_recovery: [undefined, string | null];
   settings_save: [{ settings: Settings }, null];
@@ -620,7 +654,12 @@ export interface Commands {
 }
 
 /** Events emitted only to the trusted UI webview. */
-export interface Events {
+export interface Events
+  extends AppEvents,
+    ResearchEvents,
+    ThreadEvents,
+    NewTabEvents,
+    SystemEvents {
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;
   "browser:tab": TabRuntime;

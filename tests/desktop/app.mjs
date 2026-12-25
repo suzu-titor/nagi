@@ -28,6 +28,9 @@ export const BROWSER_ARGUMENTS = [
   `--host-resolver-rules="${["MAP * ~NOTFOUND", ...LOCAL.map((host) => `EXCLUDE ${host}`)].join(" , ")}"`,
 ].join(" ");
 
+/** For checks against real websites, which are never part of the suite. */
+const ONLINE_ARGUMENTS = BROWSER_ARGUMENTS.replace(/ --host-resolver-rules=".*"/, "");
+
 /** Tries until `work` returns something truthy, and says what was awaited. */
 export async function until(work, what, ms = 15_000) {
   const end = Date.now() + ms;
@@ -129,8 +132,9 @@ function released(data) {
  * @param options.output  folder for logs and screenshots
  * @param options.path    PATH the app sees
  * @param options.env     further variables, inherited by the app's children
+ * @param options.online  lets pages reach the internet
  */
-export async function launch({ data, output, path, env = {} }) {
+export async function launch({ data, output, path, env = {}, online = false }) {
   // Lets whoever shares this computer hold launches back, for example while
   // performance is being measured.
   const hold = process.env.NAGI_TEST_HOLD;
@@ -150,7 +154,7 @@ export async function launch({ data, output, path, env = {} }) {
     env: environment(path, {
       ...env,
       NAGI_DATA_DIR: data,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: BROWSER_ARGUMENTS,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: online ? ONLINE_ARGUMENTS : BROWSER_ARGUMENTS,
     }),
     stdio: ["ignore", log, log],
   });

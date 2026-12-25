@@ -69,6 +69,21 @@ export function saveSettings(patch: Partial<Settings>): Promise<unknown> {
   return saving;
 }
 
+type Sections = {
+  [K in keyof Settings as Settings[K] extends unknown[] | string | number | boolean
+    ? never
+    : K]: Settings[K];
+};
+
+/** Changes part of one section, such as the corners in `look`. */
+export function saveSection<K extends keyof Sections>(
+  section: K,
+  patch: Partial<Sections[K]>,
+): Promise<unknown> {
+  const now = settings();
+  return now ? saveSettings({ [section]: { ...now[section], ...patch } }) : Promise.resolve();
+}
+
 /** Adds a site, or replaces the one with the same id. */
 export function putSite(list: "shortcuts" | "pinnedSites", site: Shortcut): Promise<unknown> {
   const sites = settings()?.[list] ?? [];

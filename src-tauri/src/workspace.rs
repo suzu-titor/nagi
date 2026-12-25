@@ -259,27 +259,29 @@ fn valid_session(v: &Value) -> bool {
                 })
         })
 }
+/// Checks what the core itself reads. The interface completes and repairs the rest
+/// (`src/lib/settings.ts`), so a new preference needs no change here.
 fn valid_settings(v: &Value) -> bool {
-    matches!(v["theme"].as_str(), Some("system" | "light" | "dark"))
-        && matches!(v["greeting"].as_str(), Some("plain" | "sky"))
-        && v["reduceTransparency"].is_boolean()
-        && v["showClock"].is_boolean()
+    let sites = |key: &str| {
+        v[key].as_array().is_some_and(|a| {
+            a.iter().all(|item| {
+                strings(item, &["id", "title"])
+                    && item["url"]
+                        .as_str()
+                        .is_some_and(|s| crate::browser::web_url(s).is_ok())
+            })
+        })
+    };
+    v.is_object()
+        && matches!(v["theme"].as_str(), Some("system" | "light" | "dark"))
         && v["searchUrl"]
             .as_str()
             .is_some_and(|s| crate::browser::web_url(s).is_ok())
         && v["suspendAfterMinutes"]
             .as_u64()
             .is_some_and(|m| m <= 525600)
-        && ["shortcuts", "pinnedSites"].iter().all(|k| {
-            v[*k].as_array().is_some_and(|a| {
-                a.iter().all(|item| {
-                    strings(item, &["id", "title"])
-                        && item["url"]
-                            .as_str()
-                            .is_some_and(|s| crate::browser::web_url(s).is_ok())
-                })
-            })
-        })
+        && sites("shortcuts")
+        && sites("pinnedSites")
 }
 const SESSION_LIMIT: usize = 32 * 1024 * 1024;
 const SETTINGS_LIMIT: usize = 1024 * 1024;

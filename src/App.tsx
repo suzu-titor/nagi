@@ -70,6 +70,7 @@ import {
 import type { SelectionCapture } from "./lib/contracts";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
+import { normalizeSettings } from "./lib/settings";
 import { Button, Dialog, MenuHost, showToast, ToastHost } from "./ui";
 
 /** Not needed for the first screen, so they load right after it. */
@@ -214,7 +215,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
         call("workspace_list"),
         call("storage_recovery"),
       ]);
-      setSettings(loaded);
+      setSettings(normalizeSettings(loaded));
       setWorkspaces(projects);
       if (repaired) showToast(repaired, { error: true });
       if (import.meta.env.DEV && props.panes && new URLSearchParams(location.search).has("open")) {

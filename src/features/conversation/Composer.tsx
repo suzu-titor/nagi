@@ -1,18 +1,17 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { tabs, workspace } from "../../lib/app-state";
-import type { AgentProvider, ContextAttachment, Note } from "../../lib/contracts";
+import type { ContextAttachment, Note } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { Button, type Command, CommandPalette, Icon, openMenu, Segmented } from "../../ui";
 import { hasAttachmentDrag, noteToAttachment, readDroppedAttachment } from "./attachments";
 import { ContextList } from "./ContextList";
 import { readPage } from "./read";
+import { BuildOptions, ProviderPicker } from "./SendOptions";
 import {
   activeRun,
   addContext,
-  carryOn,
   chosenProvider,
   composerFocus,
-  continuedRun,
   draft,
   leftOut,
   loadProviders,
@@ -29,7 +28,6 @@ import {
   share,
   takeFocus,
   turn,
-  undecidedRun,
   unready,
 } from "./state";
 import { contextKey, isActive } from "./turn";
@@ -41,12 +39,6 @@ const MODES = [
 
 const message = (e: unknown) =>
   e instanceof AppError ? e.message : "That didn't work. Try again.";
-
-/** Where a message goes, in words. */
-const destination = (p: AgentProvider, model: string | null) => {
-  const name = p.models.find((m) => m.id === model)?.name;
-  return name ? `${p.name}, ${name}` : p.name;
-};
 
 function PasteBox(props: { onDone: () => void }) {
   const [text, setText] = createSignal("");
@@ -265,34 +257,6 @@ export function Composer(props: {
       { label: "Paste text…", icon: "edit", onSelect: () => setPasting(true) },
     ]);
 
-  const choose = (e: MouseEvent & { currentTarget: HTMLElement }) =>
-    openMenu(
-      e.currentTarget,
-      "Provider",
-      (providers() ?? []).flatMap((p) => {
-        const why = p.reason ?? (building() ? null : p.readingReason);
-        const pick = (model: string | null) => () => patchDraft({ provider: p.id, model });
-        const current = using()?.id === p.id;
-        return [
-          { heading: p.name },
-          ...(why
-            ? [{ label: why, disabled: true, onSelect: () => {} }]
-            : [
-                {
-                  label: "Its own default model",
-                  checked: current && draft().model === null,
-                  onSelect: pick(null),
-                },
-                ...p.models.map((m) => ({
-                  label: m.name,
-                  checked: current && draft().model === m.id,
-                  onSelect: pick(m.id),
-                })),
-              ]),
-        ];
-      }),
-    );
-
   return (
     <section
       ref={root}
@@ -417,22 +381,7 @@ export function Composer(props: {
             options={[...MODES]}
             onChange={(mode) => patchDraft({ mode })}
           />
-          <button
-            type="button"
-            class="cv-provider"
-            aria-haspopup="menu"
-            disabled={!providers()}
-            onClick={choose}
-          >
-            <span>
-              {using()
-                ? destination(using() as AgentProvider, draft().model)
-                : providers()
-                  ? "Provider"
-                  : "Checking…"}
-            </span>
-            <Icon name="down" size={12} />
-          </button>
+          <ProviderPicker />
           <Show
             when={activeRun()}
             fallback={
@@ -454,44 +403,7 @@ export function Composer(props: {
       </div>
       <div class="cv-terms">
         <Show when={building()}>
-          <label title={using()?.helpersReason ?? undefined}>
-            <input
-              type="checkbox"
-              disabled={!!using()?.helpersReason}
-              checked={draft().helpers && !using()?.helpersReason}
-              onChange={(e) => patchDraft({ helpers: e.currentTarget.checked })}
-            />
-            Can hand work to helpers
-          </label>
-          <Show when={runs().some((r) => r.mode === "ask" && !isActive(r.state))}>
-            <label>
-              <input
-                type="checkbox"
-                checked={draft().withReading}
-                onChange={(e) => patchDraft({ withReading: e.currentTarget.checked })}
-              />
-              Also send earlier questions and pages
-            </label>
-          </Show>
-          <Show
-            when={undecidedRun()}
-            fallback={
-              <span>
-                {using()?.id === "codex"
-                  ? "Works in a separate copy. Codex runs commands in a sandbox of its own, without asking you first."
-                  : "Works in a separate copy. Commands you allow still run with your own rights."}
-              </span>
-            }
-          >
-            <span>
-              {continuedRun()
-                ? "Carries on from the changes that wait for your decision."
-                : "Starts from the project, without the changes that wait for your decision."}{" "}
-              <button type="button" class="cv-link" onClick={() => carryOn(!continuedRun())}>
-                {continuedRun() ? "Start from the project instead" : "Carry on from them instead"}
-              </button>
-            </span>
-          </Show>
+          <BuildOptions />
         </Show>
         <Show when={leftOut().length > 0}>
           <span>

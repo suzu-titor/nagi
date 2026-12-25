@@ -7,13 +7,16 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_core.sql"),
     include_str!("../../migrations/0002_recovery.sql"),
     include_str!("../../migrations/0003_agent_runs.sql"),
     include_str!("../../migrations/0004_preview_tabs.sql"),
     include_str!("../../migrations/0005_threads.sql"),
     include_str!("../../migrations/0006_notebooks.sql"),
+    include_str!("../../migrations/0007_thread_states.sql"),
+    include_str!("../../migrations/0008_research.sql"),
+    include_str!("../../migrations/0009_browsing.sql"),
 ];
 
 pub struct Store(

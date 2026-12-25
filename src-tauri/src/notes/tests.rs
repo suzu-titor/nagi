@@ -708,7 +708,7 @@ fn migrates_a_populated_schema_4_database_without_losing_notes() {
         .conn()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 6);
+    assert_eq!(version as usize, crate::store::MIGRATIONS.len());
 
     let sea_books = notebook_list_all(&store, "sea").unwrap();
     assert_eq!(sea_books.len(), 1);

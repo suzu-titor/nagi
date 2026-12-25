@@ -1,0 +1,83 @@
+import { field, fill, oneOf, textOrNull, within } from "./fill";
+
+/** Starting, files and tabs that sleep. */
+export interface General {
+  /** What a launch shows: the greeting, or the last project just as it was. */
+  startup: "greeting" | "resume";
+  /** Open tabs come back with their project. Off, a project opens with one empty tab. */
+  restoreTabs: boolean;
+  /** Null is the Windows Downloads folder. */
+  downloads: string | null;
+  askWhereToSave: boolean;
+}
+export const GENERAL: General = {
+  startup: "greeting",
+  restoreTabs: true,
+  downloads: null,
+  askWhereToSave: false,
+};
+export function normalizeGeneral(saved: unknown): General {
+  const general = fill(GENERAL, saved);
+  return {
+    ...general,
+    startup: oneOf(["greeting", "resume"], general.startup, GENERAL.startup),
+    downloads: textOrNull(field(saved, "downloads")),
+  };
+}
+
+export interface Privacy {
+  history: boolean;
+  /** Days that history is kept. 0 keeps it until it is cleared. */
+  historyDays: number;
+  /** WebView2's tracking prevention, which also decides about cookies of other sites. */
+  tracking: "off" | "basic" | "balanced" | "strict";
+  clearOnClose: boolean;
+}
+export const PRIVACY: Privacy = {
+  history: true,
+  historyDays: 90,
+  tracking: "balanced",
+  clearOnClose: false,
+};
+export function normalizePrivacy(saved: unknown): Privacy {
+  const privacy = fill(PRIVACY, saved);
+  return {
+    ...privacy,
+    historyDays: Math.round(within(0, 3650, privacy.historyDays)),
+    tracking: oneOf(["off", "basic", "balanced", "strict"], privacy.tracking, PRIVACY.tracking),
+  };
+}
+
+export interface Performance {
+  /** Hidden tabs are asked to use less memory before they sleep. */
+  saveMemory: boolean;
+  /** Takes effect at the next start. */
+  hardwareAcceleration: boolean;
+}
+export const PERFORMANCE: Performance = { saveMemory: true, hardwareAcceleration: true };
+
+export interface Writing {
+  /** Where "Save to notebook" puts things. Null is the notebook changed last. */
+  defaultNotebook: string | null;
+  citations: "numbers" | "titles";
+  font: "sans" | "serif";
+  width: "narrow" | "regular" | "wide";
+  exportSources: "footnotes" | "list" | "none";
+}
+export const WRITING: Writing = {
+  defaultNotebook: null,
+  citations: "numbers",
+  font: "sans",
+  width: "regular",
+  exportSources: "footnotes",
+};
+export function normalizeWriting(saved: unknown): Writing {
+  const w = fill(WRITING, saved);
+  return {
+    defaultNotebook: textOrNull(field(saved, "defaultNotebook")),
+    citations: oneOf(["numbers", "titles"], w.citations, WRITING.citations),
+    font: oneOf(["sans", "serif"], w.font, WRITING.font),
+    width: oneOf(["narrow", "regular", "wide"], w.width, WRITING.width),
+    exportSources: oneOf(["footnotes", "list", "none"], w.exportSources, WRITING.exportSources),
+  };
+}

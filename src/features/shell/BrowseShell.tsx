@@ -15,7 +15,6 @@ import {
   showToast,
 } from "../../ui";
 import { conversation, newThread } from "../conversation";
-import { AddressField } from "./AddressField";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { LAYOUTS } from "./layouts";
@@ -36,6 +35,7 @@ import {
 import { Keep, useSize } from "./parts";
 import { Sidebar } from "./Sidebar";
 import { NEW_TAB } from "./sites";
+import { Toolbar } from "./Toolbar";
 import { tabTitle } from "./tab-title";
 import type { ShellPanes } from "./types";
 import {
@@ -308,85 +308,17 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   return (
     <>
       <Show when={props.shown}>
-        <header class="sh-toolbar" data-region="toolbar">
-          <div class="sh-tools">
-            <Show when={!narrow()}>
-              <IconButton
-                icon="rail"
-                label={railOpen() ? "Hide sidebar" : "Show sidebar"}
-                aria-expanded={railOpen()}
-                aria-controls="nagi-rail"
-                onClick={() => props.shell.toggleRail()}
-              />
-            </Show>
-            <IconButton
-              icon="back"
-              label="Back"
-              keys="Alt+Left"
-              disabled={!props.shell.live()?.canGoBack}
-              onClick={() => props.shell.onTab("back")}
-            />
-            <IconButton
-              icon="forward"
-              label="Forward"
-              keys="Alt+Right"
-              disabled={!props.shell.live()?.canGoForward}
-              onClick={() => props.shell.onTab("forward")}
-            />
-            <Show
-              when={props.shell.live()?.loading}
-              fallback={
-                <IconButton
-                  icon="reload"
-                  label="Reload"
-                  keys="Ctrl+R"
-                  disabled={props.shell.url() === NEW_TAB}
-                  onClick={() => props.shell.onTab("reload")}
-                />
-              }
-            >
-              <IconButton
-                icon="close"
-                label="Stop loading"
-                onClick={() => props.shell.onTab("stop")}
-              />
-            </Show>
-          </div>
-          <AddressField
-            tab={props.shell.tab()}
-            runtime={props.shell.live()}
-            bookmarked={props.shell.bookmarked()}
-            coming={props.shell.coming()}
-            onSubmit={(text) => void props.shell.navigate(text)}
-            onSelectTab={props.shell.selectTab}
-            onToggleBookmark={() => void props.shell.toggleBookmark()}
-          />
-          <div class="sh-tools" data-end>
-            <Show when={!narrow()}>
-              <IconButton
-                icon="split"
-                label={splitOn() ? "Close split view" : "Split view"}
-                keys="Ctrl+\"
-                pressed={splitOn()}
-                onClick={() => void toggleSplit()}
-              />
-              <IconButton
-                icon="notebook"
-                label="Notebook"
-                pressed={rightPanel() === "notebook"}
-                onClick={() => togglePanel("notebook")}
-              />
-              <IconButton
-                icon="agent"
-                label="Ask Nagi"
-                keys="Ctrl+J"
-                pressed={rightPanel() === "agent"}
-                onClick={toggleAsk}
-              />
-            </Show>
-            <IconButton icon="more" label="More" aria-haspopup="menu" onClick={more} />
-          </div>
-        </header>
+        <Toolbar
+          shell={props.shell}
+          narrow={narrow()}
+          railOpen={railOpen()}
+          splitOn={splitOn()}
+          panel={rightPanel()}
+          onSplit={() => void toggleSplit()}
+          onNotebook={() => togglePanel("notebook")}
+          onAsk={toggleAsk}
+          onMore={more}
+        />
       </Show>
 
       <div class="sh-body" ref={body}>
