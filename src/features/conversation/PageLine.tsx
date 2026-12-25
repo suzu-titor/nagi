@@ -53,7 +53,13 @@ export function PageLine(props: {
   onPaste: () => void;
   /** Sends the message as it is, without the page. */
   onSend: () => void;
+  /** Puts the keyboard back in the message box, as what had it may be gone. */
+  onDone: () => void;
 }) {
+  const press = (work: () => unknown) => () => {
+    work();
+    props.onDone();
+  };
   const page = () => props.page;
   const site = () => siteOf(page().here()?.url ?? "");
   const goes = () => (page().state() === "goes" ? page().item() : null);
@@ -129,7 +135,7 @@ export function PageLine(props: {
           }
         >
           {(here) => (
-            <>
+            <div class="cv-page-head">
               <SiteMark url={here().url} title={here().title} icon={here().icon} />
               <Show when={goes()} fallback={<span class="cv-page-name">{here().title}</span>}>
                 <button
@@ -146,12 +152,12 @@ export function PageLine(props: {
                 {page().trouble() ? "" : said()}
               </span>
               <Show when={page().state() === "left"}>
-                <button type="button" class="cv-link" onClick={() => page().putBack()}>
+                <button type="button" class="cv-link" onClick={press(() => page().putBack())}>
                   Add it
                 </button>
               </Show>
               <Show when={page().couldBeWhole()}>
-                <button type="button" class="cv-link" onClick={() => page().useWhole()}>
+                <button type="button" class="cv-link" onClick={press(() => page().useWhole())}>
                   Use the whole page
                 </button>
               </Show>
@@ -170,11 +176,11 @@ export function PageLine(props: {
                     icon="close"
                     size={12}
                     label={`Leave out ${here().title}`}
-                    onClick={() => page().leaveOut()}
+                    onClick={press(() => page().leaveOut())}
                   />
                 </Show>
               </span>
-            </>
+            </div>
           )}
         </Show>
         <Show when={page().trouble()}>
@@ -183,7 +189,7 @@ export function PageLine(props: {
               <span>{why().text}</span>
               <For each={why().actions}>
                 {(action) => (
-                  <button type="button" class="cv-link" onClick={() => action.run()}>
+                  <button type="button" class="cv-link" onClick={press(() => action.run())}>
                     {action.label}
                   </button>
                 )}

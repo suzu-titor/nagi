@@ -727,10 +727,6 @@
 
 /* The page beside the message. Its words start where those in the box do. */
 .cv-page {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 8px;
   min-width: 0;
   min-height: 28px;
   margin: 0 0 4px;
@@ -739,10 +735,19 @@
   color: var(--ink-3);
   font-size: var(--text-s);
 }
-.cv-page-name {
-  flex: 0 1 auto;
+.cv-page-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.cv-page-head > * {
+  flex: none;
+}
+/* The title gives way first, then what is said about it. */
+.cv-page-head > .cv-page-name {
+  flex: 0 100 auto;
   min-width: 56px;
-  max-width: 46%;
   min-height: 24px;
   overflow: hidden;
   border-radius: 6px;
@@ -762,8 +767,15 @@ button.cv-page-name:hover {
   text-decoration-color: var(--control-line);
   text-underline-offset: 3px;
 }
-.cv-page-said {
+.cv-page-head > .cv-page-said {
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-page > .cv-page-said {
+  line-height: 28px;
 }
 .cv-page .cv-link {
   color: var(--ink-2);
@@ -786,8 +798,8 @@ button.cv-page-name:hover {
 .cv-page > p {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0 12px;
-  width: 100%;
   margin: 0 0 4px;
   color: var(--ink-2);
 }

@@ -367,6 +367,7 @@ export function Composer(props: {
         open={open() !== null && open() === lineKey(page)}
         onOpen={() => toggle(lineKey(page))}
         onPaste={() => setPasting(true)}
+        onDone={() => box.focus()}
         onSend={() => {
           page.leaveOut();
           void submit();
