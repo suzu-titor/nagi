@@ -393,13 +393,13 @@
   text-align: left;
 }
 /* While the page has its own, the toolbar's field is only the words "New tab". */
-.sh-address[data-receded],
-.sh-address[data-receded]:hover {
+/* Twice over, to beat the fill each bar gives its own field. */
+.sh-address[data-receded][data-receded] {
   border-color: transparent;
   background: transparent;
   box-shadow: none;
 }
-.sh-address[data-receded]:hover {
+.sh-address[data-receded][data-receded]:hover {
   background: var(--hover);
 }
 .sh-address[data-receded] input::placeholder {
@@ -677,6 +677,16 @@
 .nt-stale {
   color: var(--ink-3);
   font-size: var(--text-s);
+}
+.nt-credit {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+.nt-credit:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
 }
 .nt-days {
   display: flex;
@@ -1172,6 +1182,10 @@
   .nt-search .sh-address[data-editing],
   .nt-grab:focus-visible {
     outline: 2px solid Highlight;
+  }
+  .nt-day-line {
+    background: CanvasText;
+    forced-color-adjust: none;
   }
   .nt-day-line > i,
   .nt-state[data-shape="dot"],

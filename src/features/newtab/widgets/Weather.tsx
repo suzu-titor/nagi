@@ -1,6 +1,7 @@
 import { createEffect, createMemo, For, on, onCleanup, Show } from "solid-js";
 import type { Widget } from "../../../lib/prefs/newtab";
 import { Button } from "../../../ui";
+import { usePage } from "../context";
 import { setOptions } from "../model";
 import { PlaceSearch } from "../PlaceSearch";
 import { loadWeather, reportFor, weatherOptions } from "../weather";
@@ -8,8 +9,11 @@ import { weatherWords } from "../weather-words";
 import { SkyIcon } from "./SkyIcon";
 
 const AGAIN = 15 * 60_000;
+/** Its data is free to use as long as it is named. */
+const SOURCE = "https://open-meteo.com/";
 
 export function WeatherWidget(props: { widget: Widget }) {
+  const page = usePage();
   const options = createMemo(() => weatherOptions(props.widget.options));
   const report = () => reportFor(options());
   const at = createMemo(() => {
@@ -81,7 +85,14 @@ export function WeatherWidget(props: { widget: Widget }) {
                   </div>
                   <p class="nt-feel">
                     Feels like {degrees(weather().feelsLike)}. Wind {Math.round(weather().wind)}{" "}
-                    {options().fahrenheit ? "mph" : "km/h"}.
+                    {options().fahrenheit ? "mph" : "km/h"}.{" "}
+                    <button
+                      type="button"
+                      class="nt-credit"
+                      onClick={() => void page.shell.navigate(SOURCE, page.tabId())}
+                    >
+                      Data by Open-Meteo
+                    </button>
                   </p>
                   <ul class="nt-days" aria-label="Coming days">
                     <For each={weather().days.slice(0, 5)}>
