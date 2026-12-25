@@ -15,6 +15,7 @@ export function WeatherSettings(props: { widget: Widget }) {
     <>
       <Row
         label="Place"
+        also="weather city location"
         note={
           options().place
             ? `${options().place?.name}${options().place?.area ? `, ${options().place?.area}` : ""}`
@@ -26,6 +27,7 @@ export function WeatherSettings(props: { widget: Widget }) {
       </Row>
       <Choice
         label="Temperature"
+        also="weather celsius fahrenheit"
         value={options().fahrenheit ? "f" : "c"}
         options={[
           { value: "c", label: "Celsius, km/h" },
@@ -42,6 +44,7 @@ export function TimerSettings(props: { widget: Widget }) {
   const minutes = (label: string, key: "focus" | "rest", value: () => number, max: number) => (
     <Slider
       label={label}
+      also="timer pomodoro"
       value={value()}
       min={1}
       max={max}
@@ -59,6 +62,7 @@ export function TimerSettings(props: { widget: Widget }) {
       {minutes("Break", "rest", () => options().rest, 30)}
       <Toggle
         label="Sound when time is over"
+        also="timer alarm"
         on={options().sound}
         set={(sound) => void setOptions(props.widget.id, { sound })}
       />

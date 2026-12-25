@@ -19,6 +19,10 @@
   /* The icons sit on the same line as the marks in the sidebar below. */
   padding: 0 9px;
 }
+/* The downloads button joins the end only while there is something to show. */
+.sh-toolbar:has(.dl-button) {
+  --side: calc(var(--caption-room) + 159px);
+}
 .sh-tools {
   display: flex;
   gap: 2px;
@@ -293,6 +297,16 @@
 .sh-insecure {
   padding: 0 8px;
   font-size: var(--text-s);
+}
+.sh-address-engine {
+  flex: none;
+  margin-inline: 2px 4px;
+  padding: 3px 10px;
+  border-radius: var(--radius-s);
+  background: var(--track);
+  font-size: var(--text-s);
+  font-weight: 500;
+  white-space: nowrap;
 }
 .sh-local {
   display: grid;
@@ -926,79 +940,8 @@
   }
 }
 
-/* Settings, sites and trust ----------------------------------------- */
-.sh-settings section + section {
-  margin-top: 30px;
-}
-.sh-settings section {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-}
-/* Sections built from the shared settings rows. */
-.sh-settings .st-group {
-  margin-top: 30px;
-}
-.sh-settings .st-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  width: 100%;
-  min-height: 30px;
-}
-.sh-settings .st-name p {
-  color: var(--ink-3);
-  font-size: var(--text-s);
-}
-.sh-settings .st-control {
-  flex: none;
-}
-.sh-settings h3 {
-  color: var(--ink-3);
-  font-size: var(--text-m);
-  font-weight: 500;
-}
-.sh-setting {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  width: 100%;
-  min-height: 30px;
-}
-/* A name that toggles is a target too, so it is 24 high without moving the row. */
-.sh-setting label {
-  display: inline-block;
-  margin-block: -4px;
-  padding-block: 4px;
-}
-.sh-setting p,
+/* Sites and trust ------------------------------------------------- */
 .sh-quiet {
-  color: var(--ink-3);
-  font-size: var(--text-s);
-}
-.sh-sites {
-  width: 100%;
-}
-.sh-sites li {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 32px;
-}
-.sh-sites li > span:not(.sh-mark) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sh-sites small {
-  flex: 1;
-  min-width: 60px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ink-3);
   font-size: var(--text-s);
 }

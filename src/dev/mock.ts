@@ -31,6 +31,7 @@ import { FILLED, newtabHandlers, withFace } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
 import { researchHandlers } from "./mock-research";
+import { settingsHandlers } from "./mock-settings";
 import { systemHandlers } from "./mock-system";
 import { themeHandlers } from "./mock-themes";
 import { threadHandlers } from "./mock-threads";
@@ -214,6 +215,7 @@ const handlers: Handlers = {
   ...pages.handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
+  ...settingsHandlers,
   ...newtabHandlers(closed),
   ...windowHandlers(),
   ...appHandlers(),

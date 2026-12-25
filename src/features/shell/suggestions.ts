@@ -1,6 +1,6 @@
 export const SUGGESTION_LIMIT = 6;
 
-export type SuggestionKind = "tab" | "bookmark" | "pinned" | "shortcut" | "note";
+export type SuggestionKind = "tab" | "bookmark" | "pinned" | "shortcut" | "note" | "history";
 
 export interface Suggestion {
   url: string;
@@ -24,6 +24,7 @@ export interface SuggestionSources {
   pinned?: SuggestionPage[];
   shortcuts?: SuggestionPage[];
   notes?: SuggestionPage[];
+  history?: SuggestionPage[];
 }
 
 const KIND_ORDER: Record<SuggestionKind, number> = {
@@ -32,6 +33,7 @@ const KIND_ORDER: Record<SuggestionKind, number> = {
   pinned: 2,
   shortcut: 3,
   note: 4,
+  history: 5,
 };
 
 const NEW_TAB = "nagi:newtab";
@@ -126,6 +128,7 @@ export function rankSuggestions(
   for (const page of sources.pinned ?? []) consider("pinned", page);
   for (const page of sources.shortcuts ?? []) consider("shortcut", page);
   for (const page of sources.notes ?? []) consider("note", page);
+  for (const page of sources.history ?? []) consider("history", page);
 
   return ranked
     .sort(

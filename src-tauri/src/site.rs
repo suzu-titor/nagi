@@ -953,6 +953,11 @@ pub fn apply_tracking_if_live(app: &AppHandle, level: TrackingLevel) -> Result<(
     }
 }
 
+/// WebView2 usually clears a profile within a second, but now and then takes ten or more.
+const CLEAR_LIMIT: Duration = Duration::from_secs(60);
+/// Shorter on the way out, so Nagi still closes if the engine never answers.
+const CLEAR_ON_CLOSE_LIMIT: Duration = Duration::from_secs(20);
+
 pub fn clear_browsing_data(
     app: &AppHandle,
     store: &Store,
@@ -999,6 +1004,10 @@ pub fn clear_on_close_if_enabled(app: &AppHandle) {
     if !enabled {
         return;
     }
+    // The wait below should not be spent looking at a window that no longer answers.
+    if let Some(window) = app.get_window(crate::MAIN_WINDOW) {
+        let _ = window.hide();
+    }
     let store = app.state::<Store>();
     let all = [
         BrowsingDataKind::History,
@@ -1011,7 +1020,7 @@ pub fn clear_on_close_if_enabled(app: &AppHandle) {
         &store,
         &all,
         BrowsingDataSpan::All,
-        Duration::from_secs(3),
+        CLEAR_ON_CLOSE_LIMIT,
     );
 }
 
@@ -1022,7 +1031,7 @@ pub fn browsing_data_clear(
     kinds: Vec<BrowsingDataKind>,
     span: BrowsingDataSpan,
 ) -> Result<()> {
-    clear_browsing_data(&app, &store, &kinds, span, Duration::from_secs(10))
+    clear_browsing_data(&app, &store, &kinds, span, CLEAR_LIMIT)
 }
 
 #[tauri::command(async)]

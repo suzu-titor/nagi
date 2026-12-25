@@ -14,6 +14,7 @@ import { Icon, IconButton, type MenuItem, openMenu, useGlide, useListMotion } fr
 import { attempt, reorderTabs } from "./data";
 import { moveTab, sortTabs, targetIndex } from "./reorder";
 import { SiteMark } from "./SiteDialog";
+import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 import { tabTitle } from "./tab-title";
 import type { ShellActions } from "./types";
@@ -151,7 +152,7 @@ export function TabList(props: {
         onSelect: () => move(tab, 1),
       },
       "separator",
-      { label: "Close tab", icon: "close", hint: "Ctrl+W", onSelect: () => close(tab) },
+      { label: "Close tab", icon: "close", hint: keysOf("closeTab"), onSelect: () => close(tab) },
     ];
     openMenu(at, tabTitle(tab), items);
   };
@@ -302,7 +303,12 @@ export function TabStrip(props: {
       >
         <TabList across onSelect={props.onSelect} actions={props.actions} />
       </div>
-      <IconButton icon="plus" label="New tab" keys="Ctrl+T" onClick={() => props.onNewTab()} />
+      <IconButton
+        icon="plus"
+        label="New tab"
+        keys={keysOf("newTab")}
+        onClick={() => props.onNewTab()}
+      />
       <Show when={over()}>
         <IconButton icon="down" label="All tabs" aria-haspopup="menu" onClick={all} />
       </Show>

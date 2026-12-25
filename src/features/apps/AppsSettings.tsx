@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import { Button } from "../../ui";
 import { Choice, Group, Row, Toggle } from "../settings/parts";
+import { keysOf } from "../shell/shortcuts";
 import { apps, changeApp, removeApp, saveApps, setShown } from "./state";
 
 const host = (url: string) => {
@@ -18,7 +19,7 @@ export function AppsSettings() {
       <Group title="App rail" note="Messages, music and other sites beside your pages.">
         <Toggle
           label="Show the app rail"
-          note="Ctrl+Alt+0 does the same."
+          note={keysOf("appRail") && `${keysOf("appRail")} does the same.`}
           also="sidebar apps messenger"
           on={apps().shown}
           set={setShown}
@@ -52,7 +53,11 @@ export function AppsSettings() {
               return (
                 <Show when={app()}>
                   {(app) => (
-                    <Row label={app().title} note={host(app().url)} also="app notifications">
+                    <Row
+                      label={app().title}
+                      note={host(app().url)}
+                      also="app notifications keep running background"
+                    >
                       <div class="ap-settings">
                         <label>
                           <input

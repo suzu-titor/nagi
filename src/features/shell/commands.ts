@@ -8,11 +8,13 @@ import type { Command } from "../../ui";
 import { addAnApp, apps, openApp, setShown } from "../apps";
 import { conversation, newThread, openThread } from "../conversation";
 import { collecting } from "../research";
+import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
 import { attempt, bookmarks } from "./data";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
+import { keysOf, type ShortcutId } from "./shortcuts";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
@@ -39,8 +41,11 @@ const tabCommands: Source = (shell) =>
   }));
 
 const pageCommands: Source = (shell) => [
-  action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: "Ctrl+T" }),
-  action("reopen", "Reopen closed tab", shell.reopenTab, { icon: "reload", keys: "Ctrl+Shift+T" }),
+  action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: keysOf("newTab") }),
+  action("reopen", "Reopen closed tab", shell.reopenTab, {
+    icon: "reload",
+    keys: keysOf("reopenTab"),
+  }),
   ...(shell.building()
     ? []
     : [
@@ -48,7 +53,7 @@ const pageCommands: Source = (shell) => [
           "split",
           shell.split.isOn() ? "Close split view" : "Split view",
           () => shell.split.toggle(),
-          { icon: "split", keys: "Ctrl+\\" },
+          { icon: "split", keys: keysOf("split") },
         ),
       ]),
 ];
@@ -113,7 +118,7 @@ const surfaceCommands: Source = (shell) => {
 };
 
 const conversationCommands: Source = (shell) => [
-  action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: "Ctrl+J" }),
+  action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: keysOf("ask") }),
   ...(shell.building()
     ? []
     : [action("continue", "Continue in Build", shell.page.continueInBuild, { icon: "build" })]),
@@ -145,21 +150,31 @@ const appCommands: Source = (shell) => [
   ),
   action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
     icon: "rail",
-    keys: shell.building() || arrangement().compact ? "Ctrl+B" : undefined,
+    keys: shell.building() || arrangement().compact ? keysOf("rail") : undefined,
+  }),
+  action("settings", "Settings", shell.openSettings, {
+    icon: "settings",
+    keys: keysOf("settings"),
+  }),
+  action("history", "Open history", () => openSettings("privacy", "history"), {
+    icon: "history",
+    keys: keysOf("history"),
+  }),
+  action("downloads", "Show downloads", () => openSettings("general", "downloads"), {
+    icon: "download",
   }),
   action(
     "app-rail",
     apps().shown ? "Hide app rail" : "Show app rail",
     () => setShown(!apps().shown),
-    { icon: "rail", keys: "Ctrl+Alt+0" },
+    { icon: "rail", keys: keysOf("appRail") },
   ),
   action("add-app", "Add an app to the rail", addAnApp, { icon: "plus" }),
   ...apps().items.map((app, i) =>
     action(`app-${app.id}`, `Open ${app.title}`, () => openApp(app.id), {
-      keys: i < 9 ? `Ctrl+Alt+${i + 1}` : undefined,
+      keys: i < 9 ? keysOf(`app${i + 1}` as ShortcutId) : undefined,
     }),
   ),
-  action("settings", "Settings", shell.openSettings, { icon: "settings" }),
 ];
 
 const projectCommands: Source = (shell) => [

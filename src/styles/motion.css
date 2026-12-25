@@ -121,6 +121,15 @@
   animation: ui-drop-in var(--t-pop) var(--ease);
 }
 
+.se-ask {
+  transform-origin: top left;
+  animation: ui-pop-in var(--t-pop) var(--ease-out);
+}
+/* The mark on the setting a search led to fades away. */
+.se-column [data-setting]::before {
+  transition: opacity var(--t-space) var(--ease);
+}
+
 /* Content that opens in place, only ever in answer to something. */
 :is(
   .cv-helper-body,

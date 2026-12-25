@@ -22,7 +22,7 @@ export function NewTabSettings() {
 
   return (
     <Group
-      title="New tab"
+      title="The page"
       note="To move widgets, change the backdrop or save layouts, choose Customize on the new tab page."
     >
       <Toggle label="Clock" also="time" on={!!clock()} set={(on) => show("clock", on)} />
@@ -33,6 +33,7 @@ export function NewTabSettings() {
             <>
               <Choice
                 label="Clock style"
+                also="analog digital dial"
                 value={options().preset}
                 options={PRESETS.map((value) => ({ value, label: PRESET_NAMES[value] }))}
                 set={(preset) =>
@@ -44,6 +45,7 @@ export function NewTabSettings() {
               />
               <Choice
                 label="Hours"
+                also="clock time 12 24"
                 value={options().hours}
                 options={[
                   { value: "system", label: "As Windows shows them" },
@@ -54,6 +56,7 @@ export function NewTabSettings() {
               />
               <Toggle
                 label="Seconds"
+                also="clock time"
                 on={options().seconds}
                 set={(seconds) => void setOptions(widget().id, { seconds })}
               />
@@ -74,7 +77,11 @@ export function NewTabSettings() {
       />
       <Show when={weather()}>{(widget) => <WeatherSettings widget={widget()} />}</Show>
       <Show when={timer()}>{(widget) => <TimerSettings widget={widget()} />}</Show>
-      <Row label="Start over" note="Saved layouts stay.">
+      <Row
+        label="Start over"
+        note="Saved layouts stay."
+        also="reset new tab page widgets backdrop wallpaper"
+      >
         <Button onClick={resetLayout}>Reset new tab page</Button>
       </Row>
     </Group>

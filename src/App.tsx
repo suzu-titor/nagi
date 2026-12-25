@@ -38,6 +38,7 @@ import {
   unsavedPages,
 } from "./features/notebook";
 import { showCitedInResearch } from "./features/research";
+import { freshStart, openSettings, SettingsLayers, startUp } from "./features/settings";
 import {
   attempt,
   bookmarks,
@@ -48,7 +49,6 @@ import {
   type NotebookPaneProps,
   runCombo,
   runPageAction,
-  SettingsDialog,
   Shell,
   type ShellActions,
   type ShellPanes,
@@ -141,6 +141,7 @@ const actions: ShellActions = {
   openWorkspace: async (target) => {
     await Promise.all([flushAll(), endPreview()]);
     await openWorkspace(target);
+    await freshStart(actions);
   },
   closeWorkspace: async () => {
     await Promise.all([flushAll(), endPreview()]);
@@ -179,7 +180,6 @@ const realPanes: ShellPanes = {
 /** `panes` replaces some of the real ones, for the browser-only preview of the interface. */
 export default function App(props: { panes?: Partial<ShellPanes> }) {
   const [ready, setReady] = createSignal(false);
-  const [settingsOpen, setSettingsOpen] = createSignal(false);
   /** How many pages could not be saved when the window was closing. */
   const [unsaved, setUnsaved] = createSignal(0);
   const quit = () => void call("app_quit");
@@ -242,6 +242,8 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
         if (projects[0]) await openWorkspace(projects[0]);
       }
     });
+    // Before the first screen, so the greeting does not flash past.
+    await attempt("Couldn't pick up where you left off", () => startUp(actions));
     setReady(true);
     requestAnimationFrame(() => {
       void call("app_ready").catch(() => {});
@@ -257,11 +259,11 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
       <Show when={ready()}>
         <Show
           when={workspace()}
-          fallback={<Greeting actions={actions} onSettings={() => setSettingsOpen(true)} />}
+          fallback={<Greeting actions={actions} onSettings={() => openSettings()} />}
         >
-          <Shell panes={panes()} actions={actions} onSettings={() => setSettingsOpen(true)} />
+          <Shell panes={panes()} actions={actions} onSettings={() => openSettings()} />
         </Show>
-        <SettingsDialog open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
+        <SettingsLayers actions={actions} />
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
           <ResearchDialogs />

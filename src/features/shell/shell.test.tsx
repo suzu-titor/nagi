@@ -469,6 +469,20 @@ describe("typing right after Ctrl+T", () => {
     expect(field().value).toBe("New tab");
   });
 
+  it("keeps a keyword named before the tab arrived", async () => {
+    const { arrive } = await start();
+    const bar = field();
+    fireEvent.input(bar, { target: { value: "g " } });
+    fireEvent.input(bar, { target: { value: "tides" } });
+    arrive();
+    await settle();
+    // The page's own field names the engine now.
+    const page = screen.getByLabelText<HTMLInputElement>("Search Google");
+    expect(page).not.toBe(bar);
+    expect(document.activeElement).toBe(page);
+    expect(page.value).toBe("tides");
+  });
+
   it("opens the address in the new tab, never in the old one", async () => {
     const { arrive, navigateInput } = await start();
     fireEvent.input(field(), { target: { value: "tides" } });

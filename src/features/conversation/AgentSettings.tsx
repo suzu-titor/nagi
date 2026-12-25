@@ -9,6 +9,7 @@ import { saveSection } from "../shell/data";
 import { ProviderMark } from "./ProviderMark";
 import { effortsOf, fullName, loadProviders, providers, whyNot } from "./state";
 import { EFFORT } from "./words";
+import "./settings.css";
 
 const DAYS = [
   [0, "Never"],

@@ -7,6 +7,7 @@ import { removeSite } from "./data";
 import { LAYOUTS } from "./layouts";
 import { ProjectHead } from "./ProjectHead";
 import { SiteDialog, type SiteEdit, SiteMark } from "./SiteDialog";
+import { keysOf } from "./shortcuts";
 import { TabList } from "./TabList";
 import type { ShellActions } from "./types";
 
@@ -92,7 +93,7 @@ export function Sidebar(props: {
               <IconButton
                 icon="plus"
                 label="New tab"
-                keys="Ctrl+T"
+                keys={keysOf("newTab")}
                 onClick={() => props.onNewTab()}
               />
             }
