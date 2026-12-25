@@ -21,16 +21,16 @@ const LOOK = /^(read|notebookread)$/i;
 const CHANGE = /^(edit|multiedit|write|notebookedit)$/i;
 const SEARCH = /^(grep|glob|ls|search)$/i;
 
-/** While it happens, once it has, and whether the detail means something to a person. */
-const WORDS: [RegExp, string, string, boolean][] = [
-  [COMMAND, "Running", "Ran", true],
-  [LOOK, "Reading", "Read", true],
-  [CHANGE, "Editing", "Edited", true],
-  [SEARCH, "Searching for", "Searched for", true],
-  [/__delegate$/, "Handing over", "Handed over", true],
-  [/__wait_for_helpers$/, "Waiting for helpers", "Waited for helpers", false],
-  [/__read_helper$/, "Reading a helper's work", "Read a helper's work", false],
-  [/__take_changes$/, "Taking in a helper's changes", "Took in a helper's changes", false],
+/** While it happens, once it has, and what the detail is to a person. */
+const WORDS: [RegExp, string, string, "code" | "title" | null][] = [
+  [COMMAND, "Running", "Ran", "code"],
+  [LOOK, "Reading", "Read", "code"],
+  [CHANGE, "Editing", "Edited", "code"],
+  [SEARCH, "Searching for", "Searched for", "code"],
+  [/__delegate$/, "Handing over", "Handed over", "title"],
+  [/__wait_for_helpers$/, "Waiting for helpers", "Waited for helpers", null],
+  [/__read_helper$/, "Reading a helper's work", "Read a helper's work", null],
+  [/__take_changes$/, "Taking in a helper's changes", "Took in a helper's changes", null],
 ];
 
 /** Files are named from the project's folder, not from the copy's. */
@@ -38,13 +38,17 @@ const inCopy = (path: string) =>
   path.replace(/^.*[\\/]runs[\\/][0-9a-f-]{36}[\\/]/i, "").replaceAll("\\", "/");
 
 /** What a step does, without the names agents have for their tools. */
-export function stepWords(step: Tool, live = false): { verb: string; detail: string } {
+export function stepWords(
+  step: Tool,
+  live = false,
+): { verb: string; detail: string; title?: boolean } {
   const known = WORDS.find(([match]) => match.test(step.name));
   if (!known) return { verb: step.name, detail: step.detail === "{}" ? "" : step.detail };
-  const [, now, then, telling] = known;
+  const [, now, then, what] = known;
   const file = LOOK.test(step.name) || CHANGE.test(step.name);
   const detail = file ? inCopy(step.detail) : step.detail;
-  return { verb: live ? now : then, detail: telling ? detail : "" };
+  const verb = live ? now : then;
+  return what === "title" ? { verb, detail, title: true } : { verb, detail: what ? detail : "" };
 }
 
 const COUNTED: [RegExp, string, string, string][] = [

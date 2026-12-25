@@ -43,6 +43,11 @@ it("names a step in plain words, and a file by its place in the project", () => 
     detail: "",
   });
   expect(stepWords(tool("mcp__nagi__take_changes", "e0805758")).detail).toBe("");
+  expect(stepWords(tool("mcp__nagi__delegate", "Write the tests"))).toEqual({
+    verb: "Handed over",
+    detail: "Write the tests",
+    title: true,
+  });
   expect(stepWords(tool("Mystery", "{}"))).toEqual({ verb: "Mystery", detail: "" });
 });
 

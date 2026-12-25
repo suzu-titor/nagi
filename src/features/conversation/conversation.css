@@ -147,7 +147,7 @@
 .cv-work[open] > summary > .ui-icon {
   rotate: 90deg;
 }
-.cv-work summary code {
+.cv-work summary :is(code, q) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -167,7 +167,7 @@
 .cv-work li > span {
   flex: none;
 }
-.cv-work li code {
+.cv-work li :is(code, q) {
   min-width: 0;
   max-height: 160px;
   overflow-y: auto;

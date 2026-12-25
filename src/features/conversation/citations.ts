@@ -123,7 +123,10 @@ export function toNote(
 /** A reply as the brief for a build, with the passages it points to. */
 export function briefFrom(run: AgentRun): ContextAttachment {
   const { body, sources } = toNote(replyText(run), run.context);
-  return { kind: "note", id: run.id, title: firstLine(run.text), content: body, sources };
+  // Its own heading says more than the question that led to it.
+  const heading = /^#{1,6}[ \t]+(.*\w.*)$/m.exec(withoutCode(body))?.[1]?.replace(/[*_`#]+/g, "");
+  const title = firstLine(heading ?? run.text);
+  return { kind: "note", id: run.id, title, content: body, sources };
 }
 
 export const runCitations = (run: AgentRun, text: string) => citations(text, run.context);

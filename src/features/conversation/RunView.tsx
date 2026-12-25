@@ -33,7 +33,7 @@ export function RunView(props: {
   );
   /** Pages the message was about, once each. */
   const about = () => [
-    ...new Set(props.run.context.filter((c) => c.kind !== "result").map((c) => c.title)),
+    ...new Set(props.run.context.filter((c) => c.kind !== "result").map((c) => `“${c.title}”`)),
   ];
   const title = () =>
     props.run.context.find(isSource)?.title ?? firstLine(props.run.text) ?? "Reply";

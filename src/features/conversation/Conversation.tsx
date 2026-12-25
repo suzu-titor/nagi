@@ -32,6 +32,7 @@ export interface ConversationProps {
 }
 
 const NEAR_END = 120;
+const ABOVE_ANSWER = 16;
 
 /** The open conversation. Every surface shows this one. */
 export function Conversation(props: ConversationProps) {
@@ -47,10 +48,27 @@ export function Conversation(props: ConversationProps) {
   };
 
   // Follow new output unless the person has scrolled up to read. Opening a
-  // conversation or sending a message always goes to its end.
+  // conversation or sending a message always goes to what is newest.
   let following = true;
   let shown = "";
-  const toEnd = () => scroller.scrollTo({ top: scroller.scrollHeight });
+  let placed = -1;
+  /** A finished build has its changes below its answer, and the answer comes first. */
+  const answer = () => {
+    const run = runs().at(-1);
+    if (run?.mode !== "build" || run.state !== "done") return null;
+    const last = [...scroller.querySelectorAll(".cv-run")].at(-1);
+    return [...(last?.querySelectorAll(":scope > .cv-reply > .cv-text") ?? [])].at(-1) ?? null;
+  };
+  const toNewest = () => {
+    const end = scroller.scrollHeight - scroller.clientHeight;
+    const from = answer()?.getBoundingClientRect().top;
+    const start =
+      from === undefined
+        ? end
+        : from - scroller.getBoundingClientRect().top + scroller.scrollTop - ABOVE_ANSWER;
+    scroller.scrollTo({ top: Math.max(0, Math.min(start, end)) });
+    placed = scroller.scrollTop;
+  };
   const lastPiece = createMemo(() => {
     const run = runs().at(-1);
     const item = run?.transcript.at(-1);
@@ -62,7 +80,7 @@ export function Conversation(props: ConversationProps) {
     const now = `${threadId()}/${runs().at(-1)?.id}`;
     if (now !== shown) following = true;
     shown = now;
-    if (following) requestAnimationFrame(toEnd);
+    if (following) requestAnimationFrame(toNewest);
     else setBehind(true);
   });
   // Changes and helpers arrive after the text, and panes change the width. What
@@ -72,7 +90,7 @@ export function Conversation(props: ConversationProps) {
     touched = performance.now();
   };
   const watcher = new ResizeObserver(() => {
-    if (following && performance.now() - touched > 600) toEnd();
+    if (following && performance.now() - touched > 600) toNewest();
   });
   onCleanup(() => watcher.disconnect());
   /** Read out once, when a reply ends. */
@@ -109,8 +127,9 @@ export function Conversation(props: ConversationProps) {
         onPointerDown={touch}
         onKeyDown={touch}
         onScroll={() => {
-          following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_END;
-          if (following) setBehind(false);
+          const left = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+          following = Math.abs(scroller.scrollTop - placed) < 2 || (!answer() && left < NEAR_END);
+          if (following || left < NEAR_END) setBehind(false);
         }}
       >
         <div class="cv-column" ref={(el) => watcher.observe(el)}>
@@ -155,7 +174,7 @@ export function Conversation(props: ConversationProps) {
             onClick={() => {
               following = true;
               setBehind(false);
-              toEnd();
+              toNewest();
             }}
           >
             Newest

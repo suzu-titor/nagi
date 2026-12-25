@@ -69,6 +69,13 @@ describe("a reply taken to Build", () => {
     expect(brief.content).toBe(`It dries[^${brief.sources[0]?.id}], maybe.`);
   });
 
+  it("is named after its own heading, if it has one", () => {
+    const named = (text: string) =>
+      briefFrom({ ...answer, transcript: [{ kind: "text", text }] }).title;
+    expect(named("Here it is.\n\n## Show **safe** heights\n\n- One.")).toBe("Show safe heights");
+    expect(named("```sh\n# A comment\n```\nDone.")).toBe("Summarize this page");
+  });
+
   it("looks an id up only in what its own message sent", () => {
     const other = run("r2", { ...answer, id: "r2", context: [page("S1", ["It floods."])] });
     const passage = (r: typeof answer) => citations("[S1.p1]", r.context).found[0]?.text;

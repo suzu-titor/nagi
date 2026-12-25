@@ -8,29 +8,34 @@ import { reveal, stopReveal } from "./reveal";
 import { parts, stepWords, type Tool, workSummary } from "./steps";
 import { isActive, replyText } from "./turn";
 
+function Step(props: { step: Tool; live?: boolean }) {
+  const words = () => stepWords(props.step, props.live);
+  return (
+    <>
+      <span>{words().verb}</span>{" "}
+      <Show when={words().title} fallback={<code>{words().detail}</code>}>
+        <q>{words().detail}</q>
+      </Show>
+    </>
+  );
+}
+
 function Work(props: { steps: Tool[]; live: boolean }) {
-  const now = () => {
-    const last = props.steps.at(-1);
-    return last && stepWords(last, true);
-  };
   return (
     <details class="cv-work">
       <summary>
         <Icon name="right" size={12} />
-        <Show when={props.live} fallback={workSummary(props.steps)}>
-          <span>{now()?.verb}</span> <code>{now()?.detail}</code>
+        <Show when={props.live && props.steps.at(-1)} fallback={workSummary(props.steps)}>
+          {(step) => <Step step={step()} live />}
         </Show>
       </summary>
       <ol>
         <For each={props.steps}>
-          {(s) => {
-            const { verb, detail } = stepWords(s);
-            return (
-              <li>
-                <span>{verb}</span> <code>{detail}</code>
-              </li>
-            );
-          }}
+          {(step) => (
+            <li>
+              <Step step={step} />
+            </li>
+          )}
         </For>
       </ol>
     </details>

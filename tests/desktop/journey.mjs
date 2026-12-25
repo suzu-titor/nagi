@@ -110,6 +110,15 @@ part("journey", async ({ run, docs, ui, step }) => {
     ]);
     assert.ok(run.agent("helper-delegate").every((e) => e.refused));
     assert.equal(git(project.path, "status", "--porcelain"), "");
+    const answer = ui.messages().locator(".cv-run").last().locator(":scope > .cv-reply > .cv-text");
+    await until(
+      () =>
+        answer.last().evaluate((el) => {
+          const [text, view] = [el, el.closest(".cv-scroll")].map((e) => e.getBoundingClientRect());
+          return text.top >= view.top && text.top < view.bottom;
+        }),
+      "the answer to stay in view above its changes",
+    );
     await run.shot("helpers");
   });
 
