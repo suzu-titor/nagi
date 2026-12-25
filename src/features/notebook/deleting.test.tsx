@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => "C:\\\\Pag
 
 import { session } from "../../lib/app-state";
 import { showToast } from "../../ui";
-import { deletePage, pages, unsavedPages } from "./pages";
+import { deleteNotebook, deletePage, pages, unsavedPages } from "./pages";
 import { doc, editor, ids, pageMenu, pause, showPane, type } from "./test-pane";
 
 prepareDom();
@@ -54,6 +54,49 @@ describe("deleting", () => {
     fireEvent.click(await button("Dismiss"));
     fireEvent.click(await button("Undo"));
     await waitFor(() => expect(session.openNoteId).toBe(p));
+  });
+
+  it("leaves the keyboard on the page that opens after one is deleted from the list", async () => {
+    // jsdom has no layout, so it says that nothing is on screen.
+    const seen = vi
+      .spyOn(HTMLElement.prototype, "offsetParent", "get")
+      .mockImplementation(() => document.body);
+    try {
+      const { b, p, q } = ids();
+      const all = [p, q].map((id) => page(id, id, { notebookId: b }));
+      showPane([notebook(b)], all, { book: b, note: p });
+      await editor();
+      const row = (id: string) => document.querySelector<HTMLElement>(`.nb-row[title="${id}"]`);
+      row(p)?.focus();
+      fireEvent.contextMenu(row(p) as HTMLElement);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete page" }));
+      await waitFor(() => expect(row(p)).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(row(q)));
+      // What can still be undone would count for the next test.
+      fireEvent.click(await button("Dismiss"));
+    } finally {
+      seen.mockRestore();
+    }
+  });
+
+  it("does not save what was typed while a notebook was being deleted, and has it after Undo", async () => {
+    const { b, p } = ids();
+    const { native } = showPane([notebook(b)], [page(p, "one", { notebookId: b })], {
+      book: b,
+      note: p,
+    });
+    await editor();
+    const release = native.hold("notebook_delete");
+    void deleteNotebook(notebook(b));
+    await waitFor(() => expect(native.called("notebook_delete")).toHaveLength(1));
+    await type(3, " more");
+    release();
+    await button("Undo");
+    await pause(700);
+    expect(native.called("note_update")).toEqual([]);
+    expect(unsavedPages()).toBe(0);
+    fireEvent.click(await button("Undo"));
+    await waitFor(() => expect(native.note(p).body).toBe("one more"));
   });
 
   it("offers another try for what could not be brought back", async () => {
