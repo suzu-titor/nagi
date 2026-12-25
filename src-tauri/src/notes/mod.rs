@@ -1441,7 +1441,7 @@ mod fts_tests {
             let elapsed = start.elapsed();
             assert_eq!(found.len(), expected_count, "query: {query:?}");
             assert!(
-                elapsed.as_millis() < 30,
+                elapsed.as_millis() < crate::store::within_ms(30),
                 "note_search({query:?}) at 500 pages took {} ms (limit: 30 ms)",
                 elapsed.as_millis()
             );

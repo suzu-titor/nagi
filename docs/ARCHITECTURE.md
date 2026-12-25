@@ -81,13 +81,24 @@ or archived conversation back.
 
 ## Reading a page
 
-Nothing reads a page until you ask. The core then runs one script in a world of
-its own inside the tab, separate from the page's scripts, and uses the browser's
+A page is read when a question is about it, or with every question if you chose
+that for all sites or for one. The interface decides this from the words of the
+message alone (`conversation/about.ts`); no model is asked. The line above the
+message box shows the page before anything is sent, and Send reads it once more, so
+a page that changed or a tab that moved on is never sent as it was. If the page
+cannot be read, nothing is sent and the line says why.
+
+The core runs one script in a world of its own inside the tab, separate from the page's scripts, and uses the browser's
 own getters, because a page can name a field after a built-in property. It
 returns the text as numbered blocks (`p1`, `p2`, ...), and leaves out form
 fields, frames, scripts and most hidden text. The core checks the reply again,
 removes invisible characters, limits its size, and refuses it if the tab moved
-on meanwhile.
+on meanwhile. A page that is still filling in gets a few seconds to finish.
+
+A PDF is taken from the tab and parsed by a second copy of Nagi without a window
+(`nagi --read-pdf`), with limits on time and memory. Its pages become headings. A
+scan has no text to read, and Nagi says so. A video gives its title, channel,
+description, and the transcript only while the page itself shows it.
 
 A page can still hide words in ways the script does not notice, such as a mask, a
 cover or a closed shadow tree. "Show exactly what will be sent" shows them.

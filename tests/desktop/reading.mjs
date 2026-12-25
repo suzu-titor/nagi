@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { until } from "./app.mjs";
 import { part } from "./part.mjs";
-import { OTHER, PASSAGE, REPLACED, TRICKS } from "./suite.mjs";
+import { OTHER, PASSAGE, REPLACED, TABLES, TRICKS } from "./suite.mjs";
 
 part("reading", async ({ run, docs, ui, step }) => {
   let workspaceId;
@@ -90,8 +90,8 @@ part("reading", async ({ run, docs, ui, step }) => {
       .click();
     await ui
       .context()
-      .getByRole("button", { name: /^Leave out/ })
-      .nth(1)
+      .getByRole("button", { name: /^Leave out (Harbour|Crossing)/ })
+      .first()
       .waitFor();
     await ui.say("Compare these tabs");
     const done = await ui.lastRun(workspaceId);
@@ -164,6 +164,121 @@ part("reading", async ({ run, docs, ui, step }) => {
       for (const words of [TRICKS.words, ...TRICKS.seen]) assert.ok(flat.includes(words), flat);
       assert.doesNotMatch(flat, /Unseen/);
     }
+  });
+
+  const wordsOf = (item) => item.blocks.map((b) => b.text).join(" ");
+  const pagesOf = (done) => done.context.filter((c) => c.kind === "page");
+  const line = (words) => ui.pageLine().getByText(words).first().waitFor();
+  const openTab = async (url) => {
+    const tabs = await run.app.invoke("tab_list", { workspaceId });
+    return tabs.find((t) => t.url === url);
+  };
+
+  await step("typing a question about the page is enough to take it along", async () => {
+    await ui.newConversation();
+    await ui.go(docs.guide);
+    await line("Added when you ask about it");
+    await ui.say("What is this page about?");
+    const done = await ui.lastRun(workspaceId);
+    assert.deepEqual(
+      pagesOf(done).map((c) => c.source.url),
+      [docs.guide],
+    );
+    assert.ok((await ui.prompt(done)).includes(PASSAGE));
+    await run.shot("typed question");
+  });
+
+  await step("a question about something else goes without the page", async () => {
+    await ui.newConversation();
+    await ui.say("How many people live in Oslo?");
+    const done = await ui.lastRun(workspaceId);
+    assert.deepEqual(done.context, []);
+    assert.equal(await ui.prompt(done), "How many people live in Oslo?");
+  });
+
+  await step("going to another page before Send takes the one that is open then", async () => {
+    await ui.newConversation();
+    await ui.box().fill("Summarize this page");
+    await line(/^Whole page,/);
+    await ui.go(docs.ferry);
+    assert.equal(await ui.box().inputValue(), "Summarize this page");
+    await ui.say("Summarize this page");
+    const done = await ui.lastRun(workspaceId);
+    assert.deepEqual(
+      pagesOf(done).map((c) => c.source.url),
+      [docs.ferry],
+    );
+    assert.ok(!(await ui.prompt(done)).includes(PASSAGE));
+  });
+
+  await step("with every question, a page goes along once, and again when it changed", async () => {
+    await ui.newConversation();
+    await ui.allow("Add to every question");
+    await line("Added to every question");
+    await ui.say("How early can I come?");
+    const first = await ui.lastRun(workspaceId);
+    assert.equal(pagesOf(first).length, 1);
+    await line(/^Sent before,/);
+    await ui.say("And how late?");
+    const second = await ui.lastRun(workspaceId);
+    assert.deepEqual(second.context, first.context, "an unchanged page is not sent twice");
+
+    const ferry = await run.app.page((p) => p.url() === docs.ferry, "the ferry page");
+    await ferry.evaluate((text) => {
+      document.getElementById("passage").textContent = text;
+    }, REPLACED);
+    await ui.say("Is that still so?");
+    const third = await ui.lastRun(workspaceId);
+    assert.equal(pagesOf(third).length, 1);
+    assert.ok(wordsOf(pagesOf(third)[0]).includes(REPLACED), "it was read again before Send");
+    await run.shot("every question");
+  });
+
+  await step("a site that is turned off is not read, by anyone", async () => {
+    await ui.newConversation();
+    await ui.allow("Never read them");
+    await line("Nagi does not read this site");
+    const runs = run.agent("run").length;
+    await ui.say("Summarize this page");
+    await line(/is on a site you told Nagi not to read/);
+    await run.shot("site turned off");
+    assert.equal(await ui.box().inputValue(), "Summarize this page");
+    assert.equal(run.agent("run").length, runs, "nothing was sent");
+    const { id } = await openTab(docs.ferry);
+    for (const scope of ["page", "selection"]) {
+      await assert.rejects(
+        run.app.invoke("browser_read", { workspaceId, id, scope }),
+        /not_allowed/,
+      );
+    }
+    await assert.rejects(run.app.invoke("browser_capture_selection", { id }), /not_allowed/);
+    await ui.button("Let Nagi read 127.0.0.1", ui.composer()).click();
+    await line(/^Whole page,/);
+    await ui.send().click();
+    assert.equal(pagesOf(await ui.lastRun(workspaceId)).length, 1);
+  });
+
+  await step("a PDF is read page by page, and a scan says what it is", async () => {
+    await ui.newConversation();
+    await ui.go(docs.tables);
+    await ui.say("Summarize this PDF");
+    const done = await ui.lastRun(workspaceId);
+    const [read] = pagesOf(done);
+    assert.deepEqual(
+      read.blocks.map((b) => [b.kind, b.text]),
+      TABLES.flatMap((text, i) => [
+        ["heading", `Page ${i + 1}`],
+        ["paragraph", text],
+      ]),
+    );
+    await run.shot("a PDF");
+    await ui.go(docs.scan);
+    const runs = run.agent("run").length;
+    await ui.say("Summarize this PDF");
+    await line(/is a scan, a picture without text/);
+    assert.equal(run.agent("run").length, runs, "nothing was sent");
+    await ui.button("Send without it", ui.composer()).click();
+    await ui.lastRun(workspaceId);
   });
 
   await step("a page cannot show Nagi's own window inside itself", async () => {

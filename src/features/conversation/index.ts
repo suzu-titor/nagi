@@ -3,6 +3,8 @@
  * the same one. Other areas use only what is exported here, except that App
  * loads the component itself, so the first screen does not wait for it.
  */
+
+export { AiContextSettings } from "./AiContextSettings";
 export {
   hasAttachmentDrag,
   noteToAttachment,
@@ -12,6 +14,7 @@ export {
 export type { ConversationProps } from "./Conversation";
 export { briefFrom, sourceId, toNote } from "./citations";
 export { ProviderMark } from "./ProviderMark";
+export { onPages } from "./page";
 export { askAbout, comparePages, type PageQuestion, readPage } from "./read";
 export {
   onRevealPage,

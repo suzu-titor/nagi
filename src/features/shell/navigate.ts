@@ -70,7 +70,8 @@ const scrollToSaved = () =>
 export function missedPassage(why: RevealProblem): void {
   if (onScreen(".cv, .nb-page")) return void scrollToSaved();
   // Short, because a small window leaves little room beside the action.
-  showToast(why === "changed" ? "Page changed" : "Page didn't open", {
+  const said = { changed: "Page changed", unmarked: "PDF is open", failed: "Page didn't open" };
+  showToast(said[why], {
     action: {
       label: "Show saved passage",
       run: () => {

@@ -18,7 +18,7 @@ import type {
 import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { withAttachment } from "./attachments";
-import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn } from "./turn";
+import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
 
 const DRAFT_DELAY = 400;
 const RELOAD_DELAY = 30;
@@ -570,6 +570,7 @@ function clearSent(
     text: now.text.startsWith(sent.text) ? now.text.slice(sent.text.length).trimStart() : now.text,
     attachments: now.attachments.filter((a) => !keys.has(contextKey(a))),
     withReading: false,
+    left: now.left.filter((key) => !key.startsWith(OFF)),
     // From here on this conversation belongs with one provider until the person changes it.
     ...(now.provider ? {} : used),
   };

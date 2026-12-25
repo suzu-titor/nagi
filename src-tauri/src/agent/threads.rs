@@ -52,6 +52,10 @@ pub struct PageOmitted {
     pub truncated: bool,
     pub frames: u32,
     pub fields: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scans: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

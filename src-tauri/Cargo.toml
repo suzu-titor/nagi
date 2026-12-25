@@ -26,6 +26,7 @@ thiserror = "2"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
+pdf-extract = "0.12"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
@@ -54,6 +55,15 @@ tempfile = "3"
 debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
+# Unpacking and parsing a paper takes a quarter of a minute without this.
+[profile.dev.package.pdf-extract]
+opt-level = 2
+[profile.dev.package.lopdf]
+opt-level = 2
+[profile.dev.package.adobe-cmap-parser]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
 
 [profile.release]
 codegen-units = 4

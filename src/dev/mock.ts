@@ -24,7 +24,7 @@ import type {
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { notebookHandlers } from "./mock-notebook";
-import { pageHandlers } from "./mock-pages";
+import { mockAi, pageHandlers } from "./mock-pages";
 import { systemHandlers } from "./mock-system";
 import { themeHandlers } from "./mock-themes";
 import { threadHandlers } from "./mock-threads";
@@ -113,6 +113,7 @@ let bookmarks: Bookmark[] = tide
 const site = (title: string, url: string) => ({ id: id("site"), title, url });
 let settings: Settings = {
   ...SETTINGS,
+  ai: mockAi,
   theme: options.get("theme") === "dark" ? "dark" : options.get("theme") ? "light" : "system",
   greeting: options.get("greeting") === "plain" ? "plain" : "sky",
   reduceTransparency: false,

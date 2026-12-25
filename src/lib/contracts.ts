@@ -175,7 +175,15 @@ export interface PageCapture {
   /** Characters across all blocks. */
   characters: number;
   /** What is missing. All zero and false for a complete read. */
-  omitted: { truncated: boolean; frames: number; fields: number };
+  omitted: {
+    truncated: boolean;
+    frames: number;
+    fields: number;
+    /** Pages of a PDF that are pictures without text. */
+    scans?: number;
+    /** A video whose page keeps its transcript shut, or offers none. */
+    transcript?: "closed" | "missing";
+  };
 }
 
 /** Exactly what will be sent. Content is snapshotted when attached. */
@@ -532,8 +540,10 @@ export interface Commands
   /**
    * Reads the selection or the page's visible text, once. Null when nothing is
    * selected. Also reads an open tab that is not on screen. Fails with
-   * "page_changed" if the tab moved on meanwhile, "unreadable" for PDFs and pages
-   * without text, and "unavailable" for a tab that is not loaded.
+   * "page_changed" if the tab moved on meanwhile, "unreadable" for pages without text,
+   * "unavailable" for a tab that is not loaded, "not_allowed" for a site the person
+   * turned off, "person_check" for a page that first asks whether a person is there,
+   * and "pdf_scanned", "pdf_locked", "pdf_large", "pdf_damaged" or "pdf_selection".
    */
   browser_read: [
     { workspaceId: string; id: string; scope: "page" | "selection" },
@@ -545,8 +555,12 @@ export interface Commands
     /**
      * "changed": the page is open but no longer has this text. "hidden": it is
      * open in a tab that is not on screen, so show that tab and ask again.
+     * "unmarked": it is a PDF, in which nothing can be marked.
      */
-    { status: "shown" | "changed" | "hidden" | "not_open"; tabId: string | null },
+    {
+      status: "shown" | "changed" | "hidden" | "not_open" | "unmarked";
+      tabId: string | null;
+    },
   ];
 
   notebook_list: [{ workspaceId: string }, Notebook[]];

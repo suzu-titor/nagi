@@ -36,6 +36,11 @@ export function screen(run) {
     modeChoice,
     send: () => button("Send", composer()),
     stop: () => button("Stop", composer()),
+    /** The line that says what goes along of the page beside the conversation. */
+    pageLine: () => composer().getByRole("group", { name: "Page beside this message" }),
+    /** That line, once the page is part of the message. */
+    pageAdded: () => composer().locator('.cv-page[data-state="goes"]'),
+    /** Everything else that goes along. */
     context: () => page().getByRole("list", { name: "Goes with this message" }),
     sources: () => region("Sources").last(),
     marker: (n) =>
@@ -74,7 +79,16 @@ export function screen(run) {
     async addPage(what = "The whole page") {
       await self.add().click();
       await self.menu(what).click();
-      await self.context().waitFor();
+      const added = what.startsWith("Selected") ? / selected words$/ : /^Whole page,/;
+      await self.pageLine().getByText(added).waitFor();
+    },
+    /** What Nagi may do with pages of the site that is open, from the page's line. */
+    async allow(what) {
+      await self
+        .pageLine()
+        .getByRole("button", { name: /^What Nagi may read/ })
+        .click();
+      await page().getByRole("menuitemradio", { name: what, exact: true }).click();
     },
     /** The newest run of the open conversation that is new here, once it is in `state`. */
     async lastRun(workspaceId, state = "done") {
