@@ -50,6 +50,7 @@ export function AppDock(props: {
       <aside
         id="nagi-app-panel"
         class="ap-panel"
+        data-side={props.side}
         data-region
         data-app={openId() ?? undefined}
         data-filling={openId() && props.filling === openId() ? "" : undefined}

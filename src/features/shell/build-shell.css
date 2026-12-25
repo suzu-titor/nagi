@@ -48,8 +48,8 @@
   /* One line high. What does not fit beside a long title wraps out of sight, whole. */
   gap: 24px 8px;
   height: max(26px, 1lh + 7px);
-  /* Always enough of the name to know it by. */
-  min-width: 112px;
+  /* Always enough of the name to know it by, before any space ahead of it. */
+  min-width: min(180px, 24vw);
   overflow: clip;
   overflow-clip-margin: 5px;
 }

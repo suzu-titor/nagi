@@ -146,6 +146,7 @@ describe("a side panel", () => {
       panelMotion({ open, active: () => true, el: () => el, edge: "left" });
       return (
         <div class="sh">
+          <main />
           <Show when={open()}>
             <nav ref={el} aria-label="Project">
               <button type="button">A tab</button>
@@ -172,6 +173,17 @@ describe("a side panel", () => {
     expect(screen.getAllByRole("navigation")).toHaveLength(1);
     await finish();
     expect(settling()).toBe(false);
+  });
+
+  it("goes under an application beside it, not across it", () => {
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      if (this.matches(".ap-panel")) return new DOMRect(48, 10, 400, 100);
+      return new DOMRect(456, 10, 200, 100);
+    });
+    render(() => <aside class="ap-panel" data-side="left" />);
+    const setOpen = panel();
+    setOpen(false);
+    expect(document.querySelector<HTMLElement>("[data-leaving]")?.style.left).toBe("448px");
   });
 });
 

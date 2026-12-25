@@ -226,11 +226,19 @@ const panels = new Map<string, { inner: HTMLElement; done: () => void }>();
 const holdsPage = (el: Element) =>
   el.matches(".browser-pane") || el.querySelector(".browser-pane") !== null;
 
-/** How far a panel is from where it goes to: the rail at its side, or the window's edge. */
-function beyond(box: DOMRect, edge: "left" | "right"): number {
-  const rail = document.querySelector(`.ap-rail[data-side="${edge}"]`)?.getBoundingClientRect();
+/**
+ * How far a panel is from where it goes to: under an application beside it, the rail at its
+ * side, or out past the window's edge.
+ */
+function beyond(el: HTMLElement, box: DOMRect, edge: "left" | "right"): number {
+  const end = edge === "left" ? 0 : innerWidth;
+  const ends = [...document.querySelectorAll(`:is(.ap-rail, .ap-panel)[data-side="${edge}"]`)]
+    .filter((other) => other !== el)
+    .map((other) => other.getBoundingClientRect())
+    .filter((other) => other.width > 0)
+    .map((other) => (edge === "left" ? other.right : other.left));
   const far =
-    edge === "left" ? box.left - (rail?.right ?? 0) : (rail?.left ?? innerWidth) - box.right;
+    edge === "left" ? box.left - Math.max(end, ...ends) : Math.min(end, ...ends) - box.right;
   return Math.max(0, far);
 }
 
@@ -239,7 +247,7 @@ function slideAway(el: HTMLElement, edge: "left" | "right") {
   if (reducedMotion()) return;
   const box = el.getBoundingClientRect();
   if (!box.width || !box.height) return;
-  const far = beyond(box, edge);
+  const far = beyond(el, box, edge);
   const clip = document.createElement("div");
   clip.dataset.leaving = "";
   clip.setAttribute("aria-hidden", "true");
