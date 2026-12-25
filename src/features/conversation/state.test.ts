@@ -1,3 +1,4 @@
+import { reconcile } from "solid-js/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentEvent,
@@ -6,6 +7,7 @@ import type {
   ThreadContent,
   Workspace,
 } from "../../lib/contracts";
+import { defaultSession } from "../../lib/session";
 import { draft as emptyDraft, note, page, run } from "./fixtures";
 
 const core = vi.hoisted(() => ({
@@ -45,6 +47,7 @@ const thread = (id: string) => ({
   workspaceId: "w1",
   title: id,
   temporary: false,
+  origin: null,
   parentThreadId: null,
   parentRunId: null,
   createdAt: 1,
@@ -55,6 +58,7 @@ const content = (id: string, patch: Partial<ThreadContent> = {}): ThreadContent 
   draft: emptyDraft(),
   runs: [],
   helpers: [],
+  copiedFrom: null,
   ...patch,
 });
 const provider = (id: AgentProvider["id"], patch: Partial<AgentProvider> = {}): AgentProvider => ({
@@ -108,10 +112,10 @@ beforeEach(async () => {
   core.waits.clear();
   core.threads.clear();
   core.fail.clear();
-  setSession("threadId", null);
+  setSession(reconcile(defaultSession()));
   setWorkspace({ id: "w1", name: "Tides", path: "C:/t", trusted: true } as Workspace);
   state.setProviders([provider("claude"), provider("codex")]);
-  await state.newThread();
+  await state.showWorkspace();
   core.calls.length = 0;
 });
 
@@ -303,7 +307,7 @@ describe("what is being written", () => {
 
   it("goes into the saved conversation when it was typed before that had loaded", async () => {
     core.threads.set("saved", content("saved", { runs: [run("r1")] }));
-    setSession("threadId", "saved");
+    setSession("talks", "browse", "threadId", "saved");
     const open = hold("thread_open:saved");
     const opening = state.showWorkspace();
     await tick();
@@ -550,14 +554,21 @@ describe("sending", () => {
   it("leaves a page that was not sent out of a build made from something else", async () => {
     const draft = emptyDraft({ attachments: [page("S1", ["Unrelated."])] });
     core.threads.set("a", content("a", { draft }));
-    await state.openThread("a");
+    setSession("talks", "build", "threadId", "a");
+    setSession("layout", "build");
+    await vi.waitFor(() => expect(state.threadId()).toBe("a"));
     state.prepareBuild([note("n1", "The brief")]);
     expect(state.turn().prompt).not.toContain("Unrelated.");
     expect(state.notice()?.text).toContain("not part of this request");
   });
 
-  it("only prepares a build and starts nothing", () => {
+  it("only prepares a build, for a conversation of Build's own, and starts nothing", async () => {
+    state.patchDraft({ text: "About the page" });
+    await vi.waitFor(() => expect(state.threadId()).toBe("made"));
     state.prepareBuild([{ kind: "note", id: "n1", title: "Brief", content: "Do it", sources: [] }]);
+    expect(state.draft()).toMatchObject({ mode: "ask", attachments: [] });
+    setSession("layout", "build");
+    await state.startTask();
     expect(state.draft()).toMatchObject({ mode: "build", withReading: false });
     expect(state.draft().attachments).toHaveLength(1);
     expect(called("agent_start")).toHaveLength(0);

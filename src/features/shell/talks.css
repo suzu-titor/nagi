@@ -1,0 +1,159 @@
+/* Conversations and the mode they belong to: the small list under a name, and its signs. */
+
+/* The name in the head of the Ask panel is a button. Its text stays where a heading had it. */
+.sh-panel-bar[data-talk] {
+  position: relative;
+  z-index: 2;
+}
+.sh-panel-bar[data-talk] h2 {
+  overflow: visible;
+}
+.tk-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 28px;
+  margin-left: -8px;
+  padding: 0 7px 0 8px;
+  border-radius: var(--radius-s);
+  color: inherit;
+  font: inherit;
+}
+.tk-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tk-name > .ui-icon {
+  flex: none;
+  color: var(--ink-3);
+}
+.tk-name:is(:hover, [aria-expanded="true"]) {
+  background: var(--hover);
+}
+
+/* Over the messages it belongs to, never over the page, which would hide it. */
+.tk-list {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: 12px;
+  left: 12px;
+  max-width: 380px;
+  padding: 6px;
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
+  background: var(--raised);
+  box-shadow: var(--lift), var(--float-shadow-small);
+  font-weight: 400;
+}
+.tk-recent {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.tk-list .tk-recent {
+  max-height: min(440px, 60vh);
+}
+.tk-list .bw-find {
+  margin: 0 0 6px;
+}
+.tk-rows {
+  min-height: 0;
+  /* Room for focus rings. */
+  margin: 0 -2px;
+  padding: 0 2px;
+}
+.tk-list .tk-rows {
+  overflow: hidden auto;
+}
+.tk-rows h3 {
+  margin: 8px 0 0;
+  padding: 0 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+  line-height: 24px;
+}
+/* The names are what is looked for here, so none of them is faint. */
+.tk-rows .bw-thread[data-small]:not([data-current]) .bw-row-title {
+  color: var(--ink-2);
+}
+.tk-rows .bw-thread[data-small][data-current] {
+  background: var(--selected);
+  box-shadow: none;
+}
+.tk-all {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  margin-top: 6px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  font-weight: 500;
+  text-align: left;
+}
+.tk-all:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* Where a conversation is from */
+.tk-mark {
+  flex: none;
+  display: inline-flex;
+  color: var(--ink-3);
+}
+
+/* Starting a research from a conversation */
+.tk-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.tk-form :is(input, textarea) {
+  color: var(--ink);
+  font-size: var(--text-m);
+  font-weight: 400;
+}
+.tk-form input {
+  height: 36px;
+}
+.tk-pages {
+  display: grid;
+  gap: 2px;
+  max-height: min(200px, 30vh);
+  overflow: auto;
+}
+.tk-pages li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  line-height: 26px;
+}
+.tk-pages span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tk-pages small {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+
+@media (forced-colors: active) {
+  .tk-list {
+    border: 1px solid;
+  }
+  .tk-name {
+    border: 1px solid transparent;
+  }
+}

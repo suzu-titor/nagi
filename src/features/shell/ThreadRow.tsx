@@ -1,7 +1,8 @@
 import { createUniqueId, type JSX, Show } from "solid-js";
-import type { AgentProvider, ThreadSummary, Workspace } from "../../lib/contracts";
+import type { AgentProvider, Origin, ThreadSummary, Workspace } from "../../lib/contracts";
 import { Icon, IconButton, type IconName } from "../../ui";
 import { modelName, ProviderMark } from "../conversation";
+import { layoutOf } from "./layouts";
 import { ProjectTile } from "./ProjectTile";
 import { RenameField } from "./RenameField";
 import { StateGlyph } from "./StateGlyph";
@@ -25,6 +26,13 @@ export interface RowAction {
   run: () => void;
 }
 
+/** Where a conversation is from, as a small sign with its name. */
+export const OriginMark = (props: { origin: Origin }) => (
+  <span class="tk-mark" title={`From ${layoutOf(props.origin).label}`}>
+    <Icon name={layoutOf(props.origin).icon} size={12} />
+  </span>
+);
+
 /** One conversation in the Build rail: its name and age, then who works on it and where. */
 export function ThreadRow(props: {
   thread: ThreadSummary;
@@ -35,6 +43,10 @@ export function ThreadRow(props: {
   reachable: boolean;
   /** Set where conversations of several projects share a list. Then a row is one line. */
   project?: Workspace;
+  /** One line, in a list that is small. */
+  small?: boolean;
+  /** Set on one that belongs to another mode, or where the list is of all modes. */
+  from?: Origin | null;
   renaming: boolean;
   onRenamed: (title: string | null) => void;
   action: RowAction | null;
@@ -50,9 +62,10 @@ export function ThreadRow(props: {
   const described = () =>
     [
       props.project?.name,
+      props.from ? `From ${layoutOf(props.from).label}` : null,
       word(),
       t().unread ? "Not read yet" : null,
-      t().pinned ? "Pinned" : null,
+      t().pinned ? "Favorite" : null,
       t().provider ? PROVIDER[t().provider as AgentProvider["id"]] : null,
       t().provider ? modelName(t().provider as AgentProvider["id"], t().model) : null,
       t().branch ? `Branch ${t().branch}` : null,
@@ -66,7 +79,8 @@ export function ThreadRow(props: {
     <li
       class="sb-row bw-thread"
       data-current={props.current ? "" : undefined}
-      data-line={props.project ? "" : undefined}
+      data-line={props.project || props.small ? "" : undefined}
+      data-small={props.small ? "" : undefined}
       data-unread={t().unread ? "" : undefined}
     >
       <Show
@@ -101,11 +115,12 @@ export function ThreadRow(props: {
                 {t().title}
               </span>
               <Show when={t().pinned}>
-                <Icon name="pin" size={12} />
+                <Icon name="star" size={12} />
               </Show>
+              <Show when={props.from}>{(origin) => <OriginMark origin={origin()} />}</Show>
               <span class="bw-age">{age().short}</span>
             </span>
-            <Show when={!props.project}>
+            <Show when={!props.project && !props.small}>
               <span class="bw-facts">
                 <Show when={SAID.includes(props.state)}>
                   <span class="bw-word" data-state={props.state}>

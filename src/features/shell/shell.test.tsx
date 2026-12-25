@@ -74,7 +74,7 @@ const project = (id: string): Workspace => ({
 });
 const summary = (patch: Partial<ThreadSummary>) =>
   ({
-    ...{ id: "t1", workspaceId: "w1", title: "Tide tables", state: null },
+    ...{ id: "t1", workspaceId: "w1", title: "Tide tables", origin: "build", state: null },
     ...{ reviewOpen: false, needsAnswer: false, helpersActive: 0, activeAt: 1 },
     ...patch,
   }) as ThreadSummary;
@@ -94,13 +94,17 @@ const run = (patch: Partial<AgentRun> = {}) =>
   }) as unknown as AgentRun;
 const content = (runs = [run()]) =>
   ({
-    thread: { id: "t1", workspaceId: "w1", title: "Tide tables", parentThreadId: null },
+    thread: {
+      ...{ id: "t1", workspaceId: "w1", title: "Tide tables", origin: "build" },
+      parentThreadId: null,
+    },
     draft: {
       ...{ text: "", attachments: [], mode: "build", provider: null, model: null },
       ...{ helpers: true, left: [], withReading: false },
     },
     runs,
     helpers: [],
+    copiedFrom: null,
   }) as unknown as ThreadContent;
 
 const Nothing = () => <div />;

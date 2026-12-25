@@ -10,7 +10,7 @@ import {
 } from "@solidjs/testing-library";
 import { reconcile } from "solid-js/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setSession, setWorkspace, setWorkspaces, workspace } from "../../lib/app-state";
+import { session, setSession, setWorkspace, setWorkspaces, workspace } from "../../lib/app-state";
 import type { ProjectLook } from "../../lib/commands/threads";
 import type { ThreadSummary, Workspace } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
@@ -52,7 +52,14 @@ const now = Date.now();
 const add = (id: string, workspaceId: string, title: string, patch: Partial<ThreadSummary> = {}) =>
   threads.push({
     ...{ id, workspaceId, title, temporary: false, parentThreadId: null, parentRunId: null },
-    ...{ createdAt: 1, updatedAt: 1, state: "done", needsAnswer: false, helpersActive: 0 },
+    ...{
+      origin: "build",
+      createdAt: 1,
+      updatedAt: 1,
+      state: "done",
+      needsAnswer: false,
+      helpersActive: 0,
+    },
     ...{ reviewOpen: false, asks: false, activeAt: now - threads.length * 60_000 },
     ...{ pinned: false, settled: false, archived: false, unread: false, mode: "build" },
     ...{ provider: "claude", model: null, branch: "main", helpers: 0 },
@@ -132,9 +139,19 @@ beforeEach(() => {
     if (command === "thread_mark") {
       Object.assign(threads.find((t) => t.id === args.threadId) ?? {}, marks[args.mark ?? ""]);
     }
+    if (command === "thread_set_origin") {
+      const thread = threads.find((t) => t.id === args.threadId) as ThreadSummary;
+      return { ...Object.assign(thread, { origin: args.origin }) };
+    }
     if (command === "thread_open") {
       const thread = threads.find((t) => t.id === args.threadId);
-      return { thread, draft: { text: "", attachments: [], left: [] }, runs: [], helpers: [] };
+      return {
+        thread,
+        draft: { text: "", attachments: [], left: [] },
+        runs: [],
+        helpers: [],
+        copiedFrom: null,
+      };
     }
     return null;
   }) as typeof call);
@@ -312,15 +329,88 @@ describe("finding a conversation", () => {
     expect(named("thread_find")).toEqual([{ query: "neap" }]);
   });
 
-  it("puts pinned conversations first", async () => {
+  it("puts favorites first", async () => {
     await open();
-    await menuOf("Print the week", "Pin");
+    await menuOf("Print the week", "Favorite");
     const list = screen.getByRole("list", { name: "Conversations in Harbour tides" });
     await waitFor(() =>
       expect(within(list).getAllByRole("button", { name: /^(Print|Show)/ })[0]?.title).toBe(
         "Print the week",
       ),
     );
+  });
+});
+
+describe("conversations from other modes", () => {
+  beforeEach(() => {
+    add("page", "harbour", "About a page", { origin: "browse", mode: "ask" });
+    add("cited", "harbour", "What the sources say", { origin: "research", mode: "ask" });
+    add("old", "lights", "From before", { origin: null, mode: "ask" });
+  });
+
+  it("shows what is from Build, and what nobody has filed yet in a group of its own", async () => {
+    await open();
+    await row("Show sill times");
+    expect(screen.queryByRole("button", { name: "About a page" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "What the sources say" })).toBeNull();
+    const earlier = screen.getByRole("list", { name: "Earlier conversations" });
+    expect(within(earlier).getAllByRole("button", { name: "From before" })).toHaveLength(1);
+    const last = [...document.querySelectorAll("[data-thread]")].at(-1);
+    expect(last).toBe(within(earlier).getByRole("button", { name: "From before" }));
+  });
+
+  it("has all of them under All, each with the sign of where it is from", async () => {
+    await open();
+    await show("All");
+    const other = await row("About a page");
+    expect(within(other).getByTitle("From Browse")).toBeTruthy();
+    expect(about(other)).toContain("From Browse");
+    expect(within(await row("What the sources say")).getByTitle("From Research")).toBeTruthy();
+    expect((await row("Show sill times")).querySelector(".tk-mark")).toBeNull();
+    await show("Browse");
+    await gone("Show sill times");
+    expect(screen.getByRole("button", { name: "About a page" })).toBeTruthy();
+    expect(session.talks.build.filter).toBe("browse");
+  });
+
+  it("offers two short groups in one menu", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Show: This mode" }));
+    const menu = await screen.findByRole("menu", { name: "Show" });
+    expect(within(menu).getAllByRole("menuitemradio")).toHaveLength(11);
+    expect(menu.querySelectorAll("[role=separator], hr")).toHaveLength(1);
+  });
+
+  it("searches everywhere, and says where each hit is from", async () => {
+    await open();
+    await row("Show sill times");
+    const field = screen.getByLabelText("Search conversations");
+    fireEvent.input(field, { target: { value: "s" } });
+    expect(within(await row("What the sources say")).getByTitle("From Research")).toBeTruthy();
+    expect(within(await row("Show sill times")).getByTitle("From Build")).toBeTruthy();
+  });
+
+  it("never hides what needs the person, wherever it is from", async () => {
+    Object.assign(threads.find((t) => t.id === "page") ?? {}, { asks: true });
+    await open();
+    expect(within(await row("About a page")).getByTitle("From Browse")).toBeTruthy();
+    const mode = screen.getByRole("radio", { name: /^Browse/ });
+    expect(mode.getAttribute("aria-label") ?? mode.textContent).toContain("Needs you");
+    await show("Needs you");
+    await gone("Show sill times");
+    expect(screen.getByRole("button", { name: "About a page" })).toBeTruthy();
+  });
+
+  it("files an earlier one when asked, and takes that back", async () => {
+    await open();
+    await menuOf("From before", "File under…");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Research" }));
+    await screen.findByText("Filed under Research");
+    expect(named("thread_set_origin")).toEqual([{ threadId: "old", origin: "research" }]);
+    await gone("From before");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await row("From before")).toBeTruthy();
+    expect(named("thread_set_origin").at(-1)).toEqual({ threadId: "old", origin: null });
   });
 });
 

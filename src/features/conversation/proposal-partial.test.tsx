@@ -49,6 +49,7 @@ const open = async () => {
       workspaceId: "w1",
       title: "A",
       temporary: false,
+      origin: null,
       parentThreadId: null,
       parentRunId: null,
       createdAt: 1,
@@ -57,6 +58,7 @@ const open = async () => {
     draft: draft(),
     runs: [run("r1", { threadId: "a", mode: "build", review: "open" })],
     helpers: [],
+    copiedFrom: null,
   };
   core.threads.set("a", content);
   await state.openThread("a");

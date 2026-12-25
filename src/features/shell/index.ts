@@ -17,6 +17,7 @@ export { Greeting } from "./Greeting";
 export { LayoutSettings } from "./LayoutSettings";
 export { goToBuild, missedPassage, showPage } from "./navigate";
 export { runPageAction } from "./page-actions";
+export { RecentConversations } from "./RecentConversations";
 export { Shell } from "./Shell";
 export { runCombo } from "./shortcuts";
 export { TrustPrompt } from "./TrustPrompt";

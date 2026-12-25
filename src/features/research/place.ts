@@ -4,7 +4,7 @@ import { saveSession, session, setSession, workspace } from "../../lib/app-state
 import type { Place, Research } from "../../lib/commands/research";
 import type { ResearchPlace } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
-import { conversation, newThread, openThread, suitMode } from "../conversation";
+import { conversation, newThread, openThread } from "../conversation";
 import { loadNotebooks, notebooks, openPage } from "../notebook/pages";
 import { setNarrowPane, setSidePanel } from "../shell/view";
 import {
@@ -35,7 +35,6 @@ export const [spot, setSpot] = createSignal<Spot | null>(null);
 function go(place: Partial<ResearchPlace>): void {
   setSession("research", place);
   setSession({ layout: "research", notebookFull: false });
-  suitMode();
   setNarrowPane("document");
   saveSession();
 }
@@ -84,7 +83,7 @@ async function bringConversation({ threadId }: Research): Promise<void> {
   if (threadId === open) return;
   if (!threadId) return newThread();
   try {
-    await openThread(threadId);
+    await openThread(threadId, { keep: true });
   } catch (cause) {
     if (!isGone(cause)) throw cause;
     await newThread();
@@ -148,6 +147,8 @@ function follow(): void {
     const research = current();
     if (!thread || !research || session.layout !== "research" || thread.parentThreadId) return;
     if (research.threadId === thread.id || thread.createdAt < since) return;
+    // One from Browse or Build is only being read here.
+    if (thread.origin !== "research") return;
     const { id, workspaceId } = research;
     if (thread.workspaceId !== workspaceId) return;
     setAll((r) => r.id === id, { threadId: thread.id });

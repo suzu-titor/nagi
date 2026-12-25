@@ -54,7 +54,7 @@ export function Offer(props: { run: AgentRun; title: string }) {
             when={what() === "notebook"}
             fallback={
               <Button icon="build" onClick={() => shell().continueInBuild()}>
-                Continue in Build
+                Build from this
               </Button>
             }
           >

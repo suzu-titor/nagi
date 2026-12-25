@@ -30,7 +30,7 @@ function Choose(props: { move: Move; actions: ShellActions }) {
       await moveTo(to, props.move, props.actions);
       close();
     } catch (e) {
-      setError(e instanceof AppError ? e.message : "The conversation could not be moved.");
+      setError(e instanceof AppError ? e.message : "That did not work. Try again.");
       setBusy(false);
     }
   };
@@ -41,20 +41,29 @@ function Choose(props: { move: Move; actions: ShellActions }) {
   const said = () => {
     const kept =
       "Its messages and the pages in them go along and are kept from then on. Your tabs stay here.";
+    if (props.move.copy) {
+      return "Building needs a project folder. A copy of the messages goes there. This conversation stays here.";
+    }
     if (!threadOf(props.move)) return "Building changes files, so it needs a project folder.";
     return props.move.build ? `Building needs a project folder. ${kept}` : kept;
   };
   const verb = () =>
     !threadOf(props.move)
       ? "Open in Build"
-      : props.move.build
-        ? "Move and go to Build"
-        : "Move conversation";
+      : props.move.copy
+        ? "Copy and go to Build"
+        : props.move.build
+          ? "Move and go to Build"
+          : "Move conversation";
+  const title = () =>
+    !threadOf(props.move)
+      ? "Choose a project"
+      : `${props.move.copy ? "Copy" : "Move"} this conversation to a project`;
 
   return (
     <Dialog
       open
-      title={threadOf(props.move) ? "Move this conversation to a project" : "Choose a project"}
+      title={title()}
       onClose={close}
       footer={
         <>

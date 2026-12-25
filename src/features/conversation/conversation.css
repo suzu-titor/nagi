@@ -176,6 +176,10 @@
   line-height: 20px;
   overflow-wrap: anywhere;
 }
+.cv-copied {
+  margin: 0 0 20px;
+  color: var(--ink-3);
+}
 .cv-state {
   margin: 12px 0 0;
   color: var(--ink-3);

@@ -179,8 +179,8 @@ export function Agents() {
     await attempt("Couldn't open that conversation", async () => {
       if (agent.project.id !== workspace()?.id)
         await page.shell.actions.openWorkspace(agent.project);
-      await openThread(agent.thread.id);
       goToBuild(focusComposer);
+      await openThread(agent.thread.id);
     });
   };
 

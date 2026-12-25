@@ -4,6 +4,7 @@ import { Activity } from "./Activity";
 import { Composer } from "./Composer";
 import { HelperList } from "./Helpers";
 import { Permissions } from "./Permissions";
+import { shell } from "./page";
 import { RunView } from "./RunView";
 import { useSeen } from "./seen";
 import { conversation, draft, runById, runs, threadId } from "./state";
@@ -36,7 +37,7 @@ export interface ConversationProps {
 const NEAR_END = 120;
 const ABOVE_ANSWER = 16;
 
-/** The open conversation. Every surface shows this one. */
+/** The open conversation of the place the person is in. */
 export function Conversation(props: ConversationProps) {
   let scroller!: HTMLElement;
   const [behind, setBehind] = createSignal(false);
@@ -144,6 +145,20 @@ export function Conversation(props: ConversationProps) {
                   ? "What do you want to know?"
                   : "What are you working on?"}
             </h2>
+          </Show>
+          <Show when={conversation.open?.copiedFrom}>
+            {(from) => (
+              <p class="cv-copied">
+                Copied from{" "}
+                <button
+                  type="button"
+                  class="cv-link"
+                  onClick={() => shell().openConversation({ ...from(), id: from().threadId })}
+                >
+                  {from().title}
+                </button>
+              </p>
+            )}
           </Show>
           <For each={runs()}>
             {(run) => (

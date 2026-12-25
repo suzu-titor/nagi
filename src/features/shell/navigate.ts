@@ -2,7 +2,7 @@ import { saveSession, session, setSession, tabs } from "../../lib/app-state";
 import type { Layout } from "../../lib/contracts";
 import { showToast } from "../../ui";
 import { previewFrom } from "../build";
-import { type RevealProblem, suitMode } from "../conversation";
+import { type RevealProblem, setNotice, startTask } from "../conversation";
 import type { ShellActions } from "./types";
 import {
   type NarrowPane,
@@ -14,9 +14,9 @@ import {
   uncoverPage,
 } from "./view";
 
+/** Each layout has a conversation of its own, which comes back with it. */
 export function goToLayout(layout: Layout): void {
   setSession("layout", layout);
-  suitMode();
   setNarrowPane("document");
   saveSession();
 }
@@ -83,10 +83,11 @@ export function missedPassage(why: RevealProblem): void {
   });
 }
 
-/** Continues in Build with the message box ready. Nothing is sent or started. */
+/** Goes to Build with what was prepared for it and the message box ready. Nothing is sent. */
 export function goToBuild(focusComposer: () => void): void {
   if (session.layout !== "build") goToLayout("build");
   showTalk();
+  void startTask().catch(() => setNotice("The request could not be prepared. Try again."));
   focusComposer();
 }
 

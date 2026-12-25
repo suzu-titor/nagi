@@ -8,6 +8,7 @@ import type {
   AgentEvent,
   AgentItem,
   AgentRun,
+  Origin,
   Tab,
   Thread,
   ThreadContent,
@@ -69,6 +70,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     runs: AgentRun[];
     marks: Marks;
     branch: string | null;
+    copiedFrom: ThreadContent["copiedFrom"];
   }[] = [];
   const looks: ProjectLook[] = workspaces.map((workspaceId, i) => ({
     ...{ workspaceId, branch: ["main", "dimmer", "main", null][i] ?? null },
@@ -81,12 +83,14 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     title: string,
     ago: number,
     parent: { threadId: string; runId: string | null } | null = null,
+    origin: Origin | null = "build",
   ) => {
     const thread: Thread = {
       id: id("thread"),
       workspaceId,
       title,
       temporary: false,
+      origin,
       parentThreadId: parent?.threadId ?? null,
       parentRunId: parent?.runId ?? null,
       createdAt: now - (ago + 1) * HOUR,
@@ -94,6 +98,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     };
     const entry = {
       ...{ thread, draft: emptyDraft(), runs: [] as AgentRun[], branch: null as string | null },
+      copiedFrom: null as ThreadContent["copiedFrom"],
       marks: { pinned: false, settled: false, archived: false, unread: false, asks: false },
     };
     threads.push(entry);
@@ -204,17 +209,31 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
         text("The new bound is right. `heightAt` is called once more per day, which is fine."),
       ],
     });
-    run(add(tide, "Labels on the chart", 26), {
+    run(add(tide, "Labels on the chart", 26, null, "browse"), {
       text: "Which label placement reads best on a narrow chart?",
       transcript: [text("Put the time above the peak and the height below it.")],
     });
-    run(add(tide, "Station gaps", 70), {
+    run(add(tide, "Station gaps", 70, null, "browse"), {
       text: "What should happen when a station has a gap?",
       state: "interrupted",
       message: "Nagi closed before this finished.",
       transcript: [text("Leave the gap visible")],
     });
-    run(add(lantern, "Dimmer curve", 31), {
+    run(add(tide, "Why some harbours dry out", 5, null, "browse"), {
+      text: "Why do some harbours dry out at low water?",
+      transcript: [
+        text("Their floor lies above the lowest tide, so the last of the water leaves."),
+      ],
+    });
+    run(add(tide, "Where the sources disagree", 8, null, "research"), {
+      text: "Where do these sources disagree about storm surges?",
+      transcript: [text("They agree on the cause and differ on how much of it a table can hold.")],
+    });
+    run(add(tide, "First questions about tides", 400, null, null), {
+      text: "What do I need to know before I start?",
+      transcript: [text("How a harbour's constants are measured, and who publishes them.")],
+    });
+    run(add(lantern, "Dimmer curve", 31, null, "browse"), {
       text: "Why does linear dimming look wrong?",
       transcript: [text("Eyes answer to ratios, not to steps.")],
     });
@@ -227,7 +246,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       branch: string | null = "main",
     ) => {
       if (!place) return;
-      const entry = add(place, title, ago);
+      const entry = add(place, title, ago, null, patch.mode === "ask" ? "research" : "build");
       Object.assign(entry, { branch, marks: { ...entry.marks, ...marks } });
       run(entry, { mode: "build", text: title, transcript: [text("Done.")], ...patch });
     };
@@ -380,8 +399,8 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       lookOf(workspaceId).logo = png && `data:image/png;base64,${png}`;
       return null;
     },
-    thread_create: ({ workspaceId }) => {
-      const made = add(workspaceId, "New conversation", 0).thread;
+    thread_create: ({ workspaceId, origin }) => {
+      const made = add(workspaceId, "New conversation", 0, null, origin).thread;
       made.temporary = workspaceId === "browsing";
       return made;
     },
@@ -399,6 +418,27 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     thread_delete: ({ threadId }) => {
       threads.splice(threads.indexOf(entryOf(threadId)), 1);
       return null;
+    },
+    thread_set_origin: ({ threadId, origin }) => {
+      changed(threadId);
+      return Object.assign(entryOf(threadId).thread, { origin });
+    },
+    thread_copy: ({ threadId, origin, workspaceId }) => {
+      const from = entryOf(threadId);
+      const to = workspaceId ?? from.thread.workspaceId;
+      const made = add(to, from.thread.title, 0, null, origin);
+      made.runs.push(
+        ...from.runs
+          .filter((r) => !active(r))
+          .map((r) => ({
+            ...{ ...structuredClone(r), id: id("run"), threadId: made.thread.id, workspaceId: to },
+            review: r.review === "none" ? ("none" as const) : ("elsewhere" as const),
+          })),
+      );
+      const { id: source, title, workspaceId: place } = from.thread;
+      made.copiedFrom = { threadId: source, workspaceId: place, title };
+      changed(made.thread.id);
+      return made.thread;
     },
     thread_move: ({ threadId, workspaceId }) =>
       Object.assign(entryOf(threadId).thread, { workspaceId, temporary: false }),

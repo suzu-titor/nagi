@@ -15,13 +15,11 @@ import {
   showToast,
 } from "../../ui";
 import { apps, setShown } from "../apps";
-import { conversation, newThread } from "../conversation";
 import { NewTab } from "../newtab";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { EdgeRail } from "./EdgeRail";
 import { LAYOUTS } from "./layouts";
-import { askMove, canMove } from "./move";
 import { goToLayout, previewProposal, showPage } from "./navigate";
 import {
   canSplit,
@@ -39,6 +37,7 @@ import { Sidebar } from "./Sidebar";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 import { TabStrip } from "./TabList";
+import { TalkHead } from "./TalkHead";
 import { Toolbar } from "./Toolbar";
 import { tabTitle } from "./tab-title";
 import type { ShellPanes } from "./types";
@@ -154,7 +153,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   const showSplit = () => splitOn() && !narrow() && canSplit(documentLength());
   const split = () => fitSplit(documentLength(), panels().split);
 
-  const conversationTitle = () => conversation.open?.thread.title ?? "New conversation";
   /** The page a question would be about, if one is on screen. */
   const pageId = () => (props.shell.url() === NEW_TAB ? null : focusedTabId());
 
@@ -273,18 +271,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     ];
     openMenu(e.currentTarget, "More", items, "end");
   };
-
-  /** Only a conversation without a project has somewhere to go. */
-  const talkMenu = (e: MouseEvent & { currentTarget: HTMLElement }) =>
-    openMenu(
-      e.currentTarget,
-      "This conversation",
-      [
-        { label: "Move to a project…", icon: "folder", onSelect: () => askMove() },
-        { label: "Continue in Build", icon: "build", onSelect: props.shell.page.continueInBuild },
-      ],
-      "end",
-    );
 
   const BrowserView = (p: { id: string | null }) => (
     <Show when={(p.id && (runtime[p.id]?.url ?? tabs.find((t) => t.id === p.id)?.url)) || NEW_TAB}>
@@ -493,27 +479,11 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
           onKeyDown={onPanelKey}
         >
           <Show when={rightPanel() === "agent"}>
-            <header class="sh-panel-bar" data-talk>
-              <h2 title={conversationTitle()}>{conversationTitle()}</h2>
-              <IconButton
-                icon="plus"
-                label="New conversation"
-                onClick={() =>
-                  void attempt("Couldn't start a conversation", newThread).then(props.shell.askNagi)
-                }
-              />
-              <Show when={canMove()}>
-                <IconButton
-                  icon="more"
-                  label="More for this conversation"
-                  aria-haspopup="menu"
-                  onClick={talkMenu}
-                />
-              </Show>
-              <Show when={!narrow()}>
-                <IconButton icon="close" size={14} label="Close Ask Nagi" onClick={closePanel} />
-              </Show>
-            </header>
+            <TalkHead
+              shell={props.shell}
+              narrow={narrow()}
+              onClose={narrow() ? undefined : closePanel}
+            />
           </Show>
           <div class="sh-panel-body">
             <Keep when={rightPanel() === "notebook"}>

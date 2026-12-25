@@ -48,7 +48,15 @@ const lights = project("lights", "Pier lights", "/projects/lights");
 const browsing = project("browsing", "Browsing", null);
 
 const thread = (id: string, workspaceId: string, title: string) =>
-  ({ id, workspaceId, title, state: null, reviewOpen: false, activeAt: 1 }) as ThreadSummary;
+  ({
+    id,
+    workspaceId,
+    title,
+    origin: "build",
+    state: null,
+    reviewOpen: false,
+    activeAt: 1,
+  }) as ThreadSummary;
 const threads = [
   thread("t1", "harbour", "Show sill times"),
   thread("t2", "harbour", "Print the week"),

@@ -1,6 +1,7 @@
 import { reconcile } from "solid-js/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageCapture, Tab, TabRuntime, Workspace } from "../../lib/contracts";
+import { defaultSession } from "../../lib/session";
 
 type Page = Partial<PageCapture> & { texts?: string[]; url?: string; title?: string };
 const core = vi.hoisted(() => ({
@@ -94,8 +95,8 @@ beforeEach(async () => {
   setWorkspace(project("w1", "Harbour"));
   setTabs(reconcile([tab("a"), tab("b"), tab("c")]));
   setRuntime(reconcile({ a: live("a"), b: live("b"), c: live("c") }));
-  setSession({ activeTabId: "a", splitTabId: null, threadId: null });
-  await state.newThread();
+  setSession({ activeTabId: "a", splitTabId: null, talks: defaultSession().talks });
+  await state.showWorkspace();
   core.reads.length = 0;
 });
 
