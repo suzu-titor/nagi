@@ -119,6 +119,8 @@ function measure() {
     beside: seen(".sh .sb").map(box),
     below: seen(".sh-switcher > *").map(box),
     pages: seen(".browser-pane").map((el) => ({ at: box(el), sheet: box(el.closest(".sheet")) })),
+    names: seen(".bw-title").map((el) => box(el).left + px(6)),
+    talks: seen(".bw-talk").map((el) => box(el).left + px(24)),
     chrome: getComputedStyle(document.documentElement).getPropertyValue("--chrome").trim(),
   };
 }
@@ -158,6 +160,18 @@ function checkSheets(seen, dpr, radius) {
       if (Math.abs(gap - wanted) > 1) wrong.push(`${name}: ${gap}px to the ${kind} at the ${side}`);
     }
     if (radii.some((r) => r !== radius)) wrong.push(`${name}: corners of ${radii.join(", ")}`);
+  }
+  for (const at of seen.beside) {
+    for (const side of ["left", "right"]) {
+      const { kind, gap } = gapAt(side, at, seen);
+      if (kind === "sidebar" || Math.abs(gap - Math.round(DESK * dpr)) <= 1) continue;
+      wrong.push(`the sidebar: ${gap}px to the ${kind} at the ${side}`);
+    }
+  }
+  // The conversation's name stands on the line of the words below it.
+  for (const [i, name] of seen.names.entries()) {
+    const off = name - seen.talks[i];
+    if (Math.abs(off) > 1) wrong.push(`the conversation's name: ${off}px off its sheet's words`);
   }
   assert.deepEqual(wrong, [], JSON.stringify(seen.sheets));
 }

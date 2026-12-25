@@ -339,16 +339,18 @@
   /* Back stands on the line of the sidebar's words. */
   margin-right: 16px;
 }
-/* A sidebar beside the rail keeps clear of it. */
+/* A sidebar beside the rail keeps clear of it, in every workspace. */
 .sh[data-sidebar="left"]
-  .ap-rail[data-side="left"]
-  + .sh-layout
+  .sh-frame:not(:has(> .ap-panel))
+  > .ap-rail[data-side="left"]
+  ~ .sh-layout
   :is(.sh-body, .bw-row)
   > .sb:first-child {
   margin-left: var(--desk);
 }
 .sh[data-sidebar="right"]
-  .sh-layout:has(+ .ap-rail[data-side="right"])
+  .sh-frame:not(:has(> .ap-panel))
+  > .sh-layout:has(~ .ap-rail[data-side="right"])
   :is(.sh-body, .bw-row)
   > .sb:first-child {
   margin-right: var(--desk);

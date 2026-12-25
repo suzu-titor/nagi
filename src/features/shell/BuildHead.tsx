@@ -98,8 +98,8 @@ export function BuildHead(props: {
   /** Set when the row of tools would not fit. */
   compact: boolean;
   narrow: boolean;
-  /** The sidebar's width when it stands at the start, so the name begins over its sheet. */
-  beside: number;
+  /** Where the conversation's sheet begins, so its name stands over it. */
+  sheet: number;
   waiting: number;
   git: GitSummary | null;
   onBack: () => void;
@@ -233,7 +233,7 @@ export function BuildHead(props: {
   );
 
   return (
-    <header class="bw-head" data-region="toolbar" style={{ "--beside": `${props.beside}px` }}>
+    <header class="bw-head" data-region="toolbar" style={{ "--sheet": `${props.sheet}px` }}>
       <Show when={!props.narrow && !mirrored()}>
         <RailButton />
       </Show>

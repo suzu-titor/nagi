@@ -30,18 +30,15 @@
   /* The same line of buttons as the bar in Browse. */
   padding: 0 calc(var(--caption-room) + 8px) 0 9px;
 }
-/* Carries the name past the sidebar, and is the first to give way. */
+/* Carries the name to the line of the words on the sheet below, and is the first to give way. */
 .bw-lead {
-  --before: var(--desk);
-  flex: 0 1000 calc(var(--before) + var(--beside) + var(--desk) - 9px - var(--control) - 8px);
+  --before: 9px;
+  /* 24px into the sheet, less the bar's own gap and the name's padding. */
+  flex: 0 1000 max(0px, calc(var(--sheet) + 24px - 6px - 8px - var(--before)));
   min-width: 0;
 }
-.sh-frame:has(> .ap-rail[data-side="left"]) .bw-lead {
-  --before: calc(var(--ap-rail) + var(--desk));
-}
-.bw-head:not(:has([aria-expanded="true"])) .bw-lead,
-.bw[data-narrow] .bw-lead {
-  flex-basis: 0;
+.bw-head > .ui-icon-button + .bw-lead {
+  --before: calc(9px + var(--control) + 8px);
 }
 .bw-name {
   flex: 1;

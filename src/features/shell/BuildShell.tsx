@@ -2,6 +2,8 @@ import { createEffect, Show } from "solid-js";
 import { saveSession, session } from "../../lib/app-state";
 import { defaultSession } from "../../lib/session";
 import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useAppear } from "../../ui";
+import { apps, dockWidth } from "../apps";
+import { RAIL } from "../apps/model";
 import { createGitSummary } from "../build";
 import { conversation, focusComposer, threadId } from "../conversation";
 import { look } from "../themes/appearance";
@@ -58,6 +60,13 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
       ? 0
       : fitColumns(size().width, panels().rail, 0).rail;
   const area = () => size().width - (rail() ? rail() + GUTTER : 0);
+  /** Where the first sheet begins, for the name in the bar above it. */
+  const sheetAt = () => {
+    const start = apps().side === "left" ? dockWidth(frame().width) - GUTTER : GUTTER;
+    if (mirrored() || !rail()) return start;
+    // A sidebar keeps clear of a bare rail, where a sheet would touch it.
+    return start + (start === RAIL ? GUTTER : 0) + rail() + GUTTER;
+  };
   const single = () => narrow() || area() < SINGLE_SURFACE;
 
   /** The tool has taken the conversation's place. */
@@ -145,7 +154,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
           narrow={narrow()}
           covered={covered()}
           compact={frame().width < (covered() ? TOOL_ROW_COVERED : TOOL_ROW) * look().textSize}
-          beside={mirrored() ? 0 : rail()}
+          sheet={sheetAt()}
           waiting={waiting()}
           git={git()}
           onBack={back}
