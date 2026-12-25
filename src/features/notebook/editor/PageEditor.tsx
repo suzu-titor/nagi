@@ -11,6 +11,7 @@ import { drawSelection, EditorView, keymap, placeholder, tooltips } from "@codem
 import { createComputed, createEffect, on, onCleanup, onMount, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import type { ContextAttachment, Note, PageSource } from "../../../lib/contracts";
+import { comboFromEvent, shortcutFor } from "../../shell/shortcuts";
 import { adoptRuns, openAsks, partOf, setFound, settle, startAsk } from "../asks";
 import { setEditorLink } from "../editor-link";
 import { PageProposal } from "../PageProposal";
@@ -66,13 +67,20 @@ const extensions: Extension = [
   menus,
   selectionBar,
   drawSelection(),
-  Prec.high(
+  Prec.high([
+    // The keys for asking are the person's to choose, so they are read as they are pressed.
+    EditorView.domEventHandlers({
+      keydown(event, view) {
+        if (shortcutFor(comboFromEvent(event)) !== "ask") return false;
+        event.preventDefault();
+        return askHere(view);
+      },
+    }),
     keymap.of([
-      { key: "Mod-j", run: askHere, preventDefault: true },
       { key: "Mod-Enter", run: openAtCaret },
       { key: "Escape", run: (view) => closeBar(view) || !!hostOf(view)?.escape() },
     ]),
-  ),
+  ]),
   keymap.of([...defaultKeymap, ...historyKeymap]),
   EditorView.lineWrapping,
   EditorView.contentAttributes.of({ "aria-label": "Page text", spellcheck: "true" }),

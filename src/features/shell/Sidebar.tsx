@@ -16,6 +16,7 @@ import { LAYOUTS } from "./layouts";
 import { ProjectHead } from "./ProjectHead";
 import { moveTab, sortTabs, targetIndex } from "./reorder";
 import { SiteDialog, type SiteEdit, SiteMark } from "./SiteDialog";
+import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 import { tabTitle } from "./tab-title";
 import type { ShellActions } from "./types";
@@ -155,7 +156,7 @@ function TabList(props: { onSelect: (id: string) => void; actions: ShellActions 
         onSelect: () => move(tab, 1),
       },
       "separator",
-      { label: "Close tab", icon: "close", hint: "Ctrl+W", onSelect: () => close(tab) },
+      { label: "Close tab", icon: "close", hint: keysOf("closeTab"), onSelect: () => close(tab) },
     ];
     openMenu(at, tabTitle(tab), items);
   };
@@ -283,7 +284,7 @@ export function Sidebar(props: {
             <IconButton
               icon="plus"
               label="New tab"
-              keys="Ctrl+T"
+              keys={keysOf("newTab")}
               onClick={() => props.onNewTab()}
             />
           }

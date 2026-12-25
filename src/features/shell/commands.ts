@@ -6,11 +6,13 @@ import { runtime, session, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
 import type { Command } from "../../ui";
 import { conversation, newThread, openThread } from "../conversation";
+import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
 import { attempt, bookmarks, patchPanels } from "./data";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
+import { keysOf } from "./shortcuts";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
@@ -37,8 +39,11 @@ const tabCommands: Source = (shell) =>
   }));
 
 const pageCommands: Source = (shell) => [
-  action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: "Ctrl+T" }),
-  action("reopen", "Reopen closed tab", shell.reopenTab, { icon: "reload", keys: "Ctrl+Shift+T" }),
+  action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: keysOf("newTab") }),
+  action("reopen", "Reopen closed tab", shell.reopenTab, {
+    icon: "reload",
+    keys: keysOf("reopenTab"),
+  }),
   ...(shell.building()
     ? []
     : [
@@ -46,7 +51,7 @@ const pageCommands: Source = (shell) => [
           "split",
           shell.split.isOn() ? "Close split view" : "Split view",
           () => shell.split.toggle(),
-          { icon: "split", keys: "Ctrl+\\" },
+          { icon: "split", keys: keysOf("split") },
         ),
       ]),
 ];
@@ -102,7 +107,7 @@ const surfaceCommands: Source = (shell) => {
 };
 
 const conversationCommands: Source = (shell) => [
-  action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: "Ctrl+J" }),
+  action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: keysOf("ask") }),
   ...(shell.building()
     ? []
     : [action("continue", "Continue in Build", shell.page.continueInBuild, { icon: "build" })]),
@@ -134,9 +139,19 @@ const appCommands: Source = (shell) => [
   ),
   action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
     icon: "rail",
-    keys: shell.building() ? "Ctrl+B" : undefined,
+    keys: shell.building() ? keysOf("rail") : undefined,
   }),
-  action("settings", "Settings", shell.openSettings, { icon: "settings" }),
+  action("settings", "Settings", shell.openSettings, {
+    icon: "settings",
+    keys: keysOf("settings"),
+  }),
+  action("history", "Open history", () => openSettings("privacy", "history"), {
+    icon: "file",
+    keys: keysOf("history"),
+  }),
+  action("downloads", "Show downloads", () => openSettings("general", "downloads"), {
+    icon: "download",
+  }),
 ];
 
 const projectCommands: Source = (shell) => [
