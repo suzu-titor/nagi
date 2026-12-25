@@ -118,6 +118,8 @@ export function PageProposal(props: {
       };
       scroller?.addEventListener("wheel", stop, { passive: true });
       scroller?.addEventListener("pointerdown", stop, { passive: true });
+      // Someone who writes on while the reply grows stays where they write.
+      scroller?.addEventListener("keydown", stop);
       const sizes =
         typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => bringIn()) : null;
       sizes?.observe(root);
@@ -127,6 +129,7 @@ export function PageProposal(props: {
         sizes?.disconnect();
         scroller?.removeEventListener("wheel", stop);
         scroller?.removeEventListener("pointerdown", stop);
+        scroller?.removeEventListener("keydown", stop);
       });
     });
     createEffect(() => {
