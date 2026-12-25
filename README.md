@@ -1,40 +1,53 @@
 # nagi
 
-A quiet, local-first desktop browser and workspace for Windows 11. Opening a
-project brings back its browser tabs, notes, research, code, agent conversations
-and live preview in one window.
+A calm browser for Windows 11 that keeps your work together. Open a project and
+its tabs, notes, research, code and conversations are back where you left them,
+in one quiet window.
 
-![Nagi start screen with a living night sky](docs/screenshots/start-sky.png)
+![The start screen at night, with a full moon over a bank of clouds](docs/screenshots/start-sky.png)
 
-## What is inside
+The sky on the start screen is the sky outside: it turns to dusk and night with
+your clock, and if you choose a place it rains and snows when it does there.
 
-- **Browse:** Native WebView2 tabs on the left, right or top, an independent
-  side rail for web apps, split view, per-site zoom, find in page, unified
-  menus, and a built-in ad and tracker blocker.
-- **Research:** Start from a question with open tabs, local files or notebooks,
-  highlight passages with citations, and keep recent notebooks with live page
-  previews on the Research home.
-- **Build:** Run Claude Code or Grok against an isolated Git worktree copy of
-  your project with explicit permission prompts, diff review, partial accept,
-  terminal, editor and live preview.
-- **Separate histories by mode:** Browse, Research and Build each keep their
-  own conversation history, last active thread, drafts and provider settings,
-  with explicit actions to continue, copy, move or promote between modes.
-- **Calm, adaptable shell:** Neutral light, dark and custom themes, a living
-  start-screen sky that follows time of day and chosen-place weather, and a
-  limited-time seasonal holiday theme.
+## Browse
 
-### Browse and Ask
+![An article with a question about it beside the page, answered with numbered sources](docs/screenshots/browse.png)
 
-![Nagi Browse workspace with an article and Ask Nagi side panel](docs/screenshots/browse.png)
+- **Ask about the page.** The answer cites the passages it used, and a click takes
+  you to them. You see what will be sent before it goes, and you can take it off.
+- **Ads and trackers are blocked** from the first start, in Nagi itself and not in
+  an extension. Turn it off for a site from the shield in the address field.
+- **Your layout.** Tabs left, right or on top, apps in a rail on either side, two
+  pages side by side, and themes you can make and share as plain files.
+- Find on a page, a zoom for each site, downloads, history, and a new tab page of
+  your own.
 
-### Research
+## Research
 
-![Nagi Research home with prompt composer and Recent notebooks](docs/screenshots/research.png)
+![The home of Research, with a question field and three notebooks lying open beside their covers](docs/screenshots/research.png)
 
-### Build
+Start from a question. Collect pages, PDFs and files, highlight what matters, ask
+across all of it, and keep the answers in notebooks with their sources.
 
-![Nagi Build workspace](docs/screenshots/build.png)
+## Build
+
+![A finished change waiting to be added to the project, with its lines shown](docs/screenshots/build.png)
+
+Hand a task to Claude Code or Grok. It works in a copy of your project, asks before
+it runs commands, and nothing reaches your files until you add it. Files, an editor,
+a terminal, changes and a live preview are in the same window.
+
+Browse, Research and Build each keep their own conversations. Moving one to another
+place is always your choice, and looking at one never lets it change code.
+
+## What stays on your computer
+
+Everything Nagi keeps is in your Windows profile. It has no account, no server
+and no telemetry of its own. A page is only sent to an assistant when your question is about it, or
+when you choose to send pages with every question, and it goes through the assistant
+you already use. Nagi itself asks only for two things: filter lists for the ad blocker,
+and the weather if you chose a place. Suggestions as you type come from your own history.
+[The security notes](docs/SECURITY.md) say what is and is not protected.
 
 ## Run it
 
@@ -50,8 +63,8 @@ pnpm dev
 installer in `src-tauri/target/release/bundle/nsis`. The installer is not signed,
 so Windows warns before it runs.
 
-See [the architecture notes](docs/ARCHITECTURE.md) for how it fits together, and
-[the security notes](docs/SECURITY.md) for what is and is not protected.
+[The architecture notes](docs/ARCHITECTURE.md) say how it fits together, and
+[CONTRIBUTING.md](CONTRIBUTING.md) how to work on it.
 
 ## Try it with a sample
 
@@ -100,6 +113,8 @@ the first start after a reboot will be slower.
 - An agent's copy leaves out ignored files (including installed dependencies),
   submodule contents, and new files that are locked, over 5 MB or look like
   secrets, such as `.env` or `credentials.json`.
+- The ad blocker hides and blocks by public lists. A site that sends its ads from its
+  own address can still show some.
 - Asking questions needs Claude Code or Grok, and leading helpers needs Claude
   Code. Codex can only run builds. It runs commands in a sandbox of its own
   without asking you first, and has not been tested against the real service.

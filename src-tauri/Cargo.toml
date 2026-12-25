@@ -1,6 +1,6 @@
 [package]
 name = "nagi"
-version = "0.3.0"
+version = "0.4.0"
 description = "A quiet, local-first desktop workspace for people who build things"
 edition = "2021"
 rust-version = "1.92"

@@ -84,15 +84,16 @@ agent. This page says what keeps them apart, and what does not.
   `adblock` crate. A small list written for Nagi ships with the program, so the
   first start still blocks when there is no network. Fuller lists are fetched
   later from their official addresses, at most once a day, or when you choose
-  Update now:
+  Update now, and never while blocking is off:
   - EasyList and EasyPrivacy from `easylist.to`
   - uBlock Origin's own filters from `raw.githubusercontent.com/uBlockOrigin/uAssets`
   - Peter Lowe's list from `pgl.yoyo.org`
-    Those requests carry no cookies, no page address, and nothing about you or
-    the pages you open. Nagi asks only those hosts. `$redirect` uses Nagi's own
-    MIT stubs. Brave's `adblock-resources` files are not fetched yet. Sign-in
-    pages of Google, Microsoft and Apple, and payment pages of PayPal and
-    Stripe, stay open.
+
+  Those requests carry no cookies, no page address, and nothing about you or
+  the pages you open. Nagi asks only those hosts. `$redirect` uses Nagi's own
+  MIT stubs. Brave's `adblock-resources` files are not fetched yet. Sign-in
+  pages of Google, Microsoft and Apple, and payment pages of PayPal and
+  Stripe, stay open.
 - **Weather and the start screen's sky** ask Open-Meteo only when you choose a
   place: place search sends the name you type, and the forecast request sends
   those coordinates, your chosen units, `timezone=auto`, and requests current
