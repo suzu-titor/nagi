@@ -651,7 +651,6 @@
   background: var(--ground);
 }
 .gr[data-sky] {
-  --ink: var(--page-ink);
   color: var(--ink);
   background: var(--page);
 }
@@ -662,33 +661,6 @@
   position: absolute;
   inset: 0 0 auto;
   height: var(--sky-height);
-  overflow: hidden;
-  background: var(--sky);
-}
-/* Paper grain, which also keeps the long gradient from banding. */
-.gr-sky::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: url("../../../assets/sky/grain.png");
-  mask-image: linear-gradient(#000 60%, transparent);
-}
-.gr:not([data-sky]) .gr-sky {
-  display: none;
-}
-.gr-sky img {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  /* Twice as wide as tall, anchored to the corner at any window size. */
-  height: min(100%, 52vw);
-}
-.gr-dusk,
-:root[data-theme="dark"] .gr-day {
-  display: none;
-}
-:root[data-theme="dark"] .gr-dusk {
-  display: block;
 }
 /* A strip to drag the window by, which stays at the top and fills in once the page scrolls. */
 .gr-drag {
@@ -750,6 +722,9 @@
   min-height: calc(var(--sky-height) - 90px - 72px);
   max-width: 520px;
 }
+.gr-hello:has(.sky-sprig) {
+  max-width: 680px;
+}
 .gr[data-first] .gr-hello {
   min-height: 0;
   margin-top: 21vh;
@@ -782,6 +757,25 @@
 /* Made for the sky. On plain grey it is a button like any other. */
 .gr[data-sky] .gr-buttons [data-kind="plain"] {
   background: var(--page-field);
+}
+.gr h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+.gr-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+}
+.gr-hello .gr-offer {
+  margin-top: 16px;
+  font-size: var(--text-m);
+}
+.gr-offer span {
+  margin-right: 6px;
 }
 .gr-lists {
   display: grid;
@@ -884,12 +878,6 @@
   }
   .gr h1 {
     font-size: 56px;
-  }
-  .gr-sky img {
-    top: 6%;
-    bottom: auto;
-    height: min(47%, 204px);
-    mask-image: linear-gradient(90deg, transparent 50%, #000 62%);
   }
   .gr-lists {
     grid-template-columns: minmax(0, 1fr);

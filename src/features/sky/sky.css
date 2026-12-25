@@ -1,0 +1,259 @@
+/* The painted sky. Colours come from palette.ts, so none are written here but its lamp. */
+.sky,
+.sky-wash,
+.sky-stars,
+.sky-glow,
+.sky-flash,
+.sky-fall,
+.sky-grain {
+  position: absolute;
+  inset: 0;
+}
+.sky {
+  overflow: hidden;
+  /* It paints itself and never moves what is around it. */
+  contain: strict;
+}
+.sky canvas {
+  pointer-events: none;
+}
+.sky-stars,
+.sky-fall {
+  width: 100%;
+  height: 100%;
+}
+.sky-moon {
+  position: absolute;
+  left: var(--sky-moon-x);
+  top: var(--sky-moon-y);
+  width: 58px;
+  height: 58px;
+}
+.sky-moon::before {
+  content: "";
+  position: absolute;
+  inset: -110px;
+  background: radial-gradient(
+    closest-side,
+    rgb(198 210 236 / 0.16),
+    rgb(170 188 224 / 0.05) 48%,
+    transparent
+  );
+}
+.sky-moon canvas {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sky-glow {
+  opacity: var(--sky-glow-on);
+  background: radial-gradient(ellipse 62% 70% at 86% 96%, var(--sky-glow), transparent 72%);
+  mask-image: linear-gradient(#000 78%, transparent);
+}
+/* Clouds thin out behind the words, which are at the lower left. */
+.sky-over {
+  position: absolute;
+  inset: 0;
+  mask-image: radial-gradient(
+    ellipse 62% 66% at 20% 72%,
+    rgb(0 0 0 / 0.3) 34%,
+    rgb(0 0 0 / 0.62) 66%,
+    #000 100%
+  );
+}
+.sky[data-hushed] .sky-over {
+  opacity: 0.6;
+  mask-image: none;
+}
+/* Twice as wide as it needs to be, so it can go round without a seam. */
+.sky-deck {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max(200%, 3200px);
+  height: 92%;
+  mask-image: linear-gradient(#000 62%, transparent 98%);
+}
+/* Twice as wide as tall, anchored to the corner at any window size. */
+.sky-bank {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  height: min(100%, 52vw);
+  aspect-ratio: 2;
+}
+/* Light words lose a pale wisp behind them, so there it fades. */
+.sky[data-tone="dark"] .sky-bank {
+  mask-image: linear-gradient(90deg, transparent 22%, #000 52%);
+}
+.sky[data-hushed] .sky-bank {
+  opacity: 0.8;
+}
+/* Under a closed sky the bank is one more shape in the grey. */
+.sky:is(
+    [data-kind="overcast"],
+    [data-kind="rain"],
+    [data-kind="heavy"],
+    [data-kind="snow"],
+    [data-kind="thunder"]
+  )
+  .sky-bank {
+  opacity: 0.72;
+}
+.sky[data-kind="fog"] .sky-bank {
+  opacity: 0.55;
+}
+/* Fog lies low and wide. */
+.sky[data-kind="fog"] .sky-deck {
+  top: 8%;
+  height: 92%;
+  width: max(300%, 5200px);
+  mask-image: linear-gradient(transparent, #000 40%, #000 55%, transparent 96%);
+}
+.sky-flash {
+  opacity: 0;
+  background: radial-gradient(
+    ellipse 34% 58% at var(--at, 80%) 52%,
+    rgb(233 238 255 / 0.9),
+    rgb(206 216 246 / 0.34) 46%,
+    transparent 76%
+  );
+  mix-blend-mode: soft-light;
+}
+/* Paper grain, which also keeps the long gradient from banding. */
+.sky-grain {
+  background: url("../../../assets/sky/grain.png");
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+
+/* Christmas --------------------------------------------------------- */
+.sky-ground,
+.sky-hill {
+  position: absolute;
+  inset: auto 0 0;
+  height: 76px;
+}
+.sky-hill {
+  width: 100%;
+}
+.sky-near {
+  fill: var(--sky-page);
+}
+.sky-far {
+  fill: color-mix(in srgb, var(--sky-page) 72%, #8fa6ad);
+}
+.sky-ground[data-tone="dark"] .sky-far {
+  fill: color-mix(in srgb, var(--sky-page) 62%, #6a8593);
+}
+.sky-house {
+  position: absolute;
+  right: 13%;
+  bottom: 9px;
+}
+.sky-fir {
+  fill: #2f5143;
+}
+.sky-wall {
+  fill: #7a3035;
+}
+.sky-chimney {
+  fill: #5d4a43;
+}
+.sky-roof {
+  fill: #fbfaf5;
+}
+.sky-pane {
+  fill: #35454a;
+}
+.sky-bar {
+  fill: none;
+  stroke: #f3eadb;
+  stroke-width: 0.9;
+}
+.sky-lamp {
+  opacity: 0;
+}
+.sky-ground[data-lit] .sky-pane {
+  fill: #ffc766;
+}
+.sky-ground[data-lit] .sky-bar {
+  stroke: #8a4a2a;
+}
+.sky-ground[data-lit] .sky-lamp {
+  opacity: 1;
+}
+.sky-ground[data-tone="dark"] {
+  & .sky-fir {
+    fill: #0b1a16;
+  }
+  & .sky-wall {
+    fill: #35191f;
+  }
+  & .sky-chimney {
+    fill: #241d1f;
+  }
+  & .sky-roof {
+    fill: #8fa3a8;
+  }
+}
+.sky-sprig {
+  --sprig-stem: #6b4a33;
+  --sprig-needle: #2b5a45;
+  --sprig-berry: #a3243c;
+  flex: none;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+}
+.gr[data-sky="dark"] .sky-sprig {
+  --sprig-stem: #a98a6c;
+  --sprig-needle: #86b397;
+  --sprig-berry: #d9566a;
+}
+.sky-stem {
+  stroke: var(--sprig-stem);
+  stroke-width: 1.7;
+}
+.sky-needles {
+  stroke: var(--sprig-needle);
+  stroke-width: 1.5;
+}
+.sky-berries {
+  fill: var(--sprig-berry);
+}
+.sky-shine {
+  stroke: rgb(255 255 255 / 0.75);
+  stroke-width: 1.1;
+}
+
+/* The window's own buttons lie on the sky, whatever the theme of the window. */
+:root[data-over-sky="dark"] .ui-caption {
+  --ink: #f0efeb;
+  --ink-3: rgb(240 239 235 / 0.78);
+  --hover: rgb(255 255 255 / 0.12);
+  --press: rgb(255 255 255 / 0.2);
+}
+:root[data-over-sky="light"] .ui-caption {
+  --ink: #141413;
+  --ink-3: rgb(20 20 19 / 0.86);
+  --hover: rgb(20 20 19 / 0.08);
+  --press: rgb(20 20 19 / 0.14);
+}
+
+@media (max-width: 980px) {
+  .gr .sky-bank {
+    top: 6%;
+    bottom: auto;
+    height: min(47%, 204px);
+    mask-image: linear-gradient(90deg, transparent 50%, #000 62%);
+  }
+  .sky-house {
+    right: 5%;
+  }
+}
+@media (forced-colors: active) {
+  .sky {
+    display: none;
+  }
+}

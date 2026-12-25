@@ -2,6 +2,7 @@
 import { Show } from "solid-js";
 import type { Backdrop } from "../../lib/prefs/newtab";
 import type { Theme } from "../../lib/theme";
+import { type LiveSky, Sky, underWords } from "../sky";
 import { brightened, css, type Paint, paint, samples } from "./backdrop";
 import { usePicture } from "./picture";
 
@@ -30,13 +31,27 @@ export function painted(backdrop: Backdrop, theme: Theme): Painted {
   return { ...paint(samples(shown)), background: css(shown, angle) };
 }
 
-export function BackdropLayer(props: { backdrop: Backdrop; painted: Painted }) {
+/** The living sky, with every word of the page on it. */
+export function overSky(live: LiveSky): Painted {
+  const paint = live.paint();
+  return {
+    background: "transparent",
+    ink: paint.ink,
+    shade: null,
+    under: underWords(paint, live.scene().cover),
+  };
+}
+
+export function BackdropLayer(props: { backdrop: Backdrop; painted: Painted; sky: LiveSky }) {
   const picture = usePicture(() =>
     props.backdrop.kind === "picture" ? props.backdrop.picture : null,
   );
   return (
     <div class="nt-backdrop" aria-hidden="true">
       <div class="nt-wall" style={{ background: props.painted.background }} />
+      <Show when={props.backdrop.kind === "sky"}>
+        <Sky live={props.sky} hushed />
+      </Show>
       <Show when={picture()}>
         {(url) => (
           <div

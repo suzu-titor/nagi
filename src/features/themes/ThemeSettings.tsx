@@ -4,6 +4,7 @@ import type { Theme } from "../../lib/theme";
 import { Button, Segmented } from "../../ui";
 import { Group, Row } from "../settings/parts";
 import { saveSettings } from "../shell/data";
+import { inSeason, isFestive } from "../sky/season";
 import { chosenTheme, look, mode, shownTheme } from "./appearance";
 import {
   chooseTheme,
@@ -17,7 +18,7 @@ import {
   saveTheme,
 } from "./library";
 import { Picker } from "./Picker";
-import { allThemes, themeFor } from "./presets";
+import { allThemes, HOLIDAY, themeFor } from "./presets";
 import { ThemeEditor } from "./ThemeEditor";
 import { WindowPreview } from "./WindowPreview";
 import "./themes.css";
@@ -35,12 +36,17 @@ function Side(props: { base: Theme["base"] }) {
     if (follows()) return `When Windows is ${props.base}`;
     return props.base === "light" ? "Light themes" : "Dark themes";
   };
-  const themes = () => allThemes(customThemes()).filter((t) => t.base === props.base);
   const chosen = () =>
     themeFor(
       props.base,
       props.base === "dark" ? look().darkTheme : look().lightTheme,
       customThemes(),
+    );
+  // One for the holidays stays in the row of whoever wears it, once its season is over.
+  const themes = () =>
+    allThemes(customThemes()).filter(
+      (t) =>
+        t.base === props.base && (!isFestive(t) || (!inSeason(Date.now()) && t.id === chosen().id)),
     );
   // With Light or Dark fixed, the other side's choice is kept but not worn.
   const worn = () => mode() === props.base;
@@ -53,6 +59,33 @@ function Side(props: { base: Theme["base"] }) {
         chosen={(t) => t.id === chosen().id}
         choose={(t) => void chooseTheme(t)}
         name={(t) => t.name}
+      >
+        {(theme) => (
+          <>
+            <WindowPreview theme={theme} look={look()} />
+            <span class="th-label">{theme.name}</span>
+          </>
+        )}
+      </Picker>
+    </Row>
+  );
+}
+
+/** The two Christmas themes, for as long as they are offered. */
+function Holidays() {
+  const wears = (theme: Theme) =>
+    (theme.base === "dark" ? look().darkTheme : look().lightTheme) === theme.id;
+  return (
+    <Row label="For the holidays, until 6 January" also="theme christmas winter snow" wide>
+      <Picker
+        label="For the holidays"
+        class="th-themes"
+        items={HOLIDAY}
+        chosen={(t) => t.id === chosenTheme().id}
+        choose={(t) => void chooseTheme(t)}
+        name={(t) =>
+          wears(t) && t.base !== mode() ? `${t.name}, worn when it is ${t.base}` : t.name
+        }
       >
         {(theme) => (
           <>
@@ -100,6 +133,9 @@ export function ThemeSettings() {
         />
       </Row>
       <WindowPreview theme={shownTheme()} look={look()} words />
+      <Show when={inSeason(Date.now())}>
+        <Holidays />
+      </Show>
       <Side base="light" />
       <Side base="dark" />
       <Show when={customThemes().length}>

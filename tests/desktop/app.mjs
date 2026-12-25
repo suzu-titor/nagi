@@ -98,9 +98,10 @@ export function powershell(args) {
 }
 
 /** Moves, photographs or closes the window of one process. */
-async function windowDo(pid, action, out) {
+async function windowDo(pid, action, out, size) {
   const args = ["-File", windowScript, "-ProcessId", String(pid), "-Do", action];
   if (out) args.push("-Out", out);
+  if (size) args.push("-Width", String(size[0]), "-Height", String(size[1]));
   await powershell(args).catch((error) => {
     throw new Error(`Window ${action} failed: ${error.message}`);
   });
@@ -268,6 +269,8 @@ export async function launch({
         return result.value;
       },
       pid: child.pid,
+      /** The window's size, in the pixels of an ordinary screen. */
+      resize: (width, height) => windowDo(child.pid, "back", null, [width, height]),
       screenshot: (file) => windowDo(child.pid, "shot", file),
       /** Closes the window as a person does, with WM_CLOSE. Returns the exit code. */
       async close() {

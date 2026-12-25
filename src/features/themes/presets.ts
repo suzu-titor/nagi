@@ -195,11 +195,59 @@ export const PRESETS: Theme[] = [
   }),
 ];
 
-export const BUILT_IN = new Set(PRESETS.map((t) => t.id));
+/**
+ * Two for the holidays: good card, pine, berries and candlelight. They are always here, so
+ * whoever wears one keeps it, and are offered only in season (features/sky/season.ts).
+ */
+export const HOLIDAY: Theme[] = [
+  // Card stock with a grey-green winter sky behind it, printed in berry.
+  theme(
+    "christmas-morning",
+    "Christmas Morning",
+    "light",
+    {
+      chrome: "#dce2d9",
+      sidebar: "#dce2d9",
+      surface: "#fbfbf6",
+      field: "#eef0e8",
+      raised: "#ffffff",
+      ink: "#1a2620",
+      accent: "#8c2338",
+      onAccent: "#fffaf3",
+      float: "#1f3a2f",
+      floatInk: "#f8f1e0",
+      page: "#f4f4ec",
+    },
+    ["#88a9b3", "#c0d2d1", "#f2e4c9"],
+  ),
+  // The same card after dark, with the candles lit and berries for what comes and goes.
+  theme(
+    "christmas-eve",
+    "Christmas Eve",
+    "dark",
+    {
+      chrome: "#14251d",
+      sidebar: "#14251d",
+      surface: "#101d17",
+      field: "#1b2e25",
+      raised: "#21362c",
+      ink: "#f2ede0",
+      accent: "#e6bd72",
+      onAccent: "#241803",
+      float: "#54202e",
+      floatInk: "#fbefe0",
+      page: "#152720",
+    },
+    ["#070f14", "#0f2522", "#1d3a30"],
+  ),
+];
+
+const OWN = [...PRESETS, ...HOLIDAY];
+export const BUILT_IN = new Set(OWN.map((t) => t.id));
 
 /** The person's themes after Nagi's. */
 export const allThemes = (custom: Theme[]): Theme[] => [
-  ...PRESETS,
+  ...OWN,
   ...custom.filter((t) => !BUILT_IN.has(t.id)),
 ];
 

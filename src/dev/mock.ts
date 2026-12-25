@@ -4,7 +4,9 @@
  * Lets `pnpm dev:ui` run in an ordinary browser with made-up data. main.tsx
  * loads it only when import.meta.env.DEV is true and Tauri is absent.
  *
- * Address options: ?state=first (no projects yet), ?theme=dark, ?greeting=plain,
+ * Address options: ?state=first (no projects yet), ?theme=dark, ?greeting=plain, time or day,
+ * ?now=2026-12-25T22:30 for the clock, ?weather=clear|cloudy|overcast|fog|rain|heavy|snow|thunder
+ * with ?wind=30 for the sky over a chosen place,
  * ?clock=1, and ?open=browse|research|build to start inside a project.
  * ?notebooks=none, ?research=none and ?threads=none start without them, ?asks=1 shows a helper
  * waiting for permission, and ?tool=files|editor|changes|terminal|preview opens
@@ -12,7 +14,7 @@
  * and dark, and ?tab=filled opens a new tab page with several widgets on it. ?tabs=top puts tabs along the top.
  * ?tabs=left|right and ?compact=1 arrange the sidebar, ?apps=, ?ask= and ?notebook= take a side,
  * ?small=1 makes tabs compact, ?panels=agent,notebook opens them, and ?face=stacked, or any other,
- * chooses the clock.
+ * chooses the clock. ?wall=sky puts the start screen's sky behind the new tab page.
  * mock-pages.ts lists the options for what is on a page.
  */
 import { emit } from "@tauri-apps/api/event";
@@ -29,10 +31,11 @@ import type {
   Workspace,
 } from "../lib/contracts";
 import { normalizeFrame } from "../lib/prefs/frame";
+import { greetingSky, SKY } from "../lib/prefs/sky";
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
-import { FILLED, newtabHandlers, withFace } from "./mock-newtab";
+import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
 import { researchHandlers } from "./mock-research";
@@ -143,9 +146,13 @@ let settings: Settings = {
       compactTabs: options.get("small") === "1",
     }),
   },
-  newTab: withFace(options.get("tab") === "filled" ? FILLED : SETTINGS.newTab, options.get("face")),
+  newTab: withSky(
+    withFace(options.get("tab") === "filled" ? FILLED : SETTINGS.newTab, options.get("face")),
+    options.get("wall") === "sky",
+  ),
   theme: options.get("theme") === "dark" ? "dark" : options.get("theme") ? "light" : "system",
-  greeting: options.get("greeting") === "plain" ? "plain" : "sky",
+  greeting: greetingSky(options.get("greeting")),
+  sky: { ...SKY, place: options.get("weather") ? HARBOUR : null },
   reduceTransparency: false,
   showClock: options.get("clock") === "1",
   searchUrl: "https://duckduckgo.com/?q=%s",

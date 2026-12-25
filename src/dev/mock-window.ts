@@ -8,6 +8,7 @@ export function windowHandlers(): Handlers {
   const say = () => void emit("frame:state", { ...state });
   return {
     frame_state: () => ({ ...state }),
+    frame_seen: () => true,
     frame_buttons: () => null,
     frame_menu: () => null,
     frame_end_page_fullscreen: () => null,

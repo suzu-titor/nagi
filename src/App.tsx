@@ -59,6 +59,7 @@ import {
   useNotices,
   useWindowFrame,
 } from "./features/shell";
+import { prepareSky } from "./features/sky";
 import { useAppearance } from "./features/themes/appearance";
 import {
   closeWorkspace,
@@ -250,6 +251,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
     });
     // Before the first screen, so the greeting does not flash past.
     await attempt("Couldn't pick up where you left off", () => startUp(actions));
+    if (!workspace()) await prepareSky();
     setReady(true);
     requestAnimationFrame(() => {
       void call("app_ready").catch(() => {});

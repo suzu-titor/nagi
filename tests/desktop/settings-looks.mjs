@@ -108,10 +108,10 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
 
     const sky = page().locator(".gr[data-sky]");
     for (const [name, count] of [
-      ["Plain grey", 0],
-      ["Sky", 1],
+      ["Plain", 0],
+      ["Follows the time", 1],
     ]) {
-      await ui.pick("Appearance", "Greeting background", name);
+      await ui.choose("Appearance", "Sky", name);
       await ui.closeSettings();
       await ui.command("close project");
       await page().locator(".gr").waitFor();

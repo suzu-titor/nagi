@@ -12,11 +12,13 @@ import {
   onCleanup,
   Show,
 } from "solid-js";
+import { isLight } from "../../lib/colour";
 import { Button, IconButton, reducedMotion } from "../../ui";
 import type { ShellController } from "../shell/controller";
 import { useSize } from "../shell/parts";
+import { useSky } from "../sky";
 import { shownTheme } from "../themes/appearance";
-import { BackdropLayer, painted } from "./BackdropLayer";
+import { BackdropLayer, overSky, painted } from "./BackdropLayer";
 import { INKS } from "./backdrop";
 import { Cell, type Editing } from "./Cell";
 import { Page } from "./context";
@@ -54,12 +56,16 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
   const tabId = () => props.tabId ?? undefined;
 
   const backdrop = () => layout().backdrop;
-  const kind = () => (backdrop().colors.length ? backdrop().kind : "theme");
-  const paint = createMemo(() => painted(backdrop(), shownTheme()));
+  const kind = () =>
+    backdrop().colors.length || backdrop().kind === "sky" ? backdrop().kind : "theme";
+  const sky = useSky(() => kind() === "sky", false);
+  const paint = createMemo(() =>
+    kind() === "sky" ? overSky(sky) : painted(backdrop(), shownTheme()),
+  );
   const ink = () => (kind() === "theme" ? "var(--backdrop-ink)" : paint().ink);
   const inverse = () => {
     if (kind() === "theme") return "var(--surface)";
-    return paint().ink === INKS.dark ? INKS.light : INKS.dark;
+    return isLight(paint().ink) ? INKS.dark : INKS.light;
   };
 
   /*
@@ -173,7 +179,7 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
         style={{ "--nt-ink": ink(), "--nt-inverse": inverse() }}
         onKeyDown={leave}
       >
-        <BackdropLayer backdrop={backdrop()} painted={paint()} />
+        <BackdropLayer backdrop={backdrop()} painted={paint()} sky={sky} />
         <div ref={scroller} class="nt-scroll">
           <div ref={wrap} class="nt-wrap">
             <Show

@@ -332,6 +332,7 @@ pub fn run() {
             // The window's frame.
             frame::frame_buttons,
             frame::frame_state,
+            frame::frame_seen,
             frame::frame_action,
             frame::frame_menu,
             frame::frame_fullscreen,

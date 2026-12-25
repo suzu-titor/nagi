@@ -1,8 +1,10 @@
 import { createSignal, createUniqueId, For, Match, Switch } from "solid-js";
+import { settings } from "../../lib/app-state";
 import { AppError, call } from "../../lib/ipc";
 import type { Backdrop } from "../../lib/prefs/newtab";
 import { Button, Segmented, showToast } from "../../ui";
 import { Slider } from "../settings/parts";
+import { skyWeather } from "../sky";
 import { shownTheme } from "../themes/appearance";
 import { COLOURS, css, GRADIENTS } from "./backdrop";
 import { layout, prefs, setBackdrop, showBackdrop } from "./model";
@@ -65,6 +67,7 @@ export function BackdropSettings() {
         value={backdrop().kind}
         options={[
           { value: "theme", label: "Theme" },
+          { value: "sky", label: "Sky" },
           { value: "color", label: "Colour" },
           { value: "gradient", label: "Gradient" },
           { value: "picture", label: "Picture" },
@@ -88,6 +91,13 @@ export function BackdropSettings() {
         <Match when={backdrop().kind === "theme"}>
           <p class="nt-note">
             Follows your theme ({shownTheme().name}). Change the theme in Settings.
+          </p>
+        </Match>
+        <Match when={backdrop().kind === "sky"}>
+          <p class="nt-note">
+            {skyWeather(settings()).place
+              ? `Follows the time and the weather in ${skyWeather(settings()).place?.name}.`
+              : "Follows the time. For the weather too, choose a place in Settings, Appearance."}
           </p>
         </Match>
         <Match when={backdrop().kind === "color"}>
