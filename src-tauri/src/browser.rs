@@ -24,7 +24,8 @@ use std::{
 pub use tabs::*;
 use tauri::{
     webview::{NewWindowResponse, ScrollBarStyle, WebviewBuilder},
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, State, Webview, WebviewUrl,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
+    Rect, State, Webview, WebviewUrl,
 };
 use url::Url;
 
@@ -74,6 +75,10 @@ pub struct Bounds {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// Physical pixels to one of these. The interface knows its own, which a moment after a
+    /// move to another screen need not be the window's.
+    #[serde(default)]
+    pub scale: Option<f64>,
 }
 impl Bounds {
     pub(crate) fn rect(self) -> Result<Rect> {
@@ -84,6 +89,16 @@ impl Bounds {
             || self.height < 1.0
         {
             return Err(AppError::Invalid("Invalid page bounds.".into()));
+        }
+        if let Some(scale) = self.scale {
+            if !(0.25..=8.0).contains(&scale) {
+                return Err(AppError::Invalid("Invalid page bounds.".into()));
+            }
+            let at = |v: f64| (v * scale).round();
+            return Ok(Rect {
+                position: PhysicalPosition::new(at(self.x) as i32, at(self.y) as i32).into(),
+                size: PhysicalSize::new(at(self.width) as u32, at(self.height) as u32).into(),
+            });
         }
         Ok(Rect {
             position: LogicalPosition::new(self.x, self.y).into(),
@@ -712,6 +727,7 @@ fn view(app: &AppHandle, id: &str) -> Result<Webview> {
 fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     crate::site::cancel_prompts_for_tab(app, id);
     app.state::<Browser>().pages().remove(id);
+    crate::frame::drop_corners(app, id);
     if let Ok(w) = view(app, id) {
         let _ = w.hide();
         w.close()?;
@@ -792,6 +808,7 @@ pub(crate) fn save_open(app: &AppHandle) {
 fn hide(app: &AppHandle, id: &str) -> Result<()> {
     if let Ok(w) = view(app, id) {
         w.hide()?;
+        crate::frame::drop_corners(app, id);
         let audible = {
             let state = app.state::<Browser>();
             let mut pages = state.pages();
@@ -857,7 +874,8 @@ pub fn browser_set_bounds(app: AppHandle, id: String, bounds: Bounds) -> Result<
     let _gate = b.gate();
     let visible = b.pages().get(&id).is_some_and(|p| p.hidden.is_none());
     if visible {
-        view(&app, &id)?.set_bounds(bounds.rect()?)?
+        view(&app, &id)?.set_bounds(bounds.rect()?)?;
+        crate::frame::fit_corners(&app, &id);
     }
     Ok(())
 }
@@ -1125,7 +1143,11 @@ pub fn browser_show(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
     };
     let shown = native::action(&w, native::Action::Resume)
         .and_then(|()| Ok(w.set_bounds(rect)?))
-        .and_then(|()| Ok(w.show()?));
+        .and_then(|()| {
+            // Before the page, which would otherwise be square for a moment.
+            crate::frame::fit_corners(&app, &id);
+            Ok(w.show()?)
+        });
     if let Err(e) = shown {
         if created {
             let _ = destroy(&app, &id);

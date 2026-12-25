@@ -67,6 +67,17 @@ function problem(code: string, url: string, message: string): [title: string, te
       return ["This page didn't load", message];
   }
 }
+/**
+ * The pane as the interface paints it: each edge on the nearest pixel of the screen. Rounding
+ * the width by itself instead could leave a line of the sheet showing beside the page.
+ */
+function onPixels({ x, y, width, height }: Bounds): Bounds {
+  const scale = devicePixelRatio;
+  const at = (v: number) => Math.round(v * scale) / scale;
+  const [left, top] = [at(x), at(y)];
+  return { x: left, y: top, width: at(x + width) - left, height: at(y + height) - top, scale };
+}
+
 export function BrowserPane(props: {
   tabId: string;
   surface?: Surface;
@@ -123,11 +134,11 @@ export function BrowserPane(props: {
             const png = await own.snapshot(id).catch(() => null);
             if (!disposed) setSnapshot(png);
           }
-          await roundPage(id, null);
           await own.hide(id);
         } else {
-          await (visible ? own.move : own.show)(id, { x, y, width, height });
+          // First, so that the page arrives in its shape. The core keeps the two together.
           await roundPage(id, sheet);
+          await (visible ? own.move : own.show)(id, onPixels({ x, y, width, height }));
           if (!disposed) setSnapshot(null);
         }
         visible = show;
@@ -166,7 +177,6 @@ export function BrowserPane(props: {
     const visibility = () => {
       if (document.hidden) {
         void queue(id, async () => {
-          await roundPage(id, null);
           await own.hide(id);
           visible = false;
         }).catch(() => {});
@@ -184,10 +194,7 @@ export function BrowserPane(props: {
       window.removeEventListener("resize", wake);
       document.removeEventListener("transitionend", wake);
       document.removeEventListener("visibilitychange", visibility);
-      void queue(id, async () => {
-        await roundPage(id, null);
-        await own.hide(id);
-      }).catch(() => {});
+      void queue(id, () => own.hide(id).then(() => {})).catch(() => {});
     });
   });
   async function retry() {

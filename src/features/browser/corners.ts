@@ -8,42 +8,46 @@ function exponent(shape: string): number {
   return shape.startsWith("squircle") ? 4 : 2;
 }
 
+const CORNERS = ["TopLeft", "TopRight", "BottomRight", "BottomLeft"] as const;
+
 /**
- * The rounded sheet this page fills to its top corners, if it does. A page is a square native
- * window, so the core rounds it to match.
+ * The corners of the sheet this page lies on, where the page reaches them. A page is a square
+ * native window, so the core rounds it to match.
  */
 export function sheetAround(pane: Element): Sheet | null {
   // High contrast draws its own edges and colours, so a patch of chrome would stand out.
   if (typeof matchMedia === "function" && matchMedia("(forced-colors: active)").matches) {
     return null;
   }
+  const el = pane.closest(".sheet");
+  if (!el) return null;
   const page = pane.getBoundingClientRect();
-  const meets = (a: number, b: number) => Math.abs(a - b) < 1;
-  for (let el = pane.parentElement; el; el = el.parentElement) {
-    const style = getComputedStyle(el);
-    const left = Number.parseFloat(style.borderTopLeftRadius) || 0;
-    const right = Number.parseFloat(style.borderTopRightRadius) || 0;
-    if (!left && !right) continue;
-    const sheet = el.getBoundingClientRect();
-    // Something between, such as a bar above the page: its own corners are not the sheet's.
-    if (!meets(sheet.top, page.top)) return null;
-    const found = {
-      left: meets(sheet.left, page.left) ? left : 0,
-      right: meets(sheet.right, page.right) ? right : 0,
-      exponent: exponent(style.getPropertyValue("corner-shape")),
-      color: getComputedStyle(document.documentElement).getPropertyValue("--chrome").trim(),
-    };
-    return found.left || found.right ? found : null;
-  }
-  return null;
+  const sheet = el.getBoundingClientRect();
+  const style = getComputedStyle(el);
+  const meets = (side: "left" | "top" | "right" | "bottom") =>
+    Math.abs(sheet[side] - page[side]) < 1;
+  const radii = CORNERS.map((name) => {
+    const reached =
+      meets(name.startsWith("Top") ? "top" : "bottom") &&
+      meets(name.endsWith("Left") ? "left" : "right");
+    return (reached && Number.parseFloat(style[`border${name}Radius`])) || 0;
+  }) as Sheet["radii"];
+  if (!radii.some(Boolean)) return null;
+  return {
+    radii,
+    scale: devicePixelRatio,
+    exponent: exponent(style.getPropertyValue("corner-shape")),
+    color: getComputedStyle(document.documentElement).getPropertyValue("--chrome").trim(),
+  };
 }
 
-const rounded = new Set<string>();
+/** What the core was last told of each page. It keeps that while the page is away. */
+const told = new Map<string, string>();
 
-/** Rounds a page on screen, or takes its corners away. */
+/** Tells the core how a page's sheet is rounded, when that has changed. */
 export async function roundPage(id: string, sheet: Sheet | null): Promise<void> {
-  if (!sheet && !rounded.has(id)) return;
-  if (sheet) rounded.add(id);
-  else rounded.delete(id);
+  const said = JSON.stringify(sheet);
+  if ((told.get(id) ?? "null") === said) return;
+  told.set(id, said);
   await call("frame_corners", { id, sheet }).catch(() => {});
 }

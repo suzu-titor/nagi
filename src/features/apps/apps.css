@@ -340,7 +340,11 @@
   margin-right: 16px;
 }
 /* A sidebar beside the rail keeps clear of it. */
-.ap-rail[data-side="left"] + .sh-layout :is(.sh-body, .bw-row) > .sb:first-child {
+.sh[data-sidebar="left"]
+  .ap-rail[data-side="left"]
+  + .sh-layout
+  :is(.sh-body, .bw-row)
+  > .sb:first-child {
   margin-left: var(--desk);
 }
 .sh[data-sidebar="right"]
@@ -348,7 +352,6 @@
   :is(.sh-body, .bw-row)
   > .sb:first-child {
   margin-right: var(--desk);
-  margin-left: 0;
 }
 
 /* A small window holds the panel or the layout, not both. */
