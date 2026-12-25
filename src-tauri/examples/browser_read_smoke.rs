@@ -294,6 +294,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         y: 0.,
         width: 720.,
         height: 460.,
+        scale: None,
     };
 
     // 1. Lazy tab (not live) fails with unavailable without waking it.
@@ -492,12 +493,14 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         y: 0.,
         width: 360.,
         height: 460.,
+        scale: None,
     };
     let right_bounds = Bounds {
         x: 360.,
         y: 0.,
         width: 360.,
         height: 460.,
+        scale: None,
     };
     browser_set_bounds(app.clone(), t1.id.clone(), left_bounds)?;
     browser_show(app.clone(), t2.id.clone(), right_bounds)?;
