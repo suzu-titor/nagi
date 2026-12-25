@@ -5,6 +5,8 @@ export interface KnownApp {
   url: string;
   /** Said in the list and nowhere else, and only what was seen when the service was opened. */
   note?: string;
+  /** The panel width it is laid out for, where that is more than the usual one. */
+  width?: number;
 }
 
 export const CATALOGUE: readonly KnownApp[] = [
@@ -13,7 +15,8 @@ export const CATALOGUE: readonly KnownApp[] = [
     key: "whatsapp",
     title: "WhatsApp",
     url: "https://web.whatsapp.com/",
-    note: "Needs a wider panel. Drag its edge.",
+    note: "Needs a wide panel",
+    width: 640,
   },
   { key: "telegram", title: "Telegram", url: "https://web.telegram.org/" },
   {
@@ -21,6 +24,7 @@ export const CATALOGUE: readonly KnownApp[] = [
     title: "Spotify",
     url: "https://open.spotify.com/",
     note: "Made for a wide window. Try it in its own.",
+    width: 860,
   },
   { key: "youtubemusic", title: "YouTube Music", url: "https://music.youtube.com/" },
   { key: "github", title: "GitHub", url: "https://github.com/" },
