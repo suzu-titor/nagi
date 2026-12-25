@@ -598,7 +598,7 @@
  * Checkboxes and radio buttons. Where being ticked is the usual state, a column of solid
  * boxes would outweigh the one dark button, so there the tick is ink on a quiet fill.
  */
-:is(.diff[data-choose], .cv-terms, .cv-check) {
+:is(.diff[data-choose], .cv-terms) {
   --check: var(--fill);
   --check-over: var(--fill-hover);
   --check-edge: var(--control-line);

@@ -463,6 +463,16 @@ export function Composer(props: {
             />
             Can hand work to helpers
           </label>
+          <Show when={runs().some((r) => r.mode === "ask" && !isActive(r.state))}>
+            <label>
+              <input
+                type="checkbox"
+                checked={draft().withReading}
+                onChange={(e) => patchDraft({ withReading: e.currentTarget.checked })}
+              />
+              Also send earlier questions and pages
+            </label>
+          </Show>
           <Show
             when={undecidedRun()}
             fallback={

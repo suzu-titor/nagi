@@ -663,7 +663,7 @@
   color: var(--ink-3);
   font-size: var(--text-s);
 }
-:is(.cv-terms label, .cv-check) {
+.cv-terms label {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -681,10 +681,6 @@
 .cv-terms .cv-link.cv-link:hover {
   color: var(--ink);
   text-decoration-color: currentcolor;
-}
-.cv-check {
-  margin: 4px;
-  font-size: var(--text-s);
 }
 .cv-hint {
   margin: 4px;

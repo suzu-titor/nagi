@@ -3,8 +3,8 @@ import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { IconButton } from "../../ui";
 import { siteName } from "../shell/sites";
-import { chosenProvider, draft, patchDraft, removeContext, runs, turn } from "./state";
-import { contextHead, contextKey, contextText, isActive, isSource } from "./turn";
+import { chosenProvider, draft, removeContext, turn } from "./state";
+import { contextHead, contextKey, contextText, isSource } from "./turn";
 
 const size = (n: number) => `${n.toLocaleString()} characters`;
 
@@ -87,8 +87,6 @@ export function ContextList(props: {
   const toggle = (key: string) => setOpen((now) => (now === key ? null : key));
   const any = () => turn().earlier.length + turn().context.length > 0;
   const shown = () => turn().context.find((item) => contextKey(item) === open());
-  const reading = () =>
-    draft().mode === "build" && runs().some((r) => r.mode === "ask" && !isActive(r.state));
 
   const Detail = (p: { children: JSX.Element }) => <div class="cv-detail">{p.children}</div>;
   const earlierTitle = (list: AgentRun[]) =>
@@ -172,16 +170,6 @@ export function ContextList(props: {
         <p class="cv-hint" role="status">
           {turn().cut}
         </p>
-      </Show>
-      <Show when={reading()}>
-        <label class="cv-check">
-          <input
-            type="checkbox"
-            checked={draft().withReading}
-            onChange={(e) => patchDraft({ withReading: e.currentTarget.checked })}
-          />
-          Also send the questions and pages from earlier
-        </label>
       </Show>
       <Show when={props.exact}>
         <Detail>

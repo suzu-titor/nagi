@@ -97,6 +97,16 @@ describe("what a build may do", () => {
   });
 });
 
+it("offers earlier reading to a build, and sends it only once chosen", async () => {
+  const read = run("r1", { text: "What is a sill?", context: [page("S1", ["The sill dries."])] });
+  await open({ draft: draft({ text: "Fix it", mode: "build" }), runs: [read] });
+  show();
+  const choice = screen.getByRole("checkbox", { name: "Also send earlier questions and pages" });
+  expect(state.turn().prompt).not.toContain("The sill dries.");
+  fireEvent.click(choice);
+  expect(state.turn().prompt).toContain("The sill dries.");
+});
+
 describe("stopping a reply", () => {
   it("does not take Stop from the rest of a double click, then stops that run", async () => {
     await open({ runs: [run("r1", { threadId: "a", state: "running" })] });
