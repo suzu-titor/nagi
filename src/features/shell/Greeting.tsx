@@ -152,7 +152,7 @@ export function Greeting(props: {
         <header class="gr-top">
           <Wordmark height={34} />
           <IconButton
-            class="ui-float"
+            class="gr-settings"
             icon="settings"
             label="Settings"
             onClick={() => props.onSettings()}

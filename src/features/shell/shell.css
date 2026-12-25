@@ -700,6 +700,14 @@
   justify-content: space-between;
   padding: calc(var(--toolbar) + 12px) 0 0;
 }
+/* In the window's own bar, beside its buttons, as More is everywhere else. */
+.gr-settings.ui-icon-button {
+  position: fixed;
+  z-index: 3;
+  top: calc((var(--toolbar) - 30px) / 2);
+  right: calc(var(--caption-room) + 8px);
+  color: var(--ink);
+}
 .sh-wordmark {
   display: block;
 }
