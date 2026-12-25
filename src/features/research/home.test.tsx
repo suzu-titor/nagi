@@ -195,6 +195,42 @@ describe("asking", () => {
     await goesAlong(1);
   });
 
+  it("takes an address, opened in a tab behind", async () => {
+    await open(false);
+    const url = "https://moon.example.org/phases";
+    core.pages[url] = { title: "Phases of the moon", text: ["The moon pulls the sea."] };
+    await press("Add to your question");
+    await pick("Address…");
+    const dialog = within(await screen.findByRole("dialog"));
+    const address = await dialog.findByRole("textbox", { name: "Web address" });
+    type(address, "not an address");
+    fireEvent.click(dialog.getByRole("button", { name: "Add" }));
+    await dialog.findByRole("alert");
+    expect(question.chosen).toHaveLength(0);
+    type(address, "moon.example.org/phases");
+    fireEvent.click(dialog.getByRole("button", { name: "Add" }));
+    await goesAlong(1);
+    const [source] = question.chosen[0]?.sources ?? [];
+    expect(source).toMatchObject({ kind: "page", url, title: "Phases of the moon" });
+    expect(source?.text.blocks.map((b) => b.text)).toEqual(["The moon pulls the sea."]);
+    expect(core.tabs.filter((t) => t.url === url)).toHaveLength(1);
+    expect(session.layout).toBe("research");
+  });
+
+  it("takes a saved source with the text that was kept", async () => {
+    await open(true);
+    await field();
+    await press("Add to your question");
+    await pick("Saved source…");
+    const dialog = within(await screen.findByRole("dialog"));
+    type(await dialog.findByRole("textbox", { name: "Find a source" }), "colour");
+    fireEvent.click(await dialog.findByRole("button", { name: /^Colour at night/ }));
+    await goesAlong(1);
+    const [source] = question.chosen[0]?.sources ?? [];
+    expect(source).toMatchObject({ kind: "page", title: "Colour at night" });
+    expect(source?.text.blocks[0]?.text).toBe("Red keeps night vision. White does not.");
+  });
+
   it("keeps an unsent question with what goes along", async () => {
     await open(false);
     type(await field(), "What is left to find out");
