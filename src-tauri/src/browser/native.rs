@@ -602,7 +602,13 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         p.loading = false;
                         if status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN {
                             scroll = std::mem::take(&mut p.restore)
-                        } else if status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+                        } else if !matches!(
+                            status,
+                            COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
+                                // The empty page behind a password prompt.
+                                | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED
+                                | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED
+                        ) {
                             p.error = Some(navigation_error(status))
                         }
                     });

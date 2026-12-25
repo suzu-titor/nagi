@@ -31,7 +31,7 @@ use serde_json::json;
 use std::sync::Arc;
 use std::{
     ffi::OsString,
-    io::Read,
+    io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc,
@@ -212,9 +212,13 @@ fn probe_version(program: &Path, timeout: Duration) -> std::result::Result<Strin
     let (out_tx, out_rx) = mpsc::channel();
     if let Some(stdout) = child.stdout.take() {
         std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = stdout.take(MAX_PROBE_OUTPUT).read_to_end(&mut buf);
-            let _ = out_tx.send(buf);
+            let mut lines = BufReader::new(stdout.take(MAX_PROBE_OUTPUT))
+                .split(b'\n')
+                .map_while(std::io::Result::ok);
+            let first = lines.find(|line| !line.trim_ascii().is_empty());
+            let _ = out_tx.send(first.unwrap_or_default());
+            // A program whose output is cut off would count as failed.
+            lines.for_each(drop);
         });
     }
     let deadline = Instant::now() + timeout;
@@ -245,8 +249,10 @@ fn probe_version(program: &Path, timeout: Duration) -> std::result::Result<Strin
     if !status.success() {
         return Err(ProbeError::Failed);
     }
+    // On a busy computer the line can arrive well after the program has ended.
+    let left = deadline.saturating_duration_since(Instant::now());
     let bytes = out_rx
-        .recv_timeout(Duration::from_millis(500))
+        .recv_timeout(left.max(Duration::from_millis(500)))
         .unwrap_or_default();
     Ok(String::from_utf8_lossy(&bytes).trim().to_string())
 }

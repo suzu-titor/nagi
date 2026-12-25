@@ -65,6 +65,20 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
     await alert.waitFor({ state: "detached" });
   });
 
+  await scenario("a site that asks for a password is not called broken", async () => {
+    await inProject({ agent: false });
+    const alert = ui().locator(".browser-pane [role=alert]");
+    await ui().locator("#nagi-address").fill(docs.locked);
+    await ui().keyboard.press("Enter");
+    await until(() => docs.asked.includes("/locked"), "the site to be asked");
+    await sleep(1500);
+    assert.equal(await alert.count(), 0, await alert.allInnerTexts().then(String));
+    // Leaving the page takes its password prompt away.
+    await ui().locator("#nagi-address").fill(docs.guide);
+    await ui().keyboard.press("Enter");
+    await run.app.page((p) => p.url() === docs.guide, "the local page");
+  });
+
   await scenario("a page keeps its place when its tab or Nagi closes", async () => {
     await inProject({ agent: false });
     const guide = () => run.app.page((p) => p.url() === docs.guide, "the page");

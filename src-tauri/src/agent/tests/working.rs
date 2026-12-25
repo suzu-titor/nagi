@@ -496,6 +496,10 @@ fn a_program_that_does_not_tell_its_version_is_given_up_on() {
     let w = World::new();
     let ok = probe_version(&w.script(&["echo 1.2.3"]), Duration::from_secs(60));
     assert_eq!(ok, Ok("1.2.3".into()));
+    // The program ends at once, and its line comes two seconds later.
+    let late = r#"start /b cmd /c "ping -n 3 127.0.0.1 >nul & echo 1.2.3""#;
+    let late = probe_version(&w.script(&[late]), Duration::from_secs(60));
+    assert_eq!(late, Ok("1.2.3".into()));
     let begun = Instant::now();
     let hangs = probe_version(&w.script(&[FOREVER]), Duration::from_millis(300));
     assert_eq!(hangs, Err(ProbeError::TimedOut));

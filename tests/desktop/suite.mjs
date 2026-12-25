@@ -180,8 +180,16 @@ export function site() {
        <script>getSelection = () => ({ toString: () => "Planted by the page.", rangeCount: 1 });</script>`,
     ),
   };
+  const asked = [];
   const server = createServer((request, response) => {
     response.setHeader("content-type", "text/html; charset=utf-8");
+    asked.push(request.url);
+    if (request.url === "/locked") {
+      response.statusCode = 401;
+      response.setHeader("www-authenticate", 'Basic realm="Harbour staff"');
+      response.end(html("Staff only", "<p>This page needs a password.</p>"));
+      return;
+    }
     const page = pages[request.url];
     response.statusCode = page ? 200 : 404;
     response.end(page ?? html("Not found", ""));
@@ -194,6 +202,9 @@ export function site() {
         ferry: `${origin}/ferry`,
         replaced: `${origin}/replaced`,
         lying: `${origin}/lying`,
+        locked: `${origin}/locked`,
+        /** The paths asked for so far. */
+        asked,
         close: () => {
           server.closeAllConnections();
           server.close();
