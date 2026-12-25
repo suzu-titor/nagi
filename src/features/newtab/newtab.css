@@ -81,6 +81,7 @@
   --ink: var(--backdrop-ink);
   --ink-2: var(--backdrop-ink);
   --ink-3: var(--backdrop-ink);
+  --outside: var(--backdrop-quiet);
   color: var(--ink);
 }
 .nt:not([data-backdrop="theme"]) .nt-cell:not([data-fill], [data-kind="search"]),
@@ -88,23 +89,28 @@
   --ink: var(--nt-ink);
   --ink-2: var(--nt-ink);
   --ink-3: var(--nt-ink);
-  --line: color-mix(in srgb, var(--nt-ink) 20%, transparent);
-  --hover: color-mix(in srgb, var(--nt-ink) 8%, transparent);
-  --press: color-mix(in srgb, var(--nt-ink) 14%, transparent);
-  --selected: color-mix(in srgb, var(--nt-ink) 14%, transparent);
   --field: color-mix(in srgb, var(--nt-ink) 8%, transparent);
   --fill: color-mix(in srgb, var(--nt-ink) 10%, transparent);
   --fill-hover: color-mix(in srgb, var(--nt-ink) 16%, transparent);
   --fill-press: color-mix(in srgb, var(--nt-ink) 22%, transparent);
-  --control-line: color-mix(in srgb, var(--nt-ink) 70%, transparent);
-  --focus: color-mix(in srgb, var(--nt-ink) 75%, transparent);
-  --typing: color-mix(in srgb, var(--nt-ink) 60%, transparent);
-  --halo: 0 0 0 4px color-mix(in srgb, var(--nt-ink) 12%, transparent);
   --accent: var(--nt-ink);
   --accent-hover: var(--nt-ink);
   --accent-press: var(--nt-ink);
   --on-accent: var(--nt-inverse);
   color: var(--ink);
+}
+/* So do lines, edges and rings, on a theme's gradient as on a picture. */
+:root[data-backdrop] .nt[data-backdrop="theme"] .nt-cell:not([data-fill], [data-kind="search"]),
+.nt:not([data-backdrop="theme"]) .nt-cell:not([data-fill], [data-kind="search"]),
+.nt:not([data-backdrop="theme"]) .nt-nothing {
+  --line: color-mix(in srgb, var(--nt-ink) 20%, transparent);
+  --hover: color-mix(in srgb, var(--nt-ink) 8%, transparent);
+  --press: color-mix(in srgb, var(--nt-ink) 14%, transparent);
+  --selected: color-mix(in srgb, var(--nt-ink) 14%, transparent);
+  --control-line: color-mix(in srgb, var(--nt-ink) 70%, transparent);
+  --focus: color-mix(in srgb, var(--nt-ink) 75%, transparent);
+  --typing: color-mix(in srgb, var(--nt-ink) 60%, transparent);
+  --halo: 0 0 0 4px color-mix(in srgb, var(--nt-ink) 12%, transparent);
 }
 
 /* One column when the page is narrow, read in the same order. */
@@ -560,9 +566,20 @@
   min-height: 0;
   /* Rows reach past the heading, so their words line up with it. */
   margin: 0 -8px;
-  padding-bottom: 10px;
   overflow: auto;
-  mask-image: linear-gradient(to top, transparent, #000 10px);
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--more-before),
+    #000 calc(100% - var(--more-after)),
+    transparent calc(100% - var(--more-after) / 3)
+  );
+  animation-name: more-before, more-after;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(self);
+  animation-range:
+    0px 24px,
+    calc(100% - 24px) 100%;
 }
 .nt-empty {
   display: flex;
@@ -691,9 +708,8 @@
   font-size: var(--text-s);
 }
 .nt-calendar td[data-outside] {
-  color: var(--ink-3);
+  color: var(--outside, var(--ink-3));
   font-weight: 300;
-  opacity: 0.6;
 }
 .nt-calendar td[aria-current] span {
   background: var(--accent);
@@ -767,8 +783,13 @@
   min-width: 0;
 }
 @container (max-width: 240px) {
+  .nt-now {
+    gap: 8px;
+  }
   .nt-now > svg {
-    display: none;
+    flex: none;
+    width: 26px;
+    height: 26px;
   }
 }
 /* Fewer days rather than days squeezed together. */
@@ -995,16 +1016,16 @@
     right: 8px;
     bottom: 8px;
     left: 8px;
-    width: min(560px, 100% - 16px);
+    width: min(720px, 100% - 16px);
     margin: 0 auto;
-    max-height: 58%;
+    max-height: 46%;
   }
   .nt[data-editing] .nt-wrap {
     padding-bottom: 70vh;
   }
   /* Where the keyboard goes stays above the tray too. */
   .nt[data-editing] .nt-scroll {
-    scroll-padding-bottom: 60%;
+    scroll-padding-bottom: 48%;
   }
 }
 .nt-tray > header {
@@ -1028,6 +1049,19 @@
   margin: 0 -6px;
   padding: 2px 6px;
   overflow: auto;
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--more-before),
+    #000 calc(100% - var(--more-after)),
+    transparent
+  );
+  animation-name: more-before, more-after;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(self);
+  animation-range:
+    0px 24px,
+    calc(100% - 24px) 100%;
 }
 .nt-kinds li {
   display: flex;
@@ -1074,6 +1108,17 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   padding: 4px 2px;
+}
+/* Along the bottom the tray is wide, so what it offers goes across and leaves the page in sight. */
+@container nt (min-width: 580px) and (max-width: 1099px) {
+  .nt-kinds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+  .nt-presets {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
 }
 .nt-preset,
 .nt-gradients label {

@@ -156,7 +156,7 @@ function placeOf(box: HTMLTextAreaElement, at: number): { left: number; top: num
   return { left: edge.left + place.left, top: edge.top + place.top };
 }
 
-const WIDTH = 300;
+const WIDTH = 400;
 
 /**
  * What "/" offers, over the place it was typed. The message box keeps the keyboard:

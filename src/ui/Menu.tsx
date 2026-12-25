@@ -21,6 +21,8 @@ interface OpenMenu {
   label: string;
   x: number;
   y: number;
+  /** Where it ends instead, when there is no room for it below. */
+  above: number;
   /** Right edge to align to when the menu belongs to a button near the edge. */
   right?: number;
   minWidth: number;
@@ -45,6 +47,7 @@ export function openMenu(
       back,
       x: box.left,
       y: box.bottom + 6,
+      above: box.top - 6,
       right: align === "end" ? box.right : undefined,
       minWidth: align === "start" ? Math.min(box.width, 320) : 0,
     });
@@ -59,6 +62,7 @@ export function openMenu(
       back,
       x: keyed ? box.left + 12 : at.clientX,
       y: keyed ? box.bottom : at.clientY,
+      above: keyed ? box.top : at.clientY,
       minWidth: 0,
     });
   }
@@ -80,13 +84,16 @@ function MenuSurface(props: { menu: OpenMenu }) {
     // Not the box on screen, which is smaller while the menu grows into place.
     const box = { width: root.offsetWidth, height: root.offsetHeight };
     const x = props.menu.right === undefined ? props.menu.x : props.menu.right - box.width;
+    const lowest = innerHeight - box.height - 8;
+    // Over the button rather than on top of it. Only a menu too long for both sides covers it.
+    const up = props.menu.y > lowest && props.menu.above - box.height >= 8;
     const at = {
       x: Math.max(8, Math.min(x, innerWidth - box.width - 8)),
-      y: Math.max(8, Math.min(props.menu.y, innerHeight - box.height - 8)),
+      y: up ? props.menu.above - box.height : Math.max(8, Math.min(props.menu.y, lowest)),
     };
     setSpot(at);
     // It grows out of the button or the pointer, wherever it had to be put.
-    root.style.transformOrigin = `${(props.menu.right ?? props.menu.x) - at.x}px ${props.menu.y - at.y}px`;
+    root.style.transformOrigin = `${(props.menu.right ?? props.menu.x) - at.x}px ${(up ? props.menu.above : props.menu.y) - at.y}px`;
     (rows().find((r) => r.getAttribute("aria-checked") === "true") ?? rows()[0])?.focus();
     const outside = (e: Event) => {
       if (!root.contains(e.target as Node)) closeMenu();

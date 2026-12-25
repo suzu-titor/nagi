@@ -195,6 +195,11 @@
 .se-column[data-searching] [data-hit] ~ .st-row[data-hit] {
   border-top: 1px solid var(--line);
 }
+/* The mark is round, so no line runs along its edge. */
+.se-column [data-setting]:is([data-active], [data-found]) + .st-row,
+.se-column .st-row:is([data-active], [data-found]) {
+  border-top-color: transparent;
+}
 .se-column[data-searching] .st-name {
   cursor: pointer;
 }
@@ -448,6 +453,22 @@
   .se-nav {
     flex-direction: row;
     padding: 4px 9px 8px;
+    scrollbar-width: none;
+    scroll-padding-inline: 32px;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--more-before),
+      #000 calc(100% - var(--more-after)),
+      transparent
+    );
+    animation-name: more-before, more-after;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0px 24px,
+      calc(100% - 24px) 100%;
   }
   .se-nav button {
     white-space: nowrap;

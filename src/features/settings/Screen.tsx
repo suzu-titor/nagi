@@ -94,6 +94,16 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
     else closeSettings();
   };
 
+  // In a narrow window the categories are a strip, and the one shown may lie beyond its end.
+  createEffect(() => {
+    const id = props.place.category;
+    queueMicrotask(() =>
+      root
+        ?.querySelector(`.se-nav [data-id="${id}"]`)
+        ?.scrollIntoView?.({ block: "nearest", inline: "nearest" }),
+    );
+  });
+
   onMount(() => {
     // The window behind is out of reach, apart from its own buttons and messages.
     const behind = [...(root.parentElement?.children ?? [])].filter(

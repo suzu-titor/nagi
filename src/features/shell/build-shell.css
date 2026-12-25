@@ -23,10 +23,7 @@
 .bw-head {
   flex: none;
   display: flex;
-  /* Large text gives the tools a row of their own, so none of them is cut off. */
-  flex-wrap: wrap;
   align-items: center;
-  align-content: center;
   gap: 4px 8px;
   min-height: 48px;
   padding: 4px 9px;
@@ -558,7 +555,8 @@ button.bw-title:hover {
   stroke: var(--danger);
 }
 
-/* What can be done with a row lies over its age, and only while the row is in hand */
+/* What can be done with a row lies over its age, and only while the row is in hand:
+   under the pointer, or where the keyboard is. A click alone does not hold them there. */
 .bw-row-actions {
   position: absolute;
   top: 4px;
@@ -572,10 +570,10 @@ button.bw-title:hover {
   overflow: clip;
   overflow-clip-margin: 4px;
 }
-.bw-group > header:not(:hover, :focus-within) > .bw-row-actions {
+.bw-group > header:not(:hover, :has(:focus-visible)) > .bw-row-actions {
   width: 0;
 }
-:is(.bw-thread, .bw-group > header):is(:hover, :focus-within) > .bw-row-actions {
+:is(.bw-thread, .bw-group > header):is(:hover, :has(:focus-visible)) > .bw-row-actions {
   opacity: 1;
 }
 .bw-row-actions .ui-icon-button {
@@ -583,10 +581,10 @@ button.bw-title:hover {
   height: 24px;
   border-radius: calc(var(--radius-s) - 2px);
 }
-.bw-thread:is(:hover, :focus-within) .bw-age {
+.bw-thread:is(:hover, :has(:focus-visible)) .bw-age {
   visibility: hidden;
 }
-.bw-thread:is(:hover, :focus-within) .bw-thread-name {
+.bw-thread:is(:hover, :has(:focus-visible)) .bw-thread-name {
   padding-right: 26px;
 }
 .bw-more {

@@ -126,7 +126,9 @@ export function Sidebar(props: {
                     onContextMenu={(e) => siteMenu(e, site)}
                   >
                     <SiteMark url={site.url} title={site.title} />
-                    <span class="sb-label">{site.title}</span>
+                    <span class="sb-label" dir="auto">
+                      {site.title}
+                    </span>
                   </button>
                   <IconButton
                     icon="more"

@@ -209,7 +209,9 @@ export function TabList(props: {
                       />
                     </Show>
                   </Show>
-                  <span class="sb-label">{tabTitle(tab)}</span>
+                  <span class="sb-label" dir="auto">
+                    {tabTitle(tab)}
+                  </span>
                   <Show when={runtime[tab.id]?.audible}>
                     <Icon name="sound" size={14} />
                   </Show>

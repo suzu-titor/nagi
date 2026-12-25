@@ -107,7 +107,7 @@ export function History(props: { openUrl: (url: string) => void }) {
                       title={entry.url}
                       onClick={() => props.openUrl(entry.url)}
                     >
-                      <span>{entry.title || siteName(entry.url)}</span>
+                      <span dir="auto">{entry.title || siteName(entry.url)}</span>
                       <small>{siteName(entry.url)}</small>
                     </button>
                     <IconButton

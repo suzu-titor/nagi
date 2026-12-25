@@ -28,10 +28,6 @@
   height: var(--strip);
   padding: 0 9px 4px;
 }
-/* Tabs that run on past the strip fade out rather than being cut. */
-.sh-strip[data-over] .sh-strip-scroll {
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-}
 .sh-strip-scroll {
   flex: 0 1 auto;
   min-width: 0;
@@ -40,6 +36,22 @@
   /* Room for focus rings. */
   margin: 0 -2px;
   padding: 2px;
+  /* Tabs that run on past an end fade out there. The one in use is brought clear of that. */
+  scroll-padding-inline: 28px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--more-before),
+    #000 calc(100% - var(--more-after)),
+    transparent
+  );
+  animation-name: more-before, more-after;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(self inline);
+  animation-range:
+    0px 24px,
+    calc(100% - 24px) 100%;
 }
 .sh-strip .sb-list {
   display: flex;

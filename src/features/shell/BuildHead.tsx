@@ -172,11 +172,19 @@ export function BuildHead(props: {
         }
       >
         <h1>
-          <Show when={threadId()} fallback={<span class="bw-title">{title()}</span>}>
+          <Show
+            when={threadId()}
+            fallback={
+              <span class="bw-title" dir="auto">
+                {title()}
+              </span>
+            }
+          >
             <button
               ref={name}
               type="button"
               class="bw-title"
+              dir="auto"
               title={`${title()}. Press to rename.`}
               onClick={() => setRenaming(true)}
             >
@@ -186,7 +194,7 @@ export function BuildHead(props: {
         </h1>
       </Show>
       <p class="bw-where">
-        <span>{workspace()?.name}</span>
+        <span dir="auto">{workspace()?.name}</span>
         <Show when={props.git?.branch}>
           {(branch) => <span class="bw-branch">{branch()}</span>}
         </Show>

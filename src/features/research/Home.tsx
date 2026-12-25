@@ -30,7 +30,7 @@ function OpenBook(props: { research: Research }) {
       <div class="rs-spread">
         <div class="rs-leaf">
           <h2>
-            <button type="button" onClick={open}>
+            <button type="button" dir="auto" onClick={open}>
               {r().title}
             </button>
           </h2>
@@ -67,6 +67,7 @@ function OpenBook(props: { research: Research }) {
                 <button
                   type="button"
                   class="rs-resume"
+                  dir="auto"
                   onClick={() =>
                     void openResearch(r().id, { view: "reader", sourceId: source().id })
                   }
@@ -84,6 +85,7 @@ function OpenBook(props: { research: Research }) {
                   <li>
                     <button
                       type="button"
+                      dir="auto"
                       onClick={() => void openResearch(r().id, { view: "reader", sourceId: s.id })}
                     >
                       {s.title}
@@ -132,7 +134,14 @@ function OnShelf(props: { research: Research }) {
         onClick={() => void openResearch(r().id)}
         onContextMenu={(e) => openMenu(e, r().title, researchMenu({ ...r() }))}
       >
-        <Show when={bookOf(r())} fallback={<span class="rs-bare">{r().title}</span>}>
+        <Show
+          when={bookOf(r())}
+          fallback={
+            <span class="rs-bare" dir="auto">
+              {r().title}
+            </span>
+          }
+        >
           {(b) => <NotebookCover book={{ ...b(), title: r().title }} />}
         </Show>
       </button>
@@ -160,7 +169,7 @@ function SavedSource(props: { source: ResearchSource }) {
         onClick={() => void openResearch(s().researchId, { view: "reader", sourceId: s().id })}
       >
         <Icon name={s().url ? "browse" : s().path ? "file" : "notebook"} size={15} />
-        <span>{s().title}</span>
+        <span dir="auto">{s().title}</span>
         <small title={originOf(s())}>{within()}</small>
       </button>
     </li>

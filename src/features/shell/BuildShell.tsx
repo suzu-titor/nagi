@@ -4,6 +4,7 @@ import { defaultSession } from "../../lib/session";
 import { modalOpen, panelMotion, type Segment, Segmented, Splitter, useSwapIn } from "../../ui";
 import { createGitSummary } from "../build";
 import { conversation, focusComposer } from "../conversation";
+import { look } from "../themes/appearance";
 import { BrowserTool, shownPage } from "./BrowserTool";
 import { BuildHead } from "./BuildHead";
 import { BuildRail } from "./BuildRail";
@@ -33,9 +34,12 @@ export const SINGLE_SURFACE = 900;
 const MIN_TALK = 420;
 /** Files fit beside the editor from this width of tool. */
 const FILES_BESIDE = 760;
-/** The row of tool names needs this much room, a little more beside "Back to conversation". */
-const TOOL_ROW = 640;
-const TOOL_ROW_COVERED = 700;
+/**
+ * The row of tool names needs this much room beside the window's own buttons and the name of
+ * the conversation, a little more beside "Back to conversation".
+ */
+const TOOL_ROW = 840;
+const TOOL_ROW_COVERED = 880;
 const DEFAULTS = defaultSession().panels.build;
 
 /** Build: conversations on the left, the open one in the middle, one tool beside it. */
@@ -163,7 +167,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
               shell={props.shell}
               narrow={narrow()}
               covered={covered()}
-              compact={area() < (covered() ? TOOL_ROW_COVERED : TOOL_ROW)}
+              compact={area() < (covered() ? TOOL_ROW_COVERED : TOOL_ROW) * look().textSize}
               waiting={waiting()}
               git={git()}
               onBack={back}

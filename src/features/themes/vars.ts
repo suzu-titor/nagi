@@ -145,6 +145,7 @@ export function themeVars(theme: Theme, look: Look, solidly = false): Record<str
   const pressAlpha = dark ? 0.1 : 0.09;
   const hovered = on(shade, hoverAlpha, c.surface);
   const pressed = on(shade, pressAlpha, c.chrome);
+  const hoveredRow = on(shade, hoverAlpha, c.chrome);
   const ink2 = settle(
     own(["ink", "surface", "chrome", "field"], dark ? "#c6c6c5" : "#444443", () =>
       mix(c.ink, c.surface, 0.2),
@@ -156,7 +157,7 @@ export function themeVars(theme: Theme, look: Look, solidly = false): Record<str
     own(["ink", "surface", "chrome", "field"], dark ? "#a0a0a0" : "#636362", () =>
       mix(c.ink, c.surface, 0.37),
     ),
-    [...surfaces, hovered],
+    [...surfaces, hovered, hoveredRow],
     4.5,
   );
 
@@ -327,6 +328,7 @@ function backdrops(theme: Theme, solidly: boolean): Record<string, string> {
   if (stops.length) {
     vars.backdrop = `linear-gradient(${stops.join(", ")})`;
     vars["backdrop-ink"] = ink;
+    vars["backdrop-quiet"] = readable(mix(ink, stops.at(-1) ?? c.page, 0.3), stops, 4.55);
   }
   return vars;
 }

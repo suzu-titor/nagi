@@ -138,6 +138,7 @@
   /* A theme's own picture for the new tab page, and the ink that reads on it. */
   --backdrop: var(--surface);
   --backdrop-ink: var(--ink);
+  --backdrop-quiet: var(--ink-3);
   /* Near-black, for contrast against the deepest blue. */
   --page-ink: #141413;
   --page-field: rgb(255 255 255 / 0.66);

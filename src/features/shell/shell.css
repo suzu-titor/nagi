@@ -40,6 +40,10 @@
   .sh .sh-toolbar {
     grid-template-columns: auto 1fr auto;
   }
+  /* Only a word stands there on a new tab, and it can keep to the middle. */
+  .sh .sh-toolbar:has(.sh-address[data-receded]) {
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 160px) minmax(max-content, 1fr);
+  }
 }
 /*
  * The application rail, when there is one, stands beside the layout. The bar runs over both, so
@@ -239,6 +243,11 @@
   flex: none;
   padding: 6px 10px 8px;
 }
+.sh-switcher > .ui-segmented {
+  display: flex;
+  max-width: 440px;
+  margin: 0 auto;
+}
 .sh-gate {
   display: flex;
   flex-direction: column;
@@ -409,7 +418,7 @@
   height: 16px;
   border-radius: 5px;
   background: var(--press);
-  color: var(--ink-2);
+  color: var(--ink);
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
@@ -1008,7 +1017,7 @@
   .sh-half,
   .sh-right,
   .bw-main,
-  .sh-address {
+  .sh-address:not([data-receded]) {
     border: 1px solid;
   }
   .sb-row[data-current] {
