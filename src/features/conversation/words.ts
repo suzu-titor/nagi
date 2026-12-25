@@ -17,6 +17,7 @@ export const REVIEW: Record<AgentRun["review"], string | null> = {
   rejected: "Changes discarded",
   merged: "Changes went into the main work",
   continued: "Carried on in a later message",
+  elsewhere: "Its changes are in the original conversation",
   none: null,
 };
 

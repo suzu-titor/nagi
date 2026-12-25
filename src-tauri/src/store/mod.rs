@@ -18,6 +18,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0008_research.sql"),
     include_str!("../../migrations/0009_browsing.sql"),
     include_str!("../../migrations/0010_page_tools.sql"),
+    include_str!("../../migrations/0011_origins.sql"),
 ];
 
 pub struct Store(
@@ -243,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cycle_2_database_opens_at_schema_10_with_its_rows() {
+    fn a_cycle_2_database_opens_at_the_newest_schema_with_its_rows() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nagi.db");
         let old = Connection::open(&path).unwrap();
@@ -268,7 +269,7 @@ mod tests {
             .conn()
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version as usize, MIGRATIONS.len());
         let title: String = store
             .conn()
             .query_row("SELECT title FROM notebooks WHERE id = 'b1'", [], |r| {

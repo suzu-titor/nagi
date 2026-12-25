@@ -6,6 +6,7 @@ import { Icon, IconButton, openMenu, play, Segmented } from "../../ui";
 import { removeSite } from "./data";
 import { LAYOUTS } from "./layouts";
 import { ProjectHead } from "./ProjectHead";
+import { waitingModes } from "./rail";
 import { SiteDialog, type SiteEdit, SiteMark } from "./SiteDialog";
 import { keysOf } from "./shortcuts";
 import { TabList } from "./TabList";
@@ -150,6 +151,7 @@ export function Sidebar(props: {
           label="Layout"
           value={session.layout}
           options={LAYOUTS.map(({ value, label }) => ({ value, label }))}
+          marks={waitingModes()}
           onChange={props.onLayout}
         />
       </div>

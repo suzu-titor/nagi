@@ -65,14 +65,31 @@ export interface ResearchPlace {
   list: "sources" | "highlights" | "tabs";
 }
 
+/** Where a conversation was made, or was filed by the person. It gives no rights. */
+export type Origin = Layout;
+
+/** Which conversations a list shows. The first five say from where, the others in what state. */
+export type TalkFilter =
+  "mode" | "all" | Origin | "needs" | "working" | "unread" | "favorites" | "settled" | "archived";
+
+/** What Browse, Research and Build each remember about their own conversations. */
+export interface TalkState {
+  /** The one that was open last. Null is a new one. */
+  threadId: string | null;
+  filter: TalkFilter;
+  /** What the next new conversation starts with. Null follows the settings. */
+  provider: AgentProvider["id"] | null;
+  model: string | null;
+  effort: string | null;
+}
+
 export interface SessionState {
   version: 1;
   layout: Layout;
   activeTabId: string | null;
   /** Second document pane, when split. */
   splitTabId: string | null;
-  /** The conversation shown on every surface. */
-  threadId: string | null;
+  talks: Record<Layout, TalkState>;
   /** Null shows the notebook library. */
   openNotebookId: string | null;
   openNoteId: string | null;
@@ -339,9 +356,11 @@ export type AgentRunState =
 
 /**
  * "open" waits for a decision. "merged" went into the lead's own changes.
- * "continued" was carried on by a later turn in the same conversation.
+ * "continued" was carried on by a later turn in the same conversation. "elsewhere" is
+ * a copied message, whose changes belong to the conversation it was copied from.
  */
-export type ReviewState = "none" | "open" | "accepted" | "rejected" | "merged" | "continued";
+export type ReviewState =
+  "none" | "open" | "accepted" | "rejected" | "merged" | "continued" | "elsewhere";
 
 export type AgentEvent = {
   runId: string;
@@ -445,6 +464,8 @@ export interface Thread {
   parentThreadId: string | null;
   /** The lead's run, or null when a person handed the work over by hand. */
   parentRunId: string | null;
+  /** Null is a conversation from before origins that nobody has filed. */
+  origin: Origin | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -481,6 +502,8 @@ export interface ThreadSummary extends Thread {
 
 export interface ThreadContent {
   thread: Thread;
+  /** Set on a copy, while the conversation it was made from exists. */
+  copiedFrom: { threadId: string; workspaceId: string; title: string } | null;
   draft: ThreadDraft;
   /** Oldest first. */
   runs: AgentRun[];
@@ -688,7 +711,7 @@ export interface Commands
   /** Conversations in which all of these words were written. */
   thread_find: [{ query: string }, string[]];
   /** Temporary in the browsing workspace, saved everywhere else. */
-  thread_create: [{ workspaceId: string }, Thread];
+  thread_create: [{ workspaceId: string; origin: Origin }, Thread];
   thread_open: [{ workspaceId: string; threadId: string }, ThreadContent];
   thread_rename: [{ threadId: string; title: string }, Thread];
   thread_save_draft: [{ threadId: string; draft: ThreadDraft }, null];

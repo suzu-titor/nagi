@@ -1,4 +1,12 @@
-import type { BuildTool, Layout, PanelState, ResearchPlace, SessionState } from "./contracts";
+import type {
+  BuildTool,
+  Layout,
+  PanelState,
+  ResearchPlace,
+  SessionState,
+  TalkFilter,
+  TalkState,
+} from "./contracts";
 
 /** One width for every workspace, so nothing in the sidebar moves when changing between them. */
 const RAIL = 236;
@@ -33,13 +41,21 @@ const panels: Record<Layout, PanelState> = {
   },
 };
 
+const talk: TalkState = {
+  threadId: null,
+  filter: "mode",
+  provider: null,
+  model: null,
+  effort: null,
+};
+
 export function defaultSession(): SessionState {
   return {
     version: 1,
     layout: "browse",
     activeTabId: null,
     splitTabId: null,
-    threadId: null,
+    talks: { browse: { ...talk }, research: { ...talk }, build: { ...talk } },
     openNotebookId: null,
     openNoteId: null,
     notebookFull: false,
@@ -68,6 +84,25 @@ function clamp(value: unknown, key: keyof typeof LIMITS, fallback: number): numb
 }
 
 const TOOLS: BuildTool[] = ["browser", "files", "editor", "changes", "terminal", "preview"];
+
+const FILTERS: TalkFilter[] = [
+  ...(["mode", "all", "browse", "research", "build"] as const),
+  ...(["needs", "working", "unread", "favorites", "settled", "archived"] as const),
+];
+const PROVIDERS: TalkState["provider"][] = ["claude", "codex", "grok", "kimi"];
+
+function normalizeTalk(saved: Partial<TalkState> | null | undefined): TalkState {
+  const text = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const provider = PROVIDERS.find((p) => p === saved?.provider) ?? null;
+  return {
+    threadId: text(saved?.threadId),
+    filter: FILTERS.find((f) => f === saved?.filter) ?? "mode",
+    provider,
+    // Both belong to the provider they were chosen with.
+    model: provider && text(saved?.model),
+    effort: provider && text(saved?.effort),
+  };
+}
 
 /** Without an open research there is only the home and the browser. */
 function normalizeResearch(saved: Partial<ResearchPlace> | null | undefined): ResearchPlace {
@@ -98,6 +133,11 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
     openFiles: saved.openFiles ?? [],
     panels: base.panels,
     research: normalizeResearch(saved.research),
+    talks: {
+      browse: normalizeTalk(saved.talks?.browse),
+      research: normalizeTalk(saved.talks?.research),
+      build: normalizeTalk(saved.talks?.build),
+    },
   };
   if (!(merged.layout in base.panels)) merged.layout = "browse";
   if (merged.splitTabId === merged.activeTabId) merged.splitTabId = null;

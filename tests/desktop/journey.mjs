@@ -142,19 +142,22 @@ part("journey", async ({ run, docs, ui, step }) => {
 
   await step("a restart restores the conversation and draft and reruns nothing", async () => {
     await ui.showConversation();
-    await ui.box("Build").fill(DRAFT);
-    const before = await ui.thread(project.id);
+    // Browse has its own conversation, and Build's is still where it was.
+    await ui.box("Ask").fill(DRAFT);
+    const before = await ui.thread(project.id, "browse");
+    const built = await ui.thread(project.id, "build");
+    assert.notEqual(before.thread.id, built.thread.id);
+    assert.deepEqual([before.thread.origin, built.thread.origin], ["browse", "build"]);
     const started = run.agent("run").length;
     assert.equal(await run.close(), 0);
     await run.start();
     await ui.openProject(project.name);
     await ui.showConversation();
-    await until(async () => (await ui.box("Build").inputValue()) === DRAFT, "the draft");
-    const after_ = await ui.thread(project.id);
-    assert.deepEqual(
-      after_.runs.map((r) => [r.id, r.state, r.review]),
-      before.runs.map((r) => [r.id, r.state, r.review]),
-    );
+    await until(async () => (await ui.box("Ask").inputValue()) === DRAFT, "the draft");
+    const after_ = await ui.thread(project.id, "browse");
+    const kept = (talk) => talk.runs.map((r) => [r.id, r.state, r.review]);
+    assert.deepEqual(kept(after_), kept(before));
+    assert.deepEqual(kept(await ui.thread(project.id, "build")), kept(built));
     assert.equal(run.agent("run").length, started);
     await run.shot("restored");
   });

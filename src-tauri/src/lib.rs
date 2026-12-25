@@ -219,6 +219,8 @@ pub fn run() {
             agent::thread_list,
             agent::thread_find,
             agent::thread_create,
+            agent::thread_set_origin,
+            agent::thread_copy,
             agent::thread_open,
             agent::thread_rename,
             agent::thread_save_draft,

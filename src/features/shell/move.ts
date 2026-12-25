@@ -1,12 +1,12 @@
 /** Taking a conversation that belongs to no project into one. */
 import { createSignal } from "solid-js";
 import { saveSession, session, setSession, workspace } from "../../lib/app-state";
-import type { ContextAttachment, Workspace } from "../../lib/contracts";
+import type { ContextAttachment, Thread, Workspace } from "../../lib/contracts";
 import { flushAll } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { focusComposer, openThread, prepareBuild, threadId } from "../conversation";
-import { goToBuild } from "./navigate";
+import { goToBuild, goToLayout } from "./navigate";
 import type { ShellActions } from "./types";
 import { showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
@@ -15,6 +15,8 @@ export interface Move {
   threadId: string | null;
   /** Set when the person was on the way to Build. */
   build: { items: ContextAttachment[] } | null;
+  /** The conversation stays where it is, and a copy for Build goes instead. */
+  copy?: boolean;
 }
 
 /** The conversation that waits for a project to be chosen. */
@@ -24,44 +26,59 @@ export const [moving, setMoving] = createSignal<Move | null>(null);
 export const canMove = () => isBrowsing(workspace()) && threadId() !== null;
 
 export const askMove = (id: string | null = threadId()) => setMoving({ threadId: id, build: null });
-export const askProjectForBuild = (items: ContextAttachment[] = []) =>
-  setMoving({ threadId: null, build: { items } });
+export const askProjectForBuild = (items: ContextAttachment[] = [], id: string | null = null) =>
+  setMoving({ threadId: id, build: { items } });
+export const askProjectForCopy = (id: string) =>
+  setMoving({ threadId: id, build: { items: [] }, copy: true });
 /** Null when nothing has been written yet, so only a project is needed. */
 export const threadOf = (move: Move) => move.threadId ?? threadId();
 
 /**
- * Moves the conversation and follows it. Until the core has moved it nothing
- * here changes, so a refusal leaves everything as it was.
+ * Moves the conversation, or a copy of it, and follows it. Until the core has done that
+ * nothing here changes, so a refusal leaves everything as it was.
  */
 export async function moveTo(
   target: Workspace,
   move: Move,
   actions: Pick<ShellActions, "openWorkspace">,
 ): Promise<void> {
-  const id = threadOf(move);
+  const from = threadOf(move);
+  const items = move.build?.items ?? [];
   await flushAll();
-  if (id) {
-    await call("thread_move", { threadId: id, workspaceId: target.id });
-    if (session.threadId === id) {
-      setSession("threadId", null);
-      saveSession();
+  let went: Thread | null = null;
+  if (from && move.copy) {
+    went = await call("thread_copy", {
+      ...{ threadId: from, origin: "build", workspaceId: target.id },
+    });
+  } else if (from) {
+    went = await call("thread_move", { threadId: from, workspaceId: target.id });
+    for (const mode of ["browse", "research", "build"] as const) {
+      if (session.talks[mode].threadId === from) setSession("talks", mode, "threadId", null);
     }
+    saveSession();
   }
+  const did = move.copy ? "copied" : "moved";
   try {
     await actions.openWorkspace(target);
-    if (id) await openThread(id);
+    if (move.build) goToLayout("build");
+    if (went && !items.length) await openThread(went.id);
   } catch {
     throw new AppError(
-      "moved",
-      `${id ? "The conversation was moved, but " : ""}${target.name} could not be opened. Open it from the start screen.`,
+      did,
+      `${went ? `The conversation was ${did}, but ` : ""}${target.name} could not be opened. Open it from the start screen.`,
     );
   }
   if (move.build) {
-    if (move.build.items.length) prepareBuild(move.build.items);
+    if (went && items.length) {
+      // The task gets a conversation of its own. The one it comes from waits in its place.
+      setSession("talks", went.origin ?? "browse", "threadId", went.id);
+      saveSession();
+    }
+    if (items.length) prepareBuild(items, { fresh: true });
     goToBuild(focusComposer);
   } else {
     if (session.layout !== "build") showPanel("agent");
     focusComposer();
   }
-  if (id) showToast(`Moved to ${target.name}`);
+  if (went) showToast(`${move.copy ? "Copied" : "Moved"} to ${target.name}`);
 }

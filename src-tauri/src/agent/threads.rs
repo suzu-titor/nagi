@@ -187,6 +187,32 @@ impl ThreadDraft {
     }
 }
 
+/// Where a conversation was made, or was filed by the person. It sorts the lists and
+/// gives no rights: what a message may do is decided for that message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    Browse,
+    Research,
+    Build,
+}
+
+impl Origin {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Browse => "browse",
+            Self::Research => "research",
+            Self::Build => "build",
+        }
+    }
+
+    fn from_id(id: &str) -> Option<Self> {
+        [Self::Browse, Self::Research, Self::Build]
+            .into_iter()
+            .find(|o| o.id() == id)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
@@ -196,6 +222,8 @@ pub struct Thread {
     pub temporary: bool,
     pub parent_thread_id: Option<String>,
     pub parent_run_id: Option<String>,
+    /// None is a conversation from before origins that nobody has filed.
+    pub origin: Option<Origin>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -234,10 +262,20 @@ pub struct HelperThread {
     pub runs: Vec<AgentRun>,
 }
 
+/// The conversation a copy was made from.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopiedFrom {
+    pub thread_id: String,
+    pub workspace_id: String,
+    pub title: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadContent {
     pub thread: Thread,
+    pub copied_from: Option<CopiedFrom>,
     pub draft: ThreadDraft,
     pub runs: Vec<AgentRun>,
     pub helpers: Vec<HelperThread>,
@@ -459,6 +497,9 @@ fn thread_from_row(r: &Row) -> rusqlite::Result<Thread> {
         temporary: r.get("temporary")?,
         parent_thread_id: r.get("parent_thread_id")?,
         parent_run_id: r.get("parent_run_id")?,
+        origin: r
+            .get::<_, Option<String>>("origin")?
+            .and_then(|id| Origin::from_id(&id)),
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
     })
@@ -482,27 +523,126 @@ pub fn get_thread(store: &Store, thread_id: &str) -> Result<Thread> {
     find(&store.conn(), thread_id)
 }
 
-pub fn create_thread(store: &Store, workspace_id: &str) -> Result<Thread> {
-    let conn = store.conn();
-    let path: Option<Option<String>> = conn
-        .query_row(
-            "SELECT path FROM workspaces WHERE id = ?1",
-            [workspace_id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let path = path.ok_or_else(|| AppError::NotFound("That workspace no longer exists.".into()))?;
-    let temporary = path.is_none();
+/// The folder of a workspace. The one for browsing has none.
+fn folder_of(conn: &Connection, workspace_id: &str) -> Result<Option<String>> {
+    conn.query_row(
+        "SELECT path FROM workspaces WHERE id = ?1",
+        [workspace_id],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| AppError::NotFound("That project no longer exists.".into()))
+}
+
+fn insert_thread(
+    conn: &Connection,
+    workspace_id: &str,
+    origin: Origin,
+    title: &str,
+    branched_from: Option<&str>,
+) -> Result<Thread> {
+    let temporary = folder_of(conn, workspace_id)?.is_none();
+    // Always Ask, wherever it is made. Building is the person's choice for a message.
     let draft = serde_json::to_string(&ThreadDraft::empty("ask"))?;
-    let id = new_id();
     let now = now_ms();
     Ok(conn.query_row(
-        "INSERT INTO threads (id, workspace_id, title, temporary, parent_thread_id, parent_run_id, draft, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, ?6, ?6)
+        "INSERT INTO threads
+         (id, workspace_id, title, temporary, draft, origin, branched_from, created_at, updated_at,
+          seen_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?8)
          RETURNING *",
-        params![id, workspace_id, DEFAULT_TITLE, temporary, draft, now],
+        params![
+            new_id(),
+            workspace_id,
+            title,
+            temporary,
+            draft,
+            origin.id(),
+            branched_from,
+            now
+        ],
         thread_from_row,
     )?)
+}
+
+pub fn create_thread(store: &Store, workspace_id: &str, origin: Origin) -> Result<Thread> {
+    insert_thread(&store.conn(), workspace_id, origin, DEFAULT_TITLE, None)
+}
+
+/// Files a conversation and its helpers under another place. None is only for taking
+/// back the filing of a conversation from before origins.
+pub fn set_origin(store: &Store, thread_id: &str, origin: Option<Origin>) -> Result<Thread> {
+    let conn = store.conn();
+    if find(&conn, thread_id)?.parent_thread_id.is_some() {
+        return Err(AppError::Invalid(
+            "A helper belongs to its conversation. Move that one instead.".into(),
+        ));
+    }
+    conn.execute(
+        "UPDATE threads SET origin = ?2 WHERE id = ?1 OR parent_thread_id = ?1",
+        params![thread_id, origin.map(Origin::id)],
+    )?;
+    find(&conn, thread_id)
+}
+
+/// Copies the messages that have ended into a new conversation. Nothing runs or is
+/// sent, no draft comes along, and changes are still decided about in the original:
+/// a copy has no working copy of files and no hold on a notebook page.
+pub fn copy_thread(
+    store: &Store,
+    thread_id: &str,
+    origin: Origin,
+    workspace_id: Option<&str>,
+) -> Result<Thread> {
+    let mut conn = store.conn();
+    let from = find(&conn, thread_id)?;
+    if from.parent_thread_id.is_some() {
+        return Err(AppError::Invalid(
+            "A helper belongs to its conversation. Copy that one instead.".into(),
+        ));
+    }
+    let target = workspace_id.unwrap_or(&from.workspace_id);
+    if target != from.workspace_id && folder_of(&conn, target)?.is_none() {
+        return Err(AppError::Invalid(
+            "Choose a project with a folder to keep this conversation.".into(),
+        ));
+    }
+    let tx = conn.transaction()?;
+    let copy = insert_thread(&tx, target, origin, &from.title, Some(&from.id))?;
+    let ended: Vec<(String, String)> = tx
+        .prepare(
+            "SELECT id, earlier FROM agent_runs
+             WHERE thread_id = ?1 AND state NOT IN ('queued', 'running', 'waiting')
+             ORDER BY queued_at, rowid",
+        )?
+        .query_map([thread_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let ids: std::collections::HashMap<&str, String> =
+        ended.iter().map(|(id, _)| (&**id, new_id())).collect();
+    for (id, earlier) in &ended {
+        let earlier: Vec<String> = serde_json::from_str(earlier).unwrap_or_default();
+        let earlier: Vec<&String> = earlier.iter().filter_map(|e| ids.get(&**e)).collect();
+        tx.execute(
+            "INSERT INTO agent_runs
+             (id, thread_id, workspace_id, mode, provider, model, effort, text, prompt, context,
+              earlier, state, message, transcript, seq, review, accepted_paths, branch, asks,
+              queued_at, started_at, ended_at)
+             SELECT ?2, ?3, ?4, mode, provider, model, effort, text, prompt, context,
+              ?5, state, message, transcript, seq,
+              CASE review WHEN 'none' THEN 'none' ELSE 'elsewhere' END, '[]', branch, 0,
+              queued_at, started_at, ended_at
+             FROM agent_runs WHERE id = ?1",
+            params![
+                id,
+                ids[&**id],
+                copy.id,
+                copy.workspace_id,
+                serde_json::to_string(&earlier)?
+            ],
+        )?;
+    }
+    tx.commit()?;
+    Ok(copy)
 }
 
 /// Adds the conversation of a new helper, in the transaction that saves its run.
@@ -521,8 +661,9 @@ pub(super) fn insert_helper(
     // The lead's conversation may have been moved or deleted a moment ago.
     let added = conn.execute(
         "INSERT INTO threads
-         (id, workspace_id, title, temporary, parent_thread_id, parent_run_id, draft, created_at, updated_at)
-         SELECT ?1, workspace_id, ?4, temporary, id, ?5, ?6, ?7, ?7 FROM threads
+         (id, workspace_id, title, temporary, parent_thread_id, parent_run_id, draft, created_at,
+          updated_at, origin)
+         SELECT ?1, workspace_id, ?4, temporary, id, ?5, ?6, ?7, ?7, origin FROM threads
          WHERE id = ?2 AND workspace_id = ?3",
         params![
             place.thread_id,
@@ -777,11 +918,28 @@ pub fn open_thread(
     thread_id: &str,
 ) -> Result<ThreadContent> {
     let conn = store.conn();
-    let (thread, draft) = conn
+    let (thread, draft, copied_from) = conn
         .query_row(
-            "SELECT * FROM threads WHERE id = ?1 AND workspace_id = ?2",
+            "SELECT t.*, f.id AS from_id, f.workspace_id AS from_workspace, f.title AS from_title
+             FROM threads t LEFT JOIN threads f ON f.id = t.branched_from
+             WHERE t.id = ?1 AND t.workspace_id = ?2",
             params![thread_id, workspace_id],
-            |r| Ok((thread_from_row(r)?, r.get::<_, String>("draft")?)),
+            |r| {
+                let from: Option<String> = r.get("from_id")?;
+                let copied_from = match from {
+                    Some(thread_id) => Some(CopiedFrom {
+                        thread_id,
+                        workspace_id: r.get("from_workspace")?,
+                        title: r.get("from_title")?,
+                    }),
+                    None => None,
+                };
+                Ok((
+                    thread_from_row(r)?,
+                    r.get::<_, String>("draft")?,
+                    copied_from,
+                ))
+            },
         )
         .optional()?
         .ok_or_else(|| {
@@ -792,7 +950,16 @@ pub fn open_thread(
         .query_map([&thread.id], thread_from_row)?
         .collect::<rusqlite::Result<_>>()?;
     Ok(ThreadContent {
-        draft: parse_draft(&draft, if thread.temporary { "ask" } else { "build" }),
+        // A draft that does not say what it is for never builds by itself, except where
+        // building is what the conversation was made for.
+        draft: parse_draft(
+            &draft,
+            match thread.origin {
+                Some(Origin::Build) if !thread.temporary => "build",
+                _ => "ask",
+            },
+        ),
+        copied_from,
         runs: load_runs(&conn, agents, &thread.id)?,
         helpers: helpers
             .into_iter()
@@ -907,21 +1074,10 @@ pub fn move_thread(
         ));
     }
     require_quiet(&conn, agents, thread_id)?;
-    let folder: Option<Option<String>> = conn
-        .query_row(
-            "SELECT path FROM workspaces WHERE id = ?1",
-            [workspace_id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    match folder {
-        None => return Err(AppError::NotFound("That project no longer exists.".into())),
-        Some(None) => {
-            return Err(AppError::Invalid(
-                "Choose a project with a folder to keep this conversation.".into(),
-            ))
-        }
-        Some(Some(_)) => {}
+    if folder_of(&conn, workspace_id)?.is_none() {
+        return Err(AppError::Invalid(
+            "Choose a project with a folder to keep this conversation.".into(),
+        ));
     }
     if thread.workspace_id != workspace_id && has_open_review(&conn, thread_id)? {
         return Err(AppError::Invalid(

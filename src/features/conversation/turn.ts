@@ -15,6 +15,8 @@ const OUTCOME = {
   open: "The user has not decided on the changes yet, so the project does not contain them.",
   continued: "A later message carried on from these changes.",
   merged: "The changes went into the lead's own changes.",
+  elsewhere:
+    "This conversation is a copy. The changes belong to the one it was copied from, so they may not be in the project.",
   none: "No files were changed.",
 } as const;
 const IN_THIS_COPY =

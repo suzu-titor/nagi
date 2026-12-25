@@ -1,14 +1,17 @@
 import { createSignal } from "solid-js";
-import { workspace } from "../../lib/app-state";
+import { openWorkspace, session, workspace } from "../../lib/app-state";
 import type { ThreadMark } from "../../lib/commands/threads";
-import type { ThreadSummary } from "../../lib/contracts";
+import type { Origin, ThreadSummary } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { Button, Dialog, type MenuItem, openMenu, showToast } from "../../ui";
+import { Button, Dialog, type IconName, type MenuItem, openMenu, showToast } from "../../ui";
 import { conversation, keepUnread, newThread, openThread, threadId } from "../conversation";
+import { askResearch, continueIn, copyTo, fileUnder, makeTask } from "./between";
 import { attempt } from "./data";
+import { LAYOUTS } from "./layouts";
 import { askMove } from "./move";
 import { refreshAll } from "./rail";
 import { holdReason, isWorking, type ThreadState, threadState } from "./threads";
+import type { ShellActions } from "./types";
 import { isBrowsing } from "./workspaces";
 
 /** Saves a new name, then reloads so every surface shows it. */
@@ -21,8 +24,8 @@ export async function renameThread(id: string, title: string): Promise<void> {
 }
 
 const PROBLEM: Record<ThreadMark, string> = {
-  pin: "Couldn't pin the conversation",
-  unpin: "Couldn't unpin the conversation",
+  pin: "Couldn't add it to your favorites",
+  unpin: "Couldn't take it out of your favorites",
   settle: "Couldn't settle the conversation",
   archive: "Couldn't archive the conversation",
   restore: "Couldn't restore the conversation",
@@ -50,8 +53,67 @@ export async function markThread(t: ThreadSummary, mark: ThreadMark): Promise<vo
   });
 }
 
-/** Renaming, marking and deleting, for the rows of a list. */
+/** Continuing, copying and filing between Browse, Research and Build. */
+function between(
+  at: MouseEvent | HTMLElement,
+  t: ThreadSummary,
+  actions: Pick<ShellActions, "openWorkspace">,
+): MenuItem[] {
+  /** A menu of its own, so the first one stays short. */
+  const next = (label: string, icon: IconName, items: MenuItem[]): MenuItem => ({
+    ...{
+      label: `${label}…`,
+      icon,
+      onSelect: () => openMenu(at, label, [{ heading: label }, ...items]),
+    },
+  });
+  const modes = (not: Origin | null, onSelect: (mode: Origin) => void): MenuItem[] =>
+    LAYOUTS.filter((l) => l.value !== not).map(({ value, label, icon }) => ({
+      ...{ label, icon, onSelect: () => onSelect(value) },
+    }));
+  return [
+    next(
+      "Continue in",
+      "forward",
+      modes(session.layout, (mode) => void continueIn(t, mode, actions)),
+    ),
+    ...(t.state
+      ? [
+          next(
+            "Copy to",
+            "copy",
+            modes(null, (mode) => void copyTo(t, mode, actions)),
+          ),
+        ]
+      : []),
+    next(
+      t.origin ? "Move to" : "File under",
+      "folder",
+      modes(t.origin, (mode) => void fileUnder(t, mode)),
+    ),
+    ...(t.state
+      ? [
+          "separator" as const,
+          {
+            label: "Start research from this…",
+            icon: "research" as const,
+            onSelect: () => void askResearch(t, actions),
+          },
+          {
+            label: "Make a Build task",
+            icon: "build" as const,
+            onSelect: () => void makeTask(t, actions),
+          },
+        ]
+      : []),
+    "separator",
+  ];
+}
+
+/** Renaming, marking, filing and deleting, for the rows of a list. */
 export function useThreadActions(list: {
+  /** Needed where the list has other projects than the one that is open. */
+  actions?: () => Pick<ShellActions, "openWorkspace">;
   root: () => HTMLElement;
   /** As shown, top to bottom. */
   rows: () => ThreadSummary[];
@@ -97,7 +159,7 @@ export function useThreadActions(list: {
   };
 
   const marks = (t: ThreadSummary): MenuItem[] => {
-    const item = (label: string, mark: ThreadMark, icon?: "pin" | "check" | "folder") => ({
+    const item = (label: string, mark: ThreadMark, icon?: "star" | "check" | "folder") => ({
       ...{ label, icon, onSelect: () => void markThread(t, mark) },
     });
     if (t.archived || t.settled) {
@@ -108,7 +170,7 @@ export function useThreadActions(list: {
       ];
     }
     return [
-      t.pinned ? item("Unpin", "unpin", "pin") : item("Pin", "pin", "pin"),
+      t.pinned ? item("Remove from favorites", "unpin", "star") : item("Favorite", "pin", "star"),
       ...(t.unread
         ? [item("Mark as read", "seen")]
         : isWorking(state(t)) || !t.state
@@ -122,6 +184,7 @@ export function useThreadActions(list: {
 
   const menu = (at: MouseEvent | HTMLElement, t: ThreadSummary) => {
     const items: MenuItem[] = [
+      ...between(at, t, list.actions?.() ?? { openWorkspace }),
       ...(t.temporary ? [] : marks(t)),
       { label: "Rename", icon: "edit", hint: "F2", onSelect: () => setRenaming(t.id) },
       ...(isBrowsing(workspace()) && t.temporary

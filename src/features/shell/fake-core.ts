@@ -9,9 +9,11 @@ import type {
   Events,
   Note,
   Notebook,
+  Origin,
   Tab,
   TabRuntime,
   Thread,
+  ThreadContent,
   ThreadDraft,
   Workspace,
 } from "../../lib/contracts";
@@ -42,7 +44,8 @@ export const TIDES = "https://tides.example.com/predictions";
 export const SILL = "https://harbour.example.com/sill";
 export const NOTICE = "https://notices.example.com/today";
 
-type Entry = { thread: Thread; draft: ThreadDraft; runs: AgentRun[] };
+type Entry = { thread: Thread; draft: ThreadDraft; runs: AgentRun[]; copiedFrom: CopiedFrom };
+type CopiedFrom = ThreadContent["copiedFrom"];
 type Args = Record<string, unknown> & { id: string; workspaceId: string; threadId: string };
 
 /** What the list says about it. */
@@ -136,11 +139,12 @@ class Core {
   };
   named = (command: string) => this.calls.filter((c) => c.command === command).map((c) => c.args);
 
-  thread(workspaceId: string, title = "New conversation"): Entry {
+  thread(workspaceId: string, title = "New conversation", origin: Origin | null = null): Entry {
     this.made += 1;
     const thread = { id: `thread-${this.made}`, workspaceId, title } as Thread;
-    Object.assign(thread, { temporary: workspaceId === "browsing", parentThreadId: null });
-    const entry = { thread, draft: writing(), runs: [] };
+    Object.assign(thread, { temporary: workspaceId === "browsing", parentThreadId: null, origin });
+    thread.createdAt = 1;
+    const entry: Entry = { thread, draft: writing(), runs: [], copiedFrom: null };
     this.threads.push(entry);
     return entry;
   }
@@ -238,16 +242,33 @@ class Core {
           threads: this.threads.filter((t) => !t.thread.temporary).map((t) => summary(t)),
         };
       case "thread_create":
-        return this.thread(args.workspaceId).thread;
+        return this.thread(args.workspaceId, undefined, args.origin as Origin).thread;
       case "thread_open":
         return { ...this.entry(args.threadId), helpers: [] };
       case "thread_save_draft":
         this.entry(args.threadId).draft = args.draft as ThreadDraft;
         return null;
+      case "thread_set_origin":
+        return Object.assign(this.entry(args.threadId).thread, { origin: args.origin });
+      case "thread_copy": {
+        const { thread: from, runs } = this.entry(args.threadId);
+        const to = args.workspaceId ?? from.workspaceId;
+        const made = this.thread(to, from.title, args.origin as Origin);
+        made.runs = runs.map((r) => ({ ...r, id: `${r.id}-copy`, threadId: made.thread.id }));
+        made.copiedFrom = { threadId: from.id, workspaceId: from.workspaceId, title: from.title };
+        return made.thread;
+      }
       case "thread_move":
         return Object.assign(this.entry(args.threadId).thread, {
           ...{ workspaceId: args.workspaceId, temporary: false },
         });
+      case "research_create":
+        return {
+          id: "research-1",
+          workspaceId: args.workspaceId,
+          threadId: null,
+          notebookId: null,
+        };
       case "agent_providers":
         return [provider("claude", "Claude Code"), provider("codex", "Codex")];
       case "ask_start":
@@ -266,7 +287,7 @@ class Core {
       ...{ provider: args.provider, model: null, text: args.text, context: args.context },
       ...{ workspaceId: entry.thread.workspaceId, earlier: args.earlier, state: "running" },
       ...{ message: null, transcript: [], approvals: [], seq: 0, review: "none" },
-      ...{ reported: false, acceptedPaths: [], queuedAt: 1, startedAt: 1, endedAt: null },
+      ...{ reported: false, acceptedPaths: [], queuedAt: 2, startedAt: 2, endedAt: null },
     } as unknown as AgentRun;
     entry.runs.push(run);
     return run.id;

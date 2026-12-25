@@ -22,6 +22,7 @@ import {
   setNotice,
 } from "../conversation";
 import { openPage } from "../notebook";
+import { continueIn, openTalk, openTalkOf } from "./between";
 import { attempt } from "./data";
 import { askProjectForBuild } from "./move";
 import { goToBuild } from "./navigate";
@@ -96,10 +97,10 @@ export function createPageActions(shell: {
   };
 
   /**
-   * The same conversation, ready to build from its last answer. Nothing is sent.
-   * Building needs a project, so without one it asks for that first.
+   * A Build conversation with the last answer as its request. Nothing is sent. Building
+   * needs a project, so without one it asks for that first.
    */
-  const continueInBuild = () => {
+  const buildFromAnswer = () => {
     const last = runs().at(-1);
     const answer = last?.mode === "ask" && last.state === "done" && !last.target && last;
     const items = answer && replyText(answer) ? [briefFrom(answer)] : [];
@@ -111,7 +112,8 @@ export function createPageActions(shell: {
   onPages({
     others,
     chooseTabs: () => setChoosing(true),
-    continueInBuild,
+    continueInBuild: buildFromAnswer,
+    openConversation: (thread) => void openTalk(thread, shell.actions()),
     showNote: (note) => {
       if (note.workspaceId === workspace()?.id) openPage(note.notebookId, note.id);
       showNotebook();
@@ -123,7 +125,8 @@ export function createPageActions(shell: {
     others,
     ask,
     keep,
-    continueInBuild,
+    /** The same conversation, in Build. */
+    continueInBuild: () => void continueIn(openTalkOf(), "build", shell.actions()),
     choosing,
     chooseTabs: () => setChoosing(true),
     closeChooser: () => setChoosing(false),

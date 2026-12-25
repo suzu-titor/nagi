@@ -94,6 +94,8 @@ part(
         "the note to save itself",
       );
       const pids = await busyRun();
+      // It was made beside a page, so building is chosen for each message.
+      await ui.modeChoice("Build").click();
       await ui.box("Build").fill("Unsent when it crashed");
       await until(
         async () => (await ui.thread(project.id)).draft.text === "Unsent when it crashed",
@@ -138,11 +140,14 @@ part(
         );
       }
       await ui.command("switch to build");
+      // They were asked beside a page, so Build has them under All. A question is never hidden.
       await ui.railRow(title.pinned).waitFor();
-      assert.match(await ui.railSays(title.pinned), /^Has a question, /);
+      assert.equal(await ui.railRow(title.settled).count(), 0);
+      await ui.railShow("All");
+      assert.match(await ui.railSays(title.pinned), /^From Browse, Has a question, /);
       await ui.railDo(title.settled, "Settle");
       await ui.railDo(title.archived, "Archive");
-      await ui.railDo(title.pinned, "Pin");
+      await ui.railDo(title.pinned, "Favorite");
       await ui.railDo(title.unread, "Mark as unread");
       await until(async () => /Not read yet/.test(await ui.railSays(title.unread)), "unread");
       await run.shot("rail before the restart");
@@ -151,8 +156,9 @@ part(
       await ui.openProject(project.name);
       if (!(await ui.rail().isVisible())) await ui.command("switch to build");
       await ui.railRow(title.pinned).waitFor();
-      assert.match(await ui.railSays(title.pinned), /^Has a question, Pinned, /);
-      // It was left open and unread, and is on screen again: now it has been read.
+      assert.match(await ui.railSays(title.pinned), /^From Browse, Has a question, Favorite, /);
+      assert.match(await ui.railSays(title.unread), /Not read yet/);
+      await ui.railRow(title.unread).click();
       await until(async () => !/Not read/.test(await ui.railSays(title.unread)), "it to be read");
       assert.equal(await ui.railRow(title.settled).count(), 0);
       assert.equal(await ui.railRow(title.archived).count(), 0);
@@ -175,7 +181,6 @@ part(
       await ui.button("Restore").waitFor();
       // Writing in a settled conversation is enough to bring it back.
       await ui.say("And how deep is it?", "Ask");
-      await ui.lastRun(project.id);
       const here = ui.page().getByRole("list", { name: `Conversations in ${project.name}` });
       await ui.railRow(title.settled, here).waitFor();
       await run.shot("a new message reopened it");

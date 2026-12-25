@@ -117,7 +117,10 @@ fn a_database_from_before_conversations_keeps_everything() {
         ]
     );
     let session = workspace::load_session(&store, "w1").unwrap().unwrap();
-    assert_eq!(session["threadId"], first[0].thread.id.as_str());
+    // It was open in Build, so Build opens it again.
+    let open = &session["talks"]["build"]["threadId"];
+    assert_eq!(open, first[0].thread.id.as_str());
+    assert!(first[0].thread.origin.is_none());
 
     // A project that only had an unsent message keeps it. An empty one gets nothing.
     let second = list("w2");
@@ -179,7 +182,7 @@ fn a_temporary_conversation_goes_with_a_restart_unless_it_was_moved() {
     assert!(project_root(&w.store, &browsing.id).is_err());
     assert!(require_trusted(&w.store, &browsing.id).is_err());
 
-    let new = || threads::create_thread(&w.store, &browsing.id).unwrap();
+    let new = || threads::create_thread(&w.store, &browsing.id, Origin::Browse).unwrap();
     let (stays, moves) = (new(), new());
     assert!(stays.temporary);
     w.past("kept", &moves.id);

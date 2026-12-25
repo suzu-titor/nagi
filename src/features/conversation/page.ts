@@ -48,11 +48,14 @@ interface Shell {
   chooseTabs: () => void;
   /** Takes the last answer to Build. Nothing is sent. */
   continueInBuild: () => void;
+  /** Shows another conversation where the person is. */
+  openConversation: (thread: { id: string; workspaceId: string }) => void;
   showNote: (note: Note) => void;
 }
 const nothing = () => {};
 let links: Shell = {
   ...{ others: () => [], chooseTabs: nothing, continueInBuild: nothing, showNote: nothing },
+  openConversation: nothing,
 };
 /** What only the window around the conversation can do. */
 export const shell = () => links;

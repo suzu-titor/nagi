@@ -20,6 +20,8 @@ export function Segmented<T extends string>(props: {
   /** "float" is the charcoal capsule; "text" is a quiet row of words. */
   look?: "inset" | "float" | "text";
   stacked?: boolean;
+  /** A quiet dot on an option, with what it means in words. */
+  marks?: Partial<Record<T, string>>;
 }) {
   let root!: HTMLDivElement;
   useGlide(
@@ -67,6 +69,13 @@ export function Segmented<T extends string>(props: {
           >
             <Show when={option.icon}>{(name) => <Icon name={name()} />}</Show>
             <span>{option.label}</span>
+            <Show when={props.marks?.[option.value]}>
+              {(says) => (
+                <i class="ui-segment-mark" title={says()}>
+                  <span class="ui-hidden">{says()}</span>
+                </i>
+              )}
+            </Show>
           </button>
         )}
       </For>

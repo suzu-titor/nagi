@@ -181,6 +181,14 @@
 .ui-segmented[data-look="float"][data-stacked] {
   border-radius: 24px;
 }
+/* Something waits for the person behind an option. */
+.ui-segment-mark {
+  flex: none;
+  /* A border, because forced colours take a background away. */
+  border: 2.5px solid;
+  margin: 0 -1px;
+  border-radius: 50%;
+}
 .ui-segmented[data-stacked] button {
   flex: 1 1 0;
   flex-direction: column;

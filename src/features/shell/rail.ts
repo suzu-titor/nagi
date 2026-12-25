@@ -1,11 +1,12 @@
 import { batch, on as changes, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { workspaces } from "../../lib/app-state";
+import { saveSession, session, setSession, workspaces } from "../../lib/app-state";
 import type { ProjectLook } from "../../lib/commands/threads";
-import type { ThreadSummary, Workspace } from "../../lib/contracts";
+import type { Layout, TalkFilter, ThreadSummary, Workspace } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { conversation, refreshList, threadId } from "../conversation";
 import { attempt } from "./data";
+import { needsYou, threadState } from "./threads";
 import { isBrowsing } from "./workspaces";
 
 /** Several things change at once when a run starts or ends, so they share one reload. */
@@ -103,6 +104,50 @@ export function useRail(): () => number {
     }),
   );
   return now;
+}
+
+/** "All conversations" shows them once. The filter the person chose is still there afterwards. */
+const [passing, setPassing] = createSignal<TalkFilter | null>(null);
+export const railFilter = (): TalkFilter => passing() ?? session.talks.build.filter;
+export function chooseFilter(filter: TalkFilter): void {
+  setPassing(null);
+  setSession("talks", "build", "filter", filter);
+  saveSession();
+}
+export const passAll = () => setPassing("all");
+export const endPassing = () => setPassing(null);
+
+/**
+ * The modes in which a conversation of this project waits for the person, apart from the one
+ * they are in. The one on screen says so itself.
+ */
+export function waitingModes(): Partial<Record<Layout, string>> {
+  const waiting: Partial<Record<Layout, string>> = {};
+  for (const t of conversation.list) {
+    if (!t.origin || t.origin === session.layout || t.id === threadId()) continue;
+    if (needsYou(threadState(t, conversation.open))) waiting[t.origin] = "Needs you";
+  }
+  return waiting;
+}
+
+/** Which conversations have these words in them, asked for when the typing rests. */
+export function useWritten(search: () => string): () => ReadonlySet<string> {
+  const [written, setWritten] = createSignal<ReadonlySet<string>>(new Set());
+  createEffect(() => {
+    const query = search().trim();
+    setWritten(new Set<string>());
+    if (query.length < 2) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      const found = await call("thread_find", { query }).catch(() => null);
+      if (current && found) setWritten(new Set(found));
+    }, 150);
+    onCleanup(() => {
+      current = false;
+      clearTimeout(timer);
+    });
+  });
+  return written;
 }
 
 /** The summary of the open conversation, from the list of its own project. */

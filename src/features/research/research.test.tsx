@@ -426,6 +426,7 @@ describe("working with chosen sources", () => {
     await openSample();
     await press(/^Turn into a Build task/);
     await waitFor(() => expect(session.layout).toBe("build"));
+    await waitFor(() => expect(draft().attachments).toHaveLength(1));
     const [brief] = draft().attachments as { content: string; sources: unknown[] }[];
     expect(brief?.content).toContain("# Why tides differ");
     expect(brief?.content).toContain("> The sea at any harbour rises");

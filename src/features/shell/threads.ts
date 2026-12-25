@@ -1,4 +1,11 @@
-import type { AgentProvider, ThreadContent, ThreadSummary, Workspace } from "../../lib/contracts";
+import type {
+  AgentProvider,
+  Origin,
+  TalkFilter,
+  ThreadContent,
+  ThreadSummary,
+  Workspace,
+} from "../../lib/contracts";
 
 /**
  * What a conversation is doing or how it ended, most pressing first. The person's own
@@ -110,14 +117,32 @@ export const PROVIDER: Record<AgentProvider["id"], string> = {
   kimi: "Kimi",
 };
 
-export const FILTERS = [
-  { value: "all", label: "All" },
-  { value: "needs", label: "Needs you" },
-  { value: "working", label: "Working" },
-  { value: "unread", label: "Unread" },
-  { value: "archived", label: "Archived" },
-] as const;
-export type RailFilter = (typeof FILTERS)[number]["value"];
+/** Where conversations are from, and then what state they are in. One choice at a time. */
+export const FILTERS: { heading: string; options: { value: TalkFilter; label: string }[] }[] = [
+  {
+    heading: "From",
+    options: [
+      { value: "mode", label: "This mode" },
+      { value: "all", label: "All" },
+      { value: "browse", label: "Browse" },
+      { value: "research", label: "Research" },
+      { value: "build", label: "Build" },
+    ],
+  },
+  {
+    heading: "Only",
+    options: [
+      { value: "needs", label: "Needs you" },
+      { value: "working", label: "Working" },
+      { value: "unread", label: "Unread" },
+      { value: "favorites", label: "Favorites" },
+      { value: "settled", label: "Settled" },
+      { value: "archived", label: "Archived" },
+    ],
+  },
+];
+export const filterName = (filter: TalkFilter) =>
+  FILTERS.flatMap((g) => g.options).find((o) => o.value === filter)?.label ?? "";
 
 export interface RailGroup {
   project: Workspace;
@@ -125,18 +150,39 @@ export interface RailGroup {
 }
 export interface RailContent {
   groups: RailGroup[];
+  /** From before conversations belonged to a place. They stay together until they are filed. */
+  earlier: ThreadSummary[];
   settled: ThreadSummary[];
   archived: ThreadSummary[];
 }
 
-const passes = (t: ThreadSummary, state: ThreadState, filter: RailFilter) =>
-  ({
-    all: true,
-    needs: needsYou(state),
-    working: isWorking(state),
-    unread: t.unread,
-    archived: t.archived,
-  })[filter];
+/** The place whose conversations a filter shows, or null when it does not go by place. */
+export const placeOf = (filter: TalkFilter, mode: Origin): Origin | null =>
+  filter === "mode"
+    ? mode
+    : filter === "browse" || filter === "research" || filter === "build"
+      ? filter
+      : null;
+
+const inState = (t: ThreadSummary, state: ThreadState, filter: TalkFilter) => {
+  if (filter === "needs") return needsYou(state);
+  if (filter === "working") return isWorking(state);
+  if (filter === "unread") return t.unread;
+  if (filter === "favorites") return t.pinned;
+  if (filter === "settled") return t.settled;
+  return filter !== "archived" || t.archived;
+};
+
+/**
+ * Whether a list of one place has this conversation. Nobody knows where the ones from before
+ * belong, so every place has them. In the person's own list nothing that waits for them is
+ * left out, wherever it is from.
+ */
+const isFrom = (t: ThreadSummary, state: ThreadState, filter: TalkFilter, mode: Origin) => {
+  const place = placeOf(filter, mode);
+  if (!place || t.origin === null || t.origin === place) return true;
+  return filter === "mode" && needsYou(state);
+};
 
 const wordsOf = (text: string) =>
   text
@@ -148,14 +194,16 @@ const byActivity = (a: ThreadSummary, b: ThreadSummary) =>
   Number(b.pinned) - Number(a.pinned) || b.activeAt - a.activeAt;
 
 /**
- * Sorts every conversation into its place. A search looks everywhere, settled and
- * archived ones included. Without one, archived conversations only show on request.
+ * Sorts every conversation into its place. A search looks everywhere: in every mode, and among
+ * the settled and archived ones. Without one, archived conversations only show on request.
  */
 export function arrange(
   threads: ThreadSummary[],
   projects: Workspace[],
   options: {
-    filter: RailFilter;
+    filter: TalkFilter;
+    /** The mode the list is in. */
+    mode: Origin;
     search: string;
     state: (t: ThreadSummary) => ThreadState;
     /** Other words a conversation is found by, such as its model's name. */
@@ -164,11 +212,15 @@ export function arrange(
     written?: ReadonlySet<string>;
   },
 ): RailContent {
-  const { filter } = options;
+  const { filter, mode } = options;
   const wanted = wordsOf(options.search);
   const names = new Map(projects.map((p) => [p.id, p.name]));
   const kept = threads
-    .filter((t) => names.has(t.workspaceId) && passes(t, options.state(t), filter))
+    .filter((t) => {
+      const state = options.state(t);
+      if (!names.has(t.workspaceId) || !inState(t, state, filter)) return false;
+      return wanted.length > 0 || isFrom(t, state, filter, mode);
+    })
     .filter((t) => {
       if (wanted.length > 0 && options.written?.has(t.id)) return true;
       const words = [t.title, names.get(t.workspaceId), t.branch, options.words?.(t)];
@@ -178,13 +230,15 @@ export function arrange(
     })
     .sort(byActivity);
   const everywhere = wanted.length > 0 || filter === "archived";
+  const listed = kept.filter((t) => !t.settled && !t.archived);
   const groups = projects.map((project) => ({
     project,
-    threads: kept.filter((t) => t.workspaceId === project.id && !t.settled && !t.archived),
+    threads: listed.filter((t) => t.workspaceId === project.id && t.origin !== null),
   }));
-  const narrowed = wanted.length > 0 || filter !== "all";
+  const narrowed = wanted.length > 0 || (filter !== "all" && filter !== "mode");
   return {
     groups: narrowed ? groups.filter((g) => g.threads.length > 0) : groups,
+    earlier: listed.filter((t) => t.origin === null),
     settled: kept.filter((t) => t.settled && !t.archived),
     archived: everywhere ? kept.filter((t) => t.archived) : [],
   };

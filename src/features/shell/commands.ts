@@ -13,7 +13,7 @@ import { collecting } from "../research";
 import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
 import { attempt, bookmarks } from "./data";
-import { LAYOUTS } from "./layouts";
+import { LAYOUTS, layoutOf } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
 import { keysOf, type ShortcutId } from "./shortcuts";
@@ -146,6 +146,7 @@ const conversationCommands: Source = (shell) => [
     id: t.id,
     group: "Conversations",
     label: t.title,
+    detail: t.origin ? layoutOf(t.origin).label : "Earlier",
     icon: "agent" as const,
     run: () => {
       void attempt("Couldn't open that conversation", () => openThread(t.id)).then(shell.askNagi);

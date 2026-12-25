@@ -11,22 +11,16 @@ import {
   prepareBuild,
   prepareCaptures,
   setNotice,
-  sourceId,
 } from "../conversation";
 import { startSummary } from "../notebook/asks";
-import { passageToMarkdown } from "../notebook/keep-selection";
 import { createPage, openPage } from "../notebook/pages";
 import { showPanel } from "../shell/view";
 import { listed, many, quoted } from "./collect";
-import { attempt, current, highlights, inOrder, sourceOf, textOf } from "./state";
+import { attempt, current, highlights, sourceOf, textOf } from "./state";
+import { addressOf, briefOf, citing, quoting } from "./task";
 
 const COMPARE =
   "Compare these sources: where they agree, where they differ, and what only one of them says";
-const MAX_EXCERPT = 2_000;
-
-/** The address a source is cited by. Files and notebook pages have one of Nagi's own. */
-export const addressOf = (source: Pick<ResearchSource, "id" | "url">) =>
-  source.url ?? `nagi:source/${source.id}`;
 
 const captureOf = (source: ResearchSource, blocks: PageBlock[]): PageCapture => ({
   id: source.id,
@@ -139,57 +133,22 @@ export async function citedSummary(request: SummaryRequest): Promise<boolean> {
 /** A highlight as the source of a page. */
 export function citationOf(highlight: Highlight): PageSource | null {
   const source = sourceOf(highlight.sourceId);
-  if (!source) return null;
-  return {
-    id: sourceId(),
-    url: addressOf(source),
-    title: source.title,
-    capturedAt: source.capturedAt,
-    excerpt: [...highlight.text].slice(0, MAX_EXCERPT).join(""),
-  };
+  return source ? citing(highlight, source) : null;
 }
 
 /** Highlights as quotes with their notes, each with its citation. */
-export function quotes(list: Highlight[]): { body: string; sources: PageSource[] } {
-  const cited = list.flatMap((h) => {
-    const source = citationOf(h);
-    return source ? [{ h, source }] : [];
-  });
-  const body = cited
-    .map(({ h, source }) => {
-      const quote = `${passageToMarkdown(h.text)}[^${source.id}]`;
-      return h.note.trim() ? `${quote}\n\n${h.note.trim()}` : quote;
-    })
-    .join("\n\n");
-  return { body, sources: cited.map((c) => c.source) };
-}
+export const quotes = (list: Highlight[]): { body: string; sources: PageSource[] } =>
+  quoting(
+    list.flatMap((h) => {
+      const source = citationOf(h);
+      return source ? [{ h, source }] : [];
+    }),
+  );
 
-/** Puts a brief into Build as a draft: the question, what was marked, and the sources. */
+/** Prepares a new Build conversation: the question, what was marked, and the sources. */
 export function turnIntoTask(chosen: ResearchSource[]): boolean {
   const research = current();
   if (!research) return false;
-  const marked = chosen.flatMap((s) => inOrder(highlights.filter((h) => h.sourceId === s.id)));
-  const found = quotes(marked);
-  const cited = chosen.map(
-    (s): PageSource => ({
-      ...{ id: sourceId(), url: addressOf(s), title: s.title, capturedAt: s.capturedAt },
-      excerpt: null,
-    }),
-  );
-  const line = (s: ResearchSource, i: number) =>
-    `- ${s.title}${s.path ? ` (${s.path} in this project)` : ""} [^${cited[i]?.id}]`;
-  const parts = [
-    `# ${research.title}`,
-    research.question.trim(),
-    found.body && `## What the research found\n\n${found.body}`,
-    chosen.length > 0 && `## Sources\n\n${chosen.map(line).join("\n")}`,
-  ];
-  prepareBuild([
-    {
-      ...{ kind: "note", id: `research:${research.id}`, title: `Brief: ${research.title}` },
-      content: parts.filter(Boolean).join("\n\n"),
-      sources: [...found.sources, ...cited],
-    },
-  ]);
+  prepareBuild([briefOf(research, chosen, highlights)], { fresh: true });
   return true;
 }

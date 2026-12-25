@@ -1,7 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
-import type { ThreadSummary, Workspace } from "../../lib/contracts";
-import { call } from "../../lib/ipc";
+import type { TalkFilter, ThreadSummary, Workspace } from "../../lib/contracts";
 import { Icon, openMenu, Segmented, useGlide, useListMotion } from "../../ui";
 import {
   conversation,
@@ -16,23 +15,39 @@ import { attempt } from "./data";
 import { LAYOUTS } from "./layouts";
 import { goToLayout } from "./navigate";
 import { FIRST, ProjectGroup } from "./ProjectGroup";
-import { lookOf, rail, railProjects, useRail } from "./rail";
+import {
+  chooseFilter,
+  endPassing,
+  lookOf,
+  rail,
+  railFilter,
+  railProjects,
+  useRail,
+  useWritten,
+  waitingModes,
+} from "./rail";
 import { ThreadRow } from "./ThreadRow";
 import { markThread, useThreadActions } from "./thread-actions";
 import {
   arrange,
   FILTERS,
+  filterName,
   needsYou,
   PROVIDER,
-  type RailFilter,
+  placeOf,
   type RailGroup,
   threadState,
 } from "./threads";
 import { showTalk } from "./view";
 import { isBrowsing } from "./workspaces";
 
-const NOTHING: Record<RailFilter, string> = {
-  all: "Nothing matches.",
+const NOTHING: Record<TalkFilter, string> = {
+  ...{ mode: "Nothing matches.", all: "Nothing matches." },
+  browse: "No conversations from Browse yet.",
+  research: "No conversations from Research yet.",
+  build: "No conversations from Build yet.",
+  favorites: "No favorites yet. Add one from the menu of a conversation.",
+  settled: "Nothing is settled.",
   needs: "Nothing needs you right now.",
   working: "Nothing is working right now.",
   unread: "You have read everything.",
@@ -44,8 +59,10 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
   let scroller!: HTMLDivElement;
   const now = useRail();
   const [search, setSearch] = createSignal("");
-  const [filter, setFilter] = createSignal<RailFilter>("all");
+  const filter = railFilter;
   const [settledOpen, setSettledOpen] = createSignal(false);
+  const [earlierOpen, setEarlierOpen] = createSignal(true);
+  onCleanup(endPassing);
   /** Projects whose whole list is shown. */
   const [whole, setWhole] = createSignal<ReadonlySet<string>>(new Set());
 
@@ -61,33 +78,31 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
   );
   const words = (t: ThreadSummary) =>
     t.provider ? `${PROVIDER[t.provider]} ${modelName(t.provider, t.model) ?? ""}` : "";
-  const [written, setWritten] = createSignal<ReadonlySet<string>>(new Set());
   // Titles answer at once. What was written inside is asked for when the typing rests.
-  createEffect(() => {
-    const query = search().trim();
-    setWritten(new Set<string>());
-    if (query.length < 2) return;
-    let current = true;
-    const timer = setTimeout(async () => {
-      const found = await call("thread_find", { query }).catch(() => null);
-      if (current && found) setWritten(new Set(found));
-    }, 150);
-    onCleanup(() => {
-      current = false;
-      clearTimeout(timer);
-    });
-  });
+  const written = useWritten(search);
   const shown = createMemo(() =>
     arrange(threads(), projects(), {
-      ...{ filter: filter(), search: search(), written: written() },
+      ...{ filter: filter(), mode: "build", search: search(), written: written() },
       ...{ state, words },
     }),
   );
-  const narrowed = () => search().trim() !== "" || filter() !== "all";
+  const searching = () => search().trim() !== "";
+  const narrowed = () => searching() || (filter() !== "all" && filter() !== "mode");
+  /** Asked for by state or by words, so whatever matches is shown, wherever it is put away. */
+  const looking = () => searching() || (placeOf(filter(), "build") === null && filter() !== "all");
   const isOpen = (id: string) => narrowed() || !lookOf(id)?.folded;
-  const showsSettled = () => settledOpen() || narrowed();
+  const showsSettled = () => settledOpen() || looking();
+  const showsEarlier = () => earlierOpen() || looking();
+  const EARLIER = "earlier";
+  const earlier = () =>
+    looking() || whole().has(EARLIER) || shown().earlier.length <= FIRST + 1
+      ? shown().earlier
+      : shown().earlier.filter((t, i) => i < FIRST || t.id === threadId() || needsYou(state(t)));
+  /** A sign on what is from elsewhere. What a search found says where it is from in any case. */
+  const from = (t: ThreadSummary) => (searching() || t.origin !== "build" ? t.origin : null);
   const count = () =>
     shown().groups.reduce((n, g) => n + g.threads.length, 0) +
+    shown().earlier.length +
     shown().settled.length +
     shown().archived.length;
 
@@ -112,8 +127,10 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
     ...shown().groups.flatMap((g) => (isOpen(g.project.id) ? rowsOf(g) : [])),
     ...(showsSettled() ? shown().settled : []),
     ...shown().archived,
+    ...(showsEarlier() ? earlier() : []),
   ];
   const actions = useThreadActions({
+    actions: () => props.shell.actions,
     root: () => scroller,
     rows,
     empty: () => scroller.closest("nav")?.querySelector<HTMLElement>(".bw-new"),
@@ -135,6 +152,9 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
     ...(shown().settled.length > 0 ? ["settled"] : []),
     ...(showsSettled() ? shown().settled.map((t) => t.id) : []),
     ...shown().archived.map((t) => t.id),
+    ...(shown().earlier.length > 0 ? [EARLIER] : []),
+    ...(showsEarlier() ? earlier().map((t) => t.id) : []),
+    ...(showsEarlier() && earlier().length < shown().earlier.length ? [`more:${EARLIER}`] : []),
   ]);
   const [last, setLast] = createSignal<string | null>(null);
   const stop = createMemo(() => {
@@ -187,6 +207,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
       current={t.id === threadId()}
       reachable={stop() === t.id}
       project={project}
+      from={from(t)}
       renaming={actions.renaming() === t.id}
       onRenamed={(title) => actions.renamed(t, title)}
       action={
@@ -219,13 +240,16 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
     );
   };
 
-  const chooseFilter = (e: MouseEvent & { currentTarget: HTMLElement }) =>
+  const openFilter = (e: MouseEvent & { currentTarget: HTMLElement }) =>
     openMenu(
       e.currentTarget,
       "Show",
-      FILTERS.flatMap((f) => [
-        ...(f.value === "archived" ? ["separator" as const] : []),
-        { label: f.label, checked: filter() === f.value, onSelect: () => setFilter(f.value) },
+      FILTERS.flatMap((group, i) => [
+        ...(i ? ["separator" as const] : []),
+        { heading: group.heading },
+        ...group.options.map(({ value, label }) => ({
+          ...{ label, checked: filter() === value, onSelect: () => chooseFilter(value) },
+        })),
       ]),
       "end",
     );
@@ -273,11 +297,11 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
         <button
           type="button"
           aria-haspopup="menu"
-          aria-label={`Show: ${FILTERS.find((f) => f.value === filter())?.label}`}
-          data-on={filter() === "all" ? undefined : ""}
-          onClick={chooseFilter}
+          aria-label={`Show: ${filterName(filter())}`}
+          data-on={filter() === "mode" ? undefined : ""}
+          onClick={openFilter}
         >
-          {FILTERS.find((f) => f.value === filter())?.label}
+          {filterName(filter())}
           <Icon name="down" size={12} />
         </button>
       </div>
@@ -304,6 +328,9 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
                   onMore={() => setAll(id, true)}
                   onFewer={canShowFewer(group()) ? () => setAll(id, false) : null}
                   actions={props.shell.actions}
+                  nothing={
+                    filter() === "mode" ? "Nothing from Build yet." : "No conversations yet."
+                  }
                 >
                   {(t) => row(t)}
                 </ProjectGroup>
@@ -337,6 +364,39 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
             <Mixed label="Archived conversations" threads={shown().archived} />
           </section>
         </Show>
+        <Show when={shown().earlier.length > 0}>
+          <section class="bw-aside">
+            <button
+              type="button"
+              class="bw-aside-head"
+              data-nav={EARLIER}
+              aria-expanded={showsEarlier()}
+              title="From before Browse, Research and Build had lists of their own"
+              tabIndex={stop() === EARLIER ? 0 : -1}
+              onClick={() => setEarlierOpen((v) => !v)}
+              onFocus={() => setLast(EARLIER)}
+            >
+              <Icon name={showsEarlier() ? "down" : "right"} size={12} />
+              Earlier
+              <span class="bw-count">{shown().earlier.length}</span>
+            </button>
+            <Show when={showsEarlier()}>
+              <Mixed label="Earlier conversations" threads={earlier()} />
+              <Show when={earlier().length < shown().earlier.length}>
+                <button
+                  type="button"
+                  class="bw-more"
+                  data-nav={`more:${EARLIER}`}
+                  tabIndex={stop() === `more:${EARLIER}` ? 0 : -1}
+                  onClick={() => setAll(EARLIER, true)}
+                  onFocus={() => setLast(`more:${EARLIER}`)}
+                >
+                  Show {shown().earlier.length - earlier().length} more
+                </button>
+              </Show>
+            </Show>
+          </section>
+        </Show>
         <Show when={narrowed() && rail.ready && count() === 0}>
           <p class="sb-empty" role="status">
             {search().trim() ? NOTHING.all : NOTHING[filter()]}
@@ -357,6 +417,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
           label="Layout"
           value="build"
           options={LAYOUTS.map(({ value, label }) => ({ value, label }))}
+          marks={waitingModes()}
           onChange={goToLayout}
         />
       </div>

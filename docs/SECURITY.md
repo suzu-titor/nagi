@@ -57,6 +57,11 @@ agent. This page says what keeps them apart, and what does not.
   before each change to a file if Settings say so. The request shows everything
   the agent asks for, spells out invisible characters, and is refused when it is
   too long to read. Codex cannot ask, so it is off while edits need permission.
+- **Rights belong to a message, not to a place.** A conversation from Browse or
+  Research stays in Ask when you open it in Build. Only choosing Build for a
+  message lets it change files, in a trusted project, in a copy. The core checks
+  this for every run. A copied conversation takes its messages along and nothing
+  else: no permission you gave, no undecided changes, no work that is under way.
 - **Helpers get no more than their lead.** Work that an agent hands over runs in a
   copy of its own. A helper asks you for permission itself, and cannot hand work
   on. What a lead was allowed to do does not carry over.

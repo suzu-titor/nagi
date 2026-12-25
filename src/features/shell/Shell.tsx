@@ -1,4 +1,4 @@
-import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { appear, type Command, CommandPalette, modalOpen, slideIn } from "../../ui";
@@ -9,6 +9,7 @@ import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
+import { starting } from "./between";
 import { FullscreenNotice } from "./CaptionButtons";
 import { CompareTabs } from "./CompareTabs";
 import { shellCommands } from "./commands";
@@ -22,6 +23,9 @@ import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
 import { arrangement, focusedTabId, resetView } from "./view";
 import { pageFullscreen } from "./window-frame";
+
+/** Only for who asks for it, so the first screen does not wait for Research. */
+const StartResearch = lazy(() => import("./StartResearch"));
 
 /** The window with a project open: Browse and Research, or Build. */
 export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSettings: () => void }) {
@@ -239,6 +243,13 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       />
       <CompareTabs page={shell.page} />
       <MoveConversation actions={props.actions} />
+      <Show when={starting()} keyed>
+        {(talk) => (
+          <Suspense>
+            <StartResearch talk={talk} />
+          </Suspense>
+        )}
+      </Show>
       <TrustPrompt open={shell.trusting()} workspace={workspace()} onClose={shell.closeTrust} />
     </div>
   );
