@@ -6,10 +6,10 @@ const stroke = (width: number) => (width < 20 ? 6.5 : width < 28 ? 5.5 : width <
 
 /**
  * A small cover that says which notebook something is in. The title is always
- * beside it. 24 wide in a header, 28 by 40 in the list of notebooks.
+ * beside it. 20 wide in a header, 28 by 40 in the list of notebooks.
  */
 export function MiniCover(props: { notebook: Pick<Notebook, "color" | "symbol">; width?: number }) {
-  const width = () => props.width ?? 24;
+  const width = () => props.width ?? 20;
   const height = () => Math.round(width() * (width() >= 28 ? 10 / 7 : 35 / 24));
   return (
     <span
