@@ -28,6 +28,7 @@ export const notebook = (id: string, workspaceId = "w1", title = id): Notebook =
   texture: "cloth",
   picture: null,
   pages: 0,
+  favorite: false,
   createdAt: 1,
   updatedAt: 1,
 });

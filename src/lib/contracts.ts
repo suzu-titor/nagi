@@ -150,8 +150,17 @@ export interface Notebook {
   /** Changes with the picture. `notebook_picture` has the picture itself. */
   picture: string | null;
   pages: number;
+  favorite: boolean;
   createdAt: number;
   updatedAt: number;
+}
+
+/** The start of the page of a notebook that changed last, as Markdown. */
+export interface NotebookPreview {
+  notebookId: string;
+  noteId: string;
+  title: string;
+  text: string;
 }
 
 /** One page of a notebook. */
@@ -614,6 +623,9 @@ export interface Commands
   /** Also hides its pages. Both come back with notebook_restore. */
   notebook_delete: [{ workspaceId: string; id: string }, null];
   notebook_restore: [{ workspaceId: string; id: string }, Notebook];
+  /** One for each notebook with something in it, changed last first. */
+  notebook_previews: [{ workspaceId: string }, NotebookPreview[]];
+  notebook_set_favorite: [{ workspaceId: string; id: string; favorite: boolean }, null];
 
   /** All pages of a project when notebookId is null, newest first. Otherwise in page order. */
   note_list: [{ workspaceId: string; notebookId: string | null }, Note[]];

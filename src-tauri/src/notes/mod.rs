@@ -2,10 +2,12 @@
 //! can never read, change or delete another's notes.
 pub mod covers;
 mod export;
+mod previews;
 mod url;
 
 pub(crate) use covers::sweep;
 pub use export::ExportSources;
+pub use previews::*;
 pub use url::{clean_kept_url, clean_source_url, drop_secrets};
 
 use crate::{
@@ -75,6 +77,7 @@ pub struct Notebook {
     /// Names the picture, so that the interface knows when it changed.
     pub picture: Option<String>,
     pub pages: i64,
+    pub favorite: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -223,13 +226,14 @@ fn read_notebook(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notebook> {
         pages: row.get(7)?,
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
+        favorite: row.get(10)?,
     })
 }
 
 const NOTEBOOK_SELECT: &str =
     "SELECT n.id, n.workspace_id, n.title, n.color, n.symbol, n.texture, n.picture,
         (SELECT COUNT(*) FROM notes p WHERE p.notebook_id = n.id AND p.deleted_at IS NULL),
-        n.created_at, n.updated_at
+        n.created_at, n.updated_at, n.favorite
      FROM notebooks n";
 
 pub(crate) fn load_notebook(
@@ -657,6 +661,7 @@ pub(crate) fn insert_notebook(
         texture: cover.texture.to_string(),
         picture: None,
         pages: 0,
+        favorite: false,
         created_at: now,
         updated_at: now,
     };
