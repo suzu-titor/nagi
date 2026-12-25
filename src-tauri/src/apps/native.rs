@@ -16,9 +16,7 @@ thread_local! {
 
 fn run(
     w: &Webview,
-    f: impl FnOnce(ICoreWebView2Controller, ICoreWebView2) -> windows_core::Result<()>
-        + Send
-        + 'static,
+    f: impl FnOnce(ICoreWebView2Controller, ICoreWebView2) -> windows_core::Result<()> + Send + 'static,
 ) -> Result<()> {
     let (tx, rx) = std::sync::mpsc::channel();
     w.with_webview(move |platform| unsafe {
@@ -50,7 +48,9 @@ pub(super) fn use_less_memory(w: &Webview) {
 }
 
 pub(super) fn mute(w: &Webview, muted: bool) -> Result<()> {
-    run(w, move |_, core| unsafe { core.cast::<ICoreWebView2_8>()?.SetIsMuted(muted) })
+    run(w, move |_, core| unsafe {
+        core.cast::<ICoreWebView2_8>()?.SetIsMuted(muted)
+    })
 }
 
 pub(super) fn go(w: &Webview, forward: bool) -> Result<()> {
@@ -154,7 +154,7 @@ unsafe fn on_notification(
 }
 
 pub(super) fn clicked(app: &AppHandle, id: &str) -> Result<()> {
-        {
+    {
         let id = id.to_owned();
         app.run_on_main_thread(move || {
             if let Some(notification) = SHOWN.with(|shown| shown.borrow_mut().remove(&id)) {
@@ -167,7 +167,7 @@ pub(super) fn clicked(app: &AppHandle, id: &str) -> Result<()> {
 }
 
 pub(super) fn forget(app: &AppHandle, id: &str) {
-        {
+    {
         let id = id.to_owned();
         let _ = app.run_on_main_thread(move || {
             SHOWN.with(|shown| shown.borrow_mut().remove(&id));
@@ -194,8 +194,7 @@ unsafe fn on_permission(
                 .get(id)
                 .and_then(|p| crate::site::normalize_origin(&p.state.url).ok());
             origin.is_some()
-                && (origin == page
-                    || origin == crate::site::normalize_origin(e.url.as_str()).ok())
+                && (origin == page || origin == crate::site::normalize_origin(e.url.as_str()).ok())
         });
         let allow = own && entry.is_some_and(|e| e.notify);
         // Not saved, so the switch decides again each time.
@@ -477,8 +476,11 @@ pub(super) fn install(
                     browser::shortcut(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
                 {
                     args.SetHandled(true)?;
-                    let _ =
-                        a.emit_to(UI_WEBVIEW, "apps:shortcut", json!({ "id": i, "combo": combo }));
+                    let _ = a.emit_to(
+                        UI_WEBVIEW,
+                        "apps:shortcut",
+                        json!({ "id": i, "combo": combo }),
+                    );
                 }
                 Ok(())
             })),

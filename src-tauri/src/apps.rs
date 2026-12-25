@@ -21,8 +21,8 @@ use std::{
 use tauri::{
     webview::{NewWindowFeatures, NewWindowResponse, ScrollBarStyle, WebviewBuilder},
     window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Theme, Url, Webview,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Theme, Url, Webview, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 pub(crate) use native::watch_focus;
@@ -360,9 +360,7 @@ fn new_window(
     // The person's rule for this site, as for a tab.
     let rule = crate::site::normalize_origin(&opener)
         .ok()
-        .and_then(|origin| {
-            crate::site::get_popup_permission(&app.state::<Store>(), &origin).ok()
-        })
+        .and_then(|origin| crate::site::get_popup_permission(&app.state::<Store>(), &origin).ok())
         .unwrap_or(crate::site::PermissionState::Default);
     let allowed = match rule {
         crate::site::PermissionState::Allow => true,
@@ -603,7 +601,11 @@ pub fn apps_pop_out(app: AppHandle, id: String) -> Result<()> {
     }
     let title = state_of(&app, &id).title;
     let window = WindowBuilder::new(&app, window_label(&id))
-        .title(if title.is_empty() { &entry.title } else { &title })
+        .title(if title.is_empty() {
+            &entry.title
+        } else {
+            &title
+        })
         .inner_size(960.0, 720.0)
         .min_inner_size(360.0, 420.0)
         .theme(Some(if browser::is_dark(&app) {
@@ -688,7 +690,11 @@ mod tests {
         assert_eq!(rest(None, false, false, LIMITS), Rest::Awake, "on screen");
         assert_eq!(rest(after(29), false, false, LIMITS), Rest::Awake);
         assert_eq!(rest(after(30), false, false, LIMITS), Rest::Sleep);
-        assert_eq!(rest(after(60), false, true, LIMITS), Rest::Awake, "asleep already");
+        assert_eq!(
+            rest(after(60), false, true, LIMITS),
+            Rest::Awake,
+            "asleep already"
+        );
         assert_eq!(rest(after(299), false, true, LIMITS), Rest::Awake);
         assert_eq!(rest(after(300), false, true, LIMITS), Rest::Close);
     }
@@ -703,7 +709,11 @@ mod tests {
         assert_eq!(notice(false, true, false), Notice::Drop);
         assert_eq!(notice(false, false, false), Notice::Drop);
         assert_eq!(notice(true, false, false), Notice::Windows);
-        assert_eq!(notice(true, false, true), Notice::Windows, "behind other windows");
+        assert_eq!(
+            notice(true, false, true),
+            Notice::Windows,
+            "behind other windows"
+        );
         assert_eq!(notice(true, true, false), Notice::Inside);
         assert_eq!(notice(true, true, true), Notice::Seen);
     }
@@ -711,12 +721,24 @@ mod tests {
     #[test]
     fn signing_in_gets_a_window_and_a_link_goes_to_a_tab() {
         let url = |s: &str| Url::parse(s).unwrap();
-        assert!(wants_window(&url("https://accounts.google.com/o/oauth2/auth"), false));
-        assert!(wants_window(&url("https://github.com/login/oauth/authorize"), false));
+        assert!(wants_window(
+            &url("https://accounts.google.com/o/oauth2/auth"),
+            false
+        ));
+        assert!(wants_window(
+            &url("https://github.com/login/oauth/authorize"),
+            false
+        ));
         assert!(wants_window(&url("about:blank"), false));
-        assert!(wants_window(&url("https://example.com/share"), true), "a sized popup");
+        assert!(
+            wants_window(&url("https://example.com/share"), true),
+            "a sized popup"
+        );
         assert!(!wants_window(&url("https://github.com/nagi/nagi"), false));
-        assert!(!wants_window(&url("https://example.com/accounts.google.com"), false));
+        assert!(!wants_window(
+            &url("https://example.com/accounts.google.com"),
+            false
+        ));
     }
 
     #[test]

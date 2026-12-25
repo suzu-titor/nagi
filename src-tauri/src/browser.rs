@@ -2,16 +2,16 @@ mod native;
 pub mod pdf;
 mod read;
 mod tabs;
-/// What the application rail shares with tabs.
-pub(crate) use native::{
-    page_error, read_stream_capped, scheme, set_memory_low, shortcut, snapshot,
-};
 use crate::{
     error::{AppError, Result},
     store::{now_ms, Store},
     MAIN_WINDOW, UI_WEBVIEW,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+/// What the application rail shares with tabs.
+pub(crate) use native::{
+    page_error, read_stream_capped, scheme, set_memory_low, shortcut, snapshot,
+};
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
