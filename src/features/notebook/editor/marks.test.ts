@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { ensureSyntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, forceParsing } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { marks } from "./marks";
 import { pageData } from "./state";
 
@@ -20,6 +20,8 @@ function mount(doc: string): EditorView {
     state: EditorState.create({ doc, extensions: [pageData, marks] }),
   });
   views.push(view);
+  // The first reading has a time limit, and a busy computer goes past it.
+  forceParsing(view, doc.length, 10_000);
   return view;
 }
 
@@ -84,5 +86,93 @@ describe("quiet Markdown marks", () => {
       "1. Check tide.csv first",
     ]);
     expect(view.state.doc.toString()).toBe(SAMPLE);
+  });
+});
+
+describe("clicking a line with hidden marks", () => {
+  const second = (view: EditorView) =>
+    view.contentDOM.querySelectorAll(".cm-line")[1]?.textContent ?? "";
+  // Not the main button: this test places the caret itself, as it has no layout to click on.
+  const mouse = (at: EventTarget, type: string) =>
+    at.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 1 }));
+
+  it("moves no text while the button is down or a second click may come", () => {
+    vi.useFakeTimers();
+    try {
+      const view = mount("Words\n**Bold** and more");
+      view.focus();
+      mouse(view.contentDOM, "mousedown");
+      view.dispatch({ selection: { anchor: 16 } });
+      expect(second(view)).toBe("Bold and more");
+      mouse(document, "mouseup");
+      expect(second(view)).toBe("Bold and more");
+      vi.advanceTimersByTime(1_000);
+      expect(second(view)).toBe("**Bold** and more");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the marks at once when a key changes the line", () => {
+    const view = mount("Words\n**Bold** and more");
+    view.focus();
+    mouse(view.contentDOM, "mousedown");
+    view.dispatch({ selection: { anchor: 15 } });
+    view.dispatch(view.state.replaceSelection("x"));
+    expect(second(view)).toBe("**Bold** xand more");
+  });
+});
+
+describe("a list whose items take more than one line", () => {
+  /** What an item's lines have in common: where its text starts, and the room before it. */
+  const layout = (view: EditorView) =>
+    [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].map((line) => ({
+      text: line.textContent,
+      hang: line.style.getPropertyValue("--hang"),
+      marker: line.querySelector<HTMLElement>(".nb-list-mark")?.style.minWidth ?? "",
+      gaps: line.querySelectorAll(".nb-list-gap").length,
+    }));
+
+  it("starts every line of an item under its text, deeper for an item inside another", () => {
+    const view = mount(["- One", "  - Two", "", "10. Ten", "    More of ten", "Plain"].join("\n"));
+    expect(layout(view)).toEqual([
+      { text: "• One", hang: "1em", marker: "0.5em", gaps: 1 },
+      { text: "  • Two", hang: "2em", marker: "0.5em", gaps: 3 },
+      { text: "", hang: "", marker: "", gaps: 0 },
+      { text: "10. Ten", hang: "2em", marker: "1.5em", gaps: 1 },
+      { text: "    More of ten", hang: "2em", marker: "", gaps: 4 },
+      { text: "Plain", hang: "", marker: "", gaps: 0 },
+    ]);
+  });
+
+  it("keeps the text in its place when the caret brings the dash back", () => {
+    const view = mount("- One\n  - Two\n\nPlain");
+    const before = layout(view);
+    // The dot is inside the same box that the dash gets.
+    expect(view.contentDOM.querySelectorAll(".nb-list-mark > .nb-bullet")).toHaveLength(2);
+    view.focus();
+    view.dispatch({ selection: { anchor: view.state.doc.line(2).to } });
+    const after = layout(view);
+    expect(after[1]?.text).toBe("  - Two");
+    expect(after.map(({ text, ...place }) => place)).toEqual(
+      before.map(({ text, ...place }) => place),
+    );
+  });
+
+  it("counts a tab and a quote mark as Markdown does", () => {
+    const view = mount("- One\n\t- Tabbed\n\n> - Quoted\n\n- - Twice");
+    const [, tabbed, , quoted, , twice] = layout(view);
+    expect(tabbed).toMatchObject({ hang: "3em", gaps: 1 });
+    expect(view.contentDOM.querySelector<HTMLElement>(".nb-list-tab")?.style.tabSize).toBe("2em");
+    expect(quoted).toMatchObject({ text: "• Quoted", hang: "1em" });
+    expect(twice).toMatchObject({ text: "• • Twice", hang: "2em" });
+  });
+
+  it("leaves a dash that is not a list, and code inside an item, alone", () => {
+    const view = mount("-5 degrees\n\n---\n\n1. Run\n\n   ```\n   - not a list\n   ```");
+    const all = layout(view);
+    expect(all[0]?.hang).toBe("");
+    expect(all[2]).toMatchObject({ text: "---", hang: "" });
+    expect(all[7]).toMatchObject({ text: "   - not a list", hang: "", marker: "" });
   });
 });

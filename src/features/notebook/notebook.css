@@ -247,6 +247,23 @@
   font-family: var(--font-code);
   font-variant-ligatures: none;
 }
+/* The first line starts at the marker and the others under its text. */
+.nb-editor .nb-item {
+  padding-left: var(--hang);
+  text-indent: calc(-1 * var(--hang));
+}
+.nb-editor .nb-quote.nb-item {
+  padding-left: calc(16px + var(--hang));
+}
+.nb-list-mark,
+.nb-list-tab {
+  display: inline-block;
+  text-indent: 0;
+}
+/* A space in Inter is 0.28em wide, and one column before an item's text is 0.5em. */
+.nb-list-gap {
+  word-spacing: 0.22em;
+}
 .nb-bullet {
   display: inline-block;
   color: var(--ink-3);
