@@ -141,8 +141,13 @@ describe("the list", () => {
     expect(all.finished.map((t) => t.id)).toEqual(["new"]);
     expect(inShort(all)).toBe("1 needs you");
     expect(inShort({ ...all, needs: [] })).toBe("1 running");
-    expect(inShort({ needs: [], running: [], finished: all.finished })).toBe("1 finished");
-    expect(inShort({ needs: [], running: [], finished: [] })).toBe("All quiet");
+    const none = { needs: [], running: [], stopped: [], finished: [] };
+    expect(inShort({ ...none, finished: all.finished })).toBe("1 finished");
+    expect(inShort(none)).toBe("All quiet");
+    // What failed is not called finished.
+    const failed = background([thread({ state: "failed", unread: true })]);
+    expect(failed.finished).toEqual([]);
+    expect(inShort(failed)).toBe("1 stopped");
   });
 
   it("comes back after a restart, and only as what it can be", () => {

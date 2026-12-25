@@ -12,6 +12,7 @@ import type { SettingsCommands } from "./commands/settings";
 import type { SystemCommands, SystemEvents } from "./commands/system";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
+import type { UpdateCommands, UpdateEvents } from "./commands/update";
 import type { Ai } from "./prefs/ai";
 import type { Apps } from "./prefs/apps";
 import type { Frame } from "./prefs/frame";
@@ -556,6 +557,7 @@ export interface Commands
     ThreadCommands,
     NewTabCommands,
     SystemCommands,
+    UpdateCommands,
     ThemeCommands,
     SettingsCommands,
     PageToolCommands {
@@ -843,6 +845,7 @@ export interface Events
     ThreadEvents,
     NewTabEvents,
     SystemEvents,
+    UpdateEvents,
     PageToolEvents {
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;

@@ -10,6 +10,7 @@ import { followPermissions, PermissionPrompt } from "./PermissionPrompt";
 import { SettingsScreen } from "./Screen";
 import { followLinks, type Opener, openLink } from "./startup";
 import { closeSettings, openSettings } from "./state";
+import { useUpdates } from "./updates";
 
 export { DownloadsButton } from "./downloads/DownloadsButton";
 export { freshStart, type Opener, startUp } from "./startup";
@@ -33,6 +34,8 @@ export function SettingsLayers(props: { actions: Opener }) {
       for (const stop of stops) stop();
     });
   });
+
+  useUpdates();
 
   // Pages hand over only the keys that do something, so the core learns each change.
   const combos = createMemo(() =>

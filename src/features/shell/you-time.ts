@@ -51,22 +51,27 @@ export const toggleYouTime = (actions: Opens) =>
 export interface Background {
   needs: ThreadSummary[];
   running: ThreadSummary[];
+  /** Ended without what was asked for. */
+  stopped: ThreadSummary[];
   finished: ThreadSummary[];
 }
 
-const ENDED: ThreadState[] = ["review", "done", "failed", "cut"];
+const FINISHED: ThreadState[] = ["review", "done"];
+const STOPPED: ThreadState[] = ["failed", "cut"];
 
 /**
  * What goes on elsewhere: what cannot go on without the person, what works, and what ended
  * since they last looked. Work that was read and left for later is not brought up again.
  */
 export function background(threads: readonly ThreadSummary[]): Background {
-  const all: Background = { needs: [], running: [], finished: [] };
+  const all: Background = { needs: [], running: [], stopped: [], finished: [] };
   for (const t of threads) {
     const state = threadState(t, null);
     if (state === "approval" || (state === "question" && t.unread)) all.needs.push(t);
     else if (isWorking(state)) all.running.push(t);
-    else if (t.unread && !t.archived && ENDED.includes(state)) all.finished.push(t);
+    else if (!t.unread || t.archived) continue;
+    else if (STOPPED.includes(state)) all.stopped.push(t);
+    else if (FINISHED.includes(state)) all.finished.push(t);
   }
   for (const list of Object.values(all)) {
     list.sort((a: ThreadSummary, b: ThreadSummary) => b.activeAt - a.activeAt);
@@ -75,9 +80,10 @@ export function background(threads: readonly ThreadSummary[]): Background {
 }
 
 /** The button's few words: the most pressing thing, and only that. */
-export function inShort({ needs, running, finished }: Background): string {
+export function inShort({ needs, running, stopped, finished }: Background): string {
   if (needs.length) return needs.length === 1 ? "1 needs you" : `${needs.length} need you`;
   if (running.length) return `${running.length} running`;
+  if (stopped.length) return `${stopped.length} stopped`;
   return finished.length ? `${finished.length} finished` : "All quiet";
 }
 

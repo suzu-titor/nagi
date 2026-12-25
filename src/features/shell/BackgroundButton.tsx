@@ -21,11 +21,13 @@ import {
 const PARTS: { key: keyof Background; title: string }[] = [
   { key: "needs", title: "Needs you" },
   { key: "running", title: "Running" },
+  { key: "stopped", title: "Stopped" },
   { key: "finished", title: "Finished" },
 ];
 const SIGN: Record<keyof Background, ThreadState> = {
   needs: "approval",
   running: "working",
+  stopped: "failed",
   finished: "done",
 };
 
@@ -76,7 +78,7 @@ export function BackgroundButton(props: { actions: ShellActions }) {
         onClick={() => setOpen((v) => !v)}
       >
         <Show when={most()}>
-          {(key) => <StateGlyph state={SIGN[key()]} unread={key() === "finished"} />}
+          {(key) => <StateGlyph state={SIGN[key()]} unread={key() === "finished" || key() === "stopped"} />}
         </Show>
         {inShort(all())}
       </button>
