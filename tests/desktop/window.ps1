@@ -29,6 +29,7 @@ public static class NagiTestWindow {
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
   [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr context, uint flags);
 
   public static IntPtr Find(uint process) {
@@ -58,15 +59,18 @@ public static class NagiTestWindow {
   public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
 
   public static void Save(IntPtr window, string file) {
-    Rect r;
+    Rect r, seen;
     GetWindowRect(window, out r);
+    // Windows adds an invisible edge for resizing, which would come out black.
+    if (DwmGetWindowAttribute(window, 9, out seen, 16) != 0) seen = r;
     using (var bitmap = new Bitmap(r.Right - r.Left, r.Bottom - r.Top)) {
       using (var graphics = Graphics.FromImage(bitmap)) {
         var context = graphics.GetHdc();
         PrintWindow(window, context, 2);
         graphics.ReleaseHdc(context);
       }
-      bitmap.Save(file);
+      var part = new Rectangle(seen.Left - r.Left, seen.Top - r.Top, seen.Right - seen.Left, seen.Bottom - seen.Top);
+      using (var picture = bitmap.Clone(part, bitmap.PixelFormat)) picture.Save(file);
     }
   }
 }

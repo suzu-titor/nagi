@@ -6,8 +6,10 @@
 pub mod approval;
 pub mod ask;
 pub mod delegate;
+pub mod grok;
 pub(crate) mod process;
 pub mod protocol;
+pub mod rail;
 mod recover;
 pub(crate) mod review;
 mod runs;
@@ -31,7 +33,7 @@ use serde_json::json;
 use std::sync::Arc;
 use std::{
     ffi::OsString,
-    io::{BufRead, BufReader, Read},
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc,
@@ -39,8 +41,8 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use threads::{
-    AgentProposal, ContextAttachment, NoteTarget, ProviderInfo, Thread, ThreadContent, ThreadDraft,
-    ThreadSummary,
+    AgentProposal, ContextAttachment, ModelInfo, NoteTarget, ProviderInfo, Thread, ThreadContent,
+    ThreadDraft, ThreadSummary,
 };
 
 pub(crate) const MAX_PROMPT: usize = 1024 * 1024;
@@ -113,18 +115,12 @@ pub(crate) fn quiet(program: &Path) -> Command {
     c
 }
 
-fn build_rules(helpers: bool) -> &'static str {
-    if helpers {
-        delegate::LEAD_PROMPT
-    } else {
-        delegate::BUILD_PROMPT
-    }
-}
-
 pub(crate) fn claude_build_args(
     mcp_config: &Path,
     model: Option<&str>,
+    effort: Option<&str>,
     helpers: bool,
+    ask_edits: bool,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         "-p",
@@ -138,7 +134,8 @@ pub(crate) fn claude_build_args(
         "--strict-mcp-config",
         "--no-session-persistence",
         "--permission-mode",
-        "acceptEdits",
+        // Either way, everything that is not let through here asks the bridge.
+        if ask_edits { "manual" } else { "acceptEdits" },
         "--tools",
         "Read,Edit,Write,Glob,Grep,Bash",
         "--permission-prompt-tool",
@@ -152,6 +149,10 @@ pub(crate) fn claude_build_args(
     if let Some(m) = model {
         args.push("--model".into());
         args.push(m.into());
+    }
+    if let Some(e) = effort {
+        args.push("--effort".into());
+        args.push(e.into());
     }
     if helpers {
         args.push("--allowedTools".into());
@@ -167,7 +168,7 @@ pub(crate) fn claude_build_args(
         );
     }
     args.push("--append-system-prompt".into());
-    args.push(build_rules(helpers).into());
+    args.push(delegate::build_rules(Provider::Claude, helpers, ask_edits).into());
     args
 }
 
@@ -199,9 +200,20 @@ pub fn tell_interface(app: AppHandle) -> impl Fn(Out) + Send + 'static {
     }
 }
 
+/// The first line a program prints about its version.
 fn probe_version(program: &Path, timeout: Duration) -> std::result::Result<String, ProbeError> {
+    let said = probe(program, "--version", timeout)?;
+    let first = said.lines().find(|line| !line.trim().is_empty());
+    Ok(first.unwrap_or_default().trim().to_string())
+}
+
+fn probe(
+    program: &Path,
+    about: &str,
+    timeout: Duration,
+) -> std::result::Result<String, ProbeError> {
     let mut child = quiet(program)
-        .arg("--version")
+        .arg(about)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -212,13 +224,15 @@ fn probe_version(program: &Path, timeout: Duration) -> std::result::Result<Strin
     let (out_tx, out_rx) = mpsc::channel();
     if let Some(stdout) = child.stdout.take() {
         std::thread::spawn(move || {
-            let mut lines = BufReader::new(stdout.take(MAX_PROBE_OUTPUT))
-                .split(b'\n')
-                .map_while(std::io::Result::ok);
-            let first = lines.find(|line| !line.trim_ascii().is_empty());
-            let _ = out_tx.send(first.unwrap_or_default());
+            let mut said = Vec::new();
+            let mut stdout = stdout;
+            let _ = stdout
+                .by_ref()
+                .take(MAX_PROBE_OUTPUT)
+                .read_to_end(&mut said);
+            let _ = out_tx.send(said);
             // A program whose output is cut off would count as failed.
-            lines.for_each(drop);
+            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
         });
     }
     let deadline = Instant::now() + timeout;
@@ -254,7 +268,7 @@ fn probe_version(program: &Path, timeout: Duration) -> std::result::Result<Strin
     let bytes = out_rx
         .recv_timeout(left.max(Duration::from_millis(500)))
         .unwrap_or_default();
-    Ok(String::from_utf8_lossy(&bytes).trim().to_string())
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[tauri::command(async)]
@@ -264,6 +278,9 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
             let (reading_reason, models) = match p {
                 Provider::Claude => (reason.clone(), ask::claude_models()),
                 Provider::Codex => (Some(ask::CODEX_READING_REASON.into()), Vec::new()),
+                // Its own list, so that only models of this account are offered.
+                Provider::Grok if reason.is_none() => (None, grok_models()),
+                Provider::Grok => (reason.clone(), Vec::new()),
             };
             ProviderInfo {
                 id: p.id(),
@@ -272,7 +289,9 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
                 version,
                 reason,
                 reading_reason,
-                helpers_reason: (p == Provider::Codex).then_some(delegate::CODEX_REASON),
+                helpers_reason: delegate::no_helpers(p),
+                asks_edits: p != Provider::Codex,
+                efforts: ask::efforts(p, None),
                 models,
             }
         };
@@ -288,23 +307,66 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
             Err(ProbeError::Failed) => info(None, Some(format!("{} could not start.", p.name()))),
         }
     };
-    std::thread::scope(|s| {
+    let mut found: Vec<ProviderInfo> = std::thread::scope(|s| {
         Provider::ALL
             .map(|p| s.spawn(move || check(p)))
             .into_iter()
             .filter_map(|t| t.join().ok())
             .collect()
-    })
+    });
+    found.push(kimi(
+        find_program("kimi", std::env::var_os("PATH")).is_some(),
+    ));
+    found
 }
 
-/// The same texts that `ask::claude_ask_args` and `claude_build_args` pass on.
-#[tauri::command(async)]
-pub fn run_rules(mode: String, helpers: bool) -> Result<&'static str> {
-    match mode.as_str() {
-        "ask" => Ok(ask::ASK_RULES),
-        "build" => Ok(build_rules(helpers)),
+fn grok_models() -> Vec<ModelInfo> {
+    locate(Provider::Grok)
+        .and_then(|program| probe(&program, "models", PROBE_TIMEOUT).ok())
+        .map(|said| ask::grok_models(&said))
+        .unwrap_or_default()
+}
+
+/// Listed so that nobody wonders where it is. Nagi never starts it.
+fn kimi(installed: bool) -> ProviderInfo {
+    let reason = if installed {
+        "Nagi can't turn off Kimi's tools or pass on its questions yet, so it doesn't start it."
+    } else {
+        "Kimi Code is not installed on this computer."
+    };
+    ProviderInfo {
+        id: "kimi",
+        name: "Kimi Code",
+        available: false,
+        version: None,
+        reason: Some(reason.into()),
+        reading_reason: Some(reason.into()),
+        helpers_reason: None,
+        asks_edits: false,
+        efforts: &[],
+        models: Vec::new(),
+    }
+}
+
+/// The same texts that the agents are given before a message.
+fn rules_for(mode: &str, provider: Provider, helpers: bool, ask_edits: bool) -> Result<String> {
+    match mode {
+        "ask" => Ok(ask::ASK_RULES.into()),
+        "build" => Ok(delegate::build_rules(provider, helpers, ask_edits)),
         _ => Err(AppError::Invalid("Choose ask or build mode.".into())),
     }
+}
+
+#[tauri::command(async)]
+pub fn run_rules(
+    agents: State<'_, Agents>,
+    mode: String,
+    helpers: bool,
+    provider: Option<String>,
+) -> Result<String> {
+    let provider = provider.as_deref().and_then(Provider::from_id);
+    let provider = provider.unwrap_or(Provider::Claude);
+    rules_for(&mode, provider, helpers, agents.choices().ask_edits)
 }
 
 #[tauri::command(async)]
@@ -416,6 +478,7 @@ pub fn ask_start(
     thread_id: String,
     provider: String,
     model: Option<String>,
+    effort: Option<String>,
     text: String,
     prompt: String,
     context: Vec<ContextAttachment>,
@@ -434,6 +497,7 @@ pub fn ask_start(
             place: place_of(thread),
             message: Message {
                 model,
+                effort,
                 text,
                 prompt,
                 context,
@@ -455,12 +519,14 @@ pub fn agent_start(
     thread_id: String,
     provider: String,
     model: Option<String>,
+    effort: Option<String>,
     text: String,
     prompt: String,
     context: Vec<ContextAttachment>,
     earlier: Vec<String>,
     continue_run_id: Option<String>,
     helpers: bool,
+    helpers_at_once: Option<usize>,
 ) -> Result<String> {
     let thread = threads::get_thread(&store, &thread_id)?;
     let project_root = project_root(&store, &thread.workspace_id)?;
@@ -474,9 +540,11 @@ pub fn agent_start(
         &core,
         BuildRequest {
             helpers: helpers && thread.parent_thread_id.is_none(),
+            helpers_at_once: helpers_at_once.map(|n| n.max(1)),
             place: place_of(thread),
             message: Message {
                 model,
+                effort,
                 text,
                 prompt,
                 context,
@@ -502,6 +570,7 @@ pub fn agent_delegate(
     task: String,
     provider: String,
     model: Option<String>,
+    effort: Option<String>,
     share_run_id: Option<String>,
 ) -> Result<Thread> {
     let (provider, program) = installed(&provider)?;
@@ -517,6 +586,7 @@ pub fn agent_delegate(
             task,
             provider,
             model,
+            effort,
             share_run_id,
             program,
             own_exe: std::env::current_exe()?,

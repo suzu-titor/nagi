@@ -57,6 +57,7 @@
  * Settings > Appearance > Motion "Less", for those whose Windows says nothing. The
  * durations come with the theme; these are the loops, and the crossfade between themes.
  */
+:root[data-motion="less"] .bw-glyph[data-shape="arc"],
 :root[data-motion="less"] .sb-loading,
 :root[data-motion="less"] .cv-glyph[data-shape="turning"],
 :root[data-motion="less"] .cv-state[data-turning]::before {
@@ -103,6 +104,10 @@
 .ui-menu {
   animation: ui-pop-in var(--t-pop) var(--ease-out);
 }
+.cv-slash {
+  transform-origin: bottom left;
+  animation: ui-pop-in var(--t-pop) var(--ease-out);
+}
 .sh-suggest {
   transform-origin: top center;
   animation: ui-pop-in var(--t-pop) var(--ease-out);
@@ -132,7 +137,16 @@
 }
 
 /* Content that opens in place, only ever in answer to something. */
-:is(.cv-helper-body, .cv-handover, .cv-detail, .cv-asks, .cv-behind, .sh-gate) {
+:is(
+  .cv-helper-body,
+  .cv-handover,
+  .cv-offer,
+  .cv-page > p,
+  .cv-detail,
+  .cv-asks,
+  .cv-behind,
+  .sh-gate
+) {
   animation: ui-rise-in var(--t-tab) var(--ease-out);
 }
 .cv-work[open] > :not(summary) {
@@ -181,7 +195,15 @@
 
 /* Hover, focus and press */
 
-:is(.ui-button, .ui-toast-action, .bw-new, .bw-menu, .browser-pane button) {
+:is(
+  .ui-button,
+  .ui-toast-action,
+  .bw-new,
+  .bw-open,
+  .bw-menu,
+  .bw-find button,
+  .browser-pane button
+) {
   transition:
     background var(--t-hover) var(--ease),
     color var(--t-hover) var(--ease),
@@ -237,8 +259,11 @@
 }
 
 /* Rows */
-.sb-row {
+:is(.sb-row, .bw-group > header, .cv-slash-row, .cv-activity > button) {
   transition: background var(--t-hover) var(--ease);
+}
+.bw-row-actions {
+  transition: opacity var(--t-hover) var(--ease);
 }
 .sb-row > .ui-icon-button {
   transition:
@@ -262,6 +287,9 @@
 }
 .lib-open:active .book {
   scale: var(--press-scale);
+}
+.book-light {
+  transition: opacity var(--t-tab) var(--ease-out);
 }
 
 /* Light and dark change as one. Clicks go through while they do. */

@@ -3,7 +3,7 @@ import { createEffect, createMemo, onCleanup, onMount } from "solid-js";
 import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { attempt } from "../shell/data";
-import { bindShortcuts, keymap } from "../shell/shortcuts";
+import { bindShortcuts, keymap, WINDOW_KEYS } from "../shell/shortcuts";
 import { focusedTabId } from "../shell/view";
 import { followDownloads } from "./downloads/store";
 import { followPermissions, PermissionPrompt } from "./PermissionPrompt";
@@ -35,7 +35,9 @@ export function SettingsLayers(props: { actions: Opener }) {
   });
 
   // Pages hand over only the keys that do something, so the core learns each change.
-  const combos = createMemo(() => (settings() ? [...keymap().keys()].join(" ") : ""));
+  const combos = createMemo(() =>
+    settings() ? [...keymap().keys(), ...WINDOW_KEYS].join(" ") : "",
+  );
   createEffect(() => {
     const list = combos();
     if (list) void call("keys_forward", { combos: list.split(" ") }).catch(() => {});

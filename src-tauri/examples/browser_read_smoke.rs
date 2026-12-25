@@ -26,7 +26,7 @@ const PLAIN_TEXT: &str = "Just plain text, not an HTML document.";
 const EMPTY_PAGE: &str =
     "<!doctype html><title>Empty</title><div style='display:none'>Hidden only</div>";
 
-const MINIMAL_PDF: &[u8] = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n3 0 obj<</Type/Page/MediaBox[0 0 200 200]/Parent 2 0 R>>endobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000054 00000 n \n0000000109 00000 n \ntrailer<</Size 4/Root 1 0 R>>\nstartxref\n176\n%%EOF\n";
+const MINIMAL_PDF: &[u8] = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n3 0 obj<</Type/Page/MediaBox[0 0 200 200]/Parent 2 0 R>>endobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \n0000000101 00000 n \ntrailer<</Size 4/Root 1 0 R>>\nstartxref\n164\n%%EOF\n";
 
 const ARTICLE_PAGE: &str = r#"<!doctype html>
 <title>Harbour notes</title>
@@ -726,7 +726,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         rev_inner.status == RevealStatus::Shown && inner_scrolled,
     );
 
-    // 10. PDF, plain text, and empty HTML pages return unreadable.
+    // 10. A PDF without text, a text file and an empty page.
     browser_navigate(
         app.clone(),
         t2.id.clone(),
@@ -740,7 +740,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         format!("http://127.0.0.1:{port}/plain"),
     )?;
     wait(&w2, "document.contentType === 'text/plain'");
-    let plain_err = browser_read(app.clone(), ws.clone(), t2.id.clone(), ReadScope::Page);
+    let plain = browser_read(app.clone(), ws.clone(), t2.id.clone(), ReadScope::Page);
     browser_navigate(
         app.clone(),
         t2.id.clone(),
@@ -749,9 +749,9 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     wait(&w2, "document.title === 'Empty'");
     let empty_err = browser_read(app.clone(), ws.clone(), t2.id.clone(), ReadScope::Page);
     put(
-        "unreadable_pdf_plain_and_empty",
-        matches!(pdf_err, Err(ref e) if e.code() == "unreadable")
-            && matches!(plain_err, Err(ref e) if e.code() == "unreadable")
+        "pdf_without_text_and_empty_page_say_so_and_a_text_file_is_read",
+        matches!(pdf_err, Err(ref e) if e.code() == "pdf_scanned")
+            && matches!(plain, Ok(Some(ref c)) if c.blocks[0].text == PLAIN_TEXT)
             && matches!(empty_err, Err(ref e) if e.code() == "unreadable"),
     );
 
@@ -871,6 +871,10 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
 }
 
 fn main() {
+    // Reading a PDF starts a second copy of the running program.
+    if std::env::args().nth(1).as_deref() == Some(pdf::FLAG) {
+        return pdf::run_reader();
+    }
     thread::spawn(|| {
         thread::sleep(Duration::from_secs(90));
         println!("{}", json!({"timeout": true}));

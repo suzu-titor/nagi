@@ -28,6 +28,10 @@ export interface ShellPanes {
   /** These stay mounted, hidden, once opened, so a running task keeps its output. */
   notebook: Component<NotebookPaneProps>;
   conversation: Component<ConversationPaneProps>;
+  /** Research's home, a source or a comparison, where the page would be. */
+  research: Component<{ onBuild: () => void }>;
+  /** Research's own part of the sidebar. */
+  researchList: Component;
   changes: Component;
   files: Component;
   editor: Component;

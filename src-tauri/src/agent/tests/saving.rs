@@ -273,19 +273,24 @@ fn the_rules_that_are_shown_are_the_rules_that_are_sent() {
         let at = args.iter().position(|a| a == flag)?;
         args[at + 1].to_str().map(String::from)
     };
-    let shown = |mode: &str, helpers| run_rules(mode.into(), helpers).unwrap();
-    let ask = sent(ask::claude_ask_args(None), "--system-prompt");
-    assert_eq!(ask.as_deref(), Some(shown("ask", false)));
-    assert_eq!(shown("ask", true), shown("ask", false));
-    let build = |helpers| {
-        let args = claude_build_args(Path::new("x"), None, helpers);
+    let claude = Provider::Claude;
+    let shown = |mode: &str, helpers, edits| rules_for(mode, claude, helpers, edits).unwrap();
+    let ask = sent(ask::claude_ask_args(None, None), "--system-prompt");
+    assert_eq!(ask, Some(shown("ask", false, false)));
+    assert_eq!(
+        sent(grok::ask_args(None, None), "--system-prompt-override"),
+        ask
+    );
+    let build = |helpers, edits| {
+        let args = claude_build_args(Path::new("x"), None, None, helpers, edits);
         sent(args, "--append-system-prompt")
     };
-    for helpers in [true, false] {
-        assert_eq!(build(helpers).as_deref(), Some(shown("build", helpers)));
+    for (helpers, edits) in [(true, false), (false, false), (false, true)] {
+        assert_eq!(build(helpers, edits), Some(shown("build", helpers, edits)));
     }
-    assert!(shown("build", true).starts_with(shown("build", false)));
-    assert!(run_rules("other".into(), false).is_err());
+    assert!(shown("build", true, false).starts_with(&shown("build", false, false)));
+    assert_ne!(shown("build", false, true), shown("build", false, false));
+    assert!(rules_for("other", claude, false, false).is_err());
 }
 
 /// npm installs a `.cmd` file, which gets its arguments through a shell.
@@ -295,15 +300,16 @@ fn the_rules_also_reach_an_agent_that_npm_installed() {
     let w = World::new();
     let seen = w.at("seen");
     let program = w.script(&[&format!(">\"{}\" echo %*", seen.display())]);
-    let lead = claude_build_args(Path::new("x"), Some("opus"), true);
-    for (args, rules) in [
-        (ask::claude_ask_args(Some("opus")), ask::ASK_RULES),
-        (lead, delegate::LEAD_PROMPT),
-    ] {
+    let build = |edits| {
+        let args = claude_build_args(Path::new("x"), Some("opus"), Some("high"), true, edits);
+        (args, delegate::build_rules(Provider::Claude, true, edits))
+    };
+    let ask = ask::claude_ask_args(Some("opus"), Some("high"));
+    for (args, rules) in [(ask, ask::ASK_RULES.into()), build(false), build(true)] {
         assert!(quiet(&program).args(args).status().unwrap().success());
         let seen = read(&seen);
         assert!(seen.contains(&format!("\"{rules}\"")), "{seen}");
-        assert!(seen.contains("--model opus"), "{seen}");
+        assert!(seen.contains("--model opus --effort high"), "{seen}");
     }
 }
 

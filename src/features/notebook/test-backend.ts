@@ -25,6 +25,8 @@ export const notebook = (id: string, workspaceId = "w1", title = id): Notebook =
   title,
   color: "blue",
   symbol: "wave",
+  texture: "cloth",
+  picture: null,
   pages: 0,
   createdAt: 1,
   updatedAt: 1,

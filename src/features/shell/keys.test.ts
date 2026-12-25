@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import native from "../../../src-tauri/src/keys.rs?raw";
-import { KEY_ACTIONS } from "./shortcuts";
+import { KEY_ACTIONS, WINDOW_KEYS } from "./shortcuts";
 
 describe("shortcuts a page hands over before Nagi has spoken", () => {
   it("are the ones Nagi comes with", () => {
@@ -8,6 +8,7 @@ describe("shortcuts a page hands over before Nagi has spoken", () => {
     const forwarded = [...list.matchAll(/"((?:\\.|[^"\\])*)"/g)].map(([, c]) =>
       c?.replaceAll("\\\\", "\\"),
     );
-    expect(forwarded.sort()).toEqual(KEY_ACTIONS.flatMap((a) => a.keys).sort());
+    const own = [...KEY_ACTIONS.flatMap((a) => a.keys), ...WINDOW_KEYS];
+    expect(forwarded.sort()).toEqual(own.sort());
   });
 });

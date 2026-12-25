@@ -81,11 +81,6 @@ button.bw-title:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bw-where span + span {
-  font-family: var(--font-code);
-  font-size: 11px;
-  font-variant-ligatures: none;
-}
 .bw-name .bw-rename {
   flex: 0 1 360px;
   height: 28px;
@@ -208,80 +203,416 @@ button.bw-title:hover {
   min-height: 0;
 }
 
-/* Rail: the same rows as the sidebar, one more line when a conversation has news */
+/*
+ * Rail: every project and its conversations. All signs share one centre, 24px from the
+ * window's edge, and all names start on one line, so the eye runs down either of them.
+ */
 .bw-rail {
   padding-top: 8px;
 }
-.bw-new {
+.bw-new,
+.bw-open {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-height: 32px;
-  margin-bottom: 8px;
   padding: 4px 8px;
   border-radius: var(--radius-s);
-  font-weight: 500;
   text-align: left;
 }
-.bw-new:hover {
+.bw-new {
+  font-weight: 500;
+}
+.bw-open {
+  margin-top: 4px;
+  color: var(--ink-3);
+}
+.bw-new:hover,
+.bw-open:hover {
   background: var(--lit);
+  color: var(--ink);
 }
 .bw-new[aria-current] {
   background: var(--current);
   box-shadow: var(--lift-small);
 }
+.bw-find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  margin: 6px 0 4px;
+  padding: 0 3px 0 9px;
+  border-radius: var(--radius-s);
+  background: var(--track);
+  color: var(--ink-3);
+}
+.bw-find:focus-within:has(input:focus) {
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
+  background: var(--current);
+  box-shadow: var(--halo);
+}
+.bw-find input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px 0 11px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+}
+.bw-find input::placeholder {
+  color: var(--ink-3);
+}
+.bw-find button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 6px 0 8px;
+  border-radius: calc(var(--radius-s) - 3px);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.bw-find button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.bw-find button[data-on] {
+  background: var(--current);
+  box-shadow: var(--lift-small);
+  color: var(--ink);
+}
 .bw-rail .sb-scroll {
+  gap: 0;
   overflow: hidden auto;
   /* Room for focus rings. */
   margin: 0 -2px;
-  padding: 4px 2px 8px;
+  padding: 2px 2px 12px;
 }
-.bw-threads {
+
+/* A project */
+.bw-group {
   flex: none;
+}
+.bw-group + .bw-group {
+  margin-top: 6px;
+}
+.bw-group > header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  border-radius: var(--radius-s);
+}
+.bw-group > header:hover {
+  background: var(--lit);
+}
+.bw-project {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 6px;
+  border-radius: inherit;
+  text-align: left;
+}
+.bw-project > .ui-icon {
+  flex: none;
+  color: var(--ink-3);
+}
+.bw-project > .ui-icon:first-child {
+  margin: 0 2px;
+}
+.bw-project-text {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.bw-project-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bw-group[data-here] .bw-project-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+.bw-branch {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-family: var(--font-code);
+  font-size: 11px;
+  font-variant-ligatures: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bw-project .bw-branch {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.bw-running {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.bw-group .ui-icon-button {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: calc(var(--radius-s) - 2px);
+}
+.bw-group .bw-add {
+  margin-right: 4px;
+  color: var(--ink-3);
+}
+.bw-group .bw-add:hover {
+  color: var(--ink);
+}
+.bw-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--dye) 34%, var(--current));
+  color: color-mix(in oklab, var(--dye) 34%, var(--ink));
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+.bw-tile[data-small] {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  font-size: 7.5px;
+}
+.bw-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A conversation: its name and age, then who works on it and where */
+.bw-threads {
   display: flex;
   flex-direction: column;
   gap: 1px;
 }
-.bw-threads .sb-row,
-.bw-projects .sb-row {
-  flex: none;
-}
-.bw-threads .sb-row[data-two] {
-  height: auto;
-  min-height: 48px;
-}
-/* The text of every row starts where it does beside an icon, and only the project stands out. */
-.bw-threads .sb-row-main {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 1px;
-  padding-left: 33px;
-}
-.bw-threads .sb-row[data-two] .sb-row-main {
-  align-self: stretch;
-  height: auto;
-  padding-block: 5px;
-}
 .bw-threads .sb-empty {
-  padding-left: 33px;
+  padding: 4px 8px 6px 34px;
 }
-.bw-row-title,
-.bw-row-state {
+.bw-thread {
+  flex: none;
+  height: 48px;
+}
+.bw-thread[data-line] {
+  height: 32px;
+}
+.bw-thread .sb-row-main {
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 7px;
+}
+.bw-thread[data-line] .sb-row-main {
+  align-items: center;
+  padding-top: 0;
+}
+.bw-thread-text {
+  flex: 1;
+  min-width: 0;
+}
+.bw-thread-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 17px;
+}
+.bw-thread-name > .ui-icon {
+  flex: none;
+  color: var(--ink-3);
+}
+.bw-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bw-thread[data-unread] .bw-row-title {
+  color: var(--ink);
+  font-weight: 600;
+}
+.bw-thread[data-line]:not([data-current]) .bw-row-title {
+  color: var(--ink-3);
+}
+.bw-thread[data-line]:hover .bw-row-title {
+  color: var(--ink);
+}
+.bw-age {
+  flex: none;
+  min-width: 18px;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* What does not fit is left out whole. The name for it is in the row's description. */
+.bw-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 9px;
+  height: 17px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  line-height: 17px;
+}
+.bw-facts > * {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bw-row-state {
-  color: var(--ink-3);
-  font-size: var(--text-s);
-  line-height: 1.35;
+.bw-word {
+  color: var(--ink-2);
 }
-.bw-row-state[data-asks] {
+.bw-word:is([data-state="approval"], [data-state="question"]) {
   color: var(--ink);
   font-weight: 600;
+}
+.bw-who {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cv-mark {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The state, as a sign: a dot needs the person, an arc works, a ring is news */
+.bw-glyph {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bw-glyph[data-shape="dot"] {
+  fill: var(--marked-edge);
+  stroke: none;
+}
+.bw-glyph[data-shape="arc"] {
+  stroke: var(--ink);
+  animation: sb-turn 0.9s linear infinite;
+}
+.bw-glyph[data-shape="ring"] {
+  stroke: var(--ink);
+  stroke-width: 1.75;
+}
+.bw-glyph[data-shape="cross"] {
+  stroke: var(--danger);
+}
+
+/* What can be done with a row lies over its age, and only while the row is in hand */
+.bw-row-actions {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  opacity: 0;
+}
+/* Beside a project it takes its room only then, so the count stays by the plus. */
+.bw-group > header > .bw-row-actions {
+  position: static;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+.bw-group > header:not(:hover, :focus-within) > .bw-row-actions {
+  width: 0;
+}
+:is(.bw-thread, .bw-group > header):is(:hover, :focus-within) > .bw-row-actions {
+  opacity: 1;
+}
+.bw-row-actions .ui-icon-button {
+  width: 24px;
+  height: 24px;
+  border-radius: calc(var(--radius-s) - 2px);
+}
+.bw-thread:is(:hover, :focus-within) .bw-age {
+  visibility: hidden;
+}
+.bw-thread:is(:hover, :focus-within) .bw-thread-name {
+  padding-right: 26px;
+}
+.bw-more {
+  height: 28px;
+  padding: 0 8px 0 34px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.bw-more:hover {
+  color: var(--ink);
+}
+
+/* Settled and archived conversations of all projects */
+.bw-aside {
+  flex: none;
+  margin-top: 10px;
+}
+.bw-aside-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+h2.bw-aside-head {
+  padding-left: 8px;
+}
+button.bw-aside-head:hover {
+  color: var(--ink);
+}
+.bw-aside-head .bw-count {
+  margin-left: -6px;
 }
 .bw-rename {
   min-width: 0;
@@ -292,15 +623,23 @@ button.bw-title:hover {
 }
 .bw-threads .bw-rename {
   flex: 1;
-  margin: 0 2px 0 26px;
+  margin: 0 2px 0 27px;
 }
-.bw-projects {
-  flex: none;
-  margin-top: 8px;
+
+@media (prefers-reduced-motion: reduce) {
+  .bw-glyph[data-shape="arc"] {
+    animation: none;
+  }
 }
-.bw-projects .sb-row-main {
-  color: var(--ink-3);
-}
-.bw-projects .sb-row-main:hover {
-  color: var(--ink);
+@media (forced-colors: active) {
+  .bw-glyph {
+    stroke: CanvasText;
+  }
+  .bw-glyph[data-shape="dot"] {
+    fill: Highlight;
+  }
+  .bw-find,
+  .bw-tile {
+    border: 1px solid;
+  }
 }

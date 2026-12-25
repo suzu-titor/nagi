@@ -6,6 +6,7 @@ import { showToast } from "../../ui";
 import type { ConversationProps } from "./Conversation";
 import { briefFrom, toNote } from "./citations";
 import { HandOver, type Helper, HelperList } from "./Helpers";
+import { Offer, offered } from "./Offer";
 import { Proposal } from "./Proposal";
 import { Reply } from "./Reply";
 import { activeRun, prepareBuild } from "./state";
@@ -52,6 +53,8 @@ export function RunView(props: {
     prepareBuild([briefFrom(props.run)]);
     props.surface.onBuild();
   };
+  /** What stands above these already, larger. */
+  const offer = () => (props.last ? offered(props.run) : null);
   const outcome = () => {
     const { review, acceptedPaths, mode, state } = props.run;
     if (mode === "ask" || review === "open") return null;
@@ -115,12 +118,15 @@ export function RunView(props: {
         />
       </Show>
 
+      <Show when={props.last}>
+        <Offer run={props.run} title={title()} />
+      </Show>
       <Show when={!active() && reply()}>
         <div class="cv-after" data-last={props.last ? "" : undefined}>
           <button type="button" class="cv-link" onClick={() => void save()}>
-            Save to notebook
+            {offer() === "notebook" ? "Save somewhere else…" : "Save to notebook"}
           </button>
-          <Show when={props.run.mode === "ask" && workspace()?.path}>
+          <Show when={props.run.mode === "ask" && workspace()?.path && offer() !== "plan"}>
             <button type="button" class="cv-link" onClick={build}>
               Build from this
             </button>

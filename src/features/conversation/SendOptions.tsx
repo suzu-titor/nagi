@@ -1,89 +1,129 @@
-import { Show } from "solid-js";
+import { createMemo, Show } from "solid-js";
 import type { AgentProvider } from "../../lib/contracts";
-import { Icon, openMenu } from "../../ui";
+import { Icon, type MenuItem, openMenu } from "../../ui";
 import {
   carryOn,
+  choose,
+  chosenEffort,
+  chosenModel,
   chosenProvider,
   continuedRun,
   draft,
+  effortsOf,
+  fullName,
+  helpersAtOnce,
+  mostHelpers,
   patchDraft,
   providers,
   runs,
   undecidedRun,
+  whyNot,
 } from "./state";
 import { isActive } from "./turn";
+import { EFFORT } from "./words";
 
-/** Where a message goes, in words. */
-const destination = (p: AgentProvider, model: string | null) => {
-  const name = p.models.find((m) => m.id === model)?.name;
-  return name ? `${p.name}, ${name}` : p.name;
-};
+/** Every provider with its models, or with why it can't be used for this message. */
+export const providerItems = (): MenuItem[] =>
+  (providers() ?? []).flatMap((p) => {
+    const why = whyNot(p, draft().mode);
+    const current = chosenProvider()?.id === p.id;
+    const item = (label: string, model: string | null) => ({
+      label,
+      checked: current && chosenModel() === model,
+      onSelect: () => choose({ provider: p.id, model }),
+    });
+    return [
+      { heading: p.name },
+      ...(why
+        ? [{ label: why, disabled: true, onSelect: () => {} }]
+        : [item("Its own default model", null), ...p.models.map((m) => item(m.name, m.id))]),
+    ];
+  });
 
 /** Who answers, and with which model. */
 export function ProviderPicker() {
   const using = chosenProvider;
-  const choose = (e: MouseEvent & { currentTarget: HTMLElement }) =>
-    openMenu(
-      e.currentTarget,
-      "Provider",
-      (providers() ?? []).flatMap((p) => {
-        const why = p.reason ?? (draft().mode === "build" ? null : p.readingReason);
-        const pick = (model: string | null) => () => patchDraft({ provider: p.id, model });
-        const current = using()?.id === p.id;
-        return [
-          { heading: p.name },
-          ...(why
-            ? [{ label: why, disabled: true, onSelect: () => {} }]
-            : [
-                {
-                  label: "Its own default model",
-                  checked: current && draft().model === null,
-                  onSelect: pick(null),
-                },
-                ...p.models.map((m) => ({
-                  label: m.name,
-                  checked: current && draft().model === m.id,
-                  onSelect: pick(m.id),
-                })),
-              ]),
-        ];
-      }),
-    );
-
+  const efforts = () => effortsOf(using(), chosenModel());
   return (
-    <button
-      type="button"
-      class="cv-provider"
-      aria-haspopup="menu"
-      disabled={!providers()}
-      onClick={choose}
-    >
-      <span>
-        {using()
-          ? destination(using() as AgentProvider, draft().model)
-          : providers()
-            ? "Provider"
-            : "Checking…"}
-      </span>
-      <Icon name="down" size={12} />
-    </button>
+    <>
+      <button
+        type="button"
+        class="cv-provider"
+        aria-haspopup="menu"
+        disabled={!providers()}
+        onClick={(e) => openMenu(e.currentTarget, "Provider", providerItems())}
+      >
+        <span>
+          {using()
+            ? fullName(using() as AgentProvider, chosenModel())
+            : providers()
+              ? "Provider"
+              : "Checking…"}
+        </span>
+        <Icon name="down" size={12} />
+      </button>
+      <Show when={efforts().length > 0}>
+        <button
+          type="button"
+          class="cv-provider cv-effort"
+          aria-haspopup="menu"
+          aria-label={`Effort: ${EFFORT(chosenEffort())}`}
+          title="How long it thinks before it answers"
+          onClick={(e) =>
+            openMenu(e.currentTarget, "Effort", [
+              { heading: "Effort" },
+              ...[null, ...efforts()].map((effort) => ({
+                label: EFFORT(effort),
+                checked: chosenEffort() === effort,
+                onSelect: () => choose({ effort }),
+              })),
+            ])
+          }
+        >
+          <span>{chosenEffort() ? `${EFFORT(chosenEffort())} effort` : "Effort"}</span>
+          <Icon name="down" size={12} />
+        </button>
+      </Show>
+    </>
   );
 }
+
+const upTo = (n: number) => (n === 1 ? "one at a time" : `up to ${n} at once`);
 
 /** What a build may do and where it starts from. */
 export function BuildOptions() {
   const using = chosenProvider;
+  const canHand = () => !using()?.helpersReason;
+  const hands = createMemo(() => canHand() && draft().helpers);
+  const chooseCount = (e: MouseEvent & { currentTarget: HTMLElement }) =>
+    openMenu(
+      e.currentTarget,
+      "Helpers at once",
+      Array.from({ length: mostHelpers() }, (_, i) => i + 1).map((n) => ({
+        label: n === 1 ? "One at a time" : `Up to ${n} at once`,
+        checked: helpersAtOnce() === n,
+        // The most there can be is the usual, so it follows the settings.
+        onSelect: () => patchDraft({ helpersAtOnce: n === mostHelpers() ? null : n }),
+      })),
+    );
   return (
     <>
-      <label title={using()?.helpersReason ?? undefined}>
-        <input
-          type="checkbox"
-          disabled={!!using()?.helpersReason}
-          checked={draft().helpers && !using()?.helpersReason}
-          onChange={(e) => patchDraft({ helpers: e.currentTarget.checked })}
-        />
-        Can hand work to helpers
-      </label>
+      <span class="cv-hands">
+        <label title={using()?.helpersReason ?? undefined}>
+          <input
+            type="checkbox"
+            disabled={!canHand()}
+            checked={hands()}
+            onChange={(e) => patchDraft({ helpers: e.currentTarget.checked })}
+          />
+          Can hand work to helpers
+        </label>
+        <Show when={hands() && mostHelpers() > 1}>
+          <button type="button" class="cv-link" aria-haspopup="menu" onClick={chooseCount}>
+            {upTo(helpersAtOnce())}
+          </button>
+        </Show>
+      </span>
       <Show when={runs().some((r) => r.mode === "ask" && !isActive(r.state))}>
         <label>
           <input
@@ -94,16 +134,7 @@ export function BuildOptions() {
           Also send earlier questions and pages
         </label>
       </Show>
-      <Show
-        when={undecidedRun()}
-        fallback={
-          <span>
-            {using()?.id === "codex"
-              ? "Works in a separate copy. Codex runs commands in a sandbox of its own, without asking you first."
-              : "Works in a separate copy. Commands you allow still run with your own rights."}
-          </span>
-        }
-      >
+      <Show when={undecidedRun()} fallback={<span>{HOW[using()?.id ?? "claude"]}</span>}>
         <span>
           {continuedRun()
             ? "Carries on from the changes that wait for your decision."
@@ -116,3 +147,13 @@ export function BuildOptions() {
     </>
   );
 }
+
+const USUAL = "Works in a separate copy. Commands you allow still run with your own rights.";
+/** What the person should know before a build starts, where providers differ. */
+const HOW: Record<AgentProvider["id"], string> = {
+  claude: USUAL,
+  kimi: USUAL,
+  codex:
+    "Works in a separate copy. Codex runs commands in a sandbox of its own, without asking you first.",
+  grok: "Works in a separate copy. Commands you allow still run with your own rights, and what you always allow in Grok itself runs without asking.",
+};

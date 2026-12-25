@@ -4,6 +4,7 @@ pub mod browser;
 pub mod downloads;
 pub mod error;
 pub mod files;
+pub mod frame;
 pub mod git;
 pub mod history;
 pub mod job;
@@ -11,6 +12,7 @@ pub mod keys;
 pub mod notes;
 pub mod prefs;
 pub mod preview;
+pub mod research;
 pub mod site;
 pub mod store;
 pub mod terminal;
@@ -222,6 +224,10 @@ pub fn run() {
             agent::agent_accept,
             agent::agent_reject,
             agent::run_set_outcome,
+            agent::rail::rail_load,
+            agent::rail::thread_mark,
+            agent::rail::project_fold,
+            agent::rail::project_set_logo,
             notes::notebook_list,
             notes::notebook_create,
             notes::notebook_update,
@@ -264,6 +270,43 @@ pub fn run() {
             // Settings.
             app_restart,
             keys::keys_forward,
+            notes::covers::notebook_picture,
+            notes::covers::notebook_set_picture,
+            research::research_list,
+            research::research_create,
+            research::research_update,
+            research::research_open,
+            research::research_set_thread,
+            research::research_notebook,
+            research::research_delete,
+            research::research_restore,
+            research::research_folder_list,
+            research::research_folder_create,
+            research::research_folder_rename,
+            research::research_folder_delete,
+            research::research_folder_restore,
+            research::research_source_list,
+            research::research_source_add,
+            research::research_source_set_text,
+            research::research_source_text,
+            research::research_source_update,
+            research::research_source_move,
+            research::research_source_delete,
+            research::research_source_restore,
+            research::research_source_search,
+            research::research_highlight_list,
+            research::research_highlight_add,
+            research::research_highlight_update,
+            research::research_highlight_delete,
+            research::research_highlight_restore,
+            // The window's frame.
+            frame::frame_buttons,
+            frame::frame_state,
+            frame::frame_action,
+            frame::frame_menu,
+            frame::frame_fullscreen,
+            frame::frame_end_page_fullscreen,
+            frame::frame_corners,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -292,11 +335,13 @@ pub fn run() {
                 merged
             };
             app.manage(prefs::PrefsState::new(initial_prefs, launch_urls));
-            app.manage(store);
-            app.manage(agent::Agents::new(
+            let agents = agent::Agents::new(
                 app.state::<preview::Previews>().inner().clone(),
                 agent::tell_interface(app.handle().clone()),
-            ));
+            );
+            agents.follow(&workspace::preferences(&store)?);
+            app.manage(store);
+            app.manage(agents);
 
             browser::start(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
@@ -341,6 +386,8 @@ pub fn run() {
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1280.0, 800.0),
             )?;
+            // After the webview, so that it follows the frame.
+            frame::install(&window)?;
             Ok(())
         })
         .build(tauri::generate_context!())

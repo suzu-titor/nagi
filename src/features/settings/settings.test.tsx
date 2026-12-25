@@ -158,7 +158,8 @@ describe("opening and moving around", () => {
     const nav = within(screen.getByRole("navigation", { name: "Settings categories" }));
     const names = nav.getAllByRole("button").map((b) => b.textContent);
     expect(names).toContain("Keyboard");
-    expect(names).not.toContain("Layout");
+    expect(names).toContain("Layout");
+    expect(names).not.toContain("Applications");
     goTo("Performance");
     expect(screen.getByRole("heading", { name: "Performance" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "When Nagi opens" })).toBeNull();
@@ -178,6 +179,24 @@ describe("opening and moving around", () => {
         "Light or dark",
       ),
     );
+  });
+
+  it("finds what each feature brought with it, under its category", async () => {
+    start();
+    openSettings("general");
+    for (const [words, category, row] of [
+      ["compact", "Layout", "Compact mode"],
+      ["helpers at once", "AI and agents", "Helpers at once"],
+      ["selected text", "AI and agents", "Use selected text"],
+      ["line width", "Research and notebooks", "Line width"],
+      ["assistant read pages", "Privacy and security", "AI access by site"],
+    ] as const) {
+      fireEvent.input(searchField(), { target: { value: words } });
+      const found = await screen.findByRole("region", { name: category });
+      await waitFor(() =>
+        expect(within(found).getByText(row).closest("[data-hit]"), words).toBeTruthy(),
+      );
+    }
   });
 
   it("says when nothing matches, and Escape clears the search before closing", () => {

@@ -1,5 +1,6 @@
 import type { PageSource } from "../../lib/contracts";
 import type { CiteLookup } from "../markdown";
+import { writing } from "./writing";
 
 /** `[^id]` in a page's text. */
 export const CITE = /\[\^([a-z0-9]{6,12})\]/g;
@@ -26,12 +27,27 @@ export function numbered(text: string, sources: readonly PageSource[]): Map<stri
 export const sourceTitle = (source: Pick<PageSource, "title" | "url">) =>
   source.title.trim() || source.url;
 
+const SHORT = 28;
+/** A title that fits into a line of text. Cut between words where it can be. */
+export function shortTitle(title: string): string {
+  const all = [...title.trim()];
+  if (all.length <= SHORT) return all.join("");
+  const cut = all.slice(0, SHORT).join("");
+  return `${cut.replace(/\s+\S{0,12}$/, "").replace(/[\s,;:.–-]+$/, "")}…`;
+}
+
 /** For the rendered text: the same numbers the editor and the list of sources show. */
 export function lookup(numbers: Map<string, number>, sources: readonly PageSource[]): CiteLookup {
   return (id) => {
     const source = sources.find((s) => s.id === id);
     const number = numbers.get(id);
-    return source && number ? { number, label: sourceTitle(source) } : null;
+    if (!source || !number) return null;
+    const label = sourceTitle(source);
+    return {
+      number,
+      label,
+      ...(writing().citations === "titles" ? { text: shortTitle(label) } : {}),
+    };
   };
 }
 

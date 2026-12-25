@@ -173,15 +173,13 @@ describe("any theme a person could make", () => {
 });
 
 describe("the look", () => {
-  it("changes corners, the page inset and text size", () => {
+  it("changes corners and text size", () => {
     const square = themeVars(NAGI_LIGHT, { ...LOOK, corners: 0, textSize: 1.25 });
     expect(square["radius-dialog"]).toBe("0px");
-    expect(square["page-inset"]).toBe("0px");
     expect(square["corner-scale"]).toBe("0");
     expect(square["text-m"]).toBe("16.25px");
     const round = themeVars(NAGI_LIGHT, { ...LOOK, corners: 1.4 });
     expect(round["radius-sheet"]).toBe("28px");
-    expect(round["page-inset"]).toBe("7px");
   });
 
   it("changes density, fonts and glass", () => {

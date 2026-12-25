@@ -15,6 +15,7 @@ import type {
   ThreadDraft,
   Workspace,
 } from "../../lib/contracts";
+import type { Ai } from "../../lib/prefs/ai";
 import { defaultSession } from "../../lib/session";
 
 export interface Page {
@@ -26,11 +27,11 @@ const project = (id: string, name: string, path: string | null): Workspace => ({
 });
 const provider = (id: AgentProvider["id"], name: string): AgentProvider => ({
   ...{ id, name, available: true, version: "1", reason: null },
-  ...{ readingReason: null, helpersReason: null, models: [] },
+  ...{ readingReason: null, helpersReason: null, asksEdits: true, efforts: [], models: [] },
 });
 const writing = (): ThreadDraft => ({
   ...{ text: "", attachments: [], mode: "ask", provider: null, model: null },
-  ...{ helpers: true, left: [], withReading: false },
+  ...{ effort: null, helpers: true, helpersAtOnce: null, left: [], withReading: false },
 });
 
 export const harbour = project("harbour", "Harbour tides", "C:/projects/harbour");
@@ -44,10 +45,21 @@ export const NOTICE = "https://notices.example.com/today";
 type Entry = { thread: Thread; draft: ThreadDraft; runs: AgentRun[] };
 type Args = Record<string, unknown> & { id: string; workspaceId: string; threadId: string };
 
+/** What the list says about it. */
+const summary = ({ thread, runs }: Entry) => ({
+  ...{ ...thread, state: runs.at(-1)?.state ?? null, needsAnswer: false, helpersActive: 0 },
+  ...{ reviewOpen: false, asks: false, activeAt: 1, pinned: false, settled: false },
+  ...{ archived: false, unread: false, mode: null, provider: null, model: null },
+  ...{ branch: null, helpers: 0 },
+});
+
 class Core {
   calls: { command: string; args: Args }[] = [];
   pages: Record<string, Page> = {};
   selected: Record<string, string> = {};
+  /** Reading these fails with a code of the core's. */
+  unreadable: Record<string, string> = {};
+  ai: Partial<Ai> = {};
   tabs: Tab[] = [];
   live = new Map<string, TabRuntime>();
   /** Tabs on screen. Like the native core, only these are searched for a passage. */
@@ -67,6 +79,8 @@ class Core {
   reset() {
     this.calls = [];
     this.selected = {};
+    this.unreadable = {};
+    this.ai = {};
     this.live.clear();
     this.shown.clear();
     this.keyboard = null;
@@ -146,7 +160,10 @@ class Core {
     if (refused) throw { code: "invalid", message: refused };
     switch (command) {
       case "settings_load":
-        return { theme: "light", greeting: "plain", shortcuts: [], pinnedSites: [], searchUrl: "" };
+        return {
+          ...{ theme: "light", greeting: "plain", shortcuts: [], pinnedSites: [], searchUrl: "" },
+          ai: this.ai,
+        };
       case "workspace_list":
         return [harbour, lights];
       case "workspace_browsing":
@@ -186,6 +203,15 @@ class Core {
         return null;
       case "notebook_list":
         return this.books.filter((b) => b.workspaceId === args.workspaceId);
+      case "note_create": {
+        const note = {
+          ...{ id: `note-${this.calls.length}`, workspaceId: args.workspaceId, notebookId: "b1" },
+          ...{ title: args.title, body: args.body, sources: args.sources, position: 0 },
+          ...{ createdAt: 1, updatedAt: 1 },
+        } as unknown as Note;
+        this.notes.push(note);
+        return note;
+      }
       case "note_list":
         return this.notes.filter((n) => n.workspaceId === args.workspaceId);
       case "browser_read":
@@ -196,7 +222,14 @@ class Core {
       case "thread_list":
         return this.threads
           .filter((t) => t.thread.workspaceId === args.workspaceId)
-          .map((t) => ({ ...t.thread, state: null, reviewOpen: false }));
+          .map((t) => summary(t));
+      case "rail_load":
+        return {
+          projects: [harbour, lights].map(({ id }) => ({
+            ...{ workspaceId: id, branch: "main", logo: null, folded: false },
+          })),
+          threads: this.threads.filter((t) => !t.thread.temporary).map((t) => summary(t)),
+        };
       case "thread_create":
         return this.thread(args.workspaceId).thread;
       case "thread_open":
@@ -234,6 +267,8 @@ class Core {
   private read(id: string, scope: "page" | "selection") {
     const at = this.live.get(id);
     if (!at) throw { code: "unavailable", message: "Open this tab first before reading it." };
+    const why = this.unreadable[at.url];
+    if (why) throw { code: why, message: "From the core." };
     const chosen = this.selected[id];
     if (scope === "selection" && !chosen) return null;
     const text = scope === "page" ? (this.pages[at.url]?.text ?? []) : [chosen as string];

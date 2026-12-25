@@ -269,6 +269,25 @@
   color: var(--ink-2);
 }
 
+/* The next step someone asked for along with the question */
+.cv-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 16px;
+}
+.cv-offer p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.cv-offer .cv-link {
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 500;
+  text-decoration-color: var(--control-line);
+}
+
 /* What can be done with a reply */
 .cv-after {
   display: flex;
@@ -502,6 +521,132 @@
   color: var(--ink);
 }
 
+/* Everyone at work here, on one line until it is opened */
+.cv-activity {
+  margin: 0 0 10px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--field);
+  font-size: var(--text-s);
+}
+.cv-activity > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: inherit;
+  text-align: left;
+}
+.cv-activity > button:hover {
+  background: var(--hover);
+}
+.cv-activity-count {
+  flex: none;
+  font-weight: 500;
+}
+.cv-activity-names,
+.cv-activity-doing {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-activity ul {
+  max-height: 30vh;
+  padding: 0 6px 6px;
+  overflow: auto;
+}
+.cv-activity li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding-left: 6px;
+}
+.cv-activity-name {
+  flex: 0 1 auto;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-activity time {
+  flex: none;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.cv-activity li .ui-icon-button {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+/* What "/" offers, on the same glass as every menu */
+.cv-slash {
+  position: fixed;
+  z-index: 40;
+  padding: 6px;
+  overflow: auto;
+  border-radius: var(--radius-menu);
+  corner-shape: var(--curve);
+  background: var(--float-fill);
+  color: var(--float-ink);
+  box-shadow: var(--float-edge), var(--float-shadow);
+  -webkit-backdrop-filter: var(--float-blur);
+  backdrop-filter: var(--float-blur);
+}
+.cv-slash-head {
+  margin: 0;
+  padding: 6px 12px 4px;
+  color: var(--float-ink-2);
+  font-size: var(--text-s);
+}
+.cv-slash-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: calc(var(--radius-menu) - 6px);
+  cursor: default;
+}
+.cv-slash-row:is(:hover, [aria-selected="true"]) {
+  background: var(--float-hover);
+}
+.cv-slash-row > span {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-slash-row > small {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--float-ink-2);
+  font-size: var(--text-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-slash-row > .ui-icon {
+  margin-left: auto;
+}
+@media (forced-colors: active) {
+  .cv-slash,
+  .cv-activity {
+    border: 1px solid;
+  }
+  .cv-slash-row[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* Proposed changes */
 .cv-proposal {
   margin-top: 20px;
@@ -621,6 +766,9 @@
 :is(.cv-add, .cv-provider):active:enabled {
   background: var(--press);
 }
+.cv-effort {
+  color: var(--ink-3);
+}
 .cv-provider:disabled {
   color: var(--ink-3);
 }
@@ -682,8 +830,12 @@
   color: var(--ink);
   text-decoration-color: currentcolor;
 }
+.cv-hands {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .cv-hint {
-  margin: 4px;
   color: var(--ink-3);
   font-size: var(--text-s);
 }
@@ -704,6 +856,88 @@
   font-size: var(--text-m);
   font-weight: 500;
   text-decoration-color: var(--control-line);
+}
+
+/* The page beside the message. Its words start where those in the box do. */
+.cv-page {
+  min-width: 0;
+  min-height: 28px;
+  margin: 0 0 4px;
+  padding: 0 4px 0 var(--hang);
+  border: 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.cv-page-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.cv-page-head > * {
+  flex: none;
+}
+/* The title gives way first, then what is said about it. */
+.cv-page-head > .cv-page-name {
+  flex: 0 9999 auto;
+  min-width: 56px;
+  min-height: 24px;
+  overflow: hidden;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-weight: 500;
+  line-height: 24px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* What goes along stands out from what only could. */
+.cv-page[data-state="goes"] .cv-page-name {
+  color: var(--ink);
+}
+button.cv-page-name:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--control-line);
+  text-underline-offset: 3px;
+}
+.cv-page-head > .cv-page-said {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-page > .cv-page-said {
+  line-height: 28px;
+}
+.cv-page .cv-link {
+  color: var(--ink-2);
+  font-weight: 500;
+  text-decoration-color: var(--control-line);
+}
+.cv-page .cv-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
+.cv-page-ends {
+  display: flex;
+  margin-left: auto;
+}
+.cv-page-ends .ui-icon-button {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.cv-page > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  margin: 0 0 4px;
+  color: var(--ink-2);
+}
+.cv-page > p > .cv-link {
+  color: var(--ink);
 }
 
 /* What goes along with the message */

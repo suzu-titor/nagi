@@ -44,6 +44,8 @@
   background: var(--sheet);
   color: var(--ink);
   box-shadow: var(--sheet-edge), var(--sheet-shadow);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 .dl-pop:focus-visible {
   outline: none;

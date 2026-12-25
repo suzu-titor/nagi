@@ -2,13 +2,15 @@ import { createSignal, For, type JSX, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../../ui";
 import { conversation, threadId } from "../conversation";
-import { DownloadsButton } from "../settings";
+import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import type { ShellController } from "./controller";
 import { LAYOUTS } from "./layouts";
 import { askMove, canMove } from "./move";
 import { goToLayout } from "./navigate";
+import { RenameField } from "./RenameField";
+import { openSummary } from "./rail";
 import { keysOf } from "./shortcuts";
-import { RenameField, renameThread } from "./ThreadList";
+import { markThread, renameThread } from "./thread-actions";
 import { TOOLS, toolLabel } from "./tools";
 import { toggleTool } from "./view";
 import { isBrowsing } from "./workspaces";
@@ -178,7 +180,24 @@ export function BuildHead(props: {
       </Show>
       <p class="bw-where">
         <span>{workspace()?.name}</span>
-        <Show when={props.git?.branch}>{(branch) => <span>{branch()}</span>}</Show>
+        <Show when={props.git?.branch}>
+          {(branch) => <span class="bw-branch">{branch()}</span>}
+        </Show>
+        <Show when={openSummary()?.settled || openSummary()?.archived}>
+          <span>
+            {openSummary()?.archived ? "Archived" : "Settled"}{" "}
+            <button
+              type="button"
+              class="cv-link"
+              onClick={() => {
+                const t = openSummary();
+                if (t) void markThread(t, "restore");
+              }}
+            >
+              Restore
+            </button>
+          </span>
+        </Show>
       </p>
     </div>
   );
@@ -188,9 +207,9 @@ export function BuildHead(props: {
       <Show when={!props.narrow}>
         <IconButton
           icon="rail"
-          label={props.shell.panels().railOpen ? "Hide sidebar" : "Show sidebar"}
+          label={props.shell.railOpen() ? "Hide sidebar" : "Show sidebar"}
           keys={keysOf("rail")}
-          aria-expanded={props.shell.panels().railOpen}
+          aria-expanded={props.shell.railOpen()}
           aria-controls="nagi-rail"
           onClick={props.shell.toggleRail}
         />

@@ -1,7 +1,7 @@
 //! On-demand page capture (`browser_read`) and passage reveal (`browser_reveal`).
 //! Scripts run in an isolated DevTools world and every reply is re-validated in Rust.
 use super::*;
-use crate::{notes::NoteSource, store::new_id};
+use crate::{error::Unread, notes::NoteSource, store::new_id};
 
 pub(super) const MAX_BLOCKS: usize = 1_200;
 pub(super) const MAX_TOTAL_CHARS: usize = 120_000;
@@ -49,6 +49,20 @@ pub struct PageOmitted {
     pub truncated: bool,
     pub frames: usize,
     pub fields: usize,
+    /// Pages of a PDF that are only pictures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scans: Option<usize>,
+    /// A video's words, when they are not part of what was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<Transcript>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Transcript {
+    /// The page offers it, but it is not open.
+    Closed,
+    Missing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +97,8 @@ pub enum RevealStatus {
     /// Open in a tab that is not on screen, where it cannot be searched.
     Hidden,
     NotOpen,
+    /// Open, but nothing can be pointed out in it: a PDF.
+    Unmarked,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -328,6 +344,7 @@ pub(super) fn validate_capture(
         .ok_or_else(bad_reply)?;
     match status {
         "unreadable" => return Err(AppError::Unreadable),
+        "check" => return Err(AppError::CannotRead(Unread::PersonCheck)),
         "empty" => {
             return match scope {
                 ReadScope::Selection => Ok(None),
@@ -348,6 +365,12 @@ pub(super) fn validate_capture(
     };
     let frames = parse_count(obj, "frames")?;
     let fields = parse_count(obj, "fields")?;
+    let scans = Some(parse_count(obj, "scans")?).filter(|&n| n > 0);
+    let transcript = match obj.get("transcript").and_then(Value::as_str) {
+        Some("closed") => Some(Transcript::Closed),
+        Some("missing") => Some(Transcript::Missing),
+        _ => None,
+    };
 
     let mut blocks = Vec::new();
     let mut total_chars = 0usize;
@@ -430,6 +453,8 @@ pub(super) fn validate_capture(
             truncated,
             frames,
             fields,
+            scans,
+            transcript,
         },
     }))
 }
@@ -469,6 +494,12 @@ const DOM_JS: &str = r#"
   const viewWidth = field(Element, 'clientWidth');
   const viewHeight = field(Element, 'clientHeight');
   const scrollBox = method(Element, 'scrollTo');
+  const wordsOf = field(Node, 'textContent');
+  const find = method(Document, 'querySelector').bind(null, document);
+  const findAll = (selector, within) =>
+    [...(within
+      ? method(Element, 'querySelectorAll')(within, selector)
+      : method(Document, 'querySelectorAll')(document, selector))];
   const newRange = () => new Range();
   const up = node => parentOf(node) || hostOf(rootOf(node)) || null;
   const doc = {
@@ -631,12 +662,16 @@ fn with_dom(js: &str) -> String {
 const READ_FN: &str = r#"function(scope) {
   try {
     const ct = String(doc.contentType || '').toLowerCase();
-    if (ct !== 'text/html' && ct !== 'application/xhtml+xml') {
+    // A text file is shown as one piece of preformatted text.
+    const plainFile = /^text\/(?!html)|^application\/([\w.]+\+)?json$/.test(ct);
+    if (ct !== 'text/html' && ct !== 'application/xhtml+xml' && !plainFile) {
       return { status: 'unreadable' };
     }
     if (!doc.body) {
       return { status: 'unreadable' };
     }
+    /** How long the page has been there, which says whether more may still come. */
+    const age = Math.round(performance.now());
 
     const MAX_BLOCKS = 1200;
     const MAX_TOTAL = 120000;
@@ -953,9 +988,13 @@ const READ_FN: &str = r#"function(scope) {
       return doc.body;
     };
 
-    const root = scope === 'selection' ? doc.body : pickRoot();
+    const site = scope === 'page' ? String(location.hostname).replace(/^(www|m)\./, '') : '';
+    const video = site === 'youtube.com' && location.pathname === '/watch';
+    const news = site === 'news.ycombinator.com' && findAll('tr.athing').length > 0;
+
+    const root = scope === 'selection' || video || news ? doc.body : pickRoot();
     if (!root) {
-      return { status: 'unreadable' };
+      return { status: 'unreadable', age };
     }
 
     const blocks = [];
@@ -1261,20 +1300,108 @@ const READ_FN: &str = r#"function(scope) {
       if (block) flushInline();
     };
 
-    visited.add(root);
-    for (const ch of childList(root)) {
-      walk(ch, root);
-      if (shouldStop()) break;
-    }
-    flushInline();
+    const plain = el => (el ? collapseWs(collectPlain(el, false, el)) : '');
 
+    // Each story and each comment is a passage of its own. The page itself is one big table.
+    const readNews = () => {
+      const intro = findAll('.toptext')[0];
+      for (const row of findAll('tr.athing')) {
+        if (shouldStop()) return;
+        const said = findAll('.commtext', row)[0];
+        if (said) {
+          const by = findAll('.hnuser, .comhead a[href^="user?id="]', row)[0];
+          const text = plain(said);
+          if (text) pushBlock('paragraph', null, `${plain(by)}: ${text}`);
+          continue;
+        }
+        const title = [plain(findAll('.rank', row)[0]), plain(findAll('.titleline', row)[0])];
+        const below = field(Element, 'nextElementSibling')(row);
+        const lines = [title.filter(Boolean).join(' '), below && plain(findAll('.subline, .subtext', below)[0])];
+        const text = lines.filter(Boolean).map(line => `- ${line}`).join('\n');
+        if (text) pushBlock('list', null, text);
+        if (intro && !visited.has(intro)) walk(intro, parentOf(intro));
+        flushInline();
+      }
+    };
+
+    // The player and the suggested videos are not what a video page is about.
+    let transcript;
+    let waiting = false;
+    const readVideo = () => {
+      const words = el => (el ? collapseWs(wordsOf(el) || '') : '');
+      const title = words(find('ytd-watch-metadata h1, h1.ytd-watch-metadata'));
+      if (!title) { waiting = true; return; }
+      pushBlock('heading', 1, title);
+      const channel = words(find('ytd-watch-metadata ytd-channel-name yt-formatted-string, ytd-watch-metadata ytd-channel-name a'));
+      if (channel) pushBlock('paragraph', null, `Channel: ${channel}`);
+      const facts = plain(find('ytd-watch-info-text #info, #info-container'));
+      if (facts) pushBlock('paragraph', null, facts);
+      // The short and the whole form of the description stand side by side, and one is empty.
+      const about = findAll('ytd-watch-metadata #description-inline-expander yt-attributed-string')
+        .map(el => wordsOf(el) || '').reduce((most, text) => (text.length > most.length ? text : most), '');
+      const lines = about.split(/\n\s*\n/);
+      if (lines.some(line => line.trim())) pushBlock('heading', 2, 'Description');
+      for (const line of lines) pushBlock('paragraph', null, collapseWs(line));
+      const segments = findAll('ytd-transcript-segment-renderer, transcript-segment-view-model');
+      const said = segments.filter(el => !isHidden(el)).map(el => {
+        const time = findAll('.segment-timestamp, [class*="Timestamp"]', el)[0];
+        const text = findAll('.segment-text, [role="text"], .yt-core-attributed-string', el)[0];
+        return [words(time), words(text)].filter(Boolean).join(' ');
+      }).filter(Boolean);
+      if (said.length) {
+        pushBlock('heading', 2, 'Transcript');
+        // About a minute at a time, so that a citation points somewhere useful.
+        for (let i = 0; i < said.length && !truncated; i += 12) {
+          pushBlock('paragraph', null, said.slice(i, i + 12).join(' '));
+        }
+      } else {
+        transcript = find('ytd-video-description-transcript-section-renderer') ? 'closed' : 'missing';
+      }
+    };
+
+    // A long file is given in pieces, or one citation would stand for all of it.
+    const readFile = () => {
+      const pieces = collectChildrenPlain(doc.body, true).replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/);
+      let held = '';
+      for (const piece of pieces) {
+        if (held && held.length + piece.length > 1200) { pushBlock('code', null, held); held = ''; }
+        held += (held ? '\n\n' : '') + piece;
+      }
+      pushBlock('code', null, held);
+    };
+
+    if (video) readVideo();
+    else if (news) readNews();
+    else if (plainFile && scope === 'page') readFile();
+    else {
+      visited.add(root);
+      for (const ch of childList(root)) {
+        walk(ch, root);
+        if (shouldStop()) break;
+      }
+      flushInline();
+    }
+
+    // Many sites first ask whether a person is there, and show nothing else until then.
+    const checking = () => {
+      if (scope !== 'page' || totalChars > 1500) return false;
+      const start = blocks.map(b => b.text).join(' ').slice(0, 400);
+      return /just a moment|you are (a |not a )?(human|robot|bot)|prove your humanity|not (a robot|for bots)|unusual traffic|checking your browser|attention required|press (and|&) hold|cookies to continue/i
+        .test(`${field(Document, 'title')(document)} ${start}`)
+        || !!find('#challenge-form, #challenge-error-text, #px-captcha, iframe[src*="captcha-delivery.com"]');
+    };
+    if (checking()) return { status: 'check', age };
+
+    waiting ||= totalChars < 400
+      && findAll('[aria-busy="true"], [role="progressbar"], [class*="skeleton" i], [class*="spinner" i]')
+        .some(el => !isHidden(el));
     if (blocks.length === 0) {
       if (scope === 'selection') {
         return { status: hadNonFormSelection ? 'unreadable' : 'empty' };
       }
-      return { status: 'unreadable' };
+      return { status: 'unreadable', age, waiting };
     }
-    return { status: 'ok', blocks, truncated, frames, fields };
+    return { status: 'ok', blocks, truncated, frames, fields, transcript, age, waiting };
   } catch {
     return { status: 'unreadable' };
   }
@@ -1578,67 +1705,139 @@ impl Drop for Peek<'_> {
     }
 }
 
-#[tauri::command(async)]
-pub fn browser_read(
-    app: AppHandle,
-    workspace_id: String,
-    id: String,
+/// Whether the person lets Nagi read this address. The narrowest site they made
+/// a choice for decides, as in `accessFor` of the interface.
+fn reading_allowed(preferences: &Value, url: &str) -> bool {
+    let host = Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_lowercase));
+    let (Some(host), Some(sites)) = (host, preferences["ai"]["sites"].as_object()) else {
+        return true;
+    };
+    let mut at = Some(host.as_str());
+    while let Some(site) = at {
+        if let Some(choice) = sites.get(site) {
+            return choice != "never";
+        }
+        at = site.split_once('.').map(|(_, parent)| parent);
+    }
+    true
+}
+
+/// How long a page that is still arriving is waited for before it is read as it is.
+const LOAD_WAIT: Duration = Duration::from_secs(6);
+/// How long a page may take to fill in its text once it has loaded.
+const SETTLE_WAIT: Duration = Duration::from_secs(9);
+const SETTLE_STEP: Duration = Duration::from_millis(350);
+/// Less text than this, from a page this young in milliseconds, may be only the start.
+const THIN: usize = 400;
+const YOUNG: u64 = 12_000;
+
+fn wait_for_load(app: &AppHandle, id: &str) {
+    let end = Instant::now() + LOAD_WAIT;
+    let loading = || {
+        let b = app.state::<Browser>();
+        let pages = b.pages();
+        pages.get(id).is_some_and(|p| p.loading && p.live)
+    };
+    while loading() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(80));
+    }
+}
+
+fn text_length(reply: &Value) -> usize {
+    let texts = reply["blocks"].as_array().into_iter().flatten();
+    texts.filter_map(|b| b["text"].as_str()).map(str::len).sum()
+}
+
+/// Runs the reader, and again while a page that just opened is filling in.
+fn read_settled(w: &Webview, js: &str) -> Result<Value> {
+    let read = || native::eval_isolated(w, js, READ_TIMEOUT, READ_EVAL_TIMEOUT_MS, READ_MAX_BYTES);
+    let end = Instant::now() + SETTLE_WAIT;
+    let mut reply = read()?;
+    let mut same = 0;
+    loop {
+        let waiting = reply["waiting"] == true;
+        let young = reply["age"].as_u64().is_some_and(|age| age < YOUNG);
+        let length = text_length(&reply);
+        let settled = !waiting && (same >= 2 || !young);
+        if length >= THIN || settled || Instant::now() >= end {
+            return Ok(reply);
+        }
+        std::thread::sleep(SETTLE_STEP);
+        reply = read()?;
+        same = if text_length(&reply) == length {
+            same + 1
+        } else {
+            0
+        };
+    }
+}
+
+fn read_once(
+    app: &AppHandle,
+    workspace_id: &str,
+    id: &str,
     scope: ReadScope,
 ) -> Result<Option<PageCapture>> {
     let (before, w, _peek) = {
         let b = app.state::<Browser>();
         let gate = b.gate();
-        if b.is_closing(&id) || gate.as_deref() != Some(workspace_id.as_str()) {
+        if b.is_closing(id) || gate.as_deref() != Some(workspace_id) {
             return Err(missing());
         }
         let mut pages = b.pages();
-        if let Some(page) = pages.get_mut(&id) {
-            if page.workspace_id != workspace_id {
-                return Err(missing());
-            }
-            if page.error.is_some() {
-                return Err(AppError::Unreadable);
-            }
-            let w = view(&app, &id).map_err(|_| not_live())?;
-            let hidden = page.hidden.is_some();
-            if hidden {
-                page.wake(false);
-            }
-            let instance = page.instance;
-            let navigation = page.navigation;
-            let fallback_url = page.url.clone();
-            let ws = page.workspace_id.clone();
-            drop(pages);
-            let peek = match hidden {
-                true => Some(Peek::begin(&app, &w, &id)?),
-                false => None,
-            };
-            drop(gate);
-            let live_url = w.url().map(|u| u.to_string()).unwrap_or(fallback_url);
-            (
-                ReadBinding {
-                    instance,
-                    navigation,
-                    url: live_url,
-                    workspace_id: ws,
-                },
-                w,
-                peek,
-            )
-        } else {
+        let Some(page) = pages.get_mut(id) else {
             drop(pages);
             drop(gate);
-            let t = tab(&app.state::<Store>(), &id)?;
-            if t.workspace_id != workspace_id {
-                return Err(missing());
-            }
-            return Err(not_live());
+            let t = tab(&app.state::<Store>(), id)?;
+            return Err(if t.workspace_id == workspace_id {
+                not_live()
+            } else {
+                missing()
+            });
+        };
+        if page.workspace_id != workspace_id {
+            return Err(missing());
         }
+        if page.error.is_some() {
+            return Err(AppError::Unreadable);
+        }
+        let w = view(app, id).map_err(|_| not_live())?;
+        let url = w.url().map_or_else(|_| page.url.clone(), |u| u.to_string());
+        if !reading_allowed(&crate::workspace::preferences(&app.state::<Store>())?, &url) {
+            return Err(AppError::NotAllowed);
+        }
+        let hidden = page.hidden.is_some();
+        if hidden {
+            page.wake(false);
+        }
+        let before = ReadBinding {
+            instance: page.instance,
+            navigation: page.navigation,
+            url,
+            workspace_id: page.workspace_id.clone(),
+        };
+        drop(pages);
+        let peek = match hidden {
+            true => Some(Peek::begin(app, &w, id)?),
+            false => None,
+        };
+        (before, w, peek)
     };
 
-    let scope_json = serde_json::to_string(&scope)?;
-    let js = with_dom(&format!("({READ_FN})({scope_json})"));
-    let reply = native::eval_isolated(&w, &js, READ_TIMEOUT, READ_EVAL_TIMEOUT_MS, READ_MAX_BYTES);
+    let frame = native::main_frame(&w, READ_TIMEOUT)?;
+    let reply = match (frame.pdf, scope) {
+        (true, ReadScope::Selection) => Err(AppError::CannotRead(Unread::PdfSelection)),
+        (true, ReadScope::Page) => {
+            native::load_again(&w, &frame, pdf::MAX_PDF_BYTES).and_then(pdf::parse)
+        }
+        (false, _) => {
+            let scope_json = serde_json::to_string(&scope)?;
+            let js = with_dom(&format!("({READ_FN})({scope_json})"));
+            read_settled(&w, &js)
+        }
+    };
 
     let after_live_url = w.url().ok().map(|u| u.to_string());
     let (after, active_ws, title, has_error) = {
@@ -1646,22 +1845,19 @@ pub fn browser_read(
         let gate = b.gate();
         let active_ws = gate.clone();
         let pages = b.pages();
-        match pages.get(&id).filter(|p| p.live) {
-            Some(page) => match after_live_url {
-                Some(url) => (
-                    Some(ReadBinding {
-                        instance: page.instance,
-                        navigation: page.navigation,
-                        url,
-                        workspace_id: page.workspace_id.clone(),
-                    }),
-                    active_ws,
-                    page.title.clone(),
-                    page.error.is_some(),
-                ),
-                None => (None, active_ws, String::new(), false),
-            },
-            None => (None, active_ws, String::new(), false),
+        match (pages.get(id).filter(|p| p.live), after_live_url) {
+            (Some(page), Some(url)) => (
+                Some(ReadBinding {
+                    instance: page.instance,
+                    navigation: page.navigation,
+                    url,
+                    workspace_id: page.workspace_id.clone(),
+                }),
+                active_ws,
+                page.title.clone(),
+                page.error.is_some(),
+            ),
+            _ => (None, active_ws, String::new(), false),
         }
     };
     verify_binding(&before, after.as_ref(), active_ws.as_deref())?;
@@ -1672,12 +1868,45 @@ pub fn browser_read(
     let raw = reply?;
     let clean_url =
         crate::notes::clean_source_url(&before.url).map_err(|_| AppError::Unreadable)?;
+    let title = match title.trim() {
+        "" if frame.pdf => file_name(&clean_url),
+        _ => title.chars().take(MAX_TITLE_CHARS).collect(),
+    };
     let source = NoteSource {
         url: clean_url,
-        title: title.chars().take(MAX_TITLE_CHARS).collect(),
+        title,
         captured_at: now_ms(),
     };
-    validate_capture(raw, &id, scope, source)
+    validate_capture(raw, id, scope, source)
+}
+
+/// What a file without a title is called.
+fn file_name(url: &str) -> String {
+    let url = Url::parse(url).ok();
+    let last = url
+        .as_ref()
+        .and_then(|u| u.path_segments()?.rfind(|s| !s.is_empty()));
+    last.unwrap_or("PDF").to_owned()
+}
+
+#[tauri::command(async)]
+pub fn browser_read(
+    app: AppHandle,
+    workspace_id: String,
+    id: String,
+    scope: ReadScope,
+) -> Result<Option<PageCapture>> {
+    wait_for_load(&app, &id);
+    let address = || view(&app, &id).ok().and_then(|w| w.url().ok());
+    let before = address();
+    match read_once(&app, &workspace_id, &id, scope) {
+        // Apps touch their own history without going anywhere. That deserves a second look.
+        Err(AppError::PageChanged) if before.is_some() && address() == before => {
+            wait_for_load(&app, &id);
+            read_once(&app, &workspace_id, &id, scope)
+        }
+        done => done,
+    }
 }
 
 #[tauri::command(async)]
@@ -1750,6 +1979,13 @@ pub fn browser_reveal(
     if !visible {
         return Ok(RevealResult {
             status: RevealStatus::Hidden,
+            tab_id: Some(matched_id),
+        });
+    }
+
+    if native::main_frame(&w, REVEAL_TIMEOUT).is_ok_and(|frame| frame.pdf) {
+        return Ok(RevealResult {
+            status: RevealStatus::Unmarked,
             tab_id: Some(matched_id),
         });
     }
@@ -2049,6 +2285,48 @@ mod tests {
         )
         .unwrap();
         assert!(empty_sel.is_none());
+    }
+
+    #[test]
+    fn a_site_that_is_off_is_never_read_and_the_narrowest_choice_decides() {
+        let saved = json!({"ai": {"sites": {
+            "example.com": "never",
+            "docs.example.com": "always",
+            "bank.test": "ask"
+        }}});
+        let allowed = |url: &str| reading_allowed(&saved, url);
+        assert!(!allowed("https://example.com/a"));
+        assert!(!allowed("https://WWW.Example.com:8443/a"));
+        assert!(allowed("https://docs.example.com/a"));
+        assert!(allowed("https://notexample.com/"));
+        assert!(allowed("https://bank.test/"));
+        // Settings from before there was a choice.
+        assert!(reading_allowed(
+            &json!({"theme": "light"}),
+            "https://example.com/"
+        ));
+    }
+
+    #[test]
+    fn a_check_for_robots_is_named_and_what_is_missing_is_kept() {
+        let read = |reply| validate_capture(reply, "t1", ReadScope::Page, sample_source());
+        let err = read(json!({"status": "check"})).unwrap_err();
+        assert_eq!(err.code(), "person_check");
+        let words = json!([{"kind": "paragraph", "text": "Words"}]);
+        let video = json!({"status": "ok", "blocks": words, "transcript": "closed"});
+        let omitted = read(video).unwrap().unwrap().omitted;
+        assert_eq!(omitted.transcript, Some(Transcript::Closed));
+        assert_eq!(omitted.scans, None);
+        assert_eq!(
+            serde_json::to_value(omitted).unwrap(),
+            json!({"truncated": false, "frames": 0, "fields": 0, "transcript": "closed"})
+        );
+    }
+
+    #[test]
+    fn a_file_without_a_title_goes_by_its_name() {
+        assert_eq!(file_name("https://a.test/papers/tides.pdf"), "tides.pdf");
+        assert_eq!(file_name("https://a.test/"), "PDF");
     }
 
     #[test]

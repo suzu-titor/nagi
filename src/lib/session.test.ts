@@ -48,6 +48,17 @@ describe("normalizeSession", () => {
     expect(s.drafts).toEqual({});
   });
 
+  it("returns to the open research, and to its start when the saved place makes no sense", () => {
+    const at = (research: object) =>
+      normalizeSession({ ...defaultSession(), research } as SessionState).research;
+    const reading = { id: "r", view: "reader", sourceId: "s", beside: [], list: "highlights" };
+    expect(at(reading)).toEqual(reading);
+    expect(at({ ...reading, sourceId: null }).view).toBe("desk");
+    expect(at({ ...reading, view: "compare", beside: ["s"] }).view).toBe("desk");
+    expect(at({ ...reading, id: null })).toEqual(defaultSession().research);
+    expect(at({ id: null, view: "page" }).view).toBe("page");
+  });
+
   it("starts fresh for an unknown version or no saved state", () => {
     expect(normalizeSession(null)).toEqual(defaultSession());
     expect(normalizeSession({ version: 2 } as unknown as SessionState)).toEqual(defaultSession());

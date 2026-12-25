@@ -2,11 +2,12 @@ import { runtime, tabs, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 
 /**
- * "changed": the page is open, but this text is no longer on it. "stopped":
- * something newer was asked for, so this one has nothing left to say.
+ * "changed": the page is open, but this text is no longer on it. "unmarked": it is
+ * open, but it is a PDF, in which nothing can be marked. "stopped": something newer
+ * was asked for, so this one has nothing left to say.
  */
-export type RevealResult = "shown" | "changed" | "failed" | "stopped";
-export type RevealProblem = "changed" | "failed";
+export type RevealResult = "shown" | "changed" | "unmarked" | "failed" | "stopped";
+export type RevealProblem = "changed" | "unmarked" | "failed";
 
 interface Passage {
   url: string;
@@ -87,7 +88,7 @@ async function look(
   let settled = 0;
   for (;;) {
     if (stopped()) return "stopped";
-    if (found.status === "shown") return "shown";
+    if (found.status === "shown" || found.status === "unmarked") return found.status;
     const page = runtime[found.tabId ?? tabFor(url, tabId)?.id ?? ""];
     if (page?.error) return "failed";
     const loaded = page ? !page.loading : patience === 0;
@@ -103,8 +104,21 @@ async function look(
   }
 }
 
-/** Goes to a passage in its page, opening the page again if it was closed. */
+let kept: (passage: Passage) => Promise<RevealResult | null> = async () => null;
+/** Research shows a passage in the text it kept, where it has it. Null leaves it to the page. */
+export const onRevealKept = (show: typeof kept) => {
+  kept = show;
+};
+
+/** Goes to a passage: in the text that Research kept, or in its page. */
 export async function reveal(passage: Passage): Promise<RevealResult> {
+  const shown = await kept(passage).catch(() => null);
+  if (shown) stopReveal();
+  return shown ?? revealLive(passage);
+}
+
+/** Goes to a passage in its page, opening the page again if it was closed. */
+export async function revealLive(passage: Passage): Promise<RevealResult> {
   const workspaceId = workspace()?.id;
   if (!workspaceId) return "failed";
   latest += 1;
@@ -118,6 +132,6 @@ export async function reveal(passage: Passage): Promise<RevealResult> {
   } finally {
     if (mine === latest) opened = null;
   }
-  if (result === "changed" || result === "failed") shell.missed(result);
+  if (result !== "shown" && result !== "stopped") shell.missed(result);
   return result;
 }

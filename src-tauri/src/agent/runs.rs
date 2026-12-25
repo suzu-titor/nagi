@@ -1,6 +1,6 @@
 //! Starts runs and sees each one through to its end.
 use super::{
-    approval, ask, delegate,
+    approval, ask, delegate, grok,
     process::{self, Next, Ran},
     protocol::{self, AskCheck, Item, Parsed, Provider},
     quiet,
@@ -37,6 +37,7 @@ pub(crate) struct Core {
 #[derive(Clone)]
 pub(crate) struct Message {
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub text: String,
     pub prompt: String,
     pub context: Vec<ContextAttachment>,
@@ -70,6 +71,8 @@ pub(crate) struct BuildRequest {
     pub continue_run_id: Option<String>,
     pub base: Option<Base>,
     pub helpers: bool,
+    /// How many of its helpers may work at once, if fewer than usual.
+    pub helpers_at_once: Option<usize>,
     pub program: PathBuf,
     pub own_exe: PathBuf,
     pub project_root: PathBuf,
@@ -92,7 +95,16 @@ fn check_message(message: &Message, provider: Provider, empty: &str) -> Result<(
             "That is too much to send. Remove some context.".into(),
         ));
     }
-    ask::validate_model(provider, message.model.as_deref())
+    let model = message.model.as_deref();
+    ask::validate_model(provider, model)?;
+    ask::validate_effort(provider, model, message.effort.as_deref())
+}
+
+/// What is saved is what is sent, so this comes before saving.
+fn settle_wording(message: &mut Message, provider: Provider) {
+    if provider == Provider::Grok {
+        message.prompt = grok::harmless(&message.prompt);
+    }
 }
 
 struct NewRow<'a> {
@@ -159,8 +171,8 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
     tx.execute(
         "INSERT INTO agent_runs
          (id, thread_id, workspace_id, mode, provider, model, text, prompt, context, earlier,
-          target, state, parent_run_id, continued_from, queued_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+          target, state, parent_run_id, continued_from, queued_at, effort)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             row.id,
             place.thread_id,
@@ -177,6 +189,7 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
             place.parent_run_id,
             row.continues.map(|d| &d.open.run_id),
             now_ms(),
+            message.effort,
         ],
     )?;
     tx.commit()?;
@@ -185,18 +198,19 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
 
 /// Saved before the process starts. If Nagi is cut off in between, the run
 /// counts as started, because it may have been.
-fn save_start(store: &Store, id: &str, copy: Option<&Sandbox>) -> Result<()> {
+fn save_start(store: &Store, id: &str, copy: Option<&Sandbox>, branch: Option<&str>) -> Result<()> {
     let conn = store.conn();
     match copy {
         Some(copy) => conn.execute(
             "UPDATE agent_runs SET state = 'running', started_at = ?2, review = 'open',
-             sandbox = ?3, base = ?4, left_out = ?5 WHERE id = ?1",
+             sandbox = ?3, base = ?4, left_out = ?5, branch = ?6 WHERE id = ?1",
             params![
                 id,
                 now_ms(),
                 copy.root.to_string_lossy(),
                 copy.base,
-                serde_json::to_string(&copy.left_out)?
+                serde_json::to_string(&copy.left_out)?,
+                branch
             ],
         )?,
         None => conn.execute(
@@ -215,7 +229,7 @@ struct Reading<'a> {
     /// What the agent itself said about its end. `Some(Some(_))` is a failure.
     finished: Option<Option<String>>,
     /// Why Nagi stopped it.
-    problem: Option<&'static str>,
+    problem: Option<String>,
     saved: Instant,
     gap: Duration,
 }
@@ -235,13 +249,17 @@ impl<'a> Reading<'a> {
         }
     }
 
-    fn stop(&mut self, why: &'static str) -> Next {
-        self.problem = Some(why);
+    fn stop(&mut self, why: impl Into<String>) -> Next {
+        self.problem = Some(why.into());
         Next::Kill
     }
 
     fn line(&mut self, line: &str) -> Next {
-        for parsed in self.provider.parse(line) {
+        self.hear(self.provider.parse(line))
+    }
+
+    fn hear(&mut self, said: Vec<Parsed>) -> Next {
+        for parsed in said {
             match parsed {
                 Parsed::Finished(outcome) => self.finished = Some(outcome),
                 Parsed::Item(item) => {
@@ -268,7 +286,7 @@ impl<'a> Reading<'a> {
     /// Why it failed, or None if it went well.
     fn verdict(self, ran: Ran) -> Option<String> {
         match (self.problem, self.finished) {
-            (Some(problem), _) => Some(problem.into()),
+            (Some(problem), _) => Some(problem),
             (None, Some(outcome)) => outcome,
             (None, None) if ran.success => None,
             (None, None) if ran.said.trim().is_empty() => {
@@ -320,11 +338,21 @@ fn make_copy(store: &Store, id: &str, req: &BuildRequest) -> Result<Sandbox> {
     })
 }
 
-pub(crate) fn start_build(core: &Core, req: BuildRequest) -> Result<String> {
-    check_message(&req.message, req.provider, "Write what you want changed.")?;
-    if req.provider == Provider::Codex && req.helpers {
-        return Err(AppError::Invalid(delegate::CODEX_REASON.into()));
+/// Codex decides by itself what it may do, so it cannot follow every setting.
+fn check_approvals(core: &Core, provider: Provider) -> Result<()> {
+    if provider == Provider::Codex && core.agents.choices().ask_edits {
+        return Err(AppError::Unavailable(ask::CODEX_ASKING_REASON.into()));
     }
+    Ok(())
+}
+
+pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> {
+    check_message(&req.message, req.provider, "Write what you want changed.")?;
+    if let (true, Some(reason)) = (req.helpers, delegate::no_helpers(req.provider)) {
+        return Err(AppError::Invalid(reason.into()));
+    }
+    check_approvals(core, req.provider)?;
+    settle_wording(&mut req.message, req.provider);
     // Held until the earlier run is marked, so nobody else decides meanwhile.
     let decision = match req.continue_run_id.as_deref() {
         Some(earlier) => Some(core.store.with(|s| {
@@ -364,6 +392,7 @@ pub(crate) fn start_build(core: &Core, req: BuildRequest) -> Result<String> {
             } else {
                 Lane::Build
             },
+            at_once: place.parent_run_id.as_ref().and(req.helpers_at_once),
         },
         delegate::MAX_HELPERS_PER_LEAD,
     )?;
@@ -465,6 +494,7 @@ fn ready_build(
     if core.agents.stopping(id) {
         return Err(AppError::Invalid("This was stopped.".into()));
     }
+    check_approvals(core, req.provider)?;
     core.store.with(|s| {
         require_trusted(s, &req.place.workspace_id)?;
         let ready = match copy.take() {
@@ -473,7 +503,8 @@ fn ready_build(
         };
         *copy = Some(ready.clone());
         core.agents.set_sandbox(id, ready.clone());
-        save_start(s, id, Some(&ready))?;
+        let branch = git::branch_name(&req.project_root);
+        save_start(s, id, Some(&ready), branch.as_deref())?;
         Ok(ready)
     })
 }
@@ -487,7 +518,14 @@ fn drive_build(
 ) -> Result<Option<String>> {
     let mut command = quiet(&req.program);
     let mut bridge = None;
+    let ask_edits = core.agents.choices().ask_edits;
+    let (model, effort) = (req.message.model.as_deref(), req.message.effort.as_deref());
     match req.provider {
+        Provider::Grok => {
+            command.args(grok::build_args(model, effort));
+            let rules = delegate::build_rules(req.provider, false, ask_edits);
+            return drive_grok(core, id, command, copy, req, rules, ask_edits);
+        }
         Provider::Claude => {
             // A helper never gets the helper tools, whatever was asked for.
             let helpers = req.helpers && req.place.parent_thread_id.is_none();
@@ -508,8 +546,10 @@ fn drive_build(
             command
                 .args(super::claude_build_args(
                     &plain(&file),
-                    req.message.model.as_deref(),
+                    model,
+                    effort,
                     helpers,
+                    ask_edits,
                 ))
                 .envs(listener.env())
                 // A person may take a long time to answer, and so may helpers.
@@ -521,8 +561,9 @@ fn drive_build(
         }
     }
     let mut reading = Reading::new(core, id, req.provider);
-    let ran = drive(core, id, command, &copy.root, req.message.prompt.clone(), {
-        |line| reading.line(line)
+    let input = process::all_at_once(req.message.prompt.clone());
+    let ran = drive(core, id, command, &copy.root, input, |line| {
+        reading.line(line)
     });
     if let Some((listener, file)) = bridge {
         listener.stop();
@@ -531,21 +572,61 @@ fn drive_build(
     Ok(reading.verdict(ran?))
 }
 
+/// Grok asks in the middle of its own conversation with Nagi, so it needs no
+/// bridge. Each question waits for the person on a thread of its own.
+fn drive_grok(
+    core: &Core,
+    id: &str,
+    command: Command,
+    copy: &Sandbox,
+    req: &BuildRequest,
+    rules: String,
+    ask_edits: bool,
+) -> Result<Option<String>> {
+    let (say, input) = std::sync::mpsc::channel();
+    let mut talk = grok::Talk::start(say, &copy.root, rules, req.message.prompt.clone());
+    let mut reading = Reading::new(core, id, req.provider);
+    let ran = drive(core, id, command, &copy.root, input, |line| {
+        match talk.line(line) {
+            grok::Heard::Said(said) => match reading.hear(said) {
+                // It stays for another message, which never comes.
+                Next::Last => Next::Kill,
+                next => next,
+            },
+            grok::Heard::Stop(why) => reading.stop(why),
+            grok::Heard::Asks(asked) => {
+                let mine = |path: &String| grok::is_inside(&copy.root, path);
+                if !ask_edits && asked.edits.as_ref().is_some_and(mine) {
+                    asked.reply.send(true);
+                } else {
+                    let (core, id) = (core.clone(), id.to_string());
+                    std::thread::spawn(move || {
+                        let allow = core.store.with(|s| core.agents.ask(s, &id, asked.question));
+                        asked.reply.send(allow);
+                    });
+                }
+                Next::More
+            }
+        }
+    })?;
+    Ok(reading.verdict(ran))
+}
+
 fn drive(
     core: &Core,
     id: &str,
     command: Command,
     folder: &std::path::Path,
-    prompt: String,
+    input: std::sync::mpsc::Receiver<String>,
     on_line: impl FnMut(&str) -> Next,
 ) -> Result<Ran> {
     let started = |tree| core.agents.attach(id, tree);
-    process::run(command, folder, prompt, started, on_line)
+    process::run(command, folder, input, started, on_line)
 }
 
 /* Asking ------------------------------------------------------------------ */
 
-pub(crate) fn start_ask(core: &Core, req: AskRequest) -> Result<String> {
+pub(crate) fn start_ask(core: &Core, mut req: AskRequest) -> Result<String> {
     if req.provider == Provider::Codex {
         return Err(AppError::Unavailable(ask::CODEX_READING_REASON.into()));
     }
@@ -553,6 +634,7 @@ pub(crate) fn start_ask(core: &Core, req: AskRequest) -> Result<String> {
     if let Some(target) = &req.target {
         threads::validate_note_target(target)?;
     }
+    settle_wording(&mut req.message, req.provider);
     let id = new_id();
     let place = &req.place;
     let now = core.agents.reserve(
@@ -563,6 +645,7 @@ pub(crate) fn start_ask(core: &Core, req: AskRequest) -> Result<String> {
             parent_run_id: None,
             parent_thread_id: place.parent_thread_id.clone(),
             lane: Lane::Ask,
+            at_once: None,
         },
         delegate::MAX_HELPERS_PER_LEAD,
     )?;
@@ -624,17 +707,22 @@ fn drive_ask(
         return Err(AppError::Invalid("This was stopped.".into()));
     }
     std::fs::create_dir_all(folder)?;
-    core.store.with(|s| save_start(s, id, None))?;
+    core.store.with(|s| save_start(s, id, None, None))?;
     let mut command = quiet(&req.program);
-    command.args(ask::claude_ask_args(req.message.model.as_deref()));
+    let (model, effort) = (req.message.model.as_deref(), req.message.effort.as_deref());
+    command.args(match req.provider {
+        Provider::Grok => grok::ask_args(model, effort),
+        _ => ask::claude_ask_args(model, effort),
+    });
+    let not_off = || ask::tools_not_off(req.provider);
     let mut reading = Reading::new(core, id, req.provider);
     let mut confirmed = false;
-    let on_line = |line: &str| match protocol::check_claude_ask(line) {
+    let on_line = |line: &str| match protocol::check_ask(req.provider, line) {
         AskCheck::InitClean => {
             confirmed = true;
             Next::More
         }
-        AskCheck::UnsafeTools => reading.stop(ask::TOOLS_NOT_OFF_MESSAGE),
+        AskCheck::UnsafeTools => reading.stop(not_off()),
         AskCheck::Other => {
             let unexpected = req.provider.parse(line).iter().any(|p| match p {
                 Parsed::Item(Item::Text { .. }) => !confirmed,
@@ -642,7 +730,7 @@ fn drive_ask(
                 Parsed::Finished(_) => false,
             });
             if unexpected {
-                reading.stop(ask::TOOLS_NOT_OFF_MESSAGE)
+                reading.stop(not_off())
             } else {
                 reading.line(line)
             }
@@ -653,12 +741,12 @@ fn drive_ask(
         id,
         command,
         folder,
-        req.message.prompt.clone(),
+        process::all_at_once(req.message.prompt.clone()),
         on_line,
     )?;
     let verdict = reading.verdict(ran);
     Ok(match verdict {
-        None if !confirmed => Some(ask::TOOLS_NOT_OFF_MESSAGE.into()),
+        None if !confirmed => Some(not_off()),
         other => other,
     })
 }

@@ -133,6 +133,17 @@ test("garbage and crashes are produced on request", async () => {
   assert.equal((await run(ASK, "[simulate: fail]")).code, 1);
 });
 
+test("a build that must ask about files does so before it changes one", async () => {
+  const args = BUILD.map((a) => (a === "acceptEdits" ? "manual" : a));
+  const { code, events } = await run([...args, "--effort", "high"], "Change it.");
+  assert.equal(code, 0);
+  const order = events.filter((e) => ["decision", "edit"].includes(e.event));
+  assert.deepEqual(
+    order.map((e) => e.command ?? e.event),
+    ["echo simulated-agent-permission-check", "edit index.html", "edit"],
+  );
+});
+
 test("two permission questions wait at the same time", async () => {
   const { code, events } = await run(BUILD, "[simulate: two questions]", { hold: 2 });
   assert.equal(code, 0);

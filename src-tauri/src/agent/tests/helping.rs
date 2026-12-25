@@ -243,6 +243,7 @@ fn a_lead_can_start_six_helpers_and_a_failed_start_does_not_count() {
             parent_run_id: Some("lead".into()),
             parent_thread_id: Some(t.clone()),
             lane: Lane::Helper,
+            at_once: None,
         };
         w.agents.reserve(about, delegate::MAX_HELPERS_PER_LEAD)
     };
@@ -459,6 +460,7 @@ fn a_person_can_hand_work_to_a_helper_too() {
             task: "Add own.txt\nand test it".into(),
             provider: Provider::Codex,
             model: None,
+            effort: None,
             share_run_id: share.map(Into::into),
             program: cli,
             own_exe: PathBuf::new(),
@@ -468,7 +470,7 @@ fn a_person_can_hand_work_to_a_helper_too() {
     let mut request = w.build(&t, Provider::Codex, PathBuf::new());
     request.helpers = true;
     let refused = start_build(&w.core, request).unwrap_err().to_string();
-    assert_eq!(refused, delegate::CODEX_REASON);
+    assert_eq!(refused, delegate::HELPERS_REASON);
 
     w.open("shared", &t, &[("shared.txt", "from the lead\n")]);
     fs::write(w.root.join("passwords.env"), "x").unwrap();
@@ -522,6 +524,7 @@ fn helpers_started_by_hand_wait_for_a_helpers_place_and_keep_what_they_were_give
             task: "Work".into(),
             provider: Provider::Codex,
             model: None,
+            effort: None,
             share_run_id: None,
             program: w.script(lines),
             own_exe: PathBuf::new(),

@@ -10,11 +10,14 @@ import { neighbour, sortTabs } from "./reorder";
 import { NEW_TAB, siteName } from "./sites";
 import type { ShellActions } from "./types";
 import {
+  arrangement,
   focusedSide,
   focusedTabId,
   openTool,
+  peek,
   setFocusedSide,
   setNarrowPane,
+  setPeek,
   showPanel,
   showTalk,
   uncoverPage,
@@ -127,9 +130,14 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   };
   /** What Browse and Research show beside the page. In a narrow window it is not what is saved. */
   const side = { shown: (): RightPanel => null };
-  const railOpen = () => (building() ? panels().railOpen : rail.isOpen());
+  const railOpen = () => {
+    if (arrangement().compact) return peek() !== null;
+    return building() ? panels().railOpen : rail.isOpen();
+  };
   const toggleRail = () => {
-    if (building()) patchPanels({ railOpen: !panels().railOpen });
+    // A compact sidebar is only ever brought out for a moment.
+    if (arrangement().compact) setPeek((was) => (was ? null : "keys"));
+    else if (building()) patchPanels({ railOpen: !panels().railOpen });
     else rail.toggle();
   };
 

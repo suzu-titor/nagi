@@ -99,6 +99,13 @@ export function PrivacySettings() {
         >
           <Button onClick={() => openSettings("privacy", "permissions")}>Manage</Button>
         </Row>
+        <Row
+          label="AI access by site"
+          also="assistant read pages context never ask"
+          note="Which pages may be read when you ask a question."
+        >
+          <Button onClick={() => openSettings("ai")}>Choose</Button>
+        </Row>
       </Group>
       <ClearData open={clearing()} onClose={() => setClearing(false)} />
     </>

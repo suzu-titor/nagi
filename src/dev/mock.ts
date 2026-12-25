@@ -6,7 +6,7 @@
  *
  * Address options: ?state=first (no projects yet), ?theme=dark, ?greeting=plain,
  * ?clock=1, and ?open=browse|research|build to start inside a project.
- * ?notebooks=none and ?threads=none start without either, ?asks=1 shows a helper
+ * ?notebooks=none, ?research=none and ?threads=none start without them, ?asks=1 shows a helper
  * waiting for permission, and ?tool=files|editor|changes|terminal|preview opens
  * that tool in Build. mock-pages.ts lists the options for what is on a page.
  */
@@ -24,12 +24,14 @@ import type {
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { notebookHandlers } from "./mock-notebook";
-import { pageHandlers } from "./mock-pages";
+import { mockAi, pageHandlers } from "./mock-pages";
+import { researchHandlers } from "./mock-research";
 import { settingsHandlers } from "./mock-settings";
 import { systemHandlers } from "./mock-system";
 import { themeHandlers } from "./mock-themes";
 import { threadHandlers } from "./mock-threads";
 import { type Handlers, HOUR, id, now, start as options } from "./mock-tools";
+import { windowHandlers } from "./mock-window";
 
 export const MOCK_MARKER = "nagi-mock-backend";
 
@@ -114,6 +116,7 @@ let bookmarks: Bookmark[] = tide
 const site = (title: string, url: string) => ({ id: id("site"), title, url });
 let settings: Settings = {
   ...SETTINGS,
+  ai: mockAi,
   theme: options.get("theme") === "dark" ? "dark" : options.get("theme") ? "light" : "system",
   greeting: options.get("greeting") === "plain" ? "plain" : "sky",
   reduceTransparency: false,
@@ -184,13 +187,16 @@ const browsing: Workspace = {
 const known = projects.map((p) => p.id);
 const pages = pageHandlers(() => tabs, tabs[1]?.id ?? "");
 
+const books = notebookHandlers(known);
 const handlers: Handlers = {
-  ...notebookHandlers(known),
+  ...books,
+  ...researchHandlers(known, books),
   ...threadHandlers(known, tabs[1]),
   ...pages.handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
   ...settingsHandlers,
+  ...windowHandlers(),
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {

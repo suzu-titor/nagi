@@ -7,6 +7,7 @@ import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { modalOpen } from "../../ui/overlay";
 import { settingsOpen } from "../settings/state";
+import { windowCombo } from "./window-frame";
 
 export type ShortcutId =
   | "address"
@@ -58,7 +59,7 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   action("palette", "Search commands", "Window", "ctrl+k"),
   action("ask", "Ask Nagi", "Window", "ctrl+j"),
   action("split", "Split view", "Window", "ctrl+\\"),
-  action("rail", "Show or hide the sidebar in Build", "Window", "ctrl+b"),
+  action("rail", "Show or hide the sidebar in Build and compact view", "Window", "ctrl+b"),
   action("nextRegion", "Move to the next area", "Window", "f6"),
   action("previousRegion", "Move to the area before", "Window", "shift+f6"),
   action("settings", "Settings", "Window", "ctrl+,"),
@@ -68,6 +69,9 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
 ];
 
 export type KeyOverrides = Readonly<Record<string, string | null>>;
+
+/** The window's own keys. Pages hand them over too, and they can't be changed. */
+export const WINDOW_KEYS = ["f11", "alt+space"] as const;
 
 /** `fromPage` is true when a web page had the keyboard. Return false to leave the key alone. */
 export type ShortcutHandlers = Record<
@@ -310,6 +314,7 @@ function dispatch(id: ShortcutId, fromPage: boolean): boolean {
  * the keyboard. Returns false when nothing handles it.
  */
 export function runCombo(combo: string): boolean {
+  if (windowCombo(normalizeCombo(combo))) return true;
   const id = shortcutFor(combo);
   return id ? dispatch(id, true) : false;
 }

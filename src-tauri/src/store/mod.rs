@@ -147,6 +147,17 @@ pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+/// How long something may take in a test. The promise is for the finished program; a debug
+/// build on a busy computer gets ten times as long, which still catches a missing index.
+#[cfg(test)]
+pub(crate) const fn within_ms(ms: u128) -> u128 {
+    if cfg!(debug_assertions) {
+        ms * 10
+    } else {
+        ms
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -20,6 +20,8 @@
 //   [simulate: delegate]          (build) two helpers at the same time
 //   [simulate: delegate asking]   ... where each helper asks for permission
 //   [simulate: delegate staying]  ... where helper beta waits for the gate "beta"
+//   [simulate: delegate in turn]  ... where neither expects the other to run
+//   [simulate: question]          (build) change nothing and end with a question
 //
 // A gate is opened by creating the file "gate-<name>" beside the stop file.
 import { spawn } from "node:child_process";
@@ -94,6 +96,7 @@ const SHARED = {
   "--no-session-persistence": "switch",
   "--tools": "value",
   "--model": "value",
+  "--effort": "value",
 };
 function required(seen, wanted) {
   for (const [name, value] of Object.entries(wanted)) {
@@ -104,6 +107,10 @@ function required(seen, wanted) {
   }
   if (seen.has("--model") && !["opus", "sonnet", "haiku"].includes(seen.get("--model"))) {
     fail(`unknown model ${seen.get("--model")}.`);
+  }
+  const effort = seen.get("--effort");
+  if (seen.has("--effort") && !["low", "medium", "high", "xhigh", "max"].includes(effort)) {
+    fail(`unknown effort ${effort}.`);
   }
 }
 const COMMON = {
@@ -143,7 +150,7 @@ if (asking) {
   });
   required(seen, {
     ...COMMON,
-    "--permission-mode": "acceptEdits",
+    "--permission-mode": seen.get("--permission-mode") === "manual" ? "manual" : "acceptEdits",
     "--tools": "Read,Edit,Write,Glob,Grep,Bash",
     "--permission-prompt-tool": "mcp__nagi__approve",
     "--mcp-config": null,
@@ -317,11 +324,11 @@ async function openBridge() {
   return {
     names,
     call,
-    async allowed(command) {
-      used("Bash", { command });
+    async allowed(command, tool = "Bash", input = { command }) {
+      used(tool, input);
       const reply = await call("approve", {
-        tool_name: "Bash",
-        input: { command },
+        tool_name: tool,
+        input,
         tool_use_id: `simulated-${command}`,
       });
       const { behavior } = JSON.parse(reply.text);
@@ -332,10 +339,14 @@ async function openBridge() {
   };
 }
 
-function edit() {
+/** In "manual" mode the real one asks before it changes a file, and so does this. */
+async function edit(bridge) {
   const page = readFileSync("index.html", "utf8");
   if (!page.includes("<footer>")) fail("expected the sample project.");
-  used("Edit", { file_path: "index.html" });
+  const input = { file_path: "index.html", old_string: "<footer>", new_string: EDIT };
+  if (seen.get("--permission-mode") === "manual") {
+    if (!(await bridge.allowed("edit index.html", "Edit", input))) return;
+  } else used("Edit", { file_path: "index.html" });
   writeFileSync("index.html", page.replace("<footer>", `${EDIT}\n    <footer>`));
   record({ event: "edit", file: "index.html" });
 }
@@ -348,7 +359,8 @@ async function help(bridge, name) {
   const other = name === "alpha" ? "beta" : "alpha";
   record({ event: "helper-start", name, allowedTools: seen.get("--allowedTools") ?? [] });
   writeFileSync(beside(`started-${name}`), "");
-  if (!(await awaitFile(beside(`started-${other}`), 60_000))) {
+  if (request.includes("[helper: alone]")) await sleep(600);
+  else if (!(await awaitFile(beside(`started-${other}`), 60_000))) {
     finish(`${SAYS} helper ${other} never ran beside me.`, true);
     return;
   }
@@ -393,7 +405,9 @@ async function lead(bridge) {
     ? " [helper: asks]"
     : wants("delegate staying")
       ? " [helper: stays]"
-      : "";
+      : wants("delegate in turn")
+        ? " [helper: alone]"
+        : "";
   const ids = [];
   for (const name of ["alpha", "beta"]) {
     const input = {
@@ -423,7 +437,7 @@ async function lead(bridge) {
   }
   const here = readdirSync(".").filter((f) => f.startsWith("helper-"));
   record({ event: "lead-files", files: here });
-  edit();
+  await edit(bridge);
   say(`${SAYS} both helpers reported. My copy now holds: ${here.join(", ")}.`);
   finish("done");
 }
@@ -441,19 +455,22 @@ async function build() {
   const bridge = await openBridge();
   const helper = request.match(/\[simulate: helper (alpha|beta)\]/)?.[1];
   if (helper) await help(bridge, helper);
-  else if (/\[simulate: delegate( asking| staying)?\]/.test(request)) await lead(bridge);
+  else if (/\[simulate: delegate( asking| staying| in turn)?\]/.test(request)) await lead(bridge);
   else if (wants("wait") || wants("slow")) {
-    edit();
+    await edit(bridge);
     say(`${SAYS} now staying busy until stopped.`);
     record({ event: "waiting" });
     // Nothing is written from here on, so only the app or the test can end this.
     await (wants("slow") ? gate("slow") : awaitFile(stopFile));
     if (wants("slow")) finish("done");
+  } else if (wants("question")) {
+    say(`${SAYS} the page has two footers. Which one should I change?`);
+    finish("done");
   } else if (wants("two questions")) {
     const answers = await Promise.all(
       ["echo first-question", "echo second-question"].map((c) => bridge.allowed(c)),
     );
-    if (answers.some(Boolean)) edit();
+    if (answers.some(Boolean)) await edit(bridge);
     say(
       `${SAYS} first ${answers[0] ? "allowed" : "refused"}, second ${answers[1] ? "allowed" : "refused"}.`,
     );
@@ -461,7 +478,7 @@ async function build() {
   } else {
     // Asked about, but deliberately never run.
     if (await bridge.allowed("echo simulated-agent-permission-check")) {
-      edit();
+      await edit(bridge);
       say(`${SAYS} added one line to index.html.`);
     } else {
       say(`${SAYS} refused, so nothing was changed.`);

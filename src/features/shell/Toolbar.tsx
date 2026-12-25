@@ -1,11 +1,13 @@
 import { Show } from "solid-js";
 import type { RightPanel } from "../../lib/contracts";
+import type { ToolbarItem } from "../../lib/prefs/frame";
 import { IconButton } from "../../ui";
-import { DownloadsButton } from "../settings";
+import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { AddressField } from "./AddressField";
 import type { ShellController } from "./controller";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
+import { arrangement } from "./view";
 
 type Press = MouseEvent & { currentTarget: HTMLElement };
 
@@ -21,18 +23,22 @@ export function Toolbar(props: {
   onAsk: () => void;
   onMore: (e: Press) => void;
 }) {
+  const shown = (item: ToolbarItem) => arrangement().toolbar.includes(item);
+  const mirrored = () => arrangement().sidebar === "right";
+  /** Stands at the sidebar's own end of the bar. */
+  const railButton = () => (
+    <IconButton
+      icon="rail"
+      label={props.railOpen ? "Hide sidebar" : "Show sidebar"}
+      aria-expanded={props.railOpen}
+      aria-controls="nagi-rail"
+      onClick={() => props.shell.toggleRail()}
+    />
+  );
   return (
     <header class="sh-toolbar" data-region="toolbar">
       <div class="sh-tools">
-        <Show when={!props.narrow}>
-          <IconButton
-            icon="rail"
-            label={props.railOpen ? "Hide sidebar" : "Show sidebar"}
-            aria-expanded={props.railOpen}
-            aria-controls="nagi-rail"
-            onClick={() => props.shell.toggleRail()}
-          />
-        </Show>
+        <Show when={!props.narrow && !mirrored()}>{railButton()}</Show>
         <IconButton
           icon="back"
           label="Back"
@@ -73,7 +79,7 @@ export function Toolbar(props: {
       />
       <div class="sh-tools" data-end>
         <DownloadsButton />
-        <Show when={!props.narrow}>
+        <Show when={!props.narrow && shown("split")}>
           <IconButton
             icon="split"
             label={props.splitOn ? "Close split view" : "Split view"}
@@ -81,12 +87,16 @@ export function Toolbar(props: {
             pressed={props.splitOn}
             onClick={() => props.onSplit()}
           />
+        </Show>
+        <Show when={!props.narrow && shown("notebook")}>
           <IconButton
             icon="notebook"
             label="Notebook"
             pressed={props.panel === "notebook"}
             onClick={() => props.onNotebook()}
           />
+        </Show>
+        <Show when={!props.narrow && shown("ask")}>
           <IconButton
             icon="agent"
             label="Ask Nagi"
@@ -101,6 +111,7 @@ export function Toolbar(props: {
           aria-haspopup="menu"
           onClick={(e) => props.onMore(e)}
         />
+        <Show when={!props.narrow && mirrored()}>{railButton()}</Show>
       </div>
     </header>
   );

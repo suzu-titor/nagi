@@ -1,9 +1,12 @@
 //! Notebooks and pages. Every query is scoped to a workspace so one project
 //! can never read, change or delete another's notes.
+pub mod covers;
 mod export;
 mod url;
 
-pub use url::clean_source_url;
+pub(crate) use covers::sweep;
+pub use export::ExportSources;
+pub use url::{clean_kept_url, clean_source_url};
 
 use crate::{
     error::{AppError, Result},
@@ -35,6 +38,7 @@ const COVER_COLORS: &[&str] = &[
 const COVER_SYMBOLS: &[&str] = &[
     "wave", "leaf", "lamp", "compass", "flask", "book", "gear", "star", "house", "pencil",
 ];
+const COVER_TEXTURES: &[&str] = &["cloth", "paper"];
 
 const RESERVED_STEMS: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
@@ -67,9 +71,30 @@ pub struct Notebook {
     pub title: String,
     pub color: String,
     pub symbol: String,
+    pub texture: String,
+    /// Names the picture, so that the interface knows when it changed.
+    pub picture: Option<String>,
     pub pages: i64,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// What a cover is made of, apart from its picture.
+#[derive(Debug, Clone, Copy)]
+pub struct Cover<'a> {
+    pub color: &'a str,
+    pub symbol: &'a str,
+    pub texture: &'a str,
+}
+
+impl<'a> Cover<'a> {
+    pub fn cloth(color: &'a str, symbol: &'a str) -> Self {
+        Self {
+            color,
+            symbol,
+            texture: "cloth",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,11 +119,11 @@ fn missing_note() -> AppError {
     AppError::NotFound("That note is not in this project.".into())
 }
 
-fn missing_notebook() -> AppError {
+pub(crate) fn missing_notebook() -> AppError {
     AppError::NotFound("That notebook is not in this project.".into())
 }
 
-fn require_workspace(conn: &Connection, workspace_id: &str) -> Result<()> {
+pub(crate) fn require_workspace(conn: &Connection, workspace_id: &str) -> Result<()> {
     if workspace_id.is_empty() {
         return Err(AppError::Invalid("Choose a project first.".into()));
     }
@@ -112,11 +137,11 @@ fn require_workspace(conn: &Connection, workspace_id: &str) -> Result<()> {
     found.map(|_| ()).ok_or_else(missing_workspace)
 }
 
-fn char_len(text: &str) -> usize {
+pub(crate) fn char_len(text: &str) -> usize {
     text.chars().count()
 }
 
-fn check_title(title: &str) -> Result<()> {
+pub(crate) fn check_title(title: &str) -> Result<()> {
     if char_len(title) > MAX_TITLE {
         return Err(AppError::Invalid("This title is too long to save.".into()));
     }
@@ -130,15 +155,20 @@ fn check_body(body: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_cover(color: &str, symbol: &str) -> Result<()> {
-    if !COVER_COLORS.contains(&color) {
+pub(crate) fn check_cover(cover: Cover<'_>) -> Result<()> {
+    if !COVER_COLORS.contains(&cover.color) {
         return Err(AppError::Invalid(
             "Choose a cover colour from the list.".into(),
         ));
     }
-    if !COVER_SYMBOLS.contains(&symbol) {
+    if !COVER_SYMBOLS.contains(&cover.symbol) {
         return Err(AppError::Invalid(
             "Choose a cover symbol from the list.".into(),
+        ));
+    }
+    if !COVER_TEXTURES.contains(&cover.texture) {
+        return Err(AppError::Invalid(
+            "Choose cloth or paper for the cover.".into(),
         ));
     }
     Ok(())
@@ -151,7 +181,7 @@ fn clean_page_source(source: PageSource) -> Result<PageSource> {
         ));
     }
     Ok(PageSource {
-        url: clean_source_url(&source.url)?,
+        url: clean_kept_url(&source.url)?,
         title: source.title.chars().take(MAX_SOURCE_TITLE).collect(),
         captured_at: source.captured_at,
         id: source.id,
@@ -188,18 +218,21 @@ fn read_notebook(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notebook> {
         title: row.get(2)?,
         color: row.get(3)?,
         symbol: row.get(4)?,
-        pages: row.get(5)?,
-        created_at: row.get(6)?,
-        updated_at: row.get(7)?,
+        texture: row.get(5)?,
+        picture: row.get(6)?,
+        pages: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
     })
 }
 
-const NOTEBOOK_SELECT: &str = "SELECT n.id, n.workspace_id, n.title, n.color, n.symbol,
+const NOTEBOOK_SELECT: &str =
+    "SELECT n.id, n.workspace_id, n.title, n.color, n.symbol, n.texture, n.picture,
         (SELECT COUNT(*) FROM notes p WHERE p.notebook_id = n.id AND p.deleted_at IS NULL),
         n.created_at, n.updated_at
      FROM notebooks n";
 
-fn load_notebook(
+pub(crate) fn load_notebook(
     conn: &Connection,
     workspace_id: &str,
     id: &str,
@@ -456,6 +489,10 @@ fn contains_folded(haystack: &str, folded_needle: &str) -> bool {
     fold_search(haystack).contains(folded_needle)
 }
 
+pub(crate) fn contains_unicode(haystack: &str, needle: &str) -> bool {
+    contains_folded(haystack, &fold_search(needle))
+}
+
 fn note_matches_folded(note: &Note, folded_needle: &str) -> bool {
     contains_folded(&note.title, folded_needle)
         || contains_folded(&note.body, folded_needle)
@@ -604,28 +641,36 @@ fn last_changed_notebook(conn: &Connection, workspace_id: &str) -> Result<Option
     .map_err(Into::into)
 }
 
-fn create_notes_notebook(conn: &Connection, workspace_id: &str, now: i64) -> Result<Notebook> {
+pub(crate) fn insert_notebook(
+    conn: &Connection,
+    workspace_id: &str,
+    title: &str,
+    cover: Cover<'_>,
+    now: i64,
+) -> Result<Notebook> {
     let notebook = Notebook {
         id: new_id(),
         workspace_id: workspace_id.to_string(),
-        title: "Notes".into(),
-        color: "sand".into(),
-        symbol: "book".into(),
+        title: title.to_string(),
+        color: cover.color.to_string(),
+        symbol: cover.symbol.to_string(),
+        texture: cover.texture.to_string(),
+        picture: None,
         pages: 0,
         created_at: now,
         updated_at: now,
     };
     conn.execute(
-        "INSERT INTO notebooks (id, workspace_id, title, color, symbol, created_at, updated_at, deleted_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)",
+        "INSERT INTO notebooks (id, workspace_id, title, color, symbol, texture, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
         params![
             notebook.id,
             notebook.workspace_id,
             notebook.title,
             notebook.color,
             notebook.symbol,
-            notebook.created_at,
-            notebook.updated_at,
+            notebook.texture,
+            now,
         ],
     )?;
     Ok(notebook)
@@ -644,7 +689,14 @@ fn resolve_notebook(
     if let Some(id) = last_changed_notebook(conn, workspace_id)? {
         return Ok(id);
     }
-    Ok(create_notes_notebook(conn, workspace_id, now)?.id)
+    Ok(insert_notebook(
+        conn,
+        workspace_id,
+        "Notes",
+        Cover::cloth("sand", "book"),
+        now,
+    )?
+    .id)
 }
 
 pub fn notebook_list_all(store: &Store, workspace_id: &str) -> Result<Vec<Notebook>> {
@@ -665,38 +717,13 @@ pub fn notebook_create_one(
     store: &Store,
     workspace_id: &str,
     title: &str,
-    color: &str,
-    symbol: &str,
+    cover: Cover<'_>,
 ) -> Result<Notebook> {
     check_title(title)?;
-    check_cover(color, symbol)?;
+    check_cover(cover)?;
     let conn = store.conn();
     require_workspace(&conn, workspace_id)?;
-    let now = now_ms();
-    let notebook = Notebook {
-        id: new_id(),
-        workspace_id: workspace_id.to_string(),
-        title: title.to_string(),
-        color: color.to_string(),
-        symbol: symbol.to_string(),
-        pages: 0,
-        created_at: now,
-        updated_at: now,
-    };
-    conn.execute(
-        "INSERT INTO notebooks (id, workspace_id, title, color, symbol, created_at, updated_at, deleted_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)",
-        params![
-            notebook.id,
-            notebook.workspace_id,
-            notebook.title,
-            notebook.color,
-            notebook.symbol,
-            notebook.created_at,
-            notebook.updated_at,
-        ],
-    )?;
-    Ok(notebook)
+    insert_notebook(&conn, workspace_id, title, cover, now_ms())
 }
 
 pub fn notebook_update_one(
@@ -704,19 +731,25 @@ pub fn notebook_update_one(
     workspace_id: &str,
     id: &str,
     title: &str,
-    color: &str,
-    symbol: &str,
+    cover: Cover<'_>,
 ) -> Result<Notebook> {
     check_title(title)?;
-    check_cover(color, symbol)?;
+    check_cover(cover)?;
     let conn = store.conn();
     require_workspace(&conn, workspace_id)?;
     load_notebook(&conn, workspace_id, id, false)?;
-    let now = now_ms();
     conn.execute(
-        "UPDATE notebooks SET title = ?1, color = ?2, symbol = ?3, updated_at = ?4
-         WHERE id = ?5 AND workspace_id = ?6 AND deleted_at IS NULL",
-        params![title, color, symbol, now, id, workspace_id],
+        "UPDATE notebooks SET title = ?1, color = ?2, symbol = ?3, texture = ?4, updated_at = ?5
+         WHERE id = ?6 AND workspace_id = ?7 AND deleted_at IS NULL",
+        params![
+            title,
+            cover.color,
+            cover.symbol,
+            cover.texture,
+            now_ms(),
+            id,
+            workspace_id
+        ],
     )?;
     load_notebook(&conn, workspace_id, id, false)
 }
@@ -1170,6 +1203,7 @@ pub fn export(
     workspace_id: &str,
     notebook_id: Option<&str>,
     directory: &str,
+    sources: ExportSources,
 ) -> Result<usize> {
     let notes = list(store, workspace_id, notebook_id)?;
     if notes.len() > MAX_NOTES_EXPORT {
@@ -1236,7 +1270,10 @@ pub fn export(
     let mut written = 0;
     for (note, path) in planned {
         let self_path = slash_path(&path, &dir);
-        write_new_file(&path, &export_markdown(&note, &file_of, &self_path))?;
+        write_new_file(
+            &path,
+            &export_markdown(&note, &file_of, &self_path, sources),
+        )?;
         written += 1;
     }
     Ok(written)
@@ -1254,8 +1291,14 @@ pub fn notebook_create(
     title: String,
     color: String,
     symbol: String,
+    texture: String,
 ) -> Result<Notebook> {
-    notebook_create_one(&store, &workspace_id, &title, &color, &symbol)
+    let cover = Cover {
+        color: &color,
+        symbol: &symbol,
+        texture: &texture,
+    };
+    notebook_create_one(&store, &workspace_id, &title, cover)
 }
 
 #[tauri::command(async)]
@@ -1266,8 +1309,14 @@ pub fn notebook_update(
     title: String,
     color: String,
     symbol: String,
+    texture: String,
 ) -> Result<Notebook> {
-    notebook_update_one(&store, &workspace_id, &id, &title, &color, &symbol)
+    let cover = Cover {
+        color: &color,
+        symbol: &symbol,
+        texture: &texture,
+    };
+    notebook_update_one(&store, &workspace_id, &id, &title, cover)
 }
 
 #[tauri::command(async)]
@@ -1371,8 +1420,15 @@ pub fn note_export(
     workspace_id: String,
     notebook_id: Option<String>,
     directory: String,
+    sources: ExportSources,
 ) -> Result<usize> {
-    export(&store, &workspace_id, notebook_id.as_deref(), &directory)
+    export(
+        &store,
+        &workspace_id,
+        notebook_id.as_deref(),
+        &directory,
+        sources,
+    )
 }
 
 #[cfg(test)]
@@ -1394,7 +1450,8 @@ mod fts_tests {
                 [],
             )
             .unwrap();
-        let book = notebook_create_one(&store, "w", "Library", "sand", "book").unwrap();
+        let book =
+            notebook_create_one(&store, "w", "Library", Cover::cloth("sand", "book")).unwrap();
 
         let filler = "The harbour timetable records high and low tides across every lunar cycle. "
             .repeat(40);
@@ -1441,7 +1498,7 @@ mod fts_tests {
             let elapsed = start.elapsed();
             assert_eq!(found.len(), expected_count, "query: {query:?}");
             assert!(
-                elapsed.as_millis() < 30,
+                elapsed.as_millis() < crate::store::within_ms(30),
                 "note_search({query:?}) at 500 pages took {} ms (limit: 30 ms)",
                 elapsed.as_millis()
             );

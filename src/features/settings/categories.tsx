@@ -1,8 +1,14 @@
 /**
  * What Settings holds, in order. A feature adds its settings by naming its section
  * component in the list of its category. A category with no section is not shown.
+ *
+ * Import a section from its own file: its folder's index can lead back here.
  */
 import type { Component } from "solid-js";
+import { AgentSettings } from "../conversation/AgentSettings";
+import { AiContextSettings } from "../conversation/AiContextSettings";
+import { WritingSettings } from "../notebook/WritingSettings";
+import { LayoutSettings } from "../shell/LayoutSettings";
 import { LookSettings, ThemeSettings } from "../themes";
 import { Downloads } from "./downloads/DownloadList";
 import { GeneralSettings } from "./General";
@@ -26,13 +32,13 @@ const ALL: Category[] = [
   { id: "general", label: "General", sections: [GeneralSettings] },
   { id: "search", label: "Search", sections: [SearchSettings] },
   { id: "appearance", label: "Appearance", sections: [ThemeSettings, LookSettings, StartScreen] },
-  { id: "layout", label: "Layout", sections: [] },
+  { id: "layout", label: "Layout", sections: [LayoutSettings] },
   { id: "newtab", label: "New tab", sections: [NewTabBasics] },
   { id: "apps", label: "Applications", sections: [] },
   { id: "privacy", label: "Privacy and security", sections: [PrivacySettings] },
   { id: "performance", label: "Performance", sections: [PerformanceSettings] },
-  { id: "ai", label: "AI and agents", sections: [] },
-  { id: "research", label: "Research and notebooks", sections: [] },
+  { id: "ai", label: "AI and agents", sections: [AgentSettings, AiContextSettings] },
+  { id: "research", label: "Research and notebooks", sections: [WritingSettings] },
   { id: "keyboard", label: "Keyboard", sections: [KeyboardSettings] },
 ];
 

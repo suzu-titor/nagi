@@ -136,6 +136,7 @@ pub fn workspace_forget(
     // Asked again with the database held, so that no run slips in.
     crate::agent::require_idle(&agents, &id)?;
     conn.execute("DELETE FROM workspaces WHERE id=?", [id])?;
+    crate::notes::sweep(&store, &conn);
     Ok(())
 }
 #[tauri::command(async)]
@@ -366,7 +367,12 @@ pub fn settings_load(store: State<'_, Store>) -> Result<Value> {
     preferences(&store)
 }
 #[tauri::command(async)]
-pub fn settings_save(app: AppHandle, store: State<'_, Store>, settings: Value) -> Result<()> {
+pub fn settings_save(
+    app: AppHandle,
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+    settings: Value,
+) -> Result<()> {
     let raw = settings.to_string();
     validate(raw.as_bytes(), false)?;
     store.conn().execute(
@@ -374,6 +380,7 @@ pub fn settings_save(app: AppHandle, store: State<'_, Store>, settings: Value) -
         [raw],
     )?;
     crate::prefs::apply(&app, &store, &settings);
+    agents.follow(&settings);
     Ok(())
 }
 #[cfg(test)]

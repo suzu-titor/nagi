@@ -25,8 +25,10 @@ export interface Ai {
   /** How many builds, and how many helpers, may work at once. 1 to 4. */
   builds: number;
   helpersAtOnce: number;
-  /** "all": every command waits for you. "edits": only commands do, changes to the copy don't. */
+  /** "all": commands and changes to files wait for you. "edits": only commands do. */
   approvals: "all" | "edits";
+  /** Conversations settle by themselves after this many days without activity. 0 is never. */
+  settleAfterDays: number;
 }
 
 export const AI: Ai = {
@@ -42,6 +44,7 @@ export const AI: Ai = {
   builds: 2,
   helpersAtOnce: 2,
   approvals: "edits",
+  settleAfterDays: 0,
 };
 
 export function normalizeAi(saved: unknown): Ai {
@@ -65,19 +68,60 @@ export function normalizeAi(saved: unknown): Ai {
     builds: count(ai.builds),
     helpersAtOnce: count(ai.helpersAtOnce),
     approvals: oneOf(["all", "edits"], ai.approvals, AI.approvals),
+    settleAfterDays: Math.min(365, Math.max(0, Math.round(ai.settleAfterDays))),
   };
+}
+
+/**
+ * Words in a host name that mean money, mail, messages, health or signing in. It is a
+ * guess, and errs towards asking: it only ever keeps a page from being added on its own.
+ */
+const PERSONAL_WORD =
+  /(^|[.-])(e?-?banking|bank|credit-?union|pay|payments?|billing|wallet|tax(es)?|payroll|pensions?|mortgage|invest(ing|ments?)?|broker(age)?|insurance|(web|e-?|my)?mail|inbox|messages?|messenger|chat|dms?|health|healthcare|medical|medicine|clinic|hospital|patients?|doctors?|dental|pharmacy|therapy|mychart|login|log-?in|sign-?in|auth|sso|identity|id|accounts?|myaccount|passwords?|vault)[.-]/;
+const PERSONAL_PART =
+  /bank|banco|banque|sparkasse|raiffeisen|creditunion|healthcare|hospital|clinic|pharma(cy|cie)|insurance|\.health$/;
+const PERSONAL_SITES = new Set(
+  `paypal venmo cash klarna revolut wise monzo starling n26 chase hsbc barclays natwest lloyds
+   santander citi citibank wellsfargo capitalone americanexpress amex usaa ing rabobank bnpparibas
+   ubs schwab fidelity vanguard robinhood etrade coinbase binance kraken stripe quickbooks
+   turbotax intuit gmail outlook hotmail fastmail proton protonmail tutanota tuta gmx hey
+   whatsapp telegram signal messenger discord slack nhs webmd healthline kp zocdoc teladoc cvs
+   walgreens 23andme betterhelp 1password bitwarden lastpass okta`.split(/\s+/),
+);
+
+/** Whether pages here are likely to be about the person's money, mail, messages or health. */
+export function isPersonal(host: string): boolean {
+  if (PERSONAL_WORD.test(host) || PERSONAL_PART.test(host)) return true;
+  return host
+    .split(".")
+    .slice(0, -1)
+    .some((part) => PERSONAL_SITES.has(part));
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+};
+
+/** The name a choice for this address is saved under. Null for what is not a website. */
+export function siteOf(url: string): string | null {
+  return /^https?:/i.test(url) ? hostOf(url).replace(/^www\./, "") || null : null;
+}
+
+/** The site whose own choice decides about an address, if there is one. */
+export function chosenSite(ai: Ai, url: string): string | null {
+  for (let at = hostOf(url); at; at = at.includes(".") ? at.slice(at.indexOf(".") + 1) : "") {
+    if (Object.hasOwn(ai.sites, at)) return at;
+  }
+  return null;
 }
 
 /** The choice for an address: its own, that of a parent domain, or the usual one. */
 export function accessFor(ai: Ai, url: string): SiteAccess {
-  let host: string;
-  try {
-    host = new URL(url).hostname.toLowerCase();
-  } catch {
-    return ai.pages;
-  }
-  for (let at = host; at; at = at.includes(".") ? at.slice(at.indexOf(".") + 1) : "") {
-    if (Object.hasOwn(ai.sites, at)) return ai.sites[at] as SiteAccess;
-  }
-  return ai.pages;
+  const site = chosenSite(ai, url);
+  if (site !== null) return ai.sites[site] as SiteAccess;
+  return isPersonal(hostOf(url)) ? "ask" : ai.pages;
 }

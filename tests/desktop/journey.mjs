@@ -47,7 +47,7 @@ part("journey", async ({ run, docs, ui, step }) => {
 
   await step("Ctrl+K summarises the page beside it, showing what is sent", async () => {
     await ui.command("summarize this page");
-    await ui.context().getByText("Crossing the harbour sill").waitFor();
+    await ui.pageAdded().getByText("Crossing the harbour sill").waitFor();
     if ((await ui.messages().getByRole("article").count()) === 0) {
       await ui.send().click();
     }

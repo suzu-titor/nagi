@@ -91,3 +91,16 @@ pub fn clean_source_url(raw: &str) -> Result<String> {
     }
     Ok(url.into())
 }
+
+/// Files and notes that were kept as a research source have no web address.
+const KEPT_SOURCE: &str = "nagi:source/";
+
+/// As `clean_source_url`, and also lets a kept source of Nagi's own be cited.
+pub fn clean_kept_url(raw: &str) -> Result<String> {
+    match raw.trim().strip_prefix(KEPT_SOURCE) {
+        Some(id) => uuid::Uuid::parse_str(id)
+            .map(|id| format!("{KEPT_SOURCE}{id}"))
+            .map_err(|_| AppError::Invalid("That source cannot be saved with a note.".into())),
+        None => clean_source_url(raw),
+    }
+}

@@ -73,4 +73,63 @@ part("delegation", async ({ run, ui, step }) => {
       ["Helper beta", "cancelled"],
     ]);
   });
+
+  await step("a message can have its helpers work one after the other", async () => {
+    await ui.newConversation();
+    await ui.modeChoice("Build").click();
+    await ui.button("up to 2 at once").click();
+    await ui.page().getByRole("menuitemradio", { name: "One at a time" }).click();
+    const before = run.agent().length;
+    await ui.say("[simulate: delegate in turn] Delegate.", "Build");
+    await ui.button("2 agents working").waitFor({ timeout: 30_000 });
+    await run.shot("one helper at a time");
+    await ui.lastRun(project.id);
+    const order = run
+      .agent()
+      .slice(before)
+      .filter((e) => e.event.startsWith("helper-") && e.event !== "helper-delegate")
+      .map((e) => `${e.event} ${e.name}`);
+    assert.deepEqual(order, [
+      "helper-start alpha",
+      "helper-end alpha",
+      "helper-start beta",
+      "helper-end beta",
+    ]);
+    await ui.button("Discard changes").last().click();
+  });
+
+  await step("a helper is stopped from the line that says who works", async () => {
+    await ui.newConversation();
+    const from = run.agent("helper-start").length;
+    await ui.say("[simulate: delegate staying] Delegate.", "Build");
+    const started = () => run.agent("helper-start").slice(from);
+    await until(() => started().some((e) => e.name === "beta"), "helper beta to start", 30_000);
+    await ui
+      .page()
+      .getByRole("button", { name: /^\d agents? working$/ })
+      .click();
+    await run.shot("who works");
+    await ui.button("Stop Helper beta").click();
+    const beta = started().find((e) => e.name === "beta").by;
+    await until(() => !alive(beta), "helper beta to end");
+    await ui.lastRun(project.id);
+    await ui.button("Discard changes").last().click();
+  });
+
+  await step("with every change to be approved, a refused edit never happens", async () => {
+    const settings = await run.app.invoke("settings_load");
+    const ai = { ...settings.ai, approvals: "all" };
+    await run.app.invoke("settings_save", { settings: { ...settings, ai } });
+    await ui.newConversation();
+    await ui.say("Add a line.", "Build");
+    await ui.button("Allow once").click({ timeout: 30_000 });
+    await ui.asks().filter({ hasText: "wants to change a file" }).waitFor();
+    await run.shot("asks about a file");
+    await ui.button("Don't allow").click();
+    const done = await ui.lastRun(project.id);
+    assert.equal(done.review, "none");
+    assert.deepEqual(decisions().at(-1), ["edit index.html", "deny"]);
+    assert.equal(run.agent("run").at(-1).args.includes("manual"), true);
+    await run.app.invoke("settings_save", { settings });
+  });
 });
