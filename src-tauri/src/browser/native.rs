@@ -1,4 +1,4 @@
-use crate::error::Result;
+use crate::error::{Result, Unread};
 // WebView2 COM objects stay on the owning window's STA. Command workers
 // receive only owned values, and never pump a nested Windows message loop.
 use super::*;
@@ -119,6 +119,84 @@ fn call_cdp(
     }
     Ok(serde_json::from_str(&raw)?)
 }
+/// The page itself, without its embedded frames.
+pub(super) struct MainFrame {
+    id: String,
+    url: String,
+    pub pdf: bool,
+}
+pub(super) fn main_frame(w: &Webview, timeout: Duration) -> Result<MainFrame> {
+    let deadline = Instant::now() + timeout;
+    let tree = call_cdp(w, "Page.getFrameTree", &json!({}), deadline, 256 * 1024)?;
+    let text = |key: &str| {
+        let found = tree.pointer(&format!("/frameTree/frame/{key}"));
+        found.and_then(Value::as_str).map(str::to_owned)
+    };
+    Ok(MainFrame {
+        id: text("id").ok_or_else(failed)?,
+        url: text("url").unwrap_or_default(),
+        pdf: text("mimeType").as_deref() == Some("application/pdf"),
+    })
+}
+/// The file a page shows, from the cache or asked for once more the way the
+/// page would, with the person's own session for that site.
+pub(super) fn load_again(w: &Webview, frame: &MainFrame, max_bytes: usize) -> Result<Vec<u8>> {
+    const PIECE: usize = 1024 * 1024;
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let loaded = call_cdp(
+        w,
+        "Network.loadNetworkResource",
+        &json!({
+            "frameId": frame.id,
+            "url": frame.url,
+            "options": {"disableCache": false, "includeCredentials": true},
+        }),
+        deadline,
+        256 * 1024,
+    )?;
+    let found = loaded.pointer("/resource/success") == Some(&Value::Bool(true));
+    let stream = loaded.pointer("/resource/stream").and_then(Value::as_str);
+    let Some(stream) = stream.filter(|_| found) else {
+        return Err(failed());
+    };
+    let mut bytes = Vec::new();
+    let read = loop {
+        let piece = call_cdp(
+            w,
+            "IO.read",
+            &json!({"handle": stream, "size": PIECE}),
+            deadline,
+            PIECE * 2,
+        );
+        let Ok(piece) = piece else {
+            break Err(failed());
+        };
+        let data = piece["data"].as_str().unwrap_or_default();
+        if piece["base64Encoded"] == true {
+            match STANDARD.decode(data) {
+                Ok(more) => bytes.extend(more),
+                Err(_) => break Err(failed()),
+            }
+        } else {
+            bytes.extend(data.as_bytes());
+        }
+        if bytes.len() > max_bytes {
+            break Err(AppError::CannotRead(Unread::LargePdf));
+        }
+        if piece["eof"] == true {
+            break Ok(bytes);
+        }
+    };
+    let close = json!({"handle": stream});
+    let _ = call_cdp(
+        w,
+        "IO.close",
+        &close,
+        Instant::now() + Duration::from_secs(1),
+        1024,
+    );
+    read
+}
 /// Runs an expression in a freshly created isolated world for the main frame
 /// without enabling any DevTools domain or remote debugging port.
 pub(super) fn eval_isolated(
@@ -129,11 +207,7 @@ pub(super) fn eval_isolated(
     max_bytes: usize,
 ) -> Result<Value> {
     let deadline = Instant::now() + timeout;
-    let tree = call_cdp(w, "Page.getFrameTree", &json!({}), deadline, 256 * 1024)?;
-    let frame_id = tree
-        .pointer("/frameTree/frame/id")
-        .and_then(Value::as_str)
-        .ok_or_else(failed)?;
+    let frame_id = main_frame(w, timeout)?.id;
     let world = call_cdp(
         w,
         "Page.createIsolatedWorld",

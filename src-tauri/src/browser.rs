@@ -1,4 +1,5 @@
 mod native;
+pub mod pdf;
 mod read;
 mod tabs;
 use crate::{
