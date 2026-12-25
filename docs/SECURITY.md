@@ -8,11 +8,13 @@ agent. This page says what keeps them apart, and what does not.
 - **Web pages cannot call native commands.** Only the interface webview has a
   Tauri capability, and the core checks the caller again before every command.
   The interface webview has a content security policy, and tabs may open only
-  `http` or `https` addresses, never `javascript:` or Nagi's own hosts.
+  `http` or `https` addresses, never `javascript:` or Nagi's own hosts. A page
+  cannot show Nagi's window in a frame.
 - **Pages are read only when you ask.** Nagi never reads a tab by itself. The core
   runs one script in an isolated DevTools world, takes visible text once from
-  the tab you chose, and leaves out form fields, passwords, hidden text and
-  frames. It removes credentials and known secret parameters from the address,
+  the tab you chose, and leaves out form fields, passwords, frames and most
+  hidden text. A page can still slip in words you do not see, so look at what
+  will be sent when it matters. It removes credentials and known secret parameters from the address,
   and wraps attached text in `NAGI_UNTRUSTED_REFERENCE` fences. Reading a page
   does not send it anywhere.
 - **Asking has no tools.** A question about a page goes to Claude Code with
