@@ -1,8 +1,8 @@
 import { createSignal, onCleanup, Show } from "solid-js";
-import { overlays } from "../../lib/app-state";
+import { overlays, session } from "../../lib/app-state";
 import { APP_WIDTH } from "../../lib/prefs/apps";
 import type { Side } from "../../lib/prefs/frame";
-import { holdOverlay, modalOpen, play, Splitter } from "../../ui";
+import { holdOverlay, modalOpen, panelMotion, play, Splitter, useSwapIn } from "../../ui";
 import { AddApp } from "./AddApp";
 import { AppPanel } from "./AppPanel";
 import { AppRail } from "./AppRail";
@@ -29,6 +29,18 @@ export function AppDock(props: {
   const [dragging, setDragging] = createSignal<number>();
   const sized = () => panelFit(props.width, dragging() ?? app()?.width);
 
+  /** In Build, and by itself, the panel reaches the window's top edge as its neighbours do. */
+  const tall = () => session.layout === "build" || sized().alone;
+
+  let sheet: HTMLDivElement | undefined;
+  panelMotion({
+    open: () => apps().shown && !!panel(),
+    active: () => !sized().alone,
+    el: () => sheet?.parentElement,
+    edge: props.side,
+  });
+  useSwapIn(() => sheet, panel);
+
   const rail = (
     <Show when={apps().shown}>
       <Show when={apps().autoHide && !panel()} fallback={<AppRail side={props.side} />}>
@@ -47,6 +59,7 @@ export function AppDock(props: {
         aria-label={app()?.title ?? "Add an app"}
         tabIndex={-1}
         data-alone={sized().alone ? "" : undefined}
+        data-tall={tall() ? "" : undefined}
         style={{ width: sized().alone ? undefined : `${sized().width}px` }}
         onKeyDown={(e) => {
           if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
@@ -56,8 +69,7 @@ export function AppDock(props: {
           document.querySelector<HTMLElement>(`.ap-app[data-id="${back}"]`)?.focus();
         }}
       >
-        <div class="ap-top" data-drag />
-        <div class="ap-sheet">
+        <div ref={sheet} class="ap-sheet">
           <Show when={panel() === "add"}>
             <AddApp />
           </Show>
@@ -101,8 +113,12 @@ function Out(props: { side: Side; keys: boolean }) {
   // A native page draws above everything, so it is put away while the rail lies over it.
   holdOverlay();
   queueMicrotask(() => {
-    const from = props.side === "left" ? "-12px 0" : "12px 0";
-    play(box, [{ translate: from }, { translate: "0 0" }], "--t-tab");
+    const from = props.side === "left" ? "-16px 0" : "16px 0";
+    const frames = [
+      { translate: from, opacity: 0.4 },
+      { translate: "0 0", opacity: 1 },
+    ];
+    play(box, frames, "--t-tab");
     if (props.keys) box.querySelector<HTMLElement>("button")?.focus();
   });
   return (
@@ -154,7 +170,16 @@ function Edge(props: { side: Side }) {
       }}
     >
       {/* Stays while the rail is out, so that the keyboard never loses its place. */}
-      <button type="button" class="ap-peek" aria-label="Show apps" onClick={() => setOut("keys")} />
+      <button
+        type="button"
+        class="ap-peek"
+        aria-label="Show apps"
+        onClick={() => {
+          // Or the pointer that came to press it would bring the rail out a second time.
+          cancel();
+          setOut("keys");
+        }}
+      />
       <Show when={out()} keyed>
         {(how) => <Out side={props.side} keys={how === "keys"} />}
       </Show>

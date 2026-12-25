@@ -28,6 +28,9 @@ export function AddApp() {
         <IconButton icon="close" label="Close panel" onClick={closePanel} />
       </header>
       <div class="ap-add-scroll">
+        <Show when={!apps().items.length}>
+          <p class="ap-about">Keep your chats, music and mail beside the page you are on.</p>
+        </Show>
         <form class="ap-form" onSubmit={own}>
           <input
             ref={field}

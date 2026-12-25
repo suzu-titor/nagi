@@ -61,7 +61,7 @@ export function saysUnread(title: string, known: string | null): boolean {
 }
 
 /** The rail's width, and that of the sliver it leaves when hidden, as apps.css draws them. */
-export const RAIL = 52;
+export const RAIL = 48;
 export const EDGE = 6;
 /** The least a page is given beside a panel. */
 const PAGE_ROOM = 520;
