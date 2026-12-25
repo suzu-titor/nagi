@@ -373,16 +373,19 @@
   display: flex;
   align-items: center;
 }
+/* The number stands beside the shield, inside its button. */
+.sh-shield:has(.sh-shield-count) .ui-icon-button {
+  justify-content: flex-start;
+  width: auto;
+  padding: 0 calc(var(--digits) * 1ch + 13px) 0 7px;
+  font-size: 11px;
+}
 .sh-shield-count {
   position: absolute;
-  right: 1px;
-  bottom: 1px;
-  min-width: 11px;
-  padding: 0 2px;
+  right: 7px;
   color: var(--ink-3);
-  font-size: 9px;
-  line-height: 11px;
-  text-align: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 @media (forced-colors: active) {
