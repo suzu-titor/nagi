@@ -61,8 +61,10 @@
   align-items: flex-start;
   gap: 4px;
   min-width: 0;
-  padding: 7px 7px 0;
-  border-radius: calc(8px * var(--r)) 0 0;
+  margin: 0 3px 3px 0;
+  padding: 6px 6px 0;
+  /* A sheet as the window has them: four corners, and desk all around. */
+  border-radius: calc(5px * var(--r));
   background: var(--surface);
 }
 .th-sheet b {
@@ -85,8 +87,8 @@
 }
 .th-menu {
   position: absolute;
-  right: 6px;
-  bottom: 6px;
+  right: 7px;
+  bottom: 7px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -133,8 +135,11 @@
 }
 .th-window[data-large] .th-sheet {
   gap: 8px;
-  padding: 20px 28px 0;
-  border-radius: calc(20px * var(--r)) 0 0;
+  margin: 0 8px 8px 0;
+  padding: 18px 24px 0;
+  border-radius: calc(14px * var(--r));
+  corner-shape: var(--curve);
+  box-shadow: var(--lift-small);
 }
 .th-title {
   font: 500 var(--serif-l) / 1.15 var(--font-serif);
