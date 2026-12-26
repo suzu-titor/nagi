@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, type JSX, lazy, on, Show } from "solid-js";
 import { session } from "../../lib/app-state";
-import type { ContextAttachment, Note, Notebook, PageSource } from "../../lib/contracts";
+import type { ContextAttachment, Note, Notebook, PageCard, PageSource } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, type MenuItem, openMenu, showToast } from "../../ui";
 import {
@@ -13,14 +13,14 @@ import {
 import { isSafeOpenUrl, MarkdownText } from "../markdown";
 import { AllPages } from "./all/AllPages";
 import { adoptRuns, meetProviders, openAsks, recipient, startAsk } from "./asks";
-import { Contents, dragPage } from "./Contents";
+import { Contents, dragPage, newPageMenu } from "./Contents";
 import { lookup, numbered } from "./cite";
 import { Links } from "./Links";
 import { MiniCover } from "./library";
 import { MAX_TITLE_CHARS } from "./limits";
-import { ALL_PAGES } from "./linked";
+import { ALL_PAGES, addPage, freshPage, plainPages, setFreshPage, templatePages } from "./linked";
 import { pageMenu } from "./page-menu";
-import { createPage, editPage, loadedNotebook, nameOf, openPage, pages, tell } from "./pages";
+import { editPage, loadedNotebook, nameOf, openPage, pages, tell } from "./pages";
 import { PageProps } from "./props/PageProps";
 import { SaveState } from "./SaveState";
 import { type Showing, SourceList } from "./SourceList";
@@ -46,32 +46,29 @@ export interface PageViewProps {
 
 export function PageView(props: PageViewProps) {
   const note = () => pages.find((p) => p.id === props.noteId) ?? null;
-  const [fresh, setFresh] = createSignal<string | null>(null);
   const open = (id: string) => openPage(props.book.id, id);
   const back = () => openPage(null, null);
-  const add = async () => {
-    try {
-      const { workspaceId, id: notebookId } = props.book;
-      const made = await createPage({ workspaceId, notebookId, title: "" });
-      // Another notebook may have been opened meanwhile. The page waits in its own.
-      if (session.openNotebookId !== notebookId) return;
-      setFresh(made.id);
-      open(made.id);
-    } catch (cause) {
-      tell(cause, "The page could not be made.");
-    }
-  };
+  const add = (from: PageCard | null = null) => void addPage(props.book.id, from);
   /** The page list as a menu, where there is no room for the column. */
-  const list = (event: MouseEvent & { currentTarget: HTMLElement }) =>
+  const list = (event: MouseEvent & { currentTarget: HTMLElement }) => {
+    const row = (id: string, label: string) => ({
+      ...{ label, checked: id === props.noteId, onSelect: () => open(id) },
+    });
+    const templates = templatePages();
+    const fresh = newPageMenu(props.book, add);
     openMenu(event.currentTarget, "Pages", [
-      ...pages.map((p) => ({
-        label: nameOf(p),
-        checked: p.id === props.noteId,
-        onSelect: () => open(p.id),
-      })),
+      row(ALL_PAGES, "All pages"),
+      "separator",
+      ...plainPages().map((p) => row(p.id, nameOf(p))),
+      ...(templates.length ? [{ heading: "Templates" }] : []),
+      ...templates.map((p) => row(p.id, nameOf(p))),
       ...(pages.length ? ["separator" as const] : []),
-      { label: "New page", icon: "plus" as const, onSelect: () => void add() },
+      {
+        ...{ label: "New page", icon: "plus" as const },
+        ...(fresh.length ? { items: fresh } : { onSelect: () => add() }),
+      },
     ]);
+  };
 
   const Head = (p: { note?: Note; children?: JSX.Element }) => (
     <header class="nb-head">
@@ -129,13 +126,7 @@ export function PageView(props: PageViewProps) {
 
   return (
     <div class="nb-open">
-      <Contents
-        book={props.book}
-        current={props.noteId}
-        onOpen={open}
-        onNew={() => void add()}
-        onBack={back}
-      />
+      <Contents book={props.book} current={props.noteId} onOpen={open} onNew={add} onBack={back} />
       <Show
         when={note()}
         fallback={
@@ -157,7 +148,7 @@ export function PageView(props: PageViewProps) {
                   Write one, or select a passage on a web page and keep it. It will arrive here with
                   its source.
                 </p>
-                <Button kind="primary" onClick={() => void add()}>
+                <Button kind="primary" onClick={() => add()}>
                   New page
                 </Button>
               </div>
@@ -169,7 +160,6 @@ export function PageView(props: PageViewProps) {
           <Sheet
             {...props}
             note={now()}
-            fresh={fresh() === now().id}
             head={(children) => <Head note={now()}>{children}</Head>}
           />
         )}
@@ -181,8 +171,6 @@ export function PageView(props: PageViewProps) {
 function Sheet(
   props: PageViewProps & {
     note: Note;
-    /** Just made, so the title gets the keyboard. */
-    fresh: boolean;
     head: (children: JSX.Element) => JSX.Element;
   },
 ) {
@@ -211,7 +199,9 @@ function Sheet(
         requestAnimationFrame(() => {
           scroller.scrollTop = at;
         });
-        if (props.fresh) queueMicrotask(() => title.focus({ preventScroll: true }));
+        if (freshPage() !== id) return;
+        setFreshPage(null);
+        queueMicrotask(() => title.focus({ preventScroll: true }));
       },
     ),
   );
