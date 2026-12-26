@@ -3,6 +3,7 @@ import { tabs, workspace } from "../../lib/app-state";
 import type { ContextAttachment, Note } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { Button, type Command, CommandPalette, Icon, movedOn, openMenu, Segmented } from "../../ui";
+import { abandon, Microphone } from "../dictation/Microphone";
 import { hasAttachmentDrag, noteToAttachment, readDroppedAttachment } from "./attachments";
 import { ContextList } from "./ContextList";
 import { lineKey, PageLine } from "./PageLine";
@@ -30,6 +31,7 @@ import {
   setNotice,
   share,
   takeFocus,
+  threadId,
   turn,
   unready,
   whyNot,
@@ -195,6 +197,7 @@ export function Composer(props: {
 
   const submit = async () => {
     if (!ready() || activeRun()) return;
+    abandon(box);
     // What the page says now goes along, or nothing is sent and its line says why.
     const whole = await page.prepare();
     if (whole && ready()) await send();
@@ -421,6 +424,7 @@ export function Composer(props: {
             onChange={(mode) => patchDraft({ mode })}
           />
           <ProviderPicker />
+          <Microphone box={() => box} owner={threadId()} />
           <Show
             when={activeRun()}
             fallback={

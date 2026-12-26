@@ -18,6 +18,13 @@ agent. This page says what keeps them apart, and what does not.
   its switch is on, and only for its own site. In an app's own window, camera and
   microphone requests are asked by WebView2, not by Nagi, and choices saved in
   Nagi are not used there.
+- **Dictation runs on this PC.** Only the interface asks for its microphone,
+  through WebView2 in its own profile. This grants no website access. Windows
+  and WebView2 can refuse the request. Audio stays in memory. Text becomes
+  part of the draft and follows the same saving and sharing rules as typing.
+  With your consent, Nagi downloads Whisper Base from Hugging Face and its
+  storage service without cookies. It checks the size and SHA-256 before
+  installation and before loading. Delete the model under AI and agents.
 - **Pages are read only when you ask.** A message about "this page" reads the page
   beside it. If you choose to add pages to every question, for all sites or one,
   the page beside the conversation is read as you write. Banks, mail, messages,

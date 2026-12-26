@@ -796,6 +796,11 @@ export interface Commands
     Thread,
   ];
   /** Stopping a lead also stops its helpers. */
+  dictation_model: [undefined, boolean];
+  dictation_download: [undefined, null];
+  dictation_cancel: [undefined, null];
+  dictation_delete: [undefined, null];
+  dictation_text: [{ audio: number[]; language: string }, string];
   agent_cancel: [{ runId: string }, null];
   agent_respond: [{ runId: string; requestId: string; allow: boolean }, null];
   agent_proposal: [{ runId: string }, AgentProposal];
@@ -842,6 +847,7 @@ export interface Events
     NewTabEvents,
     SystemEvents,
     PageToolEvents {
+  "dictation-progress": number;
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;
   "menu:open": NativeMenu;

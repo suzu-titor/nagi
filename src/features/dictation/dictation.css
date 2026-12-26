@@ -1,0 +1,13 @@
+.dictation {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.dictation-level {
+  position: absolute;
+  inset: auto 4px 1px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  pointer-events: none;
+}

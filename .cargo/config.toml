@@ -1,2 +1,6 @@
 [build]
 jobs = 3
+
+[env]
+# whisper-rs ships bindings for the bundled C++ source. No LLVM installation required.
+WHISPER_DONT_GENERATE_BINDINGS = "1"

@@ -58,14 +58,25 @@ and if you choose a place, it rains and snows when it does there.
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
 telemetry of its own. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
-already use. Nagi itself asks only for two things: filter lists for the ad blocker, and the
-weather if you chose a place. Suggestions as you type come from your own history.
+already use. Nagi fetches filter lists for the ad blocker, the weather if you chose a place,
+and the optional Whisper model if you choose to download it. Suggestions as you type come from your own history.
 [The security notes](docs/SECURITY.md) say what is and is not protected.
+
+## Dictation
+
+Select the microphone or press **Ctrl+Shift+M** in a message box or on the Research
+home. The first time, download Whisper Base (60 MB) from Hugging Face, then press
+the microphone again and allow access. Pause between phrases. Press the same keys
+or Escape to stop. Check the words before sending them. The audio stays in memory
+on this PC. The text is saved like any other draft.
+
+In Settings under **AI and agents**, choose a spoken language, hide the microphone
+or delete the model. Change the shortcut under **Keyboard**.
 
 ## Build it yourself
 
-You need Node 24, pnpm 10, Rust 1.92 or newer, and the Visual Studio C++ build
-tools. Windows 11 includes the WebView2 runtime.
+You need Node 24, pnpm 10, Rust 1.92 or newer, CMake 3.31 on PATH, and the Visual Studio
+C++ build tools. Windows 11 includes the WebView2 runtime.
 
 ```
 pnpm install

@@ -341,3 +341,18 @@ database is set aside, never deleted, and Nagi starts with a new one.
 
 Set `NAGI_DATA_DIR` to run against a different folder. Tests and
 `scripts/measure.ps1` always do.
+
+## Dictation
+
+The shared composer and Research home use the same microphone control. A
+same-origin audio worklet converts mono input to 16 kHz PCM in the interface
+profile. The control sends phrases to the guarded native command in order,
+on a pause or after eight seconds. Recognition runs on a blocking worker
+using whisper-rs with four CPU threads. One multilingual quantised Base
+model is shared and expires after a minute idle.
+
+Stop releases the tracks before waiting for the last phrase. Closing a pane
+or changing drafts discards pending results. A result edits the live caret
+and fires an input event, so ordinary draft handling sees it. The only network
+operation is the separate, confirmed model download. The core fixes the URL,
+limits the response and checks its digest before renaming a temporary file.

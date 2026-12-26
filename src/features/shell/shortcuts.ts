@@ -28,6 +28,7 @@ export type ShortcutId =
   | "zoomReset"
   | "palette"
   | "ask"
+  | "dictate"
   | "split"
   | "rail"
   | "nextRegion"
@@ -71,6 +72,7 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   action("nextTab", "Next tab", "Tabs", "ctrl+tab"),
   action("previousTab", "Previous tab", "Tabs", "ctrl+shift+tab"),
   action("palette", "Search commands", "Window", "ctrl+k"),
+  action("dictate", "Start or stop dictation", "Window", "ctrl+shift+m"),
   action("ask", "Ask Nagi", "Window", "ctrl+j"),
   action("split", "Split view", "Window", "ctrl+\\"),
   action("rail", "Show or hide the sidebar in Build and compact view", "Window", "ctrl+b"),
@@ -125,6 +127,7 @@ const TAKES_FOCUS = new Set<ShortcutId>([
   "nextRegion",
   "previousRegion",
   "ask",
+  "dictate",
   "settings",
   "history",
   "find",
