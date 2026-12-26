@@ -305,7 +305,7 @@ fn encode_path_part(part: &str) -> String {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Markup {
+pub(super) enum Markup {
     Text,
     Code,
     Citation,
@@ -321,7 +321,7 @@ fn citation_id(token: &str) -> Option<&str> {
     }
 }
 
-fn parse_note_link(token: &str) -> Option<(&str, &str)> {
+pub(super) fn parse_note_link(token: &str) -> Option<(&str, &str)> {
     let rest = token.strip_prefix('[')?;
     let (title, rest) = rest.split_once("](nagi:note/")?;
     let id = rest.strip_suffix(')')?;
@@ -340,7 +340,7 @@ pub fn valid_source_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
-fn walk_markup(body: &str, mut emit: impl FnMut(Markup, &str)) {
+pub(super) fn walk_markup(body: &str, mut emit: impl FnMut(Markup, &str)) {
     let bytes = body.as_bytes();
     let mut i = 0;
     let mut text_start = 0;
@@ -360,9 +360,8 @@ fn walk_markup(body: &str, mut emit: impl FnMut(Markup, &str)) {
                         continue;
                     }
                     Some((open, open_len)) if marker == open && len >= open_len => {
-                        flush_text(body, text_start, i, &mut emit);
                         let end = line_end(bytes, i);
-                        emit(Markup::Code, &body[i..end]);
+                        emit(Markup::Code, &body[text_start..end]);
                         fence = None;
                         i = end;
                         text_start = i;
@@ -407,7 +406,11 @@ fn walk_markup(body: &str, mut emit: impl FnMut(Markup, &str)) {
 
         i += 1;
     }
-    flush_text(body, text_start, bytes.len(), &mut emit);
+    match fence {
+        // A fence without an end goes on to the end of the page.
+        Some(_) if text_start < bytes.len() => emit(Markup::Code, &body[text_start..]),
+        _ => flush_text(body, text_start, bytes.len(), &mut emit),
+    }
 }
 
 fn flush_text(body: &str, start: usize, end: usize, emit: &mut impl FnMut(Markup, &str)) {
