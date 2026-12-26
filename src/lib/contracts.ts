@@ -283,7 +283,7 @@ export interface Note {
   workspaceId: string;
   notebookId: string;
   title: string;
-  /** Markdown. Cites `sources` as `[^id]` and other notes as `[Title](nagi:note/ID)`. */
+  /** Markdown. Cites `sources` as `[^id]` and other notes as `[Title](nagi:note/ID)`, see `PAGE_LINK`. */
   body: string;
   sources: PageSource[];
   /** Order within the notebook, from 0. */

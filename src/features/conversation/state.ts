@@ -734,8 +734,8 @@ function clearSent(
  * written in stays, so that what became of it can be shown there.
  */
 export async function takeMessage(): Promise<{ threadId: string; draft: ThreadDraft }> {
-  const id = await ensureThread();
   const sent = structuredClone(unwrap(draft()));
+  const id = await ensureThread();
   const { provider, model, effort } = sent;
   clearSent(id, sent, { provider, model, effort });
   return { threadId: id, draft: sent };

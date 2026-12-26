@@ -8,6 +8,7 @@ import {
   type ToolbarItem,
 } from "../../lib/prefs/frame";
 import { Button } from "../../ui";
+import { managerName } from "../passwords/manager";
 import { Choice, Group, Row, Toggle } from "../settings/parts";
 import { saveSection } from "./data";
 import { LayoutPreview } from "./LayoutPreview";
@@ -134,6 +135,16 @@ export function LayoutSettings() {
             />
           )}
         </For>
+        <Show when={managerName()}>
+          {(name) => (
+            <Toggle
+              label={`${name()} button`}
+              also="toolbar password manager extension hide show"
+              on={arrangement().manager}
+              set={(manager) => save({ manager })}
+            />
+          )}
+        </Show>
         <Row label="Reset layout" also="default arrangement" note="Puts everything above back.">
           <Button onClick={resetLayout}>Reset</Button>
         </Row>

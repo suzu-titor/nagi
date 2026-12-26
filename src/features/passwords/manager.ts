@@ -10,5 +10,14 @@ export function managerName(): string | null {
   return choice.manager ? choice.name : null;
 }
 
-export const openManager = () =>
-  void attempt(`Couldn't open ${managerName()}`, () => call("passwords_open"));
+const open = (button?: { right: number; bottom: number }) =>
+  void attempt(`Couldn't open ${managerName()}`, () => call("passwords_open", { button }));
+
+export const openManager = () => open();
+
+/** Opens its window below a button, and closes it again. */
+export function toggleManager(button: HTMLElement): void {
+  const { right, bottom } = button.getBoundingClientRect();
+  const pixels = (n: number) => Math.round(n * devicePixelRatio);
+  open({ right: pixels(right), bottom: pixels(bottom + 6) });
+}

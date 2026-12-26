@@ -149,6 +149,21 @@ it("takes the chosen buttons off the toolbar", async () => {
   expect(button("Ask Nagi")).toBeTruthy();
 });
 
+it("has the password manager one press away, unless it is taken off", async () => {
+  await open({});
+  expect(button("1Password")).toBeNull();
+  const privacy = { ...SETTINGS.privacy, passwords: "onepassword" as const };
+  setSettings({ ...SETTINGS, privacy });
+  const mark = button("1Password") as HTMLElement;
+  mark.getBoundingClientRect = () => ({ right: 900.4, bottom: 38 }) as DOMRect;
+  fireEvent.click(mark);
+  expect(calls.find((c) => c.command === "passwords_open")?.args).toEqual({
+    button: { right: 900, bottom: 44 },
+  });
+  setSettings({ ...SETTINGS, privacy, frame: { ...FRAME, manager: false } });
+  expect(button("1Password")).toBeNull();
+});
+
 it("moves the sidebar's button to its side of the bar", async () => {
   await open({ tabs: "right", sidebar: "right" });
   expect(document.querySelector(".sh")?.getAttribute("data-sidebar")).toBe("right");

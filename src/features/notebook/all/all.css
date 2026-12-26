@@ -1,0 +1,418 @@
+/* Every page of a notebook together. The text starts where it does on a page. */
+.al {
+  --al-edge: 32px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.al-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 4px var(--al-edge) 14px;
+}
+.al-bar h1 {
+  font: 500 var(--serif-l) / 1.2 var(--font-serif);
+  letter-spacing: -0.01em;
+}
+.al-tools {
+  flex: 1 1 240px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.al-tools input {
+  flex: 0 1 180px;
+  min-width: 80px;
+  height: 30px;
+}
+.al-tools .ui-button {
+  flex: 0 1 auto;
+  display: block;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.al-count {
+  margin-right: 6px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Still there to be read aloud, and in nobody's way. */
+.al-count:empty {
+  position: absolute;
+}
+.al-nothing {
+  padding: 24px var(--al-edge);
+}
+.al-nothing > * {
+  max-width: 46ch;
+}
+.al-nothing h2 {
+  font: 500 var(--serif-l) / 1.2 var(--font-serif);
+  text-wrap: balance;
+}
+.al-nothing p {
+  margin: 8px 0 20px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* The table */
+.al-table {
+  --al-title: 280px;
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* What the names and the headings cover does not count as in sight. */
+  scroll-padding: 38px 0 38px var(--al-title);
+  border-top: 1px solid var(--line);
+}
+.al-rows {
+  position: relative;
+  min-width: min-content;
+}
+.al-row {
+  --row: var(--surface);
+  display: grid;
+  grid-template-columns: var(--al-columns);
+  width: max-content;
+  min-width: 100%;
+  height: calc(20px * var(--text-scale) + 16px + var(--row-step, 0px));
+  border-bottom: 1px solid var(--line);
+  background: var(--row);
+}
+.al-rows > .al-row {
+  position: absolute;
+  left: 0;
+}
+.al-rows > .al-row:is(:hover, :focus-within) {
+  --row: color-mix(in srgb, var(--ink) 3.5%, var(--surface));
+}
+/* What is being written may grow over the rows under it, and over their names. */
+.al-rows > .al-row:focus-within {
+  z-index: 2;
+}
+.al-heads {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.al-last {
+  border: 0;
+}
+.al-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+/* The names stay in place while the rest goes by under them. */
+.al-cell[data-column="title"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding-left: calc(var(--al-edge) - 10px);
+  background: var(--row);
+}
+.al-table[data-slid] .al-cell[data-column="title"] {
+  box-shadow: 1px 0 0 var(--line);
+}
+.al-table .pp-value {
+  width: 100%;
+  height: 100%;
+}
+.al-table :is(.al-head, .al-open, .al-plain, .pp-show) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0 10px;
+  border-radius: 0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.al-table :is(.al-head, .al-open, .al-plain, .pp-show, .pp-line):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+.al-head {
+  gap: 5px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.al-head > span,
+.al-table .pp-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.al-table .al-head:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.al-head[aria-expanded="true"] {
+  background: var(--hover);
+}
+.al-table :is([data-kind="number"] .pp-show, [data-kind="number"] .al-head) {
+  justify-content: flex-end;
+}
+.al-table .pp-tags {
+  flex-wrap: nowrap;
+}
+.al-table .pp-tag {
+  flex: 0 1 auto;
+  min-width: 28px;
+}
+.al-table .pp-value > [type="checkbox"] {
+  margin: 0;
+  position: absolute;
+  top: calc(50% - 8px);
+  left: 10px;
+}
+.al-plain {
+  display: block;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+}
+.al-table .al-plain {
+  display: block;
+  align-content: center;
+}
+.al-open {
+  font: 450 var(--serif-s) / 1.35 var(--font-serif);
+  text-align: left;
+}
+.al-table .al-open {
+  display: block;
+  /* The serif stands higher in its line than the letters beside it. */
+  padding-top: 3px;
+  text-overflow: ellipsis;
+}
+.al-open:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--control-line);
+  text-underline-offset: 3px;
+}
+.al-open[data-unnamed] {
+  color: var(--ink-3);
+}
+.al-title > .ui-icon-button {
+  position: absolute;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+  background: var(--row);
+}
+.al-title:is(:hover, :focus-within) > .ui-icon-button,
+.al-card:is(:hover, :focus-within) > .ui-icon-button {
+  opacity: 1;
+}
+.al-title:is(:hover, :focus-within) > .al-open {
+  padding-right: 34px;
+}
+.al-title > .ui-icon-button:hover {
+  background: color-mix(in srgb, var(--ink) 9%, var(--surface));
+}
+.al-table .pp-line {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  min-height: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: var(--lift);
+}
+.al-table .al-title > .pp-line {
+  left: calc(var(--al-edge) - 10px);
+  width: calc(100% - var(--al-edge) + 10px);
+}
+:is(.al-title, .al-card) > .pp-line {
+  font: 450 var(--serif-s) / 1.35 var(--font-serif);
+}
+.al-table .pp-line[data-short] {
+  text-align: right;
+}
+.al-last .pp-add {
+  margin-left: 3px;
+}
+
+/* The board */
+.al-board {
+  flex: 1;
+  display: flex;
+  gap: 12px;
+  min-height: 0;
+  padding: 2px var(--al-edge) 16px;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+}
+.al-column {
+  flex: 0 0 264px;
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  max-height: 100%;
+  min-height: 120px;
+  padding: 8px;
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
+  background: var(--track);
+  transition: background var(--t-hover) var(--ease);
+}
+:root[data-theme="dark"] .al-column {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+:root .al-column[data-over] {
+  background: var(--press);
+}
+.al-column h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 6px 9px;
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.al-none {
+  color: var(--ink-2);
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.al-many {
+  flex: none;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.al-column ul {
+  display: grid;
+  gap: 6px;
+  min-height: 0;
+  /* The lift of a card needs a little room, which the scrolling box cuts off. */
+  margin: 0 -3px;
+  padding: 1px 3px 6px;
+  overflow: hidden auto;
+}
+.al-card {
+  position: relative;
+  display: block;
+  padding: 9px 12px 10px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--raised);
+  box-shadow: var(--lift-small);
+}
+.al-card[data-lifted] {
+  opacity: 0.45;
+}
+.al-card .al-open {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+  outline: 0;
+}
+/* All of the card opens the page. */
+.al-card .al-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.al-card:has(.al-open:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.al-card > .pp-line {
+  min-height: 0;
+  margin: -4px -8px;
+  width: calc(100% + 16px);
+}
+.al-card > .ui-icon-button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+  background: var(--raised);
+}
+.al-card > .ui-icon-button:hover {
+  background: color-mix(in srgb, var(--ink) 8%, var(--raised));
+}
+.al-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  line-height: 20px;
+}
+.al-facts > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.al-facts > [data-kind="check"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.al-facts > [data-kind="text"] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.al-column > .pp-add {
+  flex: none;
+  align-self: flex-start;
+  color: var(--ink-2);
+}
+
+@container notebook (width < 640px) {
+  .al {
+    --al-edge: 20px;
+  }
+  .al-bar {
+    justify-content: space-between;
+  }
+  .al-tools {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .al-tools input {
+    flex: 1 1 100px;
+  }
+  .al-table {
+    --al-title: 190px;
+  }
+  .al-column {
+    flex-basis: min(264px, 74cqi);
+  }
+}
+@media (forced-colors: active) {
+  .al-column,
+  .al-card {
+    border: 1px solid;
+  }
+}
