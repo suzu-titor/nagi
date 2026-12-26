@@ -151,6 +151,29 @@ export interface PageShield {
   siteOn: boolean;
 }
 
+export interface Tracker {
+  /** Its registered domain. Empty for ads that a site serves from its own address. */
+  name: string;
+  stopped: number;
+}
+
+export interface MistDay {
+  /** Such as "2026-12-26", by this computer's clock. */
+  day: string;
+  stopped: number;
+}
+
+/** What Mist stopped. The thirty days are kept without the pages it happened on. */
+export interface MistReport {
+  page: Tracker[];
+  pageStopped: number;
+  /** One for each of the last thirty days, oldest first. */
+  days: MistDay[];
+  stopped: number;
+  trackers: number;
+  most: Tracker[];
+}
+
 export interface DefaultBrowserStatus {
   /** Nagi's HKCU capability keys are registered with Windows. */
   registered: boolean;
@@ -286,6 +309,7 @@ export interface SystemCommands {
 
   shield_status: [undefined, ShieldStatus];
   shield_page: [{ tabId: string }, PageShield];
+  shield_report: [{ tabId?: string }, MistReport];
   shield_set_on: [{ on: boolean }, ShieldStatus];
   shield_set_site: [{ origin: string; on: boolean }, ShieldStatus];
   shield_set_custom: [{ text: string }, ShieldStatus];

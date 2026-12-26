@@ -1,15 +1,18 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import type { PageShield } from "../../lib/commands/system";
 import { call, on } from "../../lib/ipc";
-import { IconButton, openMenu } from "../../ui";
+import { IconButton, Popover } from "../../ui";
+import { MistReport } from "./MistReport";
 
-/** Quiet shield in the address field: how many requests this page blocked. */
+/** Quiet shield in the address field: how much Mist stopped on this page, and its report. */
 export function ShieldButton(props: {
   tabId: string | undefined;
   url: string;
   onReload: () => void;
 }) {
+  let anchor!: HTMLSpanElement;
   const [page, setPage] = createSignal<PageShield | null>(null);
+  const [open, setOpen] = createSignal(false);
 
   const load = () => {
     const id = props.tabId;
@@ -23,6 +26,10 @@ export function ShieldButton(props: {
     props.tabId;
     props.url;
     load();
+  });
+  createEffect((before) => {
+    if (before !== undefined && before !== props.tabId) setOpen(false);
+    return props.tabId;
   });
 
   createEffect(() => {
@@ -40,50 +47,54 @@ export function ShieldButton(props: {
     });
   });
 
-  const open = (at: HTMLElement) => {
-    const current = page();
-    const origin = (() => {
-      try {
-        return new URL(props.url).origin;
-      } catch {
-        return "";
-      }
-    })();
-    openMenu(at, "Ads and trackers", [
-      {
-        label: "Block ads here",
-        checked: current?.siteOn !== false && current?.on !== false,
-        onSelect: () => {
-          if (!origin) return;
-          const next = current?.siteOn === false;
-          void call("shield_set_site", { origin, on: next })
-            .then(() => {
-              load();
-              props.onReload();
-            })
-            .catch(() => {});
-        },
-      },
-      {
-        label: "Reload",
-        onSelect: () => props.onReload(),
-      },
-    ]);
+  const origin = () => {
+    try {
+      const { origin } = new URL(props.url);
+      return origin === "null" ? "" : origin;
+    } catch {
+      return "";
+    }
   };
+  const setSite = (on: boolean) =>
+    void call("shield_set_site", { origin: origin(), on })
+      .then(() => props.onReload())
+      .catch(() => {})
+      .finally(load);
 
   /** Past a hundred the exact number is only in the button's name. */
   const count = () => ((page()?.blocked ?? 0) > 99 ? "99+" : String(page()?.blocked ?? 0));
 
   return (
     <Show when={props.tabId && page()?.on !== false}>
-      <span class="sh-shield" style={{ "--digits": count().length }}>
+      <span ref={anchor} class="sh-shield" style={{ "--digits": count().length }}>
         <IconButton
-          icon="shield"
-          label={page()?.blocked ? `${page()?.blocked} blocked on this page` : "Ads and trackers"}
-          onClick={(e) => open(e.currentTarget)}
+          icon={page()?.siteOn === false ? "shieldOff" : "shield"}
+          label={
+            page()?.siteOn === false
+              ? "Mist is off on this site"
+              : page()?.blocked
+                ? `Mist: ${page()?.blocked} stopped on this page`
+                : "Mist"
+          }
+          aria-haspopup="dialog"
+          aria-expanded={open()}
+          onClick={() => setOpen((v) => !v)}
         />
         <Show when={(page()?.blocked ?? 0) > 0}>
           <span class="sh-shield-count">{count()}</span>
+        </Show>
+        <Show when={open() && props.tabId}>
+          {(tabId) => (
+            <Popover anchor={anchor} label="Mist" onClose={() => setOpen(false)}>
+              <MistReport
+                tabId={tabId()}
+                origin={origin()}
+                page={page()}
+                onSite={setSite}
+                onClose={() => setOpen(false)}
+              />
+            </Popover>
+          )}
         </Show>
       </span>
     </Show>

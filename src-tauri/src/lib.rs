@@ -122,6 +122,7 @@ fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
 fn leave(app: &AppHandle) {
     apps::note_windows(app);
     browser::save_open(app);
+    shield::tally::write_now(app);
     site::clear_on_close_if_enabled(app);
     browser::close_profile_host(app);
 }
@@ -321,6 +322,7 @@ pub fn run() {
             site::privacy_tracking_set,
             shield::shield_status,
             shield::shield_page,
+            shield::shield_report,
             shield::shield_set_on,
             shield::shield_set_site,
             shield::shield_set_custom,

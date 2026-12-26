@@ -975,6 +975,9 @@ pub fn clear_browsing_data(
         if let Some(browser) = app.try_state::<crate::browser::Browser>() {
             browser.flush();
         }
+        if let Some(shield) = app.try_state::<crate::shield::Shield>() {
+            shield.tally.drop_waiting();
+        }
         match since {
             Some(ts) => {
                 crate::history::delete_range(store, ts, None)?;

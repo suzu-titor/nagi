@@ -1,11 +1,7 @@
 //! WebView2 request blocking. The handler runs on the page thread and must not wait.
-use super::{engine::request_type_from_context, Decision, Shield};
+use super::{engine::request_type_from_context, tally, Decision, Shield};
 use crate::UI_WEBVIEW;
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    time::{Duration, Instant},
-};
+use std::{cell::RefCell, collections::HashMap, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
 use webview2_com::{
     take_pwstr, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
@@ -14,6 +10,9 @@ use webview2_com::{
 };
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows_core::{w, Interface, HSTRING, PCWSTR, PWSTR};
+
+/// How often the number beside the shield moves while a page loads.
+const TELL_EVERY: Duration = Duration::from_millis(80);
 
 /// Hooks request blocking and cosmetic injection on one page.
 ///
@@ -107,7 +106,6 @@ struct ScriptSlot {
 thread_local! {
     static SCRIPTS: RefCell<HashMap<String, ScriptSlot>> = RefCell::new(HashMap::new());
     static PENDING: RefCell<HashMap<String, PendingNav>> = RefCell::new(HashMap::new());
-    static LAST_EMIT: RefCell<HashMap<String, Instant>> = RefCell::new(HashMap::new());
 }
 
 unsafe fn inject(app: &AppHandle, id: &str, core: &ICoreWebView2, url: &str) {
@@ -186,7 +184,7 @@ unsafe fn decide(
     core.Source(&mut source_ptr)?;
     let source = take_pwstr(source_ptr);
     let pending = PENDING.with(|m| m.borrow().get(id).cloned());
-    let noted = shield.page(id).url;
+    let noted = shield.page_url(id);
     let main_document = context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
         && (pending
             .as_ref()
@@ -224,12 +222,12 @@ unsafe fn decide(
         Decision::Block => {
             let (mime, body) = empty_for(context);
             answer(core, args, 200, mime, &body)?;
-            emit_count(app, &shield, id);
+            stopped(app, &shield, id, &url, &page_url);
             Ok(())
         }
         Decision::Redirect { body, mime } => {
             answer(core, args, 200, &mime, &body)?;
-            emit_count(app, &shield, id);
+            stopped(app, &shield, id, &url, &page_url);
             Ok(())
         }
     }
@@ -283,23 +281,24 @@ fn http_url(url: &str) -> bool {
     lower.starts_with("https://") || lower.starts_with("http://")
 }
 
-fn emit_count(app: &AppHandle, shield: &Shield, id: &str) {
-    let blocked = shield.note_block(id);
-    let now = Instant::now();
-    let send = LAST_EMIT.with(|m| {
-        let mut map = m.borrow_mut();
-        match map.get(id) {
-            Some(prev) if now.duration_since(*prev) < Duration::from_millis(50) && blocked > 1 => {
-                false
-            }
-            _ => {
-                map.insert(id.to_owned(), now);
-                true
-            }
-        }
-    });
-    if send {
+/// Counts a stopped request and lets the interface know, a few times a second at most. The last
+/// number always arrives.
+fn stopped(app: &AppHandle, shield: &Shield, id: &str, url: &str, page_url: &str) {
+    let tracker = tally::tracker_of(url, page_url);
+    let first = shield.note_block(id, &tracker) == 1;
+    if shield.tally.add(&tracker) {
+        tally::write_later(app);
+    }
+    if first {
         let _ = app.emit_to(UI_WEBVIEW, "shield:page", shield.page(id));
+    } else if shield.tell(id) {
+        let (app, id) = (app.clone(), id.to_owned());
+        std::thread::spawn(move || {
+            std::thread::sleep(TELL_EVERY);
+            let shield = app.state::<Shield>();
+            shield.told(&id);
+            let _ = app.emit_to(UI_WEBVIEW, "shield:page", shield.page(&id));
+        });
     }
 }
 

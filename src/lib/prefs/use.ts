@@ -35,7 +35,7 @@ export interface Privacy {
   /** WebView2's tracking prevention, which also decides about cookies of other sites. */
   tracking: "off" | "basic" | "balanced" | "strict";
   clearOnClose: boolean;
-  /** Built-in blocking of ads and trackers. */
+  /** Mist, the built-in blocking of ads and trackers. */
   shield: boolean;
   /** Checks addresses and downloads with Microsoft SmartScreen. Takes effect after a restart. */
   smartScreen: boolean;
