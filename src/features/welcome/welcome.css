@@ -132,19 +132,6 @@
   padding: 8px 4px;
 }
 
-.pw-mark {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  color: var(--ink-2);
-}
-.pw-letter {
-  display: block;
-  width: 150%;
-  margin: -25%;
-}
-
 /* Too narrow for both side by side: the words, the paper, then the buttons. */
 @media (max-width: 980px) {
   .wl-page {

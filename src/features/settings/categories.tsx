@@ -8,6 +8,7 @@ import type { Component } from "solid-js";
 import { AppsSettings } from "../apps/AppsSettings";
 import { AgentSettings } from "../conversation/AgentSettings";
 import { AiContextSettings } from "../conversation/AiContextSettings";
+import { DictationSettings } from "../dictation/DictationSettings";
 import { NewTabSettings } from "../newtab/NewTabSettings";
 import { WritingSettings } from "../notebook/WritingSettings";
 import { LayoutSettings } from "../shell/LayoutSettings";
@@ -45,7 +46,11 @@ const ALL: Category[] = [
   { id: "apps", label: "Applications", sections: [AppsSettings] },
   { id: "privacy", label: "Privacy and security", sections: [PrivacySettings] },
   { id: "performance", label: "Performance", sections: [PerformanceSettings] },
-  { id: "ai", label: "AI and agents", sections: [AgentSettings, AiContextSettings] },
+  {
+    id: "ai",
+    label: "AI and agents",
+    sections: [AgentSettings, AiContextSettings, DictationSettings],
+  },
   { id: "research", label: "Research and notebooks", sections: [WritingSettings] },
   { id: "keyboard", label: "Keyboard", sections: [KeyboardSettings] },
 ];

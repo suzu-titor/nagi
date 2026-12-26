@@ -27,6 +27,7 @@ thiserror = "2"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
+whisper-rs = "0.16"
 pdf-extract = "0.12"
 # Default features include `single-thread`, which makes the engine unusable
 # from Tauri's worker threads. Keep the rest.
@@ -79,6 +80,13 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.miniz_oxide]
 opt-level = 2
+# Checking the speech model takes seconds without this.
+[profile.dev.package.sha2]
+opt-level = 2
+# Without its assertions whisper.cpp is built as in a release, see .cargo/config.toml.
+[profile.dev.package.whisper-rs-sys]
+opt-level = 2
+debug-assertions = false
 
 [profile.release]
 codegen-units = 4

@@ -5,6 +5,7 @@
  */
 
 import type { AppCommands, AppEvents } from "./commands/apps";
+import type { DictationCommands, DictationEvents } from "./commands/dictation";
 import type { HandoffCommands } from "./commands/handoffs";
 import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
 import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
@@ -16,6 +17,7 @@ import type { ThreadCommands, ThreadEvents } from "./commands/threads";
 import type { UpdateCommands, UpdateEvents } from "./commands/update";
 import type { Ai } from "./prefs/ai";
 import type { Apps } from "./prefs/apps";
+import type { Dictation } from "./prefs/dictation";
 import type { Frame } from "./prefs/frame";
 import type { Look } from "./prefs/look";
 import type { NewTabPrefs } from "./prefs/newtab";
@@ -393,6 +395,7 @@ export interface Settings {
   privacy: Privacy;
   performance: Performance;
   writing: Writing;
+  dictation: Dictation;
   /** Shortcuts the person changed, by command. Null takes the keys off it. */
   keys: Record<string, string | null>;
   customThemes: Theme[];
@@ -645,7 +648,8 @@ export interface Commands
     UpdateCommands,
     ThemeCommands,
     SettingsCommands,
-    PageToolCommands {
+    PageToolCommands,
+    DictationCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
   app_appearance: [{ dark: boolean; bar: number; ink: number }, null];
@@ -953,7 +957,8 @@ export interface Events
     NewTabEvents,
     SystemEvents,
     UpdateEvents,
-    PageToolEvents {
+    PageToolEvents,
+    DictationEvents {
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;
   "menu:open": NativeMenu;

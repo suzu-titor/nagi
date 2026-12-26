@@ -3,6 +3,7 @@ pub mod agent;
 pub mod apps;
 pub mod bring;
 pub mod browser;
+mod dictation;
 pub mod downloads;
 pub mod error;
 pub mod files;
@@ -189,6 +190,11 @@ pub fn run() {
             app_quit,
             app_stay,
             app_appearance,
+            dictation::dictation_model,
+            dictation::dictation_download,
+            dictation::dictation_cancel,
+            dictation::dictation_delete,
+            dictation::dictation_text,
             update::update_status,
             update::update_check,
             update::update_fetch,
@@ -419,6 +425,7 @@ pub fn run() {
                 None => app.path().app_local_data_dir()?,
             };
             std::fs::create_dir_all(&data)?;
+            app.manage(dictation::Speech::new(&data));
             app.manage(newtab::NewTabData::new(&data));
             let store = Store::open(&data.join("nagi.db"))?;
             agent::recover(&store)?;

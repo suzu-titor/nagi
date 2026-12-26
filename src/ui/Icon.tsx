@@ -3,6 +3,8 @@
  * the buttons around them. Straight strokes sit on half pixels so they stay sharp at 100%.
  */
 const PATHS = {
+  stop: "M4 3.5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5z",
+  microphone: "M5.5 4a2.5 2.5 0 0 1 5 0v3a2.5 2.5 0 0 1-5 0zM3 7a5 5 0 0 0 10 0M8 12v2.5",
   rail: "M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2zM6.5 2.5v11",
   back: "M9.8 3.5 5.3 8l4.5 4.5",
   forward: "M6.2 3.5 10.7 8l-4.5 4.5",
