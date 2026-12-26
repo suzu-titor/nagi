@@ -4,7 +4,8 @@
 
 This file lists other people's work that ships in the Windows app: production
 npm packages, the Rust crates built for x86_64 Windows (including procedural
-macros, whose output ends up in the app), fonts and other bundled material.
+macros, whose output ends up in the app) and for its installer, fonts and other
+bundled material.
 
 Nagi's own code and artwork are under the MIT licence in the file LICENSE. What is
 listed here keeps its own licence. Names and marks belong to their owners.
@@ -58,9 +59,10 @@ below.
 
 ### The installer
 
-The Windows installer is built with NSIS (<https://nsis.sourceforge.io/License>),
-which is under the zlib/libpng licence, with its LZMA compression code under
-CPL-1.0 and a linking exception. Its texts are not reproduced here.
+The program that installs Nagi carries an installer built with NSIS
+(<https://nsis.sourceforge.io/License>), which is under the zlib/libpng licence,
+with its LZMA compression code under CPL-1.0 and a linking exception. Its texts
+are not reproduced here.
 
 ### Filter lists and blocking resources
 
@@ -314,6 +316,7 @@ repository is MPL-2.0; some files keep other terms of their own.
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 | <https://github.com/jhpratt/powerfmt> |
 | precomputed-hash | 0.1.1 | MIT | <https://github.com/emilio/precomputed-hash> |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | <https://github.com/dtolnay/proc-macro2> |
+| proc-macro2 | 1.0.109 | MIT OR Apache-2.0 | <https://github.com/dtolnay/proc-macro2> |
 | psl | 2.1.284 | MIT/Apache-2.0 | <https://github.com/addr-rs/psl> |
 | psl-types | 2.0.11 | MIT/Apache-2.0 | <https://github.com/addr-rs/psl-types> |
 | quick-xml | 0.42.0 | MIT | <https://github.com/tafia/quick-xml> |
@@ -926,7 +929,7 @@ THE SOFTWARE.
 
 ### Text 9
 
-Used by: @tauri-apps/api 2.13.0, anyhow 1.0.105, constant_time_eq 0.6.2, dtoa 1.0.11, dyn-clone 1.0.20, erased-serde 0.4.12, fdeflate 0.3.7, itoa 1.0.19, libc 0.2.192, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, raw-window-handle 0.6.2, rustc-hash 2.1.5, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.29.1, serde_json 1.0.157, serde_repr 0.1.21, simdutf8 0.1.5, syn 2.0.119, syn 3.0.10, sync_wrapper 1.0.3, tauri 2.13.1, tauri-codegen 2.8.1, tauri-macros 2.8.1, tauri-plugin-dialog 2.9.0, tauri-plugin-fs 2.8.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, tauri-runtime 2.13.1, tauri-runtime-wry 2.14.0, tauri-utils 2.11.1, thiserror 1.0.69, thiserror 2.0.24, thiserror-impl 1.0.69, thiserror-impl 2.0.24, time 0.3.55, time-core 0.1.9, time-macros 0.2.32, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.27
+Used by: @tauri-apps/api 2.13.0, anyhow 1.0.105, constant_time_eq 0.6.2, dtoa 1.0.11, dyn-clone 1.0.20, erased-serde 0.4.12, fdeflate 0.3.7, itoa 1.0.19, libc 0.2.192, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.19, proc-macro2 1.0.107, proc-macro2 1.0.109, quote 1.0.47, raw-window-handle 0.6.2, rustc-hash 2.1.5, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.29.1, serde_json 1.0.157, serde_repr 0.1.21, simdutf8 0.1.5, syn 2.0.119, syn 3.0.10, sync_wrapper 1.0.3, tauri 2.13.1, tauri-codegen 2.8.1, tauri-macros 2.8.1, tauri-plugin-dialog 2.9.0, tauri-plugin-fs 2.8.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, tauri-runtime 2.13.1, tauri-runtime-wry 2.14.0, tauri-utils 2.11.1, thiserror 1.0.69, thiserror 2.0.24, thiserror-impl 1.0.69, thiserror-impl 2.0.24, time 0.3.55, time-core 0.1.9, time-macros 0.2.32, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.27
 
 ```text
                                  Apache License
@@ -2797,7 +2800,7 @@ limitations under the License.
 
 ### Text 32
 
-Used by: adler2 2.0.1, anyhow 1.0.105, atomic-waker 1.1.2, camino 1.2.6, cargo-platform 0.3.3, cargo_metadata 0.23.1, ctor 1.0.15, displaydoc 0.2.7, dtoa 1.0.11, dyn-clone 1.0.20, erased-serde 0.4.12, fastrand 2.5.0, itoa 1.0.19, lazy_static 1.5.1, once_cell 1.21.4, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.5, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.29.1, serde_json 1.0.157, serde_repr 0.1.21, servo_arc 0.4.3, servo_arc 0.5.0, siphasher 1.0.6, syn 2.0.119, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.24, thiserror-impl 1.0.69, thiserror-impl 2.0.24, tinyvec 1.13.3, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.27, winnow 1.0.5, zmij 1.0.23
+Used by: adler2 2.0.1, anyhow 1.0.105, atomic-waker 1.1.2, camino 1.2.6, cargo-platform 0.3.3, cargo_metadata 0.23.1, ctor 1.0.15, displaydoc 0.2.7, dtoa 1.0.11, dyn-clone 1.0.20, erased-serde 0.4.12, fastrand 2.5.0, itoa 1.0.19, lazy_static 1.5.1, once_cell 1.21.4, pin-project-lite 0.2.19, proc-macro2 1.0.107, proc-macro2 1.0.109, quote 1.0.47, rustc-hash 2.1.5, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.29.1, serde_json 1.0.157, serde_repr 0.1.21, servo_arc 0.4.3, servo_arc 0.5.0, siphasher 1.0.6, syn 2.0.119, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.24, thiserror-impl 1.0.69, thiserror-impl 2.0.24, tinyvec 1.13.3, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.27, winnow 1.0.5, zmij 1.0.23
 
 ```text
 Permission is hereby granted, free of charge, to any

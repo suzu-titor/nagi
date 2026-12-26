@@ -101,6 +101,16 @@ agent. This page says what keeps them apart, and what does not.
   update. The installer runs only if it is signed with Nagi's own key for
   exactly the version it claims to be, so neither a changed file nor an old one
   under a new number is accepted. You can turn the daily question off.
+- **Bringing things over stays on the computer.** When you choose it, Nagi reads the
+  bookmarks and history of the browsers you ticked, from copies of their files that
+  it deletes again. It does not read their passwords, cookies or open tabs, and
+  nothing of it is sent anywhere.
+- **A password manager comes from the Chrome Web Store, and only the one you
+  choose.** Nagi asks `clients2.google.com` for Bitwarden, 1Password or Proton Pass,
+  and once a day whether there is a newer one. Google sees your address and which one it is.
+  The package must carry the signature of that very extension, or it is thrown away.
+  The extension then runs in the pages you open with the rights it has in any other
+  browser, and talks to its own maker. It cannot reach Nagi's commands or your projects.
 - **Weather and the start screen's sky** ask Open-Meteo only when you choose a
   place: place search sends the name you type, and the forecast request sends
   those coordinates, your chosen units, `timezone=auto`, and requests current

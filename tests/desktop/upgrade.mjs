@@ -35,8 +35,9 @@ if (!existsSync(source)) {
     });
 
     await step("notes, sources and runs survive", async () => {
-      await run.start();
+      await run.start({ welcome: true });
       assert.equal(await run.app.invoke("storage_recovery"), null);
+      assert.equal(await run.app.ui.locator(".wl").count(), 0, "no welcome for those who are in");
       for (const note of old.notes) {
         const notes = await run.app.invoke("note_list", {
           workspaceId: note.workspace_id,

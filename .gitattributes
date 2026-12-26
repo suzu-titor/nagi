@@ -3,3 +3,6 @@
 *.png binary
 *.icns binary
 *.woff2 binary
+*.crx binary
+*.jpg binary
+*.webp binary
