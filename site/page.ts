@@ -96,7 +96,7 @@ still.addEventListener("change", moved);
 addEventListener("pointermove", (e) => sky.touch(e.clientX, e.clientY, 0.55), { passive: true });
 addEventListener("pointerdown", (e) => sky.touch(e.clientX, e.clientY, 1), { passive: true });
 
-/* The notebooks: the shelf, then a page, once they come into view. */
+/* The notebooks: the map, then a page, once they come into view. */
 const notes = one<HTMLElement>(".notes-shots");
 new IntersectionObserver(
   ([entry], watch) => {

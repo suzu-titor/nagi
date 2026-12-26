@@ -82,7 +82,7 @@ always your choice, and looking at one never lets it change code.
 
 ## Notebooks
 
-![The notebooks of a project, as covers on a shelf beside a page about tides](docs/readme/notebook.webp)
+![A map of notebook pages as coloured lights, each reflected as in water, with lines between the pages that link to each other](docs/readme/notebook.webp)
 
 Each project has notebooks of its own. Keep a passage from a page, or an answer with its
 sources, and find it later by searching every page. Pages can link to each other with
