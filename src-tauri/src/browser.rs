@@ -10,9 +10,9 @@ use crate::{
     MAIN_WINDOW, UI_WEBVIEW,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+pub use lookup::*;
 /// What the application rail shares with tabs.
 pub(crate) use native::{read_stream_capped, scheme, set_memory_low, snapshot, Course};
-pub use lookup::*;
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

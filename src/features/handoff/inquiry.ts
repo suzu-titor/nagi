@@ -6,7 +6,7 @@
 import { unwrap } from "solid-js/store";
 import { settings, workspace } from "../../lib/app-state";
 import type { FoundPage, Handoff } from "../../lib/commands/handoffs";
-import type { Research, ResearchSource } from "../../lib/commands/research";
+import type { NewSource, Research, ResearchSource } from "../../lib/commands/research";
 import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { allEngines, SEARCH, searchWith } from "../../lib/prefs/search";
@@ -56,6 +56,8 @@ export interface Request {
   topic: string;
   /** Pages and notes that go along. */
   items: ContextAttachment[];
+  /** What the research has from the start, when that is not simply the pages among them. */
+  sources?: NewSource[];
   who: Handoff["detail"]["who"];
   /** Goes on in this research instead of making one. */
   into?: Research;
@@ -92,7 +94,7 @@ export async function startInquiry(r: Request): Promise<string> {
       threadId = (await call("thread_create", { workspaceId, origin: "research" })).id;
       await call("research_set_thread", { workspaceId, id: research.id, threadId });
     }
-    for (const source of pagesIn([{ context: r.items }])) {
+    for (const source of r.sources ?? pagesIn([{ context: r.items }])) {
       await call("research_source_add", { workspaceId, researchId: research.id, source });
     }
     const id = crypto.randomUUID();

@@ -26,7 +26,7 @@ impl World {
         now
     }
 
-    fn set(&self, ai: Value) {
+    pub(super) fn set(&self, ai: Value) {
         self.agents.follow(&json!({ "ai": ai }));
     }
 }

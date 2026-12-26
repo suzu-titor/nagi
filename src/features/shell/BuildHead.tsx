@@ -261,7 +261,9 @@ export function BuildHead(props: {
       <Show when={!props.narrow && !mirrored()}>
         <RailButton />
       </Show>
-      <span class="bw-lead" />
+      <span class="bw-lead">
+        <BackgroundButton actions={props.shell.actions} />
+      </span>
       <Show when={props.covered} fallback={<Name />}>
         <Button kind="quiet" icon="back" class="bw-back" onClick={() => props.onBack()}>
           {props.waiting > 0
@@ -270,7 +272,6 @@ export function BuildHead(props: {
         </Button>
       </Show>
       <div class="bw-end">
-        <BackgroundButton actions={props.shell.actions} />
         <DownloadsButton />
         <Show when={!props.compact} fallback={<ToolMenu changed={props.git?.changed ?? 0} />}>
           <ToolBar changed={props.git?.changed ?? 0} />

@@ -43,7 +43,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Handoff> {
 }
 
 /// Adds one, or says how far a known one is. What it is about never changes.
-fn save(store: &Store, item: &Handoff) -> Result<()> {
+pub(super) fn keep_handoff(store: &Store, item: &Handoff) -> Result<()> {
     let detail = item.detail.to_string();
     if item.text.len() > MAX_TEXT || detail.len() > MAX_DETAIL {
         return Err(AppError::Invalid("That is too much to keep.".into()));
@@ -81,7 +81,7 @@ fn save(store: &Store, item: &Handoff) -> Result<()> {
 }
 
 /// The newest ones, oldest first.
-fn list(store: &Store) -> Result<Vec<Handoff>> {
+pub(super) fn handed_on(store: &Store) -> Result<Vec<Handoff>> {
     let conn = store.conn();
     let mut ask = conn.prepare(
         "SELECT h.* FROM handoffs h LEFT JOIN research r ON r.id = h.research_id
@@ -105,10 +105,10 @@ pub fn stop_unfinished(store: &Store) -> Result<()> {
 
 #[tauri::command(async)]
 pub fn handoff_save(store: State<'_, Store>, item: Handoff) -> Result<()> {
-    save(&store, &item)
+    keep_handoff(&store, &item)
 }
 
 #[tauri::command(async)]
 pub fn handoff_list(store: State<'_, Store>) -> Result<Vec<Handoff>> {
-    list(&store)
+    handed_on(&store)
 }

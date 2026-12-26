@@ -111,13 +111,16 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
                 <p class="rs-question">{r().question}</p>
               </Show>
             </Show>
-            <p class="rs-state">
-              <Show when={r().status === "done"}>
-                <Icon name="check" size={14} /> Done.{" "}
-              </Show>
-              <Show when={r().archived}>Archived. </Show>
-              {progress({ ...r(), sources: sources.length })}
-            </p>
+            {/* While it looks things up, the part below says how far it is. */}
+            <Show when={sources.length > 0 || lastFor(r().id)?.state !== "working"}>
+              <p class="rs-state">
+                <Show when={r().status === "done"}>
+                  <Icon name="check" size={14} /> Done.{" "}
+                </Show>
+                <Show when={r().archived}>Archived. </Show>
+                {progress({ ...r(), sources: sources.length })}
+              </p>
+            </Show>
             <div class="rs-do">
               <Show when={next()}>
                 {(source) => (

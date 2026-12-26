@@ -190,6 +190,7 @@ fn helpers_go_on_after_a_lead_that_is_done_but_stop_with_one_that_failed() {
 #[test]
 fn stopping_a_helper_lets_the_others_go_on_and_stopping_the_lead_stops_all() {
     let w = World::new();
+    w.set(json!({ "helpersAtOnce": 2 }));
     let (t, up) = (w.thread(), w.at("up"));
     let cli = w.script(&[
         "if \"%NAGI_APPROVAL_HELPERS%\"==\"1\" goto lead",
@@ -231,7 +232,7 @@ fn stopping_a_helper_lets_the_others_go_on_and_stopping_the_lead_stops_all() {
 }
 
 #[test]
-fn a_lead_can_start_six_helpers_and_a_failed_start_does_not_count() {
+fn a_lead_can_start_ten_helpers_and_a_failed_start_does_not_count() {
     let w = World::new();
     let t = w.thread();
     w.running("lead", &t);
@@ -247,14 +248,14 @@ fn a_lead_can_start_six_helpers_and_a_failed_start_does_not_count() {
         };
         w.agents.reserve(about, delegate::MAX_HELPERS_PER_LEAD)
     };
-    assert!((0..6).all(|n| reserve(n).is_ok()));
-    assert!(reserve(6).unwrap_err().to_string().contains("at most 6"));
+    assert!((0..10).all(|n| reserve(n).is_ok()));
+    assert!(reserve(10).unwrap_err().to_string().contains("at most 10"));
     w.agents.abort("h5");
-    reserve(7).unwrap();
-    assert!(reserve(8).is_err());
+    reserve(11).unwrap();
+    assert!(reserve(12).is_err());
     w.agents.cancel(&w.store, "lead");
-    w.agents.abort("h7");
-    assert!(reserve(9).unwrap_err().to_string().contains("stopping"));
+    w.agents.abort("h11");
+    assert!(reserve(13).unwrap_err().to_string().contains("stopping"));
 }
 
 #[test]
@@ -516,6 +517,7 @@ fn a_person_can_hand_work_to_a_helper_too() {
 #[test]
 fn helpers_started_by_hand_wait_for_a_helpers_place_and_keep_what_they_were_given() {
     let w = World::new();
+    w.set(json!({ "helpersAtOnce": 2 }));
     let (t, go) = (w.thread(), w.at("go"));
     let start = |lines: &[&str]| {
         let request = delegate::ByHand {

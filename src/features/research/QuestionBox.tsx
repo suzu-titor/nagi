@@ -13,6 +13,7 @@ import {
   chooseWho,
   chosenSources,
   extentOf,
+  lookUp,
   message,
   question,
   reading,
@@ -165,10 +166,20 @@ export function QuestionBox() {
             Start with
             <Icon name="down" size={12} />
           </button>
+          <button
+            type="button"
+            class="cv-add"
+            aria-pressed={question.web === true}
+            title="Nagi searches the web, reads what it finds and writes it up with sources"
+            onClick={() => lookUp(!question.web)}
+          >
+            <Icon name="search" size={14} />
+            Search the web
+          </button>
           <span class="rs-gap" />
           <ProviderPicker at={{ from: asDraft(), choose: chooseWho }} />
           <Button kind="primary" disabled={!ready()} onClick={() => void ask()}>
-            Ask
+            {question.web ? "Look it up" : "Ask"}
           </Button>
         </div>
       </div>

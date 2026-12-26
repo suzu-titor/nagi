@@ -164,6 +164,45 @@ counts for one message.
 | Move to, File under      | The origin changes, with Undo                                                                       |
 | Start research from this | A research with the pages it was given, as they were read then. Nagi asks first and fetches nothing |
 | Make a Build task        | A new Build conversation with an unsent brief: question, findings, last answer and citations        |
+| "Start a research on …"  | A research of its own that Nagi looks things up for. You stay where you are                         |
+| "Start a build from …"   | A build of its own in Build, with the page or conversation you named. You stay where you are        |
+
+## Handing on
+
+A message can ask for a research or a build of its own: "start a research based on this
+page", "start a build from this conversation", or `/research`. The interface decides this
+from the words alone (`conversation/wish.ts`); no model is asked, and no model can start
+one. The line above the message box says what Send will do, in which project, and whether
+the page and the conversation go along. Each can be changed there, and **Just ask instead**
+sends an ordinary message. Nothing starts before Send.
+
+A build started this way is an ordinary build in a conversation of its own: in a copy, in a
+trusted project, asking before it does things.
+
+A research started this way has four steps (`handoff/inquiry.ts`):
+
+1. An Ask run without tools turns the message into two to four searches.
+2. Nagi asks the search engine from Settings, and DuckDuckGo's page without scripts when
+   that gives nothing.
+3. Nagi reads up to eight of the pages it found, at most two from one site, and keeps each
+   as a source.
+4. An Ask run without tools writes up what the pages say, with citations. That becomes a
+   page of the research's notebook.
+
+The search and the pages open in views of their own (`browser/lookup.rs`) in private mode, so
+they have none of your cookies or sign-ins and leave nothing in the history. They cannot
+download, open windows, show dialogs, ask for permissions or open local addresses, such as
+`localhost` or `192.168.0.1`. Only addresses that the search engine listed or that you wrote yourself are opened,
+never one that a page or a model names.
+
+How far each one is lives in `handoffs`. Stopping keeps what was read, and **Go on** begins at
+the step it stopped at. After a restart nothing goes on by itself.
+
+## Who is at work
+
+A button in the corner says who needs you, runs, stopped or finished, in every mode. It reads
+the same list of conversations as Build's sidebar, and is only there when it has something to
+say. In You Time it always is.
 
 ## You Time
 
@@ -172,10 +211,8 @@ You Time is browsing apart from any project. It opens the workspace that
 that workspace's and never a project's. The session remembers that it is on and
 which project it was started from (`youTime` in the session, `you-time.ts`).
 
-Runs belong to the core and not to the window's project, so they go on. The
-corner button reads the same list of conversations as Build's sidebar and shows
-what needs the person, what runs, what stopped and what finished since they last
-looked. Notices stay in that corner instead of over the page. A live preview
+Runs belong to the core and not to the window's project, so they go on. Notices
+stay with the button in the corner instead of over the page. A live preview
 ends, as it does whenever its project is left. Opening Research, Build or a
 project ends You Time.
 
@@ -322,7 +359,8 @@ as it will be sent. Asking makes the research, takes those texts in as its
 sources, begins its conversation and sends the question as an ordinary message.
 If any part of that fails before the message, what was made is taken back and the
 question stays in its field. The assistant has no tools there, so it answers from
-what was added and does not search the web.
+what was added. With **Search the web** pressed, Nagi looks the question up first,
+as described under Handing on.
 
 The pictures of notebooks on the home come from one command,
 `notebook_previews`, which reads the first characters of the page changed last in

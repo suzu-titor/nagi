@@ -770,6 +770,10 @@
 :is(.cv-add, .cv-provider):active:enabled {
   background: var(--press);
 }
+.cv-add[aria-pressed="true"] {
+  background: var(--track);
+  color: var(--ink);
+}
 .cv-effort {
   color: var(--ink-3);
 }

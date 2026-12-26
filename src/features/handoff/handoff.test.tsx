@@ -1,0 +1,226 @@
+// @vitest-environment jsdom
+/** A research that looks things up, and a build, started in the whole window. */
+import { cleanup, configure, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Handlers } from "../../dev/mock-tools";
+import type { Handoff } from "../../lib/commands/handoffs";
+import { core, fillWindow, harbour, layOut, lights } from "../shell/fake-core";
+
+const store = vi.hoisted(() => ({ handlers: {} as Record<string, (args: never) => unknown> }));
+vi.mock("../../lib/ipc", async (original) => {
+  const base = await (await import("../shell/fake-core")).fakeIpc(original as never);
+  return {
+    ...base,
+    call: async (command: string, args: never) => {
+      const own = store.handlers[command];
+      if (!own || core.refuse[command]) return base.call(command, args);
+      core.calls.push({ command, args });
+      return structuredClone(own(structuredClone(args)));
+    },
+  };
+});
+
+const { default: App } = await import("../../App");
+const { notebookHandlers } = await import("../../dev/mock-notebook");
+const { researchHandlers } = await import("../../dev/mock-research");
+await Promise.all([
+  import("../conversation/Conversation"),
+  import("../notebook/Notebook"),
+  import("../notebook/editor/PageEditor"),
+  import("../research/Research"),
+  import("../research/Side"),
+  import("./build"),
+  import("./inquiry"),
+]);
+const { closeWorkspace, openWorkspace, session, setSession } = await import("../../lib/app-state");
+const { dismissToast } = await import("../../ui");
+const { handoffs, setHandoffs } = await import("./state");
+const { clearQuestion, flushQuestion, lookUp } = await import("../research/question");
+const { goHome } = await import("../research/place");
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 8_000 });
+
+const ENGINE = "https://find.example/?q=%s";
+const PLAN = "**The sill in a storm**\n\nI look for what moves the water.\n\n- Search: storm surge";
+const text = (words: string) => ({
+  ...{ id: "c", tabId: "", scope: "page" },
+  source: { url: "https://a.example/surge", title: "Storm surge", capturedAt: 1 },
+  blocks: [{ id: "p1", kind: "paragraph", level: null, text: words }],
+  ...{ characters: words.length, omitted: { truncated: false, frames: 0, fields: 0 } },
+});
+const saved = new Map<string, Handoff>();
+const last = () => handoffs.at(-1) as Handoff;
+const sent = () => core.named("ask_start") as unknown as { text: string; prompt: string }[];
+const button = (name: string | RegExp) => screen.findByRole("button", { name });
+
+async function open(layout: "browse" | "research") {
+  const books: Handlers = notebookHandlers(["elsewhere", "nowhere"]);
+  store.handlers = {
+    ...books,
+    ...researchHandlers(["elsewhere", "nowhere"], books),
+    settings_load: () => ({
+      ...{ theme: "light", greeting: "plain", shortcuts: [], pinnedSites: [], searchUrl: ENGINE },
+      ai: core.ai,
+    }),
+    handoff_list: () => [...saved.values()],
+    handoff_save: ({ item }: { item: Handoff }) => void saved.set(item.id, item),
+    lookup_search: () => [{ url: "https://a.example/surge", title: "Storm surge" }],
+    lookup_read: () => text("Wind pushes the water up. ".repeat(40)),
+  } as typeof store.handlers;
+  render(() => <App panes={{}} />);
+  await waitFor(() => expect(core.named("settings_load").length).toBeGreaterThan(0));
+  await openWorkspace(harbour);
+  for (const tab of core.tabs.filter((t) => t.workspaceId === harbour.id)) core.load(tab.id);
+  setSession("layout", layout);
+}
+async function lookItUp(words: string) {
+  const box = await screen.findByRole("textbox", { name: "Your question" });
+  fireEvent.input(box, { target: { value: words } });
+  const web = await button("Search the web");
+  if (web.getAttribute("aria-pressed") !== "true") fireEvent.click(web);
+  await waitFor(async () =>
+    expect((await button("Look it up")).hasAttribute("disabled")).toBe(false),
+  );
+  fireEvent.click(await button("Look it up"));
+  await waitFor(() => expect(sent()).toHaveLength(1));
+}
+
+beforeEach(() => {
+  core.reset();
+  saved.clear();
+  setHandoffs([]);
+  localStorage.clear();
+  fillWindow(1536);
+  layOut(() => 0);
+});
+afterEach(async () => {
+  goHome();
+  lookUp(false);
+  clearQuestion();
+  await flushQuestion();
+  dismissToast();
+  cleanup();
+  setSession({ layout: "browse", youTime: null });
+  await closeWorkspace();
+});
+
+describe("a research from its home", () => {
+  it("searches, reads and writes a page with sources", async () => {
+    await open("research");
+    await lookItUp("Why does the sill dry later in a storm?");
+    expect(sent()[0]?.text).toBe("Why does the sill dry later in a storm?");
+    expect(sent()[0]?.prompt).toContain("only plan the searches");
+    core.answer(last().threadId, PLAN);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(core.named("lookup_search")).toEqual([
+      { address: "https://find.example/?q=storm%20surge" },
+    ]);
+    expect(sent()[1]?.prompt).toContain("Wind pushes the water up.");
+    core.answer(last().threadId, "The wind holds the water up [S1.p1].");
+    await waitFor(() => expect(last().state).toBe("done"));
+    expect(last().detail).toMatchObject({ title: "The sill in a storm", problem: null });
+    const notes = store.handlers.note_list?.({
+      ...{ workspaceId: harbour.id, notebookId: null },
+    } as never) as { id: string; body: string }[] | undefined;
+    const page = notes?.find((n) => n.id === last().detail.noteId);
+    if (notes?.length) expect(page?.body).toContain("The wind holds the water up");
+    // The words of the person never leave as a search. Only those of the plan do.
+    expect(JSON.stringify(core.named("lookup_search"))).not.toContain("sill");
+    await screen.findByText("Written up from 1 page");
+    expect(await button("Look further")).toBeTruthy();
+  });
+
+  it("says so when the search engine cannot be reached, and starts there again", async () => {
+    await open("research");
+    core.refuse.lookup_search = "Offline.";
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await lookItUp("Why does the sill dry later in a storm?");
+    core.answer(last().threadId, PLAN);
+    await waitFor(() => expect(last().state).toBe("failed"));
+    await screen.findAllByText(/The search engine could not be reached/);
+    delete core.refuse.lookup_search;
+    fireEvent.click(await button("Try again"));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    // It goes on with the plan it had.
+    expect(sent()[1]?.prompt).toContain("Write the page for the user's notebook");
+  });
+
+  it("asks back when it is not clear what to look for", async () => {
+    await open("research");
+    await lookItUp("that thing");
+    core.answer(last().threadId, "Which harbour do you mean?");
+    await waitFor(() => expect(last().state).toBe("failed"));
+    expect(last().detail.problem).toBe("Which harbour do you mean?");
+    expect(core.named("lookup_search")).toHaveLength(0);
+  });
+
+  it("stops when it is told to, and searches nothing more", async () => {
+    await open("research");
+    await lookItUp("Why does the sill dry later in a storm?");
+    fireEvent.click(await button("Stop"));
+    await waitFor(() => expect(last().state).toBe("stopped"));
+    expect(core.named("agent_cancel")).toHaveLength(1);
+    core.answer(last().threadId, PLAN);
+    await new Promise((done) => setTimeout(done, 100));
+    expect(core.named("lookup_search")).toHaveLength(0);
+    await button("Go on");
+  });
+});
+
+describe("a message in Browse", () => {
+  const say = async (words: string) => {
+    const box = await screen.findByRole("textbox", { name: "Ask a question" });
+    fireEvent.input(box, { target: { value: words } });
+    return box;
+  };
+
+  it("starts a research, and says so before it is sent", async () => {
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    const box = await say("what is a build");
+    expect(screen.queryByRole("group", { name: "What Send does" })).toBeNull();
+    await say("start a research about storm surges");
+    await screen.findByText("Send starts a research");
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(last()).toMatchObject({ kind: "research", state: "working" });
+    // The person stays where they are.
+    expect(session.layout).toBe("browse");
+    await screen.findByRole("region", { name: /^Research: / });
+  });
+
+  it("only asks when that is what the person wants", async () => {
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    const box = await say("start a build of a tide clock");
+    await screen.findByText(/^Send starts a build/);
+    fireEvent.click(await button("Just ask instead"));
+    await waitFor(() => expect(screen.queryByText(/^Send starts a build/)).toBeNull());
+    // It stays so once the message is saved, which gives the conversation an id.
+    await waitFor(() => expect(core.named("thread_create")).toHaveLength(1));
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(handoffs).toHaveLength(0);
+    expect(core.named("agent_start")).toHaveLength(0);
+  });
+
+  it("builds only in a project that is trusted", async () => {
+    const trusted = harbour.trusted;
+    harbour.trusted = false;
+    try {
+      await open("browse");
+      setSession("panels", "browse", "rightPanel", "agent");
+      await say("start a build of a tide clock");
+      await screen.findByText(/Trust the project first/);
+      expect((await button("Send")).hasAttribute("disabled")).toBe(true);
+      expect(core.named("agent_start")).toHaveLength(0);
+    } finally {
+      harbour.trusted = trusted;
+    }
+    expect(lights.id).not.toBe(harbour.id);
+  });
+});

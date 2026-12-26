@@ -95,7 +95,9 @@ export async function handOver(): Promise<boolean> {
     if (!runs().length && conversation.open?.thread.id === threadId) {
       // Without a message of its own it would have no name in the list.
       const named = firstLine(draft.text, 60);
-      await call("thread_rename", { threadId, title: named }).then(filed, () => {});
+      await call("thread_rename", { threadId, title: named })
+        .then(filed)
+        .catch(() => {});
       void refreshList().catch(() => {});
     }
     const request = {
@@ -112,6 +114,7 @@ export async function handOver(): Promise<boolean> {
     }
     return true;
   } catch (cause) {
+    if (!(cause instanceof AppError)) console.error(cause);
     returnMessage(threadId, draft);
     setNotice(cause instanceof AppError ? cause.message : "That could not be started. Try again.");
     return false;

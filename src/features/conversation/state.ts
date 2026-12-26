@@ -418,16 +418,21 @@ export function ensureThread(): Promise<string> {
     const thread = await call("thread_create", { workspaceId, origin: mode });
     if (workspace()?.id !== workspaceId) throw new AppError("invalid", "The project was closed.");
     const made = structuredClone(unwrap(conversation.loose[mode]));
-    setConversation("loose", mode, freshDraft(mode));
+    const used = () => setConversation("loose", mode, freshDraft(mode));
     if (place !== at) {
+      used();
       // Another conversation was opened meanwhile. This one keeps its draft in the list,
       // and its own place still comes back to it.
       if (conversation.mode !== mode && lastOf(mode) === null) remember(thread.id, mode);
       queueDraft(thread.id, made);
     } else {
       loads += 1;
-      setConversation("open", {
-        ...{ thread, draft: made, runs: [], helpers: [], broughtFrom: null, copiedFrom: null },
+      // At once, so that the message is never gone in between.
+      batch(() => {
+        used();
+        setConversation("open", {
+          ...{ thread, draft: made, runs: [], helpers: [], broughtFrom: null, copiedFrom: null },
+        });
       });
       remember(thread.id);
       queueDraft();

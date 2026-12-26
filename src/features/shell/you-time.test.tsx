@@ -119,6 +119,22 @@ describe("You Time", () => {
     await new Promise((done) => setTimeout(done, 400));
     expect(screen.queryByText(/Finished: Why tides differ/)).toBeNull();
   });
+
+  it("shows who is at work in every other mode too, and nothing when nobody is", async () => {
+    await open();
+    expect(screen.queryByRole("button", { name: /In the background/ })).toBeNull();
+    const id = atWork("Add the sill times", "build");
+    core.emit("agent:event", {
+      ...{ runId: `run-${id}`, threadId: id, at: 1, seq: 0 },
+      ...{ kind: "state", state: "running", message: null, review: "none" },
+    } as never);
+    for (const layout of ["browse", "research", "build"] as const) {
+      setSession("layout", layout);
+      const all = await screen.findAllByRole("button", { name: "In the background: 1 running" });
+      expect(all).toHaveLength(1);
+    }
+    expect(session.youTime).toBeNull();
+  });
 });
 
 const thread = (patch: Partial<ThreadSummary>) =>

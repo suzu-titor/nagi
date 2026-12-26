@@ -25,16 +25,24 @@ export const handing = createRoot(() => {
     // In Build the message box itself is the place to build.
     return found?.kind === "build" && session.layout === "build" ? null : found;
   });
+  /** Whether the conversation was changed for another one, counted. */
+  let before: { id: string | undefined; text: string } = { id: undefined, text: "" };
+  const changed = createMemo((times: number) => {
+    const now = { id: conversation.open?.thread.id, text: draft().text };
+    // A new conversation gets its id while its first message is written. That is no other one.
+    const same = now.id === before.id || (!before.id && now.text === before.text);
+    before = now;
+    return same ? times : times + 1;
+  }, 0);
+  const empty = createMemo(() => draft().text.trim() === "");
+  const kind = createMemo(() => wish()?.kind);
   createEffect(
-    on(
-      [() => draft().text.trim() === "", () => conversation.open?.thread.id, () => wish()?.kind],
-      () => {
-        setDeclined(false);
-        setPageChoice(null);
-        setTalkChoice(null);
-        setProjectChoice(null);
-      },
-    ),
+    on([empty, changed, kind], () => {
+      setDeclined(false);
+      setPageChoice(null);
+      setTalkChoice(null);
+      setProjectChoice(null);
+    }),
   );
   return () => (declined() ? null : wish());
 });
