@@ -8,6 +8,7 @@ import { findStep, openFind } from "../browser/find";
 import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
+import { preparePages } from "../notebook";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
 import { starting } from "./between";
@@ -114,6 +115,12 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       void attempt("Couldn't load bookmarks", refreshBookmarks);
     }),
   );
+
+  // Pages of the notebook can be found from here, also when it was never open.
+  createEffect(() => {
+    const id = projectId();
+    if (id && shell.palette()) void preparePages(id);
+  });
 
   // Decided changes lose their copy, so the preview goes back to the project. A run
   // of another conversation is not loaded here, which says nothing about it.

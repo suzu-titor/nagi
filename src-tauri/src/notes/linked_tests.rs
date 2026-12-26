@@ -92,6 +92,31 @@ fn mentions_find_links_and_bare_names_where_javascript_would() {
 }
 
 #[test]
+fn a_name_inside_an_address_a_link_or_a_tag_is_no_mention() {
+    let store = project();
+    let tide = page(&store, "Tide", "");
+    let taken = [
+        "https://a.example/tide",
+        "<https://a.example/tide>",
+        "[the tide](https://a.example)",
+        "![x](pictures/tide.png)",
+        "[[Tide]]",
+        "#tide and #sea/tide",
+    ];
+    for (n, text) in taken.iter().enumerate() {
+        page(&store, &format!("Taken {n}"), text);
+    }
+    assert_eq!(mentions(&store, "w", &tide.id).unwrap(), []);
+    // The first place that is free is found after them.
+    page(&store, "Free", "#tide [a](b) [ ] (tide) https://a.example");
+    page(&store, "Heading", "# Tide");
+    let found = mentions(&store, "w", &tide.id).unwrap();
+    let mut at: Vec<_> = found.iter().map(|m| (&*m.title, m.at)).collect();
+    at.sort_unstable();
+    assert_eq!(at, [("Free", 18), ("Heading", 2)]);
+}
+
+#[test]
 fn a_long_line_is_cut_around_the_mention() {
     let store = project();
     let tide = page(&store, "Low tide", "");

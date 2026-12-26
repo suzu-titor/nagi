@@ -230,6 +230,21 @@ class Core {
       }
       case "note_list":
         return this.notes.filter((n) => n.workspaceId === args.workspaceId);
+      case "note_cards":
+        return this.notes
+          .filter((n) => n.workspaceId === args.workspaceId)
+          .map((n) => ({
+            ...{ id: n.id, notebookId: n.notebookId, title: n.title, position: n.position },
+            ...{ createdAt: 1, updatedAt: 1, tags: [], links: [], props: {}, tasks: [0, 0] },
+            ...{ template: n.title.startsWith("Template"), day: null },
+          }));
+      case "note_daily": {
+        const found = this.notes.find((n) => n.id === "today");
+        const { workspaceId, title, body } = args;
+        const made = { id: "today", workspaceId, notebookId: "b1", title, body, sources: [] };
+        if (!found) this.notes.push({ ...made, position: 0, createdAt: 1, updatedAt: 1 } as never);
+        return found ?? made;
+      }
       case "browser_read":
         await this.wait;
         return this.read(args.id, args.scope as "page" | "selection");
