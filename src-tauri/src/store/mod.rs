@@ -27,6 +27,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0017_more_helpers.sql"),
     include_str!("../../migrations/0018_linked_pages.sql"),
     include_str!("../../migrations/0019_tab_groups.sql"),
+    include_str!("../../migrations/0020_permissions.sql"),
 ];
 
 pub struct Store(
@@ -252,9 +253,9 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_limit_of_two_helpers_gives_way_and_any_other_stays() {
+    fn a_saved_limit_that_was_only_the_usual_gives_way_and_any_other_stays() {
         let ask = "SELECT json_extract(value, '$.ai.helpersAtOnce') FROM settings";
-        for (saved, kept) in [(2, None), (3, Some(3))] {
+        for (saved, kept) in [(2, None), (3, Some(3)), (5, None)] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("nagi.db");
             let old = Connection::open(&path).unwrap();

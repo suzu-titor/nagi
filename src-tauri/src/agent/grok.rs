@@ -2,7 +2,7 @@
 //! Client Protocol with it, because that is the only way it asks the person
 //! before it changes a file or runs a command.
 use super::{
-    approval::Question,
+    approval::{instead, Answer, Question},
     ask,
     protocol::{self, Item, Parsed},
 };
@@ -12,7 +12,7 @@ use std::{
     collections::HashSet,
     ffi::OsString,
     path::{Path, PathBuf},
-    sync::mpsc::Sender,
+    sync::{mpsc::Sender, Arc, Mutex},
 };
 
 /// Its tools have to be named one by one. If a newer version brings another, its
@@ -116,8 +116,6 @@ pub enum Heard {
 /// Something the person has to decide, unless they let edits through.
 pub struct Asked {
     pub question: Question,
-    /// The file it wants to change, if it only wants to change one.
-    pub edits: Option<String>,
     pub reply: Reply,
 }
 
@@ -126,12 +124,25 @@ pub struct Reply {
     id: Value,
     allow: Option<String>,
     refuse: Option<String>,
+    words: Words,
 }
+
+/// What the person said along with a no. A refusal has no room for words here, so they follow
+/// as a message once Grok has stopped.
+type Words = Arc<Mutex<Vec<String>>>;
 
 impl Reply {
     /// Only ever for this one time.
-    pub fn send(self, allow: bool) {
-        let outcome = match if allow { self.allow } else { self.refuse } {
+    pub fn send(self, answer: Answer) {
+        let option = match answer {
+            Answer::Allow => self.allow,
+            Answer::Refuse(said) => {
+                let mut words = self.words.lock().unwrap_or_else(|e| e.into_inner());
+                words.extend(said.map(|said| instead(&said)));
+                self.refuse
+            }
+        };
+        let outcome = match option {
             Some(option) => json!({ "outcome": "selected", "optionId": option }),
             None => json!({ "outcome": "cancelled" }),
         };
@@ -160,6 +171,8 @@ pub struct Talk {
     /// Changes to files that Grok asked about.
     asked: HashSet<String>,
     edits: HashSet<String>,
+    session: Value,
+    words: Words,
 }
 
 fn text(v: &Value) -> &str {
@@ -227,6 +240,8 @@ impl Talk {
             prompt,
             asked: HashSet::new(),
             edits: HashSet::new(),
+            session: Value::Null,
+            words: Words::default(),
         }
     }
 
@@ -273,20 +288,33 @@ impl Talk {
                 vec![]
             }
             Some(SESSION) => {
-                let prompt = [json!({ "type": "text", "text": self.prompt })];
-                tell(
-                    &self.say,
-                    json!({
-                        "id": PROMPT,
-                        "method": "session/prompt",
-                        "params": { "sessionId": result["sessionId"], "prompt": prompt }
-                    }),
-                );
+                self.session = result["sessionId"].clone();
+                self.say_to_it(&self.prompt);
                 vec![]
             }
-            Some(PROMPT) => vec![Parsed::Finished(ending(result))],
+            Some(PROMPT) => {
+                let words =
+                    std::mem::take(&mut *self.words.lock().unwrap_or_else(|e| e.into_inner()));
+                if words.is_empty() {
+                    return vec![Parsed::Finished(ending(result))];
+                }
+                self.say_to_it(&harmless(&words.join("\n\n")));
+                vec![]
+            }
             _ => vec![],
         }
+    }
+
+    fn say_to_it(&self, words: &str) {
+        let prompt = [json!({ "type": "text", "text": words })];
+        tell(
+            &self.say,
+            json!({
+                "id": PROMPT,
+                "method": "session/prompt",
+                "params": { "sessionId": self.session, "prompt": prompt }
+            }),
+        );
     }
 
     fn update(&mut self, update: &Value) -> Heard {
@@ -326,9 +354,7 @@ impl Talk {
             found["optionId"].as_str().map(String::from)
         };
         let input = input_of(call);
-        let edits = (call["kind"] == "edit").then(|| text(&input["file_path"]).to_string());
         Heard::Asks(Asked {
-            edits: edits.filter(|path| !path.is_empty()),
             question: Question {
                 name: plain_name(tool_of(call)).into(),
                 input,
@@ -338,6 +364,7 @@ impl Talk {
                 id: id.clone(),
                 allow: option("allow_once"),
                 refuse: option("reject_once"),
+                words: self.words.clone(),
             },
         })
     }
@@ -486,20 +513,51 @@ mod tests {
         let (say, input) = mpsc::channel();
         let mut talk = Talk::start(say, Path::new("C:/copy"), String::new(), String::new());
         input.try_recv().unwrap();
-        for (allow, option) in [(true, "once"), (false, "no")] {
+        for (answer, option) in [(Answer::Allow, "once"), (Answer::Refuse(None), "no")] {
             let ask = format!(
                 r#"{{"id":0,"method":"session/request_permission","params":{{"toolCall":{EDIT}}},"options":[{{"optionId":"always","kind":"allow_always"}},{{"optionId":"once","kind":"allow_once"}},{{"optionId":"no","kind":"reject_once"}}]}}}}"#
             );
             let Heard::Asks(asked) = talk.line(&ask) else {
                 panic!("it asks")
             };
-            assert_eq!(asked.edits.as_deref(), Some("a.txt"));
+            assert_eq!(asked.question.input["file_path"], "a.txt");
             assert_eq!(asked.question.name, "Edit");
             assert!(asked.question.input.get("variant").is_none());
-            asked.reply.send(allow);
+            asked.reply.send(answer);
             let told: Value = serde_json::from_str(&input.try_recv().unwrap()).unwrap();
             assert_eq!(told["result"]["outcome"]["optionId"], option);
         }
+    }
+
+    #[test]
+    fn what_the_person_says_instead_is_grok_s_next_message() {
+        let (say, input) = mpsc::channel();
+        let mut talk = Talk::start(say, Path::new("C:/copy"), String::new(), String::new());
+        let next = || serde_json::from_str::<Value>(&input.try_recv().unwrap()).unwrap();
+        next();
+        said(talk.line(r#"{"id":2,"result":{"sessionId":"s"}}"#));
+        next();
+        let ask = format!(
+            r#"{{"id":0,"method":"session/request_permission","params":{{"toolCall":{EDIT}}},"options":[{{"optionId":"no","kind":"reject_once"}}]}}}}"#
+        );
+        let Heard::Asks(asked) = talk.line(&ask) else {
+            panic!("it asks")
+        };
+        asked
+            .reply
+            .send(Answer::Refuse(Some("Keep a.txt as it is".into())));
+        assert_eq!(next()["result"]["outcome"]["optionId"], "no");
+        let refused = r#"{"id":3,"result":{"stopReason":"cancelled","_meta":{"cancellationCategory":"PermissionRejected"}}}"#;
+        assert_eq!(said(talk.line(refused)), []);
+        let more = next();
+        assert_eq!(more["params"]["sessionId"], "s");
+        let words = more["params"]["prompt"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(words.ends_with("They say: Keep a.txt as it is"), "{words}");
+        let done = said(talk.line(r#"{"id":3,"result":{"stopReason":"end_turn"}}"#));
+        assert_eq!(done, [Parsed::Finished(None)]);
     }
 
     #[test]

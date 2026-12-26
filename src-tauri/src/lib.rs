@@ -277,6 +277,8 @@ pub fn run() {
             agent::agent_delegate,
             agent::agent_cancel,
             agent::agent_respond,
+            agent::agent_permission,
+            agent::agent_questions,
             agent::agent_proposal,
             agent::agent_accept,
             agent::agent_reject,

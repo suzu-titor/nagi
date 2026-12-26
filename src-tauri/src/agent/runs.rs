@@ -5,7 +5,7 @@ use super::{
     protocol::{self, AskCheck, Item, Parsed, Provider},
     quiet,
     review::{remove_copy, Decision},
-    schedule::{Agents, End, Lane, Reservation},
+    schedule::{Agents, End, Lane, Permission, Reservation},
     threads::{self, ContextAttachment, NoteTarget},
     StoreRef, MAX_PROMPT,
 };
@@ -73,6 +73,8 @@ pub(crate) struct BuildRequest {
     pub helpers: bool,
     /// How many of its helpers may work at once, if fewer than usual.
     pub helpers_at_once: Option<usize>,
+    /// Without one it follows its lead, or the settings.
+    pub permission: Option<Permission>,
     pub program: PathBuf,
     pub own_exe: PathBuf,
     pub project_root: PathBuf,
@@ -116,6 +118,7 @@ struct NewRow<'a> {
     place: &'a Place,
     message: &'a Message,
     target: Option<&'a NoteTarget>,
+    permission: Option<Permission>,
     /// The undecided changes this carries on with.
     continues: Option<&'a Decision<'a>>,
 }
@@ -171,8 +174,8 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
     tx.execute(
         "INSERT INTO agent_runs
          (id, thread_id, workspace_id, mode, provider, model, text, prompt, context, earlier,
-          target, state, parent_run_id, continued_from, queued_at, effort)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+          target, state, parent_run_id, continued_from, queued_at, effort, permission)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             row.id,
             place.thread_id,
@@ -190,6 +193,7 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
             row.continues.map(|d| &d.open.run_id),
             now_ms(),
             message.effort,
+            row.permission.map(Permission::id),
         ],
     )?;
     tx.commit()?;
@@ -338,9 +342,14 @@ fn make_copy(store: &Store, id: &str, req: &BuildRequest) -> Result<Sandbox> {
     })
 }
 
+/// The run that handed this work over, whose freedom a helper shares.
+fn place_lead(place: &Place) -> Option<&str> {
+    place.parent_run_id.as_deref()
+}
+
 /// Codex decides by itself what it may do, so it cannot follow every setting.
-fn check_approvals(core: &Core, provider: Provider) -> Result<()> {
-    if provider == Provider::Codex && core.agents.choices().ask_edits {
+fn check_permission(provider: Provider, permission: Permission) -> Result<()> {
+    if provider == Provider::Codex && permission == Permission::All {
         return Err(AppError::Unavailable(ask::CODEX_ASKING_REASON.into()));
     }
     Ok(())
@@ -351,7 +360,12 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
     if let (true, Some(reason)) = (req.helpers, delegate::no_helpers(req.provider)) {
         return Err(AppError::Invalid(reason.into()));
     }
-    check_approvals(core, req.provider)?;
+    let permission = match place_lead(&req.place) {
+        Some(lead) => Some(core.agents.permission_of(lead)),
+        None => req.permission,
+    };
+    let usual = || core.agents.choices().permission;
+    check_permission(req.provider, permission.unwrap_or_else(usual))?;
     settle_wording(&mut req.message, req.provider);
     // Held until the earlier run is marked, so nobody else decides meanwhile.
     let decision = match req.continue_run_id.as_deref() {
@@ -393,6 +407,7 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
                 Lane::Build
             },
             at_once: place.parent_run_id.as_ref().and(req.helpers_at_once),
+            permission,
         },
         delegate::MAX_HELPERS_PER_LEAD,
     )?;
@@ -415,6 +430,7 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
             place,
             message: &req.message,
             target: None,
+            permission,
             continues: decision.as_ref(),
         };
         if let Err(e) = save_new(s, &row) {
@@ -494,7 +510,7 @@ fn ready_build(
     if core.agents.stopping(id) {
         return Err(AppError::Invalid("This was stopped.".into()));
     }
-    check_approvals(core, req.provider)?;
+    check_permission(req.provider, core.agents.permission_of(id))?;
     core.store.with(|s| {
         require_trusted(s, &req.place.workspace_id)?;
         let ready = match copy.take() {
@@ -518,13 +534,19 @@ fn drive_build(
 ) -> Result<Option<String>> {
     let mut command = quiet(&req.program);
     let mut bridge = None;
-    let ask_edits = core.agents.choices().ask_edits;
+    let permission = core.agents.settle_permission(id);
+    core.store.with(|s| {
+        s.conn().execute(
+            "UPDATE agent_runs SET permission = ?2 WHERE id = ?1",
+            params![id, permission.id()],
+        )
+    })?;
     let (model, effort) = (req.message.model.as_deref(), req.message.effort.as_deref());
     match req.provider {
         Provider::Grok => {
             command.args(grok::build_args(model, effort));
-            let rules = delegate::build_rules(req.provider, false, ask_edits);
-            return drive_grok(core, id, command, copy, req, rules, ask_edits);
+            let rules = delegate::build_rules(req.provider, false, permission);
+            return drive_grok(core, id, command, copy, req, rules);
         }
         Provider::Claude => {
             // A helper never gets the helper tools, whatever was asked for.
@@ -549,7 +571,7 @@ fn drive_build(
                     model,
                     effort,
                     helpers,
-                    ask_edits,
+                    permission,
                 ))
                 .envs(listener.env())
                 // A person may take a long time to answer, and so may helpers.
@@ -581,7 +603,6 @@ fn drive_grok(
     copy: &Sandbox,
     req: &BuildRequest,
     rules: String,
-    ask_edits: bool,
 ) -> Result<Option<String>> {
     let (say, input) = std::sync::mpsc::channel();
     let mut talk = grok::Talk::start(say, &copy.root, rules, req.message.prompt.clone());
@@ -595,16 +616,11 @@ fn drive_grok(
             },
             grok::Heard::Stop(why) => reading.stop(why),
             grok::Heard::Asks(asked) => {
-                let mine = |path: &String| grok::is_inside(&copy.root, path);
-                if !ask_edits && asked.edits.as_ref().is_some_and(mine) {
-                    asked.reply.send(true);
-                } else {
-                    let (core, id) = (core.clone(), id.to_string());
-                    std::thread::spawn(move || {
-                        let allow = core.store.with(|s| core.agents.ask(s, &id, asked.question));
-                        asked.reply.send(allow);
-                    });
-                }
+                let (core, id) = (core.clone(), id.to_string());
+                std::thread::spawn(move || {
+                    let answer = core.store.with(|s| core.agents.ask(s, &id, asked.question));
+                    asked.reply.send(answer);
+                });
                 Next::More
             }
         }
@@ -646,6 +662,7 @@ pub(crate) fn start_ask(core: &Core, mut req: AskRequest) -> Result<String> {
             parent_thread_id: place.parent_thread_id.clone(),
             lane: Lane::Ask,
             at_once: None,
+            permission: None,
         },
         delegate::MAX_HELPERS_PER_LEAD,
     )?;
@@ -657,6 +674,7 @@ pub(crate) fn start_ask(core: &Core, mut req: AskRequest) -> Result<String> {
         place,
         message: &req.message,
         target: req.target.as_ref(),
+        permission: None,
         continues: None,
     };
     core.store

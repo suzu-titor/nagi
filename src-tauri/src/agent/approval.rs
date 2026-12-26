@@ -37,6 +37,8 @@ const HELPERS: &str = "NAGI_APPROVAL_HELPERS";
 const MAX_LINE: u64 = 2 * 1024 * 1024;
 const REFUSED: &str =
     "The person using Nagi did not allow this, or it was too long to show them in full.";
+/// The most that a person can say along with a no.
+pub const MAX_SAID: usize = 4_000;
 /// How long the bridge may take to pass a reply on to the agent.
 const RECEIPT: Duration = Duration::from_secs(10);
 
@@ -44,6 +46,19 @@ const RECEIPT: Duration = Duration::from_secs(10);
 pub struct Question {
     pub name: String,
     pub input: Value,
+}
+
+/// What came of a question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Allow,
+    /// With what the person wants done instead, if they said so.
+    Refuse(Option<String>),
+}
+
+/// What an agent is told in place of a plain no.
+pub fn instead(said: &str) -> String {
+    format!("The person using Nagi did not allow this. They say: {said}")
 }
 
 #[derive(Debug)]
@@ -94,10 +109,10 @@ pub struct Listener {
 }
 
 impl Listener {
-    /// `ask` blocks until the person answers and returns whether to allow.
+    /// `ask` blocks until the person answers.
     /// Without `helpers`, every helper request is refused, even with a valid token.
     pub fn start(
-        ask: impl Fn(Question) -> bool + Send + Sync + 'static,
+        ask: impl Fn(Question) -> Answer + Send + Sync + 'static,
         helpers: Option<HelperHandler>,
     ) -> Result<Self> {
         let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -163,7 +178,7 @@ fn read_message(stream: &TcpStream, wait: Duration) -> Option<Value> {
 fn serve(
     mut stream: TcpStream,
     token: &str,
-    ask: &(dyn Fn(Question) -> bool + Send + Sync),
+    ask: &(dyn Fn(Question) -> Answer + Send + Sync),
     helpers: Option<&HelperHandler>,
 ) {
     let Some(request) =
@@ -174,11 +189,13 @@ fn serve(
     let kind = request["kind"].as_str().unwrap_or("");
     let mut delivered = None;
     let reply = if kind == "approve" {
-        let allow = ask(Question {
+        match ask(Question {
             name: request["name"].as_str().unwrap_or("Unknown tool").into(),
             input: request["input"].clone(),
-        });
-        json!({ "allow": allow })
+        }) {
+            Answer::Allow => json!({ "allow": true }),
+            Answer::Refuse(said) => json!({ "allow": false, "said": said }),
+        }
     } else {
         match help(kind, &request["input"], helpers) {
             Ok(reply) => {
@@ -238,7 +255,7 @@ pub fn mcp_config(exe: &str) -> String {
         .to_string()
 }
 
-fn relay(address: &str, token: &str, name: &str, input: &Value) -> Option<bool> {
+fn relay(address: &str, token: &str, name: &str, input: &Value) -> Option<Answer> {
     let mut stream = TcpStream::connect(address).ok()?;
     writeln!(
         stream,
@@ -248,7 +265,12 @@ fn relay(address: &str, token: &str, name: &str, input: &Value) -> Option<bool> 
     .ok()?;
     let mut line = String::new();
     BufReader::new(stream).read_line(&mut line).ok()?;
-    serde_json::from_str::<Value>(&line).ok()?["allow"].as_bool()
+    let reply: Value = serde_json::from_str(&line).ok()?;
+    Some(if reply["allow"].as_bool()? {
+        Answer::Allow
+    } else {
+        Answer::Refuse(reply["said"].as_str().map(Into::into))
+    })
 }
 
 /// Asks the app about helpers. A good answer comes with the connection, to say
@@ -354,7 +376,7 @@ fn tool_list(helpers: bool) -> Value {
 fn answer(
     message: &Value,
     helpers: bool,
-    ask: &dyn Fn(&str, &Value) -> bool,
+    ask: &dyn Fn(&str, &Value) -> Answer,
     helper: &dyn Fn(&str, &Value) -> std::result::Result<String, String>,
 ) -> Option<Value> {
     let id = message.get("id")?.clone();
@@ -372,10 +394,14 @@ fn answer(
             match tool {
                 "approve" => {
                     let name = args["tool_name"].as_str().unwrap_or("Unknown tool");
-                    let decision = if ask(name, &args["input"]) {
-                        json!({ "behavior": "allow", "updatedInput": args["input"] })
-                    } else {
-                        json!({ "behavior": "deny", "message": REFUSED })
+                    let decision = match ask(name, &args["input"]) {
+                        Answer::Allow => {
+                            json!({ "behavior": "allow", "updatedInput": args["input"] })
+                        }
+                        Answer::Refuse(said) => json!({
+                            "behavior": "deny",
+                            "message": said.map_or(REFUSED.into(), |said| instead(&said))
+                        }),
                     };
                     json!({ "content": [{ "type": "text", "text": decision.to_string() }] })
                 }
@@ -441,8 +467,9 @@ pub(crate) fn run_bridge_io<R: BufRead, W: Write + Send + 'static>(
         }
         let (address, token, out) = (address.clone(), token.clone(), out.clone());
         handles.push(std::thread::spawn(move || {
-            let ask =
-                |name: &str, input: &Value| relay(&address, &token, name, input).unwrap_or(false);
+            let ask = |name: &str, input: &Value| {
+                relay(&address, &token, name, input).unwrap_or(Answer::Refuse(None))
+            };
             let nagi = RefCell::new(None);
             let helper = |kind: &str, input: &Value| {
                 let (text, stream) = relay_helper(&address, &token, kind, input)?;
@@ -471,7 +498,7 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
 
-    fn call(ask: &dyn Fn(&str, &Value) -> bool) -> Value {
+    fn call(ask: &dyn Fn(&str, &Value) -> Answer) -> Value {
         let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "approve",
             "arguments": { "tool_name": "Bash", "input": { "command": "npm test" } }
@@ -521,19 +548,30 @@ mod tests {
 
     #[test]
     fn a_persons_answer_reaches_the_agent() {
-        let ask = |q: Question| q.name == "Bash" && q.input["command"] == "npm test";
+        let ask = |q: Question| match &*q.name {
+            "Bash" if q.input["command"] == "npm test" => Answer::Allow,
+            "Bash" => Answer::Refuse(None),
+            _ => Answer::Refuse(Some("Use the test script".into())),
+        };
         let l = Listener::start(ask, None).unwrap();
         let address = l.address.to_string();
-        let yes = call(&|n, i| relay(&address, &l.token, n, i).unwrap_or(false));
+        let yes = call(&|n, i| relay(&address, &l.token, n, i).unwrap());
         assert_eq!(yes["behavior"], "allow");
         assert_eq!(yes["updatedInput"]["command"], "npm test");
-        let no = call(&|_, i| relay(&address, &l.token, "Write", i).unwrap_or(false));
-        assert_eq!(no["behavior"], "deny");
+        let no = call(&|n, _| relay(&address, &l.token, n, &json!({})).unwrap());
+        assert_eq!(
+            (&no["behavior"], &no["message"]),
+            (&json!("deny"), &json!(REFUSED))
+        );
+        let instead = call(&|_, i| relay(&address, &l.token, "Write", i).unwrap());
+        assert_eq!(instead["behavior"], "deny");
+        let said = instead["message"].as_str().unwrap();
+        assert!(said.ends_with("They say: Use the test script"), "{said}");
     }
 
     #[test]
     fn a_wrong_token_or_missing_app_is_a_refusal() {
-        let l = Listener::start(|_| true, None).unwrap();
+        let l = Listener::start(|_| Answer::Allow, None).unwrap();
         let input = json!({});
         assert_eq!(relay(&l.address.to_string(), "guess", "Bash", &input), None);
         assert_eq!(relay("127.0.0.1:1", "x", "Bash", &input), None);
@@ -541,17 +579,17 @@ mod tests {
 
     #[test]
     fn a_silent_connection_does_not_hold_up_the_next_question() {
-        let l = Listener::start(|_| true, None).unwrap();
+        let l = Listener::start(|_| Answer::Allow, None).unwrap();
         let _silent = TcpStream::connect(l.address).unwrap();
         let start = std::time::Instant::now();
         let answer = relay(&l.address.to_string(), &l.token, "Bash", &json!({}));
-        assert_eq!(answer, Some(true));
+        assert_eq!(answer, Some(Answer::Allow));
         assert!(start.elapsed() < Duration::from_secs(4));
     }
 
     #[test]
     fn dropping_a_listener_stops_it() {
-        let l = Listener::start(|_| true, None).unwrap();
+        let l = Listener::start(|_| Answer::Allow, None).unwrap();
         let (address, token) = (l.address.to_string(), l.token.clone());
         drop(l);
         assert_eq!(relay(&address, &token, "Bash", &json!({})), None);
@@ -561,12 +599,12 @@ mod tests {
     fn notifications_get_no_reply() {
         let n = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
         let no_helper = |_: &str, _: &Value| Err("no".into());
-        assert!(answer(&n, false, &|_, _| true, &no_helper).is_none());
+        assert!(answer(&n, false, &|_, _| Answer::Allow, &no_helper).is_none());
     }
 
     #[test]
     fn a_run_without_helpers_is_refused_every_helper_tool_even_with_its_token() {
-        let l = Listener::start(|_| true, None).unwrap();
+        let l = Listener::start(|_| Answer::Allow, None).unwrap();
         for tool in HELPER_TOOLS {
             assert!(told(&l, tool, json!({ "task_id": "x" })).is_err(), "{tool}");
         }
@@ -597,7 +635,10 @@ mod tests {
             _ => Err("unexpected".into()),
         });
         let l = Listener::start(
-            move |_| tell.lock().unwrap().send(()).is_ok(),
+            move |_| {
+                tell.lock().unwrap().send(()).unwrap();
+                Answer::Allow
+            },
             Some(handler),
         )
         .unwrap();
@@ -641,7 +682,7 @@ mod tests {
                 delivered: Some(Box::new(move || tell.send(()).unwrap())),
             })
         });
-        let l = Listener::start(|_| true, Some(handler)).unwrap();
+        let l = Listener::start(|_| Answer::Allow, Some(handler)).unwrap();
         bridged(&l, Closed, &[("wait_for_helpers", json!({}))]);
         assert!(delivered.recv_timeout(Duration::from_millis(300)).is_err());
         bridged(&l, Written::default(), &[("wait_for_helpers", json!({}))]);

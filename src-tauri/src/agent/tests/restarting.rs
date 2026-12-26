@@ -18,7 +18,7 @@ fn a_restart_says_what_became_of_each_run_and_starts_nothing() {
          UPDATE agent_runs SET state = 'queued', started_at = NULL WHERE id IN ('never', 'stopped-early');
          UPDATE agent_runs SET state = 'running' WHERE id = 'stopped';
          UPDATE agent_runs SET cancel_requested_at = 5 WHERE id LIKE 'stopped%';
-         INSERT INTO approvals VALUES ('q', 'asked', 'Bash', 'ls', 1, NULL, NULL);",
+         INSERT INTO approvals (id, run_id, name, detail, asked_at) VALUES ('q', 'asked', 'Bash', 'ls', 1);",
     );
     recover(&w.store).unwrap();
 

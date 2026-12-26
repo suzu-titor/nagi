@@ -8,7 +8,7 @@
 //!
 //! Lock order: a review decision, then the database, then the scheduler.
 use super::{
-    approval::Question,
+    approval::{Answer, Question, MAX_SAID},
     process::Tree,
     protocol::{self, Item},
 };
@@ -19,6 +19,7 @@ use crate::{
     store::{new_id, now_ms, Store},
 };
 use rusqlite::params;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
@@ -55,15 +56,48 @@ pub enum Lane {
 /// Questions change nothing and are quick, so their number is not a setting.
 const ASKS_AT_ONCE: usize = 3;
 const MOST_BUILDS: u64 = 4;
-const MOST_HELPERS: u64 = 5;
+/// The most that a limit for helpers can be. Without one there is none.
+const MOST_HELPERS: u64 = 50;
+
+/// What a build does without asking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Permission {
+    /// Nothing: changes to files and commands wait for the person.
+    All,
+    /// Changes to files in its copy. Commands wait.
+    Edits,
+    /// Everything.
+    Auto,
+}
+
+impl Permission {
+    /// Only the exact word lets everything through.
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "all" => Some(Self::All),
+            "edits" => Some(Self::Edits),
+            "auto" => Some(Self::Auto),
+            _ => None,
+        }
+    }
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Edits => "edits",
+            Self::Auto => "auto",
+        }
+    }
+}
 
 /// What the person has set for all agents.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Choices {
     pub builds: usize,
+    /// The most there is means no limit.
     pub helpers: usize,
-    /// Changes to files wait for the person too, not only commands.
-    pub ask_edits: bool,
+    /// For builds that have no choice of their own.
+    pub permission: Permission,
     /// Conversations without activity for this long are settled. 0 is never.
     pub settle_after_days: i64,
 }
@@ -77,8 +111,14 @@ impl Choices {
         };
         Self {
             builds: count("builds", 2, MOST_BUILDS),
-            helpers: count("helpersAtOnce", MOST_HELPERS, MOST_HELPERS),
-            ask_edits: ai["approvals"] == "all",
+            helpers: match ai["helpersAtOnce"].as_u64() {
+                None | Some(0) => usize::MAX,
+                Some(_) => count("helpersAtOnce", 1, MOST_HELPERS),
+            },
+            permission: ai["approvals"]
+                .as_str()
+                .and_then(Permission::from_id)
+                .unwrap_or(Permission::Edits),
             settle_after_days: ai["settleAfterDays"].as_i64().unwrap_or(0).clamp(0, 365),
         }
     }
@@ -119,6 +159,8 @@ pub struct Reservation {
     pub lane: Lane,
     /// How many helpers of the same lead may work at once, if it set fewer.
     pub at_once: Option<usize>,
+    /// Without one the settings say what it may do.
+    pub permission: Option<Permission>,
 }
 
 pub struct LiveRun {
@@ -132,7 +174,7 @@ pub struct LiveRun {
     starter: Option<Starter>,
     process: Option<Arc<Tree>>,
     /// The way to answer each open question. None while an answer is being saved.
-    questions: HashMap<String, Option<mpsc::Sender<bool>>>,
+    questions: HashMap<String, Option<mpsc::Sender<Answer>>>,
     transcript: Vec<Item>,
     size: usize,
     seq: u64,
@@ -177,10 +219,10 @@ impl Scheduler {
         );
     }
 
-    fn tell_answer(&mut self, run_id: &str, request_id: &str, answer: &str) {
+    fn tell_answer(&mut self, run_id: &str, request_id: &str, answer: &str, said: Option<&str>) {
         self.tell(
             run_id,
-            json!({ "kind": "answered", "requestId": request_id, "answer": answer }),
+            json!({ "kind": "answered", "requestId": request_id, "answer": answer, "said": said }),
         );
     }
 
@@ -681,7 +723,7 @@ impl Agents {
                 let open: Vec<_> = live.questions.drain().map(|(id, _)| id).collect();
                 let about = live.about.clone();
                 for request in &open {
-                    s.tell_answer(id, request, "expired");
+                    s.tell_answer(id, request, "expired", None);
                 }
                 if !open.is_empty() {
                     s.tell_lead(&about);
@@ -763,7 +805,7 @@ impl Agents {
                 None => return,
             };
             for request in open {
-                s.tell_answer(run_id, &request, "expired");
+                s.tell_answer(run_id, &request, "expired", None);
             }
             s.tell(
                 run_id,
@@ -788,39 +830,113 @@ impl Agents {
 
     /// Asks the person and blocks until they answer. Anything else is a refusal,
     /// also what is too long to be shown in full.
-    pub fn ask(&self, store: &Store, run_id: &str, mut question: Question) -> bool {
+    pub fn ask(&self, store: &Store, run_id: &str, mut question: Question) -> Answer {
+        const NO: Answer = Answer::Refuse(None);
         if self.stopping(run_id) {
-            return false;
+            return NO;
         }
-        if let Some(copy) = self.sandbox_of(run_id) {
+        let copy = self.sandbox_of(run_id);
+        match self.permission_of(run_id) {
+            Permission::Auto => return Answer::Allow,
+            Permission::Edits if copy.as_ref().is_some_and(|c| edits_in(c, &question)) => {
+                return Answer::Allow
+            }
+            _ => {}
+        }
+        if let Some(copy) = copy {
             protocol::from_copy(&mut question.input, &copy.root);
         }
         let request = new_id();
         let name: String = question.name.chars().take(MAX_TOOL_NAME).collect();
         let name = protocol::visible(&name);
         let Some(detail) = protocol::in_full(&question.name, &question.input) else {
-            return false;
+            return NO;
         };
         let saved = store.conn().execute(
             "INSERT INTO approvals (id, run_id, name, detail, asked_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![request, run_id, name, detail, now_ms()],
         );
         if saved.is_err() {
-            return false;
+            return NO;
         }
         let (tell, answer) = mpsc::channel();
         if !self.open_question(run_id, &request, tell, &name, &detail) {
             expire(store, &request);
-            return false;
+            return NO;
         }
-        answer.recv().unwrap_or(false)
+        // It may have been let go on alone between the first look and the question.
+        if self.permission_of(run_id) == Permission::Auto {
+            let _ = self.respond(store, run_id, &request, Answer::Allow);
+        }
+        answer.recv().unwrap_or(NO)
+    }
+
+    /// What a run may do without asking, right now.
+    pub fn permission_of(&self, run_id: &str) -> Permission {
+        let s = self.lock();
+        s.runs
+            .get(run_id)
+            .and_then(|l| l.about.permission)
+            .unwrap_or(s.choices.permission)
+    }
+
+    /// The settings may change while a build works, and it goes on as it began.
+    pub fn settle_permission(&self, run_id: &str) -> Permission {
+        let mut s = self.lock();
+        let usual = s.choices.permission;
+        match s.runs.get_mut(run_id) {
+            Some(live) => *live.about.permission.get_or_insert(usual),
+            None => usual,
+        }
+    }
+
+    /// Changes what a build at work may do without asking, for its lead and all of its helpers.
+    /// What already waits is allowed when nothing has to wait any more.
+    pub fn set_permission(&self, store: &Store, run_id: &str, to: Permission) -> Result<()> {
+        let (family, waiting) = {
+            let mut s = self.lock();
+            let about = s.runs.get(run_id).filter(|l| l.open()).map(|l| &l.about);
+            let Some(about) = about.filter(|a| a.lane != Lane::Ask) else {
+                return Err(AppError::NotFound(
+                    "This build is not working any more.".into(),
+                ));
+            };
+            let lead = about.parent_run_id.clone().unwrap_or(run_id.to_string());
+            let mut family = Vec::new();
+            let mut waiting = Vec::new();
+            for (id, live) in &mut s.runs {
+                if *id != lead && live.about.parent_run_id.as_ref() != Some(&lead) {
+                    continue;
+                }
+                live.about.permission = Some(to);
+                waiting.extend(live.questions.keys().map(|q| (id.clone(), q.clone())));
+                family.push(id.clone());
+            }
+            for id in &family {
+                s.tell(id, json!({ "kind": "permission", "permission": to }));
+            }
+            (family, waiting)
+        };
+        for id in family {
+            store.conn().execute(
+                "UPDATE agent_runs SET permission = ?2 WHERE id = ?1",
+                params![id, to.id()],
+            )?;
+        }
+        if to == Permission::Auto {
+            for (run, question) in waiting {
+                // One that was answered in the meantime needs nothing.
+                let _ = self.respond(store, &run, &question, Answer::Allow);
+            }
+        }
+        Ok(())
     }
 
     fn open_question(
         &self,
         run_id: &str,
         request: &str,
-        tell: mpsc::Sender<bool>,
+        tell: mpsc::Sender<Answer>,
         name: &str,
         detail: &str,
     ) -> bool {
@@ -852,7 +968,16 @@ impl Agents {
     /// Passes on the person's answer. It is saved before the agent may act on
     /// it, so an allowed action is never on record as unanswered. If it cannot
     /// be saved, the question stays open.
-    pub fn respond(&self, store: &Store, run_id: &str, request: &str, allow: bool) -> Result<()> {
+    pub fn respond(&self, store: &Store, run_id: &str, request: &str, given: Answer) -> Result<()> {
+        let said = match &given {
+            Answer::Refuse(Some(said)) if said.chars().count() > MAX_SAID => {
+                return Err(AppError::Invalid(
+                    "That is too long to say here. Make it shorter.".into(),
+                ))
+            }
+            Answer::Refuse(said) => said.clone(),
+            Answer::Allow => None,
+        };
         let gone = || AppError::NotFound("That question is no longer open.".into());
         let tell = {
             let mut s = self.lock();
@@ -867,11 +992,14 @@ impl Agents {
                 .and_then(Option::take)
                 .ok_or_else(gone)?
         };
-        let answer = if allow { "allowed" } else { "refused" };
+        let answer = match given {
+            Answer::Allow => "allowed",
+            Answer::Refuse(_) => "refused",
+        };
         let saved = store.conn().execute(
-            "UPDATE approvals SET answer = ?3, answered_at = ?4
+            "UPDATE approvals SET answer = ?3, answered_at = ?4, said = ?5
              WHERE id = ?1 AND run_id = ?2 AND answer IS NULL",
-            params![request, run_id, answer, now_ms()],
+            params![request, run_id, answer, now_ms(), said],
         );
         let mut s = self.lock();
         let live = s.runs.get_mut(run_id).filter(|l| l.open());
@@ -895,19 +1023,39 @@ impl Agents {
         }
         let about = live.about.clone();
         let answer = if changed == 1 { answer } else { "expired" };
-        s.tell_answer(run_id, request, answer);
+        s.tell_answer(run_id, request, answer, said.as_deref());
         if quiet {
             s.tell_state(run_id, LiveState::Running);
         }
         s.tell_lead(&about);
         drop(s);
         if changed == 1 {
-            let _ = tell.send(allow);
+            let _ = tell.send(given);
             Ok(())
         } else {
             Err(gone())
         }
     }
+}
+
+/// Whether all it wants is to change a file of its copy, and not one that agents and tools obey.
+fn edits_in(copy: &Sandbox, question: &Question) -> bool {
+    const EDITS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
+    const OBEYED: [&str; 5] = [".claude", ".grok", ".vscode", ".husky", ".mcp.json"];
+    let input = &question.input;
+    let path = ["file_path", "notebook_path"]
+        .iter()
+        .find_map(|name| input[name].as_str());
+    let Some(path) = path.filter(|_| EDITS.contains(&&*question.name)) else {
+        return false;
+    };
+    let whole = std::path::Path::new(path);
+    let inside = whole.strip_prefix(crate::files::plain(&copy.root));
+    let obeyed = inside
+        .unwrap_or(whole)
+        .iter()
+        .any(|part| OBEYED.iter().any(|name| part.eq_ignore_ascii_case(name)));
+    !obeyed && super::grok::is_inside(&copy.root, path)
 }
 
 fn save_stop(store: &Store, ids: &[String]) -> Result<()> {

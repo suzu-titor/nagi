@@ -231,7 +231,9 @@ fn the_list_shows_when_a_helper_needs_an_answer_and_how_many_are_busy() {
     let waiting = w.asks("h1", "npm test");
     let request = w.question("npm test");
     assert_eq!(news(), (true, 2, 3));
-    w.agents.respond(&w.store, "h1", &request, true).unwrap();
+    w.agents
+        .respond(&w.store, "h1", &request, Answer::Allow)
+        .unwrap();
     assert!(waiting.join().unwrap());
     assert_eq!(news(), (false, 2, 4));
     w.end("h0", "done", "open");
@@ -276,10 +278,11 @@ fn the_rules_that_are_shown_are_the_rules_that_are_sent() {
         let at = args.iter().position(|a| a == flag)?;
         args[at + 1].to_str().map(String::from)
     };
+    use schedule::Permission::{All, Auto, Edits as E};
     let claude = Provider::Claude;
     let shown = |mode: &str, helpers, edits| rules_for(mode, claude, helpers, edits).unwrap();
     let ask = sent(ask::claude_ask_args(None, None), "--system-prompt");
-    assert_eq!(ask, Some(shown("ask", false, false)));
+    assert_eq!(ask, Some(shown("ask", false, E)));
     assert_eq!(
         sent(grok::ask_args(None, None), "--system-prompt-override"),
         ask
@@ -288,12 +291,13 @@ fn the_rules_that_are_shown_are_the_rules_that_are_sent() {
         let args = claude_build_args(Path::new("x"), None, None, helpers, edits);
         sent(args, "--append-system-prompt")
     };
-    for (helpers, edits) in [(true, false), (false, false), (false, true)] {
+    for (helpers, edits) in [(true, E), (false, E), (false, All), (true, Auto)] {
         assert_eq!(build(helpers, edits), Some(shown("build", helpers, edits)));
     }
-    assert!(shown("build", true, false).starts_with(&shown("build", false, false)));
-    assert_ne!(shown("build", false, true), shown("build", false, false));
-    assert!(rules_for("other", claude, false, false).is_err());
+    assert!(shown("build", true, E).starts_with(&shown("build", false, E)));
+    assert_ne!(shown("build", false, All), shown("build", false, E));
+    assert!(!shown("build", false, Auto).contains("approve every"));
+    assert!(rules_for("other", claude, false, E).is_err());
 }
 
 /// npm installs a `.cmd` file, which gets its arguments through a shell.
@@ -308,7 +312,11 @@ fn the_rules_also_reach_an_agent_that_npm_installed() {
         (args, delegate::build_rules(Provider::Claude, true, edits))
     };
     let ask = ask::claude_ask_args(Some("opus"), Some("high"));
-    for (args, rules) in [(ask, ask::ASK_RULES.into()), build(false), build(true)] {
+    for (args, rules) in [
+        (ask, ask::ASK_RULES.into()),
+        build(Permission::Edits),
+        build(Permission::Auto),
+    ] {
         assert!(quiet(&program).args(args).status().unwrap().success());
         let seen = read(&seen);
         assert!(seen.contains(&format!("\"{rules}\"")), "{seen}");

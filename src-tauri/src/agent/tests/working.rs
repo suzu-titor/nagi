@@ -28,6 +28,7 @@ fn follow(run: &mut AgentRun, events: &[Value]) {
                         detail: text("detail"),
                         answer: None,
                         asked_at: 0,
+                        said: None,
                     });
                 }
             }
@@ -36,6 +37,7 @@ fn follow(run: &mut AgentRun, events: &[Value]) {
                 let asked = run.approvals.iter_mut().find(|a| a.request_id == id);
                 asked.unwrap().answer = Some(text("answer"));
             }
+            "permission" => run.permission = Some(text("permission")),
             other => panic!("{other}"),
         }
     }
@@ -66,11 +68,15 @@ fn a_run_loaded_at_any_moment_fits_the_events_after_it() {
         }
     });
     loaded.push(w.shown(&t).runs.remove(0));
-    w.agents.respond(&w.store, "run", &one, true).unwrap();
+    w.agents
+        .respond(&w.store, "run", &one, Answer::Allow)
+        .unwrap();
     // One question is still open, so it is still waiting.
     loaded.push(w.shown(&t).runs.remove(0));
     assert_eq!(loaded[2].state, "waiting");
-    w.agents.respond(&w.store, "run", &two, false).unwrap();
+    w.agents
+        .respond(&w.store, "run", &two, Answer::Refuse(None))
+        .unwrap();
     loaded.push(w.shown(&t).runs.remove(0));
     assert_eq!(loaded[3].state, "running");
     assert!(first.join().unwrap() && !second.join().unwrap());
@@ -107,7 +113,14 @@ fn an_answer_reaches_only_its_own_run_and_counts_once() {
     w.running("b", &b);
     let (asks_a, asks_b) = (w.asks("a", "echo a"), w.asks("b", "echo b"));
     let (qa, qb) = (w.question("echo a"), w.question("echo b"));
-    let answer = |run: &str, q: &str, yes| w.agents.respond(&w.store, run, q, yes);
+    let answer = |run: &str, q: &str, yes| {
+        let answer = if yes {
+            Answer::Allow
+        } else {
+            Answer::Refuse(None)
+        };
+        w.agents.respond(&w.store, run, q, answer)
+    };
     assert!(answer("a", &qb, true).is_err());
     assert!(answer("b", &qa, true).is_err());
     answer("b", &qb, false).unwrap();
@@ -150,7 +163,10 @@ fn a_question_ends_with_its_run_and_cannot_be_answered_later() {
             w.end(run, "failed", "none");
             assert!(!asked.join().unwrap());
         }
-        assert!(w.agents.respond(&w.store, run, &request, true).is_err());
+        assert!(w
+            .agents
+            .respond(&w.store, run, &request, Answer::Allow)
+            .is_err());
         let events = w.all_events(run);
         numbered(&events);
         let answers: Vec<_> = events.iter().filter(|e| e["kind"] == "answered").collect();
@@ -161,14 +177,17 @@ fn a_question_ends_with_its_run_and_cannot_be_answered_later() {
         w.shown(&t).runs[0].approvals[0].answer.as_deref(),
         Some("expired")
     );
-    assert!(!w.agents.ask(
-        &w.store,
-        "over",
-        Question {
-            name: "Bash".into(),
-            input: json!({})
-        }
-    ));
+    assert_eq!(
+        w.agents.ask(
+            &w.store,
+            "over",
+            Question {
+                name: "Bash".into(),
+                input: json!({})
+            }
+        ),
+        Answer::Refuse(None)
+    );
 }
 
 #[test]
@@ -179,11 +198,16 @@ fn an_answer_that_cannot_be_saved_is_not_acted_on() {
     let asked = w.asks("run", "rm x");
     let request = w.question("rm x");
     w.sql("CREATE TRIGGER full BEFORE UPDATE ON approvals BEGIN SELECT RAISE(ABORT, 'full'); END");
-    assert!(w.agents.respond(&w.store, "run", &request, true).is_err());
+    assert!(w
+        .agents
+        .respond(&w.store, "run", &request, Answer::Allow)
+        .is_err());
     assert!(!asked.is_finished());
     assert_eq!(w.shown(&t).runs[0].state, "waiting");
     w.sql("DROP TRIGGER full");
-    w.agents.respond(&w.store, "run", &request, true).unwrap();
+    w.agents
+        .respond(&w.store, "run", &request, Answer::Allow)
+        .unwrap();
     assert!(asked.join().unwrap());
 }
 
@@ -269,6 +293,7 @@ fn closing_nagi_starts_nothing_and_frees_whoever_waits() {
             parent_thread_id: None,
             lane: Lane::Build,
             at_once: None,
+            permission: None,
         };
         let now = w.agents.reserve(about, 6)?;
         let count = started.clone();
