@@ -1,6 +1,6 @@
 /** What pages have besides their text: values, templates, days, and the links to them. */
 import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
-import { createSignal } from "solid-js";
+import { createMemo, createRoot, createSignal } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { session, workspace } from "../../lib/app-state";
 import type {
@@ -14,6 +14,7 @@ import type {
   Props,
   PropValue,
 } from "../../lib/contracts";
+import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { sourceId } from "../conversation";
@@ -54,6 +55,8 @@ export const freshId = sourceId;
 /* Properties ------------------------------------------------------------ */
 
 let writing: Promise<unknown> = Promise.resolve();
+// What is still in the queue goes out before Nagi closes.
+onFlush(() => writing);
 /** One after the other, so that of two quick changes the later one stays. */
 function inTurn<T>(work: () => Promise<T>): Promise<T> {
   const done = writing.then(work);
@@ -401,10 +404,17 @@ export async function importFolder(workspaceId: string): Promise<void> {
   }
 }
 
-/** The pages of the open notebook that are not templates, as they are in its list. */
-export const plainPages = () => pages.filter((p) => !isTemplate(p.id));
+/**
+ * The pages of the open notebook that are not templates, as they are in its list. Every row asks
+ * for them, so they are gathered once.
+ */
+export const plainPages = createRoot(() =>
+  createMemo(() => pages.filter((p) => !isTemplate(p.id))),
+);
 /** Those that are. They have a place of their own at the end of the list. */
-export const templatePages = () => pages.filter((p) => isTemplate(p.id));
+export const templatePages = createRoot(() =>
+  createMemo(() => pages.filter((p) => isTemplate(p.id))),
+);
 
 /** Puts a page at a place among those it is listed with. The others may lie between them. */
 export function placePage(note: Note, to: number): Promise<void> {
