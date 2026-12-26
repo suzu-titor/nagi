@@ -1,12 +1,12 @@
 // Users with data of their own. Changing over starts Nagi again as another process, so this
 // follows it through the debugging port of the folder it opens.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, powershell, until } from "./app.mjs";
 import { part } from "./part.mjs";
 
-part("users", async ({ run, docs, step }) => {
+part("users", async ({ run, docs, step, ui }) => {
   let page;
   let shots = 0;
   const invoke = (command, args) =>
@@ -24,13 +24,19 @@ part("users", async ({ run, docs, step }) => {
   const project = (name) => invoke("workspace_open_folder", { path: run.folder(name) });
   const projects = async () => (await invoke("workspace_list")).map((w) => w.name);
   const folder = (id) => (id === "first" ? run.data : join(run.data, "users", id));
+  const env = { NAGI_READY_FILE: join(run.root, "ready") };
   const saved = () => JSON.parse(readFileSync(join(run.data, "users.json"), "utf8"));
 
   /** Waits for the Nagi that follows this one, and turns to it. */
   const follow = async (id, act, first = ".gr") => {
     const gone = page.waitForEvent("close", { timeout: 30_000 });
+    rmSync(env.NAGI_READY_FILE, { force: true });
+    const asked = Date.now();
     await act();
     await gone;
+    // Only then is it sure which browser draws it: the same user can get the same one again.
+    await until(() => existsSync(env.NAGI_READY_FILE), "Nagi to say it is ready", 60_000);
+    console.log(`Nagi was back after ${Date.now() - asked} ms`);
     await until(
       async () => {
         const browser = await connect(join(folder(id), "ui"));
@@ -81,7 +87,7 @@ part("users", async ({ run, docs, step }) => {
   let avery;
   let orchard;
   await step("someone who is alone sees a mark without a name, and nothing asks", async () => {
-    page = (await run.start({ agent: false })).ui;
+    page = (await run.start({ agent: false, env })).ui;
     page.setDefaultTimeout(30_000);
     assert.equal(await button("Users, Me").innerText(), "");
     assert.ok(!existsSync(join(run.data, "users")));
@@ -152,7 +158,7 @@ part("users", async ({ run, docs, step }) => {
     "a damaged list loses nobody, and a link goes to whoever says they are here",
     async () => {
       writeFileSync(join(run.data, "users.json"), "{ damaged");
-      page = (await run.start({ agent: false, args: [docs.guide] })).ui;
+      page = (await run.start({ agent: false, env, args: [docs.guide] })).ui;
       await page.getByRole("heading", { name: "Who is here?" }).waitFor();
       await page.getByText(/list of users was damaged/).waitFor();
       await shot("who-is-here");
@@ -162,10 +168,7 @@ part("users", async ({ run, docs, step }) => {
       await follow(avery, () => page.keyboard.press("Enter"), ".sh");
       const urls = async () => {
         const all = await invoke("workspace_list");
-        const browsing = await invoke("workspace_browsing");
-        const tabs = await Promise.all(
-          [...all, browsing].map((w) => invoke("tab_list", { workspaceId: w.id })),
-        );
+        const tabs = await Promise.all(all.map((w) => invoke("tab_list", { workspaceId: w.id })));
         return tabs.flat().map((t) => t.url);
       };
       await until(async () => (await urls()).includes(docs.guide), "the link in a tab");
@@ -206,6 +209,33 @@ part("users", async ({ run, docs, step }) => {
        $i.Count`,
     ]);
     assert.equal(found, "1");
+  });
+
+  await step("an agent at work is not stopped without a word, and is when told to", async () => {
+    await quit();
+    page = (await run.start({ env })).ui;
+    await page.getByRole("heading", { name: "Who is here?" }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.locator(".gr, .sh").first().waitFor();
+    if (await button("Resume Orchard").count()) await button("Resume Orchard").click();
+    await page.locator(".sh").waitFor();
+    if (!(await ui.composer().isVisible())) await button("Ask Nagi").click();
+    await ui.say("[simulate: slow] When is the harvest?");
+    await ui.stop().waitFor();
+    const toAvery = async () => {
+      await button("More").first().click();
+      await page.getByRole("menuitem", { name: "Me", exact: true }).click();
+      await page.getByRole("menuitemradio", { name: "Avery" }).click();
+      await page.getByRole("dialog", { name: "Switch to Avery now?" }).waitFor();
+    };
+    await toAvery();
+    await shot("busy");
+    await button("Wait").click();
+    await ui.stop().waitFor();
+    assert.equal(saved().current, "first");
+    await toAvery();
+    await follow(avery, () => button("Stop and switch").click(), ".gr, .sh");
+    assert.deepEqual((await projects()).includes("Orchard"), false);
   });
 
   if (page && !page.isClosed()) await quit().catch(() => {});

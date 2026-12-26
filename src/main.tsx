@@ -61,7 +61,8 @@ render(
   document.getElementById("root") as HTMLElement,
 );
 if (list?.repaired)
-  showToast(
-    "The list of users was damaged. Nagi made it again from the folders it found. Check the names in Settings.",
-    { error: true, action: { label: "Show", run: () => openSettings("users") } },
-  );
+  showToast("The list of users was damaged and is repaired. Check the names.", {
+    error: true,
+    // Settings are not there while Nagi asks who is here.
+    action: list.choose ? undefined : { label: "Show", run: () => openSettings("users") },
+  });
