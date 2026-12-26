@@ -464,7 +464,7 @@ in it with the same contents: the database, the `ui` and `pages` profiles of Web
 extensions of a password manager, filter lists, lists and pictures of the start screen, covers,
 samples and agents' copies. `users.rs` picks the folder before anything is opened, and every
 other part takes its path from there. Shared by all are the program and its updates, the
-registration as a browser, and what assistants keep themselves.
+registration as a browser, the speech model of dictation, and what assistants keep themselves.
 
 `users.json` lists the users and who was here last. An id is a UUID made by Nagi; a name never
 becomes a path. At a start the list is made to agree with the folders. When it is damaged, names
