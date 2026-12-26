@@ -3,9 +3,18 @@ import "@fontsource-variable/jetbrains-mono";
 // "standard" carries the optical size axis, so the large greeting gets its display cut.
 import "@fontsource-variable/newsreader/standard.css";
 import "./styles/base.css";
+import { onCleanup, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
 import App from "./App";
-import type { ShellPanes } from "./features/shell";
+import { openSettings } from "./features/settings";
+import { CaptionButtons, type ShellPanes, useWindowFrame } from "./features/shell";
+import { useAppearance } from "./features/themes/appearance";
+import { UserDialogs } from "./features/users/Dialogs";
+import { setUsers, users } from "./features/users/state";
+import { Chooser } from "./features/users/Users";
+import { onFirstPicture } from "./lib/first-picture";
+import { call, on } from "./lib/ipc";
+import { showToast, ToastHost } from "./ui";
 
 // Undefined means the real panes. The mock replaces those that need the native app.
 let panes: Partial<ShellPanes> | undefined;
@@ -19,4 +28,41 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
   panes = mockPanes;
 }
 
-render(() => <App panes={panes} />, document.getElementById("root") as HTMLElement);
+/** Shown instead of the app until someone has said who is here. */
+function Opening() {
+  useAppearance();
+  useWindowFrame();
+  onMount(() => {
+    const closing = on("app:closing", () => void call("app_quit"));
+    onCleanup(() => void closing.then((off) => off()));
+    onFirstPicture(() => void call("user_change", { action: { kind: "asking" } }).catch(() => {}));
+  });
+  return (
+    <>
+      <Chooser />
+      <CaptionButtons />
+      <ToastHost />
+    </>
+  );
+}
+
+// Without the list there is still the app, for the user whose folder is open.
+const list = await call("user_change", { action: { kind: "list" } }).catch(() => undefined);
+setUsers(list);
+render(
+  () => (
+    <>
+      <Show when={!users()?.choose} fallback={<Opening />}>
+        <App panes={panes} />
+      </Show>
+      <UserDialogs />
+    </>
+  ),
+  document.getElementById("root") as HTMLElement,
+);
+if (list?.repaired)
+  showToast("The list of users was damaged and is repaired. Check the names.", {
+    error: true,
+    // Settings are not there while Nagi asks who is here.
+    action: list.choose ? undefined : { label: "Show", run: () => openSettings("users") },
+  });

@@ -107,7 +107,7 @@ async function windowDo(pid, action, out, size) {
   });
 }
 
-async function connect(folder) {
+export async function connect(folder) {
   const file = join(folder, "EBWebView", "DevToolsActivePort");
   const port = () => existsSync(file) && readFileSync(file, "utf8").split("\n")[0];
   await until(
@@ -218,7 +218,7 @@ export async function launch({
     const errors = [];
     ui.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     ui.on("pageerror", (e) => errors.push(String(e)));
-    await ui.waitForSelector(".gr, .sh", { timeout: 45_000 });
+    await ui.waitForSelector(".gr, .sh, .user-chooser", { timeout: 45_000 });
     if (!welcome && (await ui.locator(".wl").count())) {
       await ui.getByRole("button", { name: "Skip setup", exact: true }).click();
       await ui.waitForSelector(".gr:not(.wl)");

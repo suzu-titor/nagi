@@ -1444,12 +1444,8 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                             loaded_if_not_warning,
                         } => {
                             let probe = windows_core::HSTRING::from(SMARTSCREEN_PROBE_JS);
-                            let (h, t, core_probe, course_probe) = (
-                                handle.clone(),
-                                tab.clone(),
-                                s.clone(),
-                                course_done.clone(),
-                            );
+                            let (h, t, core_probe, course_probe) =
+                                (handle.clone(), tab.clone(), s.clone(), course_done.clone());
                             let scheduled = s.ExecuteScript(
                                 &probe,
                                 &ExecuteScriptCompletedHandler::create(Box::new(
@@ -1543,7 +1539,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             })),
             &mut token,
         )?;
-    Ok(())
+        Ok(())
     })
 }
 

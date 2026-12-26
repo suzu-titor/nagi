@@ -14,6 +14,7 @@ import { WritingSettings } from "../notebook/WritingSettings";
 import { LayoutSettings } from "../shell/LayoutSettings";
 import { LookSettings, ThemeSettings } from "../themes";
 import { PageSettings } from "../themes/PageSettings";
+import { UserSettings } from "../users/UserSettings";
 import { Bookmarks } from "./Bookmarks";
 import { Downloads } from "./downloads/DownloadList";
 import { GeneralSettings } from "./General";
@@ -35,6 +36,7 @@ export interface Category {
 
 const ALL: Category[] = [
   { id: "general", label: "General", sections: [GeneralSettings] },
+  { id: "users", label: "Users", sections: [UserSettings] },
   { id: "search", label: "Search", sections: [SearchSettings] },
   {
     id: "appearance",

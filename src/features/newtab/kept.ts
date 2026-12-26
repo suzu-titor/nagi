@@ -62,7 +62,11 @@ export function kept<T extends object>(kind: ListKind, empty: T, repair: (saved:
     timer = setTimeout(() => void flush(), delay);
   };
 
-  onFlush(flush);
+  onFlush(async () => {
+    await flush();
+    // It has been said already. Whoever is about to leave must know as well.
+    if (waiting) throw new Error("Not saved.");
+  });
   /** For tests, which start with an empty machine each time. */
   const forget = () => {
     clearTimeout(timer);

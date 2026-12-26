@@ -96,15 +96,18 @@ impl Drop for Visit {
 /// Opens an address and waits until it is there. The view goes when the result is dropped.
 fn visit(app: &AppHandle, url: Url, near: bool) -> Result<Visit> {
     let id = format!("lookup-{}", new_id());
-    let mut builder = WebviewBuilder::new(&id, WebviewUrl::External("about:blank".parse().unwrap()))
-        .data_directory(app.state::<Store>().1.join("pages"))
-        // These are the same for every page, or the engine refuses to open one next to another.
-        .browser_extensions_enabled(true)
-        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-        .incognito(true)
-        .focused(false)
-        .on_navigation(move |u| u.as_str() == "about:blank" || allowed(u.as_str(), near).is_ok())
-        .on_new_window(|_, _| NewWindowResponse::Deny);
+    let mut builder =
+        WebviewBuilder::new(&id, WebviewUrl::External("about:blank".parse().unwrap()))
+            .data_directory(app.state::<Store>().1.join("pages"))
+            // These are the same for every page, or the engine refuses to open one next to another.
+            .browser_extensions_enabled(true)
+            .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+            .incognito(true)
+            .focused(false)
+            .on_navigation(move |u| {
+                u.as_str() == "about:blank" || allowed(u.as_str(), near).is_ok()
+            })
+            .on_new_window(|_, _| NewWindowResponse::Deny);
     if let Some(args) = pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
