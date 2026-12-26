@@ -1,0 +1,11 @@
+/* The way to all pages at once, a little apart from the pages themselves. */
+.nb-all {
+  flex: none;
+  margin-bottom: 8px;
+}
+.nb-group {
+  margin: 20px 8px 4px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+}

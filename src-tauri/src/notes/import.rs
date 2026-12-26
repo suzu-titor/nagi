@@ -1,6 +1,6 @@
 //! Brings a folder of Markdown in: an Obsidian vault, or what Notion and other programs export.
 //! It only ever reads the folder. Every folder with pages in it becomes a notebook.
-use super::export::{walk_markup, Markup};
+use super::export::{note_link, walk_markup, Markup};
 use super::linked::{is_day, Choice, Field, FieldKind};
 use super::*;
 use serde_json::{json, Map, Value};
@@ -377,17 +377,8 @@ struct Counts {
 }
 
 fn link_to(page: &Found, words: &str) -> String {
-    let words = if words.trim().is_empty() {
-        &page.title
-    } else {
-        words
-    };
-    // Brackets stay: a title can hold them, and the stored link is read up to `](nagi:note/`.
-    let clean: String = words
-        .chars()
-        .map(|c| if c == '\n' { ' ' } else { c })
-        .collect();
-    format!("[{}](nagi:note/{})", clean.trim(), page.id)
+    let own = !words.trim().is_empty() && words.trim() != page.title.trim();
+    note_link(&page.id, if own { words } else { &page.title }, own)
 }
 
 /// `[words](target)` or `[words](<target>)`. Words may hold brackets; a target may hold `)`.

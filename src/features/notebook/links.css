@@ -1,0 +1,92 @@
+/* Who speaks of this page. It ends the page as the sources do, and reads quieter than the text. */
+.nb-links {
+  margin-top: 40px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.nb-sources + .nb-links {
+  margin-top: 20px;
+}
+.nb-links h2 {
+  margin: 0;
+  font-size: var(--text-m);
+  font-weight: 600;
+  line-height: 30px;
+}
+.nb-links ul {
+  margin: 4px 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.nb-links li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+/* Its words start on the page's text line, and its tone reaches a little past it. */
+.nb-from-page {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin-inline: -10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  text-align: left;
+}
+/* Beside a button it ends where the button's own room begins. */
+.nb-from-page:not(:last-child) {
+  margin-right: 0;
+}
+.nb-from-page:hover {
+  background: var(--hover);
+}
+.nb-from-page:active {
+  background: var(--press);
+}
+.nb-from-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.nb-from-title b {
+  min-width: 0;
+  font: 500 var(--serif-s) / 1.35 var(--font-serif);
+  overflow-wrap: anywhere;
+}
+.nb-from-title small {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-from-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+/* The words themselves are only a little nearer than the line around them. */
+.nb-from-line mark {
+  background: none;
+  color: var(--ink);
+}
+.nb-link-to {
+  flex: none;
+  margin-top: 2px;
+  font-size: var(--text-m);
+}
+.nb-count {
+  color: var(--ink-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}

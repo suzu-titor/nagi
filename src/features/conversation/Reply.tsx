@@ -1,8 +1,11 @@
 import { createEffect, createMemo, createSignal, For, Index, Show } from "solid-js";
+import { saveSession, setSession } from "../../lib/app-state";
 import type { AgentApproval, AgentRun, ApprovalAnswer } from "../../lib/contracts";
-import { Icon } from "../../ui";
+import { Icon, showToast } from "../../ui";
 import { MarkdownText } from "../markdown";
+import { cardOf, showTag } from "../notebook/cards";
 import { siteName, when } from "../shell/sites";
+import { showNotebook } from "../shell/view";
 import { type Citation, runCitations } from "./citations";
 import { reveal, stopReveal } from "./reveal";
 import { parts, stepWords, type Tool, workSummary } from "./steps";
@@ -151,6 +154,19 @@ function Sources(props: {
   );
 }
 
+/** A page or a tag that a reply names, in the notebook beside it. */
+const openNote = (id: string) => {
+  const page = cardOf(id);
+  if (!page) return showToast("That page is not in this project any more.");
+  setSession({ openNotebookId: page.notebookId, openNoteId: id });
+  saveSession();
+  showNotebook();
+};
+const openTag = (name: string) => {
+  showTag(name);
+  showNotebook();
+};
+
 /** What came back: text, the steps taken, and the passages the text points to. */
 export function Reply(props: { run: AgentRun; onOpenUrl: (url: string) => void }) {
   const cited = createMemo(() => runCitations(props.run, replyText(props.run)));
@@ -228,6 +244,9 @@ export function Reply(props: { run: AgentRun; onOpenUrl: (url: string) => void }
               class="cv-text"
               source={textOf(i)}
               onOpenUrl={props.onOpenUrl}
+              titleOf={(id) => cardOf(id)?.title.trim()}
+              onOpenNote={openNote}
+              onOpenTag={openTag}
               cite={lookup}
               onCite={goTo}
             />

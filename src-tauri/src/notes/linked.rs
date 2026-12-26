@@ -168,9 +168,9 @@ fn read_body(body: &str) -> Read {
             count_tasks(text, &mut out.tasks);
         }
         Markup::NoteLink => {
-            if let Some((_, id)) = parse_note_link(text) {
-                if !out.links.iter().any(|l| l == id) {
-                    out.links.push(id.into());
+            if let Some(link) = parse_note_link(text) {
+                if !out.links.iter().any(|l| l == link.id) {
+                    out.links.push(link.id.into());
                 }
             }
         }
@@ -254,12 +254,9 @@ fn find_words_ascii(text: &str, words: &str) -> Option<(usize, usize)> {
     }
     let mut i = 0;
     while i + needle.len() <= hay.len() {
-        let Some(skip) = hay[i..]
+        let skip = hay[i..]
             .iter()
-            .position(|b| b.eq_ignore_ascii_case(&needle[0]))
-        else {
-            return None;
-        };
+            .position(|b| b.eq_ignore_ascii_case(&needle[0]))?;
         i += skip;
         if i + needle.len() > hay.len() {
             return None;
@@ -317,6 +314,38 @@ fn find_words(text: &str, words: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// Whether words are part of an address, an ordinary link or a tag, where a link of their own
+/// would break what is there.
+fn is_taken(text: &str, at: usize, end: usize) -> bool {
+    let before = text[..at].rsplit('\n').next().unwrap_or("");
+    let after = text[end..].split('\n').next().unwrap_or("");
+    let word = before
+        .rsplit(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .unwrap_or("");
+    let label = before.rfind('[') > before.rfind(']')
+        && after
+            .split_once(']')
+            .is_some_and(|(_, rest)| rest.starts_with(['(', ']']));
+    let target = before
+        .rfind("](")
+        .is_some_and(|open| !before[open..].contains(')'));
+    word.contains("://") || word.starts_with('#') || label || target
+}
+
+/// The first place with the words where they can become a link.
+fn find_free_words(text: &str, words: &str) -> Option<(usize, usize)> {
+    let mut from = 0;
+    while let Some((at, end)) = find_words(&text[from..], words) {
+        let (at, end) = (from + at, from + end);
+        if !is_taken(text, at, end) {
+            return Some((at, end));
+        }
+        from = end;
+    }
+    None
+}
+
 fn in_utf16(text: &str) -> usize {
     text.encode_utf16().count()
 }
@@ -351,28 +380,27 @@ pub fn mentions(store: &Store, workspace_id: &str, id: &str) -> Result<Vec<Menti
     let name = page.title.trim();
     let look_for_name = char_len(name) >= LEAST_TITLE;
     let live = live_notebooks(&conn, workspace_id)?;
+    // Sorting 3 KB bodies in SQLite is the slow part; order them after they are read.
     let mut ask = conn.prepare(
         "SELECT id, notebook_id, title, body, updated_at
-         FROM notes WHERE workspace_id = ?1 AND deleted_at IS NULL
-         ORDER BY updated_at DESC, id DESC",
+         FROM notes WHERE workspace_id = ?1 AND deleted_at IS NULL",
     )?;
-    let notes = ask
+    let mut notes = ask
         .query_map([workspace_id], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let notes: Vec<_> = notes
-        .into_iter()
-        .filter(|(_, notebook_id, _, _)| live.contains(notebook_id))
-        .collect();
+    notes.retain(|(_, notebook_id, _, _, _)| live.contains(notebook_id));
+    notes.sort_by(|a, b| b.4.cmp(&a.4).then(b.0.cmp(&a.0)));
     let mut linked = Vec::new();
     let mut named = Vec::new();
-    for (note_id, notebook_id, title, body) in notes {
+    for (note_id, notebook_id, title, body, _) in notes {
         if note_id == id {
             continue;
         }
@@ -387,12 +415,12 @@ pub fn mentions(store: &Store, workspace_id: &str, id: &str) -> Result<Vec<Menti
             let at = text.as_ptr() as usize - start;
             match kind {
                 Markup::NoteLink if link.is_none() => {
-                    if parse_note_link(text).is_some_and(|(_, to)| to == id) {
+                    if parse_note_link(text).is_some_and(|to| to.id == id) {
                         link = Some((at, text.into()));
                     }
                 }
                 Markup::Text if words.is_none() && look_for_name => {
-                    words = find_words(text, name).map(|(a, b)| (at + a, text[a..b].into()));
+                    words = find_free_words(text, name).map(|(a, b)| (at + a, text[a..b].into()));
                 }
                 _ => {}
             }

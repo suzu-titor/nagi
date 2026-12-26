@@ -138,7 +138,7 @@ fn links_in_code_and_a_page_that_links_to_itself() {
         tide.id
     );
     let notes = page(&store, "Notes", &body);
-    assert_eq!(card(&store, &notes.id).links, [tide.id.clone()]);
+    assert_eq!(card(&store, &notes.id).links, [tide.id.as_str()]);
 
     update(
         &store,
@@ -149,7 +149,7 @@ fn links_in_code_and_a_page_that_links_to_itself() {
         vec![],
     )
     .unwrap();
-    assert_eq!(card(&store, &tide.id).links, [tide.id.clone()]);
+    assert_eq!(card(&store, &tide.id).links, [tide.id.as_str()]);
     let found = mentions(&store, "w", &tide.id).unwrap();
     assert!(found.iter().all(|m| m.note_id != tide.id));
     assert_eq!(found.iter().filter(|m| m.linked).count(), 1);
@@ -211,6 +211,11 @@ See [[folder/Page]] in `[[My Page]]`.\n\
     assert!(
         from.body.contains("[up](nagi:note/") && !from.body.contains("[up](<Plan (one).md>)"),
         "a markdown link whose name has parentheses: {}",
+        from.body
+    );
+    assert!(
+        from.body.contains("\"own\""),
+        "chosen words are kept with own: {}",
         from.body
     );
     assert!(
@@ -388,14 +393,13 @@ fn a_read_only_folder_still_imports() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     write(root, "Page.md", "Hello.");
-    let mut perms = fs::metadata(root).unwrap().permissions();
+    let before = fs::metadata(root).unwrap().permissions();
+    let mut perms = before.clone();
     perms.set_readonly(true);
     fs::set_permissions(root, perms).unwrap();
     let store = project();
     let got = import(&store, "w", root.to_str().unwrap());
-    let mut perms = fs::metadata(root).unwrap().permissions();
-    perms.set_readonly(false);
-    fs::set_permissions(root, perms).unwrap();
+    fs::set_permissions(root, before).unwrap();
     let got = got.unwrap();
     assert_eq!(got.pages, 1);
 }
@@ -460,7 +464,10 @@ fn export_then_import_gives_the_same_pages_back() {
     let b = page(
         &store,
         "Second",
-        &format!("[{}](nagi:note/{})\n", a.title, a.id),
+        &format!(
+            "[{0}](nagi:note/{1}), [kept words](nagi:note/{1} \"own\")\n",
+            a.title, a.id
+        ),
     );
     let fields = vec![
         Field {
@@ -497,12 +504,17 @@ fn export_then_import_gives_the_same_pages_back() {
     export(&store, "w", None, to, ExportSources::None).unwrap();
     let fresh = project();
     let got = import(&fresh, "w", to).unwrap();
-    assert_eq!((got.pages, got.links), (2, 1));
+    assert_eq!((got.pages, got.links), (2, 2));
     let plan = body_of(&fresh, r#"Plan [one] "two""#);
     let second = body_of(&fresh, "Second");
     assert!(
         second.body.contains(&format!("nagi:note/{}", plan.id)),
         "{}",
+        second.body
+    );
+    assert!(
+        second.body.contains("[kept words](nagi:note/") && second.body.contains("\"own\""),
+        "chosen words survive export and import: {}",
         second.body
     );
     let books = notebook_list_all(&fresh, "w").unwrap();
@@ -663,12 +675,93 @@ fn fill_pages(store: &Store, n: usize, body: &str) -> String {
 }
 
 #[test]
+fn chosen_words_stay_when_the_page_is_renamed() {
+    let store = project();
+    let tide = page(&store, "High tide", "");
+    let notes = page(
+        &store,
+        "Notes",
+        &format!(
+            "[High tide](nagi:note/{0}), [the harbour](nagi:note/{0} \"own\"), [say \"hello\"](nagi:note/{0} \"own\")",
+            tide.id
+        ),
+    );
+    update(&store, "w", &tide.id, "Low tide", "", vec![]).unwrap();
+    assert_eq!(card(&store, &notes.id).links, [tide.id.as_str()]);
+    let found = mentions(&store, "w", &tide.id).unwrap();
+    assert!(
+        found.iter().any(|m| m.linked && m.note_id == notes.id),
+        "{found:?}"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    export(
+        &store,
+        "w",
+        None,
+        dir.path().to_str().unwrap(),
+        ExportSources::None,
+    )
+    .unwrap();
+    let written = fs::read_to_string(dir.path().join("Notes").join("Notes.md")).unwrap();
+    assert!(
+        written.contains("[Low tide](<Low%20tide.md>)")
+            || written.contains("[Low tide](<Low tide.md>)"),
+        "plain links take the current title: {written}"
+    );
+    assert!(
+        written.contains("[the harbour](") && written.contains("[say \"hello\"]("),
+        "chosen words stay on export: {written}"
+    );
+}
+
+#[test]
+fn own_links_with_odd_titles_quotes_and_brackets_round_trip() {
+    let store = project();
+    let odd = page(&store, r#"Plan [one] "two" \ $x"#, "Target.");
+    page(
+        &store,
+        "From",
+        &format!(
+            "[keep [these] \"words\"](nagi:note/{0} \"own\") and [Plan](nagi:note/{0})\n",
+            odd.id
+        ),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let to = dir.path().to_str().unwrap();
+    export(&store, "w", None, to, ExportSources::None).unwrap();
+    let fresh = project();
+    let got = import(&fresh, "w", to).unwrap();
+    assert_eq!(got.pages, 2);
+    let target = body_of(&fresh, r#"Plan [one] "two" \ $x"#);
+    let from = body_of(&fresh, "From");
+    assert!(
+        from.body.contains(&format!("nagi:note/{}", target.id)),
+        "{}",
+        from.body
+    );
+    assert!(
+        from.body.contains("\"own\""),
+        "the chosen words stay marked: {}",
+        from.body
+    );
+    assert!(
+        from.body.contains("keep") && from.body.contains("words"),
+        "{}",
+        from.body
+    );
+}
+
+#[test]
 fn cards_and_mentions_of_five_thousand_pages_are_quick() {
     let store = project();
     // About 3 KB of ordinary page text, with a heading and a task.
     let body = format!("# Notes\n- [ ] keep\n{}", "word ".repeat(610));
     assert!(body.len() >= 3_000);
     let id = fill_pages(&store, 5_000, &body);
+    // Warm the store the way a save would find it.
+    let _ = cards(&store, "w").unwrap();
+    let _ = mentions(&store, "w", &id).unwrap();
     let t = Instant::now();
     let all = cards(&store, "w").unwrap();
     let cards_ms = t.elapsed().as_millis();

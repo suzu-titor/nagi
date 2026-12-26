@@ -2,13 +2,23 @@
  * The command palette, one short list per subject. To add commands, write a
  * function that returns them and put it in `shellCommands`.
  */
-import { runtime, session, workspaces } from "../../lib/app-state";
+import { runtime, session, workspace, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
 import type { Command } from "../../ui";
 import { addAnApp, apps, openApp, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { conversation, openThread } from "../conversation";
+import {
+  addPage,
+  cards,
+  cardsProject,
+  loadedProject,
+  nameOf,
+  notebooks,
+  openPage,
+  openToday,
+} from "../notebook";
 import { managerName, openManager } from "../passwords/manager";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
@@ -22,7 +32,15 @@ import { keysOf, type ShortcutId } from "./shortcuts";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
-import { arrangement, closeTool, openTool, setNarrowPane, setPanelOpen, showPanel } from "./view";
+import {
+  arrangement,
+  closeTool,
+  openTool,
+  setNarrowPane,
+  setPanelOpen,
+  showNotebook,
+  showPanel,
+} from "./view";
 import { isBrowsing } from "./workspaces";
 import { inYouTime, toggleYouTime } from "./you-time";
 
@@ -136,6 +154,47 @@ const surfaceCommands: Source = (shell) => {
   });
 };
 
+/** Shows the notebook once what was asked for is on its way there. */
+const inNotebook = (work: Promise<boolean>) =>
+  void work.then((opened) => {
+    if (opened) showNotebook();
+  });
+
+const notebookCommands: Source = () => [
+  action("today", "Today's page", () => inNotebook(openToday()), {
+    icon: "notebook",
+    detail: "Notebook",
+  }),
+  action("new-page", "New page", () => inNotebook(addPage(session.openNotebookId)), {
+    icon: "plus",
+    detail: "Notebook",
+  }),
+];
+
+/** The pages of the project by title. Last in the list, so a command with the same name wins. */
+const notePageCommands: Source = () => {
+  const id = workspace()?.id;
+  if (!id || cardsProject() !== id) return [];
+  const books = new Map(
+    loadedProject() === id ? notebooks.map((b) => [b.id, nameOf(b)] as const) : [],
+  );
+  return cards.flatMap((card) =>
+    card.template
+      ? []
+      : {
+          id: card.id,
+          group: "Notebook pages",
+          label: nameOf(card),
+          detail: books.get(card.notebookId),
+          icon: "notebook" as const,
+          run: () => {
+            openPage(card.notebookId, card.id);
+            showNotebook();
+          },
+        },
+  );
+};
+
 const conversationCommands: Source = (shell) => [
   action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: keysOf("ask") }),
   ...(shell.building()
@@ -246,10 +305,12 @@ export function shellCommands(shell: ShellController): Command[] {
     tabCommands,
     pageCommands,
     surfaceCommands,
+    notebookCommands,
     conversationCommands,
     appCommands,
     layoutCommands,
     projectCommands,
     bookmarkCommands,
+    notePageCommands,
   ].flatMap((source) => source(shell));
 }

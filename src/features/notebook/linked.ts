@@ -1,7 +1,8 @@
 /** What pages have besides their text: values, templates, days, and the links to them. */
 import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
+import { createMemo, createRoot, createSignal } from "solid-js";
 import { unwrap } from "solid-js/store";
-import { workspace } from "../../lib/app-state";
+import { session, workspace } from "../../lib/app-state";
 import type {
   Arrangement,
   Choice,
@@ -10,23 +11,31 @@ import type {
   Note,
   Notebook,
   PageCard,
+  Props,
   PropValue,
 } from "../../lib/contracts";
-import { call } from "../../lib/ipc";
+import { onFlush } from "../../lib/flush";
+import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { sourceId } from "../conversation";
-import { cards, isTemplate, loadCards, setCards } from "./cards";
-import { pageLink } from "./cite";
+import { cardOf, cards, cardsProject, isTemplate, loadCards, setCards, whileSaving } from "./cards";
+import { citedIn, pageLink } from "./cite";
+import { MAX_TITLE_CHARS } from "./limits";
 import {
   createPage,
   editPage,
   flushPages,
+  isSaved,
+  loadedNotebook,
+  loadedProject,
   loadNotebooks,
   loadPages,
+  movePage,
   nameOf,
   notebooks,
   openPage,
   pages,
+  saveProblem,
   setNotebooks,
   tell,
   withLatest,
@@ -37,7 +46,7 @@ export const ALL_PAGES = "all";
 
 /** What a page is called now. Undefined when the project has no such page. */
 export function titleOf(id: string): string | undefined {
-  const page = pages.find((p) => p.id === id) ?? cards.find((c) => c.id === id);
+  const page = pages.find((p) => p.id === id) ?? cardOf(id);
   return page && nameOf(page);
 }
 
@@ -45,34 +54,70 @@ export const freshId = sourceId;
 
 /* Properties ------------------------------------------------------------ */
 
+let writing: Promise<unknown> = Promise.resolve();
+// What is still in the queue goes out before Nagi closes.
+onFlush(() => writing);
+/** One after the other, so that of two quick changes the later one stays. */
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const done = writing.then(work);
+  writing = done.catch(() => {});
+  return done;
+}
+
+/** Shows a value, or none, and returns the one that was there. */
+function showProp(id: string, fieldId: string, value: PropValue | null): PropValue | null {
+  const { [fieldId]: before = null, ...rest } = unwrap(cardOf(id)?.props) ?? {};
+  const props = value === null ? rest : { ...rest, [fieldId]: value };
+  // The whole card, because a store would merge the values and keep one that was taken away.
+  setCards(
+    (c) => c.id === id,
+    (c) => ({ ...c, props }),
+  );
+  return before;
+}
+
+async function saveProp(
+  workspaceId: string,
+  id: string,
+  fieldId: string,
+  value: PropValue | null,
+): Promise<void> {
+  // Seen at once. It is taken back when it cannot be kept, unless there is a newer one.
+  const before = showProp(id, fieldId, value);
+  try {
+    await whileSaving(() =>
+      inTurn(() => call("note_set_prop", { workspaceId, id, fieldId, value })),
+    );
+  } catch (cause) {
+    const now = unwrap(cardOf(id)?.props)?.[fieldId] ?? null;
+    if (now === value) showProp(id, fieldId, before);
+    tell(cause, "The value could not be saved.");
+    void loadCards(workspaceId);
+  }
+}
+
 export async function setProp(
   card: Pick<PageCard, "id">,
   fieldId: string,
   value: PropValue | null,
 ): Promise<void> {
-  const workspaceId = workspace()?.id;
-  if (!workspaceId) return;
-  const before = unwrap(cards.find((c) => c.id === card.id)?.props) ?? {};
-  const { [fieldId]: _, ...rest } = before;
-  const show = (props: PageCard["props"]) =>
-    setCards(
-      (c) => c.id === card.id,
-      (c) => ({ ...c, props }),
-    );
-  // Seen at once. The place it came from takes it back when it cannot be kept.
-  show(value === null ? rest : { ...rest, [fieldId]: value });
-  try {
-    await call("note_set_prop", { workspaceId, id: card.id, fieldId, value });
-  } catch (cause) {
-    show(before);
-    tell(cause, "The value could not be saved.");
-  }
+  const workspaceId = cardsProject() ?? workspace()?.id;
+  if (workspaceId) await saveProp(workspaceId, card.id, fieldId, value);
 }
+
+/** Gives a page that was just made the values another one had. */
+async function giveProps(made: Note, values: Props): Promise<void> {
+  const all = Object.entries(values);
+  if (!all.length) return;
+  await loadCards(made.workspaceId);
+  for (const [field, value] of all) await saveProp(made.workspaceId, made.id, field, value);
+}
+const propsOf = (id: string): Props => ({ ...unwrap(cardOf(id)?.props) });
 
 export async function setFields(book: Notebook, fields: Field[]): Promise<boolean> {
   try {
     const { workspaceId, id } = book;
-    const saved = await call("notebook_set_fields", { workspaceId, id, fields });
+    const saved = await inTurn(() => call("notebook_set_fields", { workspaceId, id, fields }));
     setNotebooks((b) => b.id === id, saved);
     return true;
   } catch (cause) {
@@ -86,7 +131,9 @@ export async function arrange(book: Notebook, change: Arrangement): Promise<void
   const arrangement = { ...unwrap(book.arrangement), ...change };
   setNotebooks((b) => b.id === id, "arrangement", arrangement);
   // Only how it looks. Next time it is as it was before.
-  await call("notebook_set_arrangement", { workspaceId, id, arrangement }).catch(() => {});
+  await inTurn(() => call("notebook_set_arrangement", { workspaceId, id, arrangement })).catch(
+    () => {},
+  );
 }
 
 const option = (name: string, color: Choice["color"]): Choice => ({ id: freshId(), name, color });
@@ -120,7 +167,9 @@ export const dayKey = (date = new Date()) =>
 /** A day as it was written down, without a time zone moving it. */
 export function dayFrom(key: string): Date | null {
   const [, y, m, d] = /^(\d{4})-(\d\d)-(\d\d)$/.exec(key) ?? [];
-  return y ? new Date(Number(y), Number(m) - 1, Number(d)) : null;
+  const date = new Date(Number(y), Number(m) - 1, Number(d));
+  // There is no 31 February.
+  return y && dayKey(date) === key ? date : null;
 }
 export const longDay = (date = new Date()) =>
   date.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -151,17 +200,24 @@ export function filled(text: string, title: string, now = new Date()): string {
   });
 }
 
-/** The text of a template, or nothing when it is gone. */
-export async function templateText(
+/** A page with its text as it reads now, from any notebook. */
+async function pageNow(
   workspaceId: string,
   notebookId: string,
   id: string,
-): Promise<string> {
+): Promise<Note | undefined> {
   await flushPages(id);
   const all = await call("note_list", { workspaceId, notebookId });
   const found = all.find((p) => p.id === id);
-  return found ? withLatest(found).body : "";
+  return found && withLatest(found);
 }
+
+/** The text of a template, or nothing when it is gone. */
+export const templateText = async (
+  workspaceId: string,
+  notebookId: string,
+  id: string,
+): Promise<string> => (await pageNow(workspaceId, notebookId, id))?.body ?? "";
 
 export const templatesIn = (notebookId: string) =>
   cards.filter((c) => c.template && c.notebookId === notebookId);
@@ -173,41 +229,84 @@ export async function newPage(
   title = "",
 ): Promise<Note> {
   const { workspaceId, id: notebookId } = book;
-  const text = from ? await templateText(workspaceId, notebookId, from.id) : "";
-  const made = await createPage({ workspaceId, notebookId, title, body: filled(text, title) });
-  if (!from) return made;
-  await loadCards(workspaceId);
-  for (const [field, value] of Object.entries(unwrap(from.props))) {
-    await setProp(made, field, value);
+  const values = from ? propsOf(from.id) : {};
+  const template = from && (await pageNow(workspaceId, notebookId, from.id));
+  if (from && !template) {
+    throw new AppError("not_found", "That template is not in this notebook any more.");
   }
+  const made = await createPage({
+    ...{ workspaceId, notebookId, title },
+    body: filled(template?.body ?? "", title),
+    sources: template ? citedIn(template.body, template.sources) : [],
+  });
+  await giveProps(made, values);
   return made;
 }
 
+/** A page that was just made. Its title gets the keyboard when it comes up. */
+export const [freshPage, setFreshPage] = createSignal<string | null>(null);
+
+/**
+ * Makes a page and opens it. Without a notebook it goes into the one that changed last.
+ * When the person has gone somewhere else meanwhile, it waits in its notebook.
+ */
+export async function addPage(
+  notebookId: string | null,
+  from: PageCard | null = null,
+): Promise<boolean> {
+  const workspaceId = workspace()?.id;
+  if (!workspaceId) return false;
+  const here = session.openNotebookId;
+  try {
+    const book = notebooks.find((b) => b.id === notebookId);
+    const made = await (book
+      ? newPage(book, from)
+      : createPage({ workspaceId, notebookId, title: "" }));
+    if (workspace()?.id !== workspaceId || session.openNotebookId !== here) return false;
+    setFreshPage(made.id);
+    openPage(made.notebookId, made.id);
+    return true;
+  } catch (cause) {
+    tell(cause, "The page could not be made.");
+    return false;
+  }
+}
+
+const COPY = " (copy)";
 export async function duplicatePage(note: Note): Promise<void> {
-  const { workspaceId, notebookId } = note;
+  const { workspaceId, notebookId, id } = note;
+  const here = session.openNoteId;
+  const values = propsOf(id);
+  const template = isTemplate(id);
   try {
     const { body, sources } = withLatest(unwrap(note));
+    const title = [...nameOf(note)].slice(0, MAX_TITLE_CHARS - COPY.length).join("") + COPY;
     const made = await createPage({
-      workspaceId,
-      notebookId,
-      title: `${nameOf(note)} (copy)`,
-      body,
+      ...{ workspaceId, notebookId, title, body },
       sources: sources.map((s) => ({ ...s })),
     });
-    const values = unwrap(cards.find((c) => c.id === note.id)?.props) ?? {};
-    await loadCards(workspaceId);
-    for (const [field, value] of Object.entries(values)) await setProp(made, field, value);
-    openPage(notebookId, made.id);
+    if (template) await call("note_set_template", { workspaceId, id: made.id, template });
+    await giveProps(made, values);
+    if (template) await loadCards(workspaceId);
+    // It belongs right below the page it came from.
+    const at = pages.findIndex((p) => p.id === id);
+    if (at >= 0) await movePage(made, notebookId, at + 1);
+    if (workspace()?.id === workspaceId && session.openNoteId === here) {
+      openPage(notebookId, made.id);
+    }
   } catch (cause) {
     tell(cause, "The page could not be copied.");
   }
 }
 
-/** Opens the page of today, and makes it on the first look. */
-export async function openToday(): Promise<void> {
+/** Opens the page of today, and makes it on the first look. False when it is not on screen. */
+export async function openToday(): Promise<boolean> {
   const workspaceId = workspace()?.id;
-  if (!workspaceId) return;
+  if (!workspaceId) return false;
   try {
+    // A new day starts from the template of its notebook, which has to be known.
+    if (loadedProject() !== workspaceId) await loadNotebooks(workspaceId);
+    if (cardsProject() !== workspaceId) await loadCards(workspaceId);
     const now = new Date();
     const title = longDay(now);
     const book = notebooks.find((b) => b.daily);
@@ -219,15 +318,19 @@ export async function openToday(): Promise<void> {
       title,
       body: filled(body, title, now),
     });
-    if (workspace()?.id !== workspaceId) return;
+    if (workspace()?.id !== workspaceId) return false;
     await loadNotebooks(workspaceId);
-    // The notebook may be open without the page that was just made.
-    if (pages.length && pages[0]?.notebookId === page.notebookId) {
-      await loadPages(workspaceId, page.notebookId);
+    // The notebook may be open, or on its way, without the page that was just made.
+    const { notebookId } = page;
+    if (loadedNotebook() === notebookId || session.openNotebookId === notebookId) {
+      await loadPages(workspaceId, notebookId);
     }
-    openPage(page.notebookId, page.id);
+    if (workspace()?.id !== workspaceId) return false;
+    openPage(notebookId, page.id);
+    return true;
   } catch (cause) {
     tell(cause, "Today's page could not be opened.");
+    return false;
   }
 }
 
@@ -240,19 +343,22 @@ export const mentionsOf = (note: Pick<Note, "id" | "workspaceId">): Promise<Ment
 export async function linkMention(mention: Mention, note: Note): Promise<boolean> {
   const { workspaceId } = note;
   try {
-    await flushPages(mention.noteId);
-    const all = await call("note_list", { workspaceId, notebookId: mention.notebookId });
-    const found = all.find((p) => p.id === mention.noteId);
-    const page = found && withLatest(found);
+    const page = await pageNow(workspaceId, mention.notebookId, mention.noteId);
     const end = mention.at + mention.text.length;
     if (page?.body.slice(mention.at, end) !== mention.text) {
       showToast("That page has changed meanwhile. Look again.");
       return false;
     }
-    const link = pageLink(mention.text, note.id);
+    // The words of the sentence stay, also when they are not quite the title.
+    const link = pageLink(mention.text, note.id, mention.text !== nameOf(note));
     const body = page.body.slice(0, mention.at) + link + page.body.slice(end);
     editPage(page, { body });
     await flushPages(page.id);
+    if (!isSaved(page.id)) {
+      const why = saveProblem(page.id) || "The page could not be saved.";
+      showToast(`The link is not saved yet. ${why}`, { error: true });
+      return false;
+    }
     await loadCards(workspaceId);
     return true;
   } catch (cause) {
@@ -266,6 +372,7 @@ export async function linkMention(mention: Mention, note: Note): Promise<boolean
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 export async function importFolder(workspaceId: string): Promise<void> {
+  const here = session.openNotebookId;
   try {
     const directory = await chooseFolder({
       directory: true,
@@ -287,11 +394,36 @@ export async function importFolder(workspaceId: string): Promise<void> {
     showToast([`${parts.filter(Boolean).join(" ")}.`, ...notes].filter(Boolean).join(" "), {
       key: "import",
     });
-    if (got.notebooks === 1 && got.notebookId) openPage(got.notebookId, null);
+    // Only for somebody who still waits for it.
+    const stayed = workspace()?.id === workspaceId && session.openNotebookId === here;
+    if (stayed && got.notebooks === 1 && got.notebookId) openPage(got.notebookId, null);
   } catch (cause) {
-    tell(cause, "The folder could not be brought in.");
+    // Takes the place of the message that it is on its way.
+    const why = cause instanceof AppError ? cause.message : "The folder could not be brought in.";
+    showToast(why, { key: "import", error: true });
   }
 }
 
-/** The pages of a notebook that are not templates, as they are in its list. */
-export const plainPages = () => pages.filter((p) => !isTemplate(p.id));
+/**
+ * The pages of the open notebook that are not templates, as they are in its list. Every row asks
+ * for them, so they are gathered once.
+ */
+export const plainPages = createRoot(() =>
+  createMemo(() => pages.filter((p) => !isTemplate(p.id))),
+);
+/** Those that are. They have a place of their own at the end of the list. */
+export const templatePages = createRoot(() =>
+  createMemo(() => pages.filter((p) => isTemplate(p.id))),
+);
+
+/** Puts a page at a place among those it is listed with. The others may lie between them. */
+export function placePage(note: Note, to: number): Promise<void> {
+  const kind = isTemplate(note.id);
+  const others = pages.filter((p) => p.id !== note.id);
+  const listed = others.filter((p) => isTemplate(p.id) === kind);
+  const next = listed[to];
+  const last = listed.at(-1);
+  if (!next && !last) return Promise.resolve();
+  const at = next ? others.indexOf(next) : others.indexOf(last as Note) + 1;
+  return movePage(note, note.notebookId, at);
+}

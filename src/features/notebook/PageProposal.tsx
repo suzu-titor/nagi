@@ -5,7 +5,9 @@ import { Button } from "../../ui";
 import { isActive, replyText, runById } from "../conversation";
 import { MarkdownText } from "../markdown";
 import { askAgain, asks, providerName, recipient, replyForPage, takeFresh } from "./asks";
+import { showTag } from "./cards";
 import { citedIn, lookup, numbered } from "./cite";
+import { titleOf } from "./linked";
 import { nameOf, tell } from "./pages";
 import { REPLY_TITLES } from "./requests";
 
@@ -159,6 +161,9 @@ export function PageProposal(props: {
           <MarkdownText
             class="nb-text"
             source={original()}
+            titleOf={titleOf}
+            onOpenTag={showTag}
+            onOpenNote={props.onOpenNote}
             onOpenUrl={props.onOpenUrl}
             cite={lookup(numbers(), sources())}
           />
@@ -168,6 +173,8 @@ export function PageProposal(props: {
         <MarkdownText
           class="nb-text"
           source={reply().body}
+          titleOf={titleOf}
+          onOpenTag={showTag}
           onOpenUrl={props.onOpenUrl}
           onOpenNote={props.onOpenNote}
           cite={lookup(numbers(), sources())}
