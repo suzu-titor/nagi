@@ -261,4 +261,17 @@ describe("a message in Browse", () => {
     }
     expect(lights.id).not.toBe(harbour.id);
   });
+
+  it("keeps a started build when its progress card cannot be saved", async () => {
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    core.refuse.handoff_save = "Storage full.";
+    const box = await say("start a build of a tide clock");
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await screen.findByText(/The build started/);
+    expect(core.named("agent_start")).toHaveLength(1);
+    expect(core.named("thread_delete")).toHaveLength(0);
+    expect((box as HTMLTextAreaElement).value).toBe("");
+  });
 });
