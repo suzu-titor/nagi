@@ -5,6 +5,7 @@
  */
 
 import type { AppCommands, AppEvents } from "./commands/apps";
+import type { HandoffCommands } from "./commands/handoffs";
 import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
 import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
@@ -559,6 +560,7 @@ export interface AppErrorShape {
 /** Command name -> [arguments, result]. */
 export interface Commands
   extends AppCommands,
+    HandoffCommands,
     ResearchCommands,
     ThreadCommands,
     NewTabCommands,

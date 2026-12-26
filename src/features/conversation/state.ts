@@ -581,7 +581,7 @@ export function whyNot(p: AgentProvider, mode: RunMode): string | null {
 export const canUse = (p: AgentProvider, mode: RunMode) => whyNot(p, mode) === null;
 
 /** What the settings say questions and builds start with. */
-function usual(mode: RunMode) {
+export function usual(mode: RunMode) {
   const ai = settings()?.ai;
   const [provider, model] =
     mode === "ask" ? [ai?.askProvider, ai?.askModel] : [ai?.buildProvider, ai?.buildModel];
@@ -722,6 +722,28 @@ function clearSent(
   };
   if (shown) setConversation("open", "draft", next);
   queueDraft(id, next);
+}
+
+/**
+ * Takes the message out of the box, because it goes somewhere else. The conversation it was
+ * written in stays, so that what became of it can be shown there.
+ */
+export async function takeMessage(): Promise<{ threadId: string; draft: ThreadDraft }> {
+  const id = await ensureThread();
+  const sent = structuredClone(unwrap(draft()));
+  const { provider, model, effort } = sent;
+  clearSent(id, sent, { provider, model, effort });
+  return { threadId: id, draft: sent };
+}
+/** Puts it back when nothing came of it. What was typed since comes after it. */
+export function returnMessage(id: string, sent: ThreadDraft): void {
+  if (threadId() !== id) {
+    queueDraft(id, sent);
+    return;
+  }
+  const now = draft();
+  const text = [sent.text, now.text].filter((t) => t.trim()).join("\n");
+  patchDraft({ text, attachments: [...sent.attachments, ...now.attachments] });
 }
 
 /** Shows a run that was just started. It runs whether or not this works. */

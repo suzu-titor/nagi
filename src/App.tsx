@@ -32,6 +32,7 @@ import {
 } from "./features/build";
 import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
+import { loadHandoffs } from "./features/handoff/state";
 import {
   keepSelection,
   openPage,
@@ -226,6 +227,8 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   });
   onMount(async () => {
     onCleanup(attachContextMenu());
+    // What was started from conversations only adds to them, so nothing waits for it.
+    void loadHandoffs().catch(() => {});
     const stops = [
       attachBrowserEvents(),
       attachConversationEvents(),

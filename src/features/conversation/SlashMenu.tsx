@@ -63,6 +63,11 @@ function commandsNow(): SlashCommand[] {
       note: "Ask for a plan before any change",
       run: () => patchDraft({ mode: "build", text: PLAN + draft().text }),
     },
+    !building && {
+      name: "research",
+      note: "Look something up on the web and write it up",
+      run: () => patchDraft({ text: `Start a research on ${draft().text.trim() || "this"}` }),
+    },
     {
       name: "model",
       note: "Choose who answers",

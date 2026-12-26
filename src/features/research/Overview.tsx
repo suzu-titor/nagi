@@ -2,6 +2,8 @@ import { createEffect, For, on, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import type { Research, ResearchSource } from "../../lib/commands/research";
 import { Button, Icon, IconButton, openMenu } from "../../ui";
+import { InquiryPart } from "../handoff/HandoffCard";
+import { lastFor } from "../handoff/state";
 import { NotebookCover } from "../notebook/library";
 import {
   createPage,
@@ -150,24 +152,30 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
           </Show>
         </header>
 
+        <Show when={lastFor(r().id)}>
+          {(item) => <InquiryPart item={item()} onOpen={(id) => openSource(id)} />}
+        </Show>
+
         <Show
           when={sources.length > 0}
           fallback={
-            <div class="rs-first">
-              <h2>Collect the first source</h2>
-              <p>
-                Nagi keeps the text as you found it, so you can read, mark and cite it here even
-                when the page changes.
-              </p>
-              <div class="rs-do">
-                <Button icon="search" onClick={() => setAdding("address")}>
-                  Paste an address
-                </Button>
-                <Button icon="rail" onClick={() => setAdding("tabs")}>
-                  Choose open tabs
-                </Button>
+            <Show when={lastFor(r().id)?.state !== "working"}>
+              <div class="rs-first">
+                <h2>Collect the first source</h2>
+                <p>
+                  Nagi keeps the text as you found it, so you can read, mark and cite it here even
+                  when the page changes.
+                </p>
+                <div class="rs-do">
+                  <Button icon="search" onClick={() => setAdding("address")}>
+                    Paste an address
+                  </Button>
+                  <Button icon="rail" onClick={() => setAdding("tabs")}>
+                    Choose open tabs
+                  </Button>
+                </div>
               </div>
-            </div>
+            </Show>
           }
         >
           <section class="rs-part" aria-labelledby="rs-work">

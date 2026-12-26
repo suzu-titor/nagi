@@ -6,11 +6,13 @@
  */
 import { batch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { runtime, session, settings, tabs } from "../../lib/app-state";
-import type { ContextAttachment, Note, PageCapture, Tab } from "../../lib/contracts";
+import type { Handoff } from "../../lib/commands/handoffs";
+import type { ContextAttachment, Note, PageCapture, Tab, Workspace } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
 import { AI, accessFor, hostOf, isPersonal, type SiteAccess } from "../../lib/prefs/ai";
 import { tabTitle } from "../shell/tab-title";
 import { type About, aboutPage, namesPage } from "./about";
+import { handing, usesPage } from "./handing";
 import {
   allRead,
   clearPlaced,
@@ -51,11 +53,15 @@ interface Shell {
   /** Shows another conversation where the person is. */
   openConversation: (thread: { id: string; workspaceId: string }) => void;
   showNote: (note: Note) => void;
+  /** Goes to a research or a build that was started from a conversation. */
+  openHandoff: (item: Handoff) => void;
+  /** Asks whether a project may run things, before anything is built in it. */
+  trust: (project: Workspace) => void;
 }
 const nothing = () => {};
 let links: Shell = {
   ...{ others: () => [], chooseTabs: nothing, continueInBuild: nothing, showNote: nothing },
-  openConversation: nothing,
+  ...{ openConversation: nothing, openHandoff: nothing, trust: nothing },
 };
 /** What only the window around the conversation can do. */
 export const shell = () => links;
@@ -122,6 +128,10 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
   /** What the message would take from the page if it were not taken off. */
   const wanted = createMemo((): Need | null => {
     const { text, mode, attachments } = draft();
+    // A research or a build takes the page as a whole, or not at all.
+    if (handing()) {
+      return usesPage() && here() ? { what: "page", all: false, gist: false, asked: true } : null;
+    }
     const about = aboutPage(text, mode === "build");
     const chosen = attachments.some((a) => !own.has(contextKey(a)) && !(isSource(a) && isHere(a)));
     // "Explain this" beside a note that was just added is about the note.

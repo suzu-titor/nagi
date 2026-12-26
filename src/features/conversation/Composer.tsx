@@ -5,8 +5,10 @@ import { AppError, call } from "../../lib/ipc";
 import { Button, type Command, CommandPalette, Icon, movedOn, openMenu, Segmented } from "../../ui";
 import { hasAttachmentDrag, noteToAttachment, readDroppedAttachment } from "./attachments";
 import { ContextList } from "./ContextList";
+import { HandLine } from "./HandLine";
+import { builder, buildsIn, handing, projects, usesTalk } from "./handing";
 import { lineKey, PageLine } from "./PageLine";
-import { createPage } from "./page";
+import { createPage, shell } from "./page";
 import { readPage } from "./read";
 import { BuildOptions, ProviderPicker } from "./SendOptions";
 import { SlashMenu } from "./SlashMenu";
@@ -153,12 +155,34 @@ export function Composer(props: {
   );
 
   const building = () => draft().mode === "build";
+  /** A build or a research is being started from what was just sent. */
+  const [starting, setStarting] = createSignal(false);
   const using = chosenProvider;
   /** Why Send is off, when the reason is not simply an empty box. */
   const blocked = (): { text: string; action?: { label: string; run: () => void } } | null => {
     const all = providers();
     if (!all) return null;
     const here = workspace();
+    if (handing()?.kind === "build") {
+      const into = buildsIn();
+      if (!into) {
+        return projects().length
+          ? { text: "Choose the project to build in." }
+          : { text: "Building needs a project folder. Open one first, or just ask instead." };
+      }
+      if (!into.trusted) {
+        return {
+          text: `Building can run code from ${into.name}. Trust the project first.`,
+          action: { label: "Review and trust…", run: () => shell().trust(into) },
+        };
+      }
+      const who = builder();
+      if (who && whyNot(who, "build") === null) return null;
+      return {
+        text: who ? (whyNot(who, "build") as string) : unready("build"),
+        action: { label: "Check again", run: () => void loadProviders().catch(() => {}) },
+      };
+    }
     if (building() && !here?.path) {
       return { text: "Building needs a project folder. Open one, or ask a question instead." };
     }
@@ -177,12 +201,18 @@ export function Composer(props: {
     }
     const why = whyNot(p, draft().mode);
     if (why) return { text: why };
-    return turn().problem ? { text: turn().problem as string } : null;
+    return turn().problem && !handing() ? { text: turn().problem as string } : null;
+  };
+  /** For a research it is about what goes along, and the line names who builds. */
+  const stranger = () => {
+    const wish = handing();
+    return !wish || (wish.kind === "research" && usesTalk()) ? newRecipient() : undefined;
   };
   const ready = () =>
-    !!using() &&
+    (!!using() || handing()?.kind === "build") &&
     !blocked() &&
-    !newRecipient() &&
+    !stranger() &&
+    !starting() &&
     draft().text.trim() !== "" &&
     !sending() &&
     !page.sending();
@@ -197,7 +227,13 @@ export function Composer(props: {
     if (!ready() || activeRun()) return;
     // What the page says now goes along, or nothing is sent and its line says why.
     const whole = await page.prepare();
-    if (whole && ready()) await send();
+    if (whole && ready()) {
+      if (handing()) {
+        setStarting(true);
+        const { handOver } = await import("../handoff/start");
+        await handOver().finally(() => setStarting(false));
+      } else await send();
+    }
     // The person may already be writing somewhere else.
     const at = document.activeElement;
     if (!at || at === document.body || root.contains(at)) box.focus();
@@ -337,7 +373,7 @@ export function Composer(props: {
           </p>
         )}
       </Show>
-      <Show when={newRecipient()}>
+      <Show when={stranger()}>
         {(next) => (
           <div class="cv-notice" role="alert">
             <span>
@@ -366,6 +402,7 @@ export function Composer(props: {
           }}
         />
       </Show>
+      <HandLine page={page} onDone={() => box.focus()} />
       <PageLine
         page={page}
         open={open() !== null && open() === lineKey(page)}
@@ -378,19 +415,22 @@ export function Composer(props: {
         }}
       />
       <div class="cv-box">
-        <ContextList
-          onOpenUrl={props.onOpenUrl}
-          exact={exact()}
-          above={lineKey(page)}
-          open={open()}
-          onToggle={toggle}
-        />
+        {/* What goes to a research or a build is in the line above, and shown there once it went. */}
+        <Show when={!handing()}>
+          <ContextList
+            onOpenUrl={props.onOpenUrl}
+            exact={exact()}
+            above={lineKey(page)}
+            open={open()}
+            onToggle={toggle}
+          />
+        </Show>
         <textarea
           ref={box}
           rows={props.compact ? 2 : 3}
           aria-label={building() ? "What should change?" : "Ask a question"}
           placeholder={building() ? "Describe the change" : "Ask a question"}
-          readOnly={page.sending()}
+          readOnly={page.sending() || starting()}
           onInput={(e) => patchDraft({ text: e.currentTarget.value })}
           onBlur={() => setSendNext(false)}
           onKeyDown={(e) => {
@@ -457,7 +497,11 @@ export function Composer(props: {
             </button>
           </span>
         </Show>
-        <Show when={draft().text.trim() || turn().context.length + turn().earlier.length > 0}>
+        <Show
+          when={
+            !handing() && (draft().text.trim() || turn().context.length + turn().earlier.length > 0)
+          }
+        >
           <button
             type="button"
             class="cv-link cv-exact"

@@ -230,6 +230,10 @@ pub fn run() {
             browser::browser_capture_selection,
             browser::browser_read,
             browser::browser_reveal,
+            browser::lookup_search,
+            browser::lookup_read,
+            research::handoff_save,
+            research::handoff_list,
             files::file_list,
             files::file_read,
             files::file_write,
@@ -414,6 +418,7 @@ pub fn run() {
             // Read preferences before any webview exists so hardware acceleration takes effect.
             let initial_prefs = prefs::Prefs::load(&store);
             let _ = history::expire(&store, initial_prefs.privacy.history_days);
+            let _ = research::stop_unfinished(&store);
             let launch_urls = prefs::parse_launch_urls(std::env::args());
             let ui_browser_args = {
                 let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();

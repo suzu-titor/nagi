@@ -778,6 +778,84 @@ unsafe fn add_action_item(
     )?;
     items.InsertValueAtIndex(index, &item)
 }
+/// What became of an address that a research opened.
+pub(super) enum Arrived {
+    Yes,
+    /// The page went on to another one before it was there.
+    Elsewhere,
+    No,
+}
+/// A page nobody sees: it asks nothing, saves nothing and makes no sound.
+pub(super) fn install_lookup(
+    w: &Webview,
+    app: &AppHandle,
+    id: String,
+    arrived: mpsc::Sender<Arrived>,
+) -> Result<()> {
+    let app = app.clone();
+    dispatch(w, move |_, core| unsafe {
+        let settings = core.Settings()?;
+        settings.SetIsWebMessageEnabled(false)?;
+        settings.SetAreHostObjectsAllowed(false)?;
+        settings.SetAreDefaultScriptDialogsEnabled(false)?;
+        core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
+        crate::shield::webview::attach(&core, app, id)?;
+        let mut token = 0;
+        core.cast::<ICoreWebView2_4>()?.add_DownloadStarting(
+            &DownloadStartingEventHandler::create(Box::new(|_, args| {
+                if let Some(a) = args {
+                    a.SetCancel(true)?;
+                    a.SetHandled(true)?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        core.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+                if let Some(a) = args {
+                    a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        core.cast::<ICoreWebView2_18>()?
+            .add_LaunchingExternalUriScheme(
+                &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
+                    if let Some(a) = args {
+                        a.SetCancel(true)?;
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        core.add_NavigationCompleted(
+            &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
+                let (Some(s), Some(a)) = (sender, args) else {
+                    return Ok(());
+                };
+                let mut uri = PWSTR::null();
+                s.Source(&mut uri)?;
+                if web_url(&take_pwstr(uri)).is_err() {
+                    return Ok(());
+                }
+                let mut good = BOOL::default();
+                a.IsSuccess(&mut good)?;
+                let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+                a.WebErrorStatus(&mut status)?;
+                let _ = arrived.send(match (good.as_bool(), status) {
+                    (true, _) => Arrived::Yes,
+                    (_, COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED) => Arrived::Elsewhere,
+                    _ => Arrived::No,
+                });
+                Ok(())
+            })),
+            &mut token,
+        )
+    })
+}
+
 pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) -> Result<()> {
     let browser = app.state::<Browser>();
     let dark = browser.dark.load(Ordering::Relaxed);

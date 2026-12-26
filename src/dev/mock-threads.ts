@@ -15,6 +15,7 @@ import type {
   ThreadDraft,
   ThreadSummary,
 } from "../lib/contracts";
+import { PLAN, REPORT } from "./mock-handoffs";
 import { asContext, capture } from "./mock-pages";
 import { type Handlers, HOUR, id, missing, now, start } from "./mock-tools";
 
@@ -511,11 +512,16 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       const r = begin(args, { mode: "ask", target });
       const label = args.context.find((c) => c.kind === "page" || c.kind === "selection");
       const cite = label && "label" in label ? ` [${label.label}.p${label.blocks.length}]` : "";
+      const looking = args.prompt.includes("only plan the searches")
+        ? PLAN
+        : args.prompt.includes("Nagi searched the web and read") &&
+          REPORT.replace(/S1/g, label && "label" in label ? label.label : "S1");
       play(
         r,
-        target?.action === "brief"
-          ? "**Goal**\nShow the right high water when it falls on midnight.\n\n**What should change**\nCheck the last minute of the day as well as the first.\n\n**Constraints**\nKeep the public functions as they are.\n\n**How to check it**\nA station whose tide turns at midnight lists that time."
-          : `The table only adds up the waves, so the plan should say what it leaves out${cite}. A made-up station that turns at midnight is the case most likely to go wrong, so test that one first.\n\nEverything else in the plan still holds.`,
+        looking ||
+          (target?.action === "brief"
+            ? "**Goal**\nShow the right high water when it falls on midnight.\n\n**What should change**\nCheck the last minute of the day as well as the first.\n\n**Constraints**\nKeep the public functions as they are.\n\n**How to check it**\nA station whose tide turns at midnight lists that time."
+            : `The table only adds up the waves, so the plan should say what it leaves out${cite}. A made-up station that turns at midnight is the case most likely to go wrong, so test that one first.\n\nEverything else in the plan still holds.`),
       );
       changed(args.threadId);
       return r.id;

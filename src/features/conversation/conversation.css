@@ -1075,3 +1075,49 @@ button.cv-page-name:hover {
     border: 1px solid;
   }
 }
+
+/* What Send does when the words ask for a research or a build */
+.cv-hand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  margin: 0 0 4px;
+  padding: 2px 4px 2px var(--hang);
+  border: 0;
+  color: var(--ink);
+  font-size: var(--text-s);
+}
+.cv-hand > .ui-icon {
+  flex: none;
+}
+.cv-hand-said {
+  margin-right: 4px;
+  font-weight: 500;
+}
+.cv-hand-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-s);
+  corner-shape: var(--curve);
+  color: var(--ink-3);
+}
+.cv-hand-part:is([aria-pressed="true"], [aria-haspopup]) {
+  background: var(--track);
+  color: var(--ink);
+}
+.cv-hand-part:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.cv-hand-part:active {
+  background: var(--press);
+}
+.cv-hand > .cv-hand-not {
+  margin-left: auto;
+  padding: 0 4px;
+}
