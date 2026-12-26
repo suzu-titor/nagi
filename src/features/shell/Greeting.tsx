@@ -4,6 +4,7 @@ import type { Bookmark, Note, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu, showToast } from "../../ui";
 import { Offer, Sky, Sprig, underSky, useSky, wearSky } from "../sky";
+import { UserMark } from "../users/Users";
 import { Wordmark } from "./Brand";
 import { FullscreenNotice } from "./CaptionButtons";
 import { attempt, createSample, pickFolder, setTrusted } from "./data";
@@ -159,6 +160,7 @@ export function Greeting(props: {
       <div class="gr-page">
         <header class="gr-top">
           <Wordmark height={34} />
+          <UserMark />
           <IconButton
             class="gr-settings"
             icon="settings"

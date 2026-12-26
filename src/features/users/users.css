@@ -1,0 +1,168 @@
+.user-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--selected);
+  color: inherit;
+}
+.user-badge[data-size="large"] {
+  width: 40px;
+  height: 40px;
+}
+.user-badge svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.user-badge[data-size="large"] svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.2;
+}
+
+/* On the start screen, in the window's own bar beside Settings, where the sky is plain. */
+.user-mark {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  position: fixed;
+  z-index: 3;
+  top: calc((var(--toolbar) - 34px) / 2);
+  right: calc(var(--caption-room) + 42px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(240px, 100vw - var(--caption-room) - 60px);
+  height: 34px;
+  padding: 0 4px;
+  border-radius: 17px;
+  color: var(--ink);
+  transition: background-color var(--t-hover);
+}
+.user-mark:has(span + span) {
+  padding-right: 12px;
+}
+.user-mark:is(:hover, [aria-expanded="true"]) {
+  background: var(--hover);
+}
+.user-mark > span:last-child:not(.user-badge) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.user-row {
+  display: flex;
+  align-items: center;
+  flex: 1 1 120px;
+  gap: 12px;
+}
+.user-row > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.user-form {
+  display: grid;
+  gap: 18px;
+}
+.user-form > label {
+  display: grid;
+  gap: 6px;
+}
+.user-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.user-form legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+.user-form fieldset label {
+  position: relative;
+  border-radius: 50%;
+  color: var(--ink-2);
+}
+.user-form fieldset input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+.user-form fieldset .user-badge {
+  transition: background-color var(--t-hover);
+}
+.user-form fieldset label:hover .user-badge {
+  background: var(--press);
+}
+.user-form :checked + .user-badge {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.user-form fieldset label:hover :checked + .user-badge {
+  background: var(--accent-hover);
+}
+.user-form :focus-visible + .user-badge {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.user-delete {
+  margin-top: 20px;
+  color: var(--ink-3);
+}
+.user-delete .ui-button {
+  margin-left: -10px;
+}
+.user-gone {
+  display: grid;
+  gap: 10px;
+}
+
+/* The names of those who may be here lie on the sky, where the start screen has its buttons. */
+.user-chooser .gr-page {
+  padding-bottom: 48px;
+}
+.user-list {
+  display: grid;
+  gap: 2px;
+  width: min(360px, 100%);
+  margin: 24px -10px 0;
+}
+.user-list button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-m);
+  color: var(--ink);
+  font-size: var(--text-l);
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: background-color var(--t-hover);
+}
+.user-list button > :last-child {
+  min-width: 0;
+}
+.user-list button:hover {
+  background: var(--hover);
+}
+.user-list button:active {
+  background: var(--press);
+}
+.user-chooser [role="status"] {
+  min-height: 20px;
+  margin: 16px 0 0;
+  color: var(--ink-3);
+}
