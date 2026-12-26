@@ -15,6 +15,7 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{CloseHandle, HWND, LPARAM, WPARAM},
+        Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
         System::{
             ProcessStatus::EnumProcesses,
             Registry::*,
@@ -151,7 +152,7 @@ fn same(a: &Path, b: &Path) -> bool {
     a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
 }
 
-/// The windows of this program that can be seen.
+/// The open windows of this program.
 pub fn windows_of(program: &Path) -> Vec<HWND> {
     struct Search<'a>(&'a Path, Vec<HWND>);
     unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
@@ -168,6 +169,17 @@ pub fn windows_of(program: &Path) -> Vec<HWND> {
     let mut search = Search(program, Vec::new());
     let _ = unsafe { EnumWindows(Some(look), LPARAM(&raw mut search as _)) };
     search.1
+}
+
+/// Whether the program has a window that is really on the screen. Nagi keeps its own back until
+/// its first picture is drawn, which only the desktop itself knows of.
+pub fn on_screen(program: &Path) -> bool {
+    windows_of(program).into_iter().any(|window| {
+        let mut back = 0_u32;
+        let size = size_of_val(&back) as u32;
+        let _ = unsafe { DwmGetWindowAttribute(window, DWMWA_CLOAKED, &raw mut back as _, size) };
+        back == 0
+    })
 }
 
 pub fn runs(program: &Path) -> bool {

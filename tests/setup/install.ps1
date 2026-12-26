@@ -80,7 +80,8 @@ Wait-Until 'the installer is done' 120 {
   Save-Screen
   if (-not $installer.HasExited) {
     $now = ([Screen]::Hear($installer.Id, $null) -split "`r?`n")[0]
-    if ($now -ne $script:said) { $script:said = $now; Write-Host "$($clock.ElapsedMilliseconds) ms  $now" }
+    # Nothing is heard from a window that is just closing.
+    if ($now -and $now -ne $script:said) { $script:said = $now; Write-Host "$($clock.ElapsedMilliseconds) ms  $now" }
   }
   $installer.HasExited
 }

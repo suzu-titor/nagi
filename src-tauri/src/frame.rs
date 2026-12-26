@@ -160,6 +160,31 @@ pub fn install(window: &Window) -> tauri::Result<()> {
     Ok(())
 }
 
+/// How long the window waits for its interface before it is seen without one.
+const UNSEEN: std::time::Duration = std::time::Duration::from_secs(6);
+
+/// Opens a window that is not seen until `reveal`, so that nobody meets it empty and white.
+/// To Windows and to WebView2 it is an open window meanwhile, and the interface is drawn.
+pub fn open_unseen(window: &Window) -> tauri::Result<()> {
+    #[cfg(windows)]
+    native::cloak(windows::Win32::Foundation::HWND(window.hwnd()?.0), true);
+    window.show()?;
+    let app = window.app_handle().clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(UNSEEN);
+        reveal(&app);
+    });
+    Ok(())
+}
+
+/// Lets the window be seen. Does nothing to one that already is.
+pub fn reveal(app: &AppHandle) {
+    #[cfg(windows)]
+    if let Some(Ok(hwnd)) = main_window(app).map(|w| w.hwnd()) {
+        native::cloak(windows::Win32::Foundation::HWND(hwnd.0), false);
+    }
+}
+
 fn main_window(app: &AppHandle) -> Option<Window> {
     app.get_window(MAIN_WINDOW)
 }

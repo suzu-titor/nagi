@@ -88,9 +88,11 @@ impl Closing {
 
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 
-/// The interface is on screen. NAGI_READY_FILE lets the measuring script know.
+/// The interface is drawn, and its window can be seen. NAGI_READY_FILE lets the measuring
+/// script know.
 #[tauri::command]
-fn app_ready() {
+fn app_ready(app: AppHandle) {
+    frame::reveal(&app);
     if let Some(file) = std::env::var_os("NAGI_READY_FILE") {
         let _ = std::fs::write(file, STARTED.elapsed().as_millis().to_string());
     }
@@ -443,7 +445,9 @@ pub fn run() {
                 .title("nagi")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(520.0, 420.0)
+                .visible(false)
                 .build()?;
+            frame::open_unseen(&window)?;
             app.manage(Closing::default());
             app.manage(update::Updates::default());
             let app_handle = app.handle().clone();

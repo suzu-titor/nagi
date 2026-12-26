@@ -123,6 +123,16 @@ async function connect(folder) {
   );
 }
 
+/** Whether a browser is there to be connected to. */
+async function answers(folder) {
+  const file = join(folder, "EBWebView", "DevToolsActivePort");
+  if (!existsSync(file)) return false;
+  const [port] = readFileSync(file, "utf8").split("\n");
+  return fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2_000) })
+    .then((response) => response.ok)
+    .catch(() => false);
+}
+
 /** WebView2 holds a lock on its folder until its last process has gone. */
 function released(data) {
   return ["ui", "pages"].every((profile) => {
@@ -216,8 +226,10 @@ export async function launch({
 
     let pageBrowser;
     const pages = async () => {
-      // Closing the last page ends its browser, and the next page starts another.
+      // Closing the last page ends its browser, and the next page starts another. Between
+      // the two there are none.
       if (!pageBrowser?.isConnected()) {
+        if (pageBrowser && !(await answers(join(data, "pages")))) return [];
         pageBrowser = await connect(join(data, "pages"));
         browsers.push(pageBrowser);
       }

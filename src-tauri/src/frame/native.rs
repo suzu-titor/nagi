@@ -5,13 +5,16 @@ use super::{
 };
 use std::cell::Cell;
 use windows::{
-    core::{w, PCWSTR},
+    core::{w, BOOL, PCWSTR},
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Gdi::{
-            ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, GetMonitorInfoW,
-            MonitorFromWindow, ScreenToClient, SetWindowRgn, HGDIOBJ, MONITORINFO,
-            MONITOR_DEFAULTTONEAREST, RGN_OR,
+        Graphics::{
+            Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK},
+            Gdi::{
+                ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, GetMonitorInfoW,
+                MonitorFromWindow, ScreenToClient, SetWindowRgn, HGDIOBJ, MONITORINFO,
+                MONITOR_DEFAULTTONEAREST, RGN_OR,
+            },
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -472,6 +475,12 @@ fn create_overlay(parent: HWND) -> Option<HWND> {
         let _ = SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA);
         Some(window)
     }
+}
+
+pub fn cloak(hwnd: HWND, on: bool) {
+    let on = BOOL::from(on);
+    let size = size_of_val(&on) as u32;
+    let _ = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&raw const on).cast(), size) };
 }
 
 pub fn install(hwnd: HWND) {
