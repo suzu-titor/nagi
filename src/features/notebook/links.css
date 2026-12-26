@@ -14,7 +14,7 @@
   line-height: 30px;
 }
 .nb-links ul {
-  margin: 2px 0 14px;
+  margin: 4px 0 14px;
   padding: 0;
   list-style: none;
 }
@@ -34,6 +34,10 @@
   border-radius: var(--radius-m);
   corner-shape: var(--curve);
   text-align: left;
+}
+/* Beside a button it ends where the button's own room begins. */
+.nb-from-page:not(:last-child) {
+  margin-right: 0;
 }
 .nb-from-page:hover {
   background: var(--hover);
@@ -78,7 +82,8 @@
 }
 .nb-link-to {
   flex: none;
-  margin-top: 6px;
+  margin-top: 2px;
+  font-size: var(--text-m);
 }
 .nb-count {
   color: var(--ink-3);
