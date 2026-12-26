@@ -78,6 +78,7 @@ import {
   workspace,
 } from "./lib/app-state";
 import type { SelectionCapture } from "./lib/contracts";
+import { onFirstPicture } from "./lib/first-picture";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
 import { normalizeSettings } from "./lib/settings";
@@ -262,8 +263,9 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
     await attempt("Couldn't pick up where you left off", () => startUp(actions));
     if (!workspace()) await prepareSky();
     setReady(true);
+    // The window opens on this picture.
+    onFirstPicture(() => void call("app_ready").catch(() => {}));
     requestAnimationFrame(() => {
-      void call("app_ready").catch(() => {});
       requestIdleCallback(() => {
         void Conversation.preload();
         void Notebook.preload();

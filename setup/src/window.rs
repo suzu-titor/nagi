@@ -216,7 +216,7 @@ impl Stand {
         if let Some(at) = hand.at {
             self.app.touch(at, 0.45);
         }
-        let sees = |program: &std::path::Path| !install::windows_of(program).is_empty();
+        let sees = |program: &std::path::Path| install::on_screen(program);
         if let Some(wish) = self.app.step(passed, hand, &sees) {
             self.wish(wish);
         }

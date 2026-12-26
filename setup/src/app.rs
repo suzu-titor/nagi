@@ -403,8 +403,8 @@ impl App {
                 if let Some(seen) = seen {
                     *seen += passed;
                 }
-                // Its window needs a moment to have the sky in it.
-                let from = seen.map(|s| s - 0.7);
+                // The desktop needs a moment to bring its window up behind this one.
+                let from = seen.map(|s| s - 0.25);
                 if self.since > way + 0.5
                     && let Some(from) = from.filter(|f| *f > 0.0)
                 {
