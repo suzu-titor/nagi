@@ -1,9 +1,15 @@
 /** Makes Markdown calm to look at while it stays Markdown underneath. */
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import {
+  deleteMarkupBackward,
+  insertNewlineContinueMarkupCommand,
+  markdown,
+  markdownLanguage,
+} from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import {
   type EditorState,
   type Extension,
+  Prec,
   type Range,
   RangeSet,
   type Text,
@@ -12,14 +18,20 @@ import {
   Decoration,
   type DecorationSet,
   EditorView,
+  keymap,
   ViewPlugin,
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { CITE, PAGE_LINK, shortTitle, sourceTitle } from "../cite";
+import { CALLOUT } from "../callouts";
+import { CITE, linkWords, PAGE_LINK, shortTitle, sourceTitle } from "../cite";
+import { tagsIn } from "../tags";
+import { callouts, changeCallout } from "./blocks";
+import { places } from "./places";
 import { hostOf, pageData, setPageData } from "./state";
 import { released, tables } from "./tables";
+import { taskOf, tasks, taskText, tickHere } from "./tasks";
 
 /** A paragraph is read in parts of about this many characters. */
 const PART = 2_000;
@@ -30,6 +42,7 @@ const PART = 2_000;
  */
 const language = markdown({
   base: markdownLanguage,
+  addKeymap: false,
   extensions: {
     parseBlock: [
       {
@@ -39,6 +52,14 @@ const language = markdown({
     ],
   },
 });
+
+const listKeys = Prec.high(
+  keymap.of([
+    // An empty item ends the list at once, also when it is only the second one.
+    { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
+    { key: "Backspace", run: deleteMarkupBackward },
+  ]),
+);
 
 const styles = HighlightStyle.define([
   {
@@ -143,7 +164,7 @@ class PageLink extends WidgetType {
   }
 }
 
-const inCode = (state: EditorState, at: number) => {
+export const inCode = (state: EditorState, at: number) => {
   for (let n = syntaxTree(state).resolveInner(at, 1); n.parent; n = n.parent) {
     if (/Code/.test(n.name)) return true;
   }
@@ -167,7 +188,7 @@ function references(state: EditorState, from: number, to: number) {
   }
   for (const m of text.matchAll(PAGE_LINK)) {
     const id = m[2] as string;
-    add(m, id, new PageLink(id, titles.get(id)?.trim() || (m[1] as string) || "Untitled"));
+    add(m, id, new PageLink(id, linkWords(m[1] as string, !!m[3], titles.get(id))));
   }
   return found;
 }
@@ -193,6 +214,18 @@ class Bullet extends WidgetType {
   }
 }
 const bullet = Decoration.replace({ widget: new Bullet() });
+
+class Rule extends WidgetType {
+  override eq(): boolean {
+    return true;
+  }
+  override toDOM(): HTMLElement {
+    const el = document.createElement("span");
+    el.className = "nb-divider";
+    return el;
+  }
+}
+const divider = Decoration.replace({ widget: new Rule() });
 
 /** Lines touched by the selection, or by the caret while the editor holds the keyboard. */
 function activeLines(view: EditorView): Set<number> {
@@ -248,7 +281,13 @@ function quietMarks(view: EditorView, active: ReadonlySet<number>): DecorationSe
           found.push({ from: node.from, to: node.to, deco: hidden });
           return false;
         }
+        if (node.name === "HorizontalRule") {
+          found.push({ from: node.from, to: node.to, deco: divider });
+          return false;
+        }
         if (node.name === "ListMark") {
+          const item = node.node.parent;
+          if (item && taskOf(view.state, item)) return false;
           const raw = doc.sliceString(node.from, node.to);
           if (raw === "-" || raw === "*" || raw === "+") {
             found.push({ from: node.from, to: node.to, deco: bullet });
@@ -348,6 +387,8 @@ function lines(view: EditorView): DecorationSet {
       enter: (node) => {
         const kind = node.name === "Blockquote" ? quote : node.name === "FencedCode" ? code : null;
         if (!kind) return true;
+        // A callout has its own look.
+        if (kind === quote && CALLOUT.test(doc.lineAt(node.from).text)) return true;
         const last = doc.lineAt(Math.min(node.to, to)).number;
         for (let n = doc.lineAt(Math.max(node.from, from)).number; n <= last; n += 1) {
           out.push(kind.range(doc.line(n).from));
@@ -434,10 +475,14 @@ function lists(view: EditorView): DecorationSet {
         const mark = node.name === "ListItem" ? node.node.firstChild : null;
         if (mark?.name !== "ListMark") return true;
         const first = doc.lineAt(mark.from);
+        const task = taskOf(view.state, node.node);
         const start = first.from + (QUOTED.exec(first.text)?.[0].length ?? 0);
         const text =
           mark.to + (/^[ \t]{0,4}/.exec(doc.sliceString(mark.to, mark.to + 4))?.[0].length ?? 0);
-        const columns = columnsOf(doc.sliceString(start, text));
+        // A box takes the place of its marks, and is as wide as three columns.
+        const boxed = task?.from === mark.from;
+        const columns =
+          columnsOf(doc.sliceString(start, boxed ? mark.from : text)) + (boxed ? 3 : 0);
         const before = doc.sliceString(start, mark.from);
         // "- - a" is an item inside an item, on one line.
         const outer = before.trim()
@@ -446,11 +491,13 @@ function lists(view: EditorView): DecorationSet {
         const itself = listMark(mark.to - mark.from).range(mark.from, mark.to);
         found.set(first.from, {
           columns,
-          marks: [
-            ...outer,
-            itself,
-            ...spaces(mark.to, text, columnsOf(doc.sliceString(start, mark.to))),
-          ],
+          marks: boxed
+            ? outer
+            : [
+                ...outer,
+                itself,
+                ...spaces(mark.to, text, columnsOf(doc.sliceString(start, mark.to))),
+              ],
         });
         const last = doc.lineAt(Math.min(node.to, to)).number;
         for (let n = Math.max(first.number + 1, doc.lineAt(from).number); n <= last; n += 1) {
@@ -542,27 +589,82 @@ const inline = ViewPlugin.fromClass(
   },
 );
 
-/** Opens the marker or page link that the caret touches. */
+const tagged = Decoration.mark({
+  class: "nb-tag",
+  attributes: { title: "Ctrl+click to see every page with this tag" },
+});
+
+const tagMarks = ViewPlugin.fromClass(
+  class {
+    all: DecorationSet;
+    constructor(view: EditorView) {
+      this.all = this.build(view);
+    }
+    update(u: ViewUpdate) {
+      if (stale(u)) this.all = this.build(u.view);
+    }
+    build({ state, visibleRanges }: EditorView): DecorationSet {
+      return Decoration.set(
+        visibleRanges.flatMap(({ from, to }) =>
+          tagsIn(state.sliceDoc(from, to)).flatMap(({ at, name }) => {
+            const start = from + at;
+            return inCode(state, start) ? [] : [tagged.range(start, start + name.length + 1)];
+          }),
+        ),
+        true,
+      );
+    }
+  },
+  {
+    decorations: (p) => p.all,
+    eventHandlers: {
+      mousedown(event, view) {
+        const tag = event.target instanceof Element && event.target.closest(".nb-tag");
+        if (!tag || event.button !== 0 || !(event.ctrlKey || event.metaKey)) return false;
+        event.preventDefault();
+        hostOf(view)?.openTag((tag.textContent ?? "").slice(1));
+        return true;
+      },
+    },
+  },
+);
+
+/** Does what the caret touches: opens a marker, page link or tag, ticks a task, folds a toggle. */
 export function openAtCaret(view: EditorView): boolean {
-  const { head } = view.state.selection.main;
-  const line = view.state.doc.lineAt(head);
-  const here = references(view.state, line.from, line.to).find(
-    (r) => r.from <= head && r.to >= head,
+  const { state } = view;
+  const { head, empty } = state.selection.main;
+  if (!empty && tickHere(view)) return true;
+  const line = state.doc.lineAt(head);
+  // On a task the keys tick it, and only right before a link do they follow that.
+  const task = taskText(state, line) !== null;
+  const touches = (from: number, to: number) =>
+    from === head || (!task && from < head && to >= head);
+  const here = references(state, line.from, line.to).find((r) => touches(r.from, r.to));
+  if (here) {
+    if (!(here.widget instanceof Marker)) hostOf(view)?.openNote(here.id);
+    else if (here.widget.number) hostOf(view)?.openSource(here.id, null);
+    return true;
+  }
+  const tag = tagsIn(line.text).find(({ at, name }) =>
+    touches(line.from + at, line.from + at + name.length + 1),
   );
-  if (!here) return false;
-  if (here.widget instanceof Marker) {
-    if (here.widget.number) hostOf(view)?.openSource(here.id, null);
-  } else hostOf(view)?.openNote(here.id);
+  if (!tag || inCode(state, line.from + tag.at)) return tickHere(view) || changeCallout(view);
+  hostOf(view)?.openTag(tag.name);
   return true;
 }
 
 export const marks: Extension = [
   language,
+  listKeys,
   syntaxHighlighting(styles),
   lineStyles,
   hiddenMarks,
   // After the marks, so its box goes around the bullet too.
   listLines,
   inline,
+  tagMarks,
+  tasks,
+  callouts,
+  places,
   tables,
 ];

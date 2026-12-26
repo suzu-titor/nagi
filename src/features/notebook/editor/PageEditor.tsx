@@ -13,16 +13,20 @@ import { render } from "solid-js/web";
 import type { ContextAttachment, Note, PageSource } from "../../../lib/contracts";
 import { comboFromEvent, shortcutFor } from "../../shell/shortcuts";
 import { adoptRuns, openAsks, partOf, setFound, settle, startAsk } from "../asks";
+import { allTags, cards, isTemplate, showTag } from "../cards";
 import { setEditorLink } from "../editor-link";
+import { filled, templatesIn, templateText } from "../linked";
 import { PageProposal } from "../PageProposal";
-import { editPage, nameOf, pages, withLatest } from "../pages";
+import { createPage, editPage, nameOf, notebooks, pages, tell, withLatest } from "../pages";
 import { asParagraphs, paragraphEnd, trimmed } from "../passage";
 import { writing } from "../writing";
 import { asked, askedAt, askedField, placeAsk, showAsks } from "./asked";
 import { marks, openAtCaret } from "./marks";
 import { menus } from "./menus";
+import { textStart } from "./places";
 import { askHere, closeBar, openAskBox, pointer, selectionBar } from "./selection-bar";
 import { hostOf, type PageHost, pageData, setHost, setPageData, withSources } from "./state";
+import "./editor.css";
 
 /** Undo history, caret and followed passages of every page opened since launch. */
 const states = new Map<string, EditorState>();
@@ -85,7 +89,9 @@ const extensions: Extension = [
   keymap.of([...defaultKeymap, ...historyKeymap]),
   EditorView.lineWrapping,
   EditorView.contentAttributes.of({ "aria-label": "Page text", spellcheck: "true" }),
-  placeholder("Write here. Type / for actions, or @ to name a source or a page."),
+  placeholder(
+    "Write here. Type / for lists, toggles and more, [[ to link a page, # for a tag, @ for a source.",
+  ),
   tooltips({
     parent: layer,
     tooltipSpace: () => {
@@ -105,7 +111,12 @@ const extensions: Extension = [
   }),
 ];
 
-const create = (text: string) => EditorState.create({ doc: text, extensions });
+/** The caret starts at the first word, not before a box or a mark. */
+function create(doc: string): EditorState {
+  const state = EditorState.create({ doc, extensions });
+  const anchor = textStart(state, state.doc.line(1));
+  return anchor ? EditorState.create({ doc, selection: { anchor }, extensions }) : state;
+}
 /** CodeMirror keeps line breaks as \n, whatever the saved text has. */
 const same = (state: EditorState, text: string) =>
   state.doc.toString() === text.replace(/\r\n?/g, "\n");
@@ -134,6 +145,16 @@ setEditorLink({
     const { from, to } = view.state.selection.main;
     const span = trimmed(view.state.doc.toString(), { from, to });
     if (span.to > span.from) return () => openAskBox(view, span);
+  },
+  tick(note, at) {
+    const state = states.get(note.id);
+    // The page is only being read, but undo in the editor goes back over this too.
+    if (!state || !same(state, note.body)) return;
+    const lines = note.body.slice(0, at).replace(/\r\n?/g, "\n").length;
+    const now = state.sliceDoc(lines, lines + 1);
+    const changes = { from: lines, to: lines + 1, insert: now === " " ? "x" : " " };
+    const annotations = isolateHistory.of("full");
+    states.set(note.id, state.update({ changes, annotations, userEvent: "input.task" }).state);
   },
   insert(note, text, sources, where) {
     const live = shown?.noteId === note.id ? shown.view : null;
@@ -206,7 +227,41 @@ export function PageEditor(props: {
 
   const page: PageHost = {
     note: () => props.note,
-    others: () => pages.filter((p) => p.id !== props.note.id),
+    others: () => {
+      const here = props.note.notebookId;
+      const books = new Map(notebooks.map((b) => [b.id, nameOf(b)]));
+      // What was typed as a title a moment ago is not on the cards yet.
+      const open = new Map(pages.map((p) => [p.id, p]));
+      return cards
+        .filter((c) => c.id !== props.note.id && !c.template)
+        .sort((a, b) => Number(b.notebookId === here) - Number(a.notebookId === here))
+        .map((c) => {
+          const title = nameOf(open.get(c.id) ?? c);
+          return { id: c.id, title, from: books.get(c.notebookId) ?? "" };
+        });
+    },
+    makePage: async (title) => {
+      const { workspaceId, notebookId } = props.note;
+      return createPage({ workspaceId, notebookId, title }).catch((cause) => {
+        tell(cause, "The page could not be made.");
+        return null;
+      });
+    },
+    templates: () =>
+      isTemplate(props.note.id)
+        ? []
+        : templatesIn(props.note.notebookId).map((c) => ({ id: c.id, title: nameOf(c) })),
+    fromTemplate: async (id) => {
+      const { workspaceId, notebookId, title } = props.note;
+      try {
+        return filled(await templateText(workspaceId, notebookId, id), title);
+      } catch (cause) {
+        tell(cause, "The template could not be read.");
+        return null;
+      }
+    },
+    tags: () => allTags().map((t) => t.name),
+    openTag: (name) => showTag(name),
     change: (body, added) => editPage(props.note, { body }, added),
     openSource: (id, marker) => {
       const source = props.note.sources.find((s) => s.id === id);
@@ -270,7 +325,7 @@ export function PageEditor(props: {
   });
   createEffect(() => {
     props.note.id;
-    const titles = new Map(pages.map((p) => [p.id, nameOf(p)]));
+    const titles = new Map([...cards, ...pages].map((p) => [p.id, nameOf(p)]));
     const named = writing().citations === "titles";
     const data = { sources: [...props.note.sources], titles, active: props.active, named };
     view?.dispatch({ effects: setPageData.of(data) });

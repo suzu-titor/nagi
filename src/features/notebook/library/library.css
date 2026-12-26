@@ -251,17 +251,27 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 8px;
+  gap: 16px 8px;
   margin-bottom: 32px;
+}
+.lib-title {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
 }
 .lib-head h1 {
   margin-right: auto;
   font: 500 var(--serif-xl) / 1.15 var(--font-serif);
   letter-spacing: -0.015em;
 }
+.lib-head > .ui-segmented {
+  margin-left: auto;
+}
 .lib-search {
   display: flex;
-  flex: 1 1 160px;
+  flex: 0 1 240px;
   align-items: center;
   gap: 8px;
   max-width: 240px;
@@ -493,6 +503,9 @@
   margin: 8px 0 16px;
   color: var(--ink-2);
 }
+.lib-empty .lib-bring {
+  margin: 28px 0 12px;
+}
 
 /* New or edited notebook */
 .nb-form {
@@ -621,15 +634,20 @@
   .lib {
     padding: 24px 24px 48px;
   }
-  .lib-bar + .lib-scroll h1 {
-    padding-right: 24px;
+  /* The buttons beside the title stand clear of the one that closes. */
+  .lib-bar + .lib-scroll .lib {
+    padding-top: 40px;
   }
   .lib-head h1 {
-    width: 100%;
     font-size: 26px;
   }
   .lib-search {
+    flex: 1 1 130px;
+    min-width: 0;
     max-width: none;
+  }
+  .lib-wide {
+    display: none;
   }
   .lib-grid {
     grid-template-columns: repeat(auto-fill, 148px);
@@ -645,14 +663,6 @@
   .lib-from {
     justify-content: flex-start;
     margin-top: 4px;
-  }
-}
-@container (width < 440px) {
-  .lib-search {
-    flex-basis: 100%;
-  }
-  .lib-head .ui-button {
-    margin-left: auto;
   }
 }
 @container (width < 368px) {

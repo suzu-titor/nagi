@@ -1,5 +1,8 @@
 /** MOCK NOTEBOOKS. Made-up pages for `pnpm dev:ui`. Development only. */
-import type { Note, Notebook, PageSource } from "../lib/contracts";
+
+import { PAGE_LINK } from "../features/notebook/cite";
+import { tagsIn } from "../features/notebook/tags";
+import type { Field, Note, Notebook, PageCard, PageSource, Props } from "../lib/contracts";
 import { type Handlers, HOUR, id, missing, now, start } from "./mock-tools";
 
 const HARMONICS = "https://ocean.example.org/tides/harmonics";
@@ -32,6 +35,9 @@ export function notebookHandlers(workspaces: string[]): Handlers {
     favorite: ago === 3,
     createdAt: now - (ago + 200) * HOUR,
     updatedAt: now - ago * HOUR,
+    fields: [] as Field[],
+    arrangement: {} as Notebook["arrangement"],
+    daily: false,
     deleted: false,
   });
   const books =
@@ -107,6 +113,108 @@ export function notebookHandlers(workspaces: string[]): Handlers {
         page(4, "Dimmer curve", "Linear looks wrong below 20%.", [], 0, 31),
       ]
     : [];
+
+  /** Links, tags, values, a template and a day, so that every part of the notebook has some. */
+  const props = new Map<string, Props>();
+  const templates = new Set<string>();
+  const days = new Map<string, string>();
+  const [tides, lights, trips, type] = books;
+  if (tides && lights && trips && type) {
+    const [prediction, stations, rounding, night, packing] = notes;
+    const link = (to: Page | undefined) => `[${to?.title}](nagi:note/${to?.id})`;
+    const option = (key: string, name: string, color: Notebook["color"]) => ({
+      id: key,
+      name,
+      color,
+    });
+    tides.fields = [
+      {
+        ...{ id: "status01", name: "Status", kind: "choice" },
+        options: [
+          option("todo0001", "To do", "slate"),
+          option("doing001", "Doing", "amber"),
+          option("done0001", "Done", "green"),
+        ],
+      },
+      { id: "due00001", name: "Due", kind: "date", options: [] },
+      {
+        ...{ id: "area0001", name: "Area", kind: "choices" },
+        options: [option("maths001", "Maths", "violet"), option("chart001", "Chart", "teal")],
+      },
+      { id: "checked1", name: "Checked", kind: "check", options: [] },
+    ];
+    const add = (
+      title: string,
+      body: string,
+      position: number,
+      ago: number,
+      values: Props = {},
+    ) => {
+      const made = page(0, title, body, [], position, ago);
+      notes.push(made);
+      props.set(made.id, values);
+      return made;
+    };
+    if (prediction && stations && rounding && night && packing) {
+      props.set(prediction.id, {
+        status01: "done0001",
+        due00001: "2026-12-20",
+        area0001: ["maths001"],
+        checked1: true,
+      });
+      props.set(stations.id, { status01: "doing001", due00001: "2026-12-29" });
+      props.set(rounding.id, {
+        status01: "done0001",
+        area0001: ["maths001", "chart001"],
+        checked1: true,
+      });
+      stations.body = `One mixed, one diurnal, one with a gap. #stations #data/open\n\n- [x] A mixed one\n- [ ] A diurnal one, see ${link(prediction)}\n- [ ] One with a gap\n\n> [!tip] Where to look\n> The port authorities publish theirs as plain text.\n\n> [!toggle]- Stations we left out\n> Two of them moved during the record.`;
+      rounding.body = `Round to the nearest minute, not down. It follows from ${link(prediction)}. #rounding\n\n> [!warning]\n> Rounding twice moves the time by a whole minute.\n\n---\n\nWhat to bring stays as it is.`;
+      night.body += `\n\nThe same red is in ${link(packing)}. #light`;
+      packing.body += `\n\nBefore leaving, look at ${link(stations)}. #field`;
+      const chart = add(
+        "Draw the first chart",
+        `Start from ${link(rounding)} and ${link(night)}. #chart`,
+        3,
+        12,
+        { status01: "todo0001", due00001: "2027-01-04", area0001: ["chart001"] },
+      );
+      add("Ask the harbour master", `About ${link(stations)}. #stations`, 4, 40, {
+        status01: "todo0001",
+      });
+      const kinds = page(
+        3,
+        "Numerals that line up",
+        `Tabular figures for ${link(chart)}. #chart #type`,
+        [],
+        0,
+        160,
+      );
+      notes.push(kinds);
+      const meeting = add(
+        "Station visit",
+        "## {{date}}\n\n- [ ] Read the gauge\n- [ ] Photograph the plate\n",
+        5,
+        50,
+      );
+      templates.add(meeting.id);
+    }
+    // ?lights=500 fills the notebooks with linked pages, to see how the map does with many.
+    const things = ["Gauge", "Sill", "Beacon", "Mooring", "Neap", "Channel", "Buoy", "Chart"];
+    const more: Page[] = [];
+    for (let i = 0; i < Number(start.get("lights") ?? 0); i++) {
+      const at = Math.floor(((i * 7) % 10) / 3);
+      // Mostly to the early pages of its own notebook, as people do, and sometimes elsewhere.
+      const own = more.filter((_, n) => n % 10 === i % 10).slice(0, 40);
+      const other = i % 6 === 0 ? more[(i * 13) % Math.max(i, 1)] : undefined;
+      const to = [own[Math.floor((((i * 31) % 97) ** 2 / 9409) * own.length)], other];
+      const links = i % 9 === 8 ? [] : to.filter((n) => n !== undefined);
+      const body = `${links.map(link).join(" and ")} #${things[(i * i) % 8]?.toLowerCase()}`;
+      const made = page(at, `${things[i % 8]} ${i + 1}`, body, [], 10 + i, 100 + i);
+      more.push(made);
+      notes.push(made);
+    }
+  }
 
   const pictures = new Map<string, string>();
 
@@ -230,6 +338,70 @@ export function notebookHandlers(workspaces: string[]): Handlers {
       renumber(n.notebookId);
       return shownPage(n);
     },
+    note_cards: ({ workspaceId }): PageCard[] =>
+      list(workspaceId, null).map((n) => ({
+        ...{ id: n.id, notebookId: n.notebookId, title: n.title, position: n.position },
+        ...{ createdAt: n.createdAt, updatedAt: n.updatedAt },
+        tags: [...new Set(tagsIn(n.body).map((t) => t.name))],
+        links:
+          start.get("links") === "none"
+            ? []
+            : [...new Set([...n.body.matchAll(PAGE_LINK)].map((m) => m[2] as string))],
+        props: props.get(n.id) ?? {},
+        template: templates.has(n.id),
+        day: days.get(n.id) ?? null,
+        tasks: [
+          [...n.body.matchAll(/^\s*[-*+] \[x\] /gim)].length,
+          [...n.body.matchAll(/^\s*[-*+] \[[ x]\] /gim)].length,
+        ],
+      })),
+    note_mentions: ({ workspaceId, id: wanted }) => {
+      const { title } = thePage(wanted);
+      return list(workspaceId, null)
+        .flatMap((n) => {
+          if (n.id === wanted) return [];
+          const link = [...n.body.matchAll(PAGE_LINK)].find((m) => m[2] === wanted);
+          const at = link ? link.index : title.length > 2 ? n.body.indexOf(title) : -1;
+          if (at < 0) return [];
+          const text = link?.[0] ?? title;
+          const passage = n.body.split("\n").find((l) => l.includes(text)) ?? "";
+          const { id: noteId, notebookId } = n;
+          return [{ noteId, notebookId, title: n.title, passage, linked: !!link, at, text }];
+        })
+        .sort((a, b) => Number(b.linked) - Number(a.linked));
+    },
+    note_set_prop: ({ id: wanted, fieldId, value }) => {
+      const { [fieldId]: _, ...rest } = props.get(wanted) ?? {};
+      const next = value === null ? rest : { ...rest, [fieldId]: value };
+      props.set(wanted, next);
+      return next;
+    },
+    note_set_template: ({ id: wanted, template }) => {
+      if (template) templates.add(wanted);
+      else templates.delete(wanted);
+      return null;
+    },
+    note_daily: ({ workspaceId, day, title, body }) => {
+      const there = live(notes).find((n) => days.get(n.id) === day);
+      if (there) return shownPage(there);
+      let target = live(books).find((b) => b.daily && b.workspaceId === workspaceId);
+      if (!target) {
+        target = { ...book(workspaceId, "Daily pages", "slate", "lamp", 0), daily: true };
+        books.push(target);
+      }
+      const made = { ...page(0, title, body, [], 0, 0), workspaceId, notebookId: target.id };
+      for (const n of inBook(target.id)) n.position += 1;
+      notes.push(made);
+      days.set(made.id, day);
+      return shownPage(made);
+    },
+    notebook_set_fields: ({ id: wanted, fields }) =>
+      shownBook(Object.assign(theBook(wanted), { fields })),
+    notebook_set_arrangement: ({ id: wanted, arrangement }) =>
+      shownBook(Object.assign(theBook(wanted), { arrangement })),
+    note_import: () => ({
+      ...{ pages: 12, notebooks: 3, links: 20, files: 1, leftOut: [], notebookId: null },
+    }),
     note_export: ({ workspaceId, notebookId }) => list(workspaceId, notebookId).length,
   };
 }

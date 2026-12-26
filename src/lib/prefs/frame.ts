@@ -24,6 +24,8 @@ export interface Frame {
   /** Shorter tabs, which become icons when the strip along the top is full. */
   compactTabs: boolean;
   toolbar: ToolbarItem[];
+  /** The password manager's button. Only there with a manager. */
+  manager: boolean;
   /** How a split view divides the page area. */
   split: "columns" | "rows";
 }
@@ -37,6 +39,7 @@ export const FRAME: Frame = {
   compact: false,
   compactTabs: false,
   toolbar: [...TOOLBAR_ITEMS],
+  manager: true,
   split: "columns",
 };
 

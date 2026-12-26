@@ -6,8 +6,6 @@ import { NotebookCover } from "./Cover";
 import { count, day } from "./dates";
 import { MiniCover } from "./MiniCover";
 
-export type View = "covers" | "list";
-
 /** Where an arrow key goes from place `at` in a grid of `total`, `columns` wide. */
 function step(key: string, at: number, total: number, columns: number): number | null | undefined {
   const lastRow = Math.floor((total - 1) / columns);
@@ -28,7 +26,7 @@ function step(key: string, at: number, total: number, columns: number): number |
 /** Books are one stop for Tab. The arrow keys move among them. */
 export function Shelf(props: {
   books: Notebook[];
-  view: View;
+  view: "covers" | "list";
   onOpen: (book: Notebook) => void;
   onEdit: (book: Notebook) => void;
   onDelete: (book: Notebook, at: number) => void;

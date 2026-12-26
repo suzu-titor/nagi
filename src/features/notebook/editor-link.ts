@@ -7,6 +7,8 @@ import { asParagraphs } from "./passage";
 export interface EditorLink {
   /** Puts text into a page that has been open here. False when it has not. */
   insert(note: Note, text: string, sources: PageSource[], at: "cursor" | "end"): boolean;
+  /** Ticks a task in the text the editor keeps for a page that is only being read. */
+  tick(note: Note, at: number): void;
   /** Whether the person has put the cursor somewhere in this page. */
   hasCaret(noteId: string): boolean;
   /** Forgets undo history, for example when the project changes. */
@@ -20,6 +22,14 @@ export const setEditorLink = (next: EditorLink) => {
   link = next;
 };
 export const editorLink = () => link;
+
+/** Ticks a task, or takes the tick back. `at` is the character inside its brackets. */
+export function tickTask(note: Note, at: number): void {
+  const now = withLatest(note);
+  link?.tick(now, at);
+  const mark = now.body.charAt(at) === " " ? "x" : " ";
+  editPage(note, { body: now.body.slice(0, at) + mark + now.body.slice(at + 1) });
+}
 
 /** Adds text to any page, through the editor when that has the page so it can be undone. */
 export function addToPage(

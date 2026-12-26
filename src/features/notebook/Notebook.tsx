@@ -2,8 +2,10 @@ import { createComputed, createEffect, createSignal, on, Show, untrack } from "s
 import { session } from "../../lib/app-state";
 import { AppError } from "../../lib/ipc";
 import { Button, IconButton, leave, play, useSwapIn } from "../../ui";
+import { cardsProject, isTemplate, loadCards } from "./cards";
 import { editorLink } from "./editor-link";
 import { Library } from "./library";
+import { ALL_PAGES } from "./linked";
 import { PageView } from "./PageView";
 import {
   clearPages,
@@ -48,10 +50,13 @@ export function Notebook(props: {
       props.workspaceId === workspaceId && session.openNotebookId === notebookId;
     try {
       await loadPages(workspaceId, notebookId);
+      // Until then nobody knows which of them are templates.
+      if (!session.openNoteId && cardsProject() !== workspaceId) await loadCards(workspaceId);
       if (!current() || loadedNotebook() !== notebookId) return;
       setError(null);
-      if (!pages.some((p) => p.id === session.openNoteId)) {
-        openPage(notebookId, pages[0]?.id ?? null);
+      const { openNoteId } = session;
+      if (openNoteId !== ALL_PAGES && !pages.some((p) => p.id === openNoteId)) {
+        openPage(notebookId, pages.find((p) => !isTemplate(p.id))?.id ?? pages[0]?.id ?? null);
       }
     } catch (cause) {
       if (!current()) return;

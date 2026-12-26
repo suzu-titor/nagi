@@ -188,6 +188,83 @@ export interface Notebook {
   favorite: boolean;
   createdAt: number;
   updatedAt: number;
+  /** What every page in it has a value for. */
+  fields: Field[];
+  arrangement: Arrangement;
+  /** The one that holds the page of each day. */
+  daily: boolean;
+}
+
+export interface Choice {
+  id: string;
+  name: string;
+  color: CoverColor;
+}
+
+export type FieldKind = "text" | "number" | "date" | "check" | "choice" | "choices";
+
+/** A property of a notebook's pages. */
+export interface Field {
+  id: string;
+  name: string;
+  kind: FieldKind;
+  options: Choice[];
+}
+
+/** An option is kept by its id, several as a list, and a day as `2026-12-26`. */
+export type PropValue = string | number | boolean | string[];
+export type Props = Record<string, PropValue>;
+
+/** How the pages of a notebook are shown when all of them are in sight. */
+export interface Arrangement {
+  view?: "table" | "board";
+  /** A field's id, "title" or "updated". */
+  sort?: string;
+  down?: boolean;
+  /** The field whose options are the columns of the board. */
+  group?: string;
+}
+
+/** A page without its text. */
+export interface PageCard {
+  id: string;
+  notebookId: string;
+  title: string;
+  position: number;
+  createdAt: number;
+  updatedAt: number;
+  tags: string[];
+  /** The pages its text points to. */
+  links: string[];
+  props: Props;
+  template: boolean;
+  /** The day a daily page is about. */
+  day: string | null;
+  /** Ticked tasks, and all of them. */
+  tasks: [number, number];
+}
+
+/** A place where another page speaks of this one. */
+export interface Mention {
+  noteId: string;
+  notebookId: string;
+  title: string;
+  passage: string;
+  /** False when the page only has the words, and no link. */
+  linked: boolean;
+  /** Where the words are in the page's text, and how they are written. */
+  at: number;
+  text: string;
+}
+
+/** What became of a folder of Markdown. */
+export interface Imported {
+  pages: number;
+  notebooks: number;
+  links: number;
+  files: number;
+  leftOut: string[];
+  notebookId: string | null;
 }
 
 /** The start of the page of a notebook that changed last, as Markdown. */
@@ -204,7 +281,7 @@ export interface Note {
   workspaceId: string;
   notebookId: string;
   title: string;
-  /** Markdown. Cites `sources` as `[^id]` and other notes as `[Title](nagi:note/ID)`. */
+  /** Markdown. Cites `sources` as `[^id]` and other notes as `[Title](nagi:note/ID)`, see `PAGE_LINK`. */
   body: string;
   sources: PageSource[];
   /** Order within the notebook, from 0. */
@@ -719,6 +796,26 @@ export interface Commands
       sources: Writing["exportSources"];
     },
     number,
+  ];
+
+  /** Reads a folder of Markdown files. The folder stays as it is. */
+  note_import: [{ workspaceId: string; directory: string }, Imported];
+  /** Every page of a project, in the order of its notebook. */
+  note_cards: [{ workspaceId: string }, PageCard[]];
+  /** Links first, then pages that only have its name. */
+  note_mentions: [{ workspaceId: string; id: string }, Mention[]];
+  /** Null takes the value away. The text and its date stay as they are. */
+  note_set_prop: [
+    { workspaceId: string; id: string; fieldId: string; value: PropValue | null },
+    Props,
+  ];
+  note_set_template: [{ workspaceId: string; id: string; template: boolean }, null];
+  /** The page of a day. The title and text are for a day that has none yet. */
+  note_daily: [{ workspaceId: string; day: string; title: string; body: string }, Note];
+  notebook_set_fields: [{ workspaceId: string; id: string; fields: Field[] }, Notebook];
+  notebook_set_arrangement: [
+    { workspaceId: string; id: string; arrangement: Arrangement },
+    Notebook,
   ];
 
   file_list: [{ workspaceId: string; path: string }, FileEntry[]];
