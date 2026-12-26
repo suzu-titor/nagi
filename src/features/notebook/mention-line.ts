@@ -1,6 +1,6 @@
 /** The line around a link, as a person reads it: no Markdown, and the words themselves apart. */
 import type { Mention } from "../../lib/contracts";
-import { PAGE_LINK } from "./cite";
+import { linkWords, PAGE_LINK } from "./cite";
 import { type Line, plain } from "./library/match";
 
 // Two signs that no text has, to find the words again when the marks are gone.
@@ -25,13 +25,15 @@ const quiet = (line: string) =>
     .replace(/<[^>\s][^>]*>/g, "")
     .trim();
 
-/** `titleOf` gives the pages that a line links to the name they have now. */
+/** `titleOf` gives the pages that a line links to the name they have now, unless the words were chosen. */
 export function mentionLine(
   { passage, text, linked }: Pick<Mention, "passage" | "text" | "linked">,
   titleOf: (id: string) => string | undefined,
 ): Line {
   const named = (part: string) =>
-    part.replace(PAGE_LINK, (_, title: string, id: string) => titleOf(id) ?? title);
+    part.replace(PAGE_LINK, (_, words: string, id: string, own?: string) =>
+      linkWords(words, !!own, titleOf(id)),
+    );
   const at = passage.indexOf(text);
   // A link longer than the line that is shown of it was cut.
   if (at < 0 || !text) return { before: quiet(named(passage)), match: "", after: "" };

@@ -9,7 +9,7 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { isSafeOpenUrl, renderMarkdown } from "../../markdown";
-import { CITE, lookup } from "../cite";
+import { CITE, lookup, PAGE_LINK } from "../cite";
 import type { Span } from "../passage";
 import { hostOf, pageData, setPageData, withSources } from "./state";
 
@@ -39,13 +39,13 @@ export function cellEnd(line: string, cell: number): number {
 class Table extends WidgetType {
   constructor(
     readonly text: string,
-    /** What its source markers show. */
-    readonly cited: string,
+    /** What its source markers and page links show. */
+    readonly named: string,
   ) {
     super();
   }
   override eq(o: Table): boolean {
-    return o.text === this.text && o.cited === this.cited;
+    return o.text === this.text && o.named === this.named;
   }
   override get estimatedHeight(): number {
     return (this.text.split("\n").length - 1) * 40;
@@ -53,8 +53,11 @@ class Table extends WidgetType {
   override toDOM(view: EditorView): HTMLElement {
     const el = document.createElement("div");
     el.className = "md nb-table";
-    const { numbers, sources } = view.state.field(pageData);
-    el.innerHTML = renderMarkdown(this.text, lookup(numbers, sources));
+    const { numbers, sources, titles } = view.state.field(pageData);
+    el.innerHTML = renderMarkdown(this.text, lookup(numbers, sources), {
+      tags: true,
+      titleOf: (id) => titles.get(id),
+    });
     // Like the markers in the text: reached with Ctrl+Enter, and from the list of sources.
     for (const link of el.querySelectorAll("a")) link.tabIndex = -1;
     el.onmousedown = (e) => e.preventDefault();
@@ -62,11 +65,13 @@ class Table extends WidgetType {
       e.preventDefault();
       if (!(e.target instanceof Element)) return;
       const link = e.target.closest("a");
+      const tag = e.target.closest(".md-tag");
       const href = link?.getAttribute("href") ?? "";
       const inside = /^nagi:(cite|note)\/(.+)$/.exec(href);
       if (inside?.[1] === "cite") hostOf(view)?.openSource(inside[2] as string, link);
       else if (inside) hostOf(view)?.openNote(inside[2] as string);
       else if (isSafeOpenUrl(href)) hostOf(view)?.openUrl(href);
+      else if (tag) hostOf(view)?.openTag((tag.textContent ?? "").slice(1));
       else edit(view, el, e.target);
     };
     return el;
@@ -121,14 +126,17 @@ function wanted({ selection }: EditorState, table: Span, focus: boolean, was: bo
 }
 
 function draw(state: EditorState, all: readonly Span[], open: readonly number[]): DecorationSet {
-  const { numbers, sources } = state.field(pageData);
+  const { numbers, sources, titles } = state.field(pageData);
   const cite = lookup(numbers, sources);
   return Decoration.set(
     all.flatMap(({ from, to }) => {
       if (open.includes(from)) return [];
       const text = state.sliceDoc(from, to);
-      const cited = [...text.matchAll(CITE)].map(([, id]) => cite(id as string));
-      const widget = new Table(text, JSON.stringify(cited));
+      const named = [
+        ...[...text.matchAll(CITE)].map(([, id]) => cite(id as string)),
+        ...[...text.matchAll(PAGE_LINK)].map((m) => titles.get(m[2] as string) ?? null),
+      ];
+      const widget = new Table(text, JSON.stringify(named));
       return [Decoration.replace({ widget, block: true }).range(from, to)];
     }),
   );

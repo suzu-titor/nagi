@@ -23,6 +23,12 @@ describe("the line around a link", () => {
     expect(read(`## About ${link}`)).toBe("About |Tide tables, new|");
   });
 
+  it("keeps the words that were chosen for a link", () => {
+    const own = '[later](nagi:note/tides "own")';
+    expect(read(`It comes ${own} every day`, own)).toBe("It comes |later| every day");
+    expect(read(`${link} and ${own}`)).toBe("|Tide tables, new| and later");
+  });
+
   it("stays whole when it was cut", () => {
     expect(read(`…and ${link} with [a long li…`)).toBe("…and |Tide tables, new| with a long li…");
     expect(read(`and ${link} with [a link](https://exam…`)).toBe(

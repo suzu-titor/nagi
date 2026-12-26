@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import MarkdownIt from "markdown-it";
+import { blocks, type Env, type Look } from "./blocks";
 
 const md = new MarkdownIt({
   html: false,
@@ -61,6 +62,8 @@ md.renderer.rules.image = (tokens, idx) => {
 md.renderer.rules.table_open = () => '<div class="md-table"><table>\n';
 md.renderer.rules.table_close = () => "</table></div>\n";
 
+md.use(blocks);
+
 let hooked = false;
 
 function ensureHook(): void {
@@ -78,10 +81,21 @@ function ensureHook(): void {
   });
 }
 
+/**
+ * Where the character inside the brackets of every task is, in the order the boxes are drawn.
+ * It is asked for when one is ticked, so a page is not read twice for nothing.
+ */
+export function taskPlaces(source: string): number[] {
+  const env: Env = {};
+  md.parse(source, env);
+  const starts = [0, ...[...source.matchAll(/\r\n?|\n/g)].map((m) => m.index + m[0].length)];
+  return (env.boxes ?? []).map(({ line, column }) => (starts[line] ?? 0) + column);
+}
+
 /** Renders Markdown to HTML that is safe to put in the trusted UI. */
-export function renderMarkdown(source: string, cite?: CiteLookup): string {
+export function renderMarkdown(source: string, cite?: CiteLookup, look: Look = {}): string {
   ensureHook();
-  const raw = md.render(source, { cite });
+  const raw = md.render(source, { ...look, cite });
   return DOMPurify.sanitize(raw, {
     USE_PROFILES: { html: true },
     FORBID_TAGS: [
