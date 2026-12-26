@@ -186,7 +186,8 @@ describe("a list whose items take more than one line", () => {
     const view = mount("-5 degrees\n\n---\n\n1. Run\n\n   ```\n   - not a list\n   ```");
     const all = layout(view);
     expect(all[0]?.hang).toBe("");
-    expect(all[2]).toMatchObject({ text: "---", hang: "" });
+    expect(all[2]).toMatchObject({ text: "", hang: "" });
+    expect(view.contentDOM.querySelectorAll(".nb-divider")).toHaveLength(1);
     expect(all[7]).toMatchObject({ text: "   - not a list", hang: "", marker: "" });
   });
 });

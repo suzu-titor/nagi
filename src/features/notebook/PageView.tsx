@@ -14,11 +14,21 @@ import { isSafeOpenUrl, MarkdownText } from "../markdown";
 import { AllPages } from "./all/AllPages";
 import { adoptRuns, meetProviders, openAsks, recipient, startAsk } from "./asks";
 import { Contents, dragPage, newPageMenu } from "./Contents";
+import { showTag } from "./cards";
 import { lookup, numbered } from "./cite";
+import { tickTask } from "./editor-link";
 import { Links } from "./Links";
 import { MiniCover } from "./library";
 import { MAX_TITLE_CHARS } from "./limits";
-import { ALL_PAGES, addPage, freshPage, plainPages, setFreshPage, templatePages } from "./linked";
+import {
+  ALL_PAGES,
+  addPage,
+  freshPage,
+  plainPages,
+  setFreshPage,
+  templatePages,
+  titleOf,
+} from "./linked";
 import { pageMenu } from "./page-menu";
 import { editPage, loadedNotebook, nameOf, openPage, pages, tell } from "./pages";
 import { PageProps } from "./props/PageProps";
@@ -367,6 +377,9 @@ function Sheet(
             <MarkdownText
               class="nb-text"
               source={props.note.body}
+              titleOf={titleOf}
+              onOpenTag={showTag}
+              onTick={(at) => tickTask(props.note, at)}
               onOpenUrl={props.onOpenUrl}
               onOpenNote={(id) => void toPage(id)}
               cite={lookup(numbers(), props.note.sources)}
