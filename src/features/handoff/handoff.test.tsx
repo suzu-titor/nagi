@@ -106,6 +106,44 @@ afterEach(async () => {
 });
 
 describe("a research from its home", () => {
+  it("resumes with the plan's own attachments after another message", async () => {
+    await open("research");
+    await lookItUp("What causes a storm surge?");
+    core.answer(last().threadId, "Which storm?");
+    await waitFor(() => expect(last().state).toBe("failed"));
+    const runs = core.entry(last().threadId).runs;
+    const plan = runs[0];
+    if (!plan) throw new Error("Missing plan");
+    const note = (content: string) => ({
+      kind: "note" as const,
+      id: content,
+      title: content,
+      content,
+      sources: [],
+    });
+    plan.context = [note("Original source")];
+    runs.push({ ...plan, id: "later", context: [note("Private later note")] });
+    // A restored handoff has no in-memory attachments.
+    setHandoffs(0, "id", "restored");
+    fireEvent.click(await button("Try again"));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]?.prompt).not.toContain("Private later note");
+    expect(sent()[1]?.prompt).toContain("Original source");
+  });
+
+  it("tries the pages again when none could be read", async () => {
+    await open("research");
+    core.refuse.lookup_read = "Offline.";
+    await lookItUp("What causes a storm surge?");
+    core.answer(last().threadId, PLAN);
+    await waitFor(() => expect(last().state).toBe("failed"));
+    delete core.refuse.lookup_read;
+    fireEvent.click(await button("Try again"));
+    await waitFor(() => expect(core.named("lookup_read")).toHaveLength(2));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(core.named("lookup_search")).toHaveLength(1);
+  });
+
   it("searches, reads and writes a page with sources", async () => {
     await open("research");
     await lookItUp("Why does the sill dry later in a storm?");
