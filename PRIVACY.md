@@ -7,12 +7,16 @@ Your projects, notes, conversations, bookmarks, history and settings are kept in
 profile, in `%LOCALAPPDATA%\app.nagi.desktop`, and are not encrypted. The uninstaller keeps that
 folder unless you tick the box for deleting it. You can also delete it yourself.
 
+Mist, which stops ads and trackers, counts what it stopped for its report. It keeps the day, the
+tracker and a number for thirty days, never the page it happened on. Clearing history clears
+the counts of the same days.
+
 ## What Nagi asks the internet for by itself
 
 | What                              | Who is asked                                         | When                                    | How to stop it                                       |
 | --------------------------------- | ---------------------------------------------------- | --------------------------------------- | ---------------------------------------------------- |
 | Whether a newer version is out    | GitHub                                               | Once a day                              | **Settings**, **General**, **Look for new versions** |
-| Filter lists for the ad blocker   | easylist.to, raw.githubusercontent.com, pgl.yoyo.org | At most once a day                      | Turn ad blocking off in **Settings**                 |
+| Filter lists for Mist             | easylist.to, raw.githubusercontent.com, pgl.yoyo.org | At most once a day                      | Turn Mist off in **Settings**                        |
 | The weather                       | Open-Meteo                                           | Only if you choose a place              | Remove the place                                     |
 | The speech model for dictation    | Hugging Face                                         | Once, after you say yes                 | Do not download it                                   |
 | Your password manager's extension | Google's Chrome Web Store                            | Only if you choose one, then once a day | Choose another way to keep passwords                 |

@@ -63,6 +63,37 @@ part("shield", async ({ run, ui, step }) => {
       assert.equal(await page.locator("h1").innerText(), "News");
     });
 
+    await step("the shield tells who was stopped, also after a restart", async () => {
+      const open = async () => {
+        await ui.page().getByRole("button", { name: /^Mist/ }).click();
+        const sheet = ui.page().getByRole("dialog", { name: "Mist" });
+        await sheet.getByText(/ads? (and|or) trackers? stopped (today|in 30 days)/).waitFor();
+        return sheet;
+      };
+      const sheet = await open();
+      const row = sheet.getByRole("listitem").filter({ hasText: "127.0.0.1" });
+      await row.waitFor();
+      await ui.page().waitForTimeout(900); // The mist has risen.
+      await run.shot("the report on what was stopped");
+      const { stopped, most } = await run.app.invoke("shield_report", {});
+      assert.equal(most[0].name, "127.0.0.1");
+      assert.ok(!JSON.stringify(most).includes("localhost"), "the page itself was written down");
+      await ui.page().keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+
+      await run.close();
+      await run.start({ agent: false });
+      const after = await run.app.invoke("shield_report", {});
+      assert.ok(after.stopped >= stopped, `${after.stopped} of ${stopped} were kept`);
+      assert.equal(after.days.length, 30);
+      assert.equal(after.days.at(-1).stopped, after.stopped);
+
+      await run.app.invoke("history_delete_range", { since: Date.now() - 60_000 });
+      const cleared = await run.app.invoke("shield_report", {});
+      assert.ok(cleared.stopped < after.stopped, "clearing history left the counts");
+      await ui.openProject((await run.app.invoke("workspace_list"))[0].name);
+    });
+
     await step("a destination covered by a host rule still loads as the main page", async () => {
       const blocked = await listen((_req, res) => {
         res.writeHead(200, { "content-type": "text/html" });

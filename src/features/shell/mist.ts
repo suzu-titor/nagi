@@ -55,6 +55,19 @@ export function dayWords(day: string, today: string): string {
   return at.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
+/** The days worth drawing: from the first with something in it, and never less than a week. */
+export function drawn(days: readonly MistDay[]): readonly MistDay[] {
+  const first = days.findIndex((d) => d.stopped > 0);
+  return days.slice(Math.min(first < 0 ? days.length : first, Math.max(0, days.length - 7)));
+}
+
+/** What the report says first. */
+export function headline(days: readonly MistDay[], stopped: number): string {
+  if (stopped === 0) return "Nothing stopped yet. This fills in while you browse.";
+  const today = days.at(-1)?.stopped === stopped;
+  return `${stoppedWords(stopped)} stopped ${today ? "today" : "in 30 days"}`;
+}
+
 /** The latest of the busiest days, or nothing when every day is empty. */
 export function busiest(days: readonly MistDay[]): number | null {
   let best: number | null = null;
@@ -68,10 +81,11 @@ export interface Spot {
   y: number;
 }
 
-export function spots(days: readonly MistDay[], width: number, height: number): Spot[] {
+/** The days from edge to edge, with room left at both `sides`. */
+export function spots(days: readonly MistDay[], width: number, height: number, sides = 0): Spot[] {
   const top = Math.max(1, ...days.map((d) => d.stopped));
-  const step = days.length > 1 ? width / (days.length - 1) : 0;
-  return days.map((d, i) => ({ x: i * step, y: height - (d.stopped / top) * height }));
+  const step = days.length > 1 ? (width - 2 * sides) / (days.length - 1) : 0;
+  return days.map((d, i) => ({ x: sides + i * step, y: height - (d.stopped / top) * height }));
 }
 
 const at = (n: number) => Number(n.toFixed(2));

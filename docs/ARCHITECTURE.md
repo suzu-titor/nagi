@@ -418,13 +418,20 @@ leaves memory a minute after the last words. `.cargo/config.toml` sets how whisp
 compiled: for any processor with AVX2, and with optimisation, which the `cmake` crate would
 otherwise drop. A processor without AVX2 is told so instead of crashing.
 
-## Ads and trackers
+## Mist, for ads and trackers
 
-Nagi blocks ads and trackers in its own core (`src-tauri/src/shield/`), with
+Mist blocks ads and trackers in Nagi's own core (`src-tauri/src/shield/`), with
 Brave's `adblock` crate. A small MIT list ships with the program. Fuller lists
 are fetched later from their official addresses. The page's own main document
 is never blocked. The address field shows a quiet shield with the count for
-this page.
+this page, and a press opens the report (`MistReport.tsx`).
+
+`shield/tally.rs` keeps the numbers. A page's own list is in memory and goes with
+the page. Requests are blocked on the page's thread, which must not wait for the
+database, so the counts gather in memory and are written a few seconds later, or
+as Nagi closes. `shield_days` has a row for each day and tracker of the last
+thirty days, and never the page. Ads that a site serves from its own domain are
+counted without a name, because that name would be the site's.
 
 ## Dangerous sites
 

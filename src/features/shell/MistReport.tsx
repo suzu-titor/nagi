@@ -8,20 +8,27 @@ import { call } from "../../lib/ipc";
 import { Button, IconButton, Segmented } from "../../ui";
 import { openSettings } from "../settings/state";
 import "./mist.css";
-import { busiest, dayWords, many, ownerOf, ridge, spots, stoppedWords } from "./mist";
+import { busiest, dayWords, drawn, headline, many, ownerOf, ridge, spots } from "./mist";
 
 const WIDTH = 380;
 const HEIGHT = 74;
+/** The first and the last day stand over the words below them. */
+const SIDES = 20;
 /** A list starts with this many, and the rest come when they are asked for. */
 const FEW = 5;
 
 function Bank(props: { report: Report }) {
   const id = createUniqueId();
   const [over, setOver] = createSignal<number | null>(null);
-  const days = () => props.report.days;
+  const days = () => drawn(props.report.days);
   const today = () => days().at(-1)?.day ?? "";
-  const points = () => spots(days(), WIDTH, HEIGHT);
-  const line = () => ridge(points());
+  const points = () => spots(days(), WIDTH, HEIGHT, SIDES);
+  // On to both edges at the height it has there.
+  const line = () => {
+    const [first, last] = [points()[0], points().at(-1)];
+    if (!first || !last) return "";
+    return `M0 ${first.y}L${ridge(points()).slice(1)}L${WIDTH} ${last.y}`;
+  };
   const ground = () => `${line()}V${HEIGHT + 30}H0Z`;
   /** The day under the pointer, or else the busiest one. */
   const told = () => over() ?? busiest(days());
@@ -34,7 +41,8 @@ function Bank(props: { report: Report }) {
   const find = (e: PointerEvent & { currentTarget: HTMLElement }) => {
     const box = e.currentTarget.getBoundingClientRect();
     const last = days().length - 1;
-    setOver(Math.max(0, Math.min(last, Math.round(((e.clientX - box.left) / box.width) * last))));
+    const part = (((e.clientX - box.left) / box.width) * WIDTH - SIDES) / (WIDTH - 2 * SIDES);
+    setOver(Math.max(0, Math.min(last, Math.round(part * last))));
   };
   const step = (e: KeyboardEvent) => {
     const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
@@ -174,12 +182,7 @@ export function MistReport(props: {
       <Show when={report()}>
         {(now) => (
           <>
-            <Show
-              when={now().stopped > 0}
-              fallback={<p class="mi-said">Nothing stopped yet. This fills in while you browse.</p>}
-            >
-              <p class="mi-said">{stoppedWords(now().stopped)} stopped in 30 days</p>
-            </Show>
+            <p class="mi-said">{headline(now().days, now().stopped)}</p>
             <Bank report={now()} />
             <div class="mi-who">
               <Segmented

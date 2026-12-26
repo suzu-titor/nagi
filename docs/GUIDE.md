@@ -14,6 +14,12 @@ Right-click a tab and choose **Add to new group**, then give it a name. Drag tab
 
 The same menu on a tab has a **Volume** slider and **Mute tab**. The volume belongs to that tab, and stays with it from page to page.
 
+## See what Mist stopped
+
+Mist stops ads and trackers. Its shield in the address field has the number for this page. Press it to see who was stopped, here and in the last thirty days. Move over the hills to read a single day. If part of a page is missing, turn Mist off for that site at the bottom.
+
+The numbers stay on this computer and say nothing about the pages you opened. Clearing history clears them too.
+
 ## Ask about the page
 
 Press **Ctrl+J** to open Ask Nagi, or **Ctrl+K** and choose **Ask about this page**. The line above the message shows what will be sent. Take off anything you do not want to share, then send. A numbered mark in the answer takes you back to the passage. This needs Claude Code or Grok, installed and signed in.

@@ -119,11 +119,11 @@ agent. This page says what keeps them apart, and what does not.
   continue, it is not kept in history and Nagi refuses to read its text for an
   assistant or Notebook. When WebView2 interrupts a download as unsafe, Nagi
   says so in the window and in Downloads.
-- **Ads and trackers are blocked in Nagi itself.** The engine is Brave's
+- **Mist blocks ads and trackers in Nagi itself.** The engine is Brave's
   `adblock` crate. A small list written for Nagi ships with the program, so the
   first start still blocks when there is no network. Fuller lists are fetched
   later from their official addresses, at most once a day, or when you choose
-  Update now, and never while blocking is off:
+  Update now, and never while Mist is off:
   - EasyList and EasyPrivacy from `easylist.to`
   - uBlock Origin's own filters from `raw.githubusercontent.com/uBlockOrigin/uAssets`
   - Peter Lowe's list from `pgl.yoyo.org`
@@ -132,7 +132,9 @@ agent. This page says what keeps them apart, and what does not.
   the pages you open. Nagi asks only those hosts. `$redirect` uses Nagi's own
   MIT stubs. Brave's `adblock-resources` files are not fetched yet. Sign-in
   pages of Google, Microsoft and Apple, and payment pages of PayPal and
-  Stripe, stay open.
+  Stripe, stay open. The report under the shield is made from counts by day and
+  tracker, kept for thirty days on this computer without the pages they came
+  from. They go when history of the same days is cleared.
 - **New versions come from GitHub and carry Nagi's signature.** Once a day, or
   when you choose Check now, Nagi asks `github.com` for the file that names the
   newest release (`update.rs`). GitHub sees your address and that Nagi asked,

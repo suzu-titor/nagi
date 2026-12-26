@@ -66,7 +66,11 @@ it("reports who was stopped on this page and in thirty days", async () => {
       { name: "", stopped: 2 },
     ],
     pageStopped: 9,
-    days: [...quiet.slice(1), { day: "2026-12-26", stopped: 1284 }],
+    days: [
+      ...quiet.slice(2),
+      { day: "2026-12-25", stopped: 84 },
+      { day: "2026-12-26", stopped: 1200 },
+    ],
     stopped: 1284,
     trackers: 8,
     most: named(8),
@@ -77,7 +81,7 @@ it("reports who was stopped on this page and in thirty days", async () => {
     "doubleclick.netGoogle7",
     "This site itself2",
   ]);
-  expect(sheet.getByRole("slider").getAttribute("aria-valuetext")).toBe("1,284 today");
+  expect(sheet.getByRole("slider").getAttribute("aria-valuetext")).toBe("1,200 today");
 
   fireEvent.click(sheet.getByRole("radio", { name: "30 days" }));
   expect(sheet.getByText("8 trackers")).toBeTruthy();
@@ -92,7 +96,7 @@ it("reads the days with the arrow keys", async () => {
   const days = await sheet.findByRole("slider", { name: "Stopped each day" });
   fireEvent.keyDown(days, { key: "ArrowLeft" });
   expect(days.getAttribute("aria-valuetext")).toMatch(/^0 on /);
-  expect(days.getAttribute("aria-valuenow")).toBe("28");
+  expect(days.getAttribute("aria-valuenow")).toBe("5");
 });
 
 it("is honest when there is nothing to report, or no report", async () => {

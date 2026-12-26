@@ -209,6 +209,7 @@ export function systemHandlers(
       siteOn: true,
     }),
     shield_report: () => {
+      const first = new URLSearchParams(location.search).has("firstDay");
       const page = [
         { name: "doubleclick.net", stopped: 7 },
         { name: "facebook.net", stopped: 3 },
@@ -218,15 +219,15 @@ export function systemHandlers(
         0, 0, 12, 31, 44, 28, 9, 17, 52, 71, 66, 40, 22, 18, 35, 58, 94, 128, 87, 41, 26, 33, 49,
         62, 55, 38, 21, 46, 73, 57,
       ];
-      const days = counts.map((stopped, i) => ({
+      const days = counts.map((n, i) => ({
         day: new Date(Date.now() - (29 - i) * 86_400_000).toLocaleDateString("sv"),
-        stopped,
+        stopped: first && i < 29 ? 0 : n,
       }));
       return {
         page,
         pageStopped: 12,
         days,
-        stopped: counts.reduce((a, b) => a + b, 0),
+        stopped: days.reduce((sum, d) => sum + d.stopped, 0),
         trackers: 41,
         most: [
           { name: "doubleclick.net", stopped: 318 },
