@@ -277,11 +277,19 @@
     opacity var(--t-hover) var(--ease),
     scale var(--t-press) var(--ease);
 }
-.sb-list[data-dragging] .sb-row {
-  transition: transform var(--t-hover) var(--ease);
+.sb-list[data-dragging] :is(.sb-row, .sb-group) {
+  transition:
+    transform var(--t-hover) var(--ease),
+    margin var(--t-hover) var(--ease);
 }
-.sb-list[data-dragging] .sb-row[data-lifted] {
-  transition: none;
+.sb-list[data-dragging] :is(.sb-row, .sb-group)[data-lifted] {
+  transition: margin var(--t-hover) var(--ease);
+}
+.sb-group-main {
+  transition: background var(--t-hover) var(--ease);
+}
+.sb-group-main > .ui-icon {
+  transition: rotate var(--t-tab) var(--ease);
 }
 
 /* Books lift towards the hand. */

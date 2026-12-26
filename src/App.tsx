@@ -143,7 +143,7 @@ const actions: ShellActions = {
   },
   setTabPinned: async (id, pinned) => {
     await call("tab_set_pinned", { id, pinned });
-    setTabs((t) => t.id === id, { pinned });
+    setTabs((t) => t.id === id, pinned ? { pinned, groupId: null } : { pinned });
   },
   keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
   openWorkspace: async (target) => {

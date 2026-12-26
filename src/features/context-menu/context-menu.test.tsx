@@ -40,7 +40,9 @@ function asked(extra: Partial<NativeMenu>): NativeMenu {
   return { ...base, selection: "", link: null, still: null, ...extra };
 }
 const labels = (rows: ReturnType<typeof pageRows>) =>
-  rows.map((r) => (r === "separator" ? "-" : "label" in r ? r.label : r.heading));
+  rows.map((r) =>
+    r === "separator" ? "-" : "label" in r ? r.label : "heading" in r ? r.heading : r.slider,
+  );
 const does = { pick: () => {}, copyText: () => {} };
 
 it("gives a field its writing rows, with spelling first and nothing of the browser's", () => {

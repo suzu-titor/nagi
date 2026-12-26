@@ -377,6 +377,96 @@
   width: 16px;
   height: 16px;
 }
+/* The colours of tab groups. Muted, so that a name on one can be read. */
+[data-color="grey"] {
+  --group: #8b8a86;
+}
+[data-color="red"] {
+  --group: #c0605a;
+}
+[data-color="orange"] {
+  --group: #c58049;
+}
+[data-color="yellow"] {
+  --group: #b99a3f;
+}
+[data-color="green"] {
+  --group: #6d9a62;
+}
+[data-color="teal"] {
+  --group: #4f9790;
+}
+[data-color="purple"] {
+  --group: #9173b0;
+}
+[data-color="pink"] {
+  --group: #bf6f96;
+}
+.ui-menu-swatch {
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--group);
+}
+/* The one in use has a ring around it. */
+.ui-menu [aria-checked="true"] .ui-menu-swatch {
+  outline: 1.5px solid var(--float-ink);
+  outline-offset: 2px;
+}
+.ui-menu-slider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--menu-row);
+  padding: 0 14px 0 calc(var(--menu-inset) + 16px + var(--menu-gap));
+}
+.ui-menu[data-bare] .ui-menu-slider {
+  padding-left: var(--menu-inset);
+}
+.ui-menu-slider .ui-menu-label {
+  flex: none;
+}
+.ui-menu-slider .ui-menu-hint {
+  width: 4ch;
+  margin-left: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ui-menu-slider input {
+  --track: 4px;
+  flex: 1;
+  width: 104px;
+  height: 20px;
+  margin: 0;
+  background: none;
+  border-radius: 10px;
+  appearance: none;
+  outline: 0;
+}
+.ui-menu:not([data-pointed]) .ui-menu-slider input:focus-visible {
+  outline: 2px solid var(--float-focus);
+  outline-offset: 2px;
+}
+.ui-menu-slider input::-webkit-slider-runnable-track {
+  height: var(--track);
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--float-ink) var(--at),
+    color-mix(in srgb, var(--float-ink) 28%, transparent) var(--at)
+  );
+}
+.ui-menu-slider input::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--float-ink);
+  appearance: none;
+}
 .ui-menu-label {
   flex: 1;
   overflow: hidden;

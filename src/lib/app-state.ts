@@ -1,6 +1,6 @@
 import { batch, createSignal } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
-import type { SessionState, Settings, Tab, TabRuntime, Workspace } from "./contracts";
+import type { SessionState, Settings, Tab, TabGroup, TabRuntime, Workspace } from "./contracts";
 import { call } from "./ipc";
 import { defaultSession, normalizeSession } from "./session";
 
@@ -11,6 +11,8 @@ export const [workspaces, setWorkspaces] = createSignal<Workspace[]>([]);
 export const [settings, setSettings] = createSignal<Settings | null>(null);
 export const [session, setSession] = createStore<SessionState>(defaultSession());
 export const [tabs, setTabs] = createStore<Tab[]>([]);
+/** The project's tab groups, also those whose tabs are all closed for now. */
+export const [tabGroups, setTabGroups] = createStore<TabGroup[]>([]);
 export const [runtime, setRuntime] = createStore<Record<string, TabRuntime>>({});
 
 /** The page showing the running preview. It is not one of the listed tabs. */
@@ -72,11 +74,13 @@ export function openWorkspace(target: Workspace): Promise<void> {
       await call("browser_hide_all");
     }
     const touched = await call("workspace_touch", { id: target.id });
-    const [saved, savedTabs] = await Promise.all([
+    const [saved, savedTabs, savedGroups] = await Promise.all([
       call("session_load", { workspaceId: target.id }),
       call("tab_list", { workspaceId: target.id }),
+      call("tab_group_list", { workspaceId: target.id }),
     ]);
     batch(() => {
+      setTabGroups(reconcile(savedGroups ?? []));
       setTabs(reconcile(savedTabs));
       setRuntime(reconcile({}));
       setSession(reconcile(normalizeSession(saved)));

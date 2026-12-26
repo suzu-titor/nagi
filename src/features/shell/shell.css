@@ -675,8 +675,83 @@ button.sb-project:hover {
   background: var(--raised);
   box-shadow: var(--lift), var(--float-shadow-small);
 }
-.sb-pin {
+.sb-pin,
+.sb-muted {
   color: var(--ink-3);
+}
+/* Tab groups: a name with a mark in its colour, and a thread of that colour down its tabs. */
+.sb-group {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  border-radius: var(--radius-s);
+}
+.sb-group-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px;
+  border-radius: inherit;
+  color: var(--ink);
+  text-align: left;
+  touch-action: none;
+}
+.sb-group-main:hover {
+  background: var(--lit);
+}
+.sb-group-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border-radius: 3px;
+  background: var(--group);
+}
+.sb-group > .sb-group-mark {
+  margin-left: 12px;
+}
+.sb-group .bw-rename {
+  flex: 1;
+  min-width: 0;
+  margin-right: 8px;
+}
+.sb-group-main > .ui-icon {
+  flex: none;
+  color: var(--ink-3);
+  rotate: 90deg;
+}
+.sb-group[data-folded] .sb-group-main > .ui-icon {
+  rotate: 0deg;
+}
+.sb-group-count {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.sb-section .sb-row[data-color] {
+  margin-left: 24px;
+}
+.sb-section .sb-row[data-color]::before {
+  position: absolute;
+  inset: 0 auto 0 -9px;
+  width: 2px;
+  background: color-mix(in srgb, var(--group) 60%, transparent);
+  content: "";
+}
+/* The thread ends with the last of them. */
+.sb-section .sb-row[data-color]:not(:has(+ .sb-row[data-color]))::before {
+  bottom: 7px;
+  border-radius: 0 0 1px 1px;
+}
+.sb-list[data-dragging] .sb-group[data-lifted] {
+  z-index: 1;
+  border-radius: var(--radius-s);
+  background: var(--raised);
+  box-shadow: var(--lift), var(--float-shadow-small);
 }
 .sb-loading {
   flex: none;

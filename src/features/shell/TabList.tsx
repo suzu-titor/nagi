@@ -1,4 +1,5 @@
 import {
+  type Accessor,
   createEffect,
   createMemo,
   createSignal,
@@ -9,18 +10,41 @@ import {
   Show,
 } from "solid-js";
 import { runtime, session, tabs } from "../../lib/app-state";
-import type { Tab } from "../../lib/contracts";
+import type { Tab, TabGroup } from "../../lib/contracts";
 import { Icon, IconButton, type MenuItem, openMenu, useGlide, useListMotion } from "../../ui";
-import { attempt, reorderTabs } from "./data";
-import { moveTab, sortTabs, targetIndex } from "./reorder";
+import { attempt } from "./data";
+import { RenameField } from "./RenameField";
+import {
+  type Arrangement,
+  type Drop,
+  dropAt,
+  type Extent,
+  linesOf,
+  sortTabs,
+  stepGroup,
+  stepTab,
+} from "./reorder";
 import { SiteMark } from "./SiteDialog";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
+import {
+  applyArrangement,
+  foldedGroups,
+  foldGroup,
+  groupById,
+  groupItems,
+  groupTitle,
+  naming,
+  openGroupMenu,
+  saveGroup,
+  setNaming,
+  shownTabs,
+} from "./tab-groups";
+import { silent, soundItems } from "./tab-sound";
 import { tabTitle } from "./tab-title";
 import type { ShellActions } from "./types";
 import { arrangement, focusedTabId } from "./view";
 
-const ROW = 32;
 /** Between two tabs along the top. */
 const GAP = 4;
 const DRAG_START = 5;
@@ -36,7 +60,10 @@ export function TabList(props: {
   across?: boolean;
 }) {
   const sorted = createMemo(() => sortTabs(tabs));
-  const [drag, setDrag] = createSignal<{ id: string; by: number; size: number } | null>(null);
+  const lines = createMemo(() => linesOf(sorted(), foldedGroups()));
+  // What <For> goes by, so that a row stays itself while the list around it changes.
+  const keys = createMemo(() => lines().map((l) => ("group" in l ? `group ${l.group}` : l.tab)));
+  const [drag, setDrag] = createSignal<{ key: string; drop: Drop } | null>(null);
   const [said, setSaid] = createSignal("");
   let list!: HTMLUListElement;
   let dragged = false;
@@ -61,69 +88,90 @@ export function TabList(props: {
     }),
   );
 
-  const focusRow = (id: string) =>
-    list.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`)?.focus();
-  const move = (tab: Tab, by: number) => {
-    const ids = moveTab(sorted(), tab.id, by);
-    if (!ids) return;
-    void reorderTabs(ids);
-    setSaid(`${tabTitle(tab)} moved to position ${ids.indexOf(tab.id) + 1} of ${ids.length}`);
-    // Moving a row in the document drops its focus.
-    queueMicrotask(() => focusRow(tab.id));
+  const focusRow = (key: string | undefined) =>
+    key && list.querySelector<HTMLElement>(`[data-line="${CSS.escape(key)}"]`)?.focus();
+  /** Saves a move, says it, and keeps the keyboard on the row, which moving would drop. */
+  const move = (key: string, what: string, next: Arrangement | null) => {
+    if (!next) return;
+    void applyArrangement(next);
+    const tab = tabs.find((t) => t.id === key);
+    const group = tab && groupById(next.groups[next.ids.indexOf(tab.id)]);
+    const inside = group ? `, in the group ${groupTitle(group)}` : "";
+    const at = keys().indexOf(key) + 1;
+    setSaid(`${what} moved to position ${at} of ${keys().length}${inside}`);
+    queueMicrotask(() => focusRow(key));
+  };
+  const step = (tab: Tab, by: 1 | -1) => stepTab(sorted(), tab.id, by, foldedGroups());
+
+  const shift = (index: number): string | undefined => {
+    const px = drag()?.drop.shifts[index];
+    return px ? (props.across ? `translateX(${px}px)` : `translateY(${px}px)`) : undefined;
   };
 
-  const shift = (tab: Tab, index: number): string | undefined => {
-    const d = drag();
-    if (!d) return undefined;
-    const move = (px: number) => (props.across ? `translateX(${px}px)` : `translateY(${px}px)`);
-    if (d.id === tab.id) return move(d.by);
-    const all = sorted();
-    const from = all.findIndex((t) => t.id === d.id);
-    const to = targetIndex(all, d.id, Math.round(d.by / d.size));
-    if (index > from && index <= to) return move(-d.size);
-    if (index < from && index >= to) return move(d.size);
-    return undefined;
-  };
-
-  const startDrag = (e: PointerEvent & { currentTarget: HTMLElement }, tab: Tab) => {
+  const startDrag = (
+    e: PointerEvent & { currentTarget: HTMLElement },
+    key: string,
+    what: string,
+  ) => {
     dragged = false;
     if (e.button !== 0) return;
     const row = e.currentTarget;
     const axis = props.across ? "clientX" : "clientY";
     const from = e[axis];
-    // Rows along the top share the width, so one step is as wide as they are now.
-    const item = row.parentElement;
-    const size = props.across ? (item?.offsetWidth ?? ROW) + GAP : item?.offsetHeight || ROW;
+    let extents: Extent[] = [];
     const onMove = (m: PointerEvent) => {
       const by = m[axis] - from;
       if (!dragged && Math.abs(by) < DRAG_START) return;
-      if (!dragged) row.setPointerCapture(m.pointerId);
+      if (!dragged) {
+        row.setPointerCapture(m.pointerId);
+        // Where every row is now. While they move aside, this stays the measure.
+        extents = [...list.children].map((li) => {
+          const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = li as HTMLElement;
+          return props.across
+            ? { start: offsetLeft, size: offsetWidth }
+            : { start: offsetTop, size: offsetHeight };
+        });
+      }
       dragged = true;
-      setDrag({ id: tab.id, by, size });
+      const at = keys().indexOf(key);
+      setDrag({ key, drop: dropAt(sorted(), lines(), extents, foldedGroups(), at, by) });
     };
     const end = (m: PointerEvent) => {
       row.removeEventListener("pointermove", onMove);
       row.removeEventListener("pointerup", end);
       row.removeEventListener("pointercancel", end);
-      const d = drag();
+      const drop = drag()?.drop;
       setDrag(null);
-      if (d && m.type === "pointerup") move(tab, Math.round(d.by / d.size));
+      if (drop && m.type === "pointerup") move(key, what, drop.result);
     };
     row.addEventListener("pointermove", onMove);
     row.addEventListener("pointerup", end);
     row.addEventListener("pointercancel", end);
   };
 
+  /** Arrows, Home and End go through every row, names of groups included. */
+  const walk = (e: KeyboardEvent, key: string): boolean => {
+    const all = keys();
+    const by = e.key === way().on ? 1 : e.key === way().back ? -1 : 0;
+    if (by) focusRow(all[Math.min(all.length - 1, Math.max(0, all.indexOf(key) + by))]);
+    else if (e.key === "Home") focusRow(all[0]);
+    else if (e.key === "End") focusRow(all.at(-1));
+    else return false;
+    return true;
+  };
   const key = (e: KeyboardEvent, tab: Tab) => {
-    const step = e.key === way().on ? 1 : e.key === way().back ? -1 : 0;
-    const all = sorted();
-    const at = all.findIndex((t) => t.id === tab.id);
-    if (step && moves(e)) move(tab, step);
-    else if (step) focusRow(all[Math.min(all.length - 1, Math.max(0, at + step))]?.id ?? "");
-    else if (e.key === "Home") focusRow(all[0]?.id ?? "");
-    else if (e.key === "End") focusRow(all.at(-1)?.id ?? "");
+    const by = e.key === way().on ? 1 : e.key === way().back ? -1 : 0;
+    if (by && moves(e)) move(tab.id, tabTitle(tab), step(tab, by));
     else if (e.key === "Delete") close(tab);
-    else return;
+    else if (!walk(e, tab.id)) return;
+    e.preventDefault();
+  };
+  const groupKey = (e: KeyboardEvent, group: TabGroup) => {
+    const by = e.key === way().on ? 1 : e.key === way().back ? -1 : 0;
+    const key = `group ${group.id}`;
+    if (by && moves(e)) move(key, groupTitle(group), stepGroup(sorted(), group.id, by));
+    else if (e.key === "F2") setNaming(group.id);
+    else if (!walk(e, key)) return;
     e.preventDefault();
   };
   const close = (tab: Tab) =>
@@ -131,8 +179,8 @@ export function TabList(props: {
 
   const menu = (at: MouseEvent, tab: Tab) => {
     const pin = props.actions.setTabPinned;
-    const all = sorted();
-    const at0 = all.findIndex((t) => t.id === tab.id);
+    const back = step(tab, -1);
+    const on = step(tab, 1);
     const items: MenuItem[] = [
       ...(pin
         ? [
@@ -144,100 +192,194 @@ export function TabList(props: {
             },
           ]
         : []),
+      ...groupItems(tab),
       {
         label: way().less,
         hint: `${chord()}${way().back.slice(5)}`,
-        disabled: targetIndex(all, tab.id, -1) === at0,
-        onSelect: () => move(tab, -1),
+        disabled: !back,
+        onSelect: () => move(tab.id, tabTitle(tab), back),
       },
       {
         label: way().more,
         hint: `${chord()}${way().on.slice(5)}`,
-        disabled: targetIndex(all, tab.id, 1) === at0,
-        onSelect: () => move(tab, 1),
+        disabled: !on,
+        onSelect: () => move(tab.id, tabTitle(tab), on),
       },
+      ...soundItems(tab, props.actions),
       "separator",
       { label: "Close tab", icon: "close", hint: keysOf("closeTab"), onSelect: () => close(tab) },
     ];
     openMenu(at, tabTitle(tab), items);
   };
 
+  const TabRow = (row: { tab: Tab; i: Accessor<number> }) => {
+    const { tab, i } = row;
+    const current = () => tab.id === focusedTabId();
+    return (
+      <li
+        class="sb-row"
+        data-current={current() ? "" : undefined}
+        data-beside={
+          !current() &&
+          [session.activeTabId, session.splitTabId].includes(tab.id) &&
+          session.splitTabId
+            ? ""
+            : undefined
+        }
+        data-lifted={drag()?.key === tab.id ? "" : undefined}
+        data-color={groupById(drag()?.key === tab.id ? drag()?.drop.group : tab.groupId)?.color}
+        style={{ transform: shift(i()) }}
+      >
+        <button
+          type="button"
+          class="sb-row-main"
+          data-tab={tab.id}
+          data-line={tab.id}
+          aria-current={current() ? "page" : undefined}
+          aria-keyshortcuts={`${chord()}${way().back} ${chord()}${way().on} Delete`.replaceAll(
+            "Ctrl",
+            "Control",
+          )}
+          tabIndex={current() || (!focusedTabId() && sorted()[0]?.id === tab.id) ? 0 : -1}
+          title={tabTitle(tab)}
+          onPointerDown={(e) => startDrag(e, tab.id, tabTitle(tab))}
+          onClick={() => !dragged && props.onSelect(tab.id)}
+          onAuxClick={(e) => e.button === 1 && close(tab)}
+          onContextMenu={(e) => menu(e, tab)}
+          onKeyDown={(e) => key(e, tab)}
+        >
+          <Show
+            when={!runtime[tab.id]?.loading}
+            fallback={<span class="sb-loading" role="img" aria-label="Loading" />}
+          >
+            <Show
+              when={(runtime[tab.id]?.url ?? tab.url) !== NEW_TAB}
+              fallback={<Icon name="browse" />}
+            >
+              <SiteMark
+                url={runtime[tab.id]?.url ?? tab.url}
+                title={tab.title}
+                icon={runtime[tab.id]?.favicon}
+              />
+            </Show>
+          </Show>
+          <span class="sb-label" dir="auto">
+            {tabTitle(tab)}
+          </span>
+          <Show
+            when={silent(tab)}
+            fallback={
+              <Show when={runtime[tab.id]?.audible}>
+                <Icon name="sound" size={14} />
+              </Show>
+            }
+          >
+            <span class="sb-muted" role="img" aria-label="Muted">
+              <Icon name="muted" size={14} />
+            </span>
+          </Show>
+          <Show when={tab.pinned}>
+            <span class="sb-pin">
+              <Icon name="pin" size={13} />
+            </span>
+          </Show>
+        </button>
+        <Show when={!tab.pinned}>
+          <IconButton
+            icon="close"
+            size={13}
+            label={`Close ${tabTitle(tab)}`}
+            tabIndex={-1}
+            onClick={() => close(tab)}
+          />
+        </Show>
+      </li>
+    );
+  };
+
+  /** The name of a group. A press folds the group away or opens it. */
+  const GroupRow = (row: { group: TabGroup; i: Accessor<number> }) => {
+    const { group } = row;
+    const key = `group ${group.id}`;
+    const count = () => sorted().filter((t) => t.groupId === group.id).length;
+    return (
+      <li
+        class="sb-group"
+        data-color={group.color}
+        data-folded={group.collapsed ? "" : undefined}
+        data-lifted={drag()?.key === key ? "" : undefined}
+        style={{ transform: shift(row.i()) }}
+      >
+        <Show
+          when={naming() === group.id}
+          fallback={
+            <button
+              type="button"
+              class="sb-group-main"
+              data-line={key}
+              aria-expanded={!group.collapsed}
+              aria-label={`Tab group ${groupTitle(group)}`}
+              aria-keyshortcuts={`${chord()}${way().back} ${chord()}${way().on} F2`.replaceAll(
+                "Ctrl",
+                "Control",
+              )}
+              title={groupTitle(group)}
+              tabIndex={-1}
+              onPointerDown={(e) => startDrag(e, key, groupTitle(group))}
+              onClick={() => {
+                if (!dragged) void foldGroup(group.id, !group.collapsed, props.actions);
+              }}
+              onContextMenu={(e) => openGroupMenu(e, group, way(), props.actions)}
+              onKeyDown={(e) => groupKey(e, group)}
+            >
+              <span class="sb-group-mark" />
+              <Show when={group.name || !props.across || group.collapsed}>
+                <span class="sb-label" dir="auto">
+                  {groupTitle(group)}
+                </span>
+              </Show>
+              <Show when={group.collapsed && group.name}>
+                <span class="sb-group-count">{count()}</span>
+              </Show>
+              <Show when={!props.across}>
+                <Icon name="right" size={13} />
+              </Show>
+            </button>
+          }
+        >
+          <span class="sb-group-mark" />
+          <RenameField
+            title={group.name}
+            label="Name of the tab group"
+            placeholder="Name this group"
+            empty
+            onDone={(name) => {
+              setNaming(null);
+              if (name !== null) void saveGroup(group.id, { name });
+              queueMicrotask(() => focusRow(key));
+            }}
+          />
+        </Show>
+      </li>
+    );
+  };
+
   return (
     <>
       <ul ref={list} class="sb-list" aria-label="Tabs" data-dragging={drag() ? "" : undefined}>
-        <For each={sorted()}>
-          {(tab, i) => {
-            const current = () => tab.id === focusedTabId();
-            return (
-              <li
-                class="sb-row"
-                data-current={current() ? "" : undefined}
-                data-beside={
-                  !current() &&
-                  [session.activeTabId, session.splitTabId].includes(tab.id) &&
-                  session.splitTabId
-                    ? ""
-                    : undefined
-                }
-                data-lifted={drag()?.id === tab.id ? "" : undefined}
-                style={{ transform: shift(tab, i()) }}
-              >
-                <button
-                  type="button"
-                  class="sb-row-main"
-                  data-tab={tab.id}
-                  aria-current={current() ? "page" : undefined}
-                  aria-keyshortcuts={`${chord()}${way().back} ${chord()}${way().on} Delete`.replaceAll(
-                    "Ctrl",
-                    "Control",
-                  )}
-                  tabIndex={current() || (!focusedTabId() && i() === 0) ? 0 : -1}
-                  title={tabTitle(tab)}
-                  onPointerDown={(e) => startDrag(e, tab)}
-                  onClick={() => !dragged && props.onSelect(tab.id)}
-                  onAuxClick={(e) => e.button === 1 && close(tab)}
-                  onContextMenu={(e) => menu(e, tab)}
-                  onKeyDown={(e) => key(e, tab)}
-                >
-                  <Show
-                    when={!runtime[tab.id]?.loading}
-                    fallback={<span class="sb-loading" role="img" aria-label="Loading" />}
-                  >
-                    <Show
-                      when={(runtime[tab.id]?.url ?? tab.url) !== NEW_TAB}
-                      fallback={<Icon name="browse" />}
-                    >
-                      <SiteMark
-                        url={runtime[tab.id]?.url ?? tab.url}
-                        title={tab.title}
-                        icon={runtime[tab.id]?.favicon}
-                      />
-                    </Show>
-                  </Show>
-                  <span class="sb-label" dir="auto">
-                    {tabTitle(tab)}
-                  </span>
-                  <Show when={runtime[tab.id]?.audible}>
-                    <Icon name="sound" size={14} />
-                  </Show>
-                  <Show when={tab.pinned}>
-                    <span class="sb-pin">
-                      <Icon name="pin" size={13} />
-                    </span>
-                  </Show>
-                </button>
-                <Show when={!tab.pinned}>
-                  <IconButton
-                    icon="close"
-                    size={13}
-                    label={`Close ${tabTitle(tab)}`}
-                    tabIndex={-1}
-                    onClick={() => close(tab)}
-                  />
+        <For each={keys()}>
+          {(key, i) => (
+            <Show
+              when={tabs.find((t) => t.id === key)}
+              fallback={
+                <Show when={groupById(key.slice(6))}>
+                  {(group) => <GroupRow group={group()} i={i} />}
                 </Show>
-              </li>
-            );
-          }}
+              }
+            >
+              {(tab) => <TabRow tab={tab()} i={i} />}
+            </Show>
+          )}
         </For>
       </ul>
       <p class="ui-hidden" role="status">
@@ -262,7 +404,7 @@ export function TabStrip(props: {
   /** No room left to show every title, so compact tabs go down to their icons. */
   const [full, setFull] = createSignal(false);
   const measure = () => {
-    setFull(tabs.length * (NARROWEST + GAP) > strip.clientWidth - BESIDE_TABS);
+    setFull(shownTabs().length * (NARROWEST + GAP) > strip.clientWidth - BESIDE_TABS);
     // Once the tabs have taken the widths that follow from that.
     requestAnimationFrame(() => setOver(scroller.scrollWidth > scroller.clientWidth + 1));
   };
@@ -278,7 +420,7 @@ export function TabStrip(props: {
       inline: "nearest",
     });
   createEffect(
-    on([() => tabs.length, focusedTabId, () => arrangement().compactTabs], () =>
+    on([() => shownTabs().length, focusedTabId, () => arrangement().compactTabs], () =>
       queueMicrotask(() => {
         measure();
         reveal();
@@ -307,7 +449,7 @@ export function TabStrip(props: {
       data-region="tabs"
       data-full={full() ? "" : undefined}
       data-over={over() ? "" : undefined}
-      style={{ "--tabs": tabs.length || 1 }}
+      style={{ "--tabs": shownTabs().length || 1 }}
     >
       <div
         ref={scroller}

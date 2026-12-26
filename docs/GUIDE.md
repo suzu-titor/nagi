@@ -1,12 +1,18 @@
 # A short guide
 
-Ten things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
+Eleven things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
 
 ## Open a page
 
 Press **Ctrl+L**, type an address or a search, and press **Enter**. **Ctrl+T** opens a new tab. **Ctrl+K** finds a tab, a command or a setting by name. Your password manager opens from its own mark in the bar.
 
 Nagi can warn you about dangerous sites. Microsoft checks each address for that, so it is off until you turn it on in **Settings**, **Privacy and security**.
+
+## Group tabs, and turn one down
+
+Right-click a tab and choose **Add to new group**, then give it a name. Drag tabs in and out of a group, or press **Alt** and an arrow key. Click the name to fold the group away, and right-click it for its colour and the rest. Groups are there again after a restart.
+
+The same menu on a tab has a **Volume** slider and **Mute tab**. The volume belongs to that tab, and stays with it from page to page.
 
 ## Ask about the page
 

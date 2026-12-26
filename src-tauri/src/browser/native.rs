@@ -31,6 +31,29 @@ fn dispatch(
             AppError::Unavailable(format!("WebView2 could not complete the request ({e})."))
         })
 }
+/// Before the page goes anywhere, so that its first sound is already as loud as it should be.
+pub(super) fn prepare_sound(w: &Webview, t: &Tab, instance: u64) -> Result<()> {
+    let (id, volume, muted) = (t.id.clone(), t.volume, t.muted);
+    dispatch(w, move |_, core| unsafe {
+        sound::prepare(&core, &id, instance, volume, muted)
+    })
+}
+/// Returns whether the sound the page makes could be reached.
+pub(super) fn set_sound(w: &Webview, t: &Tab, instance: u64) -> Result<bool> {
+    let (id, level) = (t.id.clone(), (t.volume, t.muted));
+    let (tx, rx) = mpsc::channel();
+    dispatch(w, move |_, core| unsafe {
+        sound::set(&core, &id, instance, level, tx)
+    })?;
+    // Ends when every document has answered, or has been waited for long enough.
+    let end = Instant::now() + Duration::from_millis(800);
+    while let Ok(heard) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+        if heard {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 pub(super) enum Action {
     Back,
     Forward,
