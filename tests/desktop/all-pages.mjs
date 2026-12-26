@@ -35,20 +35,18 @@ part("all-pages", async ({ run, ui, step }) => {
         ...{ workspaceId: project.id, notebookId: book.id, title, body, sources: [] },
       });
     }
-    // Where the person was is what the project opens with.
-    const { id: workspaceId } = project;
+    // The notebook was made behind the window's back, so the project is opened anew.
     await ui.command("close project");
     await page().locator(".gr").waitFor();
     await ui.openProject(project.name);
     await ui.showNotebook();
-    const load = () => run.app.invoke("session_load", { workspaceId });
-    const state = await until(load, "the project to have a session");
-    await ui.command("close project");
-    await page().locator(".gr").waitFor();
-    Object.assign(state, { openNotebookId: book.id, openNoteId: "all", notebookFull: true });
-    await run.app.invoke("session_save", { workspaceId, state });
-    await ui.openProject(project.name);
-    await ui.showNotebook();
+    await page()
+      .getByRole("region", { name: "Notebooks" })
+      .getByRole("button", { name: /^Harbour, / })
+      .click();
+    // There is room for the list of pages then.
+    await button("Open full width").first().click();
+    await button("All pages", page().getByRole("navigation", { name: "Pages" })).click();
     await grid().getByRole("button", { name: "Tides", exact: true }).waitFor();
     assert.equal(await grid().getByText("1 of 2").count(), 1);
     assert.equal(await grid().getByText("#chart").count(), 1);
@@ -75,7 +73,7 @@ part("all-pages", async ({ run, ui, step }) => {
     await button("Add Status").click();
     await column("To do").waitFor();
     await button("Boats", column("No Status")).focus();
-    await page().keyboard.press("Alt+ArrowRight");
+    await page().keyboard.press("Control+Shift+ArrowRight");
     await button("Boats", column("To do")).waitFor();
     await column("No Status")
       .locator("li", { hasText: "Tides" })

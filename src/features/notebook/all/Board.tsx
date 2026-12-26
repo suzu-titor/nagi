@@ -2,8 +2,8 @@ import { createMemo, createSignal, For, on, Show } from "solid-js";
 import type { Choice, Field, Notebook, PageCard } from "../../../lib/contracts";
 import { Icon, IconButton, type MenuItem, openMenu, play } from "../../../ui";
 import { dragPage } from "../Contents";
+import { setProp } from "../linked";
 import { nameOf, pages } from "../pages";
-import { setValue } from "../props/fields";
 import { Tag, Tags } from "../props/Tags";
 import { chosen, hasOptions, read, says } from "../props/values";
 import { type Column, columnsOf, NONE } from "./arranging";
@@ -76,8 +76,7 @@ export function Board(props: {
   const move = (id: string, to: Column | undefined) => {
     const place = placeOf(id);
     if (!to || !place || columns()[place.column]?.id === to.id) return;
-    const { workspaceId } = props.book;
-    void setValue(workspaceId, id, props.field.id, to.id === NONE ? null : to.id);
+    void setProp({ id }, props.field.id, to.id === NONE ? null : to.id);
     setSaid(`Moved to ${nameOfColumn(to.option)}`);
     focusCard(id);
     const card = cardEl(id);
@@ -87,11 +86,12 @@ export function Board(props: {
   const key = (event: KeyboardEvent, card: PageCard) => {
     const place = placeOf(card.id);
     const list = place && columns()[place.column];
-    if (!list || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!list || event.altKey || event.metaKey) return;
     const side = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (event.key === "F2") setNaming(card.id);
-    else if (event.altKey) {
-      if (!side) return;
+    else if (event.ctrlKey || event.shiftKey) {
+      // Alt and an arrow sideways already mean back and forward.
+      if (!side || !event.ctrlKey || !event.shiftKey) return;
       move(card.id, columns()[place.column + side]);
     } else if (side) {
       // Over empty columns to the next one with a card, as level as it can be.
@@ -116,6 +116,7 @@ export function Board(props: {
     const items: MenuItem[] = columns().map((column, i) => ({
       label: nameOfColumn(column.option),
       checked: i === at,
+      hint: i + 1 === at ? "Ctrl+Shift+Left" : i - 1 === at ? "Ctrl+Shift+Right" : undefined,
       onSelect: () =>
         move(
           card.id,
@@ -156,7 +157,7 @@ export function Board(props: {
               class="al-open"
               data-unnamed={p.card.title.trim() ? undefined : ""}
               tabIndex={stop() === id ? 0 : -1}
-              aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+              aria-keyshortcuts="Control+Shift+ArrowLeft Control+Shift+ArrowRight"
               onFocus={() => setActive(id)}
               onKeyDown={(e) => key(e, p.card)}
               onClick={() => props.onOpen(id)}

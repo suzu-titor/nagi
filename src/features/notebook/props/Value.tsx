@@ -2,8 +2,8 @@ import { createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from 
 import type { Field, Notebook, PageCard, PropValue } from "../../../lib/contracts";
 import { onFlush } from "../../../lib/flush";
 import { Popover, showToast } from "../../../ui";
+import { setProp } from "../linked";
 import { DayPicker } from "./DayPicker";
-import { setValue } from "./fields";
 import { OptionPicker } from "./OptionPicker";
 import { Tags } from "./Tags";
 import { chosen, hasOptions, LONGEST_TEXT, numberFrom, read, sameValue, says } from "./values";
@@ -95,7 +95,7 @@ export function Value(props: {
   const label = () => `${props.field.name}: ${says(props.field, value()) || "empty"}`;
   const keep = (next: PropValue | null) => {
     if (sameValue(value() ?? undefined, next ?? undefined)) return Promise.resolve();
-    return setValue(props.book.workspaceId, props.card.id, props.field.id, next);
+    return setProp(props.card, props.field.id, next);
   };
   const focus = () => box?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
   const close = (then: After = "stay") => {

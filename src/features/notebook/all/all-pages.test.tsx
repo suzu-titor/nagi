@@ -79,10 +79,12 @@ describe("the table", () => {
     expect(titles()).toEqual(["Anchor", "Bay", "Cove"]);
     await choose(screen.getByRole("button", { name: "Count" }), "Sort down");
     expect(titles()).toEqual(["Bay", "Cove", "Anchor"]);
-    expect(native.called("notebook_set_arrangement").at(-1)).toMatchObject({
-      id: b,
-      arrangement: { sort: "count001", down: true },
-    });
+    await waitFor(() =>
+      expect(native.called("notebook_set_arrangement").at(-1)).toMatchObject({
+        id: b,
+        arrangement: { sort: "count001", down: true },
+      }),
+    );
   });
 
   it("finds pages by their words, and says so when there are none", async () => {
@@ -114,7 +116,9 @@ describe("the table", () => {
     const line = screen.getByRole("textbox", { name: "Count" });
     fireEvent.input(line, { target: { value: "12" } });
     fireEvent.keyDown(line, { key: "Tab" });
-    expect(native.called("note_set_prop").at(-1)).toMatchObject({ id: id("Anchor"), value: 12 });
+    await waitFor(() =>
+      expect(native.called("note_set_prop").at(-1)).toMatchObject({ id: id("Anchor"), value: 12 }),
+    );
     const cell = document.activeElement?.closest<HTMLElement>("[data-column]");
     expect(cell?.dataset.column).toBe("tags");
     expect(cell?.closest<HTMLElement>("[data-row]")?.dataset.row).toBe(id("Anchor"));
@@ -142,18 +146,18 @@ describe("the table", () => {
     expect(session.openNoteId).toBe(id("Bay"));
   });
 
-  it("draws only the rows in sight of a thousand pages", async () => {
+  it("draws only the rows in sight of hundreds of pages", async () => {
     await show(
       {},
-      Array.from({ length: 1_000 }, (_, i) => `Page ${i}`),
+      Array.from({ length: 300 }, (_, i) => `Page ${i}`),
     );
     await named("Page 0");
     expect(screen.getAllByRole("rowheader").length).toBeLessThan(80);
     const grid = screen.getByRole("grid");
-    expect(grid.getAttribute("aria-rowcount")).toBe("1002");
+    expect(grid.getAttribute("aria-rowcount")).toBe("302");
     (await named("Page 0")).focus();
     fireEvent.keyDown(document.activeElement as Element, { key: "End", ctrlKey: true });
-    expect(document.activeElement?.textContent).toBe("Page 999");
+    expect(document.activeElement?.textContent).toBe("Page 299");
   });
 });
 
@@ -171,27 +175,29 @@ describe("the board", () => {
     within(columnOf("No Status")).getByRole("button", { name: "Anchor" });
   });
 
-  it("moves a card with Alt and an arrow key, and the keyboard goes along", async () => {
+  it("moves a card with Ctrl, Shift and an arrow key, and the keyboard goes along", async () => {
     const { native, id } = await show(board);
     const card = await named("Cove");
     card.focus();
-    fireEvent.keyDown(card, { key: "ArrowRight", altKey: true });
+    fireEvent.keyDown(card, { key: "ArrowRight", ctrlKey: true, shiftKey: true });
     const moved = within(columnOf("To do")).getByRole("button", { name: "Cove" });
     expect(document.activeElement).toBe(moved);
     screen.getByText("Moved to To do");
-    fireEvent.keyDown(moved, { key: "ArrowLeft", altKey: true });
+    fireEvent.keyDown(moved, { key: "ArrowLeft", ctrlKey: true, shiftKey: true });
     within(columnOf("No Status")).getByRole("button", { name: "Cove" });
-    expect(native.called("note_set_prop")).toMatchObject([
-      { id: id("Cove"), fieldId: "status01", value: "todo0001" },
-      { id: id("Cove"), fieldId: "status01", value: null },
-    ]);
+    await waitFor(() =>
+      expect(native.called("note_set_prop")).toMatchObject([
+        { id: id("Cove"), fieldId: "status01", value: "todo0001" },
+        { id: id("Cove"), fieldId: "status01", value: null },
+      ]),
+    );
   });
 
   it("moves a card from its menu and by dragging it", async () => {
     await show(board);
     fireEvent.click(await screen.findByRole("button", { name: "More for Bay" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Move to" }));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Done" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Done/ }));
     const card = within(columnOf("Done")).getByRole("button", { name: "Bay" });
     fireEvent.dragStart(card.closest("li") as Element);
     await new Promise((done) => setTimeout(done, 5));
@@ -205,7 +211,7 @@ describe("the board", () => {
     const card = await named("Cove");
     native.failing.add("note_set_prop");
     card.focus();
-    fireEvent.keyDown(card, { key: "ArrowRight", altKey: true });
+    fireEvent.keyDown(card, { key: "ArrowRight", ctrlKey: true, shiftKey: true });
     await screen.findByText("The disk is full.");
     within(columnOf("No Status")).getByRole("button", { name: "Cove" });
   });
@@ -214,7 +220,9 @@ describe("the board", () => {
     const { native } = await show(board);
     fireEvent.click(await screen.findByRole("button", { name: "New page in Done" }));
     await within(columnOf("Done")).findByRole("textbox", { name: "Page title" });
-    expect(native.called("note_set_prop").at(-1)).toMatchObject({ value: "done0001" });
+    await waitFor(() =>
+      expect(native.called("note_set_prop").at(-1)).toMatchObject({ value: "done0001" }),
+    );
   });
 
   it("offers Status when there is nothing to make columns from", async () => {

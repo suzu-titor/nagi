@@ -4,8 +4,8 @@ import { unwrap } from "solid-js/store";
 import type { Choice, Field, Notebook, PropValue } from "../../../lib/contracts";
 import { call } from "../../../lib/ipc";
 import { type MenuItem, showToast } from "../../../ui";
-import { cards, cardsSoon, setCards } from "../cards";
-import { freshId, setFields, setProp } from "../linked";
+import { cards, setCards, whileSaving } from "../cards";
+import { freshId, setFields } from "../linked";
 import { notebooks, tell } from "../pages";
 import { convert, nextColor, read, sameValue, withOptionsFrom } from "./values";
 
@@ -23,17 +23,6 @@ export const [deletingField, setDeletingField] = createSignal<{
 /** What the notebook has now, which may be newer than what a dialog was opened with. */
 const fieldsOf = (book: Notebook): Field[] =>
   structuredClone(unwrap(notebooks.find((b) => b.id === book.id) ?? book).fields);
-
-export async function setValue(
-  workspaceId: string,
-  id: string,
-  fieldId: string,
-  value: PropValue | null,
-): Promise<void> {
-  await setProp({ id }, fieldId, value);
-  // A list that was on its way may have left before this value was saved.
-  cardsSoon(workspaceId);
-}
 
 const rawsOf = (book: Notebook, field: Field) =>
   unwrap(cards).flatMap((c) => {
@@ -83,23 +72,24 @@ export async function saveField(
 async function convertValues(book: Notebook, before: Field, next: Field): Promise<void> {
   const { workspaceId } = book;
   let failed: unknown = null;
-  for (const { id, raw } of rawsOf(book, before)) {
-    const value = convert(before, next, raw);
-    if (sameValue(raw, value)) continue;
-    try {
-      const args = { workspaceId, id, fieldId: next.id, value: value ?? null };
-      const props = await call("note_set_prop", args);
-      setCards(
-        (c) => c.id === id,
-        "props",
-        (old) => props ?? old,
-      );
-    } catch (cause) {
-      failed = cause;
+  await whileSaving(async () => {
+    for (const { id, raw } of rawsOf(book, before)) {
+      const value = convert(before, next, raw);
+      if (sameValue(raw, value)) continue;
+      try {
+        const args = { workspaceId, id, fieldId: next.id, value: value ?? null };
+        const props = await call("note_set_prop", args);
+        // The whole card, because a store would keep a value that was taken away.
+        setCards(
+          (c) => c.id === id,
+          (c) => ({ ...c, props }),
+        );
+      } catch (cause) {
+        failed = cause;
+      }
     }
-  }
+  });
   if (failed) tell(failed, "Some values could not be changed.");
-  cardsSoon(workspaceId);
 }
 
 export async function moveField(book: Notebook, id: string, by: number): Promise<void> {

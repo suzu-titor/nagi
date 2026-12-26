@@ -47,8 +47,10 @@ export function cardMenu(
   more: MenuItem[] = [],
 ): MenuItem[] {
   const page = pages.find((p) => p.id === card.id);
-  const rest = page ? pageMenu(page).filter((item) => !inList(item)) : [];
-  if (rest[0] === "separator") rest.shift();
+  // A line whose rows were all taken out goes with them.
+  const rest = (page ? pageMenu(page) : [])
+    .filter((item) => !inList(item))
+    .filter((item, i, all) => item !== "separator" || (i > 0 && all[i - 1] !== "separator"));
   return [
     { label: "Open", icon: "file", onSelect: () => onOpen(card.id) },
     { label: "Rename", icon: "edit", hint: "F2", onSelect: () => setNaming(card.id) },

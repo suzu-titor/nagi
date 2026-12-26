@@ -59,14 +59,14 @@ describe("a value", () => {
     const line = screen.getByRole("textbox", { name: "Place" });
     write(line, " Whitby ");
     press(line, "Enter");
-    expect(last()).toBe("Whitby");
+    await waitFor(() => expect(last()).toBe("Whitby"));
     const shown = await button("Place: Whitby");
     expect(document.activeElement).toBe(shown);
     fireEvent.click(shown);
     write(screen.getByRole("textbox", { name: "Place" }), "Elsewhere");
     press(screen.getByRole("textbox", { name: "Place" }), "Escape");
     await button("Place: Whitby");
-    expect(native.called("note_set_prop")).toHaveLength(1);
+    await waitFor(() => expect(native.called("note_set_prop")).toHaveLength(1));
   });
 
   it("keeps a number, and refuses what is not one", async () => {
@@ -79,7 +79,7 @@ describe("a value", () => {
     expect(native.called("note_set_prop")).toHaveLength(0);
     write(line, "3,5");
     press(line, "Enter");
-    expect(last()).toBe(3.5);
+    await waitFor(() => expect(last()).toBe(3.5));
   });
 
   it("takes a day from the calendar with the keyboard, or as it is written", async () => {
@@ -90,7 +90,7 @@ describe("a value", () => {
     press(document.activeElement, "ArrowDown");
     expect(document.activeElement?.getAttribute("aria-label")).toBe(longDay(new Date(2027, 0, 6)));
     fireEvent.click(document.activeElement as Element);
-    expect(last()).toBe("2027-01-06");
+    await waitFor(() => expect(last()).toBe("2027-01-06"));
     fireEvent.click(await button(/^Due: /));
     const typed = screen.getByRole("textbox", { name: "Due as year, month and day" });
     write(typed, "soon");
@@ -98,14 +98,14 @@ describe("a value", () => {
     screen.getByText(/^Write the day like/);
     write(typed, "1890-05-01");
     press(typed, "Enter");
-    expect(last()).toBe("1890-05-01");
+    await waitFor(() => expect(last()).toBe("1890-05-01"));
   });
 
   it("is ticked and unticked", async () => {
     const { last } = await show([field("check", "Read")]);
     const box = await screen.findByRole("checkbox", { name: "Read" });
     fireEvent.click(box);
-    expect(last()).toBe(true);
+    await waitFor(() => expect(last()).toBe(true));
     fireEvent.click(box);
     await waitFor(() => expect(last()).toBeNull());
   });
@@ -116,7 +116,7 @@ describe("a value", () => {
     const find = screen.getByRole("combobox");
     press(find, "ArrowDown");
     press(find, "Enter");
-    expect(last()).toBe("shut0001");
+    await waitFor(() => expect(last()).toBe("shut0001"));
     fireEvent.click(await button("State: Shut"));
     write(screen.getByRole("combobox"), "Ajar");
     press(screen.getByRole("combobox"), "Enter");
@@ -133,9 +133,9 @@ describe("a value", () => {
     press(screen.getByRole("combobox"), "Enter");
     await waitFor(() => expect(last()).toHaveLength(2));
     fireEvent.click(screen.getByRole("option", { name: "Maths" }));
-    expect(last()).toHaveLength(1);
+    await waitFor(() => expect(last()).toHaveLength(1));
     fireEvent.click(screen.getByRole("option", { name: "Music" }));
-    expect(last()).toBeNull();
+    await waitFor(() => expect(last()).toBeNull());
   });
 
   it("is as it was when it cannot be saved", async () => {

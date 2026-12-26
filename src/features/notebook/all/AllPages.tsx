@@ -12,10 +12,10 @@ import {
 import type { Arrangement, Field, Notebook, PropValue } from "../../../lib/contracts";
 import { Button, type MenuItem, openMenu, Segmented } from "../../../ui";
 import { cards, cardsProject, loadCards } from "../cards";
-import { arrange, newPage, statusField } from "../linked";
+import { arrange, newPage, setProp, statusField } from "../linked";
 import { tell } from "../pages";
 import { FieldDialogs } from "../props/FieldDialog";
-import { saveField, setEditingField, setValue } from "../props/fields";
+import { saveField, setEditingField } from "../props/fields";
 import { MOST_FIELDS } from "../props/values";
 import { SaveState } from "../SaveState";
 import { BUILT_IN, groupOf, inNotebook, matching, sorted, wordsOf } from "./arranging";
@@ -81,7 +81,7 @@ export function AllPages(props: { book: Notebook; onOpen: (id: string) => void }
         setFresh(made.id);
         setNaming(made.id);
       });
-      if (value) await setValue(workspaceId, made.id, value.field.id, value.option);
+      if (value) await setProp(made, value.field.id, value.option);
       await loadCards(workspaceId);
     } catch (cause) {
       tell(cause, "The page could not be made.");

@@ -14,6 +14,7 @@ import type {
   Props,
   PropValue,
 } from "../../lib/contracts";
+import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { sourceId } from "../conversation";
@@ -54,6 +55,8 @@ export const freshId = sourceId;
 /* Properties ------------------------------------------------------------ */
 
 let writing: Promise<unknown> = Promise.resolve();
+// What is still in the queue goes out before Nagi closes.
+onFlush(() => writing);
 /** One after the other, so that of two quick changes the later one stays. */
 function inTurn<T>(work: () => Promise<T>): Promise<T> {
   const done = writing.then(work);
