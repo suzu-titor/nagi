@@ -78,8 +78,12 @@ always your choice, and looking at one never lets it change code.
 ![The notebooks of a project, as covers on a shelf beside a page about tides](docs/readme/notebook.webp)
 
 Each project has notebooks of its own. Keep a passage from a page, or an answer with its
-sources, and find it later by searching every page. [A short guide](docs/GUIDE.md) has the
-keys for this and for the rest of the first things people do.
+sources, and find it later by searching every page. Pages can link to each other with
+`[[` and a name, and a page lists who links here. Tags, a map of the links, and a table
+or a board of properties sit with the library. A notebook can keep templates and a page
+for today. **Import a folder of Markdown** brings in an Obsidian vault or an unpacked
+Notion export. [A short guide](docs/GUIDE.md) has the keys for this and for the rest of
+the first things people do.
 
 ## A sky that keeps your time
 

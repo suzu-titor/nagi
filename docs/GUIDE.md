@@ -14,6 +14,8 @@ Press **Ctrl+J** to open Ask Nagi, or **Ctrl+K** and choose **Ask about this pag
 
 Select a passage on the page, then **Ctrl+K** and **Keep in notebook**. Under a reply, **Save to notebook** keeps the answer with its sources. Open the notebook from the toolbar, or with **Ctrl+K** and **Show notebook**. Each project has its own notebooks.
 
+In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown from Obsidian or Notion.
+
 ## Start from a question
 
 Switch to **Research**. Write the question, add pages or files if you have them, and choose **Ask**. Press **Search the web** first if Nagi should look it up, read what it finds and write it up with sources. Then choose **Look it up**.
