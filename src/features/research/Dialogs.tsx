@@ -20,8 +20,9 @@ import { loadNotebooks, nameOf, notebooks, updateNotebook } from "../notebook/pa
 import { SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
 import { tabTitle } from "../shell/tab-title";
+import { aimOf } from "./aim";
 import { citedSummary, summaryRequest } from "./ask";
-import { addChosen, titleFrom } from "./begin";
+import { addChosen, lookInto } from "./begin";
 import { addAddress, addFile, addNote, addTabs, many } from "./collect";
 import {
   type AddFrom,
@@ -47,6 +48,7 @@ import {
   chooseNotebook,
   chooseSaved,
   chooseTabs,
+  chosenSources,
   clearQuestion,
   question,
 } from "./question";
@@ -63,6 +65,7 @@ import {
   updateResearch,
   updateSource,
 } from "./state";
+import { titleFrom } from "./title";
 
 /** A dialog around one form. Enter saves, and the button says what that does. */
 function FormDialog(props: {
@@ -112,24 +115,23 @@ function FormDialog(props: {
 function ResearchDialog(props: { research?: Research }) {
   const book = notebooks.find((b) => b.id === props.research?.notebookId);
   const before = book && lookOf(book);
-  const [title, setTitle] = createSignal(
-    props.research?.title ??
-      (question.text.trim() ? titleFrom(question.text, question.chosen) : ""),
-  );
+  const [title, setTitle] = createSignal(props.research?.title ?? "");
   /** A question that was begun on the home goes along, with what was chosen for it. */
   const begun = () => !props.research && !current() && question.text.trim() !== "";
   const [asks, setAsks] = createSignal(
     props.research?.question ?? (begun() ? question.text.trim().slice(0, 2000) : ""),
   );
-  const [look, setLook] = createStore<CoverLook>({ ...(before ?? freshCover(notebooks)) });
+  const first = before ?? freshCover(notebooks);
+  const [look, setLook] = createStore<CoverLook>({ ...first });
   const close = () => setEditing(null);
 
   const create = async () => {
     const workspaceId = workspace()?.id;
     if (!workspaceId) return;
-    const { color, symbol, texture, picture } = changedCover(title().trim(), look);
+    const name = title().trim() || titleFrom(aimOf(asks()), question.chosen);
+    const { color, symbol, texture, picture } = changedCover(name, look);
     const made = await call("research_create", {
-      ...{ workspaceId, title: title().trim(), question: asks().trim() },
+      ...{ workspaceId, title: name, question: asks().trim() },
       ...{ color, symbol, texture },
     });
     if (picture && made.notebookId) {
@@ -138,6 +140,7 @@ function ResearchDialog(props: { research?: Research }) {
         call("notebook_set_picture", { workspaceId, id: made.notebookId ?? "", data: picture }),
       );
     }
+    const takes = !current() && chosenSources().length > 0;
     if (!current()) {
       await addChosen(made);
       clearQuestion();
@@ -145,6 +148,11 @@ function ResearchDialog(props: { research?: Research }) {
     await Promise.all([loadAll(), loadNotebooks(workspaceId)]);
     close();
     await openResearch(made.id);
+    // A question with nothing collected yet is Nagi's to look up.
+    if (made.question && !takes) {
+      const chose = look.color !== first.color || look.symbol !== first.symbol || !!picture;
+      void lookInto(made, chose);
+    }
   };
   const change = async (research: Research) => {
     const name = title().trim();
@@ -166,7 +174,7 @@ function ResearchDialog(props: { research?: Research }) {
     <FormDialog
       title={props.research ? "Edit research" : "New research"}
       save={props.research ? "Save changes" : "Start research"}
-      ready={title().trim() !== ""}
+      ready={title().trim() !== "" || (!props.research && asks().trim() !== "")}
       size="medium"
       class="nb-form"
       onSave={save}
@@ -184,7 +192,9 @@ function ResearchDialog(props: { research?: Research }) {
             autofocus
             autocomplete="off"
             maxLength={120}
-            placeholder="Name what you are looking into"
+            placeholder={
+              props.research ? "Name what you are looking into" : "Leave it empty and Nagi names it"
+            }
             value={title()}
             onInput={(e) => setTitle(e.currentTarget.value)}
           />
@@ -195,11 +205,18 @@ function ResearchDialog(props: { research?: Research }) {
             class="ui-field"
             rows={2}
             maxLength={2000}
+            aria-describedby={props.research ? undefined : "rs-asks"}
             placeholder="What do you want to find out?"
             value={asks()}
             onInput={(e) => setAsks(e.currentTarget.value)}
           />
         </label>
+        <Show when={!props.research && (current() || !question.chosen.length)}>
+          <p id="rs-asks" class="rs-hint">
+            Nagi searches the web for this and writes the research. Leave it empty to collect by
+            yourself.
+          </p>
+        </Show>
         <Show
           when={!props.research || book}
           fallback={

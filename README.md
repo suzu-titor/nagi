@@ -62,8 +62,8 @@ and which one needs you. One click takes you back to where you were.
 
 ![The home of Research, with a question field and three notebooks lying open beside their covers](docs/readme/research.webp)
 
-Start from a question, or say "start a research on this" while you browse. Nagi can search
-the web, read what it finds and write it up, with the passage behind every claim.
+Start from a question, or say "start a research on this" while you browse. Nagi searches
+the web, reads what it finds, and writes its own answer with the passage behind every fact.
 
 Collect pages, PDFs and files, highlight what matters, ask across all of it, and keep the
 answers in notebooks with their sources.

@@ -11,9 +11,11 @@ import type { Note, Notebook, PageCapture, ThreadDraft } from "../../lib/contrac
 import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { type ChoicePatch, emptyDraft, nextTurn, samePage, withChoice } from "../conversation";
+import { NAME_IT } from "../conversation/cover-line";
 import { planPrompt } from "../handoff/plan";
 import { siteName, siteUrl } from "../shell/sites";
 import { tabTitle } from "../shell/tab-title";
+import { asksForResearch } from "./aim";
 import { fitTexts } from "./ask";
 import {
   fromCapture,
@@ -25,10 +27,11 @@ import {
   readLoaded,
   whyNot,
 } from "./collect";
+import { wayOf } from "./ways";
 
 const SAVE_DELAY = 400;
 const blank = (): QuestionDraft => ({
-  ...{ text: "", chosen: [], web: false, provider: null, model: null, effort: null },
+  ...{ text: "", chosen: [], look: null, provider: null, model: null, effort: null },
 });
 
 export const [question, setQuestion] = createStore<QuestionDraft>(blank());
@@ -66,7 +69,7 @@ function keep(): void {
   const workspaceId = owner();
   if (!workspaceId) return;
   const draft = structuredClone(unwrap(question));
-  waiting = { workspaceId, draft: draft.text || draft.chosen.length || draft.web ? draft : null };
+  waiting = { workspaceId, draft: draft.text || draft.chosen.length ? draft : null };
   clearTimeout(timer);
   timer = setTimeout(() => void flushQuestion().catch(() => {}), SAVE_DELAY);
 }
@@ -99,8 +102,19 @@ export function useQuestion(): void {
   );
 }
 
+/**
+ * Whether Nagi searches the web for it. A question by itself is what a research begins with,
+ * so it does. Sources that were chosen are asked about, unless the words want more.
+ */
+export const looksUp = (): boolean => {
+  const { look, chosen, text } = question;
+  return look ?? (asksForResearch(text) || (!chosen.length && !wayOf(text)));
+};
+
 export function write(text: string): void {
-  setQuestion("text", text);
+  // Who asks for a research in words has changed their mind about only asking.
+  const now = asksForResearch(text) && !asksForResearch(question.text);
+  setQuestion({ text, ...(now ? { look: null } : {}) });
   keep();
 }
 /** For sending, a message like those in a conversation. */
@@ -113,13 +127,13 @@ export function chooseWho(patch: ChoicePatch): void {
   setQuestion(withChoice(asDraft(), patch));
   keep();
 }
-/** Stays as it was chosen, also for the next question. */
-export function lookUp(web: boolean): void {
-  setQuestion("web", web);
+/** For this question. The next one is looked up again unless it comes with sources. */
+export function lookUp(look: boolean): void {
+  setQuestion("look", look);
   keep();
 }
 export function clearQuestion(): void {
-  setQuestion({ text: "", chosen: [] });
+  setQuestion({ text: "", chosen: [], look: null });
   setTrouble(null);
   keep();
 }
@@ -151,7 +165,7 @@ export const message = createRoot(() =>
       ...{ source: c.source, tabId: "", blocks: c.blocks, omitted: c.omitted },
     }));
     const typed = question.text.trim();
-    const text = question.web && typed ? planPrompt(typed, false) : typed;
+    const text = !typed ? typed : looksUp() ? planPrompt(typed, false) : typed + NAME_IT;
     return { ...nextTurn([], { ...asDraft(), text, attachments }), said };
   }),
 );

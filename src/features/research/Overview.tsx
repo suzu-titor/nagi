@@ -1,10 +1,10 @@
-import { createEffect, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import type { Research, ResearchSource } from "../../lib/commands/research";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu } from "../../ui";
 import { InquiryPart } from "../handoff/HandoffCard";
-import { lastFor } from "../handoff/state";
+import { handoffs, lastFor } from "../handoff/state";
 import { NotebookCover } from "../notebook/library";
 import {
   createPage,
@@ -19,9 +19,11 @@ import { rail } from "../shell/rail";
 import { openPanels, showPanel } from "../shell/view";
 import { isBrowsing } from "../shell/workspaces";
 import { askAcross, turnIntoTask } from "./ask";
+import { lookInto } from "./begin";
 import { many } from "./collect";
 import { addMenu, setAdding, setEditing, setSummarizing } from "./dialog-state";
 import { HighlightRow } from "./HighlightList";
+import { Paper } from "./Paper";
 import { openSource, showList } from "./place";
 import { researchMenu } from "./research-menu";
 import { attempt, chosen, highlights, sources } from "./state";
@@ -68,6 +70,13 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
     if (!rail.threads.some((t) => t.id === threadId && t.unread)) return;
     void call("thread_mark", { threadId, mark: "seen" }).catch(() => {});
   });
+  /** What was written last about the question. It is read here, so the list leaves it out. */
+  const paper = createMemo(() => {
+    if (loadedNotebook() !== r().notebookId) return undefined;
+    const ids = handoffs.flatMap((h) => (h.researchId === r().id && h.detail.noteId) || []);
+    return pages.findLast((p) => p.id === ids.findLast((id) => pages.some((n) => n.id === id)));
+  });
+  const working = () => lastFor(r().id)?.state === "working";
   const documents = () => (loadedNotebook() === r().notebookId ? pages : []);
   /** Its notebook lies open in the panel, so the cover here would say it again. */
   const openBeside = () =>
@@ -88,6 +97,11 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
       const { workspaceId, notebookId } = r();
       if (notebookId) openDocument((await createPage({ workspaceId, notebookId, title: "" })).id);
     });
+  const [looking, setLooking] = createSignal(false);
+  const look = async () => {
+    setLooking(true);
+    await lookInto(r()).finally(() => setLooking(false));
+  };
   const build = () => {
     if (turnIntoTask(meant())) props.onBuild();
   };
@@ -124,13 +138,19 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
             <div class="rs-do">
               <Show when={next()}>
                 {(source) => (
-                  <Button kind="primary" onClick={() => openSource(source().id)}>
-                    {source().openedAt ? "Continue reading" : "Start reading"}
+                  <Button
+                    kind={paper() || working() ? "plain" : "primary"}
+                    onClick={() => openSource(source().id)}
+                  >
+                    {paper()
+                      ? "Read the sources"
+                      : source().openedAt
+                        ? "Continue reading"
+                        : "Start reading"}
                   </Button>
                 )}
               </Show>
               <Button
-                kind={next() ? "plain" : "primary"}
                 icon="plus"
                 aria-haspopup="menu"
                 onClick={(e) => openMenu(e.currentTarget, "Add a source", addMenu())}
@@ -164,7 +184,13 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
           </Show>
         </header>
 
-        <Show when={lastFor(r().id)}>
+        <Show when={working() && lastFor(r().id)}>
+          {(item) => <InquiryPart item={item()} onOpen={(id) => openSource(id)} />}
+        </Show>
+        <Show when={paper()}>
+          {(note) => <Paper note={note()} onEdit={() => openDocument(note().id)} />}
+        </Show>
+        <Show when={!working() && lastFor(r().id)}>
           {(item) => <InquiryPart item={item()} onOpen={(id) => openSource(id)} />}
         </Show>
 
@@ -173,12 +199,20 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
           fallback={
             <Show when={lastFor(r().id)?.state !== "working"}>
               <div class="rs-first">
-                <h2>Collect the first source</h2>
+                <h2>Let Nagi look into it</h2>
                 <p>
-                  Nagi keeps the text as you found it, so you can read, mark and cite it here even
-                  when the page changes.
+                  It searches the web, reads what it finds and writes it up with sources. Or collect
+                  by yourself: the text is kept as you found it, even when the page changes.
                 </p>
                 <div class="rs-do">
+                  <Button
+                    kind="primary"
+                    icon="research"
+                    disabled={looking()}
+                    onClick={() => void look()}
+                  >
+                    Start the research
+                  </Button>
                   <Button icon="search" onClick={() => setAdding("address")}>
                     Paste an address
                   </Button>

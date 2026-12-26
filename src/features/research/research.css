@@ -523,6 +523,50 @@
 .rs-lead .rs-cover {
   width: 132px;
 }
+/* The research itself. It reads like a page of a book, not like a card. */
+.rs-paper {
+  min-width: 0;
+  padding-top: 32px;
+  border-top: 1px solid var(--line);
+}
+.rs-written {
+  max-width: 68ch;
+  font: 400 var(--serif-m) / 1.62 var(--font-serif);
+  overflow-wrap: anywhere;
+}
+.rs-written.md > p:first-child {
+  font-size: 21px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.rs-written.md :is(p, ul, ol, pre, blockquote, div) {
+  margin-bottom: 0.85em;
+}
+.rs-written.md li {
+  margin-bottom: 0.35em;
+}
+.rs-written.md :is(h1, h2) {
+  margin: 1.5em 0 0.45em;
+  font: 600 var(--serif-l) / 1.28 var(--font-serif);
+}
+.rs-written.md :is(h3, h4) {
+  margin: 1.4em 0 0.35em;
+  font: 600 var(--serif-m) / 1.35 var(--font-serif);
+}
+.rs-written.md table {
+  font: 400 var(--text-m) / 1.5 var(--font-ui);
+}
+.rs-paper footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 28px;
+}
+.rs-paper footer small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
 .rs-first h2 {
   font: 500 var(--serif-l) / 1.25 var(--font-serif);
 }

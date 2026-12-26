@@ -2,7 +2,7 @@
 import { unwrap } from "solid-js/store";
 import { session, workspace } from "../../lib/app-state";
 import type { Chosen, Research, ResearchSource } from "../../lib/commands/research";
-import type { Thread } from "../../lib/contracts";
+import type { Notebook, Thread } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import {
   chosenEffort,
@@ -11,79 +11,34 @@ import {
   openThread,
   patchDraft,
   prepareCaptures,
+  runs,
   send,
   setNotice,
   threadId,
+  whyNot,
 } from "../conversation";
+import { coverIn, NAME_IT } from "../conversation/cover-line";
+import { ended } from "../handoff/run";
 import { handoffOf } from "../handoff/state";
 import { freshCover } from "../notebook/library";
 import { loadNotebooks, notebooks } from "../notebook/pages";
 import { showPanel } from "../shell/view";
-import { COMPARE, gather } from "./ask";
+import { aimOf } from "./aim";
+import { gather } from "./ask";
+import { bookOf, nameResearch } from "./naming";
 import { openResearch } from "./place";
-import { asDraft, chosenSources, clearQuestion, message, namesOf, question } from "./question";
+import {
+  asDraft,
+  chosenSources,
+  clearQuestion,
+  looksUp,
+  message,
+  namesOf,
+  question,
+} from "./question";
 import { attempt, loadAll } from "./state";
-
-/** Ways to begin that are only words, so they can be changed before they are sent. */
-export const WAYS = [
-  {
-    name: "Summarize",
-    title: "Summary of",
-    least: 1,
-    text: "Summarize these sources: what matters most in each, and what they say together",
-  },
-  { name: "Compare", title: "Comparing", least: 2, text: COMPARE },
-  {
-    name: "Find the open questions",
-    title: "Open questions in",
-    least: 1,
-    text: "Find the open questions in these sources: what they leave out, and where they are not sure",
-  },
-  {
-    name: "Outline",
-    title: "Outline from",
-    least: 1,
-    text: "Write an outline from these sources, with the points in the order a reader needs them",
-  },
-] as const;
-export type Way = (typeof WAYS)[number];
-
-export const wayOf = (text: string): Way | undefined => WAYS.find((w) => text.includes(w.text));
-/** What someone wrote themselves stays, above the words of the way that was chosen. */
-export function beginWith(way: Way, text: string): string {
-  const own = WAYS.reduce((left, w) => left.replace(w.text, ""), text).trim();
-  return [own, way.text].filter(Boolean).join("\n");
-}
-
-const MAX_TITLE = 64;
-const shorten = (text: string) => {
-  if (text.length <= MAX_TITLE) return text;
-  const cut = text.slice(0, MAX_TITLE);
-  // Languages without spaces are cut where they are too long.
-  const end = cut.lastIndexOf(" ");
-  return `${cut.slice(0, end > MAX_TITLE / 2 ? end : MAX_TITLE - 1).replace(/[\s,;:.(–-]+$/, "")}…`;
-};
-
-/** A name for a research: the question, or as much of it as a cover has room for. */
-export function titleFrom(text: string, chosen: readonly Pick<Chosen, "title">[] = []): string {
-  const way = wayOf(text);
-  const own = way ? beginWith(way, text).replace(way.text, "") : text;
-  const line =
-    own
-      .split("\n")
-      .map((l) => l.replace(/\s+/g, " ").trim())
-      .find(Boolean) ?? "";
-  if (!line) {
-    const [first] = chosen;
-    if (!way || !first) return "Untitled research";
-    const more = chosen.length > 1 ? ` and ${chosen.length - 1} more` : "";
-    return `${shorten(`${way.title} ${first.title}`)}${more}`;
-  }
-  // The first sentence, when there is more. "e.g. this" is not the end of one.
-  const [sentence = line] = line.match(/^.{8,}?(?:[.?!](?=\s+\p{Lu}|\s*$)|[。？！])/u) ?? [];
-  const title = shorten(sentence.length <= MAX_TITLE ? sentence : line).replace(/(?<!\.)\.$/, "");
-  return title.charAt(0).toLocaleUpperCase() + title.slice(1);
-}
+import { titleFrom } from "./title";
+import type { Way } from "./ways";
 
 /** The one place where Research makes a conversation by itself. */
 const newConversation = (workspaceId: string): Promise<Thread> =>
@@ -112,7 +67,7 @@ async function beginLooking(workspaceId: string, text: string): Promise<boolean>
   const done = await attempt("The research could not be started.", async () => {
     const { startInquiry } = await import("../handoff/inquiry");
     const id = await startInquiry({
-      ...{ from: null, workspaceId, text, topic: text },
+      ...{ from: null, workspaceId, text, topic: aimOf(text) },
       ...{ items, sources, who },
     });
     clearQuestion();
@@ -125,13 +80,54 @@ async function beginLooking(workspaceId: string, text: string): Promise<boolean>
   return done === true;
 }
 
+/**
+ * Sets Nagi looking in a research that is there already, for its question or else its title.
+ * False when nobody can answer now, or when it did not start.
+ */
+export async function lookInto(
+  research: Research,
+  /** The person chose the cover, so it stays. */
+  covered = false,
+): Promise<boolean> {
+  const draft = asDraft();
+  const using = chosenProvider(draft);
+  if (!using || whyNot(using, "ask")) return false;
+  const { workspaceId, title, question: asked } = research;
+  const text = asked.trim() || title;
+  const done = await attempt("The research could not be started.", async () => {
+    const { startInquiry } = await import("../handoff/inquiry");
+    await startInquiry({
+      ...{ from: null, workspaceId, text, topic: aimOf(text), items: [] },
+      who: { provider: using.id, model: chosenModel(draft), effort: chosenEffort(draft) },
+      ...{ into: { ...research }, covered },
+    });
+    return true;
+  });
+  return done === true;
+}
+
+/** Names it once the answer is there, whose last line says how. */
+async function nameFrom(
+  { id, workspaceId, title }: Research,
+  threadId: string,
+  runId: string,
+  text: string,
+  book: Notebook | undefined,
+): Promise<void> {
+  const run = await ended({ workspaceId, threadId }, runId);
+  const last = run.transcript.findLast((i) => i.kind === "text");
+  const named = last?.kind === "text" ? coverIn(last.text) : null;
+  if (!named) return;
+  await nameResearch({ workspaceId, researchId: id, threadId }, named, { text, title }, book);
+}
+
 /** Makes the research, takes the chosen things in, opens it and asks. False when it did not start. */
 export async function begin(): Promise<boolean> {
   const workspaceId = workspace()?.id;
   if (!workspaceId) return false;
   const { text: typed, chosen, provider, model, effort } = structuredClone(unwrap(question));
   const text = typed.trim();
-  if (question.web) return beginLooking(workspaceId, text);
+  if (looksUp()) return beginLooking(workspaceId, text);
   const done = await attempt("The research could not be started.", async () => {
     const { color, symbol, texture } = freshCover(notebooks);
     const research = await call("research_create", {
@@ -168,7 +164,11 @@ export async function begin(): Promise<boolean> {
     patchDraft({ mode: "ask", text, ...(provider ? { provider, model, effort } : {}) });
     if (!whole) return true;
     clearQuestion();
-    await send();
+    const before = runs().length;
+    const book = await bookOf(research).catch(() => undefined);
+    await send(NAME_IT);
+    const run = threadId() === thread.id ? runs()[before] : undefined;
+    if (run) void nameFrom(research, thread.id, run.id, text, book).catch(() => {});
     if (said) setNotice(said);
     return true;
   });

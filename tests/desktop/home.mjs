@@ -60,9 +60,15 @@ part("home", async ({ run, docs, ui, step }) => {
     await ui.layout("Research").click();
     await page().getByRole("heading", { name: "What do you want to find out?" }).waitFor();
     await run.shot("the first home");
+    // Looking things up has a suite of its own, with a search engine on this computer.
+    await button("Search the web").click();
     await field().fill("Who may cross the sill at night?");
     await field().press("Enter");
-    const { made, sources } = await newest("Who may cross the sill at night?");
+    const { made, sources } = await newest("Boats and the sill");
+    assert.equal(made.question, "Who may cross the sill at night?");
+    const books = await run.app.invoke("notebook_list", { workspaceId: project.id });
+    const book = books.find((b) => b.id === made.notebookId);
+    assert.deepEqual([book.title, book.color, book.symbol], [made.title, "green", "compass"]);
     assert.deepEqual(sources, []);
     assert.ok(made.notebookId, "it has a notebook of its own");
     const done = await asked(made.threadId);

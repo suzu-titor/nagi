@@ -18,14 +18,16 @@ import { fitted } from "../notebook/cite";
 import { freshCover } from "../notebook/library";
 import { createPage, loadNotebooks, notebooks } from "../notebook/pages";
 import { captureOf, fitTexts } from "../research/ask";
-import { titleFrom } from "../research/begin";
 import { add, fromCapture } from "../research/collect";
 import { pagesIn } from "../research/from-talk";
+import { bookOf, nameResearch } from "../research/naming";
 import { loadAll, loaded, loadSources } from "../research/state";
+import { titleFrom } from "../research/title";
 import { siteName } from "../shell/sites";
 import {
   addressesIn,
   choosePages,
+  isReport,
   planPrompt,
   REPORT_TEXT,
   readPlan,
@@ -61,6 +63,8 @@ export interface Request {
   who: Handoff["detail"]["who"];
   /** Goes on in this research instead of making one. */
   into?: Research;
+  /** The person chose the cover, so it stays. */
+  covered?: boolean;
 }
 
 const itemOf = (id: string): Handoff => {
@@ -108,6 +112,7 @@ export async function startInquiry(r: Request): Promise<string> {
       },
     });
     given.set(id, r.items);
+    if (r.covered) covered.add(id);
     void carryOn(id);
     if (workspace()?.id === workspaceId) {
       void loadAll().catch(() => {});
@@ -130,6 +135,7 @@ export async function startInquiry(r: Request): Promise<string> {
 
 /** What came along with a request that has not been sent yet. */
 const given = new Map<string, ContextAttachment[]>();
+const covered = new Set<string>();
 
 const problemOf = (cause: unknown) =>
   cause instanceof AppError ? cause.message : "Something went wrong. Try again.";
@@ -147,6 +153,7 @@ async function carryOn(id: string): Promise<void> {
       item.state = "done";
     });
     given.delete(id);
+    covered.delete(id);
   } catch (cause) {
     if (cause instanceof Stopped || handoffOf(id)?.state !== "working") return;
     if (!(cause instanceof AppError)) console.error(cause);
@@ -248,11 +255,17 @@ function relabel(items: ContextAttachment[], runs: AgentRun[]): ContextAttachmen
   });
 }
 
+const bookFor = async ({ workspaceId, researchId }: Handoff) => {
+  const research = (await call("research_list", { workspaceId })).find((r) => r.id === researchId);
+  return research && bookOf(research).catch(() => undefined);
+};
+
 async function plan(id: string): Promise<void> {
   const item = check(id);
   const runs = await runsOf(item);
   // After a restart, what came along is in the message that was sent then.
   const items = given.get(id) ?? runs.find((r) => r.id === item.detail.runId)?.context ?? [];
+  const before = await bookFor(item);
   const run = await ask(
     id,
     item.text,
@@ -269,24 +282,16 @@ async function plan(id: string): Promise<void> {
         : "It is not clear what to search for. Say what you want to know, and start it again.",
     );
   }
-  const { researchId, workspaceId } = item;
-  const research = (await call("research_list", { workspaceId })).find((r) => r.id === researchId);
-  if (!research) throw new Stopped();
-  // A name the person gave stays, and so does the name of a research that goes on.
-  const fresh = runs.length === 0 && research.title === item.detail.title;
-  const title = fresh && made.title ? made.title : research.title;
-  if (title !== research.title || !research.question) {
-    const { status, archived } = research;
-    const question = research.question || made.said.slice(0, 2_000);
-    await call("research_update", {
-      ...{ workspaceId, id: research.id, title, question, status, archived },
-    }).catch(() => {});
-    if (workspace()?.id === workspaceId) {
-      void loadAll().catch(() => {});
-      void loadNotebooks(workspaceId).catch(() => {});
-    }
-  }
-  if (fresh) await call("thread_rename", { threadId: item.threadId, title }).catch(() => {});
+  const { researchId, workspaceId, threadId } = item;
+  if (!researchId) throw new Stopped();
+  const title = await nameResearch(
+    // A conversation that was there before keeps the name it is known by.
+    { workspaceId, researchId, threadId: runs.length ? null : threadId },
+    { title: made.title, question: made.said.slice(0, 2_000), ...made.look },
+    { text: item.text },
+    covered.has(id) ? undefined : before,
+  );
+  if (title === null) throw new Stopped();
   update(id, (detail) => {
     detail.title = title;
     detail.searches = made.searches.map((words) => ({ words, found: null }));
@@ -462,7 +467,7 @@ async function write(id: string): Promise<void> {
   const run = await ask(id, REPORT_TEXT, reportPrompt(item.text, title), relabel(attached, runs));
   const notebook = await call("research_notebook", { workspaceId, id: researchId });
   const { body, sources } = toNote(replyText(run), run.context);
-  const before = runs.some((r) => r.text === REPORT_TEXT && r.state === "done");
+  const before = runs.some((r) => isReport(r.text) && r.state === "done");
   const page = await createPage({
     ...{ workspaceId, notebookId: notebook.id, title: before ? `${title}, further` : title },
     ...fitted(body, sources, []),

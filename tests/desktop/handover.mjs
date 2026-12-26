@@ -105,7 +105,7 @@ part("handover", async ({ run, docs, ui, step }) => {
       read.every((s) => s.cookie === undefined),
       "a sign-in went along",
     );
-    await card("Research").getByText("Written up from 2 pages").waitFor();
+    await card("Research").getByText("Written from 2 sources").waitFor();
     // Nothing of it was put among the person's tabs.
     const tabs = await run.app.invoke("tab_list", { workspaceId: project.id });
     assert.ok(tabs.every((t) => !/\/(?:sill|wind|find)/.test(t.url)));
@@ -129,14 +129,37 @@ part("handover", async ({ run, docs, ui, step }) => {
     assert.equal(note.title, "Crossing the sill in a storm");
     assert.ok(note.sources.length > 0, "the report cites nothing");
     const overview = page().getByRole("region", { name: "Overview" });
-    await overview.getByText("Written up from 2 pages").waitFor();
+    await overview.getByText("Written from 2 sources").waitFor();
     await ui.button("Show the searches", overview).click();
     await overview.getByRole("list", { name: "Pages" }).getByText("About the sill").waitFor();
+    const written = overview.getByRole("article", { name: "What Nagi found out" });
+    await written.getByRole("button", { name: "Edit in the notebook" }).waitFor();
+    const [book] = await run.app.invoke("notebook_list", { workspaceId: project.id });
+    assert.deepEqual([book.title, book.color, book.symbol], [note.title, "teal", "wave"]);
     await run.shot("in Research");
     await ui.button("Look further", overview).click();
     const again = await ended(1);
     assert.equal(again.researchId, research.id);
     assert.equal(again.state, "done", JSON.stringify(again.detail));
+  });
+
+  await step("asking for a research in Research starts it, whatever the words", async () => {
+    await ui.button("All research").click();
+    const field = page().getByRole("textbox", { name: "Your question" });
+    await field.fill(
+      "start a research into the sill, what makes it dry and what people say about it",
+    );
+    await ui.button("Start research").click();
+    const done = await ended(2);
+    assert.equal(done.state, "done", JSON.stringify(done.detail));
+    assert.equal(done.detail.searches.length, 2);
+    const made = (await run.app.invoke("research_list", { workspaceId: project.id })).find(
+      (r) => r.id === done.researchId,
+    );
+    assert.equal(made.question, "the sill, what makes it dry and what people say about it");
+    assert.equal(made.title, "Crossing the sill in a storm");
+    await page().getByRole("article", { name: "What Nagi found out" }).waitFor();
+    await run.shot("started from the home");
   });
 
   await step("a build started from the conversation works in Build, and asks first", async () => {

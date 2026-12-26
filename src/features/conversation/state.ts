@@ -31,6 +31,7 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { withAttachment } from "./attachments";
+import { withoutCover } from "./cover-line";
 import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
 
 const DRAFT_DELAY = 400;
@@ -133,7 +134,9 @@ export const currentPlace = () => place;
 const reports = (): ContextAttachment[] =>
   (conversation.open?.helpers ?? []).flatMap((h) => {
     const last = h.runs.at(-1);
-    const said = last?.transcript.findLast((i) => i.kind === "text")?.text.trim();
+    const said = withoutCover(
+      last?.transcript.findLast((i) => i.kind === "text")?.text ?? "",
+    ).trim();
     if (!last || !said || isActive(last.state) || last.reported) return [];
     const content = said.length > MAX_REPORT ? `${said.slice(0, MAX_REPORT)}\n[…]` : said;
     return [{ kind: "result" as const, id: last.id, title: h.thread.title, content }];
@@ -793,7 +796,8 @@ async function showStarted(id: string): Promise<void> {
   }
 }
 
-export async function send(): Promise<void> {
+/** `after` is for the assistant alone. It is in the exact text, but not in the message shown. */
+export async function send(after = ""): Promise<void> {
   if (activeRun() || sending()) return;
   setSending(true);
   here();
@@ -801,13 +805,13 @@ export async function send(): Promise<void> {
   try {
     await deciding;
     // Another conversation has its own message.
-    if (place === mine) await sendNow();
+    if (place === mine) await sendNow(after);
   } finally {
     setSending(false);
   }
 }
 
-async function sendNow(): Promise<void> {
+async function sendNow(after: string): Promise<void> {
   const { mode } = conversation;
   const using = chosenProvider();
   const next = turn();
@@ -818,7 +822,8 @@ async function sendNow(): Promise<void> {
   const common = {
     ...used,
     text: sent.text.trim(),
-    prompt: next.prompt,
+    // The words of the person come first in it.
+    prompt: after ? sent.text + after + next.prompt.slice(sent.text.length) : next.prompt,
     context: structuredClone(unwrap(next.context)),
     earlier: next.earlier.map((r) => r.id),
   };

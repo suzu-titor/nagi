@@ -187,8 +187,8 @@ A research started this way has four steps (`handoff/inquiry.ts`):
    that gives nothing.
 3. Nagi reads up to eight of the pages it found, at most two from one site, and keeps each
    as a source.
-4. An Ask run without tools writes up what the pages say, with citations. That becomes a
-   page of the research's notebook.
+4. An Ask run without tools weighs them and writes its own answer, with citations. That becomes a
+   page of the research's notebook, and is what the research opens with.
 
 The search and the pages open in views of their own (`browser/lookup.rs`) in private mode, so
 they have none of your cookies or sign-ins and leave nothing in the history. They cannot
@@ -383,8 +383,15 @@ as it will be sent. Asking makes the research, takes those texts in as its
 sources, begins its conversation and sends the question as an ordinary message.
 If any part of that fails before the message, what was made is taken back and the
 question stays in its field. The assistant has no tools there, so it answers from
-what was added. With **Search the web** pressed, Nagi looks the question up first,
-as described under Handing on.
+what was added. A question without sources is looked up instead, as described under
+Handing on, and so is one that asks for a research in words. **Search the web** shows
+which it will be, and changes it.
+
+The assistant names a research. A plan has a title and a `Cover:` line with a colour and
+a symbol from the lists. When nothing is looked up, the first message asks for the same in
+a last line, `<!-- cover: … -->`, that is taken off before the answer is shown
+(`conversation/cover-line.ts`). Only a title that Nagi made from the question is replaced,
+and only a cover nobody changed (`research/naming.ts`).
 
 The pictures of notebooks on the home come from one command,
 `notebook_previews`, which reads the first characters of the page changed last in
