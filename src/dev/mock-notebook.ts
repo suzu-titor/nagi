@@ -199,6 +199,21 @@ export function notebookHandlers(workspaces: string[]): Handlers {
       );
       templates.add(meeting.id);
     }
+    // ?lights=500 fills the notebooks with linked pages, to see how the map does with many.
+    const things = ["Gauge", "Sill", "Beacon", "Mooring", "Neap", "Channel", "Buoy", "Chart"];
+    const more: Page[] = [];
+    for (let i = 0; i < Number(start.get("lights") ?? 0); i++) {
+      const at = Math.floor(((i * 7) % 10) / 3);
+      // Mostly to the early pages of its own notebook, as people do, and sometimes elsewhere.
+      const own = more.filter((_, n) => n % 10 === i % 10).slice(0, 40);
+      const other = i % 6 === 0 ? more[(i * 13) % Math.max(i, 1)] : undefined;
+      const to = [own[Math.floor((((i * 31) % 97) ** 2 / 9409) * own.length)], other];
+      const links = i % 9 === 8 ? [] : to.filter((n) => n !== undefined);
+      const body = `${links.map(link).join(" and ")} #${things[(i * i) % 8]?.toLowerCase()}`;
+      const made = page(at, `${things[i % 8]} ${i + 1}`, body, [], 10 + i, 100 + i);
+      more.push(made);
+      notes.push(made);
+    }
   }
 
   const pictures = new Map<string, string>();
@@ -328,7 +343,10 @@ export function notebookHandlers(workspaces: string[]): Handlers {
         ...{ id: n.id, notebookId: n.notebookId, title: n.title, position: n.position },
         ...{ createdAt: n.createdAt, updatedAt: n.updatedAt },
         tags: [...new Set(tagsIn(n.body).map((t) => t.name))],
-        links: [...new Set([...n.body.matchAll(PAGE_LINK)].map((m) => m[2] as string))],
+        links:
+          start.get("links") === "none"
+            ? []
+            : [...new Set([...n.body.matchAll(PAGE_LINK)].map((m) => m[2] as string))],
         props: props.get(n.id) ?? {},
         template: templates.has(n.id),
         day: days.get(n.id) ?? null,
