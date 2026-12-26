@@ -17,6 +17,8 @@ public static class Screen {
   [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
   [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr window, int id,
     ref Guid kind, [MarshalAs(UnmanagedType.Interface)] out IAccessible found);
+  [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr window, int what);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out int value, int size);
   public static List<IntPtr> Of(int process) {
     var all = new List<IntPtr>();
     EnumWindows((w, l) => {
@@ -25,6 +27,15 @@ public static class Screen {
       return true;
     }, IntPtr.Zero);
     return all;
+  }
+  // Whether it has a window in the taskbar that is drawn on the screen, and not kept back.
+  public static bool Seen(int process) {
+    foreach (var window in Of(process)) {
+      int back;
+      if ((GetWindowLongW(window, -20) & 0x40000) == 0) continue;
+      if (DwmGetWindowAttribute(window, 14, out back, 4) == 0 && back == 0) return true;
+    }
+    return false;
   }
   // What a screen reader hears, one thing a line. Presses the button of that name.
   public static string Hear(int process, string press) {
@@ -85,9 +96,11 @@ Wait-Until 'the installer is done' 120 {
   }
   $installer.HasExited
 }
+$seen = @(Get-Process $Name -ErrorAction Ignore | Where-Object { [Screen]::Seen($_.Id) }).Count
 Save-Screen
 "$($clock.ElapsedMilliseconds) ms  the installer closed, code $($installer.ExitCode)"
 if ($said -notmatch 'opening') { throw "It ended at: $said" }
+if (-not $seen) { throw 'The installer went before Nagi could be seen.' }
 if (-not (Test-Path $program)) { throw 'The program is not in its place.' }
 $nagi = Get-Process $Name | Where-Object { $_.Path -eq $program -and [Screen]::Of($_.Id).Count }
 if (-not $nagi) { throw 'Nagi did not open.' }

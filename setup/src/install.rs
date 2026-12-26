@@ -27,8 +27,8 @@ use windows::{
         UI::{
             Shell::IsUserAnAdmin,
             WindowsAndMessaging::{
-                AllowSetForegroundWindow, EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
-                PostMessageW, WM_CLOSE,
+                AllowSetForegroundWindow, EnumWindows, GWL_EXSTYLE, GetWindowLongW,
+                GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE, WS_EX_APPWINDOW,
             },
         },
     },
@@ -152,14 +152,17 @@ fn same(a: &Path, b: &Path) -> bool {
     a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
 }
 
-/// The open windows of this program.
+/// The open windows of this program that a person would call one. It has small ones of its own
+/// for its messages, which count as visible from the start.
 pub fn windows_of(program: &Path) -> Vec<HWND> {
     struct Search<'a>(&'a Path, Vec<HWND>);
     unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
         let search = unsafe { &mut *(search.0 as *mut Search) };
         let mut process = 0;
         unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+        let kind = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
         if unsafe { IsWindowVisible(window) }.as_bool()
+            && kind & WS_EX_APPWINDOW.0 != 0
             && program_of(process).is_some_and(|path| same(&path, search.0))
         {
             search.1.push(window);
