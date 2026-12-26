@@ -1,0 +1,109 @@
+name: Prepare Windows release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without the leading v
+        required: true
+        type: string
+      notes:
+        description: Changes to show in the updater and release
+        type: string
+      trial:
+        description: Build unsigned files only, without a draft
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+env:
+  VERSION: ${{ inputs.version }}
+  NOTES: ${{ inputs.notes }}
+  TRIAL: ${{ inputs.trial }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Check the version and signing settings
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          node scripts/release.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:TRIAL -ne 'true' -and $env:HAS_KEY -ne 'true') {
+            throw "Set TAURI_SIGNING_PRIVATE_KEY in repository secrets or choose an unsigned trial."
+          }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install stable --profile minimal
+      - name: Keep build paths out of the binaries
+        run: |
+          $flags = @(
+            "--remap-path-prefix=$HOME\.cargo=cargo",
+            "--remap-path-prefix=$HOME\.rustup=rustup",
+            "--remap-path-prefix=$PWD=nagi",
+            "--remap-path-prefix=$HOME=home",
+            "-Clink-arg=/PDBALTPATH:nagi.pdb"
+          )
+          "CARGO_ENCODED_RUSTFLAGS=$($flags -join [char]31)" >> $env:GITHUB_ENV
+      # Both Tauri builds run pnpm build:ui through beforeBuildCommand.
+      - if: inputs.trial
+        run: pnpm build
+      - if: ${{ !inputs.trial }}
+        run: pnpm tauri build --config src-tauri/tauri.release.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - run: pnpm build:setup
+      - run: node scripts/release.mjs collect
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nagi-${{ inputs.version }}-${{ inputs.trial && 'trial' || 'release' }}
+          path: release-files/
+          if-no-files-found: error
+
+  provenance:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: nagi-${{ inputs.version }}-${{ inputs.trial && 'trial' || 'release' }}
+          path: release-files
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: release-files/*
+
+  draft:
+    if: ${{ !inputs.trial }}
+    needs: provenance
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: nagi-${{ inputs.version }}-release
+          path: release-files
+      - name: Create a draft for review
+        working-directory: release-files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --title "Nagi $VERSION" --notes "$NOTES" ./*
