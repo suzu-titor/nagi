@@ -24,6 +24,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build:ui
+      - run: pnpm build:site
   windows:
     runs-on: windows-latest
     timeout-minutes: 45

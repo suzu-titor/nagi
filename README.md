@@ -15,6 +15,10 @@
   <a href="docs/ARCHITECTURE.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/how-dark.png"><img src="docs/readme/how-light.png" alt="How it works" height="44"></picture></a>
 </p>
 
+<p align="center">
+  <a href="https://suzu-titor.github.io/nagi/">suzu-titor.github.io/nagi</a>
+</p>
+
 <br>
 
 ## Browse

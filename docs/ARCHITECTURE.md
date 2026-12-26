@@ -355,6 +355,16 @@ installer runs, the interface saves everything and the core closes its agents,
 pages and database as on a normal exit. A copy with its own data folder
 (`NAGI_DATA_DIR`) never asks, so a test cannot replace the installed program.
 
+A release carries the installer twice: under its versioned name, which `latest.json`
+points to, and as `nagi-setup.exe`, which the website's button always finds.
+
+## The website
+
+`site/` is <https://suzu-titor.github.io/nagi/>, built with `pnpm build:site` and published
+by GitHub Actions when `main` changes. It imports the app's own sky code, fonts and
+pictures, so it changes with them. Only the sea (`site/shader.ts`) is its own. It loads
+nothing from other addresses and counts nobody.
+
 ## Storage
 
 Projects, tabs, notebooks and conversations live in one SQLite database in your
