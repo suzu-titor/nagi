@@ -72,6 +72,8 @@ async function targets(data) {
 
 async function start(data) {
   return launch({
+    // The page is muted by hand below. Muted by the engine, it would not count as playing.
+    sound: true,
     data,
     output,
     path: pathWithoutAgents(),
