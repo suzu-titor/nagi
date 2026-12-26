@@ -18,7 +18,7 @@ use crate::{
     error::{AppError, Result},
     store::{new_id, now_ms, Store},
 };
-use export::{export_markdown, valid_source_id};
+use export::{export_markdown, valid_source_id, Exported};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -1283,16 +1283,22 @@ pub fn export(
         planned.push((note, path));
     }
 
-    let file_of: HashMap<String, String> = planned
+    let pages: HashMap<String, Exported> = planned
         .iter()
-        .map(|(note, path)| (note.id.clone(), slash_path(path, &dir)))
+        .map(|(note, path)| {
+            let page = Exported {
+                title: note.title.clone(),
+                path: slash_path(path, &dir),
+            };
+            (note.id.clone(), page)
+        })
         .collect();
 
     let values = front_matter(&store.conn(), workspace_id)?;
     let mut written = 0;
     for (note, path) in planned {
         let self_path = slash_path(&path, &dir);
-        let text = export_markdown(&note, &file_of, &self_path, sources);
+        let text = export_markdown(&note, &pages, &self_path, sources);
         let front = values.get(&note.id).map_or("", String::as_str);
         write_new_file(&path, &format!("{front}{text}"))?;
         written += 1;
@@ -1452,6 +1458,8 @@ pub fn note_export(
     )
 }
 
+#[cfg(test)]
+mod hard_tests;
 #[cfg(test)]
 mod linked_tests;
 #[cfg(test)]

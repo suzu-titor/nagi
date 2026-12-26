@@ -34,5 +34,11 @@ export function kindOf(word: string): Kind {
   return KINDS.find((k) => k === name) ?? OTHERS[name] ?? "note";
 }
 
-/** The first line: what is before the mark, the word, the sign for folding, and the title. */
+/** Stands where there is no title. A word Nagi has no look for still says what was meant. */
+export const calloutName = (word: string) =>
+  word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+
+/** What follows the quote mark on the first line: the word, the sign for folding, and the title. */
+export const CALLOUT_HEAD = /^\[!([\w-]{1,24})\]([+-]?)(?:[ \t]+(.*)|[ \t]*)$/;
+/** The whole first line: what is before the mark, and then the same three. */
 export const CALLOUT = /^( {0,3}> ?)\[!([\w-]{1,24})\]([+-]?)(?:[ \t]+(.*)|[ \t]*)$/;

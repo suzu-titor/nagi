@@ -290,8 +290,11 @@ export interface SystemCommands {
   passwords_status: [undefined, PasswordsStatus];
   /** Tries the download of the chosen manager again. */
   passwords_retry: [undefined, PasswordsStatus];
-  /** Opens the chosen manager's own window. */
-  passwords_open: [undefined, null];
+  /**
+   * Opens the chosen manager's own window. With the place of its button in the bar, in pixels
+   * of the screen, it opens below that, and closes when it was open.
+   */
+  passwords_open: [{ button?: { right: number; bottom: number } }, null];
   /** Deletes every password saved in Nagi's own store. */
   passwords_forget: [undefined, null];
 }

@@ -3,6 +3,7 @@ pub mod agent;
 pub mod apps;
 pub mod bring;
 pub mod browser;
+mod dictation;
 pub mod downloads;
 pub mod error;
 pub mod files;
@@ -26,6 +27,7 @@ pub mod store;
 pub mod terminal;
 pub mod themes;
 pub mod update;
+mod users;
 pub mod workspace;
 
 use std::{
@@ -92,6 +94,7 @@ static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// script know.
 #[tauri::command]
 fn app_ready(app: AppHandle) {
+    users::ready(&app);
     frame::reveal(&app);
     if let Some(file) = std::env::var_os("NAGI_READY_FILE") {
         let _ = std::fs::write(file, STARTED.elapsed().as_millis().to_string());
@@ -147,8 +150,13 @@ fn app_quit(app: AppHandle) {
 /// read at a start. Call only after everything is saved.
 #[tauri::command(async)]
 fn app_restart(app: AppHandle) {
+    users::stay(&app);
+    start_again(app);
+}
+
+fn start_again(app: AppHandle) -> ! {
     leave(&app);
-    app.restart();
+    app.restart()
 }
 
 /// Something needs an answer first. The window closes when it is asked to again.
@@ -159,7 +167,7 @@ fn app_stay(closing: State<'_, Closing>) {
 
 pub fn run() {
     LazyLock::force(&STARTED);
-    let mut builder = tauri::Builder::default();
+    let mut builder = tauri::Builder::default().manage(users::Links::new());
     // A run with its own data folder is a separate copy, such as a test.
     if std::env::var_os("NAGI_DATA_DIR").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -167,13 +175,8 @@ pub fn run() {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
-            for url in prefs::parse_launch_urls(&args) {
-                let _ = app.emit_to(
-                    UI_WEBVIEW,
-                    "app:open-url",
-                    serde_json::json!({ "url": url }),
-                );
-            }
+            app.state::<users::Links>()
+                .receive(app, prefs::parse_launch_urls(&args));
         }));
     }
     builder
@@ -186,9 +189,15 @@ pub fn run() {
         .manage(preview::Previews::default())
         .invoke_handler(guarded(tauri::generate_handler![
             app_ready,
+            users::user_change,
             app_quit,
             app_stay,
             app_appearance,
+            dictation::dictation_model,
+            dictation::dictation_download,
+            dictation::dictation_cancel,
+            dictation::dictation_delete,
+            dictation::dictation_text,
             update::update_status,
             update::update_check,
             update::update_fetch,
@@ -418,7 +427,10 @@ pub fn run() {
                 Some(dir) => dir.into(),
                 None => app.path().app_local_data_dir()?,
             };
-            std::fs::create_dir_all(&data)?;
+            // One speech model serves every user.
+            app.manage(dictation::Speech::new(&data));
+            let (users, data) = users::Users::open(data)?;
+            app.manage(users);
             app.manage(newtab::NewTabData::new(&data));
             let store = Store::open(&data.join("nagi.db"))?;
             agent::recover(&store)?;
@@ -427,7 +439,7 @@ pub fn run() {
             let initial_prefs = prefs::Prefs::load(&store);
             let _ = history::expire(&store, initial_prefs.privacy.history_days);
             let _ = research::stop_unfinished(&store);
-            let launch_urls = prefs::parse_launch_urls(std::env::args());
+            let launch_urls = users::launch_urls();
             let ui_browser_args = {
                 let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
                 let merged = prefs::browser_args_for_hw_accel(

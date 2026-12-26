@@ -117,6 +117,9 @@ export function ExactText(props: {
 
 /** Everything the next message carries besides its text. Each item can be read and removed. */
 export function ContextList(props: {
+  /** A handoff has its own controls for earlier messages. */
+  draftOnly?: boolean;
+  provider?: AgentProvider;
   onOpenUrl: (url: string) => void;
   /** Shows the whole text that will go out. */
   exact: boolean;
@@ -126,18 +129,19 @@ export function ContextList(props: {
   open: string | null;
   onToggle: (key: string) => void;
 }) {
-  const listed = () => turn().context.filter((item) => contextKey(item) !== props.above);
-  const any = () => turn().earlier.length + listed().length > 0;
-  const shown = () => turn().context.find((item) => contextKey(item) === props.open);
+  const items = () => (props.draftOnly ? draft().attachments : turn().context);
+  const listed = () => items().filter((item) => contextKey(item) !== props.above);
+  const history = () => !props.draftOnly && turn().earlier.length > 0;
+  const shown = () => items().find((item) => contextKey(item) === props.open);
 
   const earlierTitle = (list: AgentRun[]) =>
     list.length === 1 ? "1 earlier message" : `${list.length} earlier messages`;
 
   return (
     <>
-      <Show when={any()}>
+      <Show when={history() || listed().length > 0}>
         <ul class="cv-chips" aria-label="Goes with this message">
-          <Show when={turn().earlier.length > 0}>
+          <Show when={history()}>
             <Chip
               title={earlierTitle(turn().earlier)}
               detail=""
@@ -168,7 +172,7 @@ export function ContextList(props: {
           </For>
         </ul>
       </Show>
-      <Show when={props.open === "earlier" && turn().earlier.length > 0}>
+      <Show when={props.open === "earlier" && history()}>
         <Detail>
           <p>
             Nagi sends these again each time. {chosenProvider()?.name ?? "The provider"} remembers
@@ -193,7 +197,7 @@ export function ContextList(props: {
           <Detail>
             <p>
               {kind(item())}. {size(exactText(item()).length)}, for{" "}
-              {chosenProvider()?.name ?? "the provider"}.{" "}
+              {props.provider?.name ?? "the provider"}.{" "}
               <Show when={pageOf(item())}>
                 {(url) => (
                   <button type="button" class="cv-link" onClick={() => props.onOpenUrl(url())}>
@@ -207,7 +211,7 @@ export function ContextList(props: {
           </Detail>
         )}
       </Show>
-      <Show when={turn().cut}>
+      <Show when={!props.draftOnly && turn().cut}>
         <p class="cv-hint" role="status">
           {turn().cut}
         </p>

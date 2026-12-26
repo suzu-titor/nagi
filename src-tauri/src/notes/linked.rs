@@ -113,12 +113,39 @@ struct Read {
     tasks: (usize, usize),
 }
 
+fn count_tasks(text: &str, tasks: &mut (usize, usize)) {
+    for line in text.lines() {
+        let line = line.trim_start().trim_start_matches(['>', ' ']);
+        let Some(rest) = line
+            .strip_prefix("- [")
+            .or_else(|| line.strip_prefix("* ["))
+            .or_else(|| line.strip_prefix("+ ["))
+        else {
+            continue;
+        };
+        let done = rest.starts_with("x] ") || rest.starts_with("X] ");
+        if done || rest.starts_with(" ] ") {
+            tasks.1 += 1;
+            tasks.0 += usize::from(done);
+        }
+    }
+}
+
 fn read_body(body: &str) -> Read {
     let mut out = Read {
         tags: Vec::new(),
         links: Vec::new(),
         tasks: (0, 0),
     };
+    // Most pages have no markup that cards care about beyond tasks.
+    if !body
+        .as_bytes()
+        .iter()
+        .any(|b| matches!(b, b'[' | b'#' | b'`' | b'~'))
+    {
+        count_tasks(body, &mut out.tasks);
+        return out;
+    }
     let start = body.as_ptr() as usize;
     walk_markup(body, |kind, text| match kind {
         Markup::Text => {
@@ -138,26 +165,12 @@ fn read_body(body: &str) -> Read {
                     out.tags.push(tag.into());
                 }
             });
-            for line in text.lines() {
-                let line = line.trim_start().trim_start_matches(['>', ' ']);
-                let Some(rest) = line
-                    .strip_prefix("- [")
-                    .or_else(|| line.strip_prefix("* ["))
-                    .or_else(|| line.strip_prefix("+ ["))
-                else {
-                    continue;
-                };
-                let done = rest.starts_with("x] ") || rest.starts_with("X] ");
-                if done || rest.starts_with(" ] ") {
-                    out.tasks.1 += 1;
-                    out.tasks.0 += usize::from(done);
-                }
-            }
+            count_tasks(text, &mut out.tasks);
         }
         Markup::NoteLink => {
-            if let Some((_, id)) = parse_note_link(text) {
-                if !out.links.iter().any(|l| l == id) {
-                    out.links.push(id.into());
+            if let Some(link) = parse_note_link(text) {
+                if !out.links.iter().any(|l| l == link.id) {
+                    out.links.push(link.id.into());
                 }
             }
         }
@@ -173,18 +186,26 @@ pub(super) fn object(text: &str) -> Value {
     }
 }
 
+fn live_notebooks(conn: &Connection, workspace_id: &str) -> Result<HashSet<String>> {
+    let mut ask =
+        conn.prepare("SELECT id FROM notebooks WHERE workspace_id = ?1 AND deleted_at IS NULL")?;
+    let ids = ask
+        .query_map([workspace_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<HashSet<_>>>()?;
+    Ok(ids)
+}
+
 /// Every page of a project, in the order of its notebook.
 pub fn cards(store: &Store, workspace_id: &str) -> Result<Vec<PageCard>> {
     let conn = store.conn();
     require_workspace(&conn, workspace_id)?;
+    let live = live_notebooks(&conn, workspace_id)?;
+    // Sorting 3 KB bodies in SQLite is the slow part; the index already finds the rows.
     let mut ask = conn.prepare(
-        "SELECT n.id, n.notebook_id, n.title, n.position, n.created_at, n.updated_at,
-                n.props, n.template, n.day, n.body
-         FROM notes n JOIN notebooks b ON b.id = n.notebook_id
-         WHERE n.workspace_id = ?1 AND n.deleted_at IS NULL AND b.deleted_at IS NULL
-         ORDER BY n.notebook_id, n.position, n.id",
+        "SELECT id, notebook_id, title, position, created_at, updated_at, props, template, day, body
+         FROM notes WHERE workspace_id = ?1 AND deleted_at IS NULL",
     )?;
-    let all = ask
+    let mut all = ask
         .query_map([workspace_id], |r| {
             let props: String = r.get(6)?;
             let body: String = r.get(9)?;
@@ -205,23 +226,70 @@ pub fn cards(store: &Store, workspace_id: &str) -> Result<Vec<PageCard>> {
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    all.retain(|card| live.contains(&card.notebook_id));
+    all.sort_by(|a, b| {
+        a.notebook_id
+            .cmp(&b.notebook_id)
+            .then(a.position.cmp(&b.position))
+            .then(a.id.cmp(&b.id))
+    });
     Ok(all)
+}
+
+/// Case fold for mentions. İ lowercases to i plus a combining dot, which is still the same letter.
+fn folded(c: char) -> impl Iterator<Item = char> {
+    c.to_lowercase().filter(|&l| l != '\u{0307}')
+}
+
+fn ascii_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+}
+
+/// ASCII pages can be scanned by bytes, which is what keeps mentions cheap after every save.
+fn find_words_ascii(text: &str, words: &str) -> Option<(usize, usize)> {
+    let hay = text.as_bytes();
+    let needle = words.as_bytes();
+    if needle.is_empty() {
+        return None;
+    }
+    let mut i = 0;
+    while i + needle.len() <= hay.len() {
+        let skip = hay[i..]
+            .iter()
+            .position(|b| b.eq_ignore_ascii_case(&needle[0]))?;
+        i += skip;
+        if i + needle.len() > hay.len() {
+            return None;
+        }
+        let open = i == 0 || !ascii_word_byte(hay[i - 1]);
+        if open && hay[i..i + needle.len()].eq_ignore_ascii_case(needle) {
+            let end = i + needle.len();
+            if end == hay.len() || !ascii_word_byte(hay[end]) {
+                return Some((i, end));
+            }
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Where the words begin and end in the text, as whole words and whatever their case.
 fn find_words(text: &str, words: &str) -> Option<(usize, usize)> {
-    let wanted: Vec<char> = words.chars().flat_map(char::to_lowercase).collect();
+    if text.is_ascii() && words.is_ascii() {
+        return find_words_ascii(text, words);
+    }
+    let wanted: Vec<char> = words.chars().flat_map(folded).collect();
     let mut before: Option<char> = None;
     for (at, c) in text.char_indices() {
         let open = !before.is_some_and(char::is_alphanumeric);
         before = Some(c);
-        if !open || c.to_lowercase().next() != wanted.first().copied() {
+        if !open || folded(c).next() != wanted.first().copied() {
             continue;
         }
         let mut next = 0;
         let mut end = None;
         for (i, c) in text[at..].char_indices() {
-            let fits = c.to_lowercase().all(|l| {
+            let fits = folded(c).all(|l| {
                 let same = wanted.get(next) == Some(&l);
                 next += 1;
                 same
@@ -242,6 +310,38 @@ fn find_words(text: &str, words: &str) -> Option<(usize, usize)> {
         {
             return Some((at, end));
         }
+    }
+    None
+}
+
+/// Whether words are part of an address, an ordinary link or a tag, where a link of their own
+/// would break what is there.
+fn is_taken(text: &str, at: usize, end: usize) -> bool {
+    let before = text[..at].rsplit('\n').next().unwrap_or("");
+    let after = text[end..].split('\n').next().unwrap_or("");
+    let word = before
+        .rsplit(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .unwrap_or("");
+    let label = before.rfind('[') > before.rfind(']')
+        && after
+            .split_once(']')
+            .is_some_and(|(_, rest)| rest.starts_with(['(', ']']));
+    let target = before
+        .rfind("](")
+        .is_some_and(|open| !before[open..].contains(')'));
+    word.contains("://") || word.starts_with('#') || label || target
+}
+
+/// The first place with the words where they can become a link.
+fn find_free_words(text: &str, words: &str) -> Option<(usize, usize)> {
+    let mut from = 0;
+    while let Some((at, end)) = find_words(&text[from..], words) {
+        let (at, end) = (from + at, from + end);
+        if !is_taken(text, at, end) {
+            return Some((at, end));
+        }
+        from = end;
     }
     None
 }
@@ -278,25 +378,49 @@ pub fn mentions(store: &Store, workspace_id: &str, id: &str) -> Result<Vec<Menti
     require_workspace(&conn, workspace_id)?;
     let page = load_note(&conn, workspace_id, id, false)?;
     let name = page.title.trim();
+    let look_for_name = char_len(name) >= LEAST_TITLE;
+    let live = live_notebooks(&conn, workspace_id)?;
+    // Sorting 3 KB bodies in SQLite is the slow part; order them after they are read.
+    let mut ask = conn.prepare(
+        "SELECT id, notebook_id, title, body, updated_at
+         FROM notes WHERE workspace_id = ?1 AND deleted_at IS NULL",
+    )?;
+    let mut notes = ask
+        .query_map([workspace_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    notes.retain(|(_, notebook_id, _, _, _)| live.contains(notebook_id));
+    notes.sort_by(|a, b| b.4.cmp(&a.4).then(b.0.cmp(&a.0)));
     let mut linked = Vec::new();
     let mut named = Vec::new();
-    for note in load_live_notes(&conn, workspace_id, None)? {
-        if note.id == id {
+    for (note_id, notebook_id, title, body, _) in notes {
+        if note_id == id {
             continue;
         }
-        let start = note.body.as_ptr() as usize;
+        // A page that has neither the id nor the name cannot mention this one.
+        if !body.contains(id) && !(look_for_name && find_words(&body, name).is_some()) {
+            continue;
+        }
+        let start = body.as_ptr() as usize;
         let mut link: Option<(usize, String)> = None;
         let mut words: Option<(usize, String)> = None;
-        walk_markup(&note.body, |kind, text| {
+        walk_markup(&body, |kind, text| {
             let at = text.as_ptr() as usize - start;
             match kind {
                 Markup::NoteLink if link.is_none() => {
-                    if parse_note_link(text).is_some_and(|(_, to)| to == id) {
+                    if parse_note_link(text).is_some_and(|to| to.id == id) {
                         link = Some((at, text.into()));
                     }
                 }
-                Markup::Text if words.is_none() && char_len(name) >= LEAST_TITLE => {
-                    words = find_words(text, name).map(|(a, b)| (at + a, text[a..b].into()));
+                Markup::Text if words.is_none() && look_for_name => {
+                    words = find_free_words(text, name).map(|(a, b)| (at + a, text[a..b].into()));
                 }
                 _ => {}
             }
@@ -308,14 +432,17 @@ pub fn mentions(store: &Store, workspace_id: &str, id: &str) -> Result<Vec<Menti
         let list = if is_link { &mut linked } else { &mut named };
         if list.len() < MOST_MENTIONS {
             list.push(Mention {
-                passage: line_around(&note.body, at),
-                at: in_utf16(&note.body[..at]),
-                note_id: note.id,
-                notebook_id: note.notebook_id,
-                title: note.title,
+                passage: line_around(&body, at),
+                at: in_utf16(&body[..at]),
+                note_id,
+                notebook_id,
+                title,
                 linked: is_link,
                 text,
             });
+        }
+        if linked.len() >= MOST_MENTIONS && named.len() >= MOST_MENTIONS {
+            break;
         }
     }
     linked.append(&mut named);

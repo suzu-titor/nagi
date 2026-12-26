@@ -1,6 +1,12 @@
-/** Boxes to tick, callouts and toggles. Each stays the Markdown it is written as. */
-import { syntaxTree } from "@codemirror/language";
-import { type EditorState, type Extension, type Range, StateField } from "@codemirror/state";
+/** Callouts and toggles. Each stays the Markdown it is written as. */
+import { isolateHistory } from "@codemirror/commands";
+import {
+  type EditorState,
+  type Extension,
+  type Line,
+  type Range,
+  StateField,
+} from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -9,138 +15,11 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
-import { CALLOUT, KIND_NAMES, type Kind, kindOf } from "../callouts";
+import { openMenu } from "../../../ui";
+import { CALLOUT, calloutName, KIND_NAMES, KINDS, type Kind, kindOf } from "../callouts";
+import { askedField } from "./asked";
 
-type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
-
-/** Whether the caret is at a mark, which then shows what it is made of. */
-const touched = (state: EditorState, from: number, to: number) =>
-  state.selection.ranges.some((r) => r.from <= to && r.to >= from);
-
-/* Tasks ----------------------------------------------------------------- */
-
-export interface TaskPlace {
-  /** From the marker of the list to the space after the box. */
-  from: number;
-  to: number;
-  box: number;
-  done: boolean;
-  /** Where its text ends. */
-  end: number;
-}
-
-/** The box of a list item. Null when it has none, or when its marks are being written. */
-export function taskOf(state: EditorState, item: SyntaxNode): TaskPlace | null {
-  const task = item.getChild("Task");
-  const marker = task?.getChild("TaskMarker");
-  const mark = item.getChild("ListMark");
-  if (!task || !marker || !mark) return null;
-  const bullet = /[-*+]/.test(state.sliceDoc(mark.from, mark.to));
-  const from = bullet ? mark.from : marker.from;
-  const to = marker.to + (/[ \t]/.test(state.sliceDoc(marker.to, marker.to + 1)) ? 1 : 0);
-  if (touched(state, from, to - 1)) return null;
-  const done = /x/i.test(state.sliceDoc(marker.from, marker.to));
-  return { from, to, box: marker.from + 1, done, end: task.to };
-}
-
-class Box extends WidgetType {
-  constructor(
-    readonly done: boolean,
-    readonly at: number,
-  ) {
-    super();
-  }
-  override eq(o: Box): boolean {
-    return o.done === this.done && o.at === this.at;
-  }
-  override toDOM(view: EditorView): HTMLElement {
-    const wrap = document.createElement("span");
-    wrap.className = "nb-task";
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.checked = this.done;
-    box.tabIndex = -1;
-    box.setAttribute("aria-label", this.done ? "Done" : "To do");
-    // The caret stays where it was.
-    box.onmousedown = (e) => e.preventDefault();
-    box.onclick = (e) => {
-      e.preventDefault();
-      flip(view, this.at);
-    };
-    wrap.append(box);
-    return wrap;
-  }
-  override ignoreEvent(): boolean {
-    return true;
-  }
-}
-
-function flip(view: EditorView, at: number): void {
-  const now = view.state.sliceDoc(at, at + 1);
-  view.dispatch({
-    changes: { from: at, to: at + 1, insert: now === " " ? "x" : " " },
-    userEvent: "input.task",
-  });
-}
-
-/** Ticks the tasks of the lines with the selection. */
-export function tickHere(view: EditorView): boolean {
-  const { state } = view;
-  const boxes = new Set<number>();
-  for (const { from, to } of state.selection.ranges) {
-    for (let n = state.doc.lineAt(from).number; n <= state.doc.lineAt(to).number; n += 1) {
-      const line = state.doc.line(n);
-      const m = /^[\s>]*(?:[-*+]|\d+[.)])[ \t]+\[(?=[ xX]\])/.exec(line.text);
-      if (m) boxes.add(line.from + m[0].length);
-    }
-  }
-  if (!boxes.size) return false;
-  const open = [...boxes].some((at) => state.sliceDoc(at, at + 1) === " ");
-  view.dispatch({
-    changes: [...boxes].map((at) => ({ from: at, to: at + 1, insert: open ? "x" : " " })),
-    userEvent: "input.task",
-  });
-  return true;
-}
-
-const finished = Decoration.mark({ class: "nb-done" });
-
-const tasks = ViewPlugin.fromClass(
-  class {
-    all: DecorationSet;
-    constructor(view: EditorView) {
-      this.all = this.build(view);
-    }
-    update(u: ViewUpdate) {
-      const read = syntaxTree(u.startState) !== syntaxTree(u.state);
-      if (u.docChanged || u.viewportChanged || u.selectionSet || read) {
-        this.all = this.build(u.view);
-      }
-    }
-    build({ state, visibleRanges }: EditorView): DecorationSet {
-      const out: Range<Decoration>[] = [];
-      for (const { from, to } of visibleRanges) {
-        syntaxTree(state).iterate({
-          from,
-          to,
-          enter: (node) => {
-            const task = node.name === "ListItem" ? taskOf(state, node.node) : null;
-            if (!task) return;
-            const widget = new Box(task.done, task.box);
-            out.push(Decoration.replace({ widget }).range(task.from, task.to));
-            if (task.done && task.end > task.to) out.push(finished.range(task.to, task.end));
-          },
-        });
-      }
-      return Decoration.set(out, true);
-    }
-  },
-  { decorations: (p) => p.all },
-);
-
-/* Callouts and toggles ---------------------------------------------------- */
-
-interface Callout {
+export interface Callout {
   kind: Kind;
   /** The word as written, which names a kind that Nagi does not know. */
   word: string;
@@ -150,43 +29,67 @@ interface Callout {
   to: number;
   /** `[!note]-` and the space after it. */
   mark: { from: number; to: number };
-  /** Where the sign is that says whether it is folded. */
-  sign: number | null;
+  /** Where the sign is, or would be, that says whether it is folded. */
+  sign: number;
+  /** A toggle can always be folded, the others when they have the sign. */
+  folds: boolean;
   folded: boolean;
   titled: boolean;
 }
 
-function findCallouts(state: EditorState): Callout[] {
-  const { doc } = state;
+const QUOTE = /^ {0,3}> ?/;
+const FENCE = /^(`{3,}|~{3,})/;
+/** Starts something of its own, so it does not go on with the quote above it. */
+const OWN =
+  /^\s*(?:$|[-*+][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|`{3}|~{3}|([-*_])[ \t]*(?:\1[ \t]*){2,}$)/;
+
+/** Goes over the whole page with every key, so it looks at a line only as far as it must. */
+export function findCallouts(state: EditorState): Callout[] {
   const out: Callout[] = [];
-  let fence = "";
   let open: Callout | null = null;
-  for (let n = 1; n <= doc.lines; n += 1) {
-    const line = doc.line(n);
-    const { text } = line;
-    if (open) {
-      if (/^ {0,3}>/.test(text)) {
-        open.to = line.to;
+  let quoted = false;
+  let fence = "";
+  let above = "";
+  let at = 0;
+  for (const text of state.doc.iterLines()) {
+    const from = at;
+    const to = from + text.length;
+    at = to + 1;
+    const lead: string | undefined = QUOTE.exec(text)?.[0];
+    if (lead === undefined) {
+      const mark = FENCE.exec(text.trimStart())?.[1] ?? "";
+      if (fence) {
+        if (mark.startsWith(fence)) fence = "";
+        continue;
+      }
+      // Markdown lets a paragraph of a quote go on without the mark.
+      if (quoted && !OWN.test(above) && !OWN.test(text)) {
+        if (open) open.to = to;
+        above = text;
         continue;
       }
       open = null;
+      quoted = false;
+      fence = mark;
+      continue;
     }
-    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(text)?.[1];
-    if (mark && (!fence || mark.startsWith(fence))) fence = fence ? "" : mark;
     if (fence) continue;
+    above = text.slice(lead.length);
+    if (quoted) {
+      if (open) open.to = to;
+      continue;
+    }
+    quoted = true;
     const m = CALLOUT.exec(text);
     if (!m) continue;
-    const [, lead = "", word = "", sign, title = ""] = m;
-    const from = line.from + lead.length;
-    const end = from + word.length + 3;
+    const [, before = "", word = "", sign, title = ""] = m;
+    const start = from + before.length;
+    const kind = kindOf(word);
     open = {
-      kind: kindOf(word),
-      word,
-      from: line.from,
-      head: line.to,
-      to: line.to,
-      mark: { from, to: title ? line.to - title.length : line.to },
-      sign: sign ? end : null,
+      ...{ kind, word, from, to, head: to },
+      mark: { from: start, to: to - title.length },
+      sign: start + word.length + 3,
+      folds: !!sign || kind === "toggle",
       folded: sign === "-",
       titled: !!title.trim(),
     };
@@ -195,8 +98,10 @@ function findCallouts(state: EditorState): Callout[] {
   return out;
 }
 
-const chevron =
+const CHEVRON =
   '<svg class="ui-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m6.4 4.4 3.4 3.6-3.4 3.6" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+const at = (view: EditorView, el: HTMLElement) => calloutAt(view.state, view.posAtDOM(el));
 
 class Head extends WidgetType {
   constructor(readonly callout: Callout) {
@@ -204,36 +109,48 @@ class Head extends WidgetType {
   }
   override eq({ callout: o }: Head): boolean {
     const c = this.callout;
-    return o.word === c.word && o.sign === c.sign && o.folded === c.folded && o.titled === c.titled;
+    return (
+      o.word === c.word && o.folds === c.folds && o.folded === c.folded && o.titled === c.titled
+    );
   }
   override toDOM(view: EditorView): HTMLElement {
-    const { kind, word, sign, folded, titled } = this.callout;
+    const { kind, word, folds, folded, titled } = this.callout;
     const el = document.createElement("span");
     el.className = "nb-callout-head";
-    el.dataset.kind = kind;
-    if (sign === null) {
-      if (kind !== "toggle")
-        el.append(Object.assign(document.createElement("i"), { ariaHidden: "true" }));
-    } else {
-      const fold = document.createElement("button");
-      fold.type = "button";
-      fold.tabIndex = -1;
-      fold.className = "nb-fold";
-      fold.innerHTML = chevron;
-      fold.title = folded ? "Show what is inside" : "Fold";
-      fold.setAttribute("aria-label", fold.title);
-      fold.setAttribute("aria-expanded", String(!folded));
-      fold.onmousedown = (e) => e.preventDefault();
-      fold.onclick = () =>
-        view.dispatch({
-          changes: { from: sign, to: sign + 1, insert: folded ? "+" : "-" },
-          userEvent: "input.fold",
-        });
-      el.append(fold);
+    const press = (className: string, label: string, run: (c: Callout) => void) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      // Reached with Ctrl+Enter from the line.
+      button.tabIndex = -1;
+      button.className = className;
+      button.title = label;
+      button.ariaLabel = label;
+      button.onmousedown = (e) => e.preventDefault();
+      button.onclick = () => {
+        const now = at(view, el);
+        if (now) run(now);
+      };
+      el.append(button);
+      return button;
+    };
+    if (folds) {
+      const label = folded ? "Show what is inside" : "Fold";
+      const button = press("nb-fold", label, (c) => fold(view, c));
+      button.innerHTML = CHEVRON;
+      button.ariaExpanded = String(!folded);
+    }
+    if (kind !== "toggle") {
+      const button = press("nb-kind", `${KIND_NAMES[kind]}. Change what kind it is`, (c) =>
+        chooseKind(view, c, button),
+      );
+      const mark = document.createElement("i");
+      mark.className = "md-callout-mark";
+      button.append(mark);
     }
     if (!titled) {
       const name = document.createElement("span");
-      name.textContent = kindOf(word) === kind && kind !== "note" ? KIND_NAMES[kind] : named(word);
+      name.className = "nb-callout-name";
+      name.textContent = calloutName(word);
       el.append(name);
     }
     return el;
@@ -243,58 +160,165 @@ class Head extends WidgetType {
   }
 }
 
-/** A word Nagi has no look for still says what the writer meant. */
-const named = (word: string) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+/** Folds or opens a callout. The caret does not stay in what is folded away. */
+export function fold(view: EditorView, c: Callout): void {
+  const { main } = view.state.selection;
+  const inside = main.to > c.head && main.from <= c.to;
+  const written = /[+-]/.test(view.state.sliceDoc(c.sign, c.sign + 1));
+  view.dispatch({
+    changes: { from: c.sign, to: c.sign + Number(written), insert: c.folded ? "+" : "-" },
+    selection: !c.folded && inside ? { anchor: c.head + Number(!written) } : undefined,
+    annotations: isolateHistory.of("full"),
+    userEvent: "input.fold",
+  });
+}
+
+function chooseKind(view: EditorView, c: Callout, under: HTMLElement | { x: number; y: number }) {
+  openMenu(
+    under,
+    "Kind of callout",
+    KINDS.filter((kind) => kind !== "toggle").map((kind) => ({
+      label: KIND_NAMES[kind],
+      checked: kind === c.kind,
+      onSelect: () => {
+        const from = c.mark.from + 2;
+        view.dispatch({
+          changes: { from, to: from + c.word.length, insert: kind },
+          annotations: isolateHistory.of("full"),
+          userEvent: "input.callout",
+        });
+      },
+    })),
+  );
+}
+
+/** Ctrl+Enter on the first line: folds what can be folded, and offers the kinds of the others. */
+export function changeCallout(view: EditorView): boolean {
+  const { head } = view.state.selection.main;
+  const c = calloutAt(view.state, head);
+  if (!c || head > c.head) return false;
+  if (c.folds) fold(view, c);
+  else {
+    const box = view.coordsAtPos(c.mark.to);
+    chooseKind(view, c, { x: box?.left ?? 0, y: box?.bottom ?? 0 });
+  }
+  return true;
+}
+
+/* Drawing ----------------------------------------------------------------- */
 
 interface Callouts {
   all: Callout[];
-  shown: DecorationSet;
+  /** Where the folded ones start whose lines are out of sight. */
+  shut: readonly number[];
   hidden: DecorationSet;
 }
 
-function drawCallouts(state: EditorState, all: Callout[]): Callouts {
-  const out: Range<Decoration>[] = [];
-  const hidden: Range<Decoration>[] = [];
-  for (const c of all) {
-    const inside = state.selection.ranges.some((r) => r.to > c.head && r.from <= c.to);
-    const folded = c.folded && !inside && c.to > c.head;
-    const last = state.doc.lineAt(folded ? c.head : c.to).number;
-    const first = state.doc.lineAt(c.from).number;
-    for (let n = first; n <= last; n += 1) {
-      const ends = `${n === first ? " nb-callout-first" : ""}${n === last ? " nb-callout-last" : ""}`;
-      const line = Decoration.line({
-        class: `nb-callout${ends}`,
-        attributes: { "data-kind": c.kind },
-      });
-      out.push(line.range(state.doc.line(n).from));
-    }
-    if (!touched(state, c.mark.from, c.mark.to - (c.titled ? 1 : 0)) || c.folded) {
-      const widget = new Head(c);
-      out.push(Decoration.replace({ widget }).range(c.mark.from, c.mark.to));
-    }
-    if (folded) hidden.push(Decoration.replace({}).range(c.head, c.to));
-  }
-  return {
-    all,
-    shown: Decoration.set(out, true),
-    hidden: Decoration.set(hidden, true),
-  };
+/** Folded, and neither the caret nor a reply that waits is in it. */
+function shutIn(state: EditorState, all: readonly Callout[]): number[] {
+  const waiting = state.field(askedField, false) ?? [];
+  return all
+    .filter((c) => {
+      const inside = (at: number) => at > c.head && at <= c.to;
+      return (
+        c.folded &&
+        c.to > c.head &&
+        !state.selection.ranges.some((r) => inside(r.anchor) || inside(r.head)) &&
+        !waiting.some((a) => a.shown && inside(a.from))
+      );
+    })
+    .map((c) => c.from);
 }
 
-const callouts = StateField.define<Callouts>({
-  create: (state) => drawCallouts(state, findCallouts(state)),
-  update(was, tr) {
-    if (!tr.docChanged && !tr.selection) return was;
-    const all = tr.docChanged ? findCallouts(tr.state) : was.all;
-    if (!all.length && !was.all.length) return { ...was, all };
-    return drawCallouts(tr.state, all);
+const gone = Decoration.replace({});
+
+function hide(all: Callout[], shut: readonly number[]): Callouts {
+  const wanted = new Set(shut);
+  const lines = all.filter((c) => wanted.has(c.from)).map((c) => gone.range(c.head, c.to));
+  return { all, shut, hidden: Decoration.set(lines) };
+}
+
+const field = StateField.define<Callouts>({
+  create(state) {
+    const all = findCallouts(state);
+    return hide(all, shutIn(state, all));
   },
+  update(was, tr) {
+    const all = tr.docChanged ? findCallouts(tr.state) : was.all;
+    if (!all.length) return was.all.length ? hide(all, []) : was;
+    const shut = shutIn(tr.state, all);
+    const same = shut.length === was.shut.length && shut.every((from, n) => from === was.shut[n]);
+    return !tr.docChanged && same ? was : hide(all, shut);
+  },
+  // Lines can only be taken out by the state, not by a view plugin.
   provide: (f) => [
-    EditorView.decorations.from(f, (c) => c.shown),
-    // Lines can only be taken out by the state, not by a view plugin.
     EditorView.decorations.from(f, (c) => c.hidden),
     EditorView.atomicRanges.of((view) => view.state.field(f).hidden),
   ],
 });
 
-export const blocks: Extension = [tasks, callouts];
+/** The lines and marks that are in sight. A long page has far more, and a key must not wait. */
+const drawn = ViewPlugin.fromClass(
+  class {
+    lines: DecorationSet = Decoration.none;
+    marks: DecorationSet = Decoration.none;
+    constructor(view: EditorView) {
+      this.build(view);
+    }
+    update(u: ViewUpdate) {
+      const changed = u.startState.field(field) !== u.state.field(field);
+      if (changed || u.viewportChanged) this.build(u.view);
+    }
+    build({ state, viewport }: EditorView) {
+      const { doc } = state;
+      const lines: Range<Decoration>[] = [];
+      const marks: Range<Decoration>[] = [];
+      const { all, shut } = state.field(field);
+      for (const c of all) {
+        if (c.to < viewport.from || c.from > viewport.to) continue;
+        const end = shut.includes(c.from) ? c.head : c.to;
+        const stop = Math.min(end, viewport.to);
+        for (let at = Math.max(c.from, viewport.from); at <= stop; ) {
+          const line = doc.lineAt(at);
+          at = line.to + 1;
+          const first = line.from === c.from;
+          const ends = `${first ? " nb-callout-first" : ""}${line.to === end ? " nb-callout-last" : ""}`;
+          const look = Decoration.line({ class: `nb-callout md-kind-${c.kind}${ends}` });
+          lines.push(look.range(line.from));
+          const lead = first ? 0 : (QUOTE.exec(line.text)?.[0].length ?? 0);
+          if (lead) marks.push(gone.range(line.from, line.from + lead));
+          if (!first) continue;
+          marks.push(Decoration.replace({ widget: new Head(c) }).range(c.from, c.mark.to));
+        }
+      }
+      this.lines = Decoration.set(lines, true);
+      this.marks = Decoration.set(marks, true);
+    }
+  },
+  {
+    provide: (p) => [
+      EditorView.decorations.of((v) => v.plugin(p)?.lines ?? Decoration.none),
+      EditorView.decorations.of((v) => v.plugin(p)?.marks ?? Decoration.none),
+      EditorView.atomicRanges.of((v) => v.plugin(p)?.marks ?? Decoration.none),
+    ],
+  },
+);
+
+export const calloutAt = (state: EditorState, at: number): Callout | undefined =>
+  state.field(field, false)?.all.find((c) => c.from <= at && at <= c.to);
+
+/** The callout with this position on its first line, when its lines are out of sight. */
+export function shutAt(state: EditorState, at: number): Callout | undefined {
+  const c = calloutAt(state, at);
+  return c && state.field(field).shut.includes(c.from) ? c : undefined;
+}
+
+/** Where the text of a callout's line starts. Null for any other line. */
+export function calloutText(state: EditorState, line: Line): number | null {
+  const c = calloutAt(state, line.from);
+  if (!c) return null;
+  if (line.from === c.from) return c.mark.to;
+  return line.from + (QUOTE.exec(line.text)?.[0].length ?? 0);
+}
+
+export const callouts: Extension = [field, drawn];

@@ -40,8 +40,10 @@ You do not need an assistant or an account to browse with it.
   until you send the message.
 - **Ads and trackers are blocked** from the first start, by Nagi itself and not by an
   extension. The shield in the address field turns it off for a site.
-- **Dangerous sites get a warning**, as in other browsers. The check sends the address to
-  Microsoft. **Settings**, **Privacy** turns it off.
+- **Dangerous sites can get a warning.** Microsoft SmartScreen checks each address for that,
+  so it is off until you turn it on in **Settings**, **Privacy and security**.
+- **Your password manager has a button in the bar.** One press opens 1Password, Bitwarden or
+  Proton Pass, and another closes it.
 - **Your layout.** Tabs left, right or on top, apps in a rail on either side, two pages side
   by side, and themes you can make and share as plain files.
 
@@ -111,15 +113,21 @@ threads you choose into their projects, to read or carry on with in Build.
 
 ## Yours, and on your computer
 
+Several people can share one Nagi. Each user has projects, notebooks, conversations, history,
+passwords, website sign-ins, themes and settings of their own. Add one from the mark at the top
+of the start screen or in **Settings**, **Users**. Switching saves everything and starts Nagi
+again, and Nagi can ask who is here each time it opens. This keeps things apart, not secret:
+anyone who uses your Windows account can open any user, and an assistant's sign-in is the same
+for everybody. A backup is a copy of the whole folder `%LOCALAPPDATA%\app.nagi.desktop`, made
+while Nagi is closed. It holds every user, but not project folders that are elsewhere.
+
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
-telemetry of its own. People who share this Windows account can each have a user of
-their own, with their own projects, history and settings. Anyone signed in to Windows
-as you can open any of those users. A page is only sent to an assistant when your question is about it, or
+telemetry of its own. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
-already use. Nagi itself asks only for five things: filter lists for the ad
+already use. Nagi itself asks only for these: filter lists for the ad
 blocker, whether a newer version is out, the weather if you chose a place, your password
-manager's extension if you chose one, and Microsoft, to check whether a site is dangerous.
-Suggestions as you type come from your own history.
+manager's extension if you chose one, the speech model if you want to dictate, and Microsoft's
+check of dangerous sites if you turn it on. Suggestions as you type come from your own history.
 [The privacy page](PRIVACY.md) lists each of them and how to turn it off, and
 [the security notes](docs/SECURITY.md) say what is and is not protected.
 
@@ -137,10 +145,20 @@ planned.
 Nagi asks GitHub once a day whether a newer version is out, and tells you. **Settings**,
 **General** installs it, or turns the question off.
 
+## Dictation
+
+Press the microphone in a message box, or **Ctrl+Shift+M**, and speak. The words appear at the
+caret each time you pause. Press it again or Escape to stop. Nothing is sent until you send it.
+
+Speech is turned into text on your PC, by [Whisper](https://github.com/ggml-org/whisper.cpp).
+The first time, Nagi asks to download its model, 60 MB from Hugging Face. The sound is never
+saved. Choose the language, delete the model or turn dictation off in **Settings**, **AI and
+agents**.
+
 ## Build it yourself
 
-You need Node 24, pnpm 10, Rust 1.92 or newer, and the Visual Studio C++ build
-tools. Windows 11 includes the WebView2 runtime.
+You need Node 24, pnpm 10, Rust 1.92 or newer, the Visual Studio C++ build tools, and CMake and
+LLVM for the speech engine. Windows 11 includes the WebView2 runtime.
 
 ```
 pnpm install

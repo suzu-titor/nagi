@@ -296,14 +296,22 @@ pub fn passwords_retry(app: AppHandle) -> PasswordsStatus {
     app.state::<Passwords>().status()
 }
 
-/// Opens the chosen manager in a small window of its own, as its button would elsewhere.
+/// Where the button is that was pressed, in pixels from the corner of Nagi's window.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Button {
+    right: i32,
+    bottom: i32,
+}
+
+/// Opens the chosen manager in a small window of its own, as its button would elsewhere. Its
+/// button in the bar also closes it.
 #[tauri::command(async)]
-pub fn passwords_open(app: AppHandle) -> Result<()> {
+pub fn passwords_open(app: AppHandle, button: Option<Button>) -> Result<()> {
     let (manager, _) = folder(&app).ok_or_else(|| {
         AppError::Unavailable("Your password manager is not here yet. Try again shortly.".into())
     })?;
     #[cfg(windows)]
-    return native::open(&app, manager);
+    return native::open(&app, manager, button);
     #[cfg(not(windows))]
     Err(AppError::Unavailable(manager.name.into()))
 }

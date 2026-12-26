@@ -17,11 +17,24 @@ function Marked(props: { line: Line }) {
   );
 }
 
+/** Arrow keys in a list of pages. Up from the first one leaves the list. */
+export function rowKeys(event: KeyboardEvent, list: HTMLElement, onLeave: () => void): void {
+  const move = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!move) return;
+  event.preventDefault();
+  const rows = [...list.querySelectorAll("button")];
+  const to = rows.indexOf(event.target as HTMLButtonElement) + move;
+  if (to < 0) onLeave();
+  else rows[to]?.focus();
+}
+
 /** The pages that hold the words, in place of the books. */
 export function Results(props: {
   found: Found | null;
   failed: string | null;
   books: Notebook[];
+  /** The tag the search is limited to. */
+  tag: string | null;
   onOpen: (page: Note) => void;
   /** Up from the first result goes back to the search field. */
   onLeave: () => void;
@@ -38,15 +51,6 @@ export function Results(props: {
     const n = shown().length;
     return n === 1 ? "1 page found" : `${n || "No"} pages found`;
   };
-  const key = (event: KeyboardEvent) => {
-    const move = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (!move) return;
-    event.preventDefault();
-    const rows = [...list.querySelectorAll("button")];
-    const to = rows.indexOf(event.target as HTMLButtonElement) + move;
-    if (to < 0) props.onLeave();
-    else rows[to]?.focus();
-  };
 
   return (
     <>
@@ -60,10 +64,16 @@ export function Results(props: {
       </Show>
       <Show when={props.found && shown().length === 0}>
         <p class="lib-none">
-          Nothing found for “{props.found?.query}”. Search looks in page titles and text.
+          Nothing found for “{props.found?.query}”{props.tag ? ` in pages with #${props.tag}` : ""}.
+          Search looks in page titles and text.
         </p>
       </Show>
-      <ul ref={list} class="lib-found" aria-label="Pages found" onKeyDown={key}>
+      <ul
+        ref={list}
+        class="lib-found"
+        aria-label="Pages found"
+        onKeyDown={(e) => rowKeys(e, list, props.onLeave)}
+      >
         <For each={shown()}>
           {({ page, book }) => (
             <li>

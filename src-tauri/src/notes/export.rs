@@ -16,9 +16,15 @@ pub enum ExportSources {
     None,
 }
 
+/// A page that is written along: what it is called, and where its file is.
+pub struct Exported {
+    pub title: String,
+    pub path: String,
+}
+
 pub fn export_markdown(
     note: &Note,
-    file_of: &HashMap<String, String>,
+    pages: &HashMap<String, Exported>,
     self_path: &str,
     style: ExportSources,
 ) -> String {
@@ -27,7 +33,7 @@ pub fn export_markdown(
         ExportSources::Footnotes => footnote_numbers(&note.body, &cited),
         _ => cited.iter().cloned().zip(1..).collect(),
     };
-    let body = rewrite_body(note, &numbers, file_of, self_path, style);
+    let body = rewrite_body(note, &numbers, pages, self_path, style);
     let mut out = String::new();
     let heading = if note.title.trim().is_empty() {
         "Untitled"
@@ -223,7 +229,7 @@ fn used_numeric_footnotes(body: &str) -> HashSet<usize> {
 fn rewrite_body(
     note: &Note,
     numbers: &HashMap<String, usize>,
-    file_of: &HashMap<String, String>,
+    pages: &HashMap<String, Exported>,
     self_path: &str,
     style: ExportSources,
 ) -> String {
@@ -247,15 +253,21 @@ fn rewrite_body(
             }
         }
         Markup::NoteLink => {
-            if let Some((title, target)) = parse_note_link(text) {
-                if let Some(path) = file_of.get(target) {
+            if let Some(link) = parse_note_link(text) {
+                let page = pages.get(link.id);
+                let title = page.map(|p| link_words(&p.title)).unwrap_or_default();
+                // As in the app: what the page is called now, unless the words were chosen.
+                let keeps = !link.words.trim().is_empty() && (link.own || title.is_empty());
+                let words = if keeps { link.words } else { &title };
+                let words = if words.is_empty() { "Untitled" } else { words };
+                if let Some(page) = page {
                     out.push('[');
-                    out.push_str(title);
+                    out.push_str(words);
                     out.push_str("](<");
-                    out.push_str(&encode_rel_path(&relative_link(self_path, path)));
+                    out.push_str(&encode_rel_path(&relative_link(self_path, &page.path)));
                     out.push_str(">)");
                 } else {
-                    out.push_str(title);
+                    out.push_str(words);
                 }
             } else {
                 out.push_str(text);
@@ -321,15 +333,39 @@ fn citation_id(token: &str) -> Option<&str> {
     }
 }
 
-pub(super) fn parse_note_link(token: &str) -> Option<(&str, &str)> {
-    let rest = token.strip_prefix('[')?;
-    let (title, rest) = rest.split_once("](nagi:note/")?;
-    let id = rest.strip_suffix(')')?;
-    if id.is_empty() {
-        None
-    } else {
-        Some((title, id))
-    }
+/// What stands after the id of a link whose words someone chose. The page keeps them, also
+/// when the page it leads to gets another name.
+const OWN: &str = " \"own\"";
+
+pub(super) struct NoteLink<'a> {
+    pub words: &'a str,
+    pub id: &'a str,
+    pub own: bool,
+}
+
+pub(super) fn parse_note_link(token: &str) -> Option<NoteLink<'_>> {
+    let (words, rest) = token.strip_prefix('[')?.split_once("](nagi:note/")?;
+    let target = rest.strip_suffix(')')?;
+    let id = target.strip_suffix(OWN).unwrap_or(target);
+    (!id.is_empty()).then_some(NoteLink {
+        words,
+        id,
+        own: id.len() < target.len(),
+    })
+}
+
+/// The words of a link end within this many bytes, so that a line of brackets stays quick.
+const MOST_WORDS: usize = 2_000;
+
+/// Words that can stand in a link: brackets would end them early.
+pub(super) fn link_words(text: &str) -> String {
+    let clean = text.replace(['[', ']', '\\', '\n'], " ");
+    clean.trim().into()
+}
+
+pub(super) fn note_link(id: &str, words: &str, own: bool) -> String {
+    let own = if own { OWN } else { "" };
+    format!("[{}](nagi:note/{id}{own})", link_words(words))
 }
 
 pub fn valid_source_id(id: &str) -> bool {
@@ -511,31 +547,30 @@ fn citation_end(bytes: &[u8], start: usize) -> Option<usize> {
 }
 
 fn note_link_end(bytes: &[u8], start: usize) -> Option<usize> {
-    if start >= bytes.len() || bytes[start] != b'[' {
-        return None;
-    }
-    let mut i = start + 1;
-    while i < bytes.len() && bytes[i] != b']' && bytes[i] != b'\n' && bytes[i] != b'[' {
-        i += 1;
-    }
-    if i >= bytes.len() || bytes[i] != b']' {
-        return None;
-    }
-    let marker = b"](nagi:note/";
-    if i + marker.len() > bytes.len() || &bytes[i..i + marker.len()] != marker {
-        return None;
-    }
-    let id_start = i + marker.len();
-    let mut j = id_start;
-    while j < bytes.len() && bytes[j] != b')' && bytes[j] != b'\n' {
-        if matches!(bytes[j], b'/' | b']' | b' ') {
-            return None;
+    let close = words_end(bytes, start)?;
+    let rest = bytes[close..].strip_prefix(b"](nagi:note/")?;
+    let id = rest
+        .iter()
+        .position(|b| matches!(b, b')' | b' ' | b'/' | b']' | b'\n'))?;
+    let after = &rest[id..];
+    let own = after.strip_prefix(OWN.as_bytes());
+    let whole = bytes.len() - own.unwrap_or(after).len() + 1;
+    (id > 0 && own.unwrap_or(after).starts_with(b")")).then_some(whole)
+}
+
+/// The `]` that closes the words of a link opened at `start`. Words may hold pairs of brackets,
+/// but the `[ ]` of a task is closed before the link behind it begins.
+pub(super) fn words_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, b) in bytes.iter().enumerate().skip(start).take(MOST_WORDS) {
+        match b {
+            b'[' => depth += 1,
+            b']' if depth == 1 => return Some(at),
+            b']' => depth = depth.checked_sub(1)?,
+            b'\n' => return None,
+            _ if depth == 0 => return None,
+            _ => {}
         }
-        j += 1;
     }
-    if j == id_start || j >= bytes.len() || bytes[j] != b')' {
-        None
-    } else {
-        Some(j + 1)
-    }
+    None
 }

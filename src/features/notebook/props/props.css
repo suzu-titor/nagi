@@ -1,0 +1,339 @@
+/* Options are dyed like the covers of notebooks: a wash of the cloth under the theme's own ink. */
+:is(.pp-tag, .pp-dye)[data-color="sand"] {
+  --dye: var(--cover-sand);
+}
+:is(.pp-tag, .pp-dye)[data-color="blue"] {
+  --dye: var(--cover-blue);
+}
+:is(.pp-tag, .pp-dye)[data-color="rose"] {
+  --dye: var(--cover-rose);
+}
+:is(.pp-tag, .pp-dye)[data-color="green"] {
+  --dye: var(--cover-green);
+}
+:is(.pp-tag, .pp-dye)[data-color="violet"] {
+  --dye: var(--cover-violet);
+}
+:is(.pp-tag, .pp-dye)[data-color="amber"] {
+  --dye: var(--cover-amber);
+}
+:is(.pp-tag, .pp-dye)[data-color="slate"] {
+  --dye: var(--cover-slate);
+}
+:is(.pp-tag, .pp-dye)[data-color="teal"] {
+  --dye: var(--cover-teal);
+}
+.pp-tag {
+  --wash: 24%;
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dye) var(--wash), var(--surface));
+  color: var(--ink);
+  font: 500 var(--text-s) / 20px var(--font-ui);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-theme="dark"] .pp-tag {
+  --wash: 46%;
+}
+.pp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Under the title of a page */
+.nb-sheet > .pp {
+  margin: -6px 0 22px;
+  font-size: var(--text-m);
+}
+.pp > ul > li {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: start;
+}
+.pp-name,
+.pp-show {
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--radius-s);
+  line-height: 20px;
+  text-align: left;
+}
+.pp-name {
+  margin-left: -8px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pp-show {
+  display: block;
+  width: 100%;
+}
+:is(.pp-name, .pp-show):hover,
+.pp-show[aria-expanded="true"] {
+  background: var(--hover);
+}
+:is(.pp-name, .pp-show):active {
+  background: var(--press);
+}
+.pp-value {
+  position: relative;
+  min-width: 0;
+}
+.pp-value > [type="checkbox"] {
+  display: grid;
+  margin: 6px 8px;
+}
+.pp-words {
+  overflow-wrap: anywhere;
+}
+.pp-value[data-kind="number"] {
+  font-variant-numeric: tabular-nums;
+}
+.pp-none {
+  color: var(--ink-3);
+}
+.pp-line {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--radius-s);
+  corner-shape: round;
+  line-height: 20px;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+}
+.pp-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px 0 7px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+}
+.pp > .pp-add {
+  margin-left: -8px;
+}
+.pp-add:hover:enabled {
+  background: var(--hover);
+  color: var(--ink);
+}
+.pp-add:active:enabled {
+  background: var(--press);
+}
+
+/* Choosing an option */
+.ui-pop:has(> .pp-pick) {
+  width: min(268px, calc(100vw - 16px));
+  padding: 8px;
+}
+.ui-pop:has(> .pp-days) {
+  width: min(268px, calc(100vw - 16px));
+  padding: 10px;
+}
+.pp-pick {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.pp-pick > input,
+.pp-days > input {
+  flex: none;
+  width: 100%;
+}
+.pp-options {
+  max-height: 272px;
+  margin-top: 6px;
+  overflow: auto;
+}
+.pp-options:empty {
+  display: none;
+}
+.pp-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 9px;
+  border-radius: var(--radius-s);
+}
+.pp-option[data-active] {
+  background: var(--hover);
+}
+.pp-option:active {
+  background: var(--press);
+}
+.pp-option > .ui-icon:last-child {
+  margin-left: auto;
+  color: var(--ink-2);
+}
+.pp-option > span:not(.pp-tag) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Choosing a day */
+.pp-days > header {
+  display: flex;
+  align-items: center;
+  margin: 8px 0 2px;
+}
+.ui-pop .pp-days h2 {
+  flex: 1;
+  margin: 0 0 0 9px;
+}
+.pp-days table {
+  width: 100%;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+.pp-days th {
+  height: 26px;
+  padding: 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 400;
+}
+.pp-days td {
+  padding: 0;
+}
+.pp-days td button {
+  display: block;
+  width: 32px;
+  height: 32px;
+  margin: 0 auto;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.pp-days [data-outside] {
+  color: var(--ink-3);
+}
+.pp-days td button:hover {
+  background: var(--hover);
+}
+.pp-days td button:active {
+  background: var(--press);
+}
+.pp-days [aria-current] {
+  box-shadow: inset 0 0 0 1px var(--control-line);
+  font-weight: 600;
+}
+.pp-days td [aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+.pp-wrong {
+  margin-top: 6px;
+  color: var(--danger);
+}
+
+/* Making and changing a property */
+.ui-dialog footer .pp-delete {
+  margin-right: auto;
+}
+.pp-form {
+  display: grid;
+  gap: 16px;
+  /* Room for the rings around fields, which the scrolling body cuts off. */
+  padding: 4px 2px 2px;
+}
+.pp-form > label {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-2);
+}
+.pp-form > label > * {
+  color: var(--ink);
+}
+.pp-form > label > .ui-select {
+  justify-self: start;
+}
+.pp-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pp-form legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--ink-2);
+}
+.pp-form li {
+  margin-bottom: 4px;
+}
+.pp-option-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.pp-option-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px 0 6px;
+}
+.pp-dye {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-s);
+}
+.pp-dye::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 6px;
+  background: var(--dye);
+}
+.pp-dye:hover {
+  background: var(--hover);
+}
+.pp-dyes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px 0 8px;
+}
+.pp-dye:has(:checked) {
+  background: var(--selected);
+}
+.pp-dye:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.pp-lost {
+  color: var(--ink-2);
+}
+
+@container notebook (width < 480px) {
+  .pp > ul > li {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+}
+@media (forced-colors: active) {
+  .pp-tag {
+    border: 1px solid;
+  }
+  .pp-dye::before {
+    forced-color-adjust: none;
+  }
+  .pp-option[data-active],
+  .pp-dye:has(:checked),
+  .pp-days [aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

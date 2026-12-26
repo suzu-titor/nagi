@@ -8,11 +8,13 @@ import type { Component } from "solid-js";
 import { AppsSettings } from "../apps/AppsSettings";
 import { AgentSettings } from "../conversation/AgentSettings";
 import { AiContextSettings } from "../conversation/AiContextSettings";
+import { DictationSettings } from "../dictation/DictationSettings";
 import { NewTabSettings } from "../newtab/NewTabSettings";
 import { WritingSettings } from "../notebook/WritingSettings";
 import { LayoutSettings } from "../shell/LayoutSettings";
 import { LookSettings, ThemeSettings } from "../themes";
 import { PageSettings } from "../themes/PageSettings";
+import { UserSettings } from "../users/UserSettings";
 import { Bookmarks } from "./Bookmarks";
 import { Downloads } from "./downloads/DownloadList";
 import { GeneralSettings } from "./General";
@@ -34,6 +36,7 @@ export interface Category {
 
 const ALL: Category[] = [
   { id: "general", label: "General", sections: [GeneralSettings] },
+  { id: "users", label: "Users", sections: [UserSettings] },
   { id: "search", label: "Search", sections: [SearchSettings] },
   {
     id: "appearance",
@@ -45,7 +48,11 @@ const ALL: Category[] = [
   { id: "apps", label: "Applications", sections: [AppsSettings] },
   { id: "privacy", label: "Privacy and security", sections: [PrivacySettings] },
   { id: "performance", label: "Performance", sections: [PerformanceSettings] },
-  { id: "ai", label: "AI and agents", sections: [AgentSettings, AiContextSettings] },
+  {
+    id: "ai",
+    label: "AI and agents",
+    sections: [AgentSettings, AiContextSettings, DictationSettings],
+  },
   { id: "research", label: "Research and notebooks", sections: [WritingSettings] },
   { id: "keyboard", label: "Keyboard", sections: [KeyboardSettings] },
 ];

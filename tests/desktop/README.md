@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -45,6 +45,10 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `you-time.mjs`       | You Time over work that goes on: tabs of its own, the corner list, a restart, and the way back                         | simulated         |
 | `threads.mjs`        | threads from a made-up T3 Code: chosen in Settings, read in Build, carried on with, and not brought twice              | simulated         |
 | `handover.mjs`       | A research and a build started by a message in Browse: searches and pages read without sign-in, a report, a restart    | yes               |
+| `users.mjs`          | Users with projects, sign-ins and notes of their own: switching, a damaged list, who is here, links, deleting          | no runs           |
+| `dictation.mjs`      | Speech from a sound file written into every message box, off when minimized; needs `NAGI_SPEECH_TEST` for that part    | no runs           |
+| `linked.mjs`         | A folder of Markdown brought in, links and who points to a page, templates, today, Ctrl+K, and a restart               | no runs           |
+| `all-pages.mjs`      | Properties of pages, all pages as a table and a board, cards moved by key and by hand, and a restart                   | no runs           |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                        | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged     | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                 | it is the subject |

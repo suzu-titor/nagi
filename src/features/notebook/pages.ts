@@ -19,7 +19,7 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { type AutosaveStatus, createNoteAutosave } from "./autosave";
-import { cardsSoon, clearCards, loadCards } from "./cards";
+import { cardsSoon, clearCards, isTemplate, loadCards } from "./cards";
 import { uncovered } from "./cite";
 import { writing } from "./writing";
 
@@ -101,6 +101,12 @@ export async function loadNotebooks(workspaceId: string): Promise<void> {
   setNotebooks(reconcile(list, { key: "id" }));
   setLoadedProject(workspaceId);
   void loadCards(workspaceId);
+}
+
+/** What is known of a project's pages, brought up to date without the notebook on screen. */
+export function preparePages(workspaceId: string): Promise<void> {
+  if (loadedProject() === workspaceId) return loadCards(workspaceId);
+  return loadNotebooks(workspaceId).catch(() => {});
 }
 
 let pageLoads = 0;
@@ -251,7 +257,10 @@ export async function deletePage(note: Note): Promise<void> {
   const title = nameOf(note);
   setPages((all) => all.filter((p) => p.id !== id));
   if (session.openNoteId === id) {
-    openPage(notebookId, (pages[at] ?? pages[at - 1])?.id ?? null);
+    // Its neighbour in the list, where templates are apart.
+    const near = [...pages.slice(at), ...pages.slice(0, at).reverse()];
+    const next = near.find((p) => isTemplate(p.id) === isTemplate(id)) ?? near[0];
+    openPage(notebookId, next?.id ?? null);
   }
   void loadNotebooks(workspaceId).catch(() => {});
   const restore = async () => {

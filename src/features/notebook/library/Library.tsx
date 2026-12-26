@@ -1,6 +1,8 @@
-import { createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Match, Show, Switch } from "solid-js";
 import type { Notebook } from "../../../lib/contracts";
-import { Button, Icon, IconButton, Segmented } from "../../../ui";
+import { Button, Icon, IconButton, openMenu, Segmented } from "../../../ui";
+import { allTags, cards, hasTag, setShownTag, shownTag } from "../cards";
+import { importFolder, openToday } from "../linked";
 import {
   type Cover as CoverChoice,
   createNotebook,
@@ -11,17 +13,24 @@ import {
   updateNotebook,
 } from "../pages";
 import { DeleteBook } from "./BookDialogs";
+import { MapView } from "./map/MapView";
 import { NotebookDialog } from "./NotebookDialog";
 import { Results } from "./Results";
-import { Shelf, type View } from "./Shelf";
+import { Shelf } from "./Shelf";
 import { createSearch } from "./search";
+import { TagPages } from "./TagPages";
+import { TagRow } from "./TagRow";
+import "./tags.css";
+
+type View = "covers" | "list" | "map";
 
 const VIEW_KEY = "nagi.notebooks.view";
 
 /** Storage can be refused; the view is then only remembered until the app closes. */
 function savedView(): View {
   try {
-    return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "covers";
+    const saved = localStorage.getItem(VIEW_KEY);
+    return saved === "list" || saved === "map" ? saved : "covers";
   } catch {
     return "covers";
   }
@@ -53,8 +62,21 @@ export function Library(props: {
   const [deleting, setDeleting] = createSignal<{ book: Notebook; at: number } | null>(null);
   const search = createSearch(() => props.workspaceId);
 
+  /** What was found, less the pages without the chosen tag. */
+  const found = createMemo(() => {
+    const [all, tag] = [search.found(), shownTag()];
+    if (!all || !tag) return all;
+    const tagged = new Set(cards.filter((c) => hasTag(c, tag)).map((c) => c.id));
+    return { ...all, pages: all.pages.filter((p) => tagged.has(p.id)) };
+  });
+  const books = () => notebooks.length > 0;
+  /** Words and a tag show pages. Without them the notebooks are there again. */
+  const looking = () => search.searching() || shownTag() !== null;
+  const mapped = () => books() && !looking() && view() === "map";
+
   const choose = (next: View) => {
     search.setQuery("");
+    setShownTag(null);
     setView(next);
     keepView(next);
   };
@@ -94,15 +116,37 @@ export function Library(props: {
     left[Math.min(at, left.length - 1)]?.focus();
   };
 
+  const more = (at: HTMLElement) =>
+    openMenu(
+      at,
+      "More for all notebooks",
+      [
+        { heading: "From Obsidian, Notion or another app" },
+        {
+          label: "Import a folder of Markdown…",
+          icon: "folder",
+          onSelect: () => void importFolder(props.workspaceId),
+        },
+        "separator",
+        {
+          label: "Export all notebooks…",
+          icon: "download",
+          onSelect: () => void exportPages(props.workspaceId, null),
+        },
+      ],
+      "end",
+    );
+
   const searchKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && search.query()) {
-      // Only clears the search; the next Escape may close the pane.
+    if (event.key === "Escape" && looking()) {
+      // Clears the words, then the tag. Only the next Escape may close the pane.
       event.preventDefault();
       event.stopPropagation();
-      search.setQuery("");
+      if (search.query()) search.setQuery("");
+      else setShownTag(null);
     } else if (event.key === "ArrowDown") {
       event.preventDefault();
-      root.querySelector<HTMLElement>(".lib-hit, [data-open][tabindex='0']")?.focus();
+      root.querySelector<HTMLElement>(".lib-hit, [data-open][tabindex='0'], .map-list")?.focus();
     }
   };
 
@@ -116,10 +160,28 @@ export function Library(props: {
         )}
       </Show>
       <div class="lib-scroll">
-        <div class="lib">
+        <div class="lib" data-view={mapped() ? "map" : undefined}>
           <header class="lib-head">
-            <h1>Notebooks</h1>
-            <Show when={notebooks.length > 0}>
+            <div class="lib-title">
+              <h1>Notebooks</h1>
+              <Show when={books()}>
+                <Button onClick={() => void openToday()} title="Open the page of today">
+                  Today
+                </Button>
+                <Button icon="plus" aria-label="New notebook" onClick={() => setEditing("new")}>
+                  <span>
+                    New<span class="lib-wide"> notebook</span>
+                  </span>
+                </Button>
+                <IconButton
+                  icon="more"
+                  label="More for all notebooks"
+                  aria-haspopup="menu"
+                  onClick={(e) => more(e.currentTarget)}
+                />
+              </Show>
+            </div>
+            <Show when={books()}>
               <label class="lib-search">
                 <Icon name="search" size={14} />
                 <input
@@ -135,6 +197,9 @@ export function Library(props: {
                   onKeyDown={searchKey}
                 />
               </label>
+              <Show when={allTags().length > 0 || shownTag()}>
+                <TagRow />
+              </Show>
               <Segmented
                 label="Show notebooks as"
                 look="text"
@@ -142,17 +207,14 @@ export function Library(props: {
                 options={[
                   { value: "covers", label: "Covers" },
                   { value: "list", label: "List" },
+                  { value: "map", label: "Map" },
                 ]}
                 onChange={choose}
               />
-              <Button icon="plus" onClick={() => setEditing("new")}>
-                New notebook
-              </Button>
             </Show>
           </header>
-          <Show
-            when={notebooks.length > 0}
-            fallback={
+          <Switch>
+            <Match when={!books()}>
               <div class="lib-empty">
                 <div class="lib-blank" aria-hidden="true" />
                 <div>
@@ -161,32 +223,50 @@ export function Library(props: {
                   <Button kind="primary" data-open onClick={() => setEditing("new")}>
                     New notebook
                   </Button>
+                  <p class="lib-bring">
+                    Pages from Obsidian, Notion or another app come in as a folder of Markdown.
+                  </p>
+                  <Button icon="folder" onClick={() => void importFolder(props.workspaceId)}>
+                    Import a folder…
+                  </Button>
                 </div>
               </div>
-            }
-          >
-            <Show
-              when={search.searching()}
-              fallback={
-                <Shelf
-                  books={notebooks}
-                  view={view()}
-                  onOpen={(book) => props.onOpen(book.id)}
-                  onEdit={setEditing}
-                  onDelete={askDelete}
-                  onExport={(book) => void exportPages(book.workspaceId, book.id)}
-                />
-              }
-            >
+            </Match>
+            <Match when={search.searching()}>
               <Results
-                found={search.found()}
+                found={found()}
                 failed={search.failed()}
                 books={notebooks}
+                tag={shownTag()}
                 onOpen={(page) => props.onOpen(page.notebookId, page.id)}
                 onLeave={() => field?.focus()}
               />
-            </Show>
-          </Show>
+            </Match>
+            <Match when={shownTag()}>
+              {(tag) => (
+                <TagPages
+                  tag={tag()}
+                  workspaceId={props.workspaceId}
+                  books={notebooks}
+                  onOpen={props.onOpen}
+                  onLeave={() => field?.focus()}
+                />
+              )}
+            </Match>
+            <Match when={view() === "map"}>
+              <MapView workspaceId={props.workspaceId} books={notebooks} onOpen={props.onOpen} />
+            </Match>
+            <Match when={true}>
+              <Shelf
+                books={notebooks}
+                view={view() === "list" ? "list" : "covers"}
+                onOpen={(book) => props.onOpen(book.id)}
+                onEdit={setEditing}
+                onDelete={askDelete}
+                onExport={(book) => void exportPages(book.workspaceId, book.id)}
+              />
+            </Match>
+          </Switch>
         </div>
       </div>
       <Show when={deleting()} keyed>

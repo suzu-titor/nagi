@@ -4,13 +4,15 @@ Ten things people usually want first. Keys can be changed in **Settings**, **Key
 
 ## Open a page
 
-Press **Ctrl+L**, type an address or a search, and press **Enter**. **Ctrl+T** opens a new tab. **Ctrl+K** finds a tab, a command or a setting by name. If a site looks dangerous, Nagi warns you before it opens. You can go back, or go on at your own risk.
+Press **Ctrl+L**, type an address or a search, and press **Enter**. **Ctrl+T** opens a new tab. **Ctrl+K** finds a tab, a command or a setting by name. Your password manager opens from its own mark in the bar.
+
+Nagi can warn you about dangerous sites. Microsoft checks each address for that, so it is off until you turn it on in **Settings**, **Privacy and security**.
 
 ## Ask about the page
 
 Press **Ctrl+J** to open Ask Nagi, or **Ctrl+K** and choose **Ask about this page**. The line above the message shows what will be sent. Take off anything you do not want to share, then send. A numbered mark in the answer takes you back to the passage. This needs Claude Code or Grok, installed and signed in.
 
-A microphone button in the message box turns speech into text on this PC. Nothing is sent until you send it. The first time, Nagi asks before it fetches the speech model.
+The microphone in the message box, or **Ctrl+Shift+M**, turns speech into text on this PC. Nothing is sent until you send it. The first time, Nagi asks before it fetches the speech model.
 
 ## Keep it in a notebook
 

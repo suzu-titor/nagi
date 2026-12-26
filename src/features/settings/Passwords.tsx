@@ -5,6 +5,7 @@ import { call } from "../../lib/ipc";
 import { PRIVACY } from "../../lib/prefs/use";
 import { Button, Dialog, showToast } from "../../ui";
 import { KEEPERS, keeperChoice, sayStage, usePasswords } from "../passwords/keepers";
+import { openManager } from "../passwords/manager";
 import { attempt, saveSection } from "../shell/data";
 import { Choice, Group, Row } from "./parts";
 
@@ -35,12 +36,7 @@ export function PasswordSettings() {
           <Show
             when={now()?.stage === "failed"}
             fallback={
-              <Button
-                disabled={now()?.stage !== "here"}
-                onClick={() =>
-                  void attempt(`Couldn't open ${kept().name}`, () => call("passwords_open"))
-                }
-              >
+              <Button disabled={now()?.stage !== "here"} onClick={openManager}>
                 Open
               </Button>
             }

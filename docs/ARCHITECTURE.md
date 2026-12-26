@@ -29,6 +29,7 @@ Each area has one owner at a time. Shared files change through integration.
 | Conversation         | `src/features/conversation`, `src/features/markdown`                       | `agent/`                                                       |
 | Notebook             | `src/features/notebook`                                                    | `notes/`                                                       |
 | Research             | `src/features/research`                                                    | `research/`                                                    |
+| Dictation            | `src/features/dictation`                                                   | `dictation/`                                                   |
 | Build tools          | `src/features/build`                                                       | `files`, `git`, `terminal`, `preview`, `job.rs`                |
 | Integration          | `src/lib`, `src/App.tsx`, manifests, CI                                    | `lib.rs`, `error.rs`, `main.rs`                                |
 
@@ -375,6 +376,25 @@ in Nagi and is never sent to an assistant.
 A picture on a cover is made small in the interface and stored as a file under
 a name of Nagi's own. The place it came from is not kept.
 
+## Dictation
+
+One microphone button (`src/features/dictation`) serves the composer of every place and the
+question on Research's home. `session.ts` holds the one session there can be. The interface
+opens the microphone, an audio worklet turns it into 16 kHz samples, and `audio.ts` cuts them
+into phrases at pauses, eight seconds at most. Each phrase goes to `dictation_text`, in order.
+Words are put in at the caret once nobody is typing, as if typed, so drafts are saved as ever.
+
+The microphone is released at once when dictation ends: by the button, Escape, sending, another
+message, a closed pane, Settings, a window that cannot be seen, or two minutes. Words that were
+still being recognised are kept when the person stopped, and dropped when the message changed.
+
+In the core, `src-tauri/src/dictation` runs whisper.cpp through `whisper-rs` on at most four
+threads of a worker. The model (Whisper Base, multilingual, quantised) is fetched from a fixed
+revision, checked against a digest in the code before it is kept and each time it is loaded, and
+leaves memory a minute after the last words. `.cargo/config.toml` sets how whisper.cpp is
+compiled: for any processor with AVX2, and with optimisation, which the `cmake` crate would
+otherwise drop. A processor without AVX2 is told so instead of crashing.
+
 ## Ads and trackers
 
 Nagi blocks ads and trackers in its own core (`src-tauri/src/shield/`), with
@@ -438,8 +458,32 @@ nothing from other addresses and counts nobody.
 
 ## Storage
 
-Projects, tabs, notebooks and conversations live in one SQLite database in your
-Windows profile (append-only migrations in `src-tauri/migrations/`; the
+Nagi's data folder (`%LOCALAPPDATA%\app.nagi.desktop`, or `NAGI_DATA_DIR`) is also the folder
+of the first user, just as it was before there were others. Everybody else has `users/<id>/`
+in it with the same contents: the database, the `ui` and `pages` profiles of WebView2, the
+extensions of a password manager, filter lists, lists and pictures of the start screen, covers,
+samples and agents' copies. `users.rs` picks the folder before anything is opened, and every
+other part takes its path from there. Shared by all are the program and its updates, the
+registration as a browser, the speech model of dictation, and what assistants keep themselves.
+
+`users.json` lists the users and who was here last. An id is a UUID made by Nagi; a name never
+becomes a path. At a start the list is made to agree with the folders. When it is damaged, names
+come from `users.json.backup`, and a folder that neither knows is listed as recovered, so nobody
+is lost and the interface says what happened. `users.lock` is held while Nagi runs, so two
+copies never work on one data folder.
+
+A switch saves as closing does, but stays when anything could not be saved, and asks first when
+an agent, a research or a download is at work. Then Nagi closes and starts again. Two
+environment variables tell the new process whom it is for and which links nobody has opened yet,
+so a link from another program reaches the user who is open, or the one who is about to be.
+Deleting moves a user's folder to the Recycle Bin. Restored there, it is found at the next start.
+
+Uninstalling leaves the data folder, unless "Delete the application data" is chosen in the
+uninstaller, which removes it with every user in it. For a backup, copy the whole folder while
+Nagi is closed.
+
+A user's projects, tabs, notebooks and conversations live in one SQLite database in that
+folder (append-only migrations in `src-tauri/migrations/`; the
 schema version is their number). Writes made while you browse go through a
 background queue, so the interface does not wait for the disk. A damaged
 database is set aside, never deleted, and Nagi starts with a new one.

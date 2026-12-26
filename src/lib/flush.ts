@@ -7,6 +7,8 @@ export function onFlush(flush: () => Promise<unknown>): () => void {
 }
 
 /** Saves everything that is waiting. One failure does not stop the others. */
-export async function flushAll(): Promise<void> {
-  await Promise.allSettled([...flushers].map((flush) => flush()));
+export async function flushAll(strict = false): Promise<void> {
+  const results = await Promise.allSettled([...flushers].map((flush) => flush()));
+  if (strict && results.some((r) => r.status === "rejected"))
+    throw new Error("Could not save changes.");
 }

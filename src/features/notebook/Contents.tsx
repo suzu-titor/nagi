@@ -1,10 +1,13 @@
-import { createSignal, For } from "solid-js";
-import type { Note, Notebook } from "../../lib/contracts";
-import { Icon, openMenu } from "../../ui";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import type { Note, Notebook, PageCard } from "../../lib/contracts";
+import { Icon, type MenuItem, openMenu } from "../../ui";
 import { noteToAttachment, writeAttachmentDrag } from "../conversation";
+import { isTemplate } from "./cards";
 import { MiniCover } from "./library";
+import { ALL_PAGES, placePage, plainPages, templatePages, templatesIn } from "./linked";
 import { pageMenu } from "./page-menu";
-import { movePage, nameOf, pages } from "./pages";
+import { nameOf, pages } from "./pages";
+import "./contents.css";
 
 /** A page can be dragged into the conversation, or to another place in its notebook. */
 export function dragPage(event: DragEvent, note: Note): void {
@@ -12,90 +15,97 @@ export function dragPage(event: DragEvent, note: Note): void {
   if (event.dataTransfer) event.dataTransfer.effectAllowed = "copyMove";
 }
 
+/** What a new page can start from. Empty when it can only be blank. */
+export function newPageMenu(book: Notebook, add: (from: PageCard | null) => void): MenuItem[] {
+  const templates = templatesIn(book.id);
+  if (!templates.length) return [];
+  return [
+    { label: "Blank page", onSelect: () => add(null) },
+    { heading: "From a template" },
+    ...templates.map((card) => ({ label: nameOf(card), onSelect: () => add(card) })),
+  ];
+}
+
 /** The notebook's pages, beside the writing when there is room. */
 export function Contents(props: {
   book: Notebook;
   current: string | null;
   onOpen: (id: string) => void;
-  onNew: () => void;
+  onNew: (from: PageCard | null) => void;
   onBack: () => void;
 }) {
-  const [dragged, setDragged] = createSignal<string | null>(null);
-  /** Where a dropped page would go: before this many others. */
-  const [gap, setGap] = createSignal<number | null>(null);
-  let list!: HTMLUListElement;
+  let nav!: HTMLElement;
   /** The row with the keyboard. Tab comes in at the open page. */
   const [active, setActive] = createSignal<string | null>(null);
-  const stop = () => {
+  const stop = createMemo(() => {
     const wanted = [active(), props.current].find((id) => id && pages.some((p) => p.id === id));
-    return wanted ?? pages[0]?.id;
-  };
-  const focusRow = (at: number) => list.children[at]?.querySelector("button")?.focus();
-
-  const over = (event: DragEvent) => {
-    if (!dragged()) return;
+    return wanted ?? (plainPages()[0] ?? pages[0])?.id;
+  });
+  const rows = () => [...nav.querySelectorAll<HTMLElement>("li > .nb-row")];
+  /** Arrow keys go through every row. With Alt they move the page, and the keyboard goes along. */
+  const key = (event: KeyboardEvent & { currentTarget: HTMLElement }, note: Note, at: number) => {
+    if (event.ctrlKey || event.shiftKey || event.metaKey) return;
+    const all = rows();
+    const here = all.indexOf(event.currentTarget);
+    const last = all.length - 1;
+    const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    const to = by ? here + by : { Home: 0, End: last }[event.key];
+    if (to === undefined) return;
     event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-    const rows = [...list.children].map((row) => row.getBoundingClientRect());
-    const at = rows.findIndex((box) => event.clientY < box.top + box.height / 2);
-    setGap(at < 0 ? rows.length : at);
+    if (!event.altKey) all[to]?.focus();
+    else if (by) {
+      const count = (isTemplate(note.id) ? templatePages() : plainPages()).length;
+      if (at + by < 0 || at + by >= count) return;
+      void placePage(note, at + by);
+      queueMicrotask(() => rows()[to]?.focus());
+    }
   };
-  const drop = (event: DragEvent) => {
-    const id = dragged();
-    const to = gap();
-    const from = pages.findIndex((p) => p.id === id);
-    const note = pages[from];
-    if (note && to !== null) {
+
+  /** Pages that are listed together. A page is only dragged among them. */
+  const Rows = (own: { label: string; pages: Note[] }) => {
+    const [dragged, setDragged] = createSignal<string | null>(null);
+    /** Where a dropped page would go: before this many others. */
+    const [gap, setGap] = createSignal<number | null>(null);
+    let list!: HTMLUListElement;
+    const over = (event: DragEvent) => {
+      if (!dragged()) return;
       event.preventDefault();
-      void movePage(note, props.book.id, to > from ? to - 1 : to);
-    }
-    end();
-  };
-  const end = () => {
-    setDragged(null);
-    setGap(null);
-  };
-  /** Alt and an arrow key move a page, and the keyboard goes with it. */
-  const key = (event: KeyboardEvent, note: Note, at: number) => {
-    const last = pages.length - 1;
-    const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: last }[event.key];
-    if (to === undefined || event.ctrlKey || event.shiftKey || event.metaKey) return;
-    event.preventDefault();
-    if (to < 0 || to > last) return;
-    if (!event.altKey) focusRow(to);
-    else if (event.key.startsWith("Arrow")) {
-      void movePage(note, props.book.id, to);
-      queueMicrotask(() => focusRow(to));
-    }
-  };
-
-  return (
-    <nav class="nb-contents" aria-label="Pages">
-      <button type="button" class="nb-back" onClick={() => props.onBack()}>
-        <Icon name="back" />
-        Notebooks
-      </button>
-      <MiniCover notebook={props.book} width={56} />
-      <h2>{nameOf(props.book)}</h2>
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      const boxes = [...list.children].map((row) => row.getBoundingClientRect());
+      const at = boxes.findIndex((box) => event.clientY < box.top + box.height / 2);
+      setGap(at < 0 ? boxes.length : at);
+    };
+    const drop = (event: DragEvent) => {
+      const to = gap();
+      const from = own.pages.findIndex((p) => p.id === dragged());
+      const note = own.pages[from];
+      if (note && to !== null) {
+        event.preventDefault();
+        void placePage(note, to > from ? to - 1 : to);
+      }
+      end();
+    };
+    const end = () => {
+      setDragged(null);
+      setGap(null);
+    };
+    const mark = (at: number) => {
+      if (gap() === at) return "before";
+      return gap() === own.pages.length && at === own.pages.length - 1 ? "after" : undefined;
+    };
+    return (
       <ul
         ref={list}
+        aria-label={own.label}
         onDragOver={over}
         onDrop={drop}
         onDragLeave={(e) => {
           if (!list.contains(e.relatedTarget as Node | null)) setGap(null);
         }}
       >
-        <For each={pages}>
+        <For each={own.pages}>
           {(note, at) => (
-            <li
-              data-gap={
-                gap() === at()
-                  ? "before"
-                  : gap() === pages.length && at() === pages.length - 1
-                    ? "after"
-                    : undefined
-              }
-            >
+            <li data-gap={mark(at())}>
               <button
                 type="button"
                 class="nb-row"
@@ -123,10 +133,44 @@ export function Contents(props: {
           )}
         </For>
       </ul>
-      <button type="button" class="nb-row nb-new" onClick={() => props.onNew()}>
+    );
+  };
+
+  const choice = () => templatesIn(props.book.id).length > 0;
+  return (
+    <nav ref={nav} class="nb-contents" aria-label="Pages">
+      <button type="button" class="nb-back" onClick={() => props.onBack()}>
+        <Icon name="back" />
+        Notebooks
+      </button>
+      <MiniCover notebook={props.book} width={56} />
+      <h2>{nameOf(props.book)}</h2>
+      <button
+        type="button"
+        class="nb-row nb-all"
+        aria-current={props.current === ALL_PAGES ? "page" : undefined}
+        onClick={() => props.onOpen(ALL_PAGES)}
+      >
+        All pages
+      </button>
+      <Rows label="Pages in order" pages={plainPages()} />
+      <button
+        type="button"
+        class="nb-row nb-new"
+        aria-haspopup={choice() ? "menu" : undefined}
+        onClick={(event) => {
+          const menu = newPageMenu(props.book, props.onNew);
+          if (menu.length) openMenu(event.currentTarget, "New page", menu);
+          else props.onNew(null);
+        }}
+      >
         <Icon name="plus" size={14} />
         New page
       </button>
+      <Show when={templatePages().length > 0}>
+        <h3 class="nb-group">Templates</h3>
+        <Rows label="Templates" pages={templatePages()} />
+      </Show>
     </nav>
   );
 }

@@ -2,6 +2,7 @@ import type { JSX } from "solid-js";
 import letter from "../../../assets/brand/n.svg?raw";
 import type { Keeper } from "../../lib/prefs/use";
 import { Icon } from "../../ui";
+import "./passwords.css";
 
 /**
  * Single-colour marks from Simple Icons 15.22.0 (CC0), drawn on a 24 unit square. They belong

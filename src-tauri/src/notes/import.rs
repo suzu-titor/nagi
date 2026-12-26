@@ -1,6 +1,6 @@
 //! Brings a folder of Markdown in: an Obsidian vault, or what Notion and other programs export.
 //! It only ever reads the folder. Every folder with pages in it becomes a notebook.
-use super::export::{walk_markup, Markup};
+use super::export::{note_link, walk_markup, words_end, Markup};
 use super::linked::{is_day, Choice, Field, FieldKind};
 use super::*;
 use serde_json::{json, Map, Value};
@@ -111,6 +111,24 @@ fn unquoted(text: &str) -> String {
     text.into()
 }
 
+/// What a check says, in the words that people and other apps write.
+fn checked(text: &str) -> Option<bool> {
+    match text.to_ascii_lowercase().as_str() {
+        "yes" | "true" => Some(true),
+        "no" | "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// Leading zeros stay text, as in a code.
+fn is_plain_number(text: &str) -> bool {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    if digits.starts_with('0') && digits.len() > 1 && !digits.starts_with("0.") {
+        return false;
+    }
+    text.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
 /// The properties above a page. `None` when they are more than names with values and lists,
 /// so that they stay in the page as they were written.
 fn read_front(text: &str) -> Option<BTreeMap<String, Front>> {
@@ -207,11 +225,7 @@ fn notion_front(body: &str) -> Option<(BTreeMap<String, Front>, String)> {
             return None;
         }
         let value = value.trim();
-        let value = match value {
-            "Yes" => "true".into(),
-            "No" => "false".into(),
-            other => plain_day(other).unwrap_or_else(|| other.into()),
-        };
+        let value = plain_day(value).unwrap_or_else(|| value.into());
         out.insert(key.into(), Front::One(value));
     }
     (!out.is_empty()).then(|| (out, rest.trim_start_matches('\n').into()))
@@ -245,6 +259,16 @@ fn millis(time: std::io::Result<std::time::SystemTime>, or: i64) -> i64 {
         .unwrap_or(or)
 }
 
+/// Whether a file has the name that a page of this title gets, perhaps with a number behind it.
+fn named_after(stem: &str, title: &str) -> bool {
+    let name = sanitize_filename(title).to_lowercase();
+    let stem = stem.trim().to_lowercase();
+    let number = stem
+        .strip_prefix(&name)
+        .and_then(|rest| rest.strip_prefix(" (")?.strip_suffix(')'));
+    stem == name || number.is_some_and(|n| n.parse::<u32>().is_ok())
+}
+
 fn read_page(path: &Path, root: &Path, now: i64) -> Option<Found> {
     let meta = fs::metadata(path).ok()?;
     if meta.len() > (MAX_BODY * 4) as u64 {
@@ -254,13 +278,16 @@ fn read_page(path: &Path, root: &Path, now: i64) -> Option<Found> {
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     let stem = path.file_stem()?.to_string_lossy();
     let notion = without_notion_id(&stem).len() < stem.len();
-    let title: String = without_notion_id(&stem).chars().take(MAX_TITLE).collect();
+    let mut title: String = without_notion_id(&stem).chars().take(MAX_TITLE).collect();
     let (mut front, body) = split_front(&text);
-    // The name again as the first heading, which the page has above its text here.
+    // The name again as the first heading, which the page has above its text here. It is whole
+    // there, even where the file could not be called that.
     let mut body = match body.trim_start().strip_prefix("# ") {
         Some(rest) => {
             let (first, after) = rest.split_once('\n').unwrap_or((rest, ""));
-            if first.trim().to_lowercase() == title.trim().to_lowercase() {
+            let heading = first.trim();
+            if !heading.is_empty() && (notion || named_after(&stem, heading)) {
+                title = heading.chars().take(MAX_TITLE).collect();
                 after.trim_start_matches('\n').to_string()
             } else {
                 body
@@ -359,22 +386,33 @@ struct Counts {
 }
 
 fn link_to(page: &Found, words: &str) -> String {
-    let words = if words.trim().is_empty() {
-        &page.title
+    let own = !words.trim().is_empty() && words.trim() != page.title.trim();
+    note_link(&page.id, if own { words } else { &page.title }, own)
+}
+
+/// The words, the target and the length of `[words](target)` or `[words](<target>)`. Both may
+/// hold pairs of brackets of their own.
+fn markdown_link(rest: &str) -> Option<(&str, &str, usize)> {
+    let close = words_end(rest.as_bytes(), 0)?;
+    let after = rest[close..].strip_prefix("](")?;
+    let line = after.split('\n').next().unwrap_or(after);
+    let (target, end) = if let Some(angled) = line.strip_prefix('<') {
+        let end = angled.find('>')?;
+        (&angled[..end], end + 2 + angled[end + 1..].find(')')?)
     } else {
-        words
-    };
-    let clean: String = words
-        .chars()
-        .map(|c| {
-            if matches!(c, '[' | ']' | '\\' | '\n') {
-                ' '
-            } else {
-                c
+        let mut depth = 0usize;
+        let end = line.find(|c| {
+            match c {
+                '(' => depth += 1,
+                ')' if depth == 0 => return true,
+                ')' => depth -= 1,
+                _ => {}
             }
-        })
-        .collect();
-    format!("[{}](nagi:note/{})", clean.trim(), page.id)
+            false
+        })?;
+        (&line[..end], end)
+    };
+    Some((&rest[1..close], target, close + 2 + end + 1))
 }
 
 /// `[[Page#Part|words]]` and `[words](Page.md)`, wherever they lead to a page that came along.
@@ -418,19 +456,12 @@ fn relink(
             rest = &rest[inside.len() + 4..];
             continue;
         }
-        let plain = rest[1..]
-            .split_once("](")
-            .filter(|(words, _)| !words.contains(['\n', '[', ']']))
-            .and_then(|(words, after)| {
-                let (target, _) = after.split_once(')')?;
-                (!target.contains('\n')).then_some((words, target))
-            });
-        if let Some((words, target)) = plain {
-            let whole = words.len() + target.len() + 4;
-            let bare = target.trim().trim_start_matches('<').trim_end_matches('>');
+        if let Some((words, target, whole)) = markdown_link(rest) {
+            let bare = target.trim();
             let near = !bare.contains("://") && !bare.starts_with(['#', '/']);
             let path = percent_decoded(bare.split('#').next().unwrap_or(bare));
-            let is_page = path.to_lowercase().ends_with(".md");
+            let is_page =
+                path.to_lowercase().ends_with(".md") || path.to_lowercase().ends_with(".markdown");
             match names.find(&path, from).filter(|_| near && is_page) {
                 Some(to) => {
                     n.links += 1;
@@ -508,9 +539,9 @@ fn fields_of(pages: &[&Found]) -> Vec<(String, Field)> {
                 1..=60 if short(&names) => (FieldKind::Choices, names),
                 _ => (FieldKind::Text, vec![]),
             }
-        } else if every(|v| matches!(v, "true" | "false")) {
+        } else if every(|v| checked(v).is_some()) {
             (FieldKind::Check, vec![])
-        } else if every(|v| v.parse::<f64>().is_ok_and(f64::is_finite)) {
+        } else if every(is_plain_number) {
             (FieldKind::Number, vec![])
         } else if every(is_day) {
             (FieldKind::Date, vec![])
@@ -557,7 +588,7 @@ fn props_of(page: &Found, fields: &[(String, Field)]) -> Value {
         };
         let option = |name: &str| field.options.iter().find(|o| o.name == name).map(|o| &o.id);
         let made = match field.kind {
-            FieldKind::Check => json!(listed.first().is_some_and(|v| *v == "true")),
+            FieldKind::Check => json!(listed.first().and_then(|v| checked(v)) == Some(true)),
             FieldKind::Number => match listed.first().and_then(|v| v.parse::<f64>().ok()) {
                 Some(n) => json!(n),
                 None => continue,
