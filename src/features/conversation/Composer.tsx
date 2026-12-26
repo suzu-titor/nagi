@@ -419,16 +419,15 @@ export function Composer(props: {
         }}
       />
       <div class="cv-box">
-        {/* What goes to a research or a build is in the line above, and shown there once it went. */}
-        <Show when={!handing()}>
-          <ContextList
-            onOpenUrl={props.onOpenUrl}
-            exact={exact()}
-            above={lineKey(page)}
-            open={open()}
-            onToggle={toggle}
-          />
-        </Show>
+        <ContextList
+          draftOnly={!!handing()}
+          provider={handing()?.kind === "build" ? builder() : chosenProvider()}
+          onOpenUrl={props.onOpenUrl}
+          exact={!handing() && exact()}
+          above={lineKey(page)}
+          open={open()}
+          onToggle={toggle}
+        />
         <textarea
           ref={box}
           rows={props.compact ? 2 : 3}
