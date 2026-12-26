@@ -1,0 +1,60 @@
+.user-mark {
+  background: transparent;
+  color: inherit;
+  border: none;
+  padding: 7px 10px;
+  border-radius: var(--radius-s);
+  max-width: 50%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.user-mark:hover {
+  background: var(--hover);
+}
+.user-form {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.user-form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.user-form label:first-child {
+  flex: 1;
+}
+.user-form input {
+  width: 100%;
+  min-width: 0;
+  background: var(--field);
+  color: var(--ink);
+  padding: 8px 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-m);
+}
+.user-chooser {
+  height: 100%;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  padding: 48px 24px;
+}
+.user-chooser > div {
+  width: min(320px, 100%);
+  display: grid;
+  gap: 6px;
+}
+.user-chooser h1 {
+  font: 400 var(--serif-xl) var(--font-serif);
+  margin: 0 0 20px;
+}
+.user-chooser button {
+  justify-content: flex-start;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

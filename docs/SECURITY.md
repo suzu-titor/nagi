@@ -116,6 +116,11 @@ agent. This page says what keeps them apart, and what does not.
   Attachments are marked as reference material, which lowers the risk without
   removing it. Check the sources, and read each command.
 - Your notes, conversations and session are stored unencrypted in your Windows profile.
+  Local Nagi users separate browser state and project lists. They share Windows
+  file access and system credentials. Anyone using this Windows account can
+  switch users. Only the trusted interface can manage users. User names never
+  become paths. The core checks generated IDs and rejects reparse points before
+  opening or recycling user folders. The original and active users cannot be deleted.
 - Agents send what you give them, and project files they read, to their own
   provider under your account with that provider.
 

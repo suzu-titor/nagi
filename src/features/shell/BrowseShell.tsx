@@ -327,6 +327,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         hint: "Ctrl+Alt+0",
         onSelect: () => setShown(!apps().shown),
       },
+      ...userMenu(),
       { label: "Settings", icon: "settings", onSelect: props.shell.openSettings },
     ];
     openMenu(e.currentTarget, "More", items, "end");
@@ -649,3 +650,5 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     </>
   );
 }
+
+import { userMenu } from "../users/state";

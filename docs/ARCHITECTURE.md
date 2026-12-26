@@ -333,7 +333,14 @@ this page.
 
 ## Storage
 
-Projects, tabs, notebooks and conversations live in one SQLite database in your
+The installation root holds `users.json` and an exclusive lock. The first user
+keeps the original root. Other users have a directory under `users/<uuid>/`.
+At startup the registry reconciles generated directories with the list before
+opening the selected database, UI and pages profiles. A switch flushes drafts
+and session state, checks active runs and downloads, saves the selection and
+restarts through the normal exit path. The installation stays single-instance.
+
+Each user's projects, tabs, notebooks and conversations live in one SQLite database in your
 Windows profile (append-only migrations in `src-tauri/migrations/`; the
 schema version is their number). Writes made while you browse go through a
 background queue, so the interface does not wait for the disk. A damaged

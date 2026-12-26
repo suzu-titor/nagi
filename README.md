@@ -55,6 +55,12 @@ and if you choose a place, it rains and snows when it does there.
 
 ## Yours, and on your computer
 
+Use **Settings → Users** to add a local user or ask who is here each time Nagi opens.
+Switching saves your work and restarts Nagi. Each user has separate projects, notes,
+settings and website sign-ins. Anyone using your Windows account can open any user.
+Back up the whole Nagi data folder with Nagi closed, including `users.json` and
+`users/`. Back up project folders outside Nagi separately.
+
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
 telemetry of its own. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you

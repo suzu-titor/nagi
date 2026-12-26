@@ -3,6 +3,7 @@ import { createSignal } from "solid-js";
 
 export type CategoryId =
   | "general"
+  | "users"
   | "search"
   | "appearance"
   | "layout"
