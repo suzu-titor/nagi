@@ -165,6 +165,20 @@ counts for one message.
 | Start research from this | A research with the pages it was given, as they were read then. Nagi asks first and fetches nothing |
 | Make a Build task        | A new Build conversation with an unsent brief: question, findings, last answer and citations        |
 
+## You Time
+
+You Time is browsing apart from any project. It opens the workspace that
+"Browse without a project" uses, so its tabs, history of pages and conversations are
+that workspace's and never a project's. The session remembers that it is on and
+which project it was started from (`youTime` in the session, `you-time.ts`).
+
+Runs belong to the core and not to the window's project, so they go on. The
+corner button reads the same list of conversations as Build's sidebar and shows
+what needs the person, what runs, what stopped and what finished since they last
+looked. Notices stay in that corner instead of over the page. A live preview
+ends, as it does whenever its project is left. Opening Research, Build or a
+project ends You Time.
+
 ## The list of conversations
 
 Build lists the conversations of every project, its own at first. The filter
@@ -330,6 +344,16 @@ Brave's `adblock` crate. A small MIT list ships with the program. Fuller lists
 are fetched later from their official addresses. The page's own main document
 is never blocked. The address field shows a quiet shield with the count for
 this page.
+
+## New versions
+
+`update.rs` uses Tauri's updater with `latest.json` from the newest GitHub
+release. The public half of the signing key is in `tauri.conf.json`. A release is
+built with `src-tauri/tauri.release.json`, which signs the installer with the
+private half; ordinary builds and CI have no key and need none. Before the
+installer runs, the interface saves everything and the core closes its agents,
+pages and database as on a normal exit. A copy with its own data folder
+(`NAGI_DATA_DIR`) never asks, so a test cannot replace the installed program.
 
 ## Storage
 

@@ -130,7 +130,7 @@
   transform-origin: top center;
   animation: ui-pop-in var(--t-pop) var(--ease);
 }
-.dl-pop {
+.ui-pop {
   transform-origin: top right;
   animation: ui-pop-in var(--t-pop) var(--ease);
 }

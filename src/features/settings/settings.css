@@ -521,3 +521,14 @@
     border: 2px solid Highlight;
   }
 }
+.se-new {
+  margin: 16px 0 4px;
+  font-size: inherit;
+  font-weight: 600;
+}
+/* What is new in a version, as its author wrote it. */
+.se-notes {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-line;
+}

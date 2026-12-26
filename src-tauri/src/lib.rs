@@ -23,6 +23,7 @@ pub mod site;
 pub mod store;
 pub mod terminal;
 pub mod themes;
+pub mod update;
 pub mod workspace;
 
 use std::{
@@ -118,6 +119,19 @@ fn leave(app: &AppHandle) {
     browser::close_profile_host(app);
 }
 
+/// What ends with Nagi itself: downloads, pages, agents, previews and terminals.
+fn shut(app: &AppHandle) {
+    site::shutdown(app);
+    downloads::shutdown(app);
+    browser::close_profile_host(app);
+    app.state::<browser::Browser>().shutdown();
+    if let Some(agents) = app.try_state::<agent::Agents>() {
+        agents.close(&app.state::<Store>());
+    }
+    app.state::<preview::Previews>().stop_all();
+    app.state::<terminal::Terminals>().close_all();
+}
+
 /// Called by the interface once everything is saved.
 #[tauri::command(async)]
 fn app_quit(app: AppHandle) {
@@ -160,6 +174,7 @@ pub fn run() {
     }
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(browser::Browser::default())
         .manage(keys::Forwarded::default())
         .manage(apps::SideApps::default())
@@ -170,6 +185,10 @@ pub fn run() {
             app_quit,
             app_stay,
             app_appearance,
+            update::update_status,
+            update::update_check,
+            update::update_fetch,
+            update::update_install,
             store::storage_recovery,
             workspace::workspace_list,
             workspace::workspace_open_folder,
@@ -412,6 +431,7 @@ pub fn run() {
                 .min_inner_size(520.0, 420.0)
                 .build()?;
             app.manage(Closing::default());
+            app.manage(update::Updates::default());
             let app_handle = app.handle().clone();
             window.on_window_event(move |event| {
                 let WindowEvent::CloseRequested { api, .. } = event else {
@@ -458,15 +478,7 @@ pub fn run() {
         .expect("Nagi could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                site::shutdown(app);
-                downloads::shutdown(app);
-                browser::close_profile_host(app);
-                app.state::<browser::Browser>().shutdown();
-                if let Some(agents) = app.try_state::<agent::Agents>() {
-                    agents.close(&app.state::<Store>());
-                }
-                app.state::<preview::Previews>().stop_all();
-                app.state::<terminal::Terminals>().close_all();
+                shut(app);
             }
         });
 }

@@ -4,11 +4,12 @@ import { settings } from "../../lib/app-state";
 import type { DefaultBrowserStatus } from "../../lib/commands/system";
 import { call } from "../../lib/ipc";
 import { GENERAL } from "../../lib/prefs/use";
-import { Button, showToast } from "../../ui";
+import { Button, Dialog, showToast } from "../../ui";
 import { attempt, saveSection } from "../shell/data";
 import { Choice, Group, Row, Toggle } from "./parts";
 import { Sites } from "./Sites";
 import { openSettings } from "./state";
+import { doing, failed, installUpdate, lookForUpdate, percent, setUpdate, update } from "./updates";
 
 const STARTUP = [
   { value: "greeting", label: "Show the greeting" },
@@ -102,6 +103,84 @@ function DownloadFolder() {
   );
 }
 
+/** Which Nagi this is, and the way to the next one. */
+function Version() {
+  const [looked, setLooked] = createSignal(false);
+  const [asking, setAsking] = createSignal(false);
+  onMount(() => {
+    if (!update()) {
+      void call("update_status")
+        .then((now) => update() ?? setUpdate(now))
+        .catch(() => {});
+    }
+  });
+  const found = () => update()?.found ?? null;
+  const note = () => {
+    if (doing() === "asking") return "Asking GitHub…";
+    if (doing() === "fetching") return `Downloading, ${percent()}%`;
+    if (doing() === "installing") return "Closing Nagi to update it…";
+    const why = failed();
+    if (why) return why;
+    const next = found();
+    if (next) return `Nagi ${next.version} is out.`;
+    return looked() ? "This is the newest version." : undefined;
+  };
+  const look = async () => setLooked(await lookForUpdate());
+  return (
+    <>
+      <Row
+        label={`Nagi ${update()?.current ?? ""}`}
+        also="update version new release upgrade about"
+        note={<span role="status">{note()}</span>}
+      >
+        <Show
+          when={found()}
+          fallback={
+            <Button disabled={doing() !== null} onClick={() => void look()}>
+              Check now
+            </Button>
+          }
+        >
+          <Button kind="primary" disabled={doing() !== null} onClick={() => setAsking(true)}>
+            Update…
+          </Button>
+        </Show>
+      </Row>
+      <Dialog
+        open={asking()}
+        title={`Update to Nagi ${found()?.version ?? ""}?`}
+        onClose={() => setAsking(false)}
+        footer={
+          <>
+            <Button kind="quiet" onClick={() => setAsking(false)}>
+              Not now
+            </Button>
+            <Button
+              kind="primary"
+              autofocus
+              onClick={() => {
+                setAsking(false);
+                void installUpdate();
+              }}
+            >
+              Update and restart
+            </Button>
+          </>
+        }
+      >
+        <p>
+          Nagi downloads it, closes, and opens again. Your tabs and notes are kept. Agents that are
+          still working stop.
+        </p>
+        <Show when={found()?.notes}>
+          <h3 class="se-new">New in {found()?.version}</h3>
+          <p class="se-notes">{found()?.notes}</p>
+        </Show>
+      </Dialog>
+    </>
+  );
+}
+
 export function GeneralSettings() {
   const general = () => settings()?.general ?? GENERAL;
   return (
@@ -134,6 +213,16 @@ export function GeneralSettings() {
         <Row label="Downloaded files" also="downloads history list">
           <Button onClick={() => openSettings("general", "downloads")}>Show downloads</Button>
         </Row>
+      </Group>
+      <Group title="Updates">
+        <Version />
+        <Toggle
+          label="Look for new versions"
+          note="Asks GitHub once a day. Nothing is downloaded until you choose to update."
+          also="automatic update check"
+          on={general().updates}
+          set={(updates) => void saveSection("general", { updates })}
+        />
       </Group>
       <Group title="Pinned sites">
         <Sites

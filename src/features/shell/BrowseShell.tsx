@@ -67,6 +67,7 @@ import {
 } from "./view";
 import { pageFullscreen } from "./window-frame";
 import { isBrowsing } from "./workspaces";
+import { inYouTime, toggleYouTime } from "./you-time";
 
 const DEFAULTS = defaultSession().panels;
 const PANELS: PanelName[] = ["agent", "notebook"];
@@ -315,6 +316,12 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         checked: l.value === layout(),
         onSelect: () => goToLayout(l.value),
       })),
+      {
+        label: "You Time",
+        icon: "calm",
+        checked: inYouTime(),
+        onSelect: () => void toggleYouTime(props.shell.actions),
+      },
       "separator",
       {
         label: isBrowsing(props.shell.project()) ? "Go to the start screen" : "Close project",

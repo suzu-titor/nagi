@@ -94,6 +94,13 @@ agent. This page says what keeps them apart, and what does not.
   MIT stubs. Brave's `adblock-resources` files are not fetched yet. Sign-in
   pages of Google, Microsoft and Apple, and payment pages of PayPal and
   Stripe, stay open.
+- **New versions come from GitHub and carry Nagi's signature.** Once a day, or
+  when you choose Check now, Nagi asks `github.com` for the file that names the
+  newest release (`update.rs`). GitHub sees your address and that Nagi asked,
+  and nothing about your work. Nothing is downloaded until you choose to
+  update. The installer runs only if it is signed with Nagi's own key for
+  exactly the version it claims to be, so neither a changed file nor an old one
+  under a new number is accepted. You can turn the daily question off.
 - **Weather and the start screen's sky** ask Open-Meteo only when you choose a
   place: place search sends the name you type, and the forecast request sends
   those coordinates, your chosen units, `timezone=auto`, and requests current

@@ -9,12 +9,15 @@ export interface General {
   /** Null is the Windows Downloads folder. */
   downloads: string | null;
   askWhereToSave: boolean;
+  /** Asks GitHub once a day whether there is a new version. */
+  updates: boolean;
 }
 export const GENERAL: General = {
   startup: "greeting",
   restoreTabs: true,
   downloads: null,
   askWhereToSave: false,
+  updates: true,
 };
 export function normalizeGeneral(saved: unknown): General {
   const general = fill(GENERAL, saved);

@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -42,6 +42,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `page-tools.mjs`     | Finding words on a page, in a split and in a PDF; a size per site, after a restart, by default and cleared             | no runs           |
 | `sky.mjs`            | The start screen at every hour and in every weather, less motion, the Christmas themes, and its choice in Settings     | no runs           |
 | `shield.mjs`         | Ads and trackers blocked on local pages, a listed host still loading, per-site off, and the global switch after a save | no runs           |
+| `you-time.mjs`       | You Time over work that goes on: tabs of its own, the corner list, a restart, and the way back                         | simulated         |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                        | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged     | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                 | it is the subject |

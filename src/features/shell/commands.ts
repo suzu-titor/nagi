@@ -23,6 +23,7 @@ import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
 import { arrangement, closeTool, openTool, setNarrowPane, setPanelOpen, showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
+import { inYouTime, toggleYouTime } from "./you-time";
 
 type Source = (shell: ShellController) => Command[];
 
@@ -158,6 +159,12 @@ const conversationCommands: Source = (shell) => [
 const appCommands: Source = (shell) => [
   ...LAYOUTS.filter((l) => l.value !== session.layout).map((l) =>
     action(l.value, `Switch to ${l.label}`, () => goToLayout(l.value), { icon: l.icon }),
+  ),
+  action(
+    "you-time",
+    inYouTime() ? "Leave You Time" : "You Time",
+    () => void toggleYouTime(shell.actions),
+    { icon: "calm" },
   ),
   action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
     icon: "rail",

@@ -2,7 +2,7 @@ import { type Component, createEffect, createSignal, For, type JSX, on, Show } f
 import { Dynamic } from "solid-js/web";
 import { session, settings } from "../../lib/app-state";
 import type { Layout, Shortcut } from "../../lib/contracts";
-import { Icon, IconButton, openMenu, play, Segmented } from "../../ui";
+import { Button, Icon, IconButton, openMenu, play, Segmented } from "../../ui";
 import { removeSite } from "./data";
 import { LAYOUTS } from "./layouts";
 import { ProjectHead } from "./ProjectHead";
@@ -11,6 +11,7 @@ import { SiteDialog, type SiteEdit, SiteMark } from "./SiteDialog";
 import { keysOf } from "./shortcuts";
 import { TabList } from "./TabList";
 import type { ShellActions } from "./types";
+import { cameFrom, inYouTime, leaveYouTime } from "./you-time";
 
 function Section(props: {
   title: string;
@@ -159,14 +160,23 @@ export function Sidebar(props: {
       </div>
 
       <div class="sb-foot">
-        <Segmented
-          look="float"
-          label="Layout"
-          value={session.layout}
-          options={LAYOUTS.map(({ value, label }) => ({ value, label }))}
-          marks={waitingModes()}
-          onChange={props.onLayout}
-        />
+        <Show
+          when={!inYouTime()}
+          fallback={
+            <Button kind="quiet" icon="back" onClick={() => void leaveYouTime(props.actions)}>
+              {cameFrom() ? `Back to ${cameFrom()?.name}` : "Leave You Time"}
+            </Button>
+          }
+        >
+          <Segmented
+            look="float"
+            label="Layout"
+            value={session.layout}
+            options={LAYOUTS.map(({ value, label }) => ({ value, label }))}
+            marks={waitingModes()}
+            onChange={props.onLayout}
+          />
+        </Show>
       </div>
       <SiteDialog edit={edit()} onClose={() => setEdit(null)} />
     </nav>

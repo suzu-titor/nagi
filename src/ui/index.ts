@@ -21,6 +21,7 @@ export {
   useSwapIn,
 } from "./motion";
 export { holdOverlay, modalOpen } from "./overlay";
+export { Popover } from "./Popover";
 export { type Segment, Segmented } from "./Segmented";
 export { Splitter } from "./Splitter";
 export { dismissToast, showToast, ToastHost } from "./Toast";
