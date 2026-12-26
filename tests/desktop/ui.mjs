@@ -249,7 +249,13 @@ export function screen(run) {
       if (!(await composer().isVisible())) await button("Ask Nagi").click();
       await composer().waitFor();
     },
-    newConversation: () => self.command("new conversation"),
+    /** The keyboard goes to the message box a moment later, away from what is typed next. */
+    async newConversation() {
+      await self.address().focus();
+      await self.command("new conversation");
+      const writing = () => document.activeElement?.matches("textarea");
+      await until(() => page().evaluate(writing), "the message box to have the keyboard");
+    },
     layout: (name) =>
       page().getByRole("radiogroup", { name: "Layout" }).getByRole("radio", { name }),
     async showNotebook() {

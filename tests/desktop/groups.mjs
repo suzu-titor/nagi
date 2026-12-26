@@ -252,8 +252,10 @@ part("groups", async ({ run, docs, ui, step }) => {
       await setVolume(here(), 50);
       await page().getByText("began to play before").waitFor();
       await run.shot("reload-for-volume");
+      await web.evaluate(() => (window.isOld = true));
       await ui.button("Reload page").click();
-      await until(() => web.evaluate(() => typeof window.__nagiVolume === "function"), "a reload");
+      const isNew = () => !window.isOld && typeof window.__nagiVolume === "function";
+      await until(() => web.evaluate(isNew), "a reload");
       await web.evaluate(() => window.play());
       await sleep(1_500);
       assert.equal(await set(40), true, "the page after it was loaded again");
