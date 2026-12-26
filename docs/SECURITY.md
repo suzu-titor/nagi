@@ -74,9 +74,16 @@ agent. This page says what keeps them apart, and what does not.
   remove any part. Nagi never adds other tabs, cookies or notes. When you change
   the provider, it gets the earlier part of the conversation only after you agree.
 - **Agents ask first.** Claude Code and Grok ask before they run a command, and
-  before each change to a file if Settings say so. The request shows everything
-  the agent asks for, spells out invisible characters, and is refused when it is
-  too long to read. Codex cannot ask, so it is off while edits need permission.
+  before each change to a file if you choose **Ask for everything**. The request shows
+  everything the agent asks for, spells out invisible characters, and is refused when
+  it is too long to read. Codex cannot ask, so it is off while edits need permission.
+- **Autopilot is your choice, each time or in Settings.** With **Full autopilot** a build's
+  commands run without asking. The core decides what waits, never the agent, a page or
+  a project. An answer in the corner of the window is locked for half a second, so a
+  click meant for the page is not taken for a yes. In every choice the work happens
+  in a copy, and changes wait for your review.
+- **Files that agents obey are asked about.** A change to `.claude`, `.grok`, `.vscode`,
+  `.husky` or `.mcp.json` in the copy waits for you, except on autopilot.
 - **Rights belong to a message, not to a place.** A conversation from Browse or
   Research stays in Ask when you open it in Build. Only choosing Build for a
   message lets it change files, in a trusted project, in a copy. The core checks
@@ -84,7 +91,8 @@ agent. This page says what keeps them apart, and what does not.
   else: no permission you gave, no undecided changes, no work that is under way.
 - **Helpers get no more than their lead.** Work that an agent hands over runs in a
   copy of its own. A helper asks you for permission itself, and cannot hand work
-  on. What a lead was allowed to do does not carry over.
+  on. A single yes to the lead does not carry over. The choice of what waits does:
+  it counts for a build and all of its helpers.
 - **Nothing starts by itself.** Closing or restarting Nagi never sends a message or
   repeats a command.
 - **Agents and previews end with Nagi.** Windows stops them even if Nagi is
@@ -165,6 +173,9 @@ agent. This page says what keeps them apart, and what does not.
   20 seconds after it arrived is stopped and removed.
 - A trusted project's code, terminal and preview command run as you, with your
   permissions. Trust is not a sandbox.
+- On **Full autopilot** every command of a build runs as you, unseen, and can reach
+  outside the copy, use the network and read what you can read. A page or a file with
+  instructions in it could mislead such a build. Use it for work you trust.
 - If you allow a Claude Code command, it runs as you and can reach outside the
   copy. Read each command before you allow it. Codex builds never ask:
   Codex runs commands in a sandbox of its own, which Nagi does not control.

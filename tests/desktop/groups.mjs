@@ -138,7 +138,7 @@ part("groups", async ({ run, docs, ui, step }) => {
 
   try {
     await step("a group is begun from the menu of a tab, named, and joined", async () => {
-      await run.start({ agent: false });
+      await run.start({ agent: false, sound: true });
       project = await ui.openSample();
       await ui.go(docs.guide);
       await ui.newTab(docs.ferry);
@@ -176,7 +176,7 @@ part("groups", async ({ run, docs, ui, step }) => {
       await group("Harbour").click();
       await shows(["# Harbour", "Radio"]);
       await run.close();
-      await run.start({ agent: false });
+      await run.start({ agent: false, sound: true });
       if (await page().locator(".gr").isVisible()) await ui.openProject(project.name);
       await shows(["# Harbour", "Radio"]);
       await group("Harbour").click();
@@ -222,7 +222,7 @@ part("groups", async ({ run, docs, ui, step }) => {
       await start(web);
       await until(async () => (await played(web)) === 0.3, "the next page to be turned down");
       await run.close();
-      await run.start({ agent: false });
+      await run.start({ agent: false, sound: true });
       if (await page().locator(".gr").isVisible()) await ui.openProject(project.name);
       web = await ui.go(radio.at("/?restarted"));
       await start(web);

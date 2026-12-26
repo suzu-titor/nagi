@@ -152,6 +152,7 @@ function released(data) {
  * @param options.args    addresses to open, as Windows hands over a clicked link
  * @param options.env     further variables, inherited by the app's children
  * @param options.online  lets pages reach the internet
+ * @param options.sound   lets sound out, for tests about how loud it is
  * @param options.browser further WebView2 switches, such as a forced scale
  * @param options.welcome leaves the welcome of a first start on screen
  */
@@ -163,6 +164,7 @@ export async function launch({
   env = {},
   online = false,
   browser = "",
+  sound = false,
   welcome = false,
 }) {
   // Lets whoever shares this computer hold launches back, for example while
@@ -185,7 +187,10 @@ export async function launch({
       ...env,
       NAGI_DATA_DIR: data,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-        `${online ? ONLINE_ARGUMENTS : BROWSER_ARGUMENTS} ${browser}`.trim(),
+        // Whoever sits at this computer hears nothing of a test.
+        [online ? ONLINE_ARGUMENTS : BROWSER_ARGUMENTS, sound ? "" : "--mute-audio", browser]
+          .filter(Boolean)
+          .join(" "),
     }),
     stdio: ["ignore", log, log],
   });

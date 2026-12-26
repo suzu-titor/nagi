@@ -73,8 +73,12 @@ answers in notebooks with their sources.
 
 Hand a task to Claude Code or Grok. It works in a copy of your project, asks before it runs
 commands, and nothing reaches your files until you add it. Files, an editor, a terminal,
-changes and a live preview are in the same window. A build can hand work to helpers, up to
-five at once.
+changes and a live preview are in the same window. A build can hand work to as many helpers
+as it needs.
+
+You choose how much it may do by itself: ask for everything, ask before commands, or full
+autopilot. If it needs an answer while you browse, the request comes to you with a short
+sound. Allow it, refuse it, or tell it what to do instead, without leaving the page.
 
 "Start a build from this" does the same from a page or a conversation. In every mode, the
 corner shows who is at work and who needs you.

@@ -776,4 +776,22 @@ mod tests {
             area(2, 2, 1918, 1080)
         );
     }
+
+    #[test]
+    fn an_opening_is_measured_in_pixels_of_the_screen() {
+        let hole = |width, scale| Hole {
+            x: 10.0,
+            y: 44.4,
+            width,
+            height: 20.0,
+            radius: 8.0,
+            scale,
+        };
+        let (area, radius) = hole(100.0, 1.5).area().unwrap();
+        let sides = [area.left, area.top, area.right, area.bottom];
+        assert_eq!((sides, radius), ([15, 67, 165, 97], 12));
+        assert_eq!(hole(0.0, 1.0).area(), None);
+        assert_eq!(hole(-5.0, 1.0).area(), None);
+        assert_eq!(hole(f64::NAN, 1.0).area(), None);
+    }
 }
