@@ -229,6 +229,56 @@ describe("a message in Browse", () => {
     await screen.findByRole("region", { name: /^Research: / });
   });
 
+  it("takes only what was in the draft when Send was pressed", async () => {
+    const { patchDraft, draft, takeMessage } = await import("../conversation/state");
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    await say("start a research about storms");
+    const taking = takeMessage();
+    patchDraft({ text: "A later private message" });
+    expect((await taking).draft.text).toBe("start a research about storms");
+    expect(draft().text).toBe("A later private message");
+  });
+
+  it("leaves out earlier messages removed from the draft", async () => {
+    const { removeContext, runs } = await import("../conversation/state");
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    const box = await say("Private question");
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(runs()).toHaveLength(1));
+    const first = runs()[0];
+    if (!first) throw new Error("Missing question");
+    core.answer(first.threadId, "Private answer");
+    await waitFor(() => expect(runs()[0]?.state).toBe("done"));
+    removeContext(first.id);
+    await say("start a research from this conversation about storms");
+    await screen.findByText("Send starts a research");
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]?.prompt).not.toContain("Private answer");
+  });
+
+  it("shows draft attachments and lets the person remove them before handing over", async () => {
+    const { addContext } = await import("../conversation/state");
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    const box = await say("start a research about storm surges");
+    addContext({
+      kind: "note",
+      id: "mine",
+      title: "My note",
+      content: "Private words",
+      sources: [],
+    });
+    fireEvent.click(await button("Leave out My note"));
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.prompt).not.toContain("Private words");
+  });
+
   it("only asks when that is what the person wants", async () => {
     await open("browse");
     setSession("panels", "browse", "rightPanel", "agent");
