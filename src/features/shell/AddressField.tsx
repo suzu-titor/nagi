@@ -296,27 +296,34 @@ export function AddressField(props: {
       <span class="sh-address-lead" hidden={!!engine()}>
         <Show when={isPage() && !editing()} fallback={<Icon name="search" size={14} />}>
           <Show
-            when={isHttps(url()) && !props.runtime?.error}
+            when={props.runtime?.warning}
             fallback={
               <Show
-                when={isLoopbackHttp(url())}
+                when={isHttps(url()) && !props.runtime?.error}
                 fallback={
                   <Show
-                    when={isInsecure(url()) || props.runtime?.error?.code === "tls"}
-                    fallback={<Icon name="search" size={14} />}
+                    when={isLoopbackHttp(url())}
+                    fallback={
+                      <Show
+                        when={isInsecure(url()) || props.runtime?.error?.code === "tls"}
+                        fallback={<Icon name="search" size={14} />}
+                      >
+                        <span class="sh-insecure">Not secure</span>
+                      </Show>
+                    }
                   >
-                    <span class="sh-insecure">Not secure</span>
+                    <span class="sh-local" title="On this computer">
+                      <Icon name="computer" size={14} />
+                      <span class="ui-hidden">On this computer</span>
+                    </span>
                   </Show>
                 }
               >
-                <span class="sh-local" title="On this computer">
-                  <Icon name="computer" size={14} />
-                  <span class="ui-hidden">On this computer</span>
-                </span>
+                <Icon name="lock" size={14} />
               </Show>
             }
           >
-            <Icon name="lock" size={14} />
+            <span class="sh-warning">Unsafe</span>
           </Show>
         </Show>
       </span>
@@ -444,7 +451,7 @@ export function AddressField(props: {
           </button>
         )}
       </Show>
-      <Show when={isPage() && !props.page}>
+      <Show when={isPage() && !props.page && !props.runtime?.warning}>
         <ShieldButton
           tabId={props.tab?.id}
           url={url()}
@@ -452,7 +459,7 @@ export function AddressField(props: {
         />
       </Show>
       <Show
-        when={isPage() && arrangement().toolbar.includes("bookmark")}
+        when={isPage() && !props.runtime?.warning && arrangement().toolbar.includes("bookmark")}
         fallback={<span class="sh-address-lead" />}
       >
         <IconButton

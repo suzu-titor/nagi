@@ -6,6 +6,7 @@ import { PRIVACY } from "../../lib/prefs/use";
 import { Button } from "../../ui";
 import { saveSection } from "../shell/data";
 import { ClearData } from "./ClearData";
+import { DangerousSitesSettings } from "./DangerousSites";
 import { PasswordSettings } from "./Passwords";
 import { Choice, Group, Row, Toggle } from "./parts";
 import { openSettings } from "./state";
@@ -175,6 +176,7 @@ export function PrivacySettings() {
           </p>
         </Show>
       </Group>
+      <DangerousSitesSettings />
       <Group title="Sites">
         <Choice
           label="Tracking prevention"
