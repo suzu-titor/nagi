@@ -2,7 +2,16 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["site/**", "docs/readme/**", "assets/**", "src/features/sky/**", "src/features/themes/presets.ts", "THIRD_PARTY_NOTICES.md", ".github/workflows/website.yml"]
+    paths:
+      [
+        "site/**",
+        "docs/readme/**",
+        "assets/**",
+        "src/features/sky/**",
+        "src/features/themes/presets.ts",
+        "THIRD_PARTY_NOTICES.md",
+        ".github/workflows/website.yml",
+      ]
   workflow_dispatch:
 permissions:
   contents: read
