@@ -1,0 +1,15 @@
+name: An idea
+description: Something Nagi should do, or do differently
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What were you trying to do?
+      description: The situation says more than the feature.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How would you like it to work?

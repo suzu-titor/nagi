@@ -1,0 +1,44 @@
+# Privacy
+
+Nagi has no account, no server of its own, no analytics and no crash reports. The people who
+make it do not learn that you use it, or what you do with it.
+
+Your projects, notes, conversations, bookmarks, history and settings are kept in your Windows
+profile, in `%LOCALAPPDATA%\app.nagi.desktop`, and are not encrypted. The uninstaller keeps that
+folder unless you tick the box for deleting it. You can also delete it yourself.
+
+## What Nagi asks the internet for by itself
+
+| What                              | Who is asked                                         | When                                    | How to stop it                                       |
+| --------------------------------- | ---------------------------------------------------- | --------------------------------------- | ---------------------------------------------------- |
+| Whether a newer version is out    | GitHub                                               | Once a day                              | **Settings**, **General**, **Look for new versions** |
+| Filter lists for the ad blocker   | easylist.to, raw.githubusercontent.com, pgl.yoyo.org | At most once a day                      | Turn ad blocking off in **Settings**                 |
+| The weather                       | Open-Meteo                                           | Only if you choose a place              | Remove the place                                     |
+| Your password manager's extension | Google's Chrome Web Store                            | Only if you choose one, then once a day | Choose another way to keep passwords                 |
+
+Whoever is asked sees your internet address, as with any website. None of these requests carry
+your name, the pages you open or anything from your work.
+
+## What goes out because you ask for it
+
+- **Websites** you open get what any browser sends them, and may store cookies.
+- **Searches** go to the search engine you chose. Suggestions as you type come from your own
+  history and are not sent.
+- **Questions and tasks for an assistant** go to the maker of the assistant you use, under your
+  own account with them: Anthropic for Claude Code, xAI for Grok, OpenAI for Codex. You see what
+  goes along before it is sent. Their own privacy policies apply.
+- **A password manager's extension** talks to its own maker, as it does in other browsers.
+
+## What Windows adds
+
+Nagi shows pages with Microsoft Edge WebView2, a part of Windows 11. Microsoft may collect
+diagnostic data about WebView2 according to your Windows settings. See
+[Microsoft's notes](https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy).
+
+## Coming from another browser
+
+If you ask Nagi to bring your bookmarks and history over, it reads them on your computer and
+sends them nowhere. It does not read saved passwords, cookies or open tabs.
+
+Something unclear or wrong here? [Open an issue](https://github.com/suzu-titor/nagi/issues).
+[The security notes](docs/SECURITY.md) have the details.

@@ -120,6 +120,9 @@ agent. This page says what keeps them apart, and what does not.
 
 ## What Nagi does not protect against
 
+- Nagi does not ask Microsoft SmartScreen about the pages you open, so it has no
+  warning page for known phishing sites. The filter lists block some harmful
+  addresses, not all. Check the address before you type a password.
 - A trusted project's code, terminal and preview command run as you, with your
   permissions. Trust is not a sandbox.
 - If you allow a Claude Code command, it runs as you and can reach outside the

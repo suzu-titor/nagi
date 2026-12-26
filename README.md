@@ -16,10 +16,16 @@
 </p>
 
 <p align="center">
-  <a href="https://suzu-titor.github.io/nagi/">suzu-titor.github.io/nagi</a>
+  <a href="https://suzu-titor.github.io/nagi/">Visit the website</a>
+  &nbsp;&nbsp;
+  <a href="https://youtu.be/R2YIv8wAjDU">Watch the trailer</a>
 </p>
 
 <br>
+
+**Nagi is in beta, and looking for people to try it.** Use it for ten minutes, then
+[say where you got stuck](https://github.com/suzu-titor/nagi/issues/new?template=1-first-impression.yml).
+You do not need an assistant or an account to browse with it.
 
 ## Browse
 
@@ -82,7 +88,8 @@ when you choose to send pages with every question, and it goes through the assis
 already use. Nagi itself asks only for four things: filter lists for the ad
 blocker, whether a newer version is out, the weather if you chose a place, and your password
 manager's extension if you chose one. Suggestions as you type come from your own history.
-[The security notes](docs/SECURITY.md) say what is and is not protected.
+[The privacy page](PRIVACY.md) lists each of them and how to turn it off, and
+[the security notes](docs/SECURITY.md) say what is and is not protected.
 
 ## Install and update
 
@@ -92,6 +99,8 @@ manager's extension if you chose one. Suggestions as you type come from your own
 wind drops, the sun comes up, and Nagi opens. It is not signed with a Windows certificate yet,
 so Windows asks before it runs: choose **More info**, then **Run anyway**. Windows 11 already
 has the WebView2 runtime it needs. `nagi-setup.exe /S` installs without a window.
+[The code signing policy](docs/CODE_SIGNING.md) says how to check the download, and what is
+planned.
 
 Nagi asks GitHub once a day whether a newer version is out, and tells you. **Settings**,
 **General** installs it, or turns the question off.
