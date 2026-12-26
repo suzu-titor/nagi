@@ -106,6 +106,44 @@ afterEach(async () => {
 });
 
 describe("a research from its home", () => {
+  it("resumes with the plan's own attachments after another message", async () => {
+    await open("research");
+    await lookItUp("What causes a storm surge?");
+    core.answer(last().threadId, "Which storm?");
+    await waitFor(() => expect(last().state).toBe("failed"));
+    const runs = core.entry(last().threadId).runs;
+    const plan = runs[0];
+    if (!plan) throw new Error("Missing plan");
+    const note = (content: string) => ({
+      kind: "note" as const,
+      id: content,
+      title: content,
+      content,
+      sources: [],
+    });
+    plan.context = [note("Original source")];
+    runs.push({ ...plan, id: "later", context: [note("Private later note")] });
+    // A restored handoff has no in-memory attachments.
+    setHandoffs(0, "id", "restored");
+    fireEvent.click(await button("Try again"));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]?.prompt).not.toContain("Private later note");
+    expect(sent()[1]?.prompt).toContain("Original source");
+  });
+
+  it("tries the pages again when none could be read", async () => {
+    await open("research");
+    core.refuse.lookup_read = "Offline.";
+    await lookItUp("What causes a storm surge?");
+    core.answer(last().threadId, PLAN);
+    await waitFor(() => expect(last().state).toBe("failed"));
+    delete core.refuse.lookup_read;
+    fireEvent.click(await button("Try again"));
+    await waitFor(() => expect(core.named("lookup_read")).toHaveLength(2));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(core.named("lookup_search")).toHaveLength(1);
+  });
+
   it("searches, reads and writes a page with sources", async () => {
     await open("research");
     await lookItUp("Why does the sill dry later in a storm?");
@@ -144,6 +182,23 @@ describe("a research from its home", () => {
     await waitFor(() => expect(sent()).toHaveLength(2));
     // It goes on with the plan it had.
     expect(sent()[1]?.prompt).toContain("Write the page for the user's notebook");
+  });
+
+  it("asks another engine when the person's own finds nothing", async () => {
+    await open("research");
+    store.handlers.lookup_search = (({ address }: { address: string }) =>
+      address.startsWith("https://search.brave.com/")
+        ? [{ url: "https://a.example/surge", title: "Storm surge" }]
+        : []) as (args: never) => unknown;
+    await lookItUp("Why does the sill dry later in a storm?");
+    core.answer(last().threadId, PLAN);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    const asked = core.named("lookup_search") as unknown as { address: string }[];
+    expect(asked.map((a) => new URL(a.address).host)).toEqual([
+      "find.example",
+      "duckduckgo.com",
+      "search.brave.com",
+    ]);
   });
 
   it("asks back when it is not clear what to look for", async () => {
@@ -191,6 +246,56 @@ describe("a message in Browse", () => {
     await screen.findByRole("region", { name: /^Research: / });
   });
 
+  it("takes only what was in the draft when Send was pressed", async () => {
+    const { patchDraft, draft, takeMessage } = await import("../conversation/state");
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    await say("start a research about storms");
+    const taking = takeMessage();
+    patchDraft({ text: "A later private message" });
+    expect((await taking).draft.text).toBe("start a research about storms");
+    expect(draft().text).toBe("A later private message");
+  });
+
+  it("leaves out earlier messages removed from the draft", async () => {
+    const { removeContext, runs } = await import("../conversation/state");
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    const box = await say("Private question");
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(runs()).toHaveLength(1));
+    const first = runs()[0];
+    if (!first) throw new Error("Missing question");
+    core.answer(first.threadId, "Private answer");
+    await waitFor(() => expect(runs()[0]?.state).toBe("done"));
+    removeContext(first.id);
+    await say("start a research from this conversation about storms");
+    await screen.findByText("Send starts a research");
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]?.prompt).not.toContain("Private answer");
+  });
+
+  it("shows draft attachments and lets the person remove them before handing over", async () => {
+    const { addContext } = await import("../conversation/state");
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    const box = await say("start a research about storm surges");
+    addContext({
+      kind: "note",
+      id: "mine",
+      title: "My note",
+      content: "Private words",
+      sources: [],
+    });
+    fireEvent.click(await button("Leave out My note"));
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.prompt).not.toContain("Private words");
+  });
+
   it("only asks when that is what the person wants", async () => {
     await open("browse");
     setSession("panels", "browse", "rightPanel", "agent");
@@ -222,5 +327,18 @@ describe("a message in Browse", () => {
       harbour.trusted = trusted;
     }
     expect(lights.id).not.toBe(harbour.id);
+  });
+
+  it("keeps a started build when its progress card cannot be saved", async () => {
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    core.refuse.handoff_save = "Storage full.";
+    const box = await say("start a build of a tide clock");
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await screen.findByText(/The build started/);
+    expect(core.named("agent_start")).toHaveLength(1);
+    expect(core.named("thread_delete")).toHaveLength(0);
+    expect((box as HTMLTextAreaElement).value).toBe("");
   });
 });
