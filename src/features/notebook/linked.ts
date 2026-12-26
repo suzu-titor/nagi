@@ -1,6 +1,6 @@
 /** What pages have besides their text: values, templates, days, and the links to them. */
 import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
-import { createSignal } from "solid-js";
+import { createMemo, createRoot, createSignal } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { session, workspace } from "../../lib/app-state";
 import type {
@@ -404,10 +404,17 @@ export async function importFolder(workspaceId: string): Promise<void> {
   }
 }
 
-/** The pages of the open notebook that are not templates, as they are in its list. */
-export const plainPages = () => pages.filter((p) => !isTemplate(p.id));
+/**
+ * The pages of the open notebook that are not templates, as they are in its list. Every row asks
+ * for them, so they are gathered once.
+ */
+export const plainPages = createRoot(() =>
+  createMemo(() => pages.filter((p) => !isTemplate(p.id))),
+);
 /** Those that are. They have a place of their own at the end of the list. */
-export const templatePages = () => pages.filter((p) => isTemplate(p.id));
+export const templatePages = createRoot(() =>
+  createMemo(() => pages.filter((p) => isTemplate(p.id))),
+);
 
 /** Puts a page at a place among those it is listed with. The others may lie between them. */
 export function placePage(note: Note, to: number): Promise<void> {
