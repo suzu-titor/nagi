@@ -1,6 +1,7 @@
 # Installs with nagi-setup.exe the way a person does: opens it, presses its button, and waits
 # until Nagi stands there and the installer is gone. Then it closes Nagi and leaves it installed.
-#   install.ps1 -Setup <nagi-setup.exe> [-Name nagi] [-Pictures <folder for pictures of the screen>]
+# For Windows PowerShell 5.1:
+#   powershell -File install.ps1 -Setup <nagi-setup.exe> [-Name nagi] [-Pictures <folder for pictures of the screen>]
 # The button is found the way a screen reader finds it, so this fails if one could not.
 param([Parameter(Mandatory)][string]$Setup, [string]$Name = 'nagi', [string]$Pictures)
 $ErrorActionPreference = 'Stop'

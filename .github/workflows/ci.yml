@@ -74,7 +74,9 @@ jobs:
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $policy -Force | Out-Null
           New-ItemProperty $policy -Name nagi.exe -Value $settings -Force | Out-Null
-          tests/setup/install.ps1 -Setup src-tauri/target/release/bundle/nsis/nagi-setup.exe -Pictures test-results/installer
+          # The PowerShell that comes with Windows, which has what reads a window aloud.
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/setup/install.ps1 -Setup src-tauri/target/release/bundle/nsis/nagi-setup.exe -Pictures test-results/installer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:NAGI_EXE = "$folder\nagi.exe"
           $env:NAGI_TEST_OUTPUT = "$PWD\tests\desktop\output"
           if (-not (Test-Path $env:NAGI_EXE)) { throw "The installer did not put nagi.exe in place." }
