@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import type { Field, PageCard } from "../../../lib/contracts";
-import { columnsOf, groupOf, inNotebook, matching, NONE, sorted } from "./arranging";
+import { columnsOf, groupOf, inNotebook, matching, NONE, sorted, wordsOf } from "./arranging";
 
 const status: Field = {
   id: "status01",
@@ -51,7 +51,7 @@ describe("sorting", () => {
 });
 
 it("filters by title, tag and value, and needs every word", () => {
-  const with_ = (query: string) => order(matching(cards, fields, query));
+  const with_ = (query: string) => order(matching(cards, wordsOf(cards, fields), query));
   expect(with_("PAGE")).toEqual([0, 1]);
   expect(with_("page to do")).toEqual([1]);
   expect(with_("#harb")).toEqual([0]);

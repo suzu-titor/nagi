@@ -18,7 +18,7 @@ import { FieldDialogs } from "../props/FieldDialog";
 import { saveField, setEditingField, setValue } from "../props/fields";
 import { MOST_FIELDS } from "../props/values";
 import { SaveState } from "../SaveState";
-import { BUILT_IN, groupOf, inNotebook, matching, sorted } from "./arranging";
+import { BUILT_IN, groupOf, inNotebook, matching, sorted, wordsOf } from "./arranging";
 import { Board } from "./Board";
 import { Table } from "./Table";
 import { renamed, setNaming, setRenamed } from "./titles";
@@ -51,7 +51,9 @@ export function AllPages(props: { book: Notebook; onOpen: (id: string) => void }
   });
 
   const all = createMemo(() => inNotebook(cards, props.book.id));
-  const found = createMemo(() => matching(all(), props.book.fields, query()));
+  const filtering = createMemo(() => query().trim() !== "");
+  const words = createMemo(() => (filtering() ? wordsOf(all(), props.book.fields) : []));
+  const found = createMemo(() => (filtering() ? matching(all(), words(), query()) : all()));
   const shown = createMemo(() => {
     const id = fresh();
     const list = sorted(found(), props.book.fields, how());
@@ -180,7 +182,7 @@ export function AllPages(props: { book: Notebook; onOpen: (id: string) => void }
         <Show when={renamed()}>{(id) => <SaveState noteId={id()} />}</Show>
         <div class="al-tools">
           <span id={count} class="al-count" role="status">
-            {query().trim() ? `${found().length} of ${all().length}` : ""}
+            {filtering() ? `${found().length} of ${all().length}` : ""}
           </span>
           <input
             type="search"
@@ -216,13 +218,13 @@ export function AllPages(props: { book: Notebook; onOpen: (id: string) => void }
         </p>
       </Show>
       <Show when={ready()}>
-        <Show when={query().trim() && !shown().length}>
+        <Show when={filtering() && !shown().length}>
           <div class="al-nothing" role="status">
             <p>No page has “{query().trim()}” in its title, tags or values.</p>
             <Button onClick={() => look("")}>Clear the filter</Button>
           </div>
         </Show>
-        <Show when={!query().trim() || shown().length}>
+        <Show when={!filtering() || shown().length}>
           <Switch>
             <Match when={!board()}>
               <Table

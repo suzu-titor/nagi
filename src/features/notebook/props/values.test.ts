@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Field, FieldKind } from "../../../lib/contracts";
 import { COLOURS } from "../library/choices";
 import { convert, nextColor, numberFrom, read, says, withOptionsFrom } from "./values";
+
+// @ts-expect-error: the app has no Node types, and only a test reads a file.
+const { readFileSync } = await import("node:fs");
 
 const field = (kind: FieldKind, names: string[] = []): Field => ({
   id: "field001",
@@ -75,7 +77,7 @@ it("never gives an option blue by itself", () => {
 });
 
 describe("tags in every colour", () => {
-  const file = (path: string) => readFileSync(`src/${path}`, "utf8");
+  const file = (path: string): string => readFileSync(`src/${path}`, "utf8");
   const tokens = file("styles/tokens.css");
   const [light = "", dark = ""] = tokens.split(':root[data-theme="dark"] {');
   const [wash = 0, darkWash = 0] = [

@@ -11,20 +11,21 @@ export const inNotebook = (cards: readonly PageCard[], notebookId: string): Page
     .filter((c) => c.notebookId === notebookId && !c.template)
     .sort((a, b) => a.position - b.position);
 
-/** Pages with every word of the query in their title, tags or values. */
-export function matching(cards: PageCard[], fields: readonly Field[], query: string): PageCard[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return cards;
-  return cards.filter((card) => {
+/** All the words a page can be found by. Reading them takes longer than looking through them. */
+export const wordsOf = (cards: PageCard[], fields: readonly Field[]): string[] =>
+  cards.map((card) => {
     const values = fields.map((f) => {
       const value = read(f, card.props[f.id]);
       // A tick is found by the name of its property.
       return value === true ? f.name : says(f, value);
     });
-    const text = [nameOf(card), ...card.tags.map((t) => `#${t}`), ...values].join("\n");
-    const all = text.toLowerCase();
-    return words.every((word) => all.includes(word));
+    return [nameOf(card), ...card.tags.map((t) => `#${t}`), ...values].join("\n").toLowerCase();
   });
+
+/** Pages with every word of the query in their title, tags or values. */
+export function matching(cards: PageCard[], words: string[], query: string): PageCard[] {
+  const wanted = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return cards.filter((_, i) => wanted.every((word) => words[i]?.includes(word)));
 }
 
 const letters = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
