@@ -3,7 +3,7 @@
 use super::{
     client_area, corners, emit, part_at, Area, Bar, Caption, FrameState, Hidden, Part, WindowAction,
 };
-use std::cell::Cell;
+use std::{cell::RefCell, collections::HashMap};
 use windows::{
     core::{w, BOOL, PCWSTR},
     Win32::{
@@ -43,27 +43,28 @@ struct State {
     dpi: u32,
 }
 
-thread_local! {
-    static STATE: Cell<State> = const {
-        Cell::new(State {
+impl Default for State {
+    fn default() -> Self {
+        Self {
             overlay: 0,
             button: super::BUTTON,
-            caption: Caption { hover: None, pressed: None },
+            caption: Caption::default(),
             dpi: 96,
-        })
-    };
+        }
+    }
 }
 
-fn update(change: impl FnOnce(&mut State)) {
-    STATE.with(|cell| {
-        let mut state = cell.get();
-        change(&mut state);
-        cell.set(state);
-    });
+thread_local! {
+    /// By the window's handle. Never borrowed while Windows is called, which may call back.
+    static STATES: RefCell<HashMap<isize, State>> = RefCell::default();
 }
 
-fn state() -> State {
-    STATE.with(Cell::get)
+fn update(hwnd: HWND, change: impl FnOnce(&mut State)) {
+    STATES.with_borrow_mut(|all| change(all.entry(hwnd.0 as isize).or_default()));
+}
+
+fn state(hwnd: HWND) -> State {
+    STATES.with_borrow(|all| all.get(&(hwnd.0 as isize)).copied().unwrap_or_default())
 }
 
 fn style(hwnd: HWND) -> u32 {
@@ -131,7 +132,7 @@ fn client_size(hwnd: HWND) -> (i32, i32) {
 fn bar(parent: HWND) -> Bar {
     Bar {
         width: client_size(parent).0,
-        button: state().button,
+        button: state(parent).button,
         border: border(parent),
         maximized: is_maximized(parent),
     }
@@ -139,7 +140,7 @@ fn bar(parent: HWND) -> Bar {
 
 /// Lays the invisible window over the top edge and the caption buttons.
 fn place(parent: HWND) {
-    let now = state();
+    let now = state(parent);
     if now.overlay == 0 {
         return;
     }
@@ -173,13 +174,16 @@ fn place(parent: HWND) {
 }
 
 pub fn set_buttons(parent: HWND, size: (i32, i32)) {
-    update(|s| s.button = size);
+    update(parent, |s| s.button = size);
     place(parent);
 }
 
 /// Sends the interface what changed about the window itself.
 fn announce(hwnd: HWND, focused: Option<bool>) {
-    let before = super::SHOWN.with(Cell::get);
+    let known = |k: &HashMap<isize, super::Known>| k.get(&(hwnd.0 as isize)).map(|k| k.shown);
+    let Some(before) = super::KNOWN.with_borrow(known) else {
+        return;
+    };
     let now = if unsafe { IsIconic(hwnd) }.as_bool() {
         // A minimised window keeps its size for later, and nobody is looking at it. Windows may
         // say that it is active just before it is back.
@@ -195,17 +199,21 @@ fn announce(hwnd: HWND, focused: Option<bool>) {
         }
     };
     if now != before {
-        super::SHOWN.with(|s| s.set(now));
-        emit("frame:state", now);
+        super::KNOWN.with_borrow_mut(|all| {
+            if let Some(known) = all.get_mut(&(hwnd.0 as isize)) {
+                known.shown = now;
+            }
+        });
+        emit(hwnd.0 as isize, "frame:state", now);
     }
 }
 
-fn set_caption(change: impl FnOnce(&mut Caption)) {
-    let before = state().caption;
-    update(|s| change(&mut s.caption));
-    let now = state().caption;
+fn set_caption(parent: HWND, change: impl FnOnce(&mut Caption)) {
+    let before = state(parent).caption;
+    update(parent, |s| change(&mut s.caption));
+    let now = state(parent).caption;
     if now != before {
-        emit("frame:caption", now);
+        emit(parent.0 as isize, "frame:caption", now);
     }
 }
 
@@ -227,7 +235,7 @@ pub fn act(hwnd: HWND, action: WindowAction) {
 }
 
 pub fn system_menu(hwnd: HWND, at: Option<(i32, i32)>) {
-    let (x, y) = at.unwrap_or((0, state().button.1));
+    let (x, y) = at.unwrap_or((0, state(hwnd).button.1));
     let mut point = POINT { x, y };
     unsafe {
         if !ClientToScreen(hwnd, &mut point).as_bool() {
@@ -318,7 +326,7 @@ unsafe extern "system" fn overlay_proc(
         }
         WM_NCMOUSEMOVE => {
             let over = button(wparam.0);
-            set_caption(|c| {
+            set_caption(parent, |c| {
                 c.hover = over;
                 if over != c.pressed {
                     c.pressed = None;
@@ -334,13 +342,13 @@ unsafe extern "system" fn overlay_proc(
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         NCMOUSELEAVE => {
-            set_caption(|c| *c = Caption::default());
+            set_caption(parent, |c| *c = Caption::default());
             LRESULT(0)
         }
         WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => match button(wparam.0) {
             // Kept from the default handler, which would draw an old-style button.
             Some(part) => {
-                set_caption(|c| c.pressed = Some(part));
+                set_caption(parent, |c| c.pressed = Some(part));
                 LRESULT(0)
             }
             // The edge resizes the window, not this overlay.
@@ -348,8 +356,8 @@ unsafe extern "system" fn overlay_proc(
         },
         WM_NCLBUTTONUP => {
             let part = button(wparam.0);
-            let pressed = state().caption.pressed;
-            set_caption(|c| c.pressed = None);
+            let pressed = state(parent).caption.pressed;
+            set_caption(parent, |c| c.pressed = None);
             match part.filter(|p| pressed == Some(*p)) {
                 Some(Part::Minimize) => act(parent, WindowAction::Minimize),
                 Some(Part::Maximize) => act(parent, WindowAction::Maximize),
@@ -420,7 +428,7 @@ unsafe extern "system" fn frame_proc(
         WM_DPICHANGED => {
             // Keep the buttons right until the interface measures itself again.
             let dpi = u32::from(wparam.0 as u16);
-            update(|s| {
+            update(hwnd, |s| {
                 let scale = |v: i32| (i64::from(v) * i64::from(dpi) / i64::from(s.dpi)) as i32;
                 s.button = (scale(s.button.0), scale(s.button.1));
                 s.dpi = dpi;
@@ -437,6 +445,8 @@ unsafe extern "system" fn frame_proc(
         }
         WM_NCDESTROY => {
             let _ = RemoveWindowSubclass(hwnd, Some(frame_proc), SUBCLASS);
+            STATES.with_borrow_mut(|all| all.remove(&(hwnd.0 as isize)));
+            super::KNOWN.with_borrow_mut(|all| all.remove(&(hwnd.0 as isize)));
         }
         _ => {}
     }
@@ -483,10 +493,42 @@ pub fn cloak(hwnd: HWND, on: bool) {
     let _ = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&raw const on).cast(), size) };
 }
 
+/// Puts a window so that what is inside its invisible edges fills the area.
+pub fn put(hwnd: HWND, inside: Area) {
+    // Twice, as the edges are as thick as the screen it lands on makes them.
+    for _ in 0..2 {
+        let edge = border(hwnd);
+        let _ = unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                inside.left - edge,
+                inside.top,
+                inside.right - inside.left + 2 * edge,
+                inside.bottom - inside.top + edge,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        };
+    }
+}
+
+/// The inside of a window on the screen.
+pub fn inside(hwnd: HWND) -> Area {
+    let (width, height) = client_size(hwnd);
+    let mut at = POINT::default();
+    let _ = unsafe { ClientToScreen(hwnd, &mut at) };
+    Area {
+        left: at.x,
+        top: at.y,
+        right: at.x + width,
+        bottom: at.y + height,
+    }
+}
+
 pub fn install(hwnd: HWND) {
     let dpi = dpi(hwnd);
     let scale = |v: i32| (i64::from(v) * i64::from(dpi) / 96) as i32;
-    update(|s| {
+    update(hwnd, |s| {
         s.dpi = dpi;
         s.button = (scale(super::BUTTON.0), scale(super::BUTTON.1));
     });
@@ -494,7 +536,7 @@ pub fn install(hwnd: HWND) {
         let _ = SetWindowSubclass(hwnd, Some(frame_proc), SUBCLASS, 0);
     }
     if let Some(overlay) = create_overlay(hwnd) {
-        update(|s| s.overlay = overlay.0 as isize);
+        update(hwnd, |s| s.overlay = overlay.0 as isize);
     }
     // Makes Windows measure the frame again, and the webview follow it.
     unsafe {

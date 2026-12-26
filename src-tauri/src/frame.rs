@@ -1,4 +1,4 @@
-//! The frame of Nagi's window: one bar with the window's own buttons in it.
+//! The frame of each of Nagi's windows: one bar with the window's own buttons in it.
 //!
 //! The window stays an ordinary overlapped window, so Windows keeps its shadow,
 //! corners, animations, Snap and resizing at the sides and bottom. Two things
@@ -8,21 +8,21 @@
 //! hit tests that window, so maximize offers Snap Layouts and all three work
 //! while a dialog is open.
 
-use crate::{MAIN_WINDOW, UI_WEBVIEW};
+use crate::windowing;
 use serde::{Deserialize, Serialize};
 use std::{
-    cell::Cell,
+    cell::RefCell,
     collections::{HashMap, HashSet},
     sync::{LazyLock, Mutex, MutexGuard, OnceLock},
 };
-use tauri::{AppHandle, Emitter, Manager, Window};
+use tauri::{AppHandle, Manager, Window};
 
 #[cfg(windows)]
 mod corners;
 #[cfg(windows)]
 mod hole;
 #[cfg(windows)]
-mod native;
+pub(crate) mod native;
 #[cfg(windows)]
 mod seen;
 
@@ -143,22 +143,40 @@ pub struct Caption {
     pub pressed: Option<Part>,
 }
 
-thread_local! {
-    static SHOWN: Cell<FrameState> = const { Cell::new(FrameState { maximized: false, fullscreen: false, focused: true }) };
+/// One of Nagi's windows as its frame knows it, by its handle.
+struct Known {
+    window: String,
+    shown: FrameState,
 }
 
-fn emit<T: Serialize + Clone>(event: &str, payload: T) {
-    if let Some(app) = APP.get() {
-        let _ = app.emit_to(UI_WEBVIEW, event, payload);
+thread_local! {
+    static KNOWN: RefCell<HashMap<isize, Known>> = RefCell::default();
+}
+
+/// Tells the interface in one window, which is not the one in another.
+fn emit<T: Serialize + Clone>(hwnd: isize, event: &str, payload: T) {
+    let window = KNOWN.with_borrow(|known| known.get(&hwnd).map(|k| k.window.clone()));
+    if let Some((app, window)) = APP.get().zip(window) {
+        windowing::tell_window(app, &window, event, payload);
     }
 }
 
-/// Takes over the frame of the main window. Call on the window's thread, after
-/// its webview exists.
+/// Takes over the frame of a window. Call on the window's thread, after its webview exists.
 pub fn install(window: &Window) -> tauri::Result<()> {
     let _ = APP.set(window.app_handle().clone());
     #[cfg(windows)]
-    native::install(windows::Win32::Foundation::HWND(window.hwnd()?.0));
+    {
+        let hwnd = windows::Win32::Foundation::HWND(window.hwnd()?.0);
+        KNOWN.with_borrow_mut(|known| {
+            let shown = FrameState {
+                focused: true,
+                ..FrameState::default()
+            };
+            let window = window.label().to_owned();
+            known.insert(hwnd.0 as isize, Known { window, shown })
+        });
+        native::install(hwnd);
+    }
     Ok(())
 }
 
@@ -171,35 +189,33 @@ pub fn open_unseen(window: &Window) -> tauri::Result<()> {
     #[cfg(windows)]
     native::cloak(windows::Win32::Foundation::HWND(window.hwnd()?.0), true);
     window.show()?;
-    let app = window.app_handle().clone();
+    let window = window.clone();
     std::thread::spawn(move || {
         std::thread::sleep(UNSEEN);
-        reveal(&app);
+        reveal(&window);
     });
     Ok(())
 }
 
 /// Lets the window be seen. Does nothing to one that already is.
-pub fn reveal(app: &AppHandle) {
+pub fn reveal(window: &Window) {
     #[cfg(windows)]
-    if let Some(Ok(hwnd)) = main_window(app).map(|w| w.hwnd()) {
+    if let Ok(hwnd) = window.hwnd() {
         native::cloak(windows::Win32::Foundation::HWND(hwnd.0), false);
     }
 }
 
-fn main_window(app: &AppHandle) -> Option<Window> {
-    app.get_window(MAIN_WINDOW)
+/// The window that a tab's page or an app's page is in.
+fn window_with(app: &AppHandle, page: &str) -> Option<Window> {
+    app.get_window(&windowing::window_of(app, page))
 }
 
 /// Runs on the window's own thread with its handle.
 #[cfg(windows)]
-fn on_window(
-    app: &AppHandle,
+pub(crate) fn on_window(
+    window: &Window,
     work: impl FnOnce(windows::Win32::Foundation::HWND) + Send + 'static,
 ) {
-    let Some(window) = main_window(app) else {
-        return;
-    };
     let target = window.clone();
     let _ = window.run_on_main_thread(move || {
         if let Ok(hwnd) = target.hwnd() {
@@ -210,17 +226,14 @@ fn on_window(
 
 /// The size of one caption button as the interface paints it, in physical pixels.
 #[tauri::command(async)]
-pub fn frame_buttons(app: AppHandle, width: u32, height: u32) {
+pub fn frame_buttons(window: Window, width: u32, height: u32) {
     let size = (width.clamp(16, 400) as i32, height.clamp(16, 400) as i32);
     #[cfg(windows)]
-    on_window(&app, move |hwnd| native::set_buttons(hwnd, size));
+    on_window(&window, move |hwnd| native::set_buttons(hwnd, size));
 }
 
 #[tauri::command(async)]
-pub fn frame_state(app: AppHandle) -> FrameState {
-    let Some(window) = main_window(&app) else {
-        return FrameState::default();
-    };
+pub fn frame_state(window: Window) -> FrameState {
     FrameState {
         maximized: window.is_maximized().unwrap_or(false),
         fullscreen: window.is_fullscreen().unwrap_or(false),
@@ -230,13 +243,13 @@ pub fn frame_state(app: AppHandle) -> FrameState {
 
 /// Whether any of the window can be seen, for what should only move in sight.
 #[tauri::command(async)]
-pub fn frame_seen(app: AppHandle) -> bool {
+pub fn frame_seen(window: Window) -> bool {
     #[cfg(windows)]
-    if let Some(hwnd) = main_window(&app).and_then(|window| window.hwnd().ok()) {
+    if let Ok(hwnd) = window.hwnd() {
         return seen::can_be_seen(windows::Win32::Foundation::HWND(hwnd.0));
     }
     #[cfg(not(windows))]
-    let _ = app;
+    let _ = window;
     true
 }
 
@@ -252,23 +265,21 @@ pub enum WindowAction {
 
 /// The caption buttons from the keyboard. The pointer reaches them natively.
 #[tauri::command(async)]
-pub fn frame_action(app: AppHandle, action: WindowAction) {
+pub fn frame_action(window: Window, action: WindowAction) {
     #[cfg(windows)]
-    on_window(&app, move |hwnd| native::act(hwnd, action));
+    on_window(&window, move |hwnd| native::act(hwnd, action));
 }
 
 /// The window's system menu, at a point of the interface in physical pixels.
 #[tauri::command(async)]
-pub fn frame_menu(app: AppHandle, x: Option<i32>, y: Option<i32>) {
+pub fn frame_menu(window: Window, x: Option<i32>, y: Option<i32>) {
     #[cfg(windows)]
-    on_window(&app, move |hwnd| native::system_menu(hwnd, x.zip(y)));
+    on_window(&window, move |hwnd| native::system_menu(hwnd, x.zip(y)));
 }
 
 #[tauri::command(async)]
-pub fn frame_fullscreen(app: AppHandle, on: bool) {
-    if let Some(window) = main_window(&app) {
-        let _ = window.set_fullscreen(on);
-    }
+pub fn frame_fullscreen(window: Window, on: bool) {
+    let _ = window.set_fullscreen(on);
 }
 
 /// Asks a page to leave its own fullscreen, such as when another tab is chosen.
@@ -407,7 +418,9 @@ pub(crate) fn fit_corners(app: &AppHandle, id: &str) {
         sheets.shown.insert(id.to_owned());
         sheets.of.get(id).cloned()
     };
-    let places = main_window(app)
+    let window = window_with(app, id);
+    let places = window
+        .clone()
         .zip(sheet)
         .zip(native_page(app, id))
         .and_then(|((window, sheet), page)| {
@@ -422,9 +435,11 @@ pub(crate) fn fit_corners(app: &AppHandle, id: &str) {
     #[cfg(windows)]
     {
         let id = id.to_owned();
-        on_window(app, move |hwnd| corners::set(hwnd, id, &places));
+        if let Some(window) = window {
+            on_window(&window, move |hwnd| corners::set(hwnd, id, &places));
+        }
     }
-    if lock_hole().open.is_some() {
+    if !lock_hole().open.is_empty() {
         cut(app, id);
     }
 }
@@ -458,10 +473,10 @@ impl Hole {
     }
 }
 
-/// The opening, and the pages that have it.
+/// The opening in each window that has one, and the pages that are cut.
 #[derive(Default)]
 struct Holes {
-    open: Option<Hole>,
+    open: HashMap<String, Hole>,
     cut: HashSet<String>,
 }
 
@@ -471,34 +486,42 @@ fn lock_hole() -> MutexGuard<'static, Holes> {
     HOLES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Opens or closes the opening in every page. A page that comes later gets it as well.
+/// Opens or closes the opening in every page of the window. A page that comes later gets it too.
 #[tauri::command(async)]
-pub fn frame_hole(app: AppHandle, hole: Option<Hole>) {
+pub fn frame_hole(window: Window, hole: Option<Hole>) {
     let hole = hole.filter(|h| h.area().is_some());
     let mut pages = sheets().shown.clone();
     {
         let mut holes = lock_hole();
-        if holes.open == hole {
+        if holes.open.get(window.label()).copied() == hole {
             return;
         }
-        holes.open = hole;
+        match hole {
+            Some(hole) => holes.open.insert(window.label().to_owned(), hole),
+            None => holes.open.remove(window.label()),
+        };
         pages.extend(holes.cut.iter().cloned());
     }
+    let app = window.app_handle();
     for id in pages {
-        cut(&app, &id);
+        if windowing::window_of(app, &id) == window.label() {
+            cut(app, &id);
+        }
     }
 }
 
-/// Gives one page the opening there is now, or makes it whole again.
+/// Gives one page the opening there is now in its window, or makes it whole again.
 fn cut(app: &AppHandle, id: &str) {
+    let window = windowing::window_of(app, id);
     let hole = {
         let mut holes = lock_hole();
-        if holes.open.is_some() {
+        let hole = holes.open.get(&window).copied();
+        if hole.is_some() {
             holes.cut.insert(id.to_owned());
         } else {
             holes.cut.remove(id);
         }
-        holes.open.and_then(|h| h.area())
+        hole.and_then(|h| h.area())
     };
     #[cfg(windows)]
     {
@@ -511,8 +534,8 @@ fn cut(app: &AppHandle, id: &str) {
             });
         }
         let id = id.to_owned();
-        on_window(app, move |_| {
-            corners::each(&id, |corner| hole::cut(corner, hole))
+        let _ = app.run_on_main_thread(move || {
+            corners::each(&id, |corner| hole::cut(corner, hole));
         });
     }
     #[cfg(not(windows))]
@@ -527,7 +550,7 @@ pub(crate) fn drop_corners(app: &AppHandle, id: &str) {
     #[cfg(windows)]
     {
         let id = id.to_owned();
-        on_window(app, move |hwnd| corners::set(hwnd, id, &[]));
+        let _ = app.run_on_main_thread(move || corners::set(Default::default(), id, &[]));
     }
 }
 
@@ -559,8 +582,9 @@ pub(crate) unsafe fn watch_page(
             if let Some(sender) = sender {
                 let mut on = BOOL::default();
                 sender.ContainsFullScreenElement(&mut on)?;
-                let _ = app.emit_to(
-                    UI_WEBVIEW,
+                windowing::tell_about(
+                    &app,
+                    &tab,
                     "frame:page-fullscreen",
                     PageFullscreen {
                         tab_id: tab.clone(),
