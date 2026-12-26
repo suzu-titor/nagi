@@ -1,0 +1,52 @@
+.dictation {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.dictation:is([data-phase="starting"], [data-phase="listening"]) .dictate {
+  background: var(--selected);
+  color: var(--ink);
+}
+/* How loud it is, as a line under the button that grows from its middle. */
+.dictation[data-phase="listening"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 7px 3px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+  transform: scaleX(calc(0.12 + 0.88 * var(--level)));
+  transition: transform var(--t-press) linear;
+  pointer-events: none;
+}
+/* Without movement it only gets darker. */
+@media (prefers-reduced-motion: reduce) {
+  .dictation[data-phase="listening"]::after {
+    transform: none;
+    opacity: calc(0.25 + 0.75 * var(--level));
+  }
+}
+:root[data-motion="less"] .dictation[data-phase="listening"]::after {
+  transform: none;
+  opacity: calc(0.25 + 0.75 * var(--level));
+}
+.dictation-why + .dictation-why {
+  margin-top: 8px;
+}
+.dictation-progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 16px;
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: var(--track);
+}
+.dictation-progress::-webkit-progress-bar {
+  background: var(--track);
+}
+.dictation-progress::-webkit-progress-value {
+  background: var(--ink);
+}

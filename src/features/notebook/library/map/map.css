@@ -1,0 +1,97 @@
+/* The map takes what is left of the pane, up to its edges, with no frame around it. */
+.lib[data-view="map"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding-bottom: 0;
+}
+.lib[data-view="map"] .lib-head {
+  margin-bottom: 12px;
+}
+.map {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 340px;
+  margin: 0 -48px;
+}
+.map > :is(.lib-none, .map-none) {
+  margin: 12px 48px 0;
+}
+.map-none h2 {
+  font: 500 var(--serif-l) / 1.25 var(--font-serif);
+}
+.map-none p {
+  max-width: 52ch;
+  margin-top: 6px;
+  color: var(--ink-2);
+}
+.map-water {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  /* A light at the edge goes out softly and is not cut. */
+  mask-image: linear-gradient(transparent, #000 20px, #000 calc(100% - 20px), transparent);
+}
+.map-water canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+/* Under the pointer there is only the canvas. The ring around a light shows the keyboard. */
+.map-list {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.map-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 48px;
+  padding: 0 40px 6px 48px;
+}
+.map-foot p {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  white-space: nowrap;
+}
+.map-foot :is(strong, span:not(.nb-mini)) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-foot strong {
+  color: var(--ink);
+  font: 500 var(--serif-s) / 1.4 var(--font-serif);
+}
+.map-foot span:not(.nb-mini) {
+  flex-shrink: 1000;
+}
+
+@container (width < 760px) {
+  .map {
+    margin: 0 -24px;
+  }
+  .map > :is(.lib-none, .map-none) {
+    margin-inline: 24px;
+  }
+  .map-foot {
+    padding: 0 16px 6px 24px;
+  }
+}
+@container (width < 368px) {
+  .map {
+    margin: 0 -20px 0 -16px;
+  }
+}

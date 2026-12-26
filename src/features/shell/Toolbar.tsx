@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import { sidebarSide, type ToolbarItem } from "../../lib/prefs/frame";
 import { IconButton } from "../../ui";
+import { ManagerButton } from "../passwords/ManagerButton";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { AddressField } from "./AddressField";
 import { BackgroundButton } from "./BackgroundButton";
@@ -81,6 +82,9 @@ export function Toolbar(props: {
       <div class="sh-tools" data-end>
         <BackgroundButton actions={props.shell.actions} />
         <DownloadsButton />
+        <Show when={!props.narrow && arrangement().manager}>
+          <ManagerButton />
+        </Show>
         <Show when={!props.narrow && shown("split")}>
           <IconButton
             icon="split"

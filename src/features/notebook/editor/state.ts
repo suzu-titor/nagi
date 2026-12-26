@@ -13,7 +13,7 @@ export interface PageHost {
   makePage: (title: string) => Promise<Note | null>;
   /** The templates of this notebook, and the text a page gets from one. */
   templates: () => { id: string; title: string }[];
-  fromTemplate: (id: string) => Promise<string>;
+  fromTemplate: (id: string) => Promise<string | null>;
   tags: () => string[];
   openTag: (name: string) => void;
   change: (body: string, addSources: PageSource[]) => void;

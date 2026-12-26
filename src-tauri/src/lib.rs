@@ -3,6 +3,7 @@ pub mod agent;
 pub mod apps;
 pub mod bring;
 pub mod browser;
+mod dictation;
 pub mod downloads;
 pub mod error;
 pub mod files;
@@ -192,6 +193,11 @@ pub fn run() {
             app_quit,
             app_stay,
             app_appearance,
+            dictation::dictation_model,
+            dictation::dictation_download,
+            dictation::dictation_cancel,
+            dictation::dictation_delete,
+            dictation::dictation_text,
             update::update_status,
             update::update_check,
             update::update_fetch,
@@ -421,6 +427,8 @@ pub fn run() {
                 Some(dir) => dir.into(),
                 None => app.path().app_local_data_dir()?,
             };
+            // One speech model serves every user.
+            app.manage(dictation::Speech::new(&data));
             let (users, data) = users::Users::open(data)?;
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));

@@ -1,6 +1,7 @@
 import type { Settings } from "./contracts";
 import { AI, normalizeAi } from "./prefs/ai";
 import { APPS, normalizeApps } from "./prefs/apps";
+import { DICTATION, normalizeDictation } from "./prefs/dictation";
 import { fill, oneOf, within } from "./prefs/fill";
 import { FRAME, normalizeFrame } from "./prefs/frame";
 import { LOOK, normalizeLook } from "./prefs/look";
@@ -40,6 +41,7 @@ export const SETTINGS: Settings = {
   privacy: PRIVACY,
   performance: PERFORMANCE,
   writing: WRITING,
+  dictation: DICTATION,
   keys: {},
   customThemes: [],
   welcomed: true,
@@ -74,6 +76,7 @@ export function normalizeSettings(saved: unknown): Settings {
     ai: normalizeAi(from.ai),
     privacy: normalizePrivacy(from.privacy),
     writing: normalizeWriting(from.writing),
+    dictation: normalizeDictation(from.dictation),
     keys: Object.fromEntries(
       Object.entries(from.keys ?? {}).filter(([, v]) => v === null || typeof v === "string"),
     ),

@@ -4,8 +4,15 @@ import { writing } from "./writing";
 
 /** `[^id]` in a page's text. */
 export const CITE = /\[\^([a-z0-9]{6,12})\]/g;
-/** `[Title](nagi:note/ID)` in a page's text. */
-export const PAGE_LINK = /\[([^\]\n]*)\]\(nagi:note\/([\w.-]{1,80})\)/g;
+/**
+ * `[Title](nagi:note/ID)` in a page's text, which says what the page is called now. With
+ * `"own"` after the id someone chose the words, and they stay.
+ */
+export const PAGE_LINK = /\[([^\]\n]*)\]\(nagi:note\/([\w.-]{1,80})( "own")?\)/g;
+
+/** What a link to a page says. `title` is what the page is called now, if it is known. */
+export const linkWords = (words: string, own: boolean, title: string | undefined): string =>
+  (own && words.trim()) || title?.trim() || words.trim() || "Untitled";
 
 /** Blanks out code, where brackets mean nothing to Nagi. Positions stay the same. */
 const withoutCode = (text: string) =>
@@ -94,5 +101,5 @@ export function fitted(
 }
 
 /** A link to another page, as Markdown. Brackets would end the title early. */
-export const pageLink = (title: string, id: string) =>
-  `[${title.replace(/[[\]\\\n]/g, " ").trim() || "Untitled"}](nagi:note/${id})`;
+export const pageLink = (title: string, id: string, own = false) =>
+  `[${title.replace(/[[\]\\\n]/g, " ").trim() || "Untitled"}](nagi:note/${id}${own ? ' "own"' : ""})`;

@@ -14,6 +14,7 @@ folder unless you tick the box for deleting it. You can also delete it yourself.
 | Whether a newer version is out    | GitHub                                               | Once a day                              | **Settings**, **General**, **Look for new versions** |
 | Filter lists for the ad blocker   | easylist.to, raw.githubusercontent.com, pgl.yoyo.org | At most once a day                      | Turn ad blocking off in **Settings**                 |
 | The weather                       | Open-Meteo                                           | Only if you choose a place              | Remove the place                                     |
+| The speech model for dictation    | Hugging Face                                         | Once, after you say yes                 | Do not download it                                   |
 | Your password manager's extension | Google's Chrome Web Store                            | Only if you choose one, then once a day | Choose another way to keep passwords                 |
 
 Whoever is asked sees your internet address, as with any website. None of these requests carry
@@ -27,6 +28,8 @@ your name, the pages you open or anything from your work.
 - **Questions and tasks for an assistant** go to the maker of the assistant you use, under your
   own account with them: Anthropic for Claude Code, xAI for Grok, OpenAI for Codex. You see what
   goes along before it is sent. Their own privacy policies apply.
+- **Dictation** sends nothing. Your speech becomes text on your computer, and the sound is not
+  saved.
 - **A password manager's extension** talks to its own maker, as it does in other browsers.
 
 ## What Windows adds
