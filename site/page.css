@@ -377,6 +377,40 @@ footer nav a:hover {
   }
 }
 
+/* The notebooks ------------------------------------------------------- */
+.notes {
+  display: grid;
+  grid-template-columns: minmax(300px, 4fr) 8fr;
+  align-items: center;
+  gap: clamp(28px, 4vw, 64px);
+  min-height: 125svh;
+  padding: 12svh var(--edge);
+}
+.notes p {
+  margin: 20px 0 0;
+}
+.notes-shots img {
+  transition:
+    opacity 0.7s var(--calm),
+    transform 1s var(--calm);
+}
+.notes-shots img:last-child {
+  opacity: 0;
+}
+.notes-shots[data-on] img:last-child {
+  opacity: 1;
+  transform: none;
+}
+.notes-shots[data-on] img:first-child {
+  opacity: 0;
+  transform: scale(0.965);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notes-shots img:last-child {
+    transform: translateY(18px);
+  }
+}
+
 /* What stays and what leaves ------------------------------------------ */
 .yours {
   display: grid;
@@ -564,10 +598,12 @@ footer {
     min-width: 88px;
   }
   .paper,
-  .rest {
+  .rest,
+  .notes {
     grid-template-columns: 1fr;
   }
-  .rest {
+  .rest,
+  .notes {
     align-content: center;
   }
 }
@@ -598,6 +634,12 @@ footer {
   .held .window img {
     object-position: 24% top;
   }
+  .notes-shots img:first-child {
+    object-position: right top;
+  }
+  .notes-shots img:last-child {
+    object-position: 38% top;
+  }
   .yours {
     padding-inline: 12px;
   }
@@ -619,8 +661,16 @@ footer {
   }
   .modes::before,
   .swap img,
+  .notes-shots img,
   .act {
     transition: none;
+  }
+  .notes-shots img:last-child {
+    opacity: 1;
+    transform: none;
+  }
+  .notes-shots img:first-child {
+    opacity: 0;
   }
 }
 @media (forced-colors: active) {
