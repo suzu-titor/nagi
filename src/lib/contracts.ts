@@ -144,6 +144,8 @@ export interface TabRuntime {
   audible: boolean;
   /** 1 is the size the site made it. */
   zoom: number;
+  /** True when WebView2 is showing a safety warning instead of the site. */
+  warning?: boolean;
   error: { code: string; message: string } | null;
 }
 
@@ -711,6 +713,7 @@ export interface Commands
    * "page_changed" if the tab moved on meanwhile, "unreadable" for pages without text,
    * "unavailable" for a tab that is not loaded, "not_allowed" for a site the person
    * turned off, "person_check" for a page that first asks whether a person is there,
+   * "warning_page" for a browser safety warning instead of the site,
    * and "pdf_scanned", "pdf_locked", "pdf_large", "pdf_damaged" or "pdf_selection".
    */
   browser_read: [
@@ -970,6 +973,8 @@ export interface Events
   /** An app shortcut pressed while a page had keyboard focus, e.g. "ctrl+l". */
   "browser:shortcut": { tabId: string; combo: string };
   "browser:popup": { tabId: string; url: string };
+  /** The page asked to close its own tab, such as SmartScreen's "Close page" button. */
+  "browser:close": { tabId: string };
   "terminal:data": { id: string; data: string };
   "terminal:exit": { id: string; code: number | null };
   "agent:event": AgentEvent;

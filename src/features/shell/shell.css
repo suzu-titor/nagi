@@ -299,6 +299,12 @@
   padding: 0 8px;
   font-size: var(--text-s);
 }
+.sh-warning {
+  padding: 0 8px;
+  color: var(--danger);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
 .sh-address-zoom {
   flex: none;
   height: 24px;

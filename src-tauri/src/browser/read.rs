@@ -1777,6 +1777,9 @@ fn read_settled(w: &Webview, js: &str) -> Result<Value> {
 /// Whether a view shows a PDF, and what its script or the PDF's own parser says is in it.
 fn read_reply(w: &Webview, scope: ReadScope) -> Result<(bool, Result<Value>)> {
     let frame = native::main_frame(w, READ_TIMEOUT)?;
+    if web_url(&frame.url).is_err() {
+        return Err(AppError::Unreadable);
+    }
     let reply = match (frame.pdf, scope) {
         (true, ReadScope::Selection) => Err(AppError::CannotRead(Unread::PdfSelection)),
         (true, ReadScope::Page) => {
@@ -1820,6 +1823,9 @@ fn read_once(
         if page.workspace_id != workspace_id {
             return Err(missing());
         }
+        if page.warning {
+            return Err(AppError::CannotRead(Unread::WarningPage));
+        }
         if page.error.is_some() {
             return Err(AppError::Unreadable);
         }
@@ -1849,7 +1855,7 @@ fn read_once(
     let (pdf, reply) = read_reply(&w, scope)?;
 
     let after_live_url = w.url().ok().map(|u| u.to_string());
-    let (after, active_ws, title, has_error) = {
+    let (after, active_ws, title, has_error, has_warning) = {
         let b = app.state::<Browser>();
         let gate = b.gate();
         let active_ws = gate.clone();
@@ -1865,11 +1871,15 @@ fn read_once(
                 active_ws,
                 page.title.clone(),
                 page.error.is_some(),
+                page.warning,
             ),
-            _ => (None, active_ws, String::new(), false),
+            _ => (None, active_ws, String::new(), false, false),
         }
     };
     verify_binding(&before, after.as_ref(), active_ws.as_deref())?;
+    if has_warning {
+        return Err(AppError::CannotRead(Unread::WarningPage));
+    }
     if has_error {
         return Err(AppError::Unreadable);
     }
@@ -1945,7 +1955,7 @@ pub fn browser_reveal(
         let pages = b.pages();
         pages
             .values()
-            .filter(|p| p.workspace_id == workspace_id && p.live && p.error.is_none())
+            .filter(|p| p.workspace_id == workspace_id && p.live && p.error.is_none() && !p.warning)
             .map(|p| {
                 (
                     p.id.clone(),

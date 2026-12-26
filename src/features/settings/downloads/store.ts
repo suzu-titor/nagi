@@ -5,6 +5,7 @@
 import { createSignal } from "solid-js";
 import type { Download } from "../../../lib/commands/system";
 import { call, on } from "../../../lib/ipc";
+import { showToast } from "../../../ui";
 import { attempt } from "../../shell/data";
 
 const [downloads, setDownloads] = createSignal<Download[]>([]);
@@ -18,17 +19,33 @@ export { downloads, setUnseen, unseen };
 export const running = (d: Download) => d.state === "in_progress" || d.state === "paused";
 export const shown = () => downloads().filter((d) => recent().has(d.id) || running(d));
 
+let revision = 0;
+
 function upsert(next: Download): void {
+  revision += 1;
   const known = downloads().find((d) => d.id === next.id);
   setDownloads((all) => (known ? all.map((d) => (d.id === next.id ? next : d)) : [next, ...all]));
   if (!recent().has(next.id)) setRecent((ids) => new Set(ids).add(next.id));
-  if (next.state !== known?.state && (next.state === "completed" || next.state === "failed"))
+  if (next.state !== known?.state && (next.state === "completed" || next.state === "failed")) {
     setUnseen(true);
+    if (next.state === "failed" && next.error) {
+      showToast(`${next.fileName} was not saved. ${next.error}`, { error: true });
+    }
+  }
 }
 
 export async function refreshDownloads(): Promise<void> {
+  const before = revision;
   await attempt("Couldn't read your downloads", async () => {
-    setDownloads((await call("downloads_list")) ?? []);
+    const list = (await call("downloads_list")) ?? [];
+    if (revision === before) {
+      setDownloads(list);
+      return;
+    }
+    setDownloads((cur) => {
+      const seen = new Set(cur.map((d) => d.id));
+      return [...cur, ...list.filter((d) => !seen.has(d.id))];
+    });
   });
 }
 

@@ -85,7 +85,7 @@ export function PageLine(props: {
       case "every":
         return "Added to every question";
       case "off":
-        return "Nagi does not read this site";
+        return page().here()?.warning ? "Safety warning, not read" : "Nagi does not read this site";
       case "left":
         return "Left out of this message";
       case "will":

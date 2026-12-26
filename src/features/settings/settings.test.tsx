@@ -189,6 +189,7 @@ describe("opening and moving around", () => {
       ["selected text", "AI and agents", "Use selected text"],
       ["line width", "Research and notebooks", "Line width"],
       ["assistant read pages", "Privacy and security", "AI access by site"],
+      ["phishing", "Privacy and security", "Warn about dangerous sites and downloads"],
       ["analog", "New tab", "Clock style"],
       ["wallpaper", "New tab", "Start over"],
       ["new tab seconds", "New tab", "Seconds"],
@@ -288,6 +289,23 @@ describe("privacy", () => {
       ]),
     );
   });
+
+  it("toggles dangerous site warnings and offers to restart when changed", async () => {
+    start();
+    openSettings("privacy");
+    const toggle = (await screen.findByRole("switch", {
+      name: "Warn about dangerous sites and downloads",
+    })) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(saved()?.privacy.smartScreen).toBe(true));
+    const restart = await screen.findByRole("button", { name: "Restart now" });
+    expect(restart).toBeTruthy();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(saved()?.privacy.smartScreen).toBe(false));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull());
+  });
 });
 
 describe("keyboard shortcuts", () => {
@@ -362,6 +380,35 @@ describe("downloads", () => {
     expect(list.getByText("a.csv")).toBeTruthy();
     fireEvent.click(list.getByRole("button", { name: "All downloads" }));
     expect(within(sheet()).getByRole("heading", { name: "Downloads" })).toBeTruthy();
+  });
+
+  it("tells the user right away when a download is blocked as unsafe", async () => {
+    answer.downloads_list = () => [];
+    start();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Downloads/ })).toBeNull());
+    await emit("download:updated", {
+      id: "d-bad",
+      url: "https://nav.smartscreen.msft.net/download/malwaredemo/freevideo.exe",
+      fileName: "freevideo.exe",
+      path: "C:\\Users\\example\\Downloads\\freevideo.exe",
+      mimeType: "application/octet-stream",
+      bytesReceived: 0,
+      totalBytes: 34304,
+      state: "failed",
+      canResume: false,
+      error: "Blocked as unsafe by Microsoft SmartScreen.",
+      startedAt: Date.now(),
+      endedAt: Date.now(),
+      fileExists: false,
+    });
+    expect(
+      await screen.findByText(
+        /freevideo\.exe was not saved\. Blocked as unsafe by Microsoft SmartScreen\./,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /Downloads/ }));
+    const list = within(screen.getByRole("dialog", { name: "Downloads" }));
+    expect(list.getByText("Blocked as unsafe by Microsoft SmartScreen.")).toBeTruthy();
   });
 });
 
@@ -438,6 +485,7 @@ describe("starting", () => {
       startup: "resume",
       restoreTabs: false,
       hardwareAccelerationActive: true,
+      smartScreenActive: false,
       lastWorkspaceId: project.id,
       launchUrls: [],
       recovered: true,

@@ -95,8 +95,12 @@ export async function attachBrowserEvents() {
   const offPopup = await on("browser:popup", ({ tabId, url }) => {
     if (session.activeTabId === tabId || session.splitTabId === tabId) void newTab(url);
   });
+  const offClose = await on("browser:close", ({ tabId }) => {
+    if (tabs.some((t) => t.id === tabId)) void closeTab(tabId);
+  });
   return () => {
     offTab();
     offPopup();
+    offClose();
   };
 }

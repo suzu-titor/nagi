@@ -108,7 +108,7 @@ fn visit(app: &AppHandle, url: Url, near: bool) -> Result<Visit> {
                 u.as_str() == "about:blank" || allowed(u.as_str(), near).is_ok()
             })
             .on_new_window(|_, _| NewWindowResponse::Deny);
-    if let Some(args) = hardware_acceleration_args(app) {
+    if let Some(args) = pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
     // Past the edge of the window, where it lays out and draws as if it were seen.

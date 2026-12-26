@@ -116,6 +116,7 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
       url: now?.url || tab.url,
       title: tabTitle(tab),
       icon: now?.favicon ?? null,
+      warning: !!now?.warning,
     };
   });
   const access = (): SiteAccess => accessFor(ai(), here()?.url ?? "");
@@ -140,7 +141,7 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
       return { what, all, gist, asked: true };
     }
     const at = here();
-    if (mode !== "ask" || !at || !text.trim()) return null;
+    if (mode !== "ask" || !at || !text.trim() || at.warning) return null;
     // A question in the page's own words is about it too, unless something else was chosen.
     // Mail, a bank or a sign-in page is only read when the question asks for it.
     const always = access() === "always";
@@ -159,6 +160,7 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
     if (trouble()) return "trouble";
     if (!here()) return "none";
     if (item()) return "goes";
+    if (here()?.warning) return need()?.asked ? "trouble" : "off";
     if (access() === "never") return need()?.asked ? "trouble" : "off";
     if (leftOff() && wanted()) return "left";
     // It starts as soon as the person stops typing.
@@ -304,7 +306,7 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
   /** Everything that decides whether, and what, has to be read. */
   const task = createMemo(() => {
     const at = here();
-    return JSON.stringify([need(), at?.id, at?.url, access(), ai().useSelection]);
+    return JSON.stringify([need(), at?.id, at?.url, at?.warning, access(), ai().useSelection]);
   });
   createEffect(
     on(task, () => {
@@ -316,7 +318,7 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
         setWhole(false);
       });
       const wants = need();
-      const off = access() === "never";
+      const off = access() === "never" || !!here()?.warning;
       drop((_, a) => !wants || off || (wants.what !== "tabs" && !isHere(a)));
       if (!wants || !here() || off || !shown()) return;
       const added = draft().attachments.filter(isSource);
@@ -379,6 +381,10 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
       setTrouble({ ...nowhere(), url: "" });
       return false;
     }
+    if (here()?.warning) {
+      setTrouble({ ...explainWarning(), url: here()?.url ?? "" });
+      return false;
+    }
     if (access() === "never") {
       setTrouble({ ...explainOff(), url: here()?.url ?? "" });
       return false;
@@ -411,6 +417,12 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
     };
   };
 
+  const explainWarning = (): Trouble => ({
+    text: "This page is showing a safety warning, not the site. Nothing was read.",
+    actions: [],
+    paste: false,
+  });
+
   const explainOff = (): Trouble => {
     const at = here() as { id: string; url: string };
     const problem = problemWith(at.id, new AppError("not_allowed", ""));
@@ -428,7 +440,12 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
     access,
     /** Why the page can't go along, or what has to be decided first. */
     trouble: (): Trouble | null =>
-      trouble() ?? (state() === "trouble" && here() ? explainOff() : null),
+      trouble() ??
+      (state() === "trouble" && here()
+        ? here()?.warning
+          ? explainWarning()
+          : explainOff()
+        : null),
     sending: () => busy() === "sending",
     /** The words of this message ask for the page. */
     asked: () => !!need()?.asked,

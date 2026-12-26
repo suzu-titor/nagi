@@ -96,6 +96,7 @@ export function systemHandlers(
   };
 
   const hardwareAccelerationAtStart = getSettings().performance.hardwareAcceleration;
+  const smartScreenAtStart = getSettings().privacy.smartScreen;
 
   const spanCutoff = (span: "hour" | "day" | "week" | "month" | "all"): number | null => {
     const current = Date.now();
@@ -124,6 +125,7 @@ export function systemHandlers(
         startup: s.general.startup,
         restoreTabs: s.general.restoreTabs,
         hardwareAccelerationActive: hardwareAccelerationAtStart,
+        smartScreenActive: smartScreenAtStart,
         lastWorkspaceId: firstWorkspaceId,
         launchUrls: [],
         recovered: false,

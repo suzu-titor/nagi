@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -49,6 +49,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `dictation.mjs`      | Speech from a sound file written into every message box, off when minimized; needs `NAGI_SPEECH_TEST` for that part    | no runs           |
 | `linked.mjs`         | A folder of Markdown brought in, links and who points to a page, templates, today, Ctrl+K, and a restart               | no runs           |
 | `all-pages.mjs`      | Properties of pages, all pages as a table and a board, cards moved by key and by hand, and a restart                   | no runs           |
+| `smartscreen.mjs`    | SmartScreen off by default, opt-in restart, tabs/apps sharing, HTTP 4xx/5xx non-warning and window.close() offline     | no runs           |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                        | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged     | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                 | it is the subject |

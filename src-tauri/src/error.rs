@@ -70,6 +70,8 @@ pub enum Unread {
     PdfSelection,
     #[error("This site is checking that you are a person. Finish its check, then try again.")]
     PersonCheck,
+    #[error("This tab is showing a safety warning, not the site.")]
+    WarningPage,
 }
 
 impl Unread {
@@ -81,6 +83,7 @@ impl Unread {
             Self::BadPdf => "pdf_damaged",
             Self::PdfSelection => "pdf_selection",
             Self::PersonCheck => "person_check",
+            Self::WarningPage => "warning_page",
         }
     }
 }

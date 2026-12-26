@@ -157,6 +157,7 @@ pub fn open(app: &AppHandle, manager: &PasswordManager, button: Option<Button>) 
         .start
         .map(|page| ask_for_start(&format!("{own}{page}")));
     let (from_link, from_window) = (app.clone(), app.clone());
+    let smart_screen = crate::browser::smart_screen_active(app);
     let mut builder = WebviewWindowBuilder::new(
         app,
         WINDOW,
@@ -179,7 +180,7 @@ pub fn open(app: &AppHandle, manager: &PasswordManager, button: Option<Button>) 
         to_a_tab(&from_window, u.as_str());
         NewWindowResponse::Deny
     });
-    if let Some(args) = crate::browser::hardware_acceleration_args(app) {
+    if let Some(args) = crate::browser::pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
     // It stays in front of Nagi, and goes away with it.
@@ -201,6 +202,7 @@ pub fn open(app: &AppHandle, manager: &PasswordManager, button: Option<Button>) 
             let _ = settings.SetIsWebMessageEnabled(false);
             let _ = settings.SetAreHostObjectsAllowed(false);
         }
+        crate::browser::apply_reputation_check(&core, smart_screen);
         if let Some(start) = start {
             let done = NavigationCompletedEventHandler::create(Box::new(move |core, _| {
                 if let Some(core) = core {

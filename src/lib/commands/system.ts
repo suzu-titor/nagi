@@ -104,6 +104,8 @@ export interface StartupInfo {
   restoreTabs: boolean;
   /** Whether hardware acceleration was active when Nagi started. */
   hardwareAccelerationActive: boolean;
+  /** Whether Microsoft SmartScreen protection was active when Nagi started. */
+  smartScreenActive: boolean;
   /** Most recently opened workspace, for `startup: "resume"`. */
   lastWorkspaceId: string | null;
   /** Validated http(s) URLs passed on the command line at launch. */

@@ -19,7 +19,7 @@ const SLEEP = [
 ];
 
 /** Saves everything, then starts Nagi again, as closing it would. */
-async function restart(): Promise<void> {
+export async function restart(): Promise<void> {
   await Promise.allSettled([flushAll(), flushSession()]);
   if (unsavedPages() > 0) {
     showToast("A page has text that could not be saved. Restart Nagi once it is.", {

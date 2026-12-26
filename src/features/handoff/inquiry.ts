@@ -376,6 +376,7 @@ async function search(id: string): Promise<void> {
 const WHY: Record<string, string> = {
   not_allowed: "is on a site you told Nagi not to read",
   person_check: "asks whether you are a person",
+  warning_page: "was flagged as unsafe",
   pdf_scanned: "is a scan without text",
   pdf_locked: "is a PDF with a password",
   pdf_large: "is too large",

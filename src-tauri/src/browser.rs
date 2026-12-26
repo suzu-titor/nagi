@@ -11,8 +11,11 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 pub use lookup::*;
-/// What the application rail shares with tabs.
-pub(crate) use native::{read_stream_capped, scheme, set_memory_low, snapshot, Course};
+/// What the application rail and other `pages` webviews share with tabs.
+pub(crate) use native::{
+    apply_reputation_check, disable_ui_reputation_check, read_stream_capped, scheme,
+    set_memory_low, snapshot, Course, Outcome,
+};
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -151,6 +154,10 @@ enum WriteOp {
         url: String,
         title: String,
     },
+    HistoryUndo {
+        url: String,
+        visited_at: i64,
+    },
     /// Without a factor the site has the usual size again.
     Zoom {
         site: String,
@@ -181,6 +188,9 @@ fn apply_write(store: &Store, op: WriteOp) {
         }
         WriteOp::HistoryTitle { url, title } => {
             let _ = crate::history::update_title(store, &url, &title);
+        }
+        WriteOp::HistoryUndo { url, visited_at } => {
+            let _ = crate::history::undo_visit(store, &url, visited_at);
         }
         WriteOp::Zoom { site, factor } => {
             let _ = tools::write_zoom(store, &site, factor);
@@ -294,6 +304,8 @@ struct Runtime {
     /// WebView2 shows these itself, and answers the keys for finding and zooming in them.
     #[serde(skip)]
     pdf: bool,
+    /// True when WebView2 is showing a safety warning (such as SmartScreen) instead of the site.
+    warning: bool,
     error: Option<Value>,
     #[serde(skip)]
     workspace_id: String,
@@ -322,6 +334,10 @@ struct Runtime {
     returning: Option<Instant>,
     #[serde(skip)]
     last_history_url: Option<String>,
+    /// Most recent history visit recorded on this tab, so a post-commit SmartScreen
+    /// interstitial can roll back a premature entry.
+    #[serde(skip)]
+    recent_history: Option<(String, i64, Instant)>,
 }
 impl Runtime {
     fn new(t: &Tab, instance: u64) -> Self {
@@ -337,6 +353,7 @@ impl Runtime {
             audible: false,
             zoom: 1.0,
             pdf: false,
+            warning: false,
             error: None,
             workspace_id: t.workspace_id.clone(),
             preview: t.preview,
@@ -351,6 +368,7 @@ impl Runtime {
             restore: t.scroll_y,
             returning: None,
             last_history_url: None,
+            recent_history: None,
         }
     }
     fn idle_action(&self, threshold: Option<Duration>) -> IdleAction {
@@ -497,12 +515,18 @@ fn find_live_pages_webview(app: &AppHandle) -> Option<Webview> {
         })
 }
 
-pub(crate) fn hardware_acceleration_args(app: &AppHandle) -> Option<String> {
-    let hw = app
-        .try_state::<crate::prefs::PrefsState>()
-        .is_none_or(|p| p.hardware_acceleration_active());
-    let env_args = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
-    crate::prefs::browser_args_for_hw_accel(hw, env_args.as_deref())
+/// Exact additional browser arguments for every webview sharing the `pages` data folder.
+/// Returns `None` when SmartScreen is off and hardware acceleration is on (wry's defaults).
+pub(crate) fn pages_browser_args(app: &AppHandle) -> Option<String> {
+    if let Some(p) = app.try_state::<crate::prefs::PrefsState>() {
+        return p.pages_browser_args().map(str::to_owned);
+    }
+    None
+}
+
+pub(crate) fn smart_screen_active(app: &AppHandle) -> bool {
+    app.try_state::<crate::prefs::PrefsState>()
+        .is_some_and(|p| p.smart_screen_active())
 }
 
 fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
@@ -524,7 +548,7 @@ fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .on_navigation(|u| u.as_str() == "about:blank")
     .on_new_window(|_, _| NewWindowResponse::Deny);
-    if let Some(args) = hardware_acceleration_args(app) {
+    if let Some(args) = pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
     let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
@@ -607,21 +631,38 @@ pub(super) fn record_history_visit(app: &AppHandle, id: &str, instance: u64) {
     let Some(page) = pages.get_mut(id).filter(|p| p.instance == instance) else {
         return;
     };
-    if page.preview || page.last_history_url.as_deref() == Some(page.url.as_str()) {
+    if page.preview || page.warning || page.last_history_url.as_deref() == Some(page.url.as_str()) {
         return;
     }
     if web_url(&page.url).is_err() {
         return;
     }
+    let visited_at = now_ms();
     page.last_history_url = Some(page.url.clone());
+    page.recent_history = Some((page.url.clone(), visited_at, Instant::now()));
     state.enqueue_write(
         app,
         WriteOp::HistoryVisit {
             url: page.url.clone(),
             title: page.title.clone(),
-            visited_at: now_ms(),
+            visited_at,
         },
     );
+}
+
+pub(super) fn undo_recent_warning_history(app: &AppHandle, id: &str, instance: u64) {
+    let state = app.state::<Browser>();
+    let mut pages = state.pages();
+    let Some(page) = pages.get_mut(id).filter(|p| p.instance == instance) else {
+        return;
+    };
+    let Some((url, visited_at, recorded_at)) = page.recent_history.take() else {
+        return;
+    };
+    if url == page.url && recorded_at.elapsed() < Duration::from_secs(10) {
+        page.last_history_url = None;
+        state.enqueue_write(app, WriteOp::HistoryUndo { url, visited_at });
+    }
 }
 
 pub(super) fn record_scroll_push(
@@ -1088,6 +1129,7 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
         update_instance(&handle, &id, instance, |p| {
             p.title = clean.clone();
             if !p.preview
+                && !p.warning
                 && !clean.is_empty()
                 && p.last_history_url.as_deref() == Some(p.url.as_str())
             {
@@ -1102,7 +1144,7 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
             }
         }
     });
-    if let Some(args) = hardware_acceleration_args(app) {
+    if let Some(args) = pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
     let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(

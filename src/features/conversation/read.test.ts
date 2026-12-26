@@ -222,6 +222,15 @@ describe("when a page can't be read", () => {
       /changed while Nagi was reading it\. Nothing was added/,
       ["Try again"],
     ],
+    [
+      "a safety warning page",
+      () => {
+        core.pages.b = "warning_page";
+        setRuntime("b", "warning", true);
+      },
+      /showing a safety warning, not the site\. Nothing was read/,
+      [],
+    ],
   ];
   it.each(cases)("%s: says what happened and what to do", async (_, arrange, says, ways) => {
     arrange();

@@ -92,3 +92,44 @@ describe("what is offered while typing", () => {
     expect(vi.mocked(call).mock.calls.map(([c]) => c)).not.toContain("history_suggest");
   });
 });
+
+describe("safety warning state", () => {
+  it("shows Unsafe instead of a padlock and hides bookmarking on a warning page", () => {
+    setSettings(structuredClone(SETTINGS));
+    render(() => (
+      <AddressField
+        tab={{
+          id: "t1",
+          workspaceId: "w1",
+          url: "https://nav.smartscreen.msft.net/phishingdemo.html",
+          title: "Reported Unsafe Site",
+          position: 0,
+          pinned: false,
+          scrollY: 0,
+          lastActiveAt: 1,
+        }}
+        runtime={{
+          id: "t1",
+          url: "https://nav.smartscreen.msft.net/phishingdemo.html",
+          title: "Reported Unsafe Site",
+          favicon: null,
+          loading: false,
+          canGoBack: true,
+          canGoForward: false,
+          live: true,
+          audible: false,
+          zoom: 1,
+          warning: true,
+          error: null,
+        }}
+        bookmarked={false}
+        coming={false}
+        onSubmit={() => {}}
+        onSelectTab={() => {}}
+        onToggleBookmark={() => {}}
+      />
+    ));
+    expect(screen.getByText("Unsafe")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Bookmark this page" })).toBeNull();
+  });
+});

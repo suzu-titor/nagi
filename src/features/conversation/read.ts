@@ -92,6 +92,11 @@ export interface Problem {
 }
 
 const PASTE = "Copy the part you need and paste it here.";
+const WARNING_PAGE: Problem = {
+  why: "is showing a safety warning, not the site",
+  so: "Nothing was read.",
+};
+
 /** What the core says about particular pages, whatever state the tab is in. */
 const KNOWN: Record<string, Problem> = {
   page_changed: { why: "changed while Nagi was reading it", so: "Nothing was added." },
@@ -104,6 +109,7 @@ const KNOWN: Record<string, Problem> = {
     why: "is still asking whether you are a person",
     so: "Answer that on the page, then try again.",
   },
+  warning_page: WARNING_PAGE,
   pdf_scanned: { why: "is a scan, a picture without text", so: PASTE, paste: true },
   pdf_locked: { why: "is a PDF with a password, which Nagi can't open", so: PASTE, paste: true },
   pdf_large: { why: "is a PDF of more than 40 MB", so: PASTE, paste: true },
@@ -121,6 +127,7 @@ export function problemWith(tabId: string, cause: unknown): Problem {
   const page = runtime[tabId];
   const known = KNOWN[code];
   if (known) return known;
+  if (page?.warning) return WARNING_PAGE;
   if (page?.error) return { why: "did not load", so: "Reload it, then try again." };
   if (page?.loading) return { why: "is still loading", so: "Try again in a moment." };
   if (code === "unreadable") {
@@ -162,7 +169,11 @@ export function waysOn(
     return [{ label, run: () => void allow(url).then(again) }];
   }
   if (problem.whole) return [{ label: "Use the whole file", run: whole }];
-  return problem === KNOWN.pdf_scanned || problem === KNOWN.pdf_locked ? [] : [retry];
+  return problem === KNOWN.pdf_scanned ||
+    problem === KNOWN.pdf_locked ||
+    problem === KNOWN.warning_page
+    ? []
+    : [retry];
 }
 
 /** Where a reading stopped: its last heading, or else its last words. */

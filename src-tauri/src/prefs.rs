@@ -54,6 +54,8 @@ pub struct PrivacyPrefs {
     pub tracking: TrackingLevel,
     pub clear_on_close: bool,
     pub shield: bool,
+    /// Checks addresses and downloads with Microsoft SmartScreen.
+    pub smart_screen: bool,
     /// Who keeps the passwords.
     pub passwords: Keeper,
 }
@@ -66,6 +68,7 @@ impl Default for PrivacyPrefs {
             tracking: TrackingLevel::Balanced,
             clear_on_close: false,
             shield: true,
+            smart_screen: false,
             passwords: Keeper::None,
         }
     }
@@ -176,6 +179,7 @@ impl Prefs {
                 },
                 clear_on_close: bool_or(p.get("clearOnClose"), false),
                 shield: bool_or(p.get("shield"), true),
+                smart_screen: bool_or(p.get("smartScreen"), false),
                 passwords: Keeper::parse(p.get("passwords").and_then(Value::as_str)),
             },
             None => PrivacyPrefs::default(),
@@ -218,15 +222,25 @@ impl Prefs {
 pub struct PrefsState {
     current: RwLock<Prefs>,
     hardware_acceleration_active: bool,
+    smart_screen_active: bool,
+    pages_browser_args: Option<String>,
     launch_urls: Vec<String>,
 }
 
 impl PrefsState {
-    pub fn new(initial: Prefs, launch_urls: Vec<String>) -> Self {
+    pub fn new(initial: Prefs, launch_urls: Vec<String>, existing_env: Option<&str>) -> Self {
         let hardware_acceleration_active = initial.performance.hardware_acceleration;
+        let smart_screen_active = initial.privacy.smart_screen;
+        let pages_browser_args = browser_args(
+            hardware_acceleration_active,
+            smart_screen_active,
+            existing_env,
+        );
         Self {
             current: RwLock::new(initial),
             hardware_acceleration_active,
+            smart_screen_active,
+            pages_browser_args,
             launch_urls,
         }
     }
@@ -247,6 +261,17 @@ impl PrefsState {
         self.hardware_acceleration_active
     }
 
+    pub fn smart_screen_active(&self) -> bool {
+        self.smart_screen_active
+    }
+
+    /// Exact additional browser arguments shared by every webview in the `pages` data folder.
+    /// Frozen at startup so WebView2 never rejects a second webview with 0x8007139F.
+    /// Returns `None` when SmartScreen is off and hardware acceleration is on (wry's defaults).
+    pub fn pages_browser_args(&self) -> Option<&str> {
+        self.pages_browser_args.as_deref()
+    }
+
     pub fn launch_urls(&self) -> Vec<String> {
         self.launch_urls.clone()
     }
@@ -261,10 +286,13 @@ impl PrefsState {
 
 /// Default WebView2 arguments that wry passes when no custom args are provided.
 const WRY_DEFAULT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+/// Features wry disables to suppress mini-menus; SmartScreen is omitted when opted in.
+const BASE_DISABLED_FEATURES: &[&str] = &["msWebOOUI", "msPdfOOUI"];
+const SMARTSCREEN_FEATURE: &str = "msSmartScreenProtection";
 
-/// Computes WebView2 additional browser arguments for hardware acceleration.
-/// Returns `None` when hardware acceleration is enabled (leaving defaults alone).
-pub fn browser_args_for_hw_accel(
+/// Computes WebView2 additional browser arguments when SmartScreen is off:
+/// returns `None` when hardware acceleration is on (leaving wry defaults untouched).
+fn browser_args_for_hw_accel(
     hardware_acceleration: bool,
     existing_env: Option<&str>,
 ) -> Option<String> {
@@ -280,6 +308,112 @@ pub fn browser_args_for_hw_accel(
     } else {
         Some(format!("{base} --disable-gpu"))
     }
+}
+
+/// Splits a WebView2 argument string into whitespace-delimited tokens while keeping
+/// quoted values (such as `--host-resolver-rules="..."`) intact.
+fn split_args(raw: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    for ch in raw.chars() {
+        match ch {
+            '"' => {
+                in_quotes = !in_quotes;
+                current.push(ch);
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            c => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn merge_browser_args(
+    hardware_acceleration: bool,
+    smart_screen: bool,
+    existing_env: Option<&str>,
+) -> String {
+    let mut needed: Vec<&str> = BASE_DISABLED_FEATURES.to_vec();
+    if !smart_screen {
+        needed.push(SMARTSCREEN_FEATURE);
+    }
+
+    let mut tokens = existing_env
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(split_args)
+        .unwrap_or_default();
+
+    let mut merged_disable = false;
+    for tok in &mut tokens {
+        if let Some(rest) = tok.strip_prefix("--disable-features=") {
+            let mut features: Vec<String> = rest
+                .split(',')
+                .map(str::trim)
+                .filter(|f| !f.is_empty())
+                .map(str::to_owned)
+                .collect();
+            for feat in &needed {
+                if !features.iter().any(|f| f == feat) {
+                    features.push((*feat).to_owned());
+                }
+            }
+            *tok = format!("--disable-features={}", features.join(","));
+            merged_disable = true;
+            break;
+        }
+    }
+    if !merged_disable {
+        tokens.push(format!("--disable-features={}", needed.join(",")));
+    }
+
+    if !hardware_acceleration && !tokens.iter().any(|t| t == "--disable-gpu") {
+        tokens.push("--disable-gpu".to_owned());
+    }
+
+    tokens.join(" ")
+}
+
+/// Computes WebView2 additional browser arguments for the `pages` webview environment.
+/// When `smart_screen` is false (default), matches wry/hw-accel defaults exactly.
+pub fn browser_args(
+    hardware_acceleration: bool,
+    smart_screen: bool,
+    existing_env: Option<&str>,
+) -> Option<String> {
+    if !smart_screen {
+        return browser_args_for_hw_accel(hardware_acceleration, existing_env);
+    }
+    Some(merge_browser_args(
+        hardware_acceleration,
+        true,
+        existing_env,
+    ))
+}
+
+/// Computes WebView2 additional browser arguments for the `ui` webview.
+/// Keeps SmartScreen off for `ui` even when `pages` has opted in.
+pub fn ui_browser_args(
+    hardware_acceleration: bool,
+    pages_smart_screen: bool,
+    existing_env: Option<&str>,
+) -> Option<String> {
+    if !pages_smart_screen {
+        return browser_args_for_hw_accel(hardware_acceleration, existing_env);
+    }
+    Some(merge_browser_args(
+        hardware_acceleration,
+        false,
+        existing_env,
+    ))
 }
 
 /// Extracts validated http(s) URLs from process arguments, ignoring flags and internal hosts.
@@ -354,6 +488,7 @@ pub struct StartupInfo {
     pub startup: StartupMode,
     pub restore_tabs: bool,
     pub hardware_acceleration_active: bool,
+    pub smart_screen_active: bool,
     pub last_workspace_id: Option<String>,
     pub launch_urls: Vec<String>,
     /// The interface stopped working and was loaded again while Nagi kept running.
@@ -393,6 +528,7 @@ pub fn startup_info(store: &Store, state: &PrefsState) -> Result<StartupInfo> {
         startup: prefs.general.startup,
         restore_tabs: prefs.general.restore_tabs,
         hardware_acceleration_active: state.hardware_acceleration_active(),
+        smart_screen_active: state.smart_screen_active(),
         last_workspace_id,
         launch_urls: state.launch_urls(),
         recovered: false,
@@ -424,7 +560,7 @@ mod tests {
         let repaired = Prefs::from_json(&json!({
             "suspendAfterMinutes": 999_999_999,
             "general": { "startup": "invalid", "restoreTabs": "yes", "downloads": "   ", "askWhereToSave": 1 },
-            "privacy": { "history": 1, "historyDays": 99_999, "tracking": "turbo", "clearOnClose": "no" },
+            "privacy": { "history": 1, "historyDays": 99_999, "tracking": "turbo", "clearOnClose": "no", "smartScreen": "yes" },
             "performance": { "saveMemory": "off", "hardwareAcceleration": null },
             "pages": { "zoom": 9000 }
         }));
@@ -434,6 +570,8 @@ mod tests {
         assert_eq!(repaired.privacy.history_days, MAX_HISTORY_DAYS);
         assert_eq!(repaired.privacy.tracking, TrackingLevel::Balanced);
         assert!(!repaired.privacy.clear_on_close);
+        assert!(!repaired.privacy.smart_screen);
+        assert!(!Prefs::default().privacy.smart_screen);
         assert_eq!(repaired.performance, PerformancePrefs::default());
         assert_eq!(repaired.page_zoom, 500);
         let text = Prefs::from_json(&json!({ "pages": { "zoom": "big" } }));
@@ -454,7 +592,8 @@ mod tests {
                 "history": false,
                 "historyDays": 30,
                 "tracking": "strict",
-                "clearOnClose": true
+                "clearOnClose": true,
+                "smartScreen": true
             },
             "performance": {
                 "saveMemory": false,
@@ -470,24 +609,64 @@ mod tests {
         assert_eq!(p.privacy.history_days, 30);
         assert_eq!(p.privacy.tracking, TrackingLevel::Strict);
         assert!(p.privacy.clear_on_close);
+        assert!(p.privacy.smart_screen);
         assert!(!p.performance.save_memory);
         assert!(!p.performance.hardware_acceleration);
     }
 
     #[test]
-    fn browser_args_adds_disable_gpu_without_clobbering_existing() {
-        assert_eq!(browser_args_for_hw_accel(true, None), None);
+    fn browser_args_controls_smartscreen_and_gpu_without_clobbering_existing() {
+        // Default (SmartScreen off): leaves wry defaults alone when HW accel is on.
+        assert_eq!(browser_args(true, false, None), None);
         assert_eq!(
-            browser_args_for_hw_accel(true, Some("--remote-debugging-port=0")),
+            browser_args(true, false, Some("--remote-debugging-port=0")),
             None
         );
-        let default = browser_args_for_hw_accel(false, None).unwrap();
-        assert!(default.contains("--disable-gpu"));
-        assert!(default.contains("msSmartScreenProtection"));
-        let merged = browser_args_for_hw_accel(false, Some("--remote-debugging-port=0")).unwrap();
-        assert_eq!(merged, "--remote-debugging-port=0 --disable-gpu");
-        let dedup = browser_args_for_hw_accel(false, Some("--disable-gpu --foo")).unwrap();
-        assert_eq!(dedup, "--disable-gpu --foo");
+        assert_eq!(ui_browser_args(true, false, None), None);
+        let hw_off_default = browser_args(false, false, None).unwrap();
+        assert!(hw_off_default.contains("--disable-gpu"));
+        assert!(hw_off_default.contains("msSmartScreenProtection"));
+        assert_eq!(
+            browser_args(false, false, Some("--remote-debugging-port=0")).as_deref(),
+            Some("--remote-debugging-port=0 --disable-gpu")
+        );
+
+        // Opt-in (SmartScreen on): omits msSmartScreenProtection for pages, keeps it off for ui.
+        assert_eq!(
+            browser_args(true, true, None).as_deref(),
+            Some("--disable-features=msWebOOUI,msPdfOOUI")
+        );
+        assert_eq!(
+            ui_browser_args(true, true, None).as_deref(),
+            Some("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection")
+        );
+        assert_eq!(
+            browser_args(false, true, None).as_deref(),
+            Some("--disable-features=msWebOOUI,msPdfOOUI --disable-gpu")
+        );
+        let with_env = browser_args(
+            false,
+            true,
+            Some("--remote-debugging-port=0 --disable-features=CalculateNativeWinOcclusion --host-resolver-rules=\"MAP * ~NOTFOUND\""),
+        );
+        assert_eq!(
+            with_env.as_deref(),
+            Some("--remote-debugging-port=0 --disable-features=CalculateNativeWinOcclusion,msWebOOUI,msPdfOOUI --host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-gpu")
+        );
+        let ui_with_env = ui_browser_args(
+            true,
+            true,
+            Some("--remote-debugging-port=0 --disable-features=CalculateNativeWinOcclusion"),
+        );
+        assert_eq!(
+            ui_with_env.as_deref(),
+            Some("--remote-debugging-port=0 --disable-features=CalculateNativeWinOcclusion,msWebOOUI,msPdfOOUI,msSmartScreenProtection")
+        );
+        let dedup = browser_args(false, true, Some("--disable-gpu --foo"));
+        assert_eq!(
+            dedup.as_deref(),
+            Some("--disable-gpu --foo --disable-features=msWebOOUI,msPdfOOUI")
+        );
     }
 
     #[test]
@@ -525,11 +704,13 @@ mod tests {
         initial.general.startup = StartupMode::Resume;
         initial.general.restore_tabs = false;
         initial.performance.hardware_acceleration = false;
-        let state = PrefsState::new(initial, vec!["https://example.invalid/".into()]);
+        initial.privacy.smart_screen = false;
+        let state = PrefsState::new(initial, vec!["https://example.invalid/".into()], None);
         let info = startup_info(&store, &state).unwrap();
         assert_eq!(info.startup, StartupMode::Resume);
         assert!(!info.restore_tabs);
         assert!(!info.hardware_acceleration_active);
+        assert!(!info.smart_screen_active);
         assert_eq!(info.last_workspace_id.as_deref(), Some("w2"));
         assert_eq!(info.launch_urls, vec!["https://example.invalid/"]);
     }

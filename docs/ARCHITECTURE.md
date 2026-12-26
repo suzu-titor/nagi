@@ -403,6 +403,34 @@ are fetched later from their official addresses. The page's own main document
 is never blocked. The address field shows a quiet shield with the count for
 this page.
 
+## Dangerous sites
+
+WebView2 environments that share a user-data folder must be created with
+identical `AdditionalBrowserArguments`, or Windows rejects later views with
+`0x8007139F`. `privacy.smartScreen` is off by default; when off, Nagi leaves
+wry's default browser arguments (`msSmartScreenProtection` disabled) untouched.
+When turned on (takes effect after a restart), `PrefsState` freezes the
+`data/pages` browser arguments once at startup (`prefs::browser_args`), and
+every view in that folder (`pages-profile`, `tab-*`, `lookup-*`, `app-*` and
+`passwords`) passes the same arguments and sets
+`ICoreWebView2Settings8::IsReputationCheckingRequired` to `true`, while the
+`ui` webview keeps SmartScreen off in `data/ui`.
+
+Because WebView2 also reports `IsSuccess = false` and `WebErrorStatus = UNKNOWN`
+for ordinary HTTP 4xx/5xx pages (and `IsErrorPage = true` for empty 404/500 and
+engine errors such as `ERR_UNSAFE_PORT`), `Course` in `browser/native.rs` only
+probes for a SmartScreen warning when SmartScreen was active at startup,
+`IsErrorPage` is true, `HttpStatusCode` is `0`, and `WebErrorStatus` is
+`UNKNOWN` or `OPERATION_CANCELED`. The tab is marked unsafe only on positive,
+language-independent proof inside the unforgeable `chrome-error://chromewebdata/`
+interstitial document (`#SmartScreenOutro`, `#moreInformationDropdownLink` +
+`#closePageButton`, or `loadTimeData.data_.smartScreenPageTitle`); any other
+result falls back to a normal page. Confirmed warning pages stay interactive
+(including **Close page** via `WindowCloseRequested`), show `Unsafe` in the
+address field without a padlock or bookmark action, stay out of history
+(rolling back post-commit interstitial entries via `history::undo_visit`), and
+are refused by `browser_read` and the page context menu.
+
 ## New versions
 
 `update.rs` uses Tauri's updater with `latest.json` from the newest GitHub

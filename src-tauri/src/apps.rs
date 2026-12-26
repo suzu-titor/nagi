@@ -310,7 +310,7 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
         }
         update(&title_app, &title_id, instance, |p| p.state.title = title);
     });
-    if let Some(args) = browser::hardware_acceleration_args(app) {
+    if let Some(args) = browser::pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
     let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(

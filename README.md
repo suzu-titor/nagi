@@ -19,6 +19,8 @@
   <a href="https://suzu-titor.github.io/nagi/">Visit the website</a>
   &nbsp;&nbsp;
   <a href="https://youtu.be/R2YIv8wAjDU">Watch the trailer</a>
+  &nbsp;&nbsp;
+  <a href="docs/GUIDE.md">A short guide</a>
 </p>
 
 <br>
@@ -33,8 +35,15 @@ You do not need an assistant or an account to browse with it.
 
 - **Ask about the page.** The answer cites the passages it used, and a click takes you to
   them. You see what will be sent before it goes, and you can take it off.
+- **Dictation stays on this PC.** A microphone button in the message box writes what you
+  say. Speech is recognised here, nothing is saved as a recording, and nothing is sent
+  until you send the message.
 - **Ads and trackers are blocked** from the first start, by Nagi itself and not by an
   extension. The shield in the address field turns it off for a site.
+- **Dangerous sites can get a warning.** Microsoft SmartScreen checks each address for that,
+  so it is off until you turn it on in **Settings**, **Privacy and security**.
+- **Your password manager has a button in the bar.** One press opens 1Password, Bitwarden or
+  Proton Pass, and another closes it.
 - **Your layout.** Tabs left, right or on top, apps in a rail on either side, two pages side
   by side, and themes you can make and share as plain files.
 
@@ -62,13 +71,26 @@ answers in notebooks with their sources.
 
 Hand a task to Claude Code or Grok. It works in a copy of your project, asks before it runs
 commands, and nothing reaches your files until you add it. Files, an editor, a terminal,
-changes and a live preview are in the same window.
+changes and a live preview are in the same window. A build can hand work to helpers, up to
+five at once.
 
 "Start a build from this" does the same from a page or a conversation. In every mode, the
 corner shows who is at work and who needs you.
 
 Browse, Research and Build each keep their own conversations. Moving one to another place is
 always your choice, and looking at one never lets it change code.
+
+## Notebooks
+
+![A map of notebook pages as coloured lights, each reflected as in water, with lines between the pages that link to each other](docs/readme/notebook.webp)
+
+Each project has notebooks of its own. Keep a passage from a page, or an answer with its
+sources, and find it later by searching every page. Pages can link to each other with
+`[[` and a name, and a page lists who links here. Tags, a map of the links, and a table
+or a board of properties sit with the library. A notebook can keep templates and a page
+for today. **Import a folder of Markdown** brings in an Obsidian vault or an unpacked
+Notion export. [A short guide](docs/GUIDE.md) has the keys for this and for the rest of
+the first things people do.
 
 ## A sky that keeps your time
 
@@ -102,10 +124,10 @@ while Nagi is closed. It holds every user, but not project folders that are else
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
 telemetry of its own. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
-already use. Nagi itself asks only for five things: filter lists for the ad
+already use. Nagi itself asks only for these: filter lists for the ad
 blocker, whether a newer version is out, the weather if you chose a place, your password
-manager's extension if you chose one, and the speech model if you want to dictate. Suggestions
-as you type come from your own history.
+manager's extension if you chose one, the speech model if you want to dictate, and Microsoft's
+check of dangerous sites if you turn it on. Suggestions as you type come from your own history.
 [The privacy page](PRIVACY.md) lists each of them and how to turn it off, and
 [the security notes](docs/SECURITY.md) say what is and is not protected.
 
@@ -148,8 +170,8 @@ installer in `src-tauri/target/release/bundle/nsis`. `pnpm build:setup` puts tha
 one into the window with the sea, as `nagi-setup.exe` beside it. Neither is signed,
 so Windows warns before they run.
 
-[The architecture notes](docs/ARCHITECTURE.md) say how it fits together, and
-[CONTRIBUTING.md](CONTRIBUTING.md) how to work on it.
+[A short guide](docs/GUIDE.md) has the first things to do, [the architecture notes](docs/ARCHITECTURE.md)
+say how it fits together, and [CONTRIBUTING.md](CONTRIBUTING.md) how to work on it.
 
 ## More
 
