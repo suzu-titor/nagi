@@ -59,7 +59,7 @@ class Table extends WidgetType {
       titleOf: (id) => titles.get(id),
     });
     // Like the markers in the text: reached with Ctrl+Enter, and from the list of sources.
-    for (const link of el.querySelectorAll<HTMLElement>("a, .md-tag")) link.tabIndex = -1;
+    for (const link of el.querySelectorAll("a")) link.tabIndex = -1;
     el.onmousedown = (e) => e.preventDefault();
     el.onclick = (e) => {
       e.preventDefault();

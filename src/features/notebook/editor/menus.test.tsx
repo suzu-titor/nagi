@@ -98,6 +98,16 @@ describe("[[", () => {
     await closed();
   });
 
+  it("keeps the words someone chose, and says what the page is called where there are none", async () => {
+    const { view, b } = await start("", others);
+    const id = `nagi:note/${b}3`;
+    const body = `It comes [later](${id}) every day, see [](${id}).`;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
+    await waitFor(() =>
+      expect(view.contentDOM.textContent).toBe("It comes later every day, see Rounding."),
+    );
+  });
+
   it("is left alone in code, and shows at most fifty pages", async () => {
     const many = (b: string) =>
       Array.from({ length: 60 }, (_, n) => page(`${b}-${n}`, "", { notebookId: b }));
@@ -215,7 +225,9 @@ describe("/", () => {
   });
 
   it("goes on with the pages after Link to a page", async () => {
-    const { view, b } = await start("", (b) => [page(`${b}2`, "", { notebookId: b, title: "Two" })]);
+    const { view, b } = await start("", (b) => [
+      page(`${b}2`, "", { notebookId: b, title: "Two" }),
+    ]);
     expect(await pick(view, "/link", "Link to a page")).toBe("[[|");
     await offered(["Two"]);
     expect(press(view, "Enter")).toBe(`[Two](nagi:note/${b}2)|`);

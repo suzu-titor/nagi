@@ -157,10 +157,10 @@ const templates = (view: EditorView): Entry[] =>
     },
   }));
 
-/** 0 for a name that starts with what was typed, 1 for another of its words, or null. */
+/** The best are the names that start with what was typed, then those with it in another word. */
 function rank(entry: Entry, typed: string): number | null {
-  if (entry.label.toLowerCase().startsWith(typed)) return 0;
-  return ` ${entry.label} ${entry.also ?? ""}`.toLowerCase().includes(` ${typed}`) ? 1 : null;
+  if (entry.label.toLowerCase().startsWith(typed)) return entry.extra ? 1 : 0;
+  return ` ${entry.label} ${entry.also ?? ""}`.toLowerCase().includes(` ${typed}`) ? 2 : null;
 }
 
 export function slash(context: CompletionContext): CompletionResult | null {

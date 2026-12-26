@@ -250,7 +250,15 @@ fn rewrite_body(
             if let Some((title, target)) = parse_note_link(text) {
                 if let Some(path) = file_of.get(target) {
                     out.push('[');
-                    out.push_str(title);
+                    // Without words of its own a link would be there but not to be seen.
+                    out.push_str(if title.trim().is_empty() {
+                        path.rsplit('/')
+                            .next()
+                            .unwrap_or(path)
+                            .trim_end_matches(".md")
+                    } else {
+                        title
+                    });
                     out.push_str("](<");
                     out.push_str(&encode_rel_path(&relative_link(self_path, path)));
                     out.push_str(">)");

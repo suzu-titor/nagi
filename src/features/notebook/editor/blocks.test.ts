@@ -33,7 +33,10 @@ describe("a task", () => {
   it("is ticked also when its last word is a tag or a link, which open from their start", () => {
     const openTag = vi.fn();
     const openNote = vi.fn();
-    const view = mount("- [ ] Call #harbour|\n- [ ] See [One](nagi:note/a1)", { openTag, openNote });
+    const view = mount("- [ ] Call #harbour|\n- [ ] See [One](nagi:note/a1)", {
+      openTag,
+      openNote,
+    });
     press(view, "Ctrl+Enter");
     expect(openTag).not.toHaveBeenCalled();
     view.dispatch({ selection: { anchor: 11 } });
@@ -49,7 +52,9 @@ describe("a task", () => {
     expect(press(view, "Enter")).toBe("- [x] Boots\n- [ ] |");
     expect(boxes(view)).toEqual(["true", "false"]);
     type(view, "Lamp");
-    expect(press(view, "Enter", "Enter").trimEnd()).toBe("- [x] Boots\n- [ ] Lamp\n|");
+    expect(press(view, "Enter", "Enter")).toBe("- [x] Boots\n- [ ] Lamp\n|");
+    expect(press(mount("- [ ] One|"), "Enter", "Enter")).toBe("- [ ] One\n|");
+    expect(press(mount("- One\n\nWords\n\n1. One|"), "Enter", "Enter")).toMatch(/1\. One\n\|$/);
   });
 
   it("appears as soon as its marks are typed", () => {

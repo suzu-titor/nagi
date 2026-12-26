@@ -89,7 +89,9 @@ const extensions: Extension = [
   keymap.of([...defaultKeymap, ...historyKeymap]),
   EditorView.lineWrapping,
   EditorView.contentAttributes.of({ "aria-label": "Page text", spellcheck: "true" }),
-  placeholder("Write here. Type / for lists, toggles and more, [[ to link a page, @ for a source."),
+  placeholder(
+    "Write here. Type / for lists, toggles and more, [[ to link a page, # for a tag, @ for a source.",
+  ),
   tooltips({
     parent: layer,
     tooltipSpace: () => {

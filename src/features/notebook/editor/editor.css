@@ -88,12 +88,9 @@
 .nb-fold[aria-expanded="true"] svg {
   rotate: 90deg;
 }
-/* The kind stands in for a title. Someone who is writing one sees that it is not text. */
+/* The kind stands where there is no title. */
 .nb-callout-name {
   padding: 0 3px;
-}
-.cm-focused .cm-activeLine .nb-callout-name {
-  color: var(--ink-3);
 }
 
 /* A toggle is part of the text: its lines start where its title does. */
@@ -114,6 +111,11 @@
 }
 .md-kind-toggle .nb-callout-head:has(.nb-callout-name) {
   width: auto;
+}
+
+/* Three signs in the room of two, so the names stay in one line. */
+.nb-menu .nb-menu-lead[data-sign] {
+  letter-spacing: -0.1em;
 }
 
 @media (forced-colors: active) {

@@ -1,9 +1,15 @@
 /** Makes Markdown calm to look at while it stays Markdown underneath. */
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import {
+  deleteMarkupBackward,
+  insertNewlineContinueMarkupCommand,
+  markdown,
+  markdownLanguage,
+} from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import {
   type EditorState,
   type Extension,
+  Prec,
   type Range,
   RangeSet,
   type Text,
@@ -12,6 +18,7 @@ import {
   Decoration,
   type DecorationSet,
   EditorView,
+  keymap,
   ViewPlugin,
   type ViewUpdate,
   WidgetType,
@@ -35,6 +42,7 @@ const PART = 2_000;
  */
 const language = markdown({
   base: markdownLanguage,
+  addKeymap: false,
   extensions: {
     parseBlock: [
       {
@@ -44,6 +52,14 @@ const language = markdown({
     ],
   },
 });
+
+const listKeys = Prec.high(
+  keymap.of([
+    // An empty item ends the list at once, also when it is only the second one.
+    { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
+    { key: "Backspace", run: deleteMarkupBackward },
+  ]),
+);
 
 const styles = HighlightStyle.define([
   {
@@ -172,7 +188,9 @@ function references(state: EditorState, from: number, to: number) {
   }
   for (const m of text.matchAll(PAGE_LINK)) {
     const id = m[2] as string;
-    add(m, id, new PageLink(id, titles.get(id)?.trim() || (m[1] as string) || "Untitled"));
+    // The words someone chose stay as they are. Without any it says what the page is called.
+    const words = (m[1] as string).trim() || titles.get(id)?.trim();
+    add(m, id, new PageLink(id, words || "Untitled"));
   }
   return found;
 }
@@ -639,6 +657,7 @@ export function openAtCaret(view: EditorView): boolean {
 
 export const marks: Extension = [
   language,
+  listKeys,
   syntaxHighlighting(styles),
   lineStyles,
   hiddenMarks,

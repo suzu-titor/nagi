@@ -4,7 +4,7 @@ import { CALLOUT_HEAD, calloutName, kindOf } from "../notebook/callouts";
 import { tagsIn } from "../notebook/tags";
 
 export interface Look {
-  /** What a page is called now. Without an answer a link keeps its own words. */
+  /** What a page is called now, for a link that has no words of its own. */
   titleOf?: (id: string) => string | undefined;
   /** Tags can be chosen. */
   tags?: boolean;
@@ -56,7 +56,7 @@ function tasks(state: StateCore): void {
         html(
           state,
           env.ticks
-            ? `<span class="md-box" role="checkbox" tabindex="0" aria-checked="${done}" aria-label="${escapeHtml(spoken(token.content)) || label}"></span>`
+            ? `<span class="md-box" role="checkbox" aria-checked="${done}" aria-label="${escapeHtml(spoken(token.content)) || label}"></span>`
             : `<span class="md-box" role="img" aria-label="${label}"></span>`,
         ),
       );
@@ -104,20 +104,17 @@ function callouts(state: StateCore): void {
   }
 }
 
-/** A link to a page says what the page is called now. */
+/** A link to a page without words of its own says what the page is called. */
 function titles(state: StateCore): void {
   const { titleOf } = state.env as Env;
-  if (!titleOf) return;
   for (const { children } of state.tokens) {
     if (!children) continue;
     for (let n = 0; n < children.length; n += 1) {
       const id = /^nagi:note\/(.+)$/.exec(String(children[n]?.attrGet("href") ?? ""))?.[1];
-      const title = id && titleOf(id);
-      const end = children.findIndex((t, at) => at > n && t.type === "link_close");
-      if (!title || end < 0) continue;
+      if (!id || children[n + 1]?.type !== "link_close") continue;
       const words = new state.Token("text", "", 0);
-      words.content = title;
-      children.splice(n + 1, end - n - 1, words);
+      words.content = titleOf?.(id) || "Untitled";
+      children.splice(n + 1, 0, words);
     }
   }
 }
@@ -137,8 +134,7 @@ export function blocks(md: MarkdownIt): void {
     if (found?.at !== 0) return false;
     if (!silent) {
       const text = `#${md.utils.escapeHtml(found.name)}`;
-      state.push("html_inline", "", 0).content =
-        `<span class="md-tag" role="link" tabindex="0">${text}</span>`;
+      state.push("html_inline", "", 0).content = `<span class="md-tag" role="link">${text}</span>`;
     }
     state.pos += found.name.length + 1;
     return true;

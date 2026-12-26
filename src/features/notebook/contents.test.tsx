@@ -88,8 +88,7 @@ describe("a link to a page", () => {
     view.dispatch({ changes: { from: at, to: at + 4, insert: r } });
     await link("Gone");
     expect(await screen.findByText("That page is not in this project any more.")).toBeTruthy();
-    // It says what the page is called, whatever the link was written as.
-    await link(r);
+    await link("Three");
     await waitFor(() => expect(session.openNotebookId).toBe(c));
     await waitFor(() => expect(doc()).toBe("three"));
     expect(native.notes).toHaveLength(3);

@@ -2,6 +2,8 @@ import { createMemo, createRenderEffect } from "solid-js";
 import { type CiteLookup, isSafeOpenUrl, renderMarkdown, taskPlaces } from "./markdown";
 import "./markdown.css";
 
+const PRESSED = '.md-box[role="checkbox"], .md-tag';
+
 /** Sanitised Markdown. Links open as ordinary tabs instead of leaving the interface. */
 export function MarkdownText(props: {
   source: string;
@@ -12,7 +14,7 @@ export function MarkdownText(props: {
   /** Gets the id of the cited source and the marker that was chosen. */
   onCite?: (id: string, marker: HTMLElement) => void;
   onOpenNote?: (id: string) => void;
-  /** What a page is called now. */
+  /** What a page is called now, for a link without words of its own. */
   titleOf?: (id: string) => string | undefined;
   /** Without this, tags stay as the text they are. */
   onOpenTag?: (name: string) => void;
@@ -36,6 +38,8 @@ export function MarkdownText(props: {
     const open = folds().map((f) => f.open !== f.hasAttribute("data-start"));
     const at = boxes().indexOf(document.activeElement as HTMLElement);
     root.innerHTML = next;
+    // The sanitizer lets no page decide where the keyboard goes.
+    for (const el of root.querySelectorAll<HTMLElement>(PRESSED)) el.tabIndex = 0;
     for (const [n, fold] of folds().entries()) {
       fold.toggleAttribute("data-start", fold.open);
       if (open[n]) fold.open = !fold.open;
@@ -74,7 +78,7 @@ export function MarkdownText(props: {
       onClick={choose}
       onKeyDown={(event) => {
         // Enter on a link raises a click by itself. A box and a tag are not made of one.
-        const own = event.target instanceof Element && event.target.matches(".md-box, .md-tag");
+        const own = event.target instanceof Element && event.target.matches(PRESSED);
         if (own && (event.key === "Enter" || event.key === " ")) choose(event);
       }}
     />

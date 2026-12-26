@@ -7,7 +7,14 @@ import {
   type Range,
   StateField,
 } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  ViewPlugin,
+  type ViewUpdate,
+  WidgetType,
+} from "@codemirror/view";
 import { openMenu } from "../../../ui";
 import { CALLOUT, calloutName, KIND_NAMES, KINDS, type Kind, kindOf } from "../callouts";
 import { askedField } from "./asked";
@@ -204,9 +211,7 @@ interface Callouts {
   all: Callout[];
   /** Where the folded ones start whose lines are out of sight. */
   shut: readonly number[];
-  shown: DecorationSet;
-  /** Lines and marks the caret steps over. */
-  atoms: DecorationSet;
+  hidden: DecorationSet;
 }
 
 /** Folded, and neither the caret nor a reply that waits is in it. */
@@ -225,48 +230,79 @@ function shutIn(state: EditorState, all: readonly Callout[]): number[] {
     .map((c) => c.from);
 }
 
-const mark = Decoration.replace({});
+const gone = Decoration.replace({});
 
-function draw({ doc }: EditorState, all: Callout[], shut: readonly number[]): Callouts {
-  const lines: Range<Decoration>[] = [];
-  const atoms: Range<Decoration>[] = [];
-  for (const c of all) {
-    const closed = shut.includes(c.from);
-    const first = doc.lineAt(c.from).number;
-    const last = closed ? first : doc.lineAt(c.to).number;
-    for (let n = first; n <= last; n += 1) {
-      const line = doc.line(n);
-      const ends = `${n === first ? " nb-callout-first" : ""}${n === last ? " nb-callout-last" : ""}`;
-      const look = Decoration.line({ class: `nb-callout md-kind-${c.kind}${ends}` });
-      lines.push(look.range(line.from));
-      const lead = n === first ? 0 : (QUOTE.exec(line.text)?.[0].length ?? 0);
-      if (lead) atoms.push(mark.range(line.from, line.from + lead));
-    }
-    atoms.push(Decoration.replace({ widget: new Head(c) }).range(c.from, c.mark.to));
-    if (closed) atoms.push(mark.range(c.head, c.to));
-  }
-  return { all, shut, shown: Decoration.set(lines, true), atoms: Decoration.set(atoms, true) };
+function hide(all: Callout[], shut: readonly number[]): Callouts {
+  const wanted = new Set(shut);
+  const lines = all.filter((c) => wanted.has(c.from)).map((c) => gone.range(c.head, c.to));
+  return { all, shut, hidden: Decoration.set(lines) };
 }
 
 const field = StateField.define<Callouts>({
   create(state) {
     const all = findCallouts(state);
-    return draw(state, all, shutIn(state, all));
+    return hide(all, shutIn(state, all));
   },
   update(was, tr) {
     const all = tr.docChanged ? findCallouts(tr.state) : was.all;
-    if (!all.length) return was.all.length ? draw(tr.state, all, []) : was;
+    if (!all.length) return was.all.length ? hide(all, []) : was;
     const shut = shutIn(tr.state, all);
     const same = shut.length === was.shut.length && shut.every((from, n) => from === was.shut[n]);
-    return !tr.docChanged && same ? was : draw(tr.state, all, shut);
+    return !tr.docChanged && same ? was : hide(all, shut);
   },
   // Lines can only be taken out by the state, not by a view plugin.
   provide: (f) => [
-    EditorView.decorations.from(f, (c) => c.shown),
-    EditorView.decorations.from(f, (c) => c.atoms),
-    EditorView.atomicRanges.of((view) => view.state.field(f).atoms),
+    EditorView.decorations.from(f, (c) => c.hidden),
+    EditorView.atomicRanges.of((view) => view.state.field(f).hidden),
   ],
 });
+
+/** The lines and marks that are in sight. A long page has far more, and a key must not wait. */
+const drawn = ViewPlugin.fromClass(
+  class {
+    lines: DecorationSet = Decoration.none;
+    marks: DecorationSet = Decoration.none;
+    constructor(view: EditorView) {
+      this.build(view);
+    }
+    update(u: ViewUpdate) {
+      const changed = u.startState.field(field) !== u.state.field(field);
+      if (changed || u.viewportChanged) this.build(u.view);
+    }
+    build({ state, viewport }: EditorView) {
+      const { doc } = state;
+      const lines: Range<Decoration>[] = [];
+      const marks: Range<Decoration>[] = [];
+      const { all, shut } = state.field(field);
+      for (const c of all) {
+        if (c.to < viewport.from || c.from > viewport.to) continue;
+        const end = shut.includes(c.from) ? c.head : c.to;
+        const stop = Math.min(end, viewport.to);
+        for (let at = Math.max(c.from, viewport.from); at <= stop; ) {
+          const line = doc.lineAt(at);
+          at = line.to + 1;
+          const first = line.from === c.from;
+          const ends = `${first ? " nb-callout-first" : ""}${line.to === end ? " nb-callout-last" : ""}`;
+          const look = Decoration.line({ class: `nb-callout md-kind-${c.kind}${ends}` });
+          lines.push(look.range(line.from));
+          const lead = first ? 0 : (QUOTE.exec(line.text)?.[0].length ?? 0);
+          if (lead) marks.push(gone.range(line.from, line.from + lead));
+          if (!first) continue;
+          marks.push(Decoration.replace({ widget: new Head(c) }).range(c.from, c.mark.to));
+        }
+      }
+      this.lines = Decoration.set(lines, true);
+      this.marks = Decoration.set(marks, true);
+    }
+  },
+  {
+    provide: (p) => [
+      EditorView.decorations.of((v) => v.plugin(p)?.lines ?? Decoration.none),
+      EditorView.decorations.of((v) => v.plugin(p)?.marks ?? Decoration.none),
+      EditorView.atomicRanges.of((v) => v.plugin(p)?.marks ?? Decoration.none),
+    ],
+  },
+);
 
 export const calloutAt = (state: EditorState, at: number): Callout | undefined =>
   state.field(field, false)?.all.find((c) => c.from <= at && at <= c.to);
@@ -285,4 +321,4 @@ export function calloutText(state: EditorState, line: Line): number | null {
   return line.from + (QUOTE.exec(line.text)?.[0].length ?? 0);
 }
 
-export const callouts: Extension = field;
+export const callouts: Extension = [field, drawn];
