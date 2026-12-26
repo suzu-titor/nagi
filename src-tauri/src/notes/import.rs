@@ -111,6 +111,24 @@ fn unquoted(text: &str) -> String {
     text.into()
 }
 
+/// YAML treats yes and no as checks. Leading zeros stay text, as in a code.
+fn front_scalar(value: &str) -> String {
+    let plain = unquoted(value);
+    match plain.to_ascii_lowercase().as_str() {
+        "yes" | "true" | "on" => "true".into(),
+        "no" | "false" | "off" => "false".into(),
+        _ => plain,
+    }
+}
+
+fn is_plain_number(text: &str) -> bool {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    if digits.starts_with('0') && digits.len() > 1 && !digits.starts_with("0.") {
+        return false;
+    }
+    text.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
 /// The properties above a page. `None` when they are more than names with values and lists,
 /// so that they stay in the page as they were written.
 fn read_front(text: &str) -> Option<BTreeMap<String, Front>> {
@@ -124,7 +142,7 @@ fn read_front(text: &str) -> Option<BTreeMap<String, Front>> {
             let Some(Front::Many(list)) = last.as_ref().and_then(|k| out.get_mut(k)) else {
                 return None;
             };
-            list.push(unquoted(item));
+            list.push(front_scalar(item));
             continue;
         }
         if line.starts_with(char::is_whitespace) {
@@ -138,7 +156,7 @@ fn read_front(text: &str) -> Option<BTreeMap<String, Front>> {
         let front = match value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
             Some(list) if !value.starts_with("[[") => Front::Many(listed(list)),
             _ if value.is_empty() => Front::Many(Vec::new()),
-            _ => Front::One(unquoted(value)),
+            _ => Front::One(front_scalar(value)),
         };
         last = Some(key.clone());
         out.insert(key, front);
@@ -168,7 +186,7 @@ fn listed(text: &str) -> Vec<String> {
     }
     parts
         .iter()
-        .map(|p| unquoted(p))
+        .map(|p| front_scalar(p))
         .filter(|p| !p.is_empty())
         .collect()
 }
@@ -254,17 +272,17 @@ fn read_page(path: &Path, root: &Path, now: i64) -> Option<Found> {
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     let stem = path.file_stem()?.to_string_lossy();
     let notion = without_notion_id(&stem).len() < stem.len();
-    let title: String = without_notion_id(&stem).chars().take(MAX_TITLE).collect();
+    let mut title: String = without_notion_id(&stem).chars().take(MAX_TITLE).collect();
     let (mut front, body) = split_front(&text);
-    // The name again as the first heading, which the page has above its text here.
+    // The first heading is the title Nagi wrote, even when the file name had to change.
     let mut body = match body.trim_start().strip_prefix("# ") {
         Some(rest) => {
             let (first, after) = rest.split_once('\n').unwrap_or((rest, ""));
-            if first.trim().to_lowercase() == title.trim().to_lowercase() {
-                after.trim_start_matches('\n').to_string()
-            } else {
-                body
+            let heading = first.trim();
+            if !heading.is_empty() {
+                title = heading.chars().take(MAX_TITLE).collect();
             }
+            after.trim_start_matches('\n').to_string()
         }
         None => body,
     };
@@ -364,17 +382,56 @@ fn link_to(page: &Found, words: &str) -> String {
     } else {
         words
     };
+    // Brackets stay: a title can hold them, and the stored link is read up to `](nagi:note/`.
     let clean: String = words
         .chars()
-        .map(|c| {
-            if matches!(c, '[' | ']' | '\\' | '\n') {
-                ' '
-            } else {
-                c
-            }
-        })
+        .map(|c| if c == '\n' { ' ' } else { c })
         .collect();
     format!("[{}](nagi:note/{})", clean.trim(), page.id)
+}
+
+/// `[words](target)` or `[words](<target>)`. Words may hold brackets; a target may hold `)`.
+fn markdown_link(rest: &str) -> Option<(&str, &str, usize)> {
+    let inner = rest.strip_prefix('[')?;
+    let mut from = 0;
+    loop {
+        let at = inner[from..].find(']')? + from;
+        let after = inner.get(at + 1..)?;
+        if !after.starts_with('(') {
+            from = at + 1;
+            continue;
+        }
+        let words = &inner[..at];
+        if words.contains('\n') {
+            return None;
+        }
+        let dest = &after[1..];
+        let (target, used) = if let Some(angled) = dest.strip_prefix('<') {
+            let end = angled.find('>')?;
+            let close = angled[end + 1..].find(')')?;
+            (&angled[..end], 1 + end + 1 + close + 1)
+        } else {
+            let mut depth = 0usize;
+            let mut end = None;
+            for (i, c) in dest.char_indices() {
+                match c {
+                    '(' => depth += 1,
+                    ')' if depth == 0 => {
+                        end = Some(i);
+                        break;
+                    }
+                    ')' => depth -= 1,
+                    '\n' => return None,
+                    _ => {}
+                }
+            }
+            let end = end?;
+            (&dest[..end], end + 1)
+        };
+        // `[` + words + `]` + `(` + dest, and dest already counts its `)`.
+        let whole = at + 3 + used;
+        return Some((words, target, whole));
+    }
 }
 
 /// `[[Page#Part|words]]` and `[words](Page.md)`, wherever they lead to a page that came along.
@@ -418,19 +475,12 @@ fn relink(
             rest = &rest[inside.len() + 4..];
             continue;
         }
-        let plain = rest[1..]
-            .split_once("](")
-            .filter(|(words, _)| !words.contains(['\n', '[', ']']))
-            .and_then(|(words, after)| {
-                let (target, _) = after.split_once(')')?;
-                (!target.contains('\n')).then_some((words, target))
-            });
-        if let Some((words, target)) = plain {
-            let whole = words.len() + target.len() + 4;
-            let bare = target.trim().trim_start_matches('<').trim_end_matches('>');
+        if let Some((words, target, whole)) = markdown_link(rest) {
+            let bare = target.trim();
             let near = !bare.contains("://") && !bare.starts_with(['#', '/']);
             let path = percent_decoded(bare.split('#').next().unwrap_or(bare));
-            let is_page = path.to_lowercase().ends_with(".md");
+            let is_page =
+                path.to_lowercase().ends_with(".md") || path.to_lowercase().ends_with(".markdown");
             match names.find(&path, from).filter(|_| near && is_page) {
                 Some(to) => {
                     n.links += 1;
@@ -510,7 +560,7 @@ fn fields_of(pages: &[&Found]) -> Vec<(String, Field)> {
             }
         } else if every(|v| matches!(v, "true" | "false")) {
             (FieldKind::Check, vec![])
-        } else if every(|v| v.parse::<f64>().is_ok_and(f64::is_finite)) {
+        } else if every(is_plain_number) {
             (FieldKind::Number, vec![])
         } else if every(is_day) {
             (FieldKind::Date, vec![])

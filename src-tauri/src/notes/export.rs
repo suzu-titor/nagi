@@ -514,28 +514,28 @@ fn note_link_end(bytes: &[u8], start: usize) -> Option<usize> {
     if start >= bytes.len() || bytes[start] != b'[' {
         return None;
     }
-    let mut i = start + 1;
-    while i < bytes.len() && bytes[i] != b']' && bytes[i] != b'\n' && bytes[i] != b'[' {
-        i += 1;
-    }
-    if i >= bytes.len() || bytes[i] != b']' {
-        return None;
-    }
+    // The title may hold `[` and `]`; the link ends at `](nagi:note/`.
     let marker = b"](nagi:note/";
-    if i + marker.len() > bytes.len() || &bytes[i..i + marker.len()] != marker {
-        return None;
-    }
-    let id_start = i + marker.len();
-    let mut j = id_start;
-    while j < bytes.len() && bytes[j] != b')' && bytes[j] != b'\n' {
-        if matches!(bytes[j], b'/' | b']' | b' ') {
+    let mut i = start + 1;
+    while i + marker.len() <= bytes.len() {
+        if bytes[i] == b'\n' {
             return None;
         }
-        j += 1;
+        if bytes[i..].starts_with(marker) {
+            let id_start = i + marker.len();
+            let mut j = id_start;
+            while j < bytes.len() && bytes[j] != b')' && bytes[j] != b'\n' {
+                if matches!(bytes[j], b'/' | b']' | b' ') {
+                    return None;
+                }
+                j += 1;
+            }
+            if j == id_start || j >= bytes.len() || bytes[j] != b')' {
+                return None;
+            }
+            return Some(j + 1);
+        }
+        i += 1;
     }
-    if j == id_start || j >= bytes.len() || bytes[j] != b')' {
-        None
-    } else {
-        Some(j + 1)
-    }
+    None
 }

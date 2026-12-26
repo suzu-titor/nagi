@@ -1453,6 +1453,8 @@ pub fn note_export(
 }
 
 #[cfg(test)]
+mod hard_tests;
+#[cfg(test)]
 mod linked_tests;
 #[cfg(test)]
 mod tests;
