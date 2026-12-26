@@ -94,9 +94,10 @@ threads you choose into their projects, to read or carry on with in Build.
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
 telemetry of its own. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
-already use. Nagi checks for updates and fetches filter lists for the ad blocker.
-If you choose them, it also fetches the weather, your password manager's extension
-and the Whisper dictation model. Suggestions as you type come from your own history.
+already use. Nagi itself asks only for five things: filter lists for the ad
+blocker, whether a newer version is out, the weather if you chose a place, your password
+manager's extension if you chose one, and the speech model if you want to dictate. Suggestions
+as you type come from your own history.
 [The privacy page](PRIVACY.md) lists each of them and how to turn it off, and
 [the security notes](docs/SECURITY.md) say what is and is not protected.
 
@@ -116,19 +117,18 @@ Nagi asks GitHub once a day whether a newer version is out, and tells you. **Set
 
 ## Dictation
 
-Select the microphone or press **Ctrl+Shift+M** in a message box or on the Research
-home. The first time, download Whisper Base (60 MB) from Hugging Face, then press
-the microphone again and allow access. Pause between phrases. Press the same keys
-or Escape to stop. Check the words before sending them. The audio stays in memory
-on this PC. The text is saved like any other draft.
+Press the microphone in a message box, or **Ctrl+Shift+M**, and speak. The words appear at the
+caret each time you pause. Press it again or Escape to stop. Nothing is sent until you send it.
 
-In Settings under **AI and agents**, choose a spoken language, hide the microphone
-or delete the model. Change the shortcut under **Keyboard**.
+Speech is turned into text on your PC, by [Whisper](https://github.com/ggml-org/whisper.cpp).
+The first time, Nagi asks to download its model, 60 MB from Hugging Face. The sound is never
+saved. Choose the language, delete the model or turn dictation off in **Settings**, **AI and
+agents**.
 
 ## Build it yourself
 
-You need Node 24, pnpm 10, Rust 1.92 or newer, CMake 3.31 and LLVM on PATH, and the Visual Studio
-C++ build tools. Windows 11 includes the WebView2 runtime.
+You need Node 24, pnpm 10, Rust 1.92 or newer, the Visual Studio C++ build tools, and CMake and
+LLVM for the speech engine. Windows 11 includes the WebView2 runtime.
 
 ```
 pnpm install
@@ -178,8 +178,8 @@ Two runs of one release build of version 0.3.0, measured on 25 December 2026 wit
 
 | What                                                      | Result (two runs)      |
 | --------------------------------------------------------- | ---------------------- |
-| First start, new data folder (median of 5, range 299â€“516) | 312 ms / 314 ms        |
-| Later starts (median of 5, range 274â€“365)                 | 282 ms / 313 ms        |
+| First start, new data folder (median of 5, range 299–516) | 312 ms / 314 ms        |
+| Later starts (median of 5, range 274–365)                 | 282 ms / 313 ms        |
 | Processor use at rest, 10 tabs (15 seconds)               | 0.18% / 0.23% of total |
 | Memory, 1 tab                                             | 246 MB / 244 MB        |
 | Memory, 10 tabs                                           | 505 MB / 511 MB        |

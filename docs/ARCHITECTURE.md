@@ -29,6 +29,7 @@ Each area has one owner at a time. Shared files change through integration.
 | Conversation         | `src/features/conversation`, `src/features/markdown`                       | `agent/`                                                       |
 | Notebook             | `src/features/notebook`                                                    | `notes/`                                                       |
 | Research             | `src/features/research`                                                    | `research/`                                                    |
+| Dictation            | `src/features/dictation`                                                   | `dictation/`                                                   |
 | Build tools          | `src/features/build`                                                       | `files`, `git`, `terminal`, `preview`, `job.rs`                |
 | Integration          | `src/lib`, `src/App.tsx`, manifests, CI                                    | `lib.rs`, `error.rs`, `main.rs`                                |
 
@@ -375,6 +376,25 @@ in Nagi and is never sent to an assistant.
 A picture on a cover is made small in the interface and stored as a file under
 a name of Nagi's own. The place it came from is not kept.
 
+## Dictation
+
+One microphone button (`src/features/dictation`) serves the composer of every place and the
+question on Research's home. `session.ts` holds the one session there can be. The interface
+opens the microphone, an audio worklet turns it into 16 kHz samples, and `audio.ts` cuts them
+into phrases at pauses, eight seconds at most. Each phrase goes to `dictation_text`, in order.
+Words are put in at the caret once nobody is typing, as if typed, so drafts are saved as ever.
+
+The microphone is released at once when dictation ends: by the button, Escape, sending, another
+message, a closed pane, Settings, a window that cannot be seen, or two minutes. Words that were
+still being recognised are kept when the person stopped, and dropped when the message changed.
+
+In the core, `src-tauri/src/dictation` runs whisper.cpp through `whisper-rs` on at most four
+threads of a worker. The model (Whisper Base, multilingual, quantised) is fetched from a fixed
+revision, checked against a digest in the code before it is kept and each time it is loaded, and
+leaves memory a minute after the last words. `.cargo/config.toml` sets how whisper.cpp is
+compiled: for any processor with AVX2, and with optimisation, which the `cmake` crate would
+otherwise drop. A processor without AVX2 is told so instead of crashing.
+
 ## Ads and trackers
 
 Nagi blocks ads and trackers in its own core (`src-tauri/src/shield/`), with
@@ -446,18 +466,3 @@ database is set aside, never deleted, and Nagi starts with a new one.
 
 Set `NAGI_DATA_DIR` to run against a different folder. Tests and
 `scripts/measure.ps1` always do.
-
-## Dictation
-
-The shared composer and Research home use the same microphone control. A
-same-origin audio worklet converts mono input to 16 kHz PCM in the interface
-profile. The control sends phrases to the guarded native command in order,
-on a pause or after eight seconds. Recognition runs on a blocking worker
-using whisper-rs with four CPU threads. One multilingual quantised Base
-model is shared and expires after a minute idle.
-
-Stop releases the tracks before waiting for the last phrase. Closing a pane
-or changing drafts discards pending results. A result edits the live caret
-and fires an input event, so ordinary draft handling sees it. The only network
-operation is the separate, confirmed model download. The core fixes the URL,
-limits the response and checks its digest before renaming a temporary file.
