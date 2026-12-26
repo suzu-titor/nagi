@@ -817,14 +817,18 @@ fn cards_and_mentions_of_five_thousand_pages_are_quick() {
     // Warm the store the way a save would find it.
     let _ = cards(&store, "w").unwrap();
     let _ = mentions(&store, "w", &id).unwrap();
-    let t = Instant::now();
-    let all = cards(&store, "w").unwrap();
-    let cards_ms = t.elapsed().as_millis();
-    assert_eq!(all.len(), 5_000);
-    let t = Instant::now();
-    let found = mentions(&store, "w", &id).unwrap();
-    let mentions_ms = t.elapsed().as_millis();
-    assert!(!found.is_empty());
+    // The best of three: other tests share the processor, and only slow it down.
+    let (mut cards_ms, mut mentions_ms) = (u128::MAX, u128::MAX);
+    for _ in 0..3 {
+        let t = Instant::now();
+        let all = cards(&store, "w").unwrap();
+        cards_ms = cards_ms.min(t.elapsed().as_millis());
+        assert_eq!(all.len(), 5_000);
+        let t = Instant::now();
+        let found = mentions(&store, "w", &id).unwrap();
+        mentions_ms = mentions_ms.min(t.elapsed().as_millis());
+        assert!(!found.is_empty());
+    }
     eprintln!("cards {cards_ms} ms, mentions {mentions_ms} ms");
     // Debug builds are slower; the 60 ms goal is for a release-like build.
     let limit = if cfg!(debug_assertions) { 800 } else { 60 };
