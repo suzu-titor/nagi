@@ -184,6 +184,23 @@ describe("a research from its home", () => {
     expect(sent()[1]?.prompt).toContain("Write the page for the user's notebook");
   });
 
+  it("asks another engine when the person's own finds nothing", async () => {
+    await open("research");
+    store.handlers.lookup_search = (({ address }: { address: string }) =>
+      address.startsWith("https://search.brave.com/")
+        ? [{ url: "https://a.example/surge", title: "Storm surge" }]
+        : []) as (args: never) => unknown;
+    await lookItUp("Why does the sill dry later in a storm?");
+    core.answer(last().threadId, PLAN);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    const asked = core.named("lookup_search") as unknown as { address: string }[];
+    expect(asked.map((a) => new URL(a.address).host)).toEqual([
+      "find.example",
+      "duckduckgo.com",
+      "search.brave.com",
+    ]);
+  });
+
   it("asks back when it is not clear what to look for", async () => {
     await open("research");
     await lookItUp("that thing");
