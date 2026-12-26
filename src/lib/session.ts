@@ -71,6 +71,7 @@ export function defaultSession(): SessionState {
     previewUrl: null,
     drafts: {},
     buildTool: null,
+    youTime: null,
     panels: structuredClone(panels),
   };
 }
@@ -96,6 +97,8 @@ const FILTERS: TalkFilter[] = [
   ...(["needs", "working", "unread", "favorites", "settled", "archived"] as const),
 ];
 const PROVIDERS: TalkState["provider"][] = ["claude", "codex", "grok", "kimi"];
+
+const textOf = (v: unknown) => (typeof v === "string" && v ? v : null);
 
 function normalizeTalk(saved: Partial<TalkState> | null | undefined): TalkState {
   const text = (v: unknown) => (typeof v === "string" && v ? v : null);
@@ -139,13 +142,14 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
     openFiles: saved.openFiles ?? [],
     panels: base.panels,
     research: normalizeResearch(saved.research),
+    youTime: saved.youTime ? { from: textOf(saved.youTime.from) } : null,
     talks: {
       browse: normalizeTalk(saved.talks?.browse),
       research: normalizeTalk(saved.talks?.research),
       build: normalizeTalk(saved.talks?.build),
     },
   };
-  if (!(merged.layout in base.panels)) merged.layout = "browse";
+  if (!(merged.layout in base.panels) || merged.youTime) merged.layout = "browse";
   if (merged.splitTabId === merged.activeTabId) merged.splitTabId = null;
   if (!TOOLS.includes(merged.buildTool as BuildTool)) merged.buildTool = null;
   for (const layout of Object.keys(base.panels) as Layout[]) {

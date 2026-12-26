@@ -1,6 +1,7 @@
 //! Nagi's native core. See docs/ARCHITECTURE.md for the trust boundaries.
 pub mod agent;
 pub mod apps;
+pub mod bring;
 pub mod browser;
 mod dictation;
 pub mod downloads;
@@ -15,6 +16,7 @@ pub mod menu;
 pub mod newtab;
 pub mod notes;
 pub mod notices;
+pub mod passwords;
 pub mod prefs;
 pub mod preview;
 pub mod recover;
@@ -24,6 +26,7 @@ pub mod site;
 pub mod store;
 pub mod terminal;
 pub mod themes;
+pub mod update;
 pub mod workspace;
 
 use std::{
@@ -86,9 +89,11 @@ impl Closing {
 
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 
-/// The interface is on screen. NAGI_READY_FILE lets the measuring script know.
+/// The interface is drawn, and its window can be seen. NAGI_READY_FILE lets the measuring
+/// script know.
 #[tauri::command]
-fn app_ready() {
+fn app_ready(app: AppHandle) {
+    frame::reveal(&app);
     if let Some(file) = std::env::var_os("NAGI_READY_FILE") {
         let _ = std::fs::write(file, STARTED.elapsed().as_millis().to_string());
     }
@@ -117,6 +122,19 @@ fn leave(app: &AppHandle) {
     browser::save_open(app);
     site::clear_on_close_if_enabled(app);
     browser::close_profile_host(app);
+}
+
+/// What ends with Nagi itself: downloads, pages, agents, previews and terminals.
+fn shut(app: &AppHandle) {
+    site::shutdown(app);
+    downloads::shutdown(app);
+    browser::close_profile_host(app);
+    app.state::<browser::Browser>().shutdown();
+    if let Some(agents) = app.try_state::<agent::Agents>() {
+        agents.close(&app.state::<Store>());
+    }
+    app.state::<preview::Previews>().stop_all();
+    app.state::<terminal::Terminals>().close_all();
 }
 
 /// Called by the interface once everything is saved.
@@ -161,6 +179,7 @@ pub fn run() {
     }
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(browser::Browser::default())
         .manage(keys::Forwarded::default())
         .manage(apps::SideApps::default())
@@ -176,6 +195,10 @@ pub fn run() {
             app_quit,
             app_stay,
             app_appearance,
+            update::update_status,
+            update::update_check,
+            update::update_fetch,
+            update::update_install,
             store::storage_recovery,
             workspace::workspace_list,
             workspace::workspace_open_folder,
@@ -197,6 +220,7 @@ pub fn run() {
             browser::bookmark_list,
             browser::bookmark_add,
             browser::bookmark_remove,
+            browser::bookmark_remove_many,
             browser::browser_show,
             browser::browser_set_bounds,
             browser::browser_hide,
@@ -212,6 +236,10 @@ pub fn run() {
             browser::browser_capture_selection,
             browser::browser_read,
             browser::browser_reveal,
+            browser::lookup_search,
+            browser::lookup_read,
+            research::handoff_save,
+            research::handoff_list,
             files::file_list,
             files::file_read,
             files::file_write,
@@ -265,6 +293,14 @@ pub fn run() {
             notes::note_delete,
             notes::note_restore,
             notes::note_export,
+            notes::note_import,
+            notes::note_cards,
+            notes::note_mentions,
+            notes::note_set_prop,
+            notes::note_set_template,
+            notes::note_daily,
+            notes::notebook_set_fields,
+            notes::notebook_set_arrangement,
             prefs::app_startup,
             history::history_list,
             history::history_suggest,
@@ -370,6 +406,17 @@ pub fn run() {
             browser::browser_find_next,
             browser::browser_find_end,
             notices::app_to_front,
+            // Passwords, and what is brought over from another browser.
+            passwords::passwords_status,
+            passwords::passwords_retry,
+            passwords::passwords_open,
+            passwords::passwords_forget,
+            bring::bring_sources,
+            bring::bring_take,
+            bring::bring_file,
+            bring::t3::bring_t3_here,
+            bring::t3::bring_t3_look,
+            bring::t3::bring_t3_take,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -386,6 +433,7 @@ pub fn run() {
             // Read preferences before any webview exists so hardware acceleration takes effect.
             let initial_prefs = prefs::Prefs::load(&store);
             let _ = history::expire(&store, initial_prefs.privacy.history_days);
+            let _ = research::stop_unfinished(&store);
             let launch_urls = prefs::parse_launch_urls(std::env::args());
             let ui_browser_args = {
                 let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
@@ -399,6 +447,7 @@ pub fn run() {
                 }
                 merged
             };
+            let keeper = initial_prefs.privacy.passwords;
             app.manage(prefs::PrefsState::new(initial_prefs, launch_urls));
             let agents = agent::Agents::new(
                 app.state::<preview::Previews>().inner().clone(),
@@ -411,14 +460,19 @@ pub fn run() {
             app.manage(agents);
             app.manage(shield);
             shield::start(app.handle().clone());
+            app.manage(passwords::Passwords::default());
+            passwords::follow(app.handle(), keeper);
 
             browser::start(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
                 .title("nagi")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(520.0, 420.0)
+                .visible(false)
                 .build()?;
+            frame::open_unseen(&window)?;
             app.manage(Closing::default());
+            app.manage(update::Updates::default());
             let app_handle = app.handle().clone();
             window.on_window_event(move |event| {
                 let WindowEvent::CloseRequested { api, .. } = event else {
@@ -465,15 +519,7 @@ pub fn run() {
         .expect("Nagi could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                site::shutdown(app);
-                downloads::shutdown(app);
-                browser::close_profile_host(app);
-                app.state::<browser::Browser>().shutdown();
-                if let Some(agents) = app.try_state::<agent::Agents>() {
-                    agents.close(&app.state::<Store>());
-                }
-                app.state::<preview::Previews>().stop_all();
-                app.state::<terminal::Terminals>().close_all();
+                shut(app);
             }
         });
 }

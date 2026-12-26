@@ -7,8 +7,15 @@ import type { Action } from "../requests";
 /** What the editor's parts may ask of the page around them. */
 export interface PageHost {
   note: () => Note;
-  /** The notebook's other pages. */
-  others: () => Note[];
+  /** The project's other pages, those of this notebook first. */
+  others: () => { id: string; title: string; from: string }[];
+  /** Makes a page of this notebook that a link can point to. */
+  makePage: (title: string) => Promise<Note | null>;
+  /** The templates of this notebook, and the text a page gets from one. */
+  templates: () => { id: string; title: string }[];
+  fromTemplate: (id: string) => Promise<string>;
+  tags: () => string[];
+  openTag: (name: string) => void;
   change: (body: string, addSources: PageSource[]) => void;
   openSource: (id: string, marker: HTMLElement | null) => void;
   openNote: (id: string) => void;

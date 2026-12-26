@@ -1,0 +1,224 @@
+/* The welcome: words on the sky at the lower left, choices on a sheet of paper at the right. */
+.wl-page {
+  position: relative;
+  display: grid;
+  grid-template: "top top" auto "words sheet" 1fr "foot sheet" auto / minmax(0, 1fr) 432px;
+  column-gap: 56px;
+  width: min(1080px, 100% - 80px);
+  min-height: 100%;
+  margin: 0 auto;
+  padding-bottom: 15vh;
+}
+.wl .gr-top {
+  grid-area: top;
+}
+.wl-words {
+  grid-area: words;
+  align-self: end;
+  max-width: 480px;
+}
+.wl-words h1 {
+  outline: 0;
+  font-size: 56px;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+.wl[data-step="hello"] .wl-words h1,
+.wl[data-step="done"] .wl-words h1 {
+  font-size: 68px;
+}
+.wl-words p {
+  margin-top: 16px;
+  font-size: var(--text-l);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.wl-buttons {
+  grid-area: foot;
+  margin-top: 24px;
+}
+
+.wl-sheet {
+  /* On paper the ink is the paper's own, whatever the sky above it asks for. */
+  --ink: var(--wl-ink);
+  grid-area: sheet;
+  align-self: end;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 170px);
+  overflow: auto;
+  padding: 14px 22px;
+  border-radius: var(--radius-dialog);
+  corner-shape: var(--curve);
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: var(--sheet-edge), var(--sheet-shadow);
+}
+.wl-empty {
+  padding: 12px 0;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+
+/* A browser or a password manager: its mark, its name, and the box or dot at the end. */
+.wl-choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 -12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+}
+.wl-choice:hover {
+  background: var(--hover);
+}
+.wl-choice:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+}
+.wl-choice :focus-visible {
+  outline: 0;
+}
+.wl-what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  font-weight: 500;
+}
+.wl-what small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 400;
+}
+.wl-icon,
+.wl-letter {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+.wl-letter {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-s);
+  background: var(--field);
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.wl-what small[role] {
+  font-variant-numeric: tabular-nums;
+}
+.wl-retry {
+  margin: 0 0 8px 42px;
+}
+.wl-choices + .wl-rows {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.wl-foot {
+  padding: 8px 0;
+}
+.wl-sheet > .ui-segmented {
+  align-self: flex-start;
+  margin: 8px 0 14px;
+}
+.wl-themes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding-bottom: 8px;
+}
+.wl-themes button {
+  align-items: center;
+  padding: 8px 4px;
+}
+
+.pw-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  color: var(--ink-2);
+}
+.pw-letter {
+  display: block;
+  width: 150%;
+  margin: -25%;
+}
+
+/* Too narrow for both side by side: the words, the paper, then the buttons. */
+@media (max-width: 980px) {
+  .wl-page {
+    grid-template: "top" auto "words" auto "sheet" auto "foot" 1fr / minmax(0, 1fr);
+    width: calc(100% - 48px);
+    padding-bottom: 32px;
+  }
+  .wl-words {
+    margin-top: 9vh;
+  }
+  .wl[data-step="hello"] .wl-words,
+  .wl[data-step="done"] .wl-words {
+    margin-top: 22vh;
+  }
+  .wl-words h1 {
+    font-size: 44px;
+  }
+  .wl-sheet {
+    align-self: start;
+    max-width: 520px;
+    max-height: none;
+    margin-top: 28px;
+  }
+}
+@media (forced-colors: active) {
+  .wl-sheet {
+    border: 1px solid CanvasText;
+  }
+}
+/* In a dialog, which is a sheet already. */
+.wl-bring > p {
+  margin-bottom: 10px;
+  color: var(--ink-2);
+}
+.wl-bring .sh-form-buttons {
+  margin-top: 10px;
+}
+
+/* Threads from T3 Code. The list scrolls, and the buttons under it stay. */
+.wl-t3s {
+  max-height: min(46vh, 440px);
+  margin: 0 -20px;
+  padding: 0 20px;
+  overflow-y: auto;
+  border-block: 1px solid var(--line);
+}
+.wl-t3 {
+  padding: 8px 0;
+}
+.wl-t3 + .wl-t3 {
+  border-top: 1px solid var(--line);
+}
+.wl-t3 ul .wl-choice {
+  padding-block: 7px;
+}
+.wl-t3 ul .wl-what {
+  font-weight: 400;
+}
+.wl-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wl-choice[data-off] {
+  color: var(--ink-3);
+}
+.wl-had {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.wl-every {
+  margin: 0 auto 0 -14px;
+}
+.wl-t3s + .sh-form-buttons {
+  margin-top: 16px;
+}

@@ -164,6 +164,57 @@ counts for one message.
 | Move to, File under      | The origin changes, with Undo                                                                       |
 | Start research from this | A research with the pages it was given, as they were read then. Nagi asks first and fetches nothing |
 | Make a Build task        | A new Build conversation with an unsent brief: question, findings, last answer and citations        |
+| "Start a research on …"  | A research of its own that Nagi looks things up for. You stay where you are                         |
+| "Start a build from …"   | A build of its own in Build, with the page or conversation you named. You stay where you are        |
+
+## Handing on
+
+A message can ask for a research or a build of its own: "start a research based on this
+page", "start a build from this conversation", or `/research`. The interface decides this
+from the words alone (`conversation/wish.ts`); no model is asked, and no model can start
+one. The line above the message box says what Send will do, in which project, and whether
+the page and the conversation go along. Each can be changed there, and **Just ask instead**
+sends an ordinary message. Nothing starts before Send.
+
+A build started this way is an ordinary build in a conversation of its own: in a copy, in a
+trusted project, asking before it does things.
+
+A research started this way has four steps (`handoff/inquiry.ts`):
+
+1. An Ask run without tools turns the message into two to four searches.
+2. Nagi asks the search engine from Settings, and DuckDuckGo's page without scripts when
+   that gives nothing.
+3. Nagi reads up to eight of the pages it found, at most two from one site, and keeps each
+   as a source.
+4. An Ask run without tools writes up what the pages say, with citations. That becomes a
+   page of the research's notebook.
+
+The search and the pages open in views of their own (`browser/lookup.rs`) in private mode, so
+they have none of your cookies or sign-ins and leave nothing in the history. They cannot
+download, open windows, show dialogs, ask for permissions or open local addresses, such as
+`localhost` or `192.168.0.1`. Only addresses that the search engine listed or that you wrote yourself are opened,
+never one that a page or a model names.
+
+How far each one is lives in `handoffs`. Stopping keeps what was read, and **Go on** begins at
+the step it stopped at. After a restart nothing goes on by itself.
+
+## Who is at work
+
+A button in the corner says who needs you, runs, stopped or finished, in every mode. It reads
+the same list of conversations as Build's sidebar, and is only there when it has something to
+say. In You Time it always is.
+
+## You Time
+
+You Time is browsing apart from any project. It opens the workspace that
+"Browse without a project" uses, so its tabs, history of pages and conversations are
+that workspace's and never a project's. The session remembers that it is on and
+which project it was started from (`youTime` in the session, `you-time.ts`).
+
+Runs belong to the core and not to the window's project, so they go on. Notices
+stay with the button in the corner instead of over the page. A live preview
+ends, as it does whenever its project is left. Opening Research, Build or a
+project ends You Time.
 
 ## The list of conversations
 
@@ -253,8 +304,8 @@ A build can hand work to **helpers** through the same bridge (`delegate`,
 `wait_for_helpers`, `read_helper`, `take_changes`). A helper is an ordinary run
 in its own copy, with its own permission questions, shown under the message that
 started it. Only Claude Code can lead helpers. Helpers cannot have helpers.
-Settings say how many builds and how many helpers run at once, from one to four
-and two of each at first. A message can ask for fewer helpers, not more. Three
+Settings say how many builds and how many helpers run at once, up to four builds,
+two at first, and up to five helpers. A message can ask for fewer helpers, not more. Three
 questions can run at once. The rest wait in line.
 
 | Agent       | Ask | Build | Lead helpers | Ask before edits |
@@ -308,7 +359,8 @@ as it will be sent. Asking makes the research, takes those texts in as its
 sources, begins its conversation and sends the question as an ordinary message.
 If any part of that fails before the message, what was made is taken back and the
 question stays in its field. The assistant has no tools there, so it answers from
-what was added and does not search the web.
+what was added. With **Search the web** pressed, Nagi looks the question up first,
+as described under Handing on.
 
 The pictures of notebooks on the home come from one command,
 `notebook_previews`, which reads the first characters of the page changed last in
@@ -330,6 +382,59 @@ Brave's `adblock` crate. A small MIT list ships with the program. Fuller lists
 are fetched later from their official addresses. The page's own main document
 is never blocked. The address field shows a quiet shield with the count for
 this page.
+
+## New versions
+
+`update.rs` uses Tauri's updater with `latest.json` from the newest GitHub
+release. The public half of the signing key is in `tauri.conf.json`. A release is
+built with `src-tauri/tauri.release.json`, which signs the installer with the
+private half; ordinary builds and CI have no key and need none. Before the
+installer runs, the interface saves everything and the core closes its agents,
+pages and database as on a normal exit. A copy with its own data folder
+(`NAGI_DATA_DIR`) never asks, so a test cannot replace the installed program.
+
+A release carries two installers. The plain one of Tauri has the version in its name;
+`latest.json` points to it, and updates use it. `nagi-setup.exe` is what people download,
+and the website's button always finds it.
+
+## The installer
+
+`setup/` is `nagi-setup.exe`: a small program of its own that needs neither WebView2 nor
+Visual C++. It carries the plain installer whole, runs it without a window (`/S`) and
+watches the size of the file being written, so there is one way of installing and not two.
+Given any argument, it only passes that on. When it is done it opens Nagi and fades once
+Nagi's window is there. Nagi then shows its welcome, because a new profile has none behind
+it.
+
+The sea is `src/sea.hlsl`, after the website's shader, painted by Direct3D. The colours in
+`src/colours.rs` are written by `node setup/art/colours.mjs` from the app's own sky and end
+in the dawn that the welcome opens with. Under each painted button lies a real one of
+Windows, too faint to see, for the keyboard and for screen readers. `tests/setup/install.ps1`
+presses it that way.
+
+## The first start
+
+`features/welcome/` is shown until `welcomed` is set, which a profile with projects from
+before counts as. `bring.rs` finds other browsers by their profiles and copies bookmarks and
+history out of a private copy of their files. It never opens their passwords or cookies.
+`passwords.rs` fetches the chosen manager's extension from the Chrome Web Store, checks the
+store's signature and the extension's id (`passwords/crx.rs`), and loads it into the
+WebView2 profile of the tabs. No other extension can be added.
+
+`bring/t3.rs` brings threads over from T3 Code, from **Settings**, **General**. T3 Code may be
+running, so its database is opened read-only and in place, and with nothing written beside it
+when T3 Code is closed. Names of tables or columns that it does not know end it with a
+sentence, before anything is saved. A message and its answer become one finished run in mode
+`ask`, which never claims a change in the project. `threads.brought_from` keeps the same thread
+from coming twice, and the project of a folder that was not in Nagi is added without
+permission to run code.
+
+## The website
+
+`site/` is <https://suzu-titor.github.io/nagi/>, built with `pnpm build:site` and published
+by GitHub Actions when `main` changes. It imports the app's own sky code, fonts and
+pictures, so it changes with them. Only the sea (`site/shader.ts`) is its own. It loads
+nothing from other addresses and counts nobody.
 
 ## Storage
 

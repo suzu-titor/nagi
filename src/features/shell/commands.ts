@@ -9,6 +9,7 @@ import { addAnApp, apps, openApp, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { conversation, openThread } from "../conversation";
+import { managerName, openManager } from "../passwords/manager";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
@@ -23,6 +24,7 @@ import { tabTitle } from "./tab-title";
 import { TOOLS } from "./tools";
 import { arrangement, closeTool, openTool, setNarrowPane, setPanelOpen, showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
+import { inYouTime, toggleYouTime } from "./you-time";
 
 type Source = (shell: ShellController) => Command[];
 
@@ -159,6 +161,12 @@ const appCommands: Source = (shell) => [
   ...LAYOUTS.filter((l) => l.value !== session.layout).map((l) =>
     action(l.value, `Switch to ${l.label}`, () => goToLayout(l.value), { icon: l.icon }),
   ),
+  action(
+    "you-time",
+    inYouTime() ? "Leave You Time" : "You Time",
+    () => void toggleYouTime(shell.actions),
+    { icon: "calm" },
+  ),
   action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
     icon: "rail",
     keys: shell.building() || arrangement().compact ? keysOf("rail") : undefined,
@@ -171,6 +179,13 @@ const appCommands: Source = (shell) => [
     icon: "history",
     keys: keysOf("history"),
   }),
+  action("bookmarks", "Open bookmarks", () => openSettings("general", "bookmarks"), {
+    icon: "star",
+    keys: keysOf("bookmarks"),
+  }),
+  ...(managerName()
+    ? [action("passwords", `Open ${managerName()}`, openManager, { icon: "lock" })]
+    : []),
   action("downloads", "Show downloads", () => openSettings("general", "downloads"), {
     icon: "download",
   }),

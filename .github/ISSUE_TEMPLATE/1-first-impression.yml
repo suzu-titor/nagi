@@ -1,0 +1,25 @@
+name: First impression
+description: You tried Nagi for a few minutes. What was it like?
+title: "First impression: "
+body:
+  - type: markdown
+    attributes:
+      value: Short answers are fine, and so is "I closed it after a minute".
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where did you get stuck, or what confused you?
+    validations:
+      required: true
+  - type: textarea
+    id: liked
+    attributes:
+      label: What would you miss if it were gone?
+  - type: textarea
+    id: missing
+    attributes:
+      label: What keeps you from using it every day?
+  - type: input
+    id: before
+    attributes:
+      label: Which browser do you use now?

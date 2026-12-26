@@ -1,6 +1,6 @@
 [package]
 name = "nagi"
-version = "0.4.0"
+version = "0.7.0"
 description = "A quiet, local-first desktop workspace for people who build things"
 edition = "2021"
 rust-version = "1.92"
@@ -32,6 +32,11 @@ pdf-extract = "0.12"
 # Default features include `single-thread`, which makes the engine unusable
 # from Tauri's worker threads. Keep the rest.
 adblock = { version = "0.14", default-features = false, features = ["css-validation", "embedded-domain-resolver", "full-regex-handling"] }
+# The same client the updater uses. It fetches a password manager when one is chosen.
+png = "0.18"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
@@ -43,6 +48,7 @@ windows = { version = "0.62", features = [
   "Win32_Graphics_Gdi",
   "Win32_Networking_WinHttp",
   "Win32_Security",
+  "Win32_Security_Cryptography",
   "Win32_System_Com",
   "Win32_System_JobObjects",
   "Win32_System_LibraryLoader",
@@ -76,6 +82,7 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.whisper-rs-sys]
 opt-level = 3
+debug-assertions = false
 
 [profile.release]
 codegen-units = 4

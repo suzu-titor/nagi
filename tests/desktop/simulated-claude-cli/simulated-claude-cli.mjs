@@ -255,6 +255,13 @@ async function answer() {
     return;
   }
   if (await commonPaths()) return;
+  if (request.includes("only plan the searches")) {
+    say("**Crossing the sill in a storm**");
+    say("I look for what moves the water besides the moon.");
+    say("- Search: harbour sill low water\n- Search: storm surge harbour");
+    record({ event: "answered", cited: [] });
+    return finish("done");
+  }
   const cited = passages().slice(-40);
   say(`${SAYS} I contact no provider. This reply is scripted for a test.`);
   if (wants("slow")) {

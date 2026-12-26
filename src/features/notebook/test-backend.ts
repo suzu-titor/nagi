@@ -1,8 +1,10 @@
 /** A small stand-in for the native side, for tests only. */
 import { cleanup, configure } from "@solidjs/testing-library";
 import { afterEach, vi } from "vitest";
-import type { AgentRun, Note, Notebook, PageSource, Workspace } from "../../lib/contracts";
+import type { AgentRun, Note, Notebook, PageSource, Props, Workspace } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
+import { PAGE_LINK } from "./cite";
+import { tagsIn } from "./tags";
 
 export const project = (id: string): Workspace => ({
   id,
@@ -31,6 +33,9 @@ export const notebook = (id: string, workspaceId = "w1", title = id): Notebook =
   favorite: false,
   createdAt: 1,
   updatedAt: 1,
+  fields: [],
+  arrangement: {},
+  daily: false,
 });
 export const page = (id: string, body: string, patch: Partial<Note> = {}): Note => ({
   id,
@@ -51,6 +56,9 @@ export function backend(books: Notebook[], notes: Note[]) {
   const failing = new Set<string>();
   const refusing = new Map<string, AppError>();
   const holds = new Map<string, { when: "before" | "after"; until: Promise<void> }>();
+  const props = new Map<string, Props>();
+  const templates = new Set<string>();
+  const days = new Map<string, string>();
   const calls: { command: string; args: Record<string, unknown> }[] = [];
   let serial = 0;
   let threads = 0;
@@ -116,6 +124,67 @@ export function backend(books: Notebook[], notes: Note[]) {
       deleted.delete(a.id);
       return theNote(a.id);
     },
+    note_cards: (a) =>
+      notes
+        .filter((n) => n.workspaceId === a.workspaceId && !deleted.has(n.id))
+        .map((n) => ({
+          ...{ id: n.id, notebookId: n.notebookId, title: n.title, position: n.position },
+          ...{ createdAt: n.createdAt, updatedAt: n.updatedAt },
+          tags: tagsIn(n.body).map((t) => t.name),
+          links: [...n.body.matchAll(PAGE_LINK)].map((m) => m[2]),
+          props: props.get(n.id) ?? {},
+          template: templates.has(n.id),
+          day: days.get(n.id) ?? null,
+          tasks: [
+            [...n.body.matchAll(/^\s*[-*+] \[x\] /gim)].length,
+            [...n.body.matchAll(/^\s*[-*+] \[[ x]\] /gim)].length,
+          ],
+        })),
+    note_mentions: (a) =>
+      notes.flatMap((n) => {
+        if (n.id === a.id || deleted.has(n.id)) return [];
+        const { title } = theNote(a.id);
+        const link = [...n.body.matchAll(PAGE_LINK)].find((m) => m[2] === a.id);
+        const at = link ? link.index : title ? n.body.indexOf(title) : -1;
+        if (at < 0) return [];
+        const text = link?.[0] ?? title;
+        const passage = n.body.split("\n").find((l) => l.includes(text)) ?? "";
+        const { id: noteId, notebookId } = n;
+        return [{ noteId, notebookId, title: n.title, passage, linked: !!link, at, text }];
+      }),
+    note_set_prop: (a) => {
+      const { [a.fieldId]: _, ...rest } = props.get(a.id) ?? {};
+      const next = a.value === null ? rest : { ...rest, [a.fieldId]: a.value };
+      props.set(a.id, next);
+      return next;
+    },
+    note_set_template: (a) => {
+      if (a.template) templates.add(a.id);
+      else templates.delete(a.id);
+      return null;
+    },
+    note_daily: (a) => {
+      const there = notes.find((n) => days.get(n.id) === a.day && !deleted.has(n.id));
+      if (there) return there;
+      let book = books.find((b) => b.daily && b.workspaceId === a.workspaceId);
+      if (!book) {
+        book = { ...notebook("daily", a.workspaceId, "Daily pages"), daily: true };
+        books.push(book);
+      }
+      serial += 1;
+      const { workspaceId, title } = a;
+      const made = page(`day-${serial}`, a.body, { workspaceId, title, notebookId: book.id });
+      days.set(made.id, a.day);
+      notes.push(made);
+      return made;
+    },
+    notebook_set_fields: (a) =>
+      Object.assign(books.find((b) => b.id === a.id) ?? {}, { fields: a.fields }),
+    notebook_set_arrangement: (a) =>
+      Object.assign(books.find((b) => b.id === a.id) ?? {}, { arrangement: a.arrangement }),
+    note_import: () => ({
+      ...{ pages: 2, notebooks: 1, links: 1, files: 0, leftOut: [], notebookId: null },
+    }),
     agent_providers: () => [
       {
         id: "claude",
@@ -152,6 +221,7 @@ export function backend(books: Notebook[], notes: Note[]) {
       draft: { text: "", attachments: [], mode: "ask", provider: null, model: null, left: [] },
       runs: runs.filter((r) => threadOf(r) === a.threadId),
       helpers: [],
+      broughtFrom: null,
       copiedFrom: null,
     }),
     ask_start: (a) => {

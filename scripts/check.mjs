@@ -2,7 +2,7 @@
 // after another because they share a build folder and need a lot of memory.
 import { spawn } from "node:child_process";
 
-const cargo = ["--manifest-path", "src-tauri/Cargo.toml"];
+const PROJECTS = ["src-tauri", "setup"];
 const run = (name, command, args) =>
   new Promise((resolve) => {
     const started = Date.now();
@@ -19,11 +19,21 @@ const run = (name, command, args) =>
     });
   });
 
-const rust = async () => [
-  await run("rust format", "cargo", ["fmt", ...cargo, "--check"]),
-  await run("clippy", "cargo", ["clippy", ...cargo, "--all-targets", "--", "-D", "warnings"]),
-  await run("rust tests", "cargo", ["test", ...cargo]),
-];
+const rust = async () => {
+  const done = [];
+  for (const project of PROJECTS) {
+    const cargo = ["--manifest-path", `${project}/Cargo.toml`];
+    done.push(
+      await run(`${project} format`, "cargo", ["fmt", ...cargo, "--check"]),
+      await run(`${project} clippy`, "cargo", [
+        ...["clippy", ...cargo, "--all-targets", "--all-features"],
+        ...["--", "-D", "warnings"],
+      ]),
+      await run(`${project} tests`, "cargo", ["test", ...cargo]),
+    );
+  }
+  return done;
+};
 const results = await Promise.all([
   run("lint", "pnpm", ["lint"]),
   run("types", "pnpm", ["typecheck"]),

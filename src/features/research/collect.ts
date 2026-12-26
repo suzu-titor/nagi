@@ -31,6 +31,8 @@ import {
 /** A page may show its frame before its text, so little text is read once more. */
 const LITTLE = 200;
 const LOAD_LIMIT = 25_000;
+/** After this, a page is read even while pictures or adverts are still arriving. */
+const SLOW = 6_000;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export const many = (n: number, one: string, more = `${one}s`) =>
@@ -212,7 +214,9 @@ export async function openLive(url: string): Promise<string | null> {
 
 /** Waits for a page that was just opened, and reads it once its text is there. */
 export async function readLoaded(workspaceId: string, tabId: string): Promise<PageCapture> {
-  const end = Date.now() + LOAD_LIMIT;
+  const start = Date.now();
+  const end = start + LOAD_LIMIT;
+  let before = 0;
   let best: PageCapture | null = null;
   let last: unknown = new AppError("unavailable", "");
   for (let tries = 0; Date.now() < end && tries < 4; ) {
@@ -221,12 +225,16 @@ export async function readLoaded(workspaceId: string, tabId: string): Promise<Pa
     }
     const page = runtime[tabId];
     if (page?.error) throw new AppError("unavailable", "");
-    if (page?.live && !page.loading) {
-      tries += 1;
+    const loading = page?.loading;
+    if (page?.live && (!loading || Date.now() - start > SLOW)) {
+      if (!loading) tries += 1;
       try {
         const now = await read(workspaceId, tabId, "page");
         if (now && now.characters >= (best?.characters ?? 0)) best = now;
-        if (now && now.characters >= LITTLE) return now;
+        // Of a page still loading, only text that has stopped growing is all of it.
+        const whole = !loading || now?.characters === before;
+        if (now && now.characters >= LITTLE && whole) return now;
+        before = now?.characters ?? 0;
       } catch (cause) {
         last = cause;
       }

@@ -1,0 +1,165 @@
+/*
+ * Work that was handed on. Its pages are what there is to watch, so they are drawn like the
+ * tabs they could be: a site's mark and a title that comes into focus once it was read.
+ */
+.ho-card {
+  margin: 14px calc(-1 * var(--hang, 14px)) 0;
+  padding: 14px var(--hang, 14px);
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
+  background: var(--track);
+}
+.ho-card > header {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+}
+.ho-card > header > .cv-glyph {
+  flex: none;
+  margin-top: 2px;
+}
+.ho-card h3 {
+  margin: 0;
+  font-size: var(--text-m);
+  font-weight: 600;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+.ho-card header p,
+.ho-part header p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.ho-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ho-card > .ho-do {
+  margin-top: 12px;
+}
+.ho-searches,
+.ho-pages {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ho-searches li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+  color: var(--ink-3);
+  transition: color 0.3s var(--ease, ease);
+}
+.ho-searches li[data-found] {
+  color: var(--ink-2);
+}
+.ho-searches q {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ho-searches small,
+.ho-pages small {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.ho-page {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  border-radius: var(--radius-s);
+  corner-shape: var(--curve);
+  text-align: left;
+}
+.ho-page > :first-child {
+  flex: none;
+}
+.ho-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ho-page small {
+  flex: none;
+  max-width: 60%;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ho-pages li {
+  animation: ho-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.ho-pages li .ho-title,
+.ho-pages li .ho-page > :first-child {
+  transition: opacity 0.35s ease;
+}
+.ho-pages li[data-state="reading"] :is(.ho-title, .ho-page > :first-child) {
+  opacity: 0.5;
+}
+.ho-pages li[data-state="failed"] :is(.ho-title, .ho-page > :first-child) {
+  opacity: 0.45;
+}
+button.ho-page {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 0 8px;
+}
+button.ho-page:hover {
+  background: var(--hover);
+}
+button.ho-page:active {
+  background: var(--press);
+}
+@keyframes ho-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* In Research */
+.ho-part {
+  min-width: 0;
+  margin: 0;
+}
+.ho-part > header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+}
+.ho-part > header > .cv-glyph {
+  align-self: start;
+  margin-top: 8px;
+}
+.ho-part header p {
+  line-height: 32px;
+}
+.ho-more {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+}
+.ho-more:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
+.ho-part > header > .ho-do {
+  align-self: start;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ho-pages li {
+    animation: none;
+  }
+}

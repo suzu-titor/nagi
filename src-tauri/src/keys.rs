@@ -14,6 +14,7 @@ pub const DEFAULTS: &[&str] = &[
     "ctrl+r",
     "f5",
     "ctrl+h",
+    "ctrl+shift+o",
     "ctrl+t",
     "ctrl+w",
     "ctrl+shift+t",

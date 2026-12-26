@@ -1,6 +1,6 @@
 import { createMemo, createSignal } from "solid-js";
 import { runtime, saveSession, session, setSession, tabs, workspace } from "../../lib/app-state";
-import type { Shortcut } from "../../lib/contracts";
+import type { Shortcut, Workspace } from "../../lib/contracts";
 import { movedOn } from "../../ui";
 import { focusComposer, newThread, takePrepared } from "../conversation";
 import { attempt, bookmarks, patchPanels, pickFolder, refreshBookmarks } from "./data";
@@ -29,7 +29,7 @@ import { isBrowsing } from "./workspaces";
 /** What both arrangements of the shell do with tabs, pages and projects. */
 export function createShell(props: { actions: ShellActions; onSettings: () => void }) {
   const [palette, setPalette] = createSignal(false);
-  const [trusting, setTrusting] = createSignal(false);
+  const [trusting, setTrusting] = createSignal<Workspace | null>(null);
 
   const building = () => session.layout === "build";
   const panels = () => session.panels[session.layout];
@@ -187,8 +187,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     palette,
     setPalette,
     trusting,
-    askTrust: () => setTrusting(true),
-    closeTrust: () => setTrusting(false),
+    askTrust: () => setTrusting(workspace()),
+    closeTrust: () => setTrusting(null),
     building,
     panels,
     sorted,
@@ -218,7 +218,7 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     askAfter,
     newTalk,
     /** What the page can be asked for, from the palette, its menu and the conversation. */
-    page: createPageActions({ actions: () => props.actions, askNagi }),
+    page: createPageActions({ actions: () => props.actions, askNagi, trust: setTrusting }),
     /** For something that is already prepared. Without a project it asks for one first. */
     continueInBuild: () =>
       isBrowsing(workspace()) ? askProjectForBuild(takePrepared()) : goToBuild(focusComposer),

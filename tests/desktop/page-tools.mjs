@@ -142,22 +142,27 @@ part("page-tools", async ({ run, ui, step }) => {
       await ui.address().press("Enter");
       await until(async () => (await tabs()).some((t) => t.url.endsWith(".pdf")), "the PDF");
       await ui.button("Reload").waitFor();
-      await sleep(1_500);
+      // Asked before its reader is open, which must not spoil the search that comes after.
       await page().keyboard.press("Control+f");
       await field().fill("tide");
-      // Its reader may still be opening the file. Enter looks again.
-      const found = page().getByText(/^\d of 3$/);
+      // Enter looks again.
+      const count = page().locator(".browser-find-count");
+      const heard = [];
       await until(
         async () => {
-          if (await found.count()) return true;
           await sleep(1_500);
-          if (await found.count()) return true;
+          heard.push(await count.innerText());
+          if (/^\d of 3$/.test(heard.at(-1))) return true;
           await field().press("Enter");
           return false;
         },
         "the words in the PDF",
         30_000,
-      );
+      ).catch((error) => {
+        throw new Error(
+          `${error.message}. It said: ${heard.map((h) => h || "nothing").join(", ")}`,
+        );
+      });
       await field().press("Escape");
     });
 

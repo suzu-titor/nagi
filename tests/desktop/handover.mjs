@@ -1,0 +1,195 @@
+// A research and a build started by a message in Browse: what Send says it does, the searches
+// and pages of the research, its report with sources, and a build in its own conversation.
+// The assistant is SIMULATED, and the search engine and the pages are on this computer.
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { until } from "./app.mjs";
+import { part } from "./part.mjs";
+import { noProblems } from "./ui.mjs";
+
+const LONG =
+  "The sill stands dry for two hours on either side of low water, and longer when the wind blows from the land. ";
+
+/** A search engine and what it finds. Every page says which cookies it was sent. */
+async function web() {
+  const seen = [];
+  const server = createServer((request, response) => {
+    const url = new URL(request.url, "http://127.0.0.1");
+    seen.push({ path: url.pathname, q: url.searchParams.get("q"), cookie: request.headers.cookie });
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    if (url.pathname === "/find") {
+      const links = ["sill", "wind", "empty", "asks"].map(
+        (p) => `<li><h3><a href="/${p}">What the harbour says about the ${p}</a></h3></li>`,
+      );
+      return response.end(
+        `<title>Find</title><a href="/find?q=more">More results of this kind</a><ol>${links.join("")}</ol>`,
+      );
+    }
+    if (url.pathname === "/signed-in") {
+      response.setHeader("set-cookie", "person=known; Path=/");
+      return response.end("<title>Signed in</title><p>You are signed in here.</p>");
+    }
+    if (url.pathname === "/empty") return response.end("<title>Empty</title><p>Nothing.</p>");
+    const asks =
+      url.pathname === "/asks"
+        ? "<script>alert('Stay'); location.hash = 'x'; open('/popup')</script>"
+        : "";
+    response.end(
+      `<title>About the ${url.pathname.slice(1)}</title><h1>About the ${url.pathname.slice(1)}</h1>${`<p>${LONG.repeat(3)}</p>`.repeat(3)}${asks}`,
+    );
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  return { at: `http://127.0.0.1:${server.address().port}`, seen, close: () => server.close() };
+}
+
+part("handover", async ({ run, docs, ui, step }) => {
+  const page = () => ui.page();
+  const engine = await web();
+  const line = () => ui.composer().getByRole("group", { name: "What Send does" });
+  const card = (kind) => page().getByRole("region", { name: new RegExp(`^${kind}: `) });
+  const all = () => run.app.invoke("handoff_list");
+  const ended = (at) =>
+    until(
+      async () => {
+        const item = (await all())[at];
+        return item && item.state !== "working" && item;
+      },
+      "the work to end",
+      60_000,
+    );
+  let project;
+
+  await step("a message that asks for a research says so before it is sent", async () => {
+    await run.start();
+    project = await ui.openSample();
+    const settings = await run.app.invoke("settings_load");
+    await run.app.invoke("settings_save", {
+      settings: { ...settings, searchUrl: `${engine.at}/find?q=%s` },
+    });
+    await page().reload();
+    await page().waitForSelector(".gr");
+    await ui.openProject(project.name);
+    await ui.go(`${engine.at}/signed-in`);
+    await ui.go(docs.ferry);
+    await ui.showConversation();
+    await ui.box().fill("what is research");
+    assert.equal(await line().count(), 0);
+    await ui.box().fill("start a resaerch based off this website");
+    await line().getByText("Send starts a research").waitFor();
+    await ui.pageAdded().waitFor();
+    await run.shot("before it is sent");
+  });
+
+  await step("it searches, reads what it finds without any sign-in, and writes it up", async () => {
+    await ui.send().click();
+    await card("Research").waitFor();
+    assert.equal(await ui.box().inputValue(), "");
+    await run.shot("on its way");
+    const done = await ended(0);
+    assert.equal(done.state, "done", JSON.stringify(done.detail));
+    assert.deepEqual(
+      done.detail.searches.map((s) => [s.words, s.found]),
+      [
+        ["harbour sill low water", 4],
+        ["storm surge harbour", 4],
+      ],
+    );
+    const states = Object.fromEntries(
+      done.detail.pages.map((p) => [new URL(p.url).pathname, p.state]),
+    );
+    // Both searches found the same pages, and one site gives two at most.
+    assert.deepEqual(states, { "/sill": "kept", "/wind": "kept" });
+    const read = engine.seen.filter((s) => ["/find", "/sill", "/wind"].includes(s.path));
+    assert.ok(read.length >= 4);
+    assert.ok(
+      read.every((s) => s.cookie === undefined),
+      "a sign-in went along",
+    );
+    await card("Research").getByText("Written up from 2 pages").waitFor();
+    // Nothing of it was put among the person's tabs.
+    const tabs = await run.app.invoke("tab_list", { workspaceId: project.id });
+    assert.ok(tabs.every((t) => !/\/(?:sill|wind|find)/.test(t.url)));
+    await run.shot("written up");
+  });
+
+  await step("Research has its sources, its conversation and the page it wrote", async () => {
+    await ui.button("Open in Research", card("Research")).click();
+    await page()
+      .getByRole("heading", { name: "Crossing the sill in a storm", level: 1 })
+      .first()
+      .waitFor();
+    const [research] = await run.app.invoke("research_list", { workspaceId: project.id });
+    const within = { workspaceId: project.id, researchId: research.id };
+    const sources = await run.app.invoke("research_source_list", within);
+    assert.equal(sources.length, 3);
+    assert.ok(sources.every((s) => s.characters > 0));
+    const [note] = await run.app.invoke("note_list", {
+      ...{ workspaceId: project.id, notebookId: research.notebookId },
+    });
+    assert.equal(note.title, "Crossing the sill in a storm");
+    assert.ok(note.sources.length > 0, "the report cites nothing");
+    const overview = page().getByRole("region", { name: "Overview" });
+    await overview.getByText("Written up from 2 pages").waitFor();
+    await ui.button("Show the searches", overview).click();
+    await overview.getByRole("list", { name: "Pages" }).getByText("About the sill").waitFor();
+    await run.shot("in Research");
+    await ui.button("Look further", overview).click();
+    const again = await ended(1);
+    assert.equal(again.researchId, research.id);
+    assert.equal(again.state, "done", JSON.stringify(again.detail));
+  });
+
+  await step("a build started from the conversation works in Build, and asks first", async () => {
+    // Nagi's own sample is trusted from the start. A folder of the person's is not.
+    await run.app.invoke("workspace_set_trusted", { id: project.id, trusted: false });
+    await page().reload();
+    await page().waitForSelector(".sh, .gr");
+    if (await page().locator(".gr").isVisible()) await ui.openProject(project.name);
+    await ui.layout("Browse").click();
+    await ui.showConversation();
+    await ui.newConversation();
+    await ui.say("When is low water?");
+    await ui.lastRun(project.id);
+    await ui.box().fill("start a build sesh based off the convo");
+    await line().getByText("Send starts a build").waitFor();
+    assert.equal(
+      await line().getByRole("button", { name: "This conversation" }).getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.ok(await ui.send().isDisabled(), "it would build in a project that is not trusted");
+    await ui.button("Review and trust…").click();
+    await ui.button("Trust project").click();
+    await until(async () => await ui.send().isEnabled(), "Send to be ready");
+    await ui.send().click();
+    await card("Build")
+      .getByText(/waits for your answer/)
+      .waitFor();
+    const item = (await all()).at(-1);
+    assert.equal(item.kind, "build");
+    const { runs, thread } = await run.app.invoke("thread_open", {
+      ...{ workspaceId: project.id, threadId: item.threadId },
+    });
+    assert.equal(thread.origin, "build");
+    assert.match(await ui.prompt(runs[0]), /When is low water\?/);
+    await run.shot("a build waits");
+    await ui.button("Open in Build", card("Build")).click();
+    await ui.ask().first().waitFor();
+    await ui.box("Build").waitFor();
+    await run.shot("in Build");
+  });
+
+  await step(
+    "after a restart it says what was cut off, and nothing goes on by itself",
+    async () => {
+      assert.equal(await run.close(), 0);
+      await run.start();
+      await page().waitForSelector(".sh, .gr");
+      const left = await all();
+      assert.equal(left.at(-1).state, "stopped");
+      assert.equal(left[0].state, "done");
+    },
+  );
+
+  await step("nothing went wrong on the way", () => noProblems(run));
+  engine.close();
+});

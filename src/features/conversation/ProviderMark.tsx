@@ -10,11 +10,13 @@ const MARKS: Record<AgentProvider["id"], string> = {
   grok: "M12.2 5.2A5 5 0 1 0 12.8 9.4M5.2 10.8l7.6-7.6",
   kimi: "M12.6 9.6A5.2 5.2 0 1 1 6.4 3.4a4.2 4.2 0 0 0 6.2 6.2z",
 };
+/** One that Nagi cannot ask, in a conversation from another program. */
+const OTHER = "M8 3.4a4.6 4.6 0 1 0 0 9.2 4.6 4.6 0 0 0 0-9.2z";
 
 export function ProviderMark(props: { id: AgentProvider["id"] }) {
   return (
     <svg class="cv-mark" viewBox="0 0 16 16" aria-hidden="true">
-      <path d={MARKS[props.id]} />
+      <path d={MARKS[props.id] ?? OTHER} />
     </svg>
   );
 }

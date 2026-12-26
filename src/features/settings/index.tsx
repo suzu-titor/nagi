@@ -10,6 +10,7 @@ import { followPermissions, PermissionPrompt } from "./PermissionPrompt";
 import { SettingsScreen } from "./Screen";
 import { followLinks, type Opener, openLink } from "./startup";
 import { closeSettings, openSettings } from "./state";
+import { useUpdates } from "./updates";
 
 export { DownloadsButton } from "./downloads/DownloadsButton";
 export { freshStart, type Opener, startUp } from "./startup";
@@ -27,12 +28,20 @@ export function SettingsLayers(props: { actions: Opener }) {
           openSettings(undefined, undefined, fromPage ? (focusedTabId() ?? undefined) : undefined),
         history: ({ fromPage }) =>
           openSettings("privacy", "history", fromPage ? (focusedTabId() ?? undefined) : undefined),
+        bookmarks: ({ fromPage }) =>
+          openSettings(
+            "general",
+            "bookmarks",
+            fromPage ? (focusedTabId() ?? undefined) : undefined,
+          ),
       }),
     ];
     onCleanup(() => {
       for (const stop of stops) stop();
     });
   });
+
+  useUpdates();
 
   // Pages hand over only the keys that do something, so the core learns each change.
   const combos = createMemo(() =>

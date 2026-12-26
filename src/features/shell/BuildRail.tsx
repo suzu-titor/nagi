@@ -33,8 +33,8 @@ import {
   FILTERS,
   filterName,
   needsYou,
-  PROVIDER,
   placeOf,
+  providerWord,
   type RailGroup,
   threadState,
 } from "./threads";
@@ -77,7 +77,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
     browsing() ? [...conversation.list, ...rail.threads] : rail.threads,
   );
   const words = (t: ThreadSummary) =>
-    t.provider ? `${PROVIDER[t.provider]} ${modelName(t.provider, t.model) ?? ""}` : "";
+    t.provider ? `${providerWord(t.provider)} ${modelName(t.provider, t.model) ?? ""}` : "";
   // Titles answer at once. What was written inside is asked for when the typing rests.
   const written = useWritten(search);
   const shown = createMemo(() =>

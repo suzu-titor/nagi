@@ -44,8 +44,7 @@ export const TIDES = "https://tides.example.com/predictions";
 export const SILL = "https://harbour.example.com/sill";
 export const NOTICE = "https://notices.example.com/today";
 
-type Entry = { thread: Thread; draft: ThreadDraft; runs: AgentRun[]; copiedFrom: CopiedFrom };
-type CopiedFrom = ThreadContent["copiedFrom"];
+type Entry = Omit<ThreadContent, "helpers">;
 type Args = Record<string, unknown> & { id: string; workspaceId: string; threadId: string };
 
 /** What the list says about it. */
@@ -144,7 +143,13 @@ class Core {
     const thread = { id: `thread-${this.made}`, workspaceId, title } as Thread;
     Object.assign(thread, { temporary: workspaceId === "browsing", parentThreadId: null, origin });
     thread.createdAt = 1;
-    const entry: Entry = { thread, draft: writing(), runs: [], copiedFrom: null };
+    const entry: Entry = {
+      thread,
+      draft: writing(),
+      runs: [],
+      broughtFrom: null,
+      copiedFrom: null,
+    };
     this.threads.push(entry);
     return entry;
   }

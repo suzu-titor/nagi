@@ -3,6 +3,7 @@ import { sidebarSide, type ToolbarItem } from "../../lib/prefs/frame";
 import { IconButton } from "../../ui";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { AddressField } from "./AddressField";
+import { BackgroundButton } from "./BackgroundButton";
 import type { ShellController } from "./controller";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
@@ -78,6 +79,7 @@ export function Toolbar(props: {
         onToggleBookmark={() => void props.shell.toggleBookmark()}
       />
       <div class="sh-tools" data-end>
+        <BackgroundButton actions={props.shell.actions} />
         <DownloadsButton />
         <Show when={!props.narrow && shown("split")}>
           <IconButton

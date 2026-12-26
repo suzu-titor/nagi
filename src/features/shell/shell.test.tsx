@@ -105,6 +105,7 @@ const content = (runs = [run()]) =>
     },
     runs,
     helpers: [],
+    broughtFrom: null,
     copiedFrom: null,
   }) as unknown as ThreadContent;
 

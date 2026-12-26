@@ -1,72 +1,23 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
-import type { DefaultBrowserStatus } from "../../lib/commands/system";
 import { call } from "../../lib/ipc";
 import { GENERAL } from "../../lib/prefs/use";
-import { Button, showToast } from "../../ui";
+import { Button, Dialog } from "../../ui";
 import { attempt, saveSection } from "../shell/data";
+import { BringDialog } from "../welcome/BringDialog";
+import { showWelcome } from "../welcome/state";
+import { T3Dialog } from "../welcome/T3Dialog";
+import { DefaultBrowser } from "./DefaultBrowser";
 import { Choice, Group, Row, Toggle } from "./parts";
 import { Sites } from "./Sites";
-import { openSettings } from "./state";
+import { closeSettings, openSettings } from "./state";
+import { doing, failed, installUpdate, lookForUpdate, percent, setUpdate, update } from "./updates";
 
 const STARTUP = [
   { value: "greeting", label: "Show the greeting" },
   { value: "resume", label: "Continue where you left off" },
 ] as const;
-
-/** Whether Windows opens links in Nagi. Only Windows can make it so, and the person asks it. */
-function DefaultBrowser() {
-  const [status, setStatus] = createSignal<DefaultBrowserStatus | null>(null);
-  const refresh = () =>
-    void call("default_browser_status")
-      .then(setStatus)
-      .catch(() => setStatus(null));
-  onMount(() => {
-    refresh();
-    // Back from Windows Settings, the answer may have changed.
-    addEventListener("focus", refresh);
-    onCleanup(() => removeEventListener("focus", refresh));
-  });
-
-  const choose = () =>
-    void attempt("Couldn't ask Windows", async () => {
-      setStatus(await call("default_browser_register"));
-      await call("default_browser_open_settings");
-      showToast("In Windows Settings, choose Nagi for HTTP and HTTPS.");
-    });
-  const leave = () =>
-    void attempt("Couldn't take Nagi off the list", async () => {
-      setStatus(await call("default_browser_unregister"));
-    });
-  const note = () => {
-    const now = status();
-    if (!now) return "Windows did not answer.";
-    if (now.isDefault) return "Nagi opens links from other programs.";
-    return now.registered
-      ? "Another browser is the default. Choose Nagi for HTTP and HTTPS in Windows Settings."
-      : "Links from other programs open in another browser.";
-  };
-
-  return (
-    <Row label="Default browser" also="windows links http https" note={note()}>
-      <Show when={status()}>
-        {(now) => (
-          <>
-            <Show when={now().registered}>
-              <Button kind="quiet" onClick={leave}>
-                Take off Windows' list
-              </Button>
-            </Show>
-            <Show when={!now().isDefault} fallback={<span class="se-state">Default</span>}>
-              <Button onClick={choose}>Make default</Button>
-            </Show>
-          </>
-        )}
-      </Show>
-    </Row>
-  );
-}
 
 function DownloadFolder() {
   const [fallback, setFallback] = createSignal("");
@@ -102,8 +53,96 @@ function DownloadFolder() {
   );
 }
 
+/** Which Nagi this is, and the way to the next one. */
+function Version() {
+  const [looked, setLooked] = createSignal(false);
+  const [asking, setAsking] = createSignal(false);
+  onMount(() => {
+    if (!update()) {
+      void call("update_status")
+        .then((now) => update() ?? setUpdate(now))
+        .catch(() => {});
+    }
+  });
+  const found = () => update()?.found ?? null;
+  const note = () => {
+    if (doing() === "asking") return "Asking GitHub…";
+    if (doing() === "fetching") return `Downloading, ${percent()}%`;
+    if (doing() === "installing") return "Closing Nagi to update it…";
+    const why = failed();
+    if (why) return why;
+    const next = found();
+    if (next) return `Nagi ${next.version} is out.`;
+    return looked() ? "This is the newest version." : undefined;
+  };
+  const look = async () => setLooked(await lookForUpdate());
+  return (
+    <>
+      <Row
+        label={`Nagi ${update()?.current ?? ""}`}
+        also="update version new release upgrade about"
+        note={<span role="status">{note()}</span>}
+      >
+        <Show
+          when={found()}
+          fallback={
+            <Button disabled={doing() !== null} onClick={() => void look()}>
+              Check now
+            </Button>
+          }
+        >
+          <Button kind="primary" disabled={doing() !== null} onClick={() => setAsking(true)}>
+            Update…
+          </Button>
+        </Show>
+      </Row>
+      <Dialog
+        open={asking()}
+        title={`Update to Nagi ${found()?.version ?? ""}?`}
+        onClose={() => setAsking(false)}
+        footer={
+          <>
+            <Button kind="quiet" onClick={() => setAsking(false)}>
+              Not now
+            </Button>
+            <Button
+              kind="primary"
+              autofocus
+              onClick={() => {
+                setAsking(false);
+                void installUpdate();
+              }}
+            >
+              Update and restart
+            </Button>
+          </>
+        }
+      >
+        <p>
+          Nagi downloads it, closes, and opens again. Your tabs and notes are kept. Agents that are
+          still working stop.
+        </p>
+        <Show when={found()?.notes}>
+          <h3 class="se-new">New in {found()?.version}</h3>
+          <p class="se-notes">{found()?.notes}</p>
+        </Show>
+      </Dialog>
+    </>
+  );
+}
+
 export function GeneralSettings() {
   const general = () => settings()?.general ?? GENERAL;
+  const [bringing, setBringing] = createSignal(false);
+  const [fetching, setFetching] = createSignal(false);
+  /** Only for someone who has T3 Code. */
+  const [t3, setT3] = createSignal(false);
+  onMount(
+    () =>
+      void call("bring_t3_here")
+        .then((here) => setT3(here === true))
+        .catch(() => {}),
+  );
   return (
     <>
       <Group title="Starting">
@@ -122,7 +161,46 @@ export function GeneralSettings() {
           set={(restoreTabs) => void saveSection("general", { restoreTabs })}
         />
         <DefaultBrowser />
+        <Row
+          label="The welcome"
+          note="The questions Nagi asked when you first opened it."
+          also="onboarding setup first start tour"
+        >
+          <Button
+            onClick={() => {
+              closeSettings();
+              showWelcome();
+            }}
+          >
+            Show it again
+          </Button>
+        </Row>
       </Group>
+      <Group title="Bookmarks">
+        <Row label="Your bookmarks" also="favourites favorites folders list">
+          <Button onClick={() => openSettings("general", "bookmarks")}>Show bookmarks</Button>
+        </Row>
+        <Row
+          label="From another browser"
+          note="Copies bookmarks and history from a browser on this computer, or bookmarks from a file."
+          also="import bookmarks history chrome firefox edge brave opera zen migrate html"
+        >
+          <Button onClick={() => setBringing(true)}>Bring over…</Button>
+        </Row>
+        <BringDialog open={bringing()} onClose={() => setBringing(false)} />
+      </Group>
+      <Show when={t3()}>
+        <Group title="Conversations">
+          <Row
+            label="From T3 Code"
+            note="Copies the threads you choose, to read or carry on with here."
+            also="import threads conversations history t3code migrate bring"
+          >
+            <Button onClick={() => setFetching(true)}>Choose threads…</Button>
+          </Row>
+          <T3Dialog open={fetching()} onClose={() => setFetching(false)} />
+        </Group>
+      </Show>
       <Group title="Downloads">
         <DownloadFolder />
         <Toggle
@@ -134,6 +212,16 @@ export function GeneralSettings() {
         <Row label="Downloaded files" also="downloads history list">
           <Button onClick={() => openSettings("general", "downloads")}>Show downloads</Button>
         </Row>
+      </Group>
+      <Group title="Updates">
+        <Version />
+        <Toggle
+          label="Look for new versions"
+          note="Asks GitHub once a day. Nothing is downloaded until you choose to update."
+          also="automatic update check"
+          on={general().updates}
+          set={(updates) => void saveSection("general", { updates })}
+        />
       </Group>
       <Group title="Pinned sites">
         <Sites

@@ -2,6 +2,7 @@
 // across them, get a cited summary into the notebook, compare, and hand it to Build.
 // The assistant is SIMULATED. Its answers say nothing about a real provider.
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
 import { until } from "./app.mjs";
 import { part } from "./part.mjs";
@@ -261,5 +262,28 @@ part("research", async ({ run, docs, ui, step }) => {
     assert.equal(run.agent("run").length, runs);
     await run.shot("brief in Build");
     noProblems(run);
+  });
+
+  await step("a page whose pictures never arrive is still read", async () => {
+    const server = createServer((req, res) => {
+      if (req.url === "/never.png") return;
+      const words = "The gate waits for slack water. ".repeat(20);
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(`<!doctype html><title>Slow gate</title><p>${words}</p><img src="/never.png">`);
+    });
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const at = `http://127.0.0.1:${server.address().port}/gate`;
+      await ui.layout("Research").click();
+      await add("Address…");
+      await page().getByLabel("Web address").fill(at);
+      await page().keyboard.press("Enter");
+      const slow = async () => (await sources()).find((s) => s.url === at && s.characters > 0);
+      const source = await until(slow, "the text of the slow page", 40_000);
+      assert.equal(source.title, "Slow gate");
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });

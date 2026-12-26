@@ -160,7 +160,7 @@ describe("commands typed with a slash", () => {
     await open();
     show();
     type("/");
-    expect(offered()).toEqual(["/build", "/plan", "/model", "/effort", "/new"]);
+    expect(offered()).toEqual(["/build", "/plan", "/research", "/model", "/effort", "/new"]);
     type("/bu");
     expect(offered()).toEqual(["/build"]);
     press("Enter");

@@ -32,6 +32,7 @@ import {
 } from "./features/build";
 import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
+import { loadHandoffs } from "./features/handoff/state";
 import {
   keepSelection,
   openPage,
@@ -46,6 +47,7 @@ import {
   bookmarks,
   CaptionButtons,
   type ConversationPaneProps,
+  endYouTime,
   Greeting,
   missedPassage,
   type NotebookPaneProps,
@@ -61,6 +63,7 @@ import {
 } from "./features/shell";
 import { prepareSky } from "./features/sky";
 import { useAppearance } from "./features/themes/appearance";
+import { askedAgain, Welcome, welcoming } from "./features/welcome";
 import {
   closeWorkspace,
   flushSession,
@@ -76,6 +79,7 @@ import {
   workspace,
 } from "./lib/app-state";
 import type { SelectionCapture } from "./lib/contracts";
+import { onFirstPicture } from "./lib/first-picture";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
 import { normalizeSettings } from "./lib/settings";
@@ -143,11 +147,14 @@ const actions: ShellActions = {
   },
   keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
   openWorkspace: async (target) => {
+    // Going to a project any other way ends You Time as well.
+    if (target.path !== null) endYouTime();
     await Promise.all([flushAll(), endPreview()]);
     await openWorkspace(target);
     await freshStart(actions);
   },
   closeWorkspace: async () => {
+    endYouTime();
     await Promise.all([flushAll(), endPreview()]);
     await closeWorkspace();
     setWorkspaces(await call("workspace_list"));
@@ -214,8 +221,14 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   );
   onRevealPage((url, tabId) => showPage(url, tabId, actions), missedPassage);
   showCitedInResearch();
+  createEffect(() => {
+    if (askedAgain() && workspace())
+      void attempt("Couldn't show the welcome", () => actions.closeWorkspace());
+  });
   onMount(async () => {
     onCleanup(attachContextMenu());
+    // What was started from conversations only adds to them, so nothing waits for it.
+    void loadHandoffs().catch(() => {});
     const stops = [
       attachBrowserEvents(),
       attachConversationEvents(),
@@ -253,8 +266,9 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
     await attempt("Couldn't pick up where you left off", () => startUp(actions));
     if (!workspace()) await prepareSky();
     setReady(true);
+    // The window opens on this picture.
+    onFirstPicture(() => void call("app_ready").catch(() => {}));
     requestAnimationFrame(() => {
-      void call("app_ready").catch(() => {});
       requestIdleCallback(() => {
         void Conversation.preload();
         void Notebook.preload();
@@ -267,7 +281,14 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
       <Show when={ready()}>
         <Show
           when={workspace()}
-          fallback={<Greeting actions={actions} onSettings={() => openSettings()} />}
+          fallback={
+            <Show
+              when={welcoming()}
+              fallback={<Greeting actions={actions} onSettings={() => openSettings()} />}
+            >
+              <Welcome actions={actions} />
+            </Show>
+          }
         >
           <Shell panes={panes()} actions={actions} onSettings={() => openSettings()} />
         </Show>

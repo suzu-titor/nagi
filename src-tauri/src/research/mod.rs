@@ -1,11 +1,13 @@
 //! Research projects: their reading list, highlights and links to a notebook
 //! and a conversation. Every query is scoped to a workspace, as for notes.
 //! Captured text is data. It is kept, searched and shown, never run.
+mod handoffs;
 mod highlights;
 mod home;
 mod projects;
 mod sources;
 
+pub use handoffs::*;
 pub use highlights::*;
 pub use home::*;
 pub use projects::*;

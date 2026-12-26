@@ -36,7 +36,7 @@ export const openTalkOf = (): Talk | null => conversation.open?.thread ?? null;
 const projectOf = (talk: Talk) =>
   [workspace(), ...workspaces()].find((w) => w?.id === talk.workspaceId) ?? undefined;
 /** Opens the project of a conversation when another one is open. */
-async function enterProject(talk: Talk, actions: Opens): Promise<void> {
+export async function enterProject(talk: Talk, actions: Opens): Promise<void> {
   if (talk.workspaceId === workspace()?.id) return;
   const target = projectOf(talk) ?? (await call("workspace_browsing"));
   if (target.id === talk.workspaceId) await actions.openWorkspace(target);

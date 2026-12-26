@@ -20,6 +20,7 @@ export type ShortcutId =
   | "back"
   | "forward"
   | "history"
+  | "bookmarks"
   | "find"
   | "findNext"
   | "findPrevious"
@@ -60,6 +61,7 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   action("forward", "Forward", "Pages", "alt+right"),
   action("reload", "Reload the page", "Pages", "ctrl+r", "f5"),
   action("history", "Open history", "Pages", "ctrl+h"),
+  action("bookmarks", "Open bookmarks", "Pages", "ctrl+shift+o"),
   action("find", "Find in page", "Pages", "ctrl+f"),
   action("findNext", "Next match", "Pages", "f3"),
   action("findPrevious", "Previous match", "Pages", "shift+f3"),
@@ -130,6 +132,7 @@ const TAKES_FOCUS = new Set<ShortcutId>([
   "dictate",
   "settings",
   "history",
+  "bookmarks",
   "find",
 ]);
 
