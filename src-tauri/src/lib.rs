@@ -428,20 +428,23 @@ pub fn run() {
             let _ = history::expire(&store, initial_prefs.privacy.history_days);
             let _ = research::stop_unfinished(&store);
             let launch_urls = prefs::parse_launch_urls(std::env::args());
-            let ui_browser_args = {
-                let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
-                let merged = prefs::browser_args_for_hw_accel(
-                    initial_prefs.performance.hardware_acceleration,
-                    existing.as_deref(),
+            let existing_env = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
+            let ui_browser_args = prefs::browser_args(
+                initial_prefs.performance.hardware_acceleration,
+                false,
+                existing_env.as_deref(),
+            );
+            let prefs_state =
+                prefs::PrefsState::new(initial_prefs, launch_urls, existing_env.as_deref());
+            if existing_env.is_some() {
+                // Keep test/user env flags while honoring GPU and SmartScreen startup choices.
+                std::env::set_var(
+                    "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+                    prefs_state.pages_browser_args(),
                 );
-                if let (Some(_), Some(ref args)) = (&existing, &merged) {
-                    // Keep test/user env flags while disabling GPU before any webview starts.
-                    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args);
-                }
-                merged
-            };
-            let keeper = initial_prefs.privacy.passwords;
-            app.manage(prefs::PrefsState::new(initial_prefs, launch_urls));
+            }
+            let keeper = prefs_state.get().privacy.passwords;
+            app.manage(prefs_state);
             let agents = agent::Agents::new(
                 app.state::<preview::Previews>().inner().clone(),
                 agent::tell_interface(app.handle().clone()),
@@ -485,21 +488,19 @@ pub fn run() {
                     }
                 });
             });
-            let mut ui_builder =
-                WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
-                    .data_directory(data.join("ui"))
-                    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-                    // Tauri's own file-drop handler swallows HTML drag and drop.
-                    .disable_drag_drop_handler()
-                    .auto_resize();
-            if let Some(ref args) = ui_browser_args {
-                ui_builder = ui_builder.additional_browser_args(args);
-            }
+            let ui_builder = WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
+                .data_directory(data.join("ui"))
+                .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+                // Tauri's own file-drop handler swallows HTML drag and drop.
+                .disable_drag_drop_handler()
+                .additional_browser_args(&ui_browser_args)
+                .auto_resize();
             let ui = window.add_child(
                 ui_builder,
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1280.0, 800.0),
             )?;
+            browser::disable_ui_reputation_check(&ui);
             app.manage(recover::Recovery::default());
             recover::watch(&ui)?;
             notices::allow(&ui)?;

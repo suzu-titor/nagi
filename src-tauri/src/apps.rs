@@ -293,7 +293,7 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
     let instance = apps.next.fetch_add(1, Ordering::Relaxed) + 1;
     let (title_app, title_id) = (app.clone(), id.to_owned());
     let (popup_app, popup_id) = (app.clone(), id.to_owned());
-    let mut builder = WebviewBuilder::new(
+    let builder = WebviewBuilder::new(
         label(id),
         WebviewUrl::External("about:blank".parse().expect("a fixed address")),
     )
@@ -301,6 +301,7 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
     .browser_extensions_enabled(true)
     .focused(false)
     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+    .additional_browser_args(&browser::pages_browser_args(app))
     .on_navigation(|u| web_url(u.as_str()).is_ok())
     .on_new_window(move |url, features| new_window(&popup_app, &popup_id, instance, url, features))
     .on_document_title_changed(move |_, title| {
@@ -310,9 +311,6 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
         }
         update(&title_app, &title_id, instance, |p| p.state.title = title);
     });
-    if let Some(args) = browser::hardware_acceleration_args(app) {
-        builder = builder.additional_browser_args(&args);
-    }
     let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
         builder,
         LogicalPosition::new(-100., -100.),

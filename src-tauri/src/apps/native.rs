@@ -270,6 +270,7 @@ pub(super) fn install(
         .try_state::<crate::prefs::PrefsState>()
         .map(|p| p.get().privacy.tracking)
         .unwrap_or_default();
+    let smart_screen = browser::smart_screen_active(app);
     let (app, id) = (app.clone(), id.to_owned());
     run(w, move |controller, core| unsafe {
         let mut token = 0;
@@ -282,6 +283,7 @@ pub(super) fn install(
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         core.Settings()?.SetIsZoomControlEnabled(true)?;
+        browser::apply_reputation_check(&core, smart_screen);
         crate::downloads::attach_download_handler(&core, app.clone())?;
         crate::shield::webview::attach(&core, app.clone(), id.clone())?;
         if muted {
@@ -395,14 +397,17 @@ pub(super) fn install(
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
                 if let Some(args) = args {
-                    let Some(error) = course.ends(&args)? else {
+                    let Some(outcome) = course.ends(&args)? else {
                         return Ok(());
                     };
                     update(&a, &i, instance, |p| {
                         p.state.loading = false;
-                        // A failed one has Nagi's own words to show instead.
-                        p.state.ready |= error.is_some();
-                        p.state.error = error;
+                        // A failed load or safety warning must come on screen at once.
+                        p.state.ready |= outcome.is_trouble();
+                        p.state.error = match outcome {
+                            browser::Outcome::Error(err) => Some(err),
+                            browser::Outcome::Warning | browser::Outcome::Ok { .. } => None,
+                        };
                     });
                 }
                 Ok(())
@@ -539,6 +544,7 @@ pub(super) fn install(
 /// page asks to. Its title follows the site, since it has no address bar.
 pub(super) fn install_popup(window: &WebviewWindow, app: &AppHandle) {
     let (handle, label) = (app.clone(), window.label().to_owned());
+    let smart_screen = browser::smart_screen_active(app);
     // Not waited for: this runs on the thread that would have to answer.
     let _ = window.with_webview(move |platform| unsafe {
         let Ok(core) = platform.controller().CoreWebView2() else {
@@ -549,6 +555,7 @@ pub(super) fn install_popup(window: &WebviewWindow, app: &AppHandle) {
             let _ = settings.SetIsWebMessageEnabled(false);
             let _ = settings.SetAreHostObjectsAllowed(false);
         }
+        browser::apply_reputation_check(&core, smart_screen);
         let _ = crate::downloads::attach_download_handler(&core, handle.clone());
         let _ = crate::shield::webview::attach(&core, handle.clone(), label.clone());
         if let Ok(wv18) = core.cast::<ICoreWebView2_18>() {

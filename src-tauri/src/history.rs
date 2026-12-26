@@ -86,6 +86,26 @@ pub fn update_title(store: &Store, raw_url: &str, title: &str) -> Result<()> {
     Ok(())
 }
 
+/// Removes a visit that was just recorded before SmartScreen replaced the page with a warning.
+/// Deletes the row only if that visit was the sole entry; otherwise decrements its visit count.
+pub fn undo_visit(store: &Store, raw_url: &str, visited_at: i64) -> Result<()> {
+    let Ok(url) = clean_history_url(raw_url) else {
+        return Ok(());
+    };
+    let conn = store.conn();
+    let deleted = conn.execute(
+        "DELETE FROM history WHERE url = ?1 AND visit_count <= 1 AND visited_at = ?2",
+        params![url, visited_at],
+    )?;
+    if deleted == 0 {
+        conn.execute(
+            "UPDATE history SET visit_count = visit_count - 1 WHERE url = ?1 AND visit_count > 1",
+            params![url],
+        )?;
+    }
+    Ok(())
+}
+
 /// Escapes user input into a safe FTS5 unicode61 prefix query.
 fn fts_prefix_query(query: &str) -> Option<String> {
     let tokens: Vec<String> = query
@@ -645,5 +665,21 @@ mod tests {
                 elapsed.as_millis()
             );
         }
+    }
+
+    #[test]
+    fn undo_visit_removes_sole_warning_entry_and_keeps_prior_visits() {
+        let store = Store::in_memory().unwrap();
+        record_visit(&store, "https://bad.invalid/malware", "", 1_000).unwrap();
+        undo_visit(&store, "https://bad.invalid/malware", 1_000).unwrap();
+        assert_eq!(list(&store, None, None, None, None, None).unwrap().total, 0);
+
+        // If the person had visited the site before, undoing a new visit keeps the earlier entry.
+        record_visit(&store, "https://bad.invalid/phish", "Phish", 1_000).unwrap();
+        record_visit(&store, "https://bad.invalid/phish", "", 2_000).unwrap();
+        undo_visit(&store, "https://bad.invalid/phish", 2_000).unwrap();
+        let page = list(&store, None, None, None, None, None).unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.entries[0].visit_count, 1);
     }
 }

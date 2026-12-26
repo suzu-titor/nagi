@@ -270,6 +270,25 @@ pub(super) fn set_memory_low_view(w: &Webview, low: bool) -> Result<()> {
     })
 }
 
+/// Tells WebView2 whether Microsoft SmartScreen should check pages and downloads.
+/// Every webview sharing a user data folder must agree, because any `true` enables it for all.
+pub(crate) unsafe fn apply_reputation_check(core: &ICoreWebView2, required: bool) {
+    if let Ok(settings8) = core
+        .Settings()
+        .and_then(|s| s.cast::<ICoreWebView2Settings8>())
+    {
+        let _ = settings8.SetIsReputationCheckingRequired(required);
+    }
+}
+
+/// The interface webview only loads local files, so it never needs SmartScreen checks.
+pub(crate) fn disable_ui_reputation_check(w: &Webview) {
+    let _ = dispatch(w, |_, core| unsafe {
+        apply_reputation_check(&core, false);
+        Ok(())
+    });
+}
+
 pub(super) fn install_profile_host(w: &Webview, app: &AppHandle) -> Result<()> {
     let browser = app.state::<Browser>();
     let dark = browser.dark.load(Ordering::Relaxed);
@@ -278,11 +297,13 @@ pub(super) fn install_profile_host(w: &Webview, app: &AppHandle) -> Result<()> {
         .try_state::<crate::prefs::PrefsState>()
         .map(|p| p.get())
         .unwrap_or_default();
+    let smart_screen = smart_screen_active(app);
     let app = app.clone();
     dispatch(w, move |_, core| unsafe {
         scheme(&core, dark)?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
+        apply_reputation_check(&core, smart_screen);
         if init_profile {
             crate::site::apply_tracking_on_core(&core, prefs.privacy.tracking);
             crate::passwords::apply(&core, &app);
@@ -394,7 +415,7 @@ fn call_cdp(
 /// The page itself, without its embedded frames.
 pub(super) struct MainFrame {
     id: String,
-    url: String,
+    pub url: String,
     pub pdf: bool,
 }
 pub(super) fn main_frame(w: &Webview, timeout: Duration) -> Result<MainFrame> {
@@ -670,6 +691,25 @@ enum Shown {
     Trouble,
 }
 
+/// What became of a completed navigation.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Outcome {
+    /// Normal page load (`loaded = true`), or an interrupted/empty/auth load that left the
+    /// previous page alone (`loaded = false`).
+    Ok { loaded: bool },
+    /// Browser safety interstitial (such as Microsoft SmartScreen). Keep the webview visible
+    /// so the user can interact with it, but do not treat it as the site.
+    Warning,
+    /// Network, DNS, or TLS failure: Nagi hides the webview and shows its own error card.
+    Error(Value),
+}
+
+impl Outcome {
+    pub(crate) fn is_trouble(&self) -> bool {
+        !matches!(self, Self::Ok { .. })
+    }
+}
+
 impl Course {
     pub(crate) unsafe fn follow(core: &ICoreWebView2) -> windows_core::Result<Self> {
         let course = Self::default();
@@ -704,16 +744,18 @@ impl Course {
         self.set_out(id);
         Ok(())
     }
-    /// Nothing when this is about a page that was left. Otherwise what to say, if anything:
-    /// a page that is there stays there, even if the rest of it never came.
+    /// Nothing when this is about a page that was left. Otherwise whether it loaded,
+    /// showed a browser warning interstitial, or failed with an error card.
     pub(crate) unsafe fn ends(
         &self,
         args: &ICoreWebView2NavigationCompletedEventArgs,
-    ) -> windows_core::Result<Option<Option<Value>>> {
-        let (mut id, mut status) = (0, COREWEBVIEW2_WEB_ERROR_STATUS::default());
+    ) -> windows_core::Result<Option<Outcome>> {
+        let (mut id, mut ok, mut status) =
+            (0, BOOL::default(), COREWEBVIEW2_WEB_ERROR_STATUS::default());
         args.NavigationId(&mut id)?;
+        args.IsSuccess(&mut ok)?;
         args.WebErrorStatus(&mut status)?;
-        Ok(self.outcome(id, status))
+        Ok(self.outcome(id, ok.as_bool(), status))
     }
     fn set_out(&self, id: u64) {
         self.0.set((id, Shown::Nothing));
@@ -723,11 +765,41 @@ impl Course {
             self.0.set((id, shown));
         }
     }
-    fn outcome(&self, id: u64, status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<Option<Value>> {
+    fn outcome(
+        &self,
+        id: u64,
+        is_success: bool,
+        status: COREWEBVIEW2_WEB_ERROR_STATUS,
+    ) -> Option<Outcome> {
         let (now, shown) = self.0.get();
-        let broken_off =
-            shown != Shown::Trouble && status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
-        (now == id).then(|| if broken_off { None } else { page_error(status) })
+        if now != id {
+            return None;
+        }
+        // Auth prompts leave an empty page while asking for credentials; not an error or warning.
+        if matches!(
+            status,
+            COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED
+                | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED
+        ) {
+            return Some(Outcome::Ok { loaded: false });
+        }
+        // A download, 204, or stopped load never puts an error page on screen.
+        if shown != Shown::Trouble && status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED {
+            return Some(Outcome::Ok { loaded: false });
+        }
+        if let Some(err) = page_error(status) {
+            return Some(Outcome::Error(err));
+        }
+        // SmartScreen and similar browser interstitials load an error page with UNKNOWN/CANCELED
+        // status, or complete with IsSuccess = false and UNKNOWN status.
+        if shown == Shown::Trouble
+            || (!is_success && status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN)
+        {
+            return Some(Outcome::Warning);
+        }
+        Some(Outcome::Ok {
+            loaded: is_success && status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN,
+        })
     }
 }
 /// What to say when a page did not load, or nothing when it did or was only interrupted.
@@ -746,6 +818,12 @@ fn is_pdf(app: &AppHandle, id: &str) -> bool {
     let browser = app.state::<Browser>();
     let pdf = browser.pages().get(id).is_some_and(|p| p.pdf);
     pdf
+}
+fn is_warning(app: &AppHandle, id: &str) -> bool {
+    app.state::<Browser>()
+        .pages()
+        .get(id)
+        .is_some_and(|p| p.warning)
 }
 struct MenuTarget<'a> {
     app: &'a AppHandle,
@@ -792,12 +870,14 @@ pub(super) fn install_lookup(
     id: String,
     arrived: mpsc::Sender<Arrived>,
 ) -> Result<()> {
+    let smart_screen = smart_screen_active(app);
     let app = app.clone();
     dispatch(w, move |_, core| unsafe {
         let settings = core.Settings()?;
         settings.SetIsWebMessageEnabled(false)?;
         settings.SetAreHostObjectsAllowed(false)?;
         settings.SetAreDefaultScriptDialogsEnabled(false)?;
+        apply_reputation_check(&core, smart_screen);
         core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
         crate::shield::webview::attach(&core, app, id)?;
         let mut token = 0;
@@ -830,6 +910,27 @@ pub(super) fn install_lookup(
                 })),
                 &mut token,
             )?;
+        let error_page = Rc::new(Cell::new(false));
+        let reset_err = error_page.clone();
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, _| {
+                reset_err.set(false);
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let note_err = error_page.clone();
+        core.add_ContentLoading(
+            &ContentLoadingEventHandler::create(Box::new(move |_, args| {
+                if let Some(a) = args {
+                    let mut is_err = BOOL::default();
+                    a.IsErrorPage(&mut is_err)?;
+                    note_err.set(is_err.as_bool());
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
                 let (Some(s), Some(a)) = (sender, args) else {
@@ -844,9 +945,11 @@ pub(super) fn install_lookup(
                 a.IsSuccess(&mut good)?;
                 let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                 a.WebErrorStatus(&mut status)?;
-                let _ = arrived.send(match (good.as_bool(), status) {
+                let _ = arrived.send(match (good.as_bool() && !error_page.get(), status) {
                     (true, _) => Arrived::Yes,
-                    (_, COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED) => Arrived::Elsewhere,
+                    (_, COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED) if !error_page.get() => {
+                        Arrived::Elsewhere
+                    }
                     _ => Arrived::No,
                 });
                 Ok(())
@@ -864,6 +967,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         .try_state::<crate::prefs::PrefsState>()
         .map(|p| p.get().privacy.tracking)
         .unwrap_or_default();
+    let smart_screen = smart_screen_active(&app);
     dispatch(w, move |controller, core| unsafe {
         let mut token = 0;
         scheme(&core, dark)?;
@@ -876,6 +980,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         watch_tools(&controller, &core, &app, &id, instance)?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
+        apply_reputation_check(&core, smart_screen);
         crate::downloads::attach_download_handler(&core, app.clone())?;
         #[cfg(windows)]
         crate::shield::webview::attach(&core, app.clone(), id.clone())?;
@@ -1089,41 +1194,59 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     tab: &tab,
                     instance,
                 };
-                if selected.as_bool() {
-                    let item = env.CreateContextMenuItem(
-                        w!("Keep in Notebook"),
-                        None,
-                        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
-                    )?;
-                    let (h, t) = (handle.clone(), tab.clone());
-                    item.add_CustomItemSelected(
-                        &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
-                            let (h, t) = (h.clone(), t.clone());
-                            std::thread::spawn(move || {
-                                if !is_current(&h, &t, instance) {
-                                    return;
-                                }
-                                if let Ok(Some(value)) = browser_capture_selection(h.clone(), t) {
-                                    let _ = h.emit_to(UI_WEBVIEW, "browser:capture", value);
-                                }
-                            });
-                            Ok(())
-                        })),
-                        &mut 0,
-                    )?;
-                    items.InsertValueAtIndex(0, &item)?;
-                    add_action_item(&env, &items, 1, w!("Ask Nagi about this"), &target, "ask")?;
-                    add_action_item(&env, &items, 2, w!("Explain this"), &target, "explain")?;
-                } else {
-                    add_action_item(&env, &items, 0, w!("Ask about this page"), &target, "ask")?;
-                    add_action_item(
-                        &env,
-                        &items,
-                        1,
-                        w!("Summarize this page"),
-                        &target,
-                        "summarize",
-                    )?;
+                // A warning page is not the site: do not offer to send its text to Nagi or Notebook.
+                if !is_warning(&handle, &tab) {
+                    if selected.as_bool() {
+                        let item = env.CreateContextMenuItem(
+                            w!("Keep in Notebook"),
+                            None,
+                            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+                        )?;
+                        let (h, t) = (handle.clone(), tab.clone());
+                        item.add_CustomItemSelected(
+                            &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                                let (h, t) = (h.clone(), t.clone());
+                                std::thread::spawn(move || {
+                                    if !is_current(&h, &t, instance) {
+                                        return;
+                                    }
+                                    if let Ok(Some(value)) = browser_capture_selection(h.clone(), t)
+                                    {
+                                        let _ = h.emit_to(UI_WEBVIEW, "browser:capture", value);
+                                    }
+                                });
+                                Ok(())
+                            })),
+                            &mut 0,
+                        )?;
+                        items.InsertValueAtIndex(0, &item)?;
+                        add_action_item(
+                            &env,
+                            &items,
+                            1,
+                            w!("Ask Nagi about this"),
+                            &target,
+                            "ask",
+                        )?;
+                        add_action_item(&env, &items, 2, w!("Explain this"), &target, "explain")?;
+                    } else {
+                        add_action_item(
+                            &env,
+                            &items,
+                            0,
+                            w!("Ask about this page"),
+                            &target,
+                            "ask",
+                        )?;
+                        add_action_item(
+                            &env,
+                            &items,
+                            1,
+                            w!("Summarize this page"),
+                            &target,
+                            "summarize",
+                        )?;
+                    }
                 }
                 // Nagi draws these, its own rows among them, as it draws every menu.
                 if is_current(&handle, &tab, instance) {
@@ -1199,6 +1322,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     going.begins(&a)?;
                     update_instance(&handle, &tab, instance, |p| {
                         p.loading = true;
+                        p.warning = false;
                         p.error = None;
                         p.last_history_url = None;
                         p.navigation = p.navigation.wrapping_add(1);
@@ -1207,6 +1331,18 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                             p.favicon_gen = p.favicon_gen.wrapping_add(1);
                         }
                     });
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        // SmartScreen's "Close page" button calls window.close(); close the tab cleanly
+        // instead of leaving an empty tab behind after wry destroys the container HWND.
+        let (handle, tab) = (app.clone(), id.clone());
+        core.add_WindowCloseRequested(
+            &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                if is_current(&handle, &tab, instance) {
+                    let _ = handle.emit_to(UI_WEBVIEW, "browser:close", json!({"tabId": tab}));
                 }
                 Ok(())
             })),
@@ -1229,7 +1365,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         p.navigation = p.navigation.wrapping_add(1);
                         if let Ok(url) = url {
                             let next_url: String = url.into();
-                            if !p.loading && p.url != next_url {
+                            if !p.loading && !p.warning && p.url != next_url {
                                 spa_nav = true;
                             }
                             p.url = next_url;
@@ -1255,23 +1391,41 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     if web_url(&take_pwstr(uri)).is_err() {
                         return Ok(());
                     }
-                    let Some(trouble) = course.ends(&a)? else {
+                    let Some(outcome) = course.ends(&a)? else {
                         return Ok(());
                     };
-                    let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
-                    a.WebErrorStatus(&mut status)?;
                     let mut scroll = 0.;
                     let mut succeeded = false;
+                    let mut warned = false;
                     update_instance(&handle, &tab, instance, |p| {
                         p.loading = false;
-                        if status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN {
-                            succeeded = true;
-                            scroll = std::mem::take(&mut p.restore);
-                            p.returning = (scroll > 0.).then(|| Instant::now() + RETURNING);
-                        } else if trouble.is_some() {
-                            p.error = trouble;
+                        match outcome {
+                            Outcome::Ok { loaded: true } => {
+                                succeeded = true;
+                                p.warning = false;
+                                p.error = None;
+                                scroll = std::mem::take(&mut p.restore);
+                                p.returning = (scroll > 0.).then(|| Instant::now() + RETURNING);
+                            }
+                            Outcome::Ok { loaded: false } => {}
+                            Outcome::Warning => {
+                                warned = true;
+                                p.warning = true;
+                                p.title.clear();
+                                p.error = None;
+                                p.pdf = false;
+                                p.favicon = None;
+                                p.favicon_gen = p.favicon_gen.wrapping_add(1);
+                            }
+                            Outcome::Error(err) => {
+                                p.warning = false;
+                                p.error = Some(err);
+                            }
                         }
                     });
+                    if warned {
+                        undo_recent_warning_history(&handle, &tab, instance);
+                    }
                     if succeeded {
                         note_kind(&s, &handle, &tab, instance)?;
                         record_history_visit(&handle, &tab, instance);
@@ -1337,23 +1491,48 @@ mod tests {
     #[test]
     fn the_end_of_a_page_that_was_left_says_nothing_about_the_next() {
         let aborted = COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
+        let unknown = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+        let canceled = COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
         let course = Course::default();
         course.set_out(1);
         course.arrived(1, Shown::Page);
         course.set_out(2);
-        assert_eq!(course.outcome(1, aborted), None);
+        assert_eq!(course.outcome(1, false, aborted), None);
         // A download, or a page that was stopped, leaves what was on screen as it was.
-        assert_eq!(course.outcome(2, aborted), Some(None));
+        assert_eq!(
+            course.outcome(2, false, aborted),
+            Some(Outcome::Ok { loaded: false })
+        );
         // A line that broke puts the browser's own page there, and that is trouble.
         course.arrived(2, Shown::Trouble);
-        assert!(course.outcome(2, aborted).unwrap().is_some());
+        assert!(matches!(
+            course.outcome(2, false, aborted),
+            Some(Outcome::Error(_))
+        ));
+        // SmartScreen shows an error page with UNKNOWN or CANCELED status: a warning, not an error card.
+        assert_eq!(course.outcome(2, false, unknown), Some(Outcome::Warning));
+        assert_eq!(course.outcome(2, true, unknown), Some(Outcome::Warning));
+        assert_eq!(course.outcome(2, false, canceled), Some(Outcome::Warning));
+        // Auth prompts leave the page alone.
+        assert_eq!(
+            course.outcome(
+                2,
+                false,
+                COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED
+            ),
+            Some(Outcome::Ok { loaded: false })
+        );
         // Once it is there, an image that never came does not take it away.
         course.arrived(2, Shown::Page);
-        assert_eq!(course.outcome(2, aborted), Some(None));
         assert_eq!(
-            course.outcome(2, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN),
-            Some(None)
+            course.outcome(2, false, aborted),
+            Some(Outcome::Ok { loaded: false })
         );
+        assert_eq!(
+            course.outcome(2, true, unknown),
+            Some(Outcome::Ok { loaded: true })
+        );
+        assert_eq!(course.outcome(2, false, unknown), Some(Outcome::Warning));
     }
     #[test]
     fn capped_stream_reader_enforces_hard_limit() {
