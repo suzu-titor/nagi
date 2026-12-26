@@ -21,7 +21,10 @@ export function onFirstPicture(then: () => void): void {
   const watch = new PerformanceObserver((seen) => {
     if (!seen.getEntriesByName("first-contentful-paint").length) return;
     watch.disconnect();
-    tell();
+    // It is reported once it is made. The page gets no further frame until it has been passed on.
+    let frames = 3;
+    const next = () => (frames-- ? requestAnimationFrame(next) : tell());
+    next();
   });
   watch.observe({ type: "paint", buffered: true });
 }

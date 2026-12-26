@@ -13,18 +13,21 @@ beforeEach(() => {
     disconnect() {}
   }
   vi.stubGlobal("PerformanceObserver", Observer);
+  vi.stubGlobal("requestAnimationFrame", (next: () => void) => setTimeout(next, 16));
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-it("waits for the first picture with something in it, and tells once", () => {
+it("waits until the first picture with something in it has been passed on, and tells once", () => {
   const then = vi.fn();
   onFirstPicture(then);
   report(["first-paint"]);
   expect(then).not.toHaveBeenCalled();
   report(["first-contentful-paint"]);
+  expect(then).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(100);
   expect(then).toHaveBeenCalledTimes(1);
   vi.runAllTimers();
   expect(then).toHaveBeenCalledTimes(1);
