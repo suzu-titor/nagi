@@ -579,3 +579,78 @@ fn a_question_being_written_is_kept_for_its_project() {
     assert_eq!(draft(&store, "w").unwrap(), None);
     assert!(save_draft(&store, "nowhere", None).is_err());
 }
+
+mod handed {
+    use super::*;
+
+    fn asked(store: &Store) -> Handoff {
+        let research = research(store, "w", "Tides");
+        store
+            .conn()
+            .execute_batch(
+                "INSERT INTO threads(id, workspace_id, title, created_at, updated_at)
+                 VALUES('asks', 'w', 'Asks', 1, 1), ('works', 'w', 'Works', 1, 1);",
+            )
+            .unwrap();
+        Handoff {
+            id: "h".into(),
+            kind: "research".into(),
+            from_thread_id: Some("asks".into()),
+            workspace_id: "w".into(),
+            thread_id: "works".into(),
+            research_id: Some(research.id),
+            text: "Look into tides".into(),
+            state: "working".into(),
+            detail: serde_json::json!({ "step": "plan" }),
+            created_at: 5,
+        }
+    }
+
+    #[test]
+    fn what_was_handed_on_is_kept_and_stops_with_nagi() {
+        let store = store_with(&["w"]);
+        let mut item = asked(&store);
+        keep_handoff(&store, &item).unwrap();
+        item.detail = serde_json::json!({ "step": "read" });
+        // Only how far it is can change.
+        let text = std::mem::replace(&mut item.text, "Something else".into());
+        keep_handoff(&store, &item).unwrap();
+        item.text = text;
+        assert_eq!(handed_on(&store).unwrap(), [item.clone()]);
+
+        stop_unfinished(&store).unwrap();
+        item.state = "stopped".into();
+        assert_eq!(handed_on(&store).unwrap(), [item.clone()]);
+        item.state = "done".into();
+        keep_handoff(&store, &item).unwrap();
+        stop_unfinished(&store).unwrap();
+        assert_eq!(handed_on(&store).unwrap()[0].state, "done");
+    }
+
+    #[test]
+    fn it_belongs_to_one_project_and_goes_with_its_conversation() {
+        let store = store_with(&["w", "other"]);
+        let item = asked(&store);
+        let elsewhere = Handoff {
+            workspace_id: "other".into(),
+            ..item.clone()
+        };
+        assert!(keep_handoff(&store, &elsewhere).is_err());
+        let long = Handoff {
+            text: "x".repeat(20_001),
+            ..item.clone()
+        };
+        assert!(keep_handoff(&store, &long).is_err());
+        assert!(handed_on(&store).unwrap().is_empty());
+
+        keep_handoff(&store, &item).unwrap();
+        let remove = |id: &str| {
+            let sql = "DELETE FROM threads WHERE id = ?1";
+            store.conn().execute(sql, [id]).unwrap();
+        };
+        remove("asks");
+        assert_eq!(handed_on(&store).unwrap()[0].from_thread_id, None);
+        remove("works");
+        assert!(handed_on(&store).unwrap().is_empty());
+    }
+}

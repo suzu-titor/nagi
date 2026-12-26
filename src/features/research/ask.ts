@@ -24,7 +24,7 @@ export const COMPARE =
 
 const names = (list: { title: string }[]) => listed(list.map((s) => quoted(s.title)));
 
-const captureOf = (source: ResearchSource, blocks: PageBlock[]): PageCapture => ({
+export const captureOf = (source: ResearchSource, blocks: PageBlock[]): PageCapture => ({
   id: source.id,
   tabId: "",
   scope: source.kind === "selection" ? "selection" : "page",

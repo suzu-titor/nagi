@@ -418,16 +418,21 @@ export function ensureThread(): Promise<string> {
     const thread = await call("thread_create", { workspaceId, origin: mode });
     if (workspace()?.id !== workspaceId) throw new AppError("invalid", "The project was closed.");
     const made = structuredClone(unwrap(conversation.loose[mode]));
-    setConversation("loose", mode, freshDraft(mode));
+    const used = () => setConversation("loose", mode, freshDraft(mode));
     if (place !== at) {
+      used();
       // Another conversation was opened meanwhile. This one keeps its draft in the list,
       // and its own place still comes back to it.
       if (conversation.mode !== mode && lastOf(mode) === null) remember(thread.id, mode);
       queueDraft(thread.id, made);
     } else {
       loads += 1;
-      setConversation("open", {
-        ...{ thread, draft: made, runs: [], helpers: [], broughtFrom: null, copiedFrom: null },
+      // At once, so that the message is never gone in between.
+      batch(() => {
+        used();
+        setConversation("open", {
+          ...{ thread, draft: made, runs: [], helpers: [], broughtFrom: null, copiedFrom: null },
+        });
       });
       remember(thread.id);
       queueDraft();
@@ -581,7 +586,7 @@ export function whyNot(p: AgentProvider, mode: RunMode): string | null {
 export const canUse = (p: AgentProvider, mode: RunMode) => whyNot(p, mode) === null;
 
 /** What the settings say questions and builds start with. */
-function usual(mode: RunMode) {
+export function usual(mode: RunMode) {
   const ai = settings()?.ai;
   const [provider, model] =
     mode === "ask" ? [ai?.askProvider, ai?.askModel] : [ai?.buildProvider, ai?.buildModel];
@@ -663,7 +668,7 @@ function prefer(
 }
 
 /** How many helpers may work at once in the settings, which a message can only lower. */
-export const mostHelpers = () => settings()?.ai?.helpersAtOnce ?? 2;
+export const mostHelpers = () => settings()?.ai?.helpersAtOnce ?? AI.helpersAtOnce;
 export const helpersAtOnce = () => Math.min(draft().helpersAtOnce ?? mostHelpers(), mostHelpers());
 
 /** Why nothing can answer, in the providers' own words. */
@@ -722,6 +727,28 @@ function clearSent(
   };
   if (shown) setConversation("open", "draft", next);
   queueDraft(id, next);
+}
+
+/**
+ * Takes the message out of the box, because it goes somewhere else. The conversation it was
+ * written in stays, so that what became of it can be shown there.
+ */
+export async function takeMessage(): Promise<{ threadId: string; draft: ThreadDraft }> {
+  const id = await ensureThread();
+  const sent = structuredClone(unwrap(draft()));
+  const { provider, model, effort } = sent;
+  clearSent(id, sent, { provider, model, effort });
+  return { threadId: id, draft: sent };
+}
+/** Puts it back when nothing came of it. What was typed since comes after it. */
+export function returnMessage(id: string, sent: ThreadDraft): void {
+  if (threadId() !== id) {
+    queueDraft(id, sent);
+    return;
+  }
+  const now = draft();
+  const text = [sent.text, now.text].filter((t) => t.trim()).join("\n");
+  patchDraft({ text, attachments: [...sent.attachments, ...now.attachments] });
 }
 
 /** Shows a run that was just started. It runs whether or not this works. */

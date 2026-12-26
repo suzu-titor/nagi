@@ -5,6 +5,9 @@ import type { Chosen, Research, ResearchSource } from "../../lib/commands/resear
 import type { Thread } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import {
+  chosenEffort,
+  chosenModel,
+  chosenProvider,
   openThread,
   patchDraft,
   prepareCaptures,
@@ -12,12 +15,13 @@ import {
   setNotice,
   threadId,
 } from "../conversation";
+import { handoffOf } from "../handoff/state";
 import { freshCover } from "../notebook/library";
 import { loadNotebooks, notebooks } from "../notebook/pages";
 import { showPanel } from "../shell/view";
 import { COMPARE, gather } from "./ask";
 import { openResearch } from "./place";
-import { chosenSources, clearQuestion, namesOf, question } from "./question";
+import { asDraft, chosenSources, clearQuestion, message, namesOf, question } from "./question";
 import { attempt, loadAll } from "./state";
 
 /** Ways to begin that are only words, so they can be changed before they are sent. */
@@ -95,12 +99,39 @@ export async function addChosen({ id, workspaceId }: Research): Promise<Research
   return added;
 }
 
+/** The same, for a question that Nagi searches the web for. It opens while that begins. */
+async function beginLooking(workspaceId: string, text: string): Promise<boolean> {
+  const draft = asDraft();
+  const using = chosenProvider(draft);
+  if (!using) return false;
+  const who = {
+    ...{ provider: using.id, model: chosenModel(draft), effort: chosenEffort(draft) },
+  };
+  const items = structuredClone(message().context.map((c) => unwrap(c)));
+  const sources = structuredClone(chosenSources().map((s) => unwrap(s)));
+  const done = await attempt("The research could not be started.", async () => {
+    const { startInquiry } = await import("../handoff/inquiry");
+    const id = await startInquiry({
+      ...{ from: null, workspaceId, text, topic: text },
+      ...{ items, sources, who },
+    });
+    clearQuestion();
+    const researchId = handoffOf(id)?.researchId;
+    if (!researchId || session.layout !== "research") return true;
+    await Promise.all([loadAll(), loadNotebooks(workspaceId)]);
+    await openResearch(researchId);
+    return true;
+  });
+  return done === true;
+}
+
 /** Makes the research, takes the chosen things in, opens it and asks. False when it did not start. */
 export async function begin(): Promise<boolean> {
   const workspaceId = workspace()?.id;
   if (!workspaceId) return false;
   const { text: typed, chosen, provider, model, effort } = structuredClone(unwrap(question));
   const text = typed.trim();
+  if (question.web) return beginLooking(workspaceId, text);
   const done = await attempt("The research could not be started.", async () => {
     const { color, symbol, texture } = freshCover(notebooks);
     const research = await call("research_create", {

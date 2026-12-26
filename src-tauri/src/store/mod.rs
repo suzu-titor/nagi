@@ -23,6 +23,8 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0013_shield.sql"),
     include_str!("../../migrations/0014_bookmark_folders.sql"),
     include_str!("../../migrations/0015_brought_over.sql"),
+    include_str!("../../migrations/0016_handoffs.sql"),
+    include_str!("../../migrations/0017_more_helpers.sql"),
 ];
 
 pub struct Store(
@@ -245,6 +247,27 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["test.db", "test.db.backup"]);
+    }
+
+    #[test]
+    fn a_saved_limit_of_two_helpers_gives_way_and_any_other_stays() {
+        let ask = "SELECT json_extract(value, '$.ai.helpersAtOnce') FROM settings";
+        for (saved, kept) in [(2, None), (3, Some(3))] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("nagi.db");
+            let old = Connection::open(&path).unwrap();
+            for sql in &MIGRATIONS[..16] {
+                old.execute_batch(sql).unwrap();
+            }
+            old.pragma_update(None, "user_version", 16).unwrap();
+            let value = format!(r#"{{"theme":"dark","ai":{{"helpersAtOnce":{saved}}}}}"#);
+            old.execute("INSERT INTO settings VALUES('preferences', ?1)", [value])
+                .unwrap();
+            drop(old);
+            let store = Store::open(&path).unwrap();
+            let now: Option<i64> = store.conn().query_row(ask, [], |r| r.get(0)).unwrap();
+            assert_eq!(now, kept);
+        }
     }
 
     #[test]

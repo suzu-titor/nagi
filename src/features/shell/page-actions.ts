@@ -5,7 +5,8 @@
  */
 import { createSignal } from "solid-js";
 import { previewTabId, runtime, session, tabs, workspace } from "../../lib/app-state";
-import type { Tab } from "../../lib/contracts";
+import type { Handoff } from "../../lib/commands/handoffs";
+import type { Tab, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import {
@@ -22,14 +23,14 @@ import {
   setNotice,
 } from "../conversation";
 import { openPage } from "../notebook";
-import { continueIn, openTalk, openTalkOf } from "./between";
+import { continueIn, enterProject, openTalk, openTalkOf } from "./between";
 import { attempt } from "./data";
 import { askProjectForBuild } from "./move";
-import { goToBuild } from "./navigate";
+import { goToBuild, goToLayout } from "./navigate";
 import { sortTabs } from "./reorder";
 import { NEW_TAB } from "./sites";
 import type { ShellActions } from "./types";
-import { focusedTabId, setFocusedSide, showNotebook } from "./view";
+import { focusedTabId, setFocusedSide, showNotebook, showPanel } from "./view";
 import { isBrowsing } from "./workspaces";
 
 const urlOf = (t: Tab) => runtime[t.id]?.url ?? t.url;
@@ -46,6 +47,8 @@ export function createPageActions(shell: {
   actions: () => ShellActions;
   /** Brings the conversation into view with the message box ready. */
   askNagi: () => void;
+  /** Asks whether a project may run things. */
+  trust: (project: Workspace) => void;
 }) {
   const [choosing, setChoosing] = createSignal(false);
 
@@ -109,7 +112,25 @@ export function createPageActions(shell: {
     goToBuild(focusComposer);
   };
 
+  /** Where the work is: its research, with the report once there is one, or its Build conversation. */
+  const openHandoff = (item: Handoff) => {
+    const talk = { id: item.threadId, workspaceId: item.workspaceId };
+    if (item.kind === "build") return void continueIn(talk, "build", shell.actions());
+    void attempt("Couldn't open the research", async () => {
+      await enterProject(talk, shell.actions());
+      const { openResearch } = await import("../research/place");
+      if (!item.researchId) return;
+      if (session.layout !== "research") goToLayout("research");
+      await openResearch(item.researchId);
+      if (!item.detail.noteId) return showPanel("agent");
+      openPage(session.openNotebookId, item.detail.noteId);
+      showPanel("notebook");
+    });
+  };
+
   onPages({
+    openHandoff,
+    trust: (project) => shell.trust(project),
     others,
     chooseTabs: () => setChoosing(true),
     continueInBuild: buildFromAnswer,

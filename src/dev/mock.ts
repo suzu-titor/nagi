@@ -37,6 +37,7 @@ import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
+import { handoffHandlers } from "./mock-handoffs";
 import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
@@ -243,6 +244,7 @@ const pages = pageHandlers(() => tabs, tabs[1]?.id ?? "");
 const books = notebookHandlers(known);
 const handlers: Handlers = {
   ...books,
+  ...handoffHandlers(),
   ...researchHandlers(known, books),
   ...threadHandlers(known, tabs[1]),
   ...pages.handlers,
@@ -402,7 +404,10 @@ export function installMock(): void {
     (command, args) => {
       if (command === "plugin:dialog|open") return "C:\\Projects\\harbour-lights";
       const handler = handlers[command as keyof Commands] as ((a: unknown) => unknown) | undefined;
-      if (handler) return structuredClone(handler(args));
+      if (handler) {
+        const said = handler(args);
+        return said instanceof Promise ? said : structuredClone(said);
+      }
       // Native surfaces have nothing to do here.
       if (command.startsWith("browser_")) return null;
       throw { code: "mock", message: `The mock backend has no answer for ${command}.` };

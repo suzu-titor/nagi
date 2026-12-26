@@ -11,6 +11,7 @@ import type { Note, Notebook, PageCapture, ThreadDraft } from "../../lib/contrac
 import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { type ChoicePatch, emptyDraft, nextTurn, samePage, withChoice } from "../conversation";
+import { planPrompt } from "../handoff/plan";
 import { siteName, siteUrl } from "../shell/sites";
 import { tabTitle } from "../shell/tab-title";
 import { fitTexts } from "./ask";
@@ -27,7 +28,7 @@ import {
 
 const SAVE_DELAY = 400;
 const blank = (): QuestionDraft => ({
-  ...{ text: "", chosen: [], provider: null, model: null, effort: null },
+  ...{ text: "", chosen: [], web: false, provider: null, model: null, effort: null },
 });
 
 export const [question, setQuestion] = createStore<QuestionDraft>(blank());
@@ -65,7 +66,7 @@ function keep(): void {
   const workspaceId = owner();
   if (!workspaceId) return;
   const draft = structuredClone(unwrap(question));
-  waiting = { workspaceId, draft: draft.text || draft.chosen.length ? draft : null };
+  waiting = { workspaceId, draft: draft.text || draft.chosen.length || draft.web ? draft : null };
   clearTimeout(timer);
   timer = setTimeout(() => void flushQuestion().catch(() => {}), SAVE_DELAY);
 }
@@ -112,6 +113,11 @@ export function chooseWho(patch: ChoicePatch): void {
   setQuestion(withChoice(asDraft(), patch));
   keep();
 }
+/** Stays as it was chosen, also for the next question. */
+export function lookUp(web: boolean): void {
+  setQuestion("web", web);
+  keep();
+}
 export function clearQuestion(): void {
   setQuestion({ text: "", chosen: [] });
   setTrouble(null);
@@ -144,7 +150,8 @@ export const message = createRoot(() =>
       ...{ kind: c.scope, id: c.id, title: c.source.title, label: `S${i + 1}` },
       ...{ source: c.source, tabId: "", blocks: c.blocks, omitted: c.omitted },
     }));
-    const text = question.text.trim();
+    const typed = question.text.trim();
+    const text = question.web && typed ? planPrompt(typed, false) : typed;
     return { ...nextTurn([], { ...asDraft(), text, attachments }), said };
   }),
 );

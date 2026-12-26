@@ -54,7 +54,8 @@ pub enum Lane {
 
 /// Questions change nothing and are quick, so their number is not a setting.
 const ASKS_AT_ONCE: usize = 3;
-const MOST_AT_ONCE: u64 = 4;
+const MOST_BUILDS: u64 = 4;
+const MOST_HELPERS: u64 = 5;
 
 /// What the person has set for all agents.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,10 +72,12 @@ impl Choices {
     /// Reads the saved settings. What is missing or damaged has its usual value.
     pub fn from(settings: &Value) -> Self {
         let ai = &settings["ai"];
-        let count = |key: &str| ai[key].as_u64().unwrap_or(2).clamp(1, MOST_AT_ONCE) as usize;
+        let count = |key: &str, usual: u64, most: u64| {
+            ai[key].as_u64().unwrap_or(usual).clamp(1, most) as usize
+        };
         Self {
-            builds: count("builds"),
-            helpers: count("helpersAtOnce"),
+            builds: count("builds", 2, MOST_BUILDS),
+            helpers: count("helpersAtOnce", MOST_HELPERS, MOST_HELPERS),
             ask_edits: ai["approvals"] == "all",
             settle_after_days: ai["settleAfterDays"].as_i64().unwrap_or(0).clamp(0, 365),
         }

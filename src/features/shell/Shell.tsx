@@ -268,7 +268,11 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           </Suspense>
         )}
       </Show>
-      <TrustPrompt open={shell.trusting()} workspace={workspace()} onClose={shell.closeTrust} />
+      <TrustPrompt
+        open={!!shell.trusting()}
+        workspace={shell.trusting()}
+        onClose={shell.closeTrust}
+      />
     </div>
   );
 }

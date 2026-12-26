@@ -29,6 +29,14 @@ agent. This page says what keeps them apart, and what does not.
   will be sent when it matters. It removes credentials and known secret parameters from the address,
   and wraps attached text in `NAGI_UNTRUSTED_REFERENCE` fences. Reading a page
   does not send it anywhere.
+- **Looking things up is done by Nagi, without your sign-ins.** When you start a research
+  that searches the web, an assistant without tools suggests the searches, and Nagi sends
+  those words to the search engine you chose in Settings, or to DuckDuckGo when that one
+  shows nothing. You see each search. Nagi then opens the pages it found in private views
+  that have no cookies and no sign-ins and refuse local addresses, and sends their text
+  to the assistant you chose. The assistant is told to leave private details out of the
+  searches, but it is a model and can get that wrong, so do not start a research from a
+  page or conversation whose subject has to stay with you. Sites you turned off are not read.
 - **PDFs are parsed apart.** A second copy of Nagi with no window, no data and a
   limit on time and memory reads the file, so a broken one cannot take Nagi down.
   That copy still runs with your own rights.

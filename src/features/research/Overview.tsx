@@ -1,7 +1,10 @@
 import { createEffect, For, on, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import type { Research, ResearchSource } from "../../lib/commands/research";
+import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu } from "../../ui";
+import { InquiryPart } from "../handoff/HandoffCard";
+import { lastFor } from "../handoff/state";
 import { NotebookCover } from "../notebook/library";
 import {
   createPage,
@@ -12,6 +15,7 @@ import {
   openPage,
   pages,
 } from "../notebook/pages";
+import { rail } from "../shell/rail";
 import { openPanels, showPanel } from "../shell/view";
 import { isBrowsing } from "../shell/workspaces";
 import { askAcross, turnIntoTask } from "./ask";
@@ -57,6 +61,13 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
       },
     ),
   );
+  // Whoever sees how the look-up went need not be told again in the corner of the window.
+  createEffect(() => {
+    const threadId = lastFor(r().id)?.state === "working" ? null : lastFor(r().id)?.threadId;
+    if (session.layout !== "research" || !threadId) return;
+    if (!rail.threads.some((t) => t.id === threadId && t.unread)) return;
+    void call("thread_mark", { threadId, mark: "seen" }).catch(() => {});
+  });
   const documents = () => (loadedNotebook() === r().notebookId ? pages : []);
   /** Its notebook lies open in the panel, so the cover here would say it again. */
   const openBeside = () =>
@@ -100,13 +111,16 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
                 <p class="rs-question">{r().question}</p>
               </Show>
             </Show>
-            <p class="rs-state">
-              <Show when={r().status === "done"}>
-                <Icon name="check" size={14} /> Done.{" "}
-              </Show>
-              <Show when={r().archived}>Archived. </Show>
-              {progress({ ...r(), sources: sources.length })}
-            </p>
+            {/* While it looks things up, the part below says how far it is. */}
+            <Show when={sources.length > 0 || lastFor(r().id)?.state !== "working"}>
+              <p class="rs-state">
+                <Show when={r().status === "done"}>
+                  <Icon name="check" size={14} /> Done.{" "}
+                </Show>
+                <Show when={r().archived}>Archived. </Show>
+                {progress({ ...r(), sources: sources.length })}
+              </p>
+            </Show>
             <div class="rs-do">
               <Show when={next()}>
                 {(source) => (
@@ -150,24 +164,30 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
           </Show>
         </header>
 
+        <Show when={lastFor(r().id)}>
+          {(item) => <InquiryPart item={item()} onOpen={(id) => openSource(id)} />}
+        </Show>
+
         <Show
           when={sources.length > 0}
           fallback={
-            <div class="rs-first">
-              <h2>Collect the first source</h2>
-              <p>
-                Nagi keeps the text as you found it, so you can read, mark and cite it here even
-                when the page changes.
-              </p>
-              <div class="rs-do">
-                <Button icon="search" onClick={() => setAdding("address")}>
-                  Paste an address
-                </Button>
-                <Button icon="rail" onClick={() => setAdding("tabs")}>
-                  Choose open tabs
-                </Button>
+            <Show when={lastFor(r().id)?.state !== "working"}>
+              <div class="rs-first">
+                <h2>Collect the first source</h2>
+                <p>
+                  Nagi keeps the text as you found it, so you can read, mark and cite it here even
+                  when the page changes.
+                </p>
+                <div class="rs-do">
+                  <Button icon="search" onClick={() => setAdding("address")}>
+                    Paste an address
+                  </Button>
+                  <Button icon="rail" onClick={() => setAdding("tabs")}>
+                    Choose open tabs
+                  </Button>
+                </div>
               </div>
-            </div>
+            </Show>
           }
         >
           <section class="rs-part" aria-labelledby="rs-work">

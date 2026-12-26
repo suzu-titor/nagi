@@ -2,16 +2,19 @@
  * Says so when a conversation that is not on screen finishes, fails or needs the person:
  * quietly in the toolbar, and through Windows as well while Nagi is behind other windows.
  */
-import { onCleanup } from "solid-js";
+import { createEffect, onCleanup } from "solid-js";
 import { session, settings, workspace, workspaces } from "../../lib/app-state";
 import type { AgentEvent, ThreadSummary } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { conversationInSight, focusComposer, openThread } from "../conversation";
+import { shell } from "../conversation/page";
+import { handoffs } from "../handoff/state";
 import { closeSettings, settingsOpen } from "../settings/state";
 import { attempt } from "./data";
+import { lookupIn, workState } from "./lookups";
 import { goToBuild } from "./navigate";
-import { isWorking, STATE_WORD, type ThreadState, threadState } from "./threads";
+import { isWorking, STATE_WORD, type ThreadState } from "./threads";
 import type { ShellActions } from "./types";
 import { showPanel, showTalk } from "./view";
 import { frameState } from "./window-frame";
@@ -50,7 +53,7 @@ export function newsOf(
   const known = new Set(threads.map((t) => t.id));
   for (const id of ended) if (!known.has(id)) ended.delete(id);
   return threads.flatMap((thread): Notice[] => {
-    const state = threadState(thread, null);
+    const state = workState(thread);
     const asked = asking.has(thread.id);
     if (state === "approval") {
       asking.add(thread.id);
@@ -89,11 +92,20 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
   let still = () => false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const inSight = (id: string) => !settingsOpen() && conversationInSight(id);
+  /** The start of a research says how it went, so its conversation need not be open there. */
+  const researchInSight = (id: string) => {
+    const { layout, research } = session;
+    if (layout !== "research" || research.view !== "desk" || !research.id) return false;
+    return lookupIn(id)?.researchId === research.id;
+  };
+  const inSight = (id: string) =>
+    !settingsOpen() && (conversationInSight(id) || researchInSight(id));
 
   const open = ({ thread }: Notice) =>
     attempt("Couldn't open that conversation", async () => {
       closeSettings();
+      const lookup = lookupIn(thread.id);
+      if (lookup) return shell().openHandoff(lookup);
       if (workspace()?.id !== thread.workspaceId) {
         const target =
           workspaces().find((w) => w.id === thread.workspaceId) ??
@@ -154,13 +166,25 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
     }
   };
 
-  const listening = on("agent:event", (e) => {
-    if (!worthALook(e)) return;
-    if (e.kind === "state") ended.add(e.threadId);
+  const lookSoon = () => {
     // The last of several has the say, so that they become one notice.
     clearTimeout(timer);
     timer = setTimeout(() => void look().catch(() => {}), TOGETHER);
+  };
+  const listening = on("agent:event", (e) => {
+    if (!worthALook(e)) return;
+    if (e.kind === "state") ended.add(e.threadId);
+    lookSoon();
   });
+  // A research ends some time after its last reply, or without one.
+  createEffect((before: string[]) => {
+    const working = handoffs.filter((h) => h.kind === "research" && h.state === "working");
+    const now = working.map((h) => h.threadId);
+    const over = before.filter((id) => !now.includes(id));
+    for (const id of over) ended.add(id);
+    if (over.length) lookSoon();
+    return now;
+  }, []);
   onCleanup(() => {
     clearTimeout(timer);
     void listening.then((stop) => stop());

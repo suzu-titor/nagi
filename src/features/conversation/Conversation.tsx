@@ -1,5 +1,8 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import type { Handoff } from "../../lib/commands/handoffs";
 import type { AgentRun, PageSource } from "../../lib/contracts";
+import { HandoffCard } from "../handoff/HandoffCard";
+import { from as handedFrom } from "../handoff/state";
 import { Activity } from "./Activity";
 import { Composer } from "./Composer";
 import { HelperList } from "./Helpers";
@@ -72,15 +75,22 @@ export function Conversation(props: ConversationProps) {
     scroller.scrollTo({ top: Math.max(0, Math.min(start, end)) });
     placed = scroller.scrollTop;
   };
+  /** What was started from here, each after the message it came after. */
+  const handed = createMemo(() => handedFrom(conversation.open?.thread.id));
+  const handedAfter = (at: number): Handoff[] => {
+    const since = at < 0 ? 0 : (runs()[at]?.queuedAt ?? 0);
+    const until = runs()[at + 1]?.queuedAt ?? Number.POSITIVE_INFINITY;
+    return handed().filter((h) => h.createdAt >= since && h.createdAt < until);
+  };
   const lastPiece = createMemo(() => {
     const run = runs().at(-1);
     const item = run?.transcript.at(-1);
     const length = item?.kind === "text" ? item.text.length : 0;
-    return `${threadId()}/${run?.id}/${run?.transcript.length}/${length}/${run?.state}`;
+    return `${threadId()}/${handed().length}/${run?.id}/${run?.transcript.length}/${length}/${run?.state}`;
   });
   createEffect(() => {
     lastPiece();
-    const now = `${threadId()}/${runs().at(-1)?.id}`;
+    const now = `${threadId()}/${handed().length}/${runs().at(-1)?.id}`;
     if (now !== shown) following = true;
     shown = now;
     if (following) requestAnimationFrame(toNewest);
@@ -117,7 +127,7 @@ export function Conversation(props: ConversationProps) {
     if (!open?.copiedFrom) return undefined;
     return runs().findLast((run) => run.queuedAt <= open.thread.createdAt)?.id;
   });
-  const empty = () => runs().length === 0 && helpers().length === 0;
+  const empty = () => runs().length === 0 && helpers().length === 0 && handed().length === 0;
   return (
     <section
       class="cv"
@@ -163,8 +173,9 @@ export function Conversation(props: ConversationProps) {
           <Show when={!lastCopied()}>
             <CopiedFrom />
           </Show>
+          <For each={handedAfter(-1)}>{(h) => <HandoffCard item={h} />}</For>
           <For each={runs()}>
-            {(run) => (
+            {(run, at) => (
               <>
                 <RunView
                   run={run}
@@ -176,6 +187,7 @@ export function Conversation(props: ConversationProps) {
                 <Show when={lastCopied() === run.id}>
                   <CopiedFrom />
                 </Show>
+                <For each={handedAfter(at())}>{(h) => <HandoffCard item={h} />}</For>
               </>
             )}
           </For>
