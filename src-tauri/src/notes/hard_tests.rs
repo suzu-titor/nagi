@@ -247,6 +247,61 @@ See [[folder/Page]] in `[[My Page]]`.\n\
 }
 
 #[test]
+fn a_task_before_a_link_stays_a_task() {
+    let store = project();
+    let tide = page(&store, "Tides", "");
+    let list = page(
+        &store,
+        "List",
+        &format!(
+            "- [ ] read [Tides](nagi:note/{0})\n- [x] [old] and [Tides](nagi:note/{0})\n",
+            tide.id
+        ),
+    );
+    let made = card(&store, &list.id);
+    assert_eq!(made.links, [tide.id.as_str()]);
+    assert_eq!(made.tasks, (1, 2));
+
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Tides.md", "Water.");
+    write(
+        dir.path(),
+        "List.md",
+        "- [ ] read [Tides](Tides.md)\n- [x] [a] [b [c]](<Tides.md>) [Tides](Tides.md \n",
+    );
+    let fresh = project();
+    import(&fresh, "w", dir.path().to_str().unwrap()).unwrap();
+    let to = body_of(&fresh, "Tides").id;
+    assert_eq!(
+        body_of(&fresh, "List").body.trim_end(),
+        format!(
+            "- [ ] read [Tides](nagi:note/{to})\n- [x] [a] [b  c](nagi:note/{to} \"own\") [Tides](Tides.md"
+        )
+    );
+}
+
+#[test]
+fn a_page_keeps_the_name_of_its_file_and_its_own_words() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Meeting.md", "# Agenda\n\nTea.");
+    write(dir.path(), "What- (2).md", "# What?\n\nWhy.");
+    for (name, answer) in [("One", "Yes"), ("Two", "No"), ("Three", "Maybe")] {
+        write(
+            dir.path(),
+            &format!("{name}.md"),
+            &format!("---\nanswer: {answer}\n---\n"),
+        );
+    }
+    let store = project();
+    import(&store, "w", dir.path().to_str().unwrap()).unwrap();
+    assert_eq!(body_of(&store, "Meeting").body.trim(), "# Agenda\n\nTea.");
+    assert_eq!(body_of(&store, "What?").body.trim(), "Why.");
+    let fields = &notebook_list_all(&store, "w").unwrap()[0].fields;
+    let two = card(&store, &body_of(&store, "Two").id).props;
+    assert_eq!(two[&fields[0].id], json!("No"));
+}
+
+#[test]
 fn frontmatter_keeps_colons_lists_empty_dates_and_odd_scalars() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

@@ -1,6 +1,6 @@
 //! Brings a folder of Markdown in: an Obsidian vault, or what Notion and other programs export.
 //! It only ever reads the folder. Every folder with pages in it becomes a notebook.
-use super::export::{note_link, walk_markup, Markup};
+use super::export::{note_link, walk_markup, words_end, Markup};
 use super::linked::{is_day, Choice, Field, FieldKind};
 use super::*;
 use serde_json::{json, Map, Value};
@@ -111,16 +111,16 @@ fn unquoted(text: &str) -> String {
     text.into()
 }
 
-/// YAML treats yes and no as checks. Leading zeros stay text, as in a code.
-fn front_scalar(value: &str) -> String {
-    let plain = unquoted(value);
-    match plain.to_ascii_lowercase().as_str() {
-        "yes" | "true" | "on" => "true".into(),
-        "no" | "false" | "off" => "false".into(),
-        _ => plain,
+/// What a check says, in the words that people and other apps write.
+fn checked(text: &str) -> Option<bool> {
+    match text.to_ascii_lowercase().as_str() {
+        "yes" | "true" => Some(true),
+        "no" | "false" => Some(false),
+        _ => None,
     }
 }
 
+/// Leading zeros stay text, as in a code.
 fn is_plain_number(text: &str) -> bool {
     let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
     if digits.starts_with('0') && digits.len() > 1 && !digits.starts_with("0.") {
@@ -142,7 +142,7 @@ fn read_front(text: &str) -> Option<BTreeMap<String, Front>> {
             let Some(Front::Many(list)) = last.as_ref().and_then(|k| out.get_mut(k)) else {
                 return None;
             };
-            list.push(front_scalar(item));
+            list.push(unquoted(item));
             continue;
         }
         if line.starts_with(char::is_whitespace) {
@@ -156,7 +156,7 @@ fn read_front(text: &str) -> Option<BTreeMap<String, Front>> {
         let front = match value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
             Some(list) if !value.starts_with("[[") => Front::Many(listed(list)),
             _ if value.is_empty() => Front::Many(Vec::new()),
-            _ => Front::One(front_scalar(value)),
+            _ => Front::One(unquoted(value)),
         };
         last = Some(key.clone());
         out.insert(key, front);
@@ -186,7 +186,7 @@ fn listed(text: &str) -> Vec<String> {
     }
     parts
         .iter()
-        .map(|p| front_scalar(p))
+        .map(|p| unquoted(p))
         .filter(|p| !p.is_empty())
         .collect()
 }
@@ -225,11 +225,7 @@ fn notion_front(body: &str) -> Option<(BTreeMap<String, Front>, String)> {
             return None;
         }
         let value = value.trim();
-        let value = match value {
-            "Yes" => "true".into(),
-            "No" => "false".into(),
-            other => plain_day(other).unwrap_or_else(|| other.into()),
-        };
+        let value = plain_day(value).unwrap_or_else(|| value.into());
         out.insert(key.into(), Front::One(value));
     }
     (!out.is_empty()).then(|| (out, rest.trim_start_matches('\n').into()))
@@ -263,6 +259,16 @@ fn millis(time: std::io::Result<std::time::SystemTime>, or: i64) -> i64 {
         .unwrap_or(or)
 }
 
+/// Whether a file has the name that a page of this title gets, perhaps with a number behind it.
+fn named_after(stem: &str, title: &str) -> bool {
+    let name = sanitize_filename(title).to_lowercase();
+    let stem = stem.trim().to_lowercase();
+    let number = stem
+        .strip_prefix(&name)
+        .and_then(|rest| rest.strip_prefix(" (")?.strip_suffix(')'));
+    stem == name || number.is_some_and(|n| n.parse::<u32>().is_ok())
+}
+
 fn read_page(path: &Path, root: &Path, now: i64) -> Option<Found> {
     let meta = fs::metadata(path).ok()?;
     if meta.len() > (MAX_BODY * 4) as u64 {
@@ -274,15 +280,18 @@ fn read_page(path: &Path, root: &Path, now: i64) -> Option<Found> {
     let notion = without_notion_id(&stem).len() < stem.len();
     let mut title: String = without_notion_id(&stem).chars().take(MAX_TITLE).collect();
     let (mut front, body) = split_front(&text);
-    // The first heading is the title Nagi wrote, even when the file name had to change.
+    // The name again as the first heading, which the page has above its text here. It is whole
+    // there, even where the file could not be called that.
     let mut body = match body.trim_start().strip_prefix("# ") {
         Some(rest) => {
             let (first, after) = rest.split_once('\n').unwrap_or((rest, ""));
             let heading = first.trim();
-            if !heading.is_empty() {
+            if !heading.is_empty() && (notion || named_after(&stem, heading)) {
                 title = heading.chars().take(MAX_TITLE).collect();
+                after.trim_start_matches('\n').to_string()
+            } else {
+                body
             }
-            after.trim_start_matches('\n').to_string()
         }
         None => body,
     };
@@ -381,48 +390,29 @@ fn link_to(page: &Found, words: &str) -> String {
     note_link(&page.id, if own { words } else { &page.title }, own)
 }
 
-/// `[words](target)` or `[words](<target>)`. Words may hold brackets; a target may hold `)`.
+/// The words, the target and the length of `[words](target)` or `[words](<target>)`. Both may
+/// hold pairs of brackets of their own.
 fn markdown_link(rest: &str) -> Option<(&str, &str, usize)> {
-    let inner = rest.strip_prefix('[')?;
-    let mut from = 0;
-    loop {
-        let at = inner[from..].find(']')? + from;
-        let after = inner.get(at + 1..)?;
-        if !after.starts_with('(') {
-            from = at + 1;
-            continue;
-        }
-        let words = &inner[..at];
-        if words.contains('\n') {
-            return None;
-        }
-        let dest = &after[1..];
-        let (target, used) = if let Some(angled) = dest.strip_prefix('<') {
-            let end = angled.find('>')?;
-            let close = angled[end + 1..].find(')')?;
-            (&angled[..end], 1 + end + 1 + close + 1)
-        } else {
-            let mut depth = 0usize;
-            let mut end = None;
-            for (i, c) in dest.char_indices() {
-                match c {
-                    '(' => depth += 1,
-                    ')' if depth == 0 => {
-                        end = Some(i);
-                        break;
-                    }
-                    ')' => depth -= 1,
-                    '\n' => return None,
-                    _ => {}
-                }
+    let close = words_end(rest.as_bytes(), 0)?;
+    let after = rest[close..].strip_prefix("](")?;
+    let line = after.split('\n').next().unwrap_or(after);
+    let (target, end) = if let Some(angled) = line.strip_prefix('<') {
+        let end = angled.find('>')?;
+        (&angled[..end], end + 2 + angled[end + 1..].find(')')?)
+    } else {
+        let mut depth = 0usize;
+        let end = line.find(|c| {
+            match c {
+                '(' => depth += 1,
+                ')' if depth == 0 => return true,
+                ')' => depth -= 1,
+                _ => {}
             }
-            let end = end?;
-            (&dest[..end], end + 1)
-        };
-        // `[` + words + `]` + `(` + dest, and dest already counts its `)`.
-        let whole = at + 3 + used;
-        return Some((words, target, whole));
-    }
+            false
+        })?;
+        (&line[..end], end)
+    };
+    Some((&rest[1..close], target, close + 2 + end + 1))
 }
 
 /// `[[Page#Part|words]]` and `[words](Page.md)`, wherever they lead to a page that came along.
@@ -549,7 +539,7 @@ fn fields_of(pages: &[&Found]) -> Vec<(String, Field)> {
                 1..=60 if short(&names) => (FieldKind::Choices, names),
                 _ => (FieldKind::Text, vec![]),
             }
-        } else if every(|v| matches!(v, "true" | "false")) {
+        } else if every(|v| checked(v).is_some()) {
             (FieldKind::Check, vec![])
         } else if every(is_plain_number) {
             (FieldKind::Number, vec![])
@@ -598,7 +588,7 @@ fn props_of(page: &Found, fields: &[(String, Field)]) -> Value {
         };
         let option = |name: &str| field.options.iter().find(|o| o.name == name).map(|o| &o.id);
         let made = match field.kind {
-            FieldKind::Check => json!(listed.first().is_some_and(|v| *v == "true")),
+            FieldKind::Check => json!(listed.first().and_then(|v| checked(v)) == Some(true)),
             FieldKind::Number => match listed.first().and_then(|v| v.parse::<f64>().ok()) {
                 Some(n) => json!(n),
                 None => continue,
