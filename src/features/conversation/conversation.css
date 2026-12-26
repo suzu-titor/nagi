@@ -512,7 +512,7 @@
  * then a request that holds up the work, then changes that can wait.
  */
 .cv:has(.cv-ask) .cv-proposal [data-kind="primary"]:enabled,
-.cv:has(.cv-bar > [data-kind="primary"]:enabled)
+.cv:has(.cv-end > [data-kind="primary"]:enabled)
   :is(.cv-ask, .cv-proposal)
   [data-kind="primary"]:enabled {
   --rest: var(--fill);
@@ -738,11 +738,15 @@
   gap: 6px;
   margin: 6px 0 0 -5px;
 }
-.cv-bar > .ui-button {
+/* The microphone and Send stay together, also when they need a line of their own. */
+.cv-end {
+  display: flex;
+  align-items: center;
+  gap: inherit;
   margin-left: auto;
 }
 /* A command chosen with the mouse puts the keyboard on Send. Nothing asks for a ring there, but Enter sends. */
-.cv-bar > .ui-button:focus:not(:focus-visible):enabled {
+.cv-end > .ui-button:focus:not(:focus-visible):enabled {
   box-shadow: var(--halo);
 }
 .cv-add,
@@ -796,6 +800,10 @@
   /* Where a message goes is never cut off: a long name takes a line of its own. */
   .cv-bar {
     flex-wrap: wrap;
+    gap: 4px;
+  }
+  .cv-bar > :is(.cv-add, .cv-provider) {
+    padding: 0 5px;
   }
   .cv-provider span {
     white-space: normal;
