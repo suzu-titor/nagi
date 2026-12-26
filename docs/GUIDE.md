@@ -4,7 +4,7 @@ Ten things people usually want first. Keys can be changed in **Settings**, **Key
 
 ## Open a page
 
-Press **Ctrl+L**, type an address or a search, and press **Enter**. **Ctrl+T** opens a new tab. **Ctrl+K** finds a tab, a command or a setting by name.
+Press **Ctrl+L**, type an address or a search, and press **Enter**. **Ctrl+T** opens a new tab. **Ctrl+K** finds a tab, a command or a setting by name. If a site looks dangerous, Nagi warns you before it opens. You can go back, or go on at your own risk.
 
 ## Ask about the page
 

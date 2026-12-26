@@ -40,6 +40,8 @@ You do not need an assistant or an account to browse with it.
   until you send the message.
 - **Ads and trackers are blocked** from the first start, by Nagi itself and not by an
   extension. The shield in the address field turns it off for a site.
+- **Dangerous sites get a warning**, as in other browsers. The check sends the address to
+  Microsoft. **Settings**, **Privacy** turns it off.
 - **Your layout.** Tabs left, right or on top, apps in a rail on either side, two pages side
   by side, and themes you can make and share as plain files.
 
@@ -115,8 +117,8 @@ their own, with their own projects, history and settings. Anyone signed in to Wi
 as you can open any of those users. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
 already use. Nagi itself asks only for four things: filter lists for the ad
-blocker, whether a newer version is out, the weather if you chose a place, and your password
-manager's extension if you chose one. Suggestions as you type come from your own history.
+blocker, whether a newer version is out, the weather if you chose a place, your password
+manager's extension if you chose one, and Microsoft, to check whether a site is dangerous. Suggestions as you type come from your own history.
 [The privacy page](PRIVACY.md) lists each of them and how to turn it off, and
 [the security notes](docs/SECURITY.md) say what is and is not protected.
 
