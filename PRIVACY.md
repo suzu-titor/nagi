@@ -35,10 +35,14 @@ Nagi shows pages with Microsoft Edge WebView2, a part of Windows 11. Microsoft m
 diagnostic data about WebView2 according to your Windows settings. See
 [Microsoft's notes](https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy).
 
-## Coming from another browser
+## Coming from another browser or T3 Code
 
 If you ask Nagi to bring your bookmarks and history over, it reads them on your computer and
 sends them nowhere. It does not read saved passwords, cookies or open tabs.
+
+If you bring threads over from T3 Code, Nagi reads its list of threads and copies the messages
+of those you choose. It does not read T3 Code's logins or keys. An agent only gets a message
+from such a thread when you write in it, as in any other conversation.
 
 Something unclear or wrong here? [Open an issue](https://github.com/suzu-titor/nagi/issues).
 [The security notes](docs/SECURITY.md) have the details.

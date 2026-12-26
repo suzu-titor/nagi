@@ -80,6 +80,9 @@ history over from Chrome, Edge, Firefox and other browsers. Say where your passw
 Bitwarden, 1Password and Proton Pass run as their own extensions, and Nagi can keep them
 itself. Then pick how it looks. All of it is in **Settings** later.
 
+Coming from [T3 Code](https://t3.codes)? **Settings**, **General**, **From T3 Code** copies the
+threads you choose into their projects, to read or carry on with in Build.
+
 ## Yours, and on your computer
 
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no

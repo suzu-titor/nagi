@@ -71,6 +71,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     marks: Marks;
     branch: string | null;
     copiedFrom: ThreadContent["copiedFrom"];
+    broughtFrom: string | null;
   }[] = [];
   const looks: ProjectLook[] = workspaces.map((workspaceId, i) => ({
     ...{ workspaceId, branch: ["main", "dimmer", "main", null][i] ?? null },
@@ -98,6 +99,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     };
     const entry = {
       ...{ thread, draft: emptyDraft(), runs: [] as AgentRun[], branch: null as string | null },
+      broughtFrom: null as string | null,
       copiedFrom: null as ThreadContent["copiedFrom"],
       marks: { pinned: false, settled: false, archived: false, unread: false, asks: false },
     };

@@ -6,6 +6,7 @@ mod firefox;
 #[cfg(windows)]
 mod icon;
 mod page;
+pub mod t3;
 
 use crate::{
     error::{AppError, Result},

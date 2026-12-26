@@ -152,6 +152,14 @@ export function Conversation(props: ConversationProps) {
                   : "What are you working on?"}
             </h2>
           </Show>
+          <Show when={conversation.open?.broughtFrom}>
+            {(from) => (
+              <p class="cv-copied">
+                Brought over from {from()}. The messages came along, not the commands and changes
+                between them.
+              </p>
+            )}
+          </Show>
           <Show when={!lastCopied()}>
             <CopiedFrom />
           </Show>

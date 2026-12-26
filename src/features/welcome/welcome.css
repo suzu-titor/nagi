@@ -182,3 +182,43 @@
 .wl-bring .sh-form-buttons {
   margin-top: 10px;
 }
+
+/* Threads from T3 Code. The list scrolls, and the buttons under it stay. */
+.wl-t3s {
+  max-height: min(46vh, 440px);
+  margin: 0 -20px;
+  padding: 0 20px;
+  overflow-y: auto;
+  border-block: 1px solid var(--line);
+}
+.wl-t3 {
+  padding: 8px 0;
+}
+.wl-t3 + .wl-t3 {
+  border-top: 1px solid var(--line);
+}
+.wl-t3 ul .wl-choice {
+  padding-block: 7px;
+}
+.wl-t3 ul .wl-what {
+  font-weight: 400;
+}
+.wl-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wl-choice[data-off] {
+  color: var(--ink-3);
+}
+.wl-had {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.wl-every {
+  margin: 0 auto 0 -14px;
+}
+.wl-t3s + .sh-form-buttons {
+  margin-top: 16px;
+}

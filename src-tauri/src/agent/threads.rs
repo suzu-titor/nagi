@@ -17,7 +17,7 @@ const MAX_TITLE_CHARS: usize = 80;
 const MAX_RENAME_CHARS: usize = 200;
 const MAX_DRAFT_BYTES: usize = 32 * 1024 * 1024;
 /// A conversation is loaded whole, so it has to end somewhere.
-pub(super) const MAX_RUNS_PER_THREAD: i64 = 200;
+pub(crate) const MAX_RUNS_PER_THREAD: i64 = 200;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -276,6 +276,8 @@ pub struct CopiedFrom {
 pub struct ThreadContent {
     pub thread: Thread,
     pub copied_from: Option<CopiedFrom>,
+    /// The program it was brought over from, by the name people know.
+    pub brought_from: Option<&'static str>,
     pub draft: ThreadDraft,
     pub runs: Vec<AgentRun>,
     pub helpers: Vec<HelperThread>,
@@ -920,7 +922,7 @@ pub fn open_thread(
     thread_id: &str,
 ) -> Result<ThreadContent> {
     let conn = store.conn();
-    let (thread, draft, copied_from) = conn
+    let (thread, draft, copied_from, brought) = conn
         .query_row(
             "SELECT t.*, f.id AS from_id, f.workspace_id AS from_workspace, f.title AS from_title
              FROM threads t LEFT JOIN threads f ON f.id = t.branched_from
@@ -940,6 +942,7 @@ pub fn open_thread(
                     thread_from_row(r)?,
                     r.get::<_, String>("draft")?,
                     copied_from,
+                    r.get::<_, Option<String>>("brought_from")?,
                 ))
             },
         )
@@ -960,6 +963,7 @@ pub fn open_thread(
     Ok(ThreadContent {
         draft: parsed_draft,
         copied_from,
+        brought_from: brought.and_then(|from| from.starts_with("t3:").then_some("T3 Code")),
         runs: load_runs(&conn, agents, &thread.id)?,
         helpers: helpers
             .into_iter()

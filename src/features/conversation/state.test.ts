@@ -58,6 +58,7 @@ const content = (id: string, patch: Partial<ThreadContent> = {}): ThreadContent 
   draft: emptyDraft(),
   runs: [],
   helpers: [],
+  broughtFrom: null,
   copiedFrom: null,
   ...patch,
 });

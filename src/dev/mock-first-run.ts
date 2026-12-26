@@ -1,6 +1,6 @@
 /** Mock backend for the welcome: other browsers and password managers. Development only. */
 import { emit } from "@tauri-apps/api/event";
-import type { PasswordsStatus } from "../lib/commands/system";
+import type { PasswordsStatus, T3Project } from "../lib/commands/system";
 import type { Settings } from "../lib/contracts";
 import type { Keeper } from "../lib/prefs/use";
 import { type Handlers, start } from "./mock-tools";
@@ -45,6 +45,33 @@ const BROUGHT: [string, string, string[]][] = [
   ["Porto on foot", "https://travel.example.net/porto", ["Travel", "Portugal"]],
 ];
 
+const DAY = 24 * 3600 * 1000;
+const threadThere = (title: string, messages: number, days: number, brought = false) => ({
+  ...{ id: title, title, messages, brought },
+  updatedAt: Date.now() - days * DAY,
+});
+const threadsThere: T3Project[] = [
+  {
+    ...{ id: "tide", name: "Tide", folder: "C:\\Projects\\tide", here: true },
+    threads: [
+      threadThere("Draw the tide as a curve instead of a table", 14, 0.2),
+      threadThere("The harbour page forgets which day was chosen after a restart", 6, 2),
+      threadThere("Name the moon phases", 1, 9, true),
+    ],
+  },
+  {
+    ...{ id: "lantern", name: "Lantern", folder: "C:\\Projects\\lantern", here: true },
+    threads: [
+      threadThere("Dim the lamp slowly", 23, 12),
+      threadThere("Why does the light flicker at midnight?", 4, 31),
+    ],
+  },
+  {
+    ...{ id: "old", name: "Weather station", folder: "D:\\weather", here: false },
+    threads: [threadThere("Read the wind sensor", 8, 70)],
+  },
+];
+
 export function firstRunHandlers(
   settings: () => Settings,
   add: (title: string, url: string, folder: string[]) => void,
@@ -80,6 +107,20 @@ export function firstRunHandlers(
           ],
     bring_take: ({ what }) => bring(what.bookmarks, what.history ? 1843 : 0),
     bring_file: () => bring(true, 0),
+    // `?t3=none` has no T3 Code, and `?t3=odd` one that cannot be read.
+    bring_t3_here: () => start.get("t3") !== "none",
+    bring_t3_look: () => {
+      if (start.get("t3") !== "odd") return threadsThere;
+      const message =
+        "This version of T3 Code keeps its threads in a way Nagi does not know yet, so nothing was brought over.";
+      throw { code: "unavailable", message };
+    },
+    bring_t3_take: ({ threads }) => {
+      for (const thread of threadsThere.flatMap((p) => p.threads)) {
+        if (threads.includes(thread.id)) thread.brought = true;
+      }
+      return { threads: threads.length, settled: 2, known: 0, missed: 0, shortened: 0 };
+    },
     passwords_status: () => status,
     passwords_retry: () => {
       const { passwords } = settings().privacy;

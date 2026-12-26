@@ -47,6 +47,7 @@ const content = (id: string, origin: Origin | null, patch: Partial<ThreadContent
     ...{ parentThreadId: null, parentRunId: null, createdAt: 1, updatedAt: 1 },
   },
   ...{ draft: emptyDraft(), runs: [run(`${id}-run`, { threadId: id })], helpers: [] },
+  broughtFrom: null,
   copiedFrom: null,
   ...patch,
 });

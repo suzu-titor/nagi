@@ -427,7 +427,7 @@ export function ensureThread(): Promise<string> {
     } else {
       loads += 1;
       setConversation("open", {
-        ...{ thread, draft: made, runs: [], helpers: [], copiedFrom: null },
+        ...{ thread, draft: made, runs: [], helpers: [], broughtFrom: null, copiedFrom: null },
       });
       remember(thread.id);
       queueDraft();
