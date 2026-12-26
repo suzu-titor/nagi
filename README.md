@@ -19,6 +19,8 @@
   <a href="https://suzu-titor.github.io/nagi/">Visit the website</a>
   &nbsp;&nbsp;
   <a href="https://youtu.be/R2YIv8wAjDU">Watch the trailer</a>
+  &nbsp;&nbsp;
+  <a href="docs/GUIDE.md">A short guide</a>
 </p>
 
 <br>
@@ -62,13 +64,22 @@ answers in notebooks with their sources.
 
 Hand a task to Claude Code or Grok. It works in a copy of your project, asks before it runs
 commands, and nothing reaches your files until you add it. Files, an editor, a terminal,
-changes and a live preview are in the same window.
+changes and a live preview are in the same window. A build can hand work to helpers, up to
+five at once.
 
 "Start a build from this" does the same from a page or a conversation. In every mode, the
 corner shows who is at work and who needs you.
 
 Browse, Research and Build each keep their own conversations. Moving one to another place is
 always your choice, and looking at one never lets it change code.
+
+## Notebooks
+
+![The notebooks of a project, as covers on a shelf beside a page about tides](docs/readme/notebook.webp)
+
+Each project has notebooks of its own. Keep a passage from a page, or an answer with its
+sources, and find it later by searching every page. [A short guide](docs/GUIDE.md) has the
+keys for this and for the rest of the first things people do.
 
 ## A sky that keeps your time
 
@@ -129,8 +140,8 @@ installer in `src-tauri/target/release/bundle/nsis`. `pnpm build:setup` puts tha
 one into the window with the sea, as `nagi-setup.exe` beside it. Neither is signed,
 so Windows warns before they run.
 
-[The architecture notes](docs/ARCHITECTURE.md) say how it fits together, and
-[CONTRIBUTING.md](CONTRIBUTING.md) how to work on it.
+[A short guide](docs/GUIDE.md) has the first things to do, [the architecture notes](docs/ARCHITECTURE.md)
+say how it fits together, and [CONTRIBUTING.md](CONTRIBUTING.md) how to work on it.
 
 ## More
 
