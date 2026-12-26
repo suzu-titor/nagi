@@ -38,6 +38,7 @@ export function clearCards(): void {
   loads += 1;
   setCards(reconcile([]));
   setCardsProject(null);
+  setShownTag(null);
 }
 
 export const cardOf = (id: string) => cards.find((c) => c.id === id);
