@@ -22,6 +22,10 @@ your name, the pages you open or anything from your work.
 ## What goes out because you ask for it
 
 - **Websites** you open get what any browser sends them, and may store cookies.
+- **Dangerous site and download checks** go to Microsoft SmartScreen when you open a page or
+  download a file in a tab, a side-rail app or a research lookup, so Microsoft can warn you about
+  known phishing and malware. This is on by default; turn it off in **Settings**, **Privacy and
+  security**, **Dangerous sites** (takes effect after a restart).
 - **Searches** go to the search engine you chose. Suggestions as you type come from your own
   history and are not sent.
 - **Questions and tasks for an assistant** go to the maker of the assistant you use, under your

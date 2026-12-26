@@ -383,6 +383,25 @@ are fetched later from their official addresses. The page's own main document
 is never blocked. The address field shows a quiet shield with the count for
 this page.
 
+## Dangerous sites
+
+WebView2 environments that share a user-data folder must be created with
+identical `AdditionalBrowserArguments`, or Windows rejects later views with
+`0x8007139F`. `PrefsState` freezes the `data/pages` browser arguments once at
+startup (`prefs::browser_args`), and every view in that folder (`pages-profile`,
+`tab-*`, `lookup-*`, `app-*` and `passwords`) passes the same arguments and
+sets `ICoreWebView2Settings8::IsReputationCheckingRequired` to match
+`privacy.smartScreen` (on by default; changes take effect after a restart).
+The `ui` webview keeps SmartScreen off in its own `data/ui` folder.
+
+When SmartScreen replaces a page with a warning interstitial, `Course` in
+`browser/native.rs` reports `Outcome::Warning` instead of a loaded page or a
+Nagi error card. The warning stays interactive (including **Close page** via
+`WindowCloseRequested`), the address field marks the tab unsafe without a
+padlock or bookmark action, history skips the flagged address and rolls back
+any premature entry from a post-commit interstitial (`history::undo_visit`),
+and `browser_read` and the page context menu refuse to read the warning page.
+
 ## New versions
 
 `update.rs` uses Tauri's updater with `latest.json` from the newest GitHub
