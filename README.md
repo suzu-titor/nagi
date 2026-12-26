@@ -35,6 +35,9 @@ You do not need an assistant or an account to browse with it.
 
 - **Ask about the page.** The answer cites the passages it used, and a click takes you to
   them. You see what will be sent before it goes, and you can take it off.
+- **Dictation stays on this PC.** A microphone button in the message box writes what you
+  say. Speech is recognised here, nothing is saved as a recording, and nothing is sent
+  until you send the message.
 - **Ads and trackers are blocked** from the first start, by Nagi itself and not by an
   extension. The shield in the address field turns it off for a site.
 - **Your layout.** Tabs left, right or on top, apps in a rail on either side, two pages side
