@@ -104,7 +104,10 @@ agent. This page says what keeps them apart, and what does not.
 - **Bringing things over stays on the computer.** When you choose it, Nagi reads the
   bookmarks and history of the browsers you ticked, from copies of their files that
   it deletes again. It does not read their passwords, cookies or open tabs, and
-  nothing of it is sent anywhere.
+  nothing of it is sent anywhere. From T3 Code it reads the projects, threads and
+  messages, in a database that it opens for reading only, and never the tables or
+  files with logins, keys and sessions. No agent starts, and a folder that comes
+  along as a project may not run code until you allow it.
 - **A password manager comes from the Chrome Web Store, and only the one you
   choose.** Nagi asks `clients2.google.com` for Bitwarden, 1Password or Proton Pass,
   and once a day whether there is a newer one. Google sees your address and which one it is.

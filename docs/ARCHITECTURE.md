@@ -383,6 +383,14 @@ history out of a private copy of their files. It never opens their passwords or 
 store's signature and the extension's id (`passwords/crx.rs`), and loads it into the
 WebView2 profile of the tabs. No other extension can be added.
 
+`bring/t3.rs` brings threads over from T3 Code, from **Settings**, **General**. T3 Code may be
+running, so its database is opened read-only and in place, and with nothing written beside it
+when T3 Code is closed. Names of tables or columns that it does not know end it with a
+sentence, before anything is saved. A message and its answer become one finished run in mode
+`ask`, which never claims a change in the project. `threads.brought_from` keeps the same thread
+from coming twice, and the project of a folder that was not in Nagi is added without
+permission to run code.
+
 ## The website
 
 `site/` is <https://suzu-titor.github.io/nagi/>, built with `pnpm build:site` and published

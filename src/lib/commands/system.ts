@@ -165,6 +165,36 @@ export interface Brought {
   visits: number;
 }
 
+/** A project in T3 Code, with the threads that can be brought over. */
+export interface T3Project {
+  id: string;
+  name: string;
+  folder: string;
+  /** Its folder is still there. Without it the threads have no project to go to. */
+  here: boolean;
+  /** Newest first. */
+  threads: {
+    id: string;
+    title: string;
+    updatedAt: number;
+    /** How many the person wrote. */
+    messages: number;
+    /** In Nagi already. */
+    brought: boolean;
+  }[];
+}
+export interface T3Brought {
+  threads: number;
+  /** Of those, the ones that were settled there and so are here. */
+  settled: number;
+  /** In Nagi already. */
+  known: number;
+  /** Gone from T3 Code since, or their folder is. */
+  missed: number;
+  /** So long that only the newest part came. */
+  shortened: number;
+}
+
 export type PasswordsStatus = { keeper: Keeper } & (
   | { stage: "idle" }
   | { stage: "fetching"; percent: number }
@@ -251,6 +281,11 @@ export interface SystemCommands {
   bring_take: [{ sources: string[]; what: { bookmarks: boolean; history: boolean } }, Brought];
   /** Asks for a file of bookmarks. Null when none was picked. */
   bring_file: [undefined, Brought | null];
+  /** Whether T3 Code was ever used here. */
+  bring_t3_here: [undefined, boolean];
+  /** Its projects and threads. Only reads. */
+  bring_t3_look: [undefined, T3Project[]];
+  bring_t3_take: [{ threads: string[] }, T3Brought];
 
   passwords_status: [undefined, PasswordsStatus];
   /** Tries the download of the chosen manager again. */

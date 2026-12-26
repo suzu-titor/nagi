@@ -7,6 +7,7 @@ import { Button, Dialog } from "../../ui";
 import { attempt, saveSection } from "../shell/data";
 import { BringDialog } from "../welcome/BringDialog";
 import { showWelcome } from "../welcome/state";
+import { T3Dialog } from "../welcome/T3Dialog";
 import { DefaultBrowser } from "./DefaultBrowser";
 import { Choice, Group, Row, Toggle } from "./parts";
 import { Sites } from "./Sites";
@@ -133,6 +134,15 @@ function Version() {
 export function GeneralSettings() {
   const general = () => settings()?.general ?? GENERAL;
   const [bringing, setBringing] = createSignal(false);
+  const [fetching, setFetching] = createSignal(false);
+  /** Only for someone who has T3 Code. */
+  const [t3, setT3] = createSignal(false);
+  onMount(
+    () =>
+      void call("bring_t3_here")
+        .then((here) => setT3(here === true))
+        .catch(() => {}),
+  );
   return (
     <>
       <Group title="Starting">
@@ -179,6 +189,18 @@ export function GeneralSettings() {
         </Row>
         <BringDialog open={bringing()} onClose={() => setBringing(false)} />
       </Group>
+      <Show when={t3()}>
+        <Group title="Conversations">
+          <Row
+            label="From T3 Code"
+            note="Copies the threads you choose, to read or carry on with here."
+            also="import threads conversations history t3code migrate bring"
+          >
+            <Button onClick={() => setFetching(true)}>Choose threads…</Button>
+          </Row>
+          <T3Dialog open={fetching()} onClose={() => setFetching(false)} />
+        </Group>
+      </Show>
       <Group title="Downloads">
         <DownloadFolder />
         <Toggle

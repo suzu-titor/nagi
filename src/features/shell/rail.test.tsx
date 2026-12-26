@@ -151,6 +151,7 @@ beforeEach(() => {
         draft: { text: "", attachments: [], left: [] },
         runs: [],
         helpers: [],
+        broughtFrom: null,
         copiedFrom: null,
       };
     }

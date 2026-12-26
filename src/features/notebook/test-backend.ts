@@ -152,6 +152,7 @@ export function backend(books: Notebook[], notes: Note[]) {
       draft: { text: "", attachments: [], mode: "ask", provider: null, model: null, left: [] },
       runs: runs.filter((r) => threadOf(r) === a.threadId),
       helpers: [],
+      broughtFrom: null,
       copiedFrom: null,
     }),
     ask_start: (a) => {

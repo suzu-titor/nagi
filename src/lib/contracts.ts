@@ -528,6 +528,8 @@ export interface ThreadContent {
   thread: Thread;
   /** Set on a copy, while the conversation it was made from exists. */
   copiedFrom: { threadId: string; workspaceId: string; title: string } | null;
+  /** The program it was brought over from, such as "T3 Code". */
+  broughtFrom: string | null;
   draft: ThreadDraft;
   /** Oldest first. */
   runs: AgentRun[];

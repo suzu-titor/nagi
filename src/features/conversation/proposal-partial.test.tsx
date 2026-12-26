@@ -58,6 +58,7 @@ const open = async () => {
     draft: draft(),
     runs: [run("r1", { threadId: "a", mode: "build", review: "open" })],
     helpers: [],
+    broughtFrom: null,
     copiedFrom: null,
   };
   core.threads.set("a", content);
