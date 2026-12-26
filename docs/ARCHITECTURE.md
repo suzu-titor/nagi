@@ -438,15 +438,32 @@ nothing from other addresses and counts nobody.
 
 ## Storage
 
-The installation root holds `users.json` and an exclusive lock. The first user
-keeps the original root. Other users have a directory under `users/<uuid>/`.
-At startup the registry reconciles generated directories with the list before
-opening the selected database, UI and pages profiles. A switch flushes drafts
-and session state, checks active runs and downloads, saves the selection and
-restarts through the normal exit path. The installation stays single-instance.
+Nagi's data folder (`%LOCALAPPDATA%\app.nagi.desktop`, or `NAGI_DATA_DIR`) is also the folder
+of the first user, just as it was before there were others. Everybody else has `users/<id>/`
+in it with the same contents: the database, the `ui` and `pages` profiles of WebView2, the
+extensions of a password manager, filter lists, lists and pictures of the start screen, covers,
+samples and agents' copies. `users.rs` picks the folder before anything is opened, and every
+other part takes its path from there. Shared by all are the program and its updates, the
+registration as a browser, and what assistants keep themselves.
 
-Each user's projects, tabs, notebooks and conversations live in one SQLite database in your
-Windows profile (append-only migrations in `src-tauri/migrations/`; the
+`users.json` lists the users and who was here last. An id is a UUID made by Nagi; a name never
+becomes a path. At a start the list is made to agree with the folders. When it is damaged, names
+come from `users.json.backup`, and a folder that neither knows is listed as recovered, so nobody
+is lost and the interface says what happened. `users.lock` is held while Nagi runs, so two
+copies never work on one data folder.
+
+A switch saves as closing does, but stays when anything could not be saved, and asks first when
+an agent, a research or a download is at work. Then Nagi closes and starts again. Two
+environment variables tell the new process whom it is for and which links nobody has opened yet,
+so a link from another program reaches the user who is open, or the one who is about to be.
+Deleting moves a user's folder to the Recycle Bin. Restored there, it is found at the next start.
+
+Uninstalling leaves the data folder, unless "Delete the application data" is chosen in the
+uninstaller, which removes it with every user in it. For a backup, copy the whole folder while
+Nagi is closed.
+
+A user's projects, tabs, notebooks and conversations live in one SQLite database in that
+folder (append-only migrations in `src-tauri/migrations/`; the
 schema version is their number). Writes made while you browse go through a
 background queue, so the interface does not wait for the disk. A damaged
 database is set aside, never deleted, and Nagi starts with a new one.

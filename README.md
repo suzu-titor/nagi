@@ -91,11 +91,13 @@ threads you choose into their projects, to read or carry on with in Build.
 
 ## Yours, and on your computer
 
-Use **Settings → Users** to add a local user or ask who is here each time Nagi opens.
-Switching saves your work and restarts Nagi. Each user has separate projects, notes,
-settings and website sign-ins. Anyone using your Windows account can open any user.
-Back up the whole Nagi data folder with Nagi closed, including `users.json` and
-`users/`. Back up project folders outside Nagi separately.
+Several people can share one Nagi. Each user has projects, notebooks, conversations, history,
+passwords, website sign-ins, themes and settings of their own. Add one from the mark at the top
+of the start screen or in **Settings**, **Users**. Switching saves everything and starts Nagi
+again, and Nagi can ask who is here each time it opens. This keeps things apart, not secret:
+anyone who uses your Windows account can open any user, and an assistant's sign-in is the same
+for everybody. A backup is a copy of the whole folder `%LOCALAPPDATA%\app.nagi.desktop`, made
+while Nagi is closed. It holds every user, but not project folders that are elsewhere.
 
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
 telemetry of its own. A page is only sent to an assistant when your question is about it, or

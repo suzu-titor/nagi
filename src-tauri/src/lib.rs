@@ -93,7 +93,7 @@ static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// script know.
 #[tauri::command]
 fn app_ready(app: AppHandle) {
-    app.state::<users::Links>().ready(&app);
+    users::ready(&app);
     frame::reveal(&app);
     if let Some(file) = std::env::var_os("NAGI_READY_FILE") {
         let _ = std::fs::write(file, STARTED.elapsed().as_millis().to_string());
@@ -149,8 +149,13 @@ fn app_quit(app: AppHandle) {
 /// read at a start. Call only after everything is saved.
 #[tauri::command(async)]
 fn app_restart(app: AppHandle) {
+    users::stay(&app);
+    start_again(app);
+}
+
+fn start_again(app: AppHandle) -> ! {
     leave(&app);
-    app.restart();
+    app.restart()
 }
 
 /// Something needs an answer first. The window closes when it is asked to again.

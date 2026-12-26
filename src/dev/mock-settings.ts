@@ -3,11 +3,20 @@
 import type { Users } from "../features/users/state";
 import type { Handlers } from "./mock-tools";
 
+const asked = new URLSearchParams(location.search);
 const users: Users = {
-  users: [{ id: "first", name: "Me", symbol: "●" }],
+  users: [
+    { id: "first", name: "Me", symbol: "sun", used: 0 },
+    ...(asked.has("users")
+      ? [
+          { id: "a", name: "Avery", symbol: "wave", used: Date.now() - 86_400_000 },
+          { id: "b", name: "Grandmother and the children", symbol: "leaf", used: 0 },
+        ]
+      : []),
+  ],
   current: "first",
   ask: false,
-  choose: new URLSearchParams(location.search).has("choose"),
+  choose: asked.has("choose"),
   repaired: false,
 };
 
@@ -16,10 +25,15 @@ export const settingsHandlers: Handlers = {
     if (action.kind === "ask") users.ask = action.on;
     if (action.kind === "delete") users.users = users.users.filter((u) => u.id !== action.id);
     if (action.kind === "save") {
-      const u = { id: action.id ?? crypto.randomUUID(), name: action.name, symbol: action.symbol };
-      users.users = [...users.users.filter((item) => item.id !== u.id), u];
+      const { name, symbol } = action;
+      const known = users.users.find((u) => u.id === action.id);
+      if (known) Object.assign(known, { name, symbol });
+      else users.users.push({ id: crypto.randomUUID(), name, symbol, used: 0 });
     }
-    if (action.kind === "switch") users.current = action.id;
+    if (action.kind === "switch") {
+      if (asked.has("busy") && !action.stop) throw { code: "internal", message: "busy" };
+      users.current = action.id;
+    }
     return structuredClone(users);
   },
   keys_forward: () => null,

@@ -147,11 +147,13 @@ agent. This page says what keeps them apart, and what does not.
   Attachments are marked as reference material, which lowers the risk without
   removing it. Check the sources, and read each command.
 - Your notes, conversations and session are stored unencrypted in your Windows profile.
-  Local Nagi users separate browser state and project lists. They share Windows
-  file access and system credentials. Anyone using this Windows account can
-  switch users. Only the trusted interface can manage users. User names never
-  become paths. The core checks generated IDs and rejects reparse points before
-  opening or recycling user folders. The original and active users cannot be deleted.
+- Users of Nagi are kept apart, not locked. Each has an own folder with an own database and own
+  cookies and passwords, but all of it belongs to one Windows account. Whoever uses that account
+  can open any user, and so can any program it runs, an agent included. For privacy between
+  people, use separate Windows accounts. Claude Code, Codex and the others keep one sign-in for
+  the Windows account, whoever is open in Nagi. Pages cannot see or change users: the one command
+  for it is refused outside the trusted interface, takes only ids that Nagi made, and does not
+  follow links in the file system.
 - Agents send what you give them, and project files they read, to their own
   provider under your account with that provider.
 

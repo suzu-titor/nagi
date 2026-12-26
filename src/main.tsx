@@ -6,9 +6,13 @@ import "./styles/base.css";
 import { onCleanup, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
 import App from "./App";
+import { openSettings } from "./features/settings";
 import { CaptionButtons, type ShellPanes, useWindowFrame } from "./features/shell";
+import { useAppearance } from "./features/themes/appearance";
+import { UserDialogs } from "./features/users/Dialogs";
 import { setUsers, users } from "./features/users/state";
-import { Chooser, UserDialogs } from "./features/users/Users";
+import { Chooser } from "./features/users/Users";
+import { onFirstPicture } from "./lib/first-picture";
 import { call, on } from "./lib/ipc";
 import { showToast, ToastHost } from "./ui";
 
@@ -24,13 +28,14 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
   panes = mockPanes;
 }
 
+/** Shown instead of the app until someone has said who is here. */
 function Opening() {
+  useAppearance();
   useWindowFrame();
   onMount(() => {
-    const listener = on("app:closing", () => void call("app_quit"));
-    onCleanup(() => void listener.then((off) => off()));
-    if (matchMedia("(prefers-color-scheme: dark)").matches)
-      document.documentElement.dataset.theme = "dark";
+    const closing = on("app:closing", () => void call("app_quit"));
+    onCleanup(() => void closing.then((off) => off()));
+    onFirstPicture(() => void call("user_change", { action: { kind: "asking" } }).catch(() => {}));
   });
   return (
     <>
@@ -40,7 +45,9 @@ function Opening() {
     </>
   );
 }
-const list = await call("user_change", { action: { kind: "list" } });
+
+// Without the list there is still the app, for the user whose folder is open.
+const list = await call("user_change", { action: { kind: "list" } }).catch(() => undefined);
 setUsers(list);
 render(
   () => (
@@ -53,7 +60,8 @@ render(
   ),
   document.getElementById("root") as HTMLElement,
 );
-if (list.repaired)
+if (list?.repaired)
   showToast(
-    "Nagi rebuilt the user list from the folders it found. You can rename recovered users in Settings.",
+    "The list of users was damaged. Nagi made it again from the folders it found. Check the names in Settings.",
+    { error: true, action: { label: "Show", run: () => openSettings("users") } },
   );

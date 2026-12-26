@@ -24,6 +24,7 @@ import { threadId } from "../conversation";
 import { NewTab } from "../newtab";
 import { managerName, openManager } from "../passwords/manager";
 import { openSettings } from "../settings/state";
+import { userMenu } from "../users/state";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { EdgeRail } from "./EdgeRail";
@@ -669,5 +670,3 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     </>
   );
 }
-
-import { userMenu } from "../users/state";

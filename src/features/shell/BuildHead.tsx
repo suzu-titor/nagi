@@ -5,6 +5,7 @@ import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../
 import { apps, setShown } from "../apps";
 import { conversation, threadId } from "../conversation";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
+import { userMenu } from "../users/state";
 import { BackgroundButton } from "./BackgroundButton";
 import type { ShellController } from "./controller";
 import { LAYOUTS, layoutOf } from "./layouts";
@@ -286,5 +287,3 @@ export function BuildHead(props: {
     </header>
   );
 }
-
-import { userMenu } from "../users/state";
