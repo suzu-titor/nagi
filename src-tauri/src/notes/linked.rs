@@ -155,9 +155,9 @@ fn read_body(body: &str) -> Read {
             }
         }
         Markup::NoteLink => {
-            if let Some((_, id)) = parse_note_link(text) {
-                if !out.links.iter().any(|l| l == id) {
-                    out.links.push(id.into());
+            if let Some(link) = parse_note_link(text) {
+                if !out.links.iter().any(|l| l == link.id) {
+                    out.links.push(link.id.into());
                 }
             }
         }
@@ -246,6 +246,38 @@ fn find_words(text: &str, words: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// Whether words are part of an address, an ordinary link or a tag, where a link of their own
+/// would break what is there.
+fn is_taken(text: &str, at: usize, end: usize) -> bool {
+    let before = text[..at].rsplit('\n').next().unwrap_or("");
+    let after = text[end..].split('\n').next().unwrap_or("");
+    let word = before
+        .rsplit(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .unwrap_or("");
+    let label = before.rfind('[') > before.rfind(']')
+        && after
+            .split_once(']')
+            .is_some_and(|(_, rest)| rest.starts_with(['(', ']']));
+    let target = before
+        .rfind("](")
+        .is_some_and(|open| !before[open..].contains(')'));
+    word.contains("://") || word.starts_with('#') || label || target
+}
+
+/// The first place with the words where they can become a link.
+fn find_free_words(text: &str, words: &str) -> Option<(usize, usize)> {
+    let mut from = 0;
+    while let Some((at, end)) = find_words(&text[from..], words) {
+        let (at, end) = (from + at, from + end);
+        if !is_taken(text, at, end) {
+            return Some((at, end));
+        }
+        from = end;
+    }
+    None
+}
+
 fn in_utf16(text: &str) -> usize {
     text.encode_utf16().count()
 }
@@ -291,12 +323,12 @@ pub fn mentions(store: &Store, workspace_id: &str, id: &str) -> Result<Vec<Menti
             let at = text.as_ptr() as usize - start;
             match kind {
                 Markup::NoteLink if link.is_none() => {
-                    if parse_note_link(text).is_some_and(|(_, to)| to == id) {
+                    if parse_note_link(text).is_some_and(|to| to.id == id) {
                         link = Some((at, text.into()));
                     }
                 }
                 Markup::Text if words.is_none() && char_len(name) >= LEAST_TITLE => {
-                    words = find_words(text, name).map(|(a, b)| (at + a, text[a..b].into()));
+                    words = find_free_words(text, name).map(|(a, b)| (at + a, text[a..b].into()));
                 }
                 _ => {}
             }

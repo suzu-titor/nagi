@@ -94,11 +94,12 @@ threads you choose into their projects, to read or carry on with in Build.
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
 telemetry of its own. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
-already use. Nagi itself asks only for four things: filter lists for the ad blocker, whether a
-newer version is out, the weather if you chose a place, and your password manager's extension
-if you chose one. Optional phishing and malware warnings through Microsoft SmartScreen are off
-by default and can be turned on in **Settings**, **Privacy and security**. Suggestions as you
-type come from your own history.
+already use. Nagi itself asks only for five things: filter lists for the ad
+blocker, whether a newer version is out, the weather if you chose a place, your password
+manager's extension if you chose one, and the speech model if you want to dictate. Optional
+phishing and malware warnings through Microsoft SmartScreen are off by default and can be
+turned on in **Settings**, **Privacy and security**. Suggestions as you type come from your
+own history.
 [The privacy page](PRIVACY.md) lists each of them and how to turn it off, and
 [the security notes](docs/SECURITY.md) say what is and is not protected.
 
@@ -116,10 +117,20 @@ planned.
 Nagi asks GitHub once a day whether a newer version is out, and tells you. **Settings**,
 **General** installs it, or turns the question off.
 
+## Dictation
+
+Press the microphone in a message box, or **Ctrl+Shift+M**, and speak. The words appear at the
+caret each time you pause. Press it again or Escape to stop. Nothing is sent until you send it.
+
+Speech is turned into text on your PC, by [Whisper](https://github.com/ggml-org/whisper.cpp).
+The first time, Nagi asks to download its model, 60 MB from Hugging Face. The sound is never
+saved. Choose the language, delete the model or turn dictation off in **Settings**, **AI and
+agents**.
+
 ## Build it yourself
 
-You need Node 24, pnpm 10, Rust 1.92 or newer, and the Visual Studio C++ build
-tools. Windows 11 includes the WebView2 runtime.
+You need Node 24, pnpm 10, Rust 1.92 or newer, the Visual Studio C++ build tools, and CMake and
+LLVM for the speech engine. Windows 11 includes the WebView2 runtime.
 
 ```
 pnpm install

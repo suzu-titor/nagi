@@ -451,7 +451,10 @@ mod script {
     impl World {
         pub fn script(&self, lines: &[&str]) -> PathBuf {
             let path = self.at(&format!("{}.cmd", new_id()));
-            fs::write(&path, format!("@echo off\r\n{}\r\n", lines.join("\r\n"))).unwrap();
+            // Cargo puts every build folder of whisper.cpp on PATH, and cmd finds nothing in one
+            // that long.
+            let start = "@echo off\r\nset \"PATH=%SystemRoot%\\System32;%SystemRoot%\"";
+            fs::write(&path, format!("{start}\r\n{}\r\n", lines.join("\r\n"))).unwrap();
             path
         }
     }

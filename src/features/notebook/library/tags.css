@@ -1,0 +1,66 @@
+/* Tags are words in a row, as quiet as the choice of a view beside them. */
+.lib-tags {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.lib-tags ul {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 4px 2px;
+  min-width: 0;
+  height: 28px;
+  overflow: hidden;
+}
+.lib-tags li {
+  max-width: 100%;
+}
+.lib-tag {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 190px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.lib-tag span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lib-tag .ui-icon {
+  flex: none;
+}
+.lib-tag:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.lib-tag:active {
+  background: var(--press);
+}
+.lib-tag[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--ink);
+}
+/* The line cuts off what is around it. */
+.lib-tag:focus-visible {
+  outline-offset: -2px;
+}
+@container (width < 760px) {
+  .lib-tags {
+    flex: 1 0 100%;
+    order: 1;
+    margin: -6px -8px 0;
+  }
+}
+@media (forced-colors: active) {
+  .lib-tag[aria-pressed="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}

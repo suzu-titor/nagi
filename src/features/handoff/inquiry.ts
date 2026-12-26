@@ -42,8 +42,8 @@ const READ_AT_ONCE = 3;
 const SEARCH_AT_ONCE = 2;
 /** Less than this is a notice about cookies or a page that did not load. */
 const LEAST_TEXT = 400;
-/** Works without scripts, so it gives results where another engine shows a check. */
-const PLAIN_ENGINE = "https://html.duckduckgo.com/html/?q=%s";
+/** Asked in turn when the person's own engine gives nothing, as with a check for robots. */
+const OTHER_ENGINES = ["https://duckduckgo.com/?q=%s", "https://search.brave.com/search?q=%s"];
 
 class Stopped extends Error {}
 
@@ -252,7 +252,7 @@ async function plan(id: string): Promise<void> {
   const item = check(id);
   const runs = await runsOf(item);
   // After a restart, what came along is in the message that was sent then.
-  const items = given.get(id) ?? runs.at(-1)?.context ?? [];
+  const items = given.get(id) ?? runs.find((r) => r.id === item.detail.runId)?.context ?? [];
   const run = await ask(
     id,
     item.text,
@@ -311,13 +311,12 @@ export const isLocal = (url: string) => /^https?:\/\/(?:localhost|127\.0\.0\.1)[
 const engineUrl = () => settings()?.searchUrl ?? "https://duckduckgo.com/?q=%s";
 const engineName = (url: string) =>
   allEngines(settings()?.search ?? SEARCH).find((e) => e.url === url)?.name ??
-  (url === PLAIN_ENGINE ? "DuckDuckGo" : siteName(url.replace("%s", "")));
+  siteName(url.replace("%s", ""));
 
 async function search(id: string): Promise<void> {
   const item = check(id);
   const engine = engineUrl();
-  // The plain one is asked too when the person's own gives nothing, as with a check for robots.
-  const engines = isLocal(engine) ? [engine] : [engine, PLAIN_ENGINE];
+  const engines = isLocal(engine) ? [engine] : [...new Set([engine, ...OTHER_ENGINES])];
   const results: { url: string; title: string }[][] = [];
   const used = new Set<string>();
   let unasked = 0;
@@ -432,6 +431,15 @@ async function write(id: string): Promise<void> {
   const first = (s: ResearchSource) => (mine.has(s.id) ? 0 : 1);
   const full = all.filter((s) => s.characters > 0).sort((a, b) => first(a) - first(b));
   if (!full.length) {
+    // A retry needs to read the failed pages before it can write anything.
+    update(id, (detail) => {
+      detail.step = "read";
+      for (const page of detail.pages) {
+        if (page.state !== "failed") continue;
+        page.state = "waiting";
+        page.why = null;
+      }
+    });
     throw new AppError(
       "empty",
       "None of the pages it found could be read. Try again, or say it in other words.",
