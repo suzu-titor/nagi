@@ -110,7 +110,9 @@ threads you choose into their projects, to read or carry on with in Build.
 ## Yours, and on your computer
 
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
-telemetry of its own. A page is only sent to an assistant when your question is about it, or
+telemetry of its own. People who share this Windows account can each have a user of
+their own, with their own projects, history and settings. Anyone signed in to Windows
+as you can open any of those users. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
 already use. Nagi itself asks only for four things: filter lists for the ad
 blocker, whether a newer version is out, the weather if you chose a place, and your password

@@ -45,3 +45,5 @@ Right-click the sidebar or the tab strip to put tabs, the app rail, Ask Nagi and
 ## Bring work over
 
 On the first start, or later in **Settings**, **General**, bring bookmarks and history from another browser. If you use T3 Code, **Settings**, **General**, **From T3 Code** copies the threads you choose into their projects. T3 Code keeps its own copy, and nothing leaves this computer.
+
+If more than one person uses this Windows account, **Settings**, **Users** can add a user. Each user has their own projects, history and settings. Switching saves the work and opens Nagi again. Anyone signed in to Windows as you can open any user.
