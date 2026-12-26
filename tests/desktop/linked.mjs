@@ -140,6 +140,37 @@ part("linked", async ({ run, ui, step }) => {
     await run.shot("today");
   });
 
+  await step("the library shows the tag and the map, and both lead back to a page", async () => {
+    await ui.button("Notebooks").first().click();
+    const library = page().getByRole("region", { name: "Notebooks", exact: true });
+    await ui.button("#sea", library).click();
+    await library
+      .getByRole("list", { name: "Pages with #sea" })
+      .getByRole("button", { name: /^Harbour/ })
+      .waitFor();
+    await library.getByRole("radio", { name: "Map" }).click();
+    const list = library.getByRole("listbox", { name: "Pages on the map" });
+    await list.focus();
+    await page().keyboard.type("tide");
+    await library.locator(".map-foot").getByText("linked with 2 pages").waitFor();
+    // Something is drawn, and then nothing moves any more.
+    const drawn = () => library.locator("canvas").evaluate((c) => c.toDataURL().length);
+    let before = 0;
+    await until(async () => {
+      const now = await drawn();
+      const still = now === before && now > 5_000;
+      before = now;
+      return still;
+    }, "the map to settle");
+    await run.shot("map");
+    await page().keyboard.press("Enter");
+    await titled("Tide tables");
+    await ui.button("Notebooks").first().click();
+    await library.getByRole("radio", { name: "Covers" }).click();
+    await ui.button("Today", library).click();
+    await titled(today);
+  });
+
   await step("everything is there after a restart", async () => {
     assert.equal(await run.close(), 0);
     await run.start();

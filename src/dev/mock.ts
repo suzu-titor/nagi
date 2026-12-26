@@ -9,6 +9,7 @@
  * ?now=2026-12-25T22:30 for the clock, ?weather=clear|cloudy|overcast|fog|rain|heavy|snow|thunder
  * with ?wind=30 for the sky over a chosen place,
  * ?clock=1, and ?open=browse|research|build to start inside a project.
+ * ?lights=500 adds that many linked pages to the notebooks, ?links=none takes the links away.
  * ?notebooks=none, ?research=none and ?threads=none start without them, ?asks=1 shows a helper
  * waiting for permission, and ?tool=files|editor|changes|terminal|preview opens
  * that tool in Build. ?look=sakura, or any built-in theme, chooses that theme for light
