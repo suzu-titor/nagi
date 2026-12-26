@@ -118,6 +118,9 @@
       each(known, (el) => {
         playing ||= !el.paused;
       });
+      each(gains, (gain) => {
+        playing ||= gain.context.state === "running";
+      });
       return playing;
     },
   });

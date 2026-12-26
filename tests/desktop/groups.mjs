@@ -197,7 +197,7 @@ part("groups", async ({ run, docs, ui, step }) => {
     );
 
     await step("the volume of a tab reaches what plays, and the page does not notice", async () => {
-      const web = await ui.go(radio.at("/"));
+      const web = await ui.go(radio.at("/?loud"));
       const frame = await until(
         () => web.frames().find((f) => f.url().endsWith("/frame")),
         "the frame of another site",
@@ -224,7 +224,7 @@ part("groups", async ({ run, docs, ui, step }) => {
       await run.close();
       await run.start({ agent: false });
       if (await page().locator(".gr").isVisible()) await ui.openProject(project.name);
-      web = await ui.go(radio.at("/"));
+      web = await ui.go(radio.at("/?restarted"));
       await start(web);
       await until(async () => (await played(web)) === 0.3, "the page after a restart");
       await setVolume(here(), 100);
@@ -236,19 +236,27 @@ part("groups", async ({ run, docs, ui, step }) => {
     });
 
     await step("a sound that was there first is owned up to", async () => {
+      const set = async (volume) =>
+        run.app.invoke("tab_set_sound", {
+          ...{ id: await here().getAttribute("data-tab"), volume, muted: false },
+        });
+      const ready = await ui.go(radio.at("/graph?turned-down-first"));
+      await set(90);
+      await ready.evaluate(() => window.play());
+      await sleep(1_500);
+      assert.equal(await set(80), true, "a sound that began after the tab was turned down");
+      await set(100);
       const web = await ui.go(radio.at("/graph"));
       await web.evaluate(() => window.play());
-      await until(
-        async () =>
-          (await page().locator(".sb-row[data-current] svg").count()) > 0 &&
-          (await run.app.invoke("tab_list", { workspaceId: project.id })).length > 0,
-        "the tab to sound",
-      );
       await sleep(1_500);
       await setVolume(here(), 50);
       await page().getByText("began to play before").waitFor();
       await run.shot("reload-for-volume");
       await ui.button("Reload page").click();
+      await until(() => web.evaluate(() => typeof window.__nagiVolume === "function"), "a reload");
+      await web.evaluate(() => window.play());
+      await sleep(1_500);
+      assert.equal(await set(40), true, "the page after it was loaded again");
     });
     noProblems(run);
   } finally {
