@@ -1,4 +1,5 @@
 import type { AgentRun, ContextAttachment, NoteSource, ThreadDraft } from "../../lib/contracts";
+import { withoutCover } from "./cover-line";
 
 /** Room for one message, in characters. Far below what the providers accept. */
 export const MAX_TURN_CHARS = 200_000;
@@ -39,7 +40,7 @@ export const isSource = (
 
 export const replyText = (run: AgentRun) =>
   run.transcript
-    .flatMap((item) => (item.kind === "text" ? [item.text.trim()] : []))
+    .flatMap((item) => (item.kind === "text" ? [withoutCover(item.text).trim()] : []))
     .filter(Boolean)
     .join("\n\n");
 

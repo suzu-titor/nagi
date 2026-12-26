@@ -69,14 +69,19 @@ part("research", async ({ run, docs, ui, step }) => {
     await ui.menu("Without a question…").click();
     const dialog = page().getByRole("dialog", { name: "New research" });
     await dialog.getByLabel("Title").fill(TITLE);
-    await dialog.getByLabel("Question").fill(QUESTION);
-    await dialog.getByRole("radio", { name: "Paper" }).click();
+    await dialog.getByRole("radio", { name: "Paper", exact: true }).click();
     await dialog.locator("input[type=file]").setInputFiles({
       ...{ name: "sill.png", mimeType: "image/png", buffer: picture() },
     });
     await button("Remove picture", dialog).waitFor();
     await button("Start research", dialog).click();
     await page().getByRole("heading", { name: TITLE, level: 1 }).waitFor();
+    // Without a question Nagi looks nothing up. Written down later it is only a question.
+    await button("Write down the question").click();
+    const edit = page().getByRole("dialog", { name: "Edit research" });
+    await edit.getByLabel("Question").fill(QUESTION);
+    await button("Save changes", edit).click();
+    await edit.waitFor({ state: "detached" });
     [research] = await run.app.invoke("research_list", { workspaceId: project.id });
     assert.equal(research.question, QUESTION);
     const books = await run.app.invoke("notebook_list", { workspaceId: project.id });

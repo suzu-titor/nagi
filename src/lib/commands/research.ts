@@ -83,8 +83,8 @@ export interface Chosen {
 export interface QuestionDraft {
   text: string;
   chosen: Chosen[];
-  /** Whether Nagi searches the web for it. Missing in what was saved before it could. */
-  web?: boolean;
+  /** Whether Nagi searches the web for it, when the person said so. Null lets Nagi decide. */
+  look?: boolean | null;
   /** Null follows the settings, and then `model` and `effort` do too. */
   provider: AgentProvider["id"] | null;
   model: string | null;

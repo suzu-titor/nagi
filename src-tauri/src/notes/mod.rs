@@ -42,7 +42,8 @@ const COVER_COLORS: &[&str] = &[
     "sand", "blue", "rose", "green", "violet", "amber", "slate", "teal",
 ];
 const COVER_SYMBOLS: &[&str] = &[
-    "wave", "leaf", "lamp", "compass", "flask", "book", "gear", "star", "house", "pencil",
+    "wave", "leaf", "lamp", "compass", "flask", "book", "gear", "star", "house", "pencil", "code",
+    "globe", "coin", "heart", "note", "camera", "plane", "cup", "people", "paw",
 ];
 const COVER_TEXTURES: &[&str] = &["cloth", "paper"];
 

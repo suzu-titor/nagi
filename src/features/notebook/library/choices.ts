@@ -24,6 +24,16 @@ export const SYMBOL_NAMES: Record<CoverSymbol, string> = {
   star: "Star",
   house: "House",
   pencil: "Pencil",
+  code: "Code",
+  globe: "Globe",
+  coin: "Coins",
+  heart: "Heart",
+  note: "Music",
+  camera: "Camera",
+  plane: "Paper plane",
+  cup: "Cup",
+  people: "People",
+  paw: "Paw",
 };
 
 export const TEXTURES: { value: CoverTexture; label: string }[] = [

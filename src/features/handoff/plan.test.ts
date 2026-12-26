@@ -7,6 +7,8 @@ describe("a plan", () => {
   it("has a title, what it is about and the searches, however they are marked", () => {
     const plan = readPlan(`**Why tide tables are wrong**
 
+Cover: Teal, wave
+
 I'll look at storms.
 
 - Search: how tide tables are made
@@ -14,12 +16,14 @@ I'll look at storms.
 search: How tide tables are made`);
     expect(plan.title).toBe("Why tide tables are wrong");
     expect(plan.said).toBe("I'll look at storms.");
+    expect(plan.look).toEqual({ color: "teal", symbol: "wave" });
     expect(plan.searches).toEqual(["how tide tables are made", "storm surge height"]);
   });
 
   it("can be a question back, with nothing to search for", () => {
     const plan = readPlan("Which harbour do you mean?");
-    expect(plan).toEqual({ title: null, said: "Which harbour do you mean?", searches: [] });
+    expect(plan).toMatchObject({ title: null, said: "Which harbour do you mean?", searches: [] });
+    expect(plan.look).toEqual({ color: null, symbol: null });
   });
 });
 

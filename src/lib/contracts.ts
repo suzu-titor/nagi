@@ -192,7 +192,26 @@ export interface PageSource extends NoteSource {
 }
 
 export type CoverSymbol =
-  "wave" | "leaf" | "lamp" | "compass" | "flask" | "book" | "gear" | "star" | "house" | "pencil";
+  | "wave"
+  | "leaf"
+  | "lamp"
+  | "compass"
+  | "flask"
+  | "book"
+  | "gear"
+  | "star"
+  | "house"
+  | "pencil"
+  | "code"
+  | "globe"
+  | "coin"
+  | "heart"
+  | "note"
+  | "camera"
+  | "plane"
+  | "cup"
+  | "people"
+  | "paw";
 export type CoverColor = "sand" | "blue" | "rose" | "green" | "violet" | "amber" | "slate" | "teal";
 
 export type CoverTexture = "cloth" | "paper";

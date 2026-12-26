@@ -25,10 +25,17 @@ describe("a wish to start a research", () => {
     ["start a research on how heat pumps work", "research"],
     ["research how heat pumps work in old houses", "research"],
     ["search the web for quiet dishwashers", "research"],
+    [
+      "start a research into t3 codes features, what makes it good, stuff people enjoy about it and the features everyone like about it",
+      "research",
+    ],
   ])("%s", (text, wanted) => expect(uses(text)).toBe(wanted));
 
   it("knows the topic", () => {
     expect(wishIn("start a research on how heat pumps work.")?.topic).toBe("how heat pumps work");
+    expect(wishIn("start a research into kites, what makes it fly")?.topic).toBe(
+      "kites, what makes it fly",
+    );
     expect(wishIn("Research quiet dishwashers")?.topic).toBe("quiet dishwashers");
     expect(wishIn("start a research based off this convo")?.topic).toBe("");
     expect(wishIn("search the web for quiet dishwashers")?.topic).toBe("quiet dishwashers");
