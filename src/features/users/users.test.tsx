@@ -24,6 +24,13 @@ vi.mock("../../lib/ipc", async (real) => ({
   on: vi.fn(),
 }));
 vi.mock("../../ui", async (real) => ({ ...(await real<object>()), showToast: vi.fn() }));
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
 let unsaved = 0;
 vi.mock("../notebook", () => ({ unsavedPages: () => unsaved }));
 
