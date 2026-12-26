@@ -116,9 +116,10 @@ telemetry of its own. People who share this Windows account can each have a user
 their own, with their own projects, history and settings. Anyone signed in to Windows
 as you can open any of those users. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
-already use. Nagi itself asks only for four things: filter lists for the ad
+already use. Nagi itself asks only for five things: filter lists for the ad
 blocker, whether a newer version is out, the weather if you chose a place, your password
-manager's extension if you chose one, and Microsoft, to check whether a site is dangerous. Suggestions as you type come from your own history.
+manager's extension if you chose one, and Microsoft, to check whether a site is dangerous.
+Suggestions as you type come from your own history.
 [The privacy page](PRIVACY.md) lists each of them and how to turn it off, and
 [the security notes](docs/SECURITY.md) say what is and is not protected.
 
