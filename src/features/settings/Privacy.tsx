@@ -6,6 +6,7 @@ import { PRIVACY } from "../../lib/prefs/use";
 import { Button } from "../../ui";
 import { saveSection } from "../shell/data";
 import { ClearData } from "./ClearData";
+import { PasswordSettings } from "./Passwords";
 import { Choice, Group, Row, Toggle } from "./parts";
 import { openSettings } from "./state";
 
@@ -103,6 +104,7 @@ export function PrivacySettings() {
           set={(clearOnClose) => void saveSection("privacy", { clearOnClose })}
         />
       </Group>
+      <PasswordSettings />
       <Group title="Ads and trackers">
         <Toggle
           label="Block ads and trackers"

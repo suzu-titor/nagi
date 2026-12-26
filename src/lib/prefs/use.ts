@@ -37,13 +37,17 @@ export interface Privacy {
   clearOnClose: boolean;
   /** Built-in blocking of ads and trackers. */
   shield: boolean;
+  /** Who keeps passwords. With "none", Nagi never offers to save one. */
+  passwords: Keeper;
 }
+export type Keeper = "none" | "nagi" | "bitwarden" | "onepassword" | "protonpass";
 export const PRIVACY: Privacy = {
   history: true,
   historyDays: 90,
   tracking: "balanced",
   clearOnClose: false,
   shield: true,
+  passwords: "none",
 };
 export function normalizePrivacy(saved: unknown): Privacy {
   const privacy = fill(PRIVACY, saved);
@@ -51,6 +55,11 @@ export function normalizePrivacy(saved: unknown): Privacy {
     ...privacy,
     historyDays: Math.round(within(0, 3650, privacy.historyDays)),
     tracking: oneOf(["off", "basic", "balanced", "strict"], privacy.tracking, PRIVACY.tracking),
+    passwords: oneOf(
+      ["none", "nagi", "bitwarden", "onepassword", "protonpass"],
+      privacy.passwords,
+      PRIVACY.passwords,
+    ),
   };
 }
 

@@ -39,7 +39,12 @@ export async function attempt<T>(
 export async function refreshBookmarks(): Promise<void> {
   const current = workspace();
   if (!current) return;
-  setBookmarks(await call("bookmark_list", { workspaceId: current.id }));
+  // Those brought over from another browser belong to no project, and show in all of them.
+  const [own, everywhere] = await Promise.all(
+    [current.id, null].map((workspaceId) => call("bookmark_list", { workspaceId })),
+  );
+  if (workspace()?.id !== current.id) return;
+  setBookmarks([...(own ?? []), ...(everywhere ?? [])]);
 }
 
 export function patchPanels(patch: Partial<PanelState>, save = true): void {

@@ -1,5 +1,5 @@
 //! Typed access to saved settings JSON and immediate application of live changes.
-use crate::{error::Result, store::Store};
+use crate::{error::Result, passwords::Keeper, store::Store};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -54,6 +54,8 @@ pub struct PrivacyPrefs {
     pub tracking: TrackingLevel,
     pub clear_on_close: bool,
     pub shield: bool,
+    /// Who keeps the passwords.
+    pub passwords: Keeper,
 }
 
 impl Default for PrivacyPrefs {
@@ -64,6 +66,7 @@ impl Default for PrivacyPrefs {
             tracking: TrackingLevel::Balanced,
             clear_on_close: false,
             shield: true,
+            passwords: Keeper::None,
         }
     }
 }
@@ -92,6 +95,8 @@ pub struct Prefs {
     pub performance: PerformancePrefs,
     /// How large pages are unless the person chose otherwise for a site, in percent.
     pub page_zoom: u32,
+    /// False only while the welcome of a first start is not finished.
+    pub welcomed: bool,
 }
 
 impl Default for Prefs {
@@ -102,6 +107,7 @@ impl Default for Prefs {
             privacy: PrivacyPrefs::default(),
             performance: PerformancePrefs::default(),
             page_zoom: 100,
+            welcomed: true,
         }
     }
 }
@@ -170,6 +176,7 @@ impl Prefs {
                 },
                 clear_on_close: bool_or(p.get("clearOnClose"), false),
                 shield: bool_or(p.get("shield"), true),
+                passwords: Keeper::parse(p.get("passwords").and_then(Value::as_str)),
             },
             None => PrivacyPrefs::default(),
         };
@@ -196,6 +203,7 @@ impl Prefs {
             privacy,
             performance,
             page_zoom,
+            welcomed: bool_or(root.get("welcomed"), true),
         }
     }
 
@@ -307,6 +315,9 @@ pub fn apply(app: &AppHandle, store: &Store, saved: &Value) {
 
     if prev.privacy.history_days != next.privacy.history_days && next.privacy.history_days > 0 {
         let _ = crate::history::expire(store, next.privacy.history_days);
+    }
+    if prev.privacy.passwords != next.privacy.passwords || prev.welcomed != next.welcomed {
+        crate::passwords::follow(app, next.privacy.passwords);
     }
     if prev.privacy.tracking != next.privacy.tracking {
         let _ = crate::site::apply_tracking_if_live(app, next.privacy.tracking);

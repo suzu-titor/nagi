@@ -62,6 +62,7 @@ import {
 } from "./features/shell";
 import { prepareSky } from "./features/sky";
 import { useAppearance } from "./features/themes/appearance";
+import { askedAgain, Welcome, welcoming } from "./features/welcome";
 import {
   closeWorkspace,
   flushSession,
@@ -218,6 +219,10 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   );
   onRevealPage((url, tabId) => showPage(url, tabId, actions), missedPassage);
   showCitedInResearch();
+  createEffect(() => {
+    if (askedAgain() && workspace())
+      void attempt("Couldn't show the welcome", () => actions.closeWorkspace());
+  });
   onMount(async () => {
     onCleanup(attachContextMenu());
     const stops = [
@@ -271,7 +276,14 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
       <Show when={ready()}>
         <Show
           when={workspace()}
-          fallback={<Greeting actions={actions} onSettings={() => openSettings()} />}
+          fallback={
+            <Show
+              when={welcoming()}
+              fallback={<Greeting actions={actions} onSettings={() => openSettings()} />}
+            >
+              <Welcome actions={actions} />
+            </Show>
+          }
         >
           <Shell panes={panes()} actions={actions} onSettings={() => openSettings()} />
         </Show>

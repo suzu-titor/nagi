@@ -3,6 +3,8 @@
  * as in `../contracts.ts`, which includes these.
  */
 
+import type { Keeper } from "../prefs/use";
+
 // --- The window (J) ---
 
 /** A part of the window's caption that Windows hit tests, over what the interface paints. */
@@ -145,6 +147,31 @@ export interface DefaultBrowserStatus {
   httpsDefault: boolean;
 }
 
+/** One profile of another browser on this computer. */
+export interface BringSource {
+  id: string;
+  browser: string;
+  /** The profile's name, when that browser has more than one in use. */
+  profile: string | null;
+  bookmarks: number;
+  /** The browser's own icon, as a picture address. */
+  icon: string | null;
+}
+
+export interface Brought {
+  bookmarks: number;
+  /** Bookmarks that were in Nagi already. */
+  known: number;
+  visits: number;
+}
+
+export type PasswordsStatus = { keeper: Keeper } & (
+  | { stage: "idle" }
+  | { stage: "fetching"; percent: number }
+  | { stage: "here"; version: string }
+  | { stage: "failed"; why: string }
+);
+
 export interface SystemCommands {
   // --- The window (J) ---
   /** The size of one caption button on screen, in physical pixels. */
@@ -218,6 +245,20 @@ export interface SystemCommands {
   shield_set_site: [{ origin: string; on: boolean }, ShieldStatus];
   shield_set_custom: [{ text: string }, ShieldStatus];
   shield_update: [undefined, ShieldStatus];
+
+  /** Other browsers here that have bookmarks or history. Only reads. */
+  bring_sources: [undefined, BringSource[]];
+  bring_take: [{ sources: string[]; what: { bookmarks: boolean; history: boolean } }, Brought];
+  /** Asks for a file of bookmarks. Null when none was picked. */
+  bring_file: [undefined, Brought | null];
+
+  passwords_status: [undefined, PasswordsStatus];
+  /** Tries the download of the chosen manager again. */
+  passwords_retry: [undefined, PasswordsStatus];
+  /** Opens the chosen manager's own window. */
+  passwords_open: [undefined, null];
+  /** Deletes every password saved in Nagi's own store. */
+  passwords_forget: [undefined, null];
 }
 
 export interface SystemEvents {
@@ -239,4 +280,5 @@ export interface SystemEvents {
   "shield:page": PageShield;
   "shield:ready": null;
   "shield:changed": ShieldStatus;
+  "passwords:changed": PasswordsStatus;
 }

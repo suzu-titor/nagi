@@ -143,6 +143,7 @@ function released(data) {
  * @param options.env     further variables, inherited by the app's children
  * @param options.online  lets pages reach the internet
  * @param options.browser further WebView2 switches, such as a forced scale
+ * @param options.welcome leaves the welcome of a first start on screen
  */
 export async function launch({
   data,
@@ -152,6 +153,7 @@ export async function launch({
   env = {},
   online = false,
   browser = "",
+  welcome = false,
 }) {
   // Lets whoever shares this computer hold launches back, for example while
   // performance is being measured.
@@ -207,6 +209,10 @@ export async function launch({
     ui.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     ui.on("pageerror", (e) => errors.push(String(e)));
     await ui.waitForSelector(".gr, .sh", { timeout: 45_000 });
+    if (!welcome && (await ui.locator(".wl").count())) {
+      await ui.getByRole("button", { name: "Skip setup", exact: true }).click();
+      await ui.waitForSelector(".gr:not(.wl)");
+    }
 
     let pageBrowser;
     const pages = async () => {

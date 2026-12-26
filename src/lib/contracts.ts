@@ -281,6 +281,8 @@ export interface Bookmark {
   workspaceId: string | null;
   url: string;
   title: string;
+  /** The folders it lies in, from the outside in. Empty outside any. */
+  folder: string[];
   createdAt: number;
 }
 
@@ -316,6 +318,8 @@ export interface Settings {
   /** Shortcuts the person changed, by command. Null takes the keys off it. */
   keys: Record<string, string | null>;
   customThemes: Theme[];
+  /** False only until the welcome of a first start is finished or skipped. */
+  welcomed: boolean;
 }
 
 export interface FileEntry {
@@ -596,6 +600,8 @@ export interface Commands
   bookmark_list: [{ workspaceId: string | null }, Bookmark[]];
   bookmark_add: [{ workspaceId: string | null; url: string; title: string }, Bookmark];
   bookmark_remove: [{ id: string }, null];
+  /** All of them or none. */
+  bookmark_remove_many: [{ ids: string[] }, null];
 
   /** Creates the native surface if needed, positions and shows it. */
   browser_show: [{ id: string; bounds: Bounds }, null];

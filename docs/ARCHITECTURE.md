@@ -355,8 +355,33 @@ installer runs, the interface saves everything and the core closes its agents,
 pages and database as on a normal exit. A copy with its own data folder
 (`NAGI_DATA_DIR`) never asks, so a test cannot replace the installed program.
 
-A release carries the installer twice: under its versioned name, which `latest.json`
-points to, and as `nagi-setup.exe`, which the website's button always finds.
+A release carries two installers. The plain one of Tauri has the version in its name;
+`latest.json` points to it, and updates use it. `nagi-setup.exe` is what people download,
+and the website's button always finds it.
+
+## The installer
+
+`setup/` is `nagi-setup.exe`: a small program of its own that needs neither WebView2 nor
+Visual C++. It carries the plain installer whole, runs it without a window (`/S`) and
+watches the size of the file being written, so there is one way of installing and not two.
+Given any argument, it only passes that on. When it is done it opens Nagi and fades once
+Nagi's window is there. Nagi then shows its welcome, because a new profile has none behind
+it.
+
+The sea is `src/sea.hlsl`, after the website's shader, painted by Direct3D. The colours in
+`src/colours.rs` are written by `node setup/art/colours.mjs` from the app's own sky and end
+in the dawn that the welcome opens with. Under each painted button lies a real one of
+Windows, too faint to see, for the keyboard and for screen readers. `tests/setup/install.ps1`
+presses it that way.
+
+## The first start
+
+`features/welcome/` is shown until `welcomed` is set, which a profile with projects from
+before counts as. `bring.rs` finds other browsers by their profiles and copies bookmarks and
+history out of a private copy of their files. It never opens their passwords or cookies.
+`passwords.rs` fetches the chosen manager's extension from the Chrome Web Store, checks the
+store's signature and the extension's id (`passwords/crx.rs`), and loads it into the
+WebView2 profile of the tabs. No other extension can be added.
 
 ## The website
 

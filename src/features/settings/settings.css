@@ -532,3 +532,29 @@
   overflow: auto;
   white-space: pre-line;
 }
+
+/* Bookmarks, by folder */
+.se-folder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.se-folder-head h3 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.se-folder-head .ui-icon-button {
+  margin-right: -8px;
+  opacity: 0;
+}
+.se-folder:hover .se-folder-head .ui-icon-button,
+.se-folder-head .ui-icon-button:focus-visible {
+  opacity: 1;
+}
+.se-folder li {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 10px;
+}

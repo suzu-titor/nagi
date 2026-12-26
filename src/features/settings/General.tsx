@@ -1,73 +1,22 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
-import type { DefaultBrowserStatus } from "../../lib/commands/system";
 import { call } from "../../lib/ipc";
 import { GENERAL } from "../../lib/prefs/use";
-import { Button, Dialog, showToast } from "../../ui";
+import { Button, Dialog } from "../../ui";
 import { attempt, saveSection } from "../shell/data";
+import { BringDialog } from "../welcome/BringDialog";
+import { showWelcome } from "../welcome/state";
+import { DefaultBrowser } from "./DefaultBrowser";
 import { Choice, Group, Row, Toggle } from "./parts";
 import { Sites } from "./Sites";
-import { openSettings } from "./state";
+import { closeSettings, openSettings } from "./state";
 import { doing, failed, installUpdate, lookForUpdate, percent, setUpdate, update } from "./updates";
 
 const STARTUP = [
   { value: "greeting", label: "Show the greeting" },
   { value: "resume", label: "Continue where you left off" },
 ] as const;
-
-/** Whether Windows opens links in Nagi. Only Windows can make it so, and the person asks it. */
-function DefaultBrowser() {
-  const [status, setStatus] = createSignal<DefaultBrowserStatus | null>(null);
-  const refresh = () =>
-    void call("default_browser_status")
-      .then(setStatus)
-      .catch(() => setStatus(null));
-  onMount(() => {
-    refresh();
-    // Back from Windows Settings, the answer may have changed.
-    addEventListener("focus", refresh);
-    onCleanup(() => removeEventListener("focus", refresh));
-  });
-
-  const choose = () =>
-    void attempt("Couldn't ask Windows", async () => {
-      setStatus(await call("default_browser_register"));
-      await call("default_browser_open_settings");
-      showToast("In Windows Settings, choose Nagi for HTTP and HTTPS.");
-    });
-  const leave = () =>
-    void attempt("Couldn't take Nagi off the list", async () => {
-      setStatus(await call("default_browser_unregister"));
-    });
-  const note = () => {
-    const now = status();
-    if (!now) return "Windows did not answer.";
-    if (now.isDefault) return "Nagi opens links from other programs.";
-    return now.registered
-      ? "Another browser is the default. Choose Nagi for HTTP and HTTPS in Windows Settings."
-      : "Links from other programs open in another browser.";
-  };
-
-  return (
-    <Row label="Default browser" also="windows links http https" note={note()}>
-      <Show when={status()}>
-        {(now) => (
-          <>
-            <Show when={now().registered}>
-              <Button kind="quiet" onClick={leave}>
-                Take off Windows' list
-              </Button>
-            </Show>
-            <Show when={!now().isDefault} fallback={<span class="se-state">Default</span>}>
-              <Button onClick={choose}>Make default</Button>
-            </Show>
-          </>
-        )}
-      </Show>
-    </Row>
-  );
-}
 
 function DownloadFolder() {
   const [fallback, setFallback] = createSignal("");
@@ -183,6 +132,7 @@ function Version() {
 
 export function GeneralSettings() {
   const general = () => settings()?.general ?? GENERAL;
+  const [bringing, setBringing] = createSignal(false);
   return (
     <>
       <Group title="Starting">
@@ -201,6 +151,33 @@ export function GeneralSettings() {
           set={(restoreTabs) => void saveSection("general", { restoreTabs })}
         />
         <DefaultBrowser />
+        <Row
+          label="The welcome"
+          note="The questions Nagi asked when you first opened it."
+          also="onboarding setup first start tour"
+        >
+          <Button
+            onClick={() => {
+              closeSettings();
+              showWelcome();
+            }}
+          >
+            Show it again
+          </Button>
+        </Row>
+      </Group>
+      <Group title="Bookmarks">
+        <Row label="Your bookmarks" also="favourites favorites folders list">
+          <Button onClick={() => openSettings("general", "bookmarks")}>Show bookmarks</Button>
+        </Row>
+        <Row
+          label="From another browser"
+          note="Copies bookmarks and history from a browser on this computer, or bookmarks from a file."
+          also="import bookmarks history chrome firefox edge brave opera zen migrate html"
+        >
+          <Button onClick={() => setBringing(true)}>Bring over…</Button>
+        </Row>
+        <BringDialog open={bringing()} onClose={() => setBringing(false)} />
       </Group>
       <Group title="Downloads">
         <DownloadFolder />

@@ -41,7 +41,7 @@ jobs:
           path: |
             ~/.cargo/registry
             src-tauri/target
-          key: windows-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/Cargo.toml') }}
+          key: windows-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/Cargo.toml', 'setup/Cargo.lock') }}
           restore-keys: windows-
       - run: pnpm install --frozen-lockfile
       - run: pnpm notices --check
@@ -49,17 +49,24 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Check the installer's own program
+        run: |
+          cargo fmt --manifest-path setup/Cargo.toml --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo clippy --manifest-path setup/Cargo.toml --target-dir src-tauri/target/setup --all-targets --all-features -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --manifest-path setup/Cargo.toml --target-dir src-tauri/target/setup
       # The kept build folder may still hold the installer of an earlier version.
       - run: Remove-Item -Recurse -Force src-tauri/target/release/bundle -ErrorAction Ignore
         shell: pwsh
       - run: pnpm build
+      - run: pnpm build:setup
       # Drives the built app with a simulated agent, so no account is involved.
       # The installed copy is what people run, so that is what is tested.
       - name: Install, test, uninstall
         timeout-minutes: 25
         shell: pwsh
         run: |
-          $setup = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
           $folder = "$env:LOCALAPPDATA\nagi"
           # This runner is an administrator, and there WebView2 takes test
           # settings from policy only. The machine is thrown away afterwards.
@@ -67,7 +74,9 @@ jobs:
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $policy -Force | Out-Null
           New-ItemProperty $policy -Name nagi.exe -Value $settings -Force | Out-Null
-          Start-Process $setup -ArgumentList '/S' -Wait
+          # The PowerShell that comes with Windows, which has what reads a window aloud.
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/setup/install.ps1 -Setup src-tauri/target/release/bundle/nsis/nagi-setup.exe -Pictures test-results/installer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:NAGI_EXE = "$folder\nagi.exe"
           $env:NAGI_TEST_OUTPUT = "$PWD\tests\desktop\output"
           if (-not (Test-Path $env:NAGI_EXE)) { throw "The installer did not put nagi.exe in place." }
@@ -82,6 +91,13 @@ jobs:
         with:
           name: desktop-test-output
           path: tests/desktop/output
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-pictures
+          path: test-results/installer
           retention-days: 7
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4

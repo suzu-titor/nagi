@@ -28,6 +28,12 @@ export function SettingsLayers(props: { actions: Opener }) {
           openSettings(undefined, undefined, fromPage ? (focusedTabId() ?? undefined) : undefined),
         history: ({ fromPage }) =>
           openSettings("privacy", "history", fromPage ? (focusedTabId() ?? undefined) : undefined),
+        bookmarks: ({ fromPage }) =>
+          openSettings(
+            "general",
+            "bookmarks",
+            fromPage ? (focusedTabId() ?? undefined) : undefined,
+          ),
       }),
     ];
     onCleanup(() => {

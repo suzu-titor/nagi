@@ -42,6 +42,7 @@ export const SETTINGS: Settings = {
   writing: WRITING,
   keys: {},
   customThemes: [],
+  welcomed: true,
 };
 
 /** Completes settings saved by any earlier version, and repairs what is out of range. */
