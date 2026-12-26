@@ -1123,7 +1123,7 @@ fn export_percent_encodes_hash_and_percent_in_page_links() {
         Some(&book.id),
         "From",
         &format!(
-            "See [C# notes](nagi:note/{0}), [later](nagi:note/{0}) and [](nagi:note/{0})",
+            "See [Old name](nagi:note/{0}), [later](nagi:note/{0} \"own\") and [](nagi:note/{0} \"own\")",
             target.id
         ),
         vec![],
@@ -1140,7 +1140,7 @@ fn export_percent_encodes_hash_and_percent_in_page_links() {
     .unwrap();
     let text = fs::read_to_string(dir.path().join("From.md")).unwrap();
     assert!(text.contains("[C# notes](<C%23%20notes.md>)"));
-    // The words of a link stay, and one without any says which page it is.
+    // A link says what the page is called now, unless someone chose its words.
     assert!(text.contains(", [later](<C%23%20notes.md>) and [C# notes](<C%23%20notes.md>)"));
 }
 

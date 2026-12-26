@@ -76,12 +76,17 @@ describe("names", () => {
     expect(dom(text).querySelector(".md-tag")).toBe(null);
   });
 
-  it("keeps the words of a link to a page, and names the page where there are none", () => {
+  it("says what a page is called now, or the words that were chosen", () => {
     const titleOf = (id: string) => (id === "a1" ? "<b>Moon</b> *new*" : undefined);
-    const el = dom("[comes *later*](nagi:note/a1) [](nagi:note/a1) [](nagi:note/b2)", { titleOf });
-    expect([...el.querySelectorAll("a")].map((a) => a.innerHTML)).toEqual([
-      ...["comes <em>later</em>", "&lt;b&gt;Moon&lt;/b&gt; *new*", "Untitled"],
+    const el = dom(
+      '[Sun](nagi:note/a1) [comes *later*](nagi:note/a1 "own") [Gone](nagi:note/b2) [](nagi:note/b2)',
+      { titleOf },
+    );
+    const all = [...el.querySelectorAll("a")];
+    expect(all.map((a) => a.innerHTML)).toEqual([
+      ...["&lt;b&gt;Moon&lt;/b&gt; *new*", "comes <em>later</em>", "Gone", "Untitled"],
     ]);
+    expect(all.every((a) => !a.title)).toBe(true);
   });
 });
 

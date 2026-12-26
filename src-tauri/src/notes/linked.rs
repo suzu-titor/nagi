@@ -155,9 +155,9 @@ fn read_body(body: &str) -> Read {
             }
         }
         Markup::NoteLink => {
-            if let Some((_, id)) = parse_note_link(text) {
-                if !out.links.iter().any(|l| l == id) {
-                    out.links.push(id.into());
+            if let Some(link) = parse_note_link(text) {
+                if !out.links.iter().any(|l| l == link.id) {
+                    out.links.push(link.id.into());
                 }
             }
         }
@@ -323,7 +323,7 @@ pub fn mentions(store: &Store, workspace_id: &str, id: &str) -> Result<Vec<Menti
             let at = text.as_ptr() as usize - start;
             match kind {
                 Markup::NoteLink if link.is_none() => {
-                    if parse_note_link(text).is_some_and(|(_, to)| to == id) {
+                    if parse_note_link(text).is_some_and(|to| to.id == id) {
                         link = Some((at, text.into()));
                     }
                 }

@@ -14,7 +14,7 @@ export function MarkdownText(props: {
   /** Gets the id of the cited source and the marker that was chosen. */
   onCite?: (id: string, marker: HTMLElement) => void;
   onOpenNote?: (id: string) => void;
-  /** What a page is called now, for a link without words of its own. */
+  /** What a page is called now. A link to it says so, unless its words were chosen. */
   titleOf?: (id: string) => string | undefined;
   /** Without this, tags stay as the text they are. */
   onOpenTag?: (name: string) => void;

@@ -25,7 +25,7 @@ import {
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { CALLOUT } from "../callouts";
-import { CITE, PAGE_LINK, shortTitle, sourceTitle } from "../cite";
+import { CITE, linkWords, PAGE_LINK, shortTitle, sourceTitle } from "../cite";
 import { tagsIn } from "../tags";
 import { callouts, changeCallout } from "./blocks";
 import { places } from "./places";
@@ -188,9 +188,7 @@ function references(state: EditorState, from: number, to: number) {
   }
   for (const m of text.matchAll(PAGE_LINK)) {
     const id = m[2] as string;
-    // The words someone chose stay as they are. Without any it says what the page is called.
-    const words = (m[1] as string).trim() || titles.get(id)?.trim();
-    add(m, id, new PageLink(id, words || "Untitled"));
+    add(m, id, new PageLink(id, linkWords(m[1] as string, !!m[3], titles.get(id))));
   }
   return found;
 }

@@ -346,7 +346,8 @@ export async function linkMention(mention: Mention, note: Note): Promise<boolean
       showToast("That page has changed meanwhile. Look again.");
       return false;
     }
-    const link = pageLink(mention.text, note.id);
+    // The words of the sentence stay, also when they are not quite the title.
+    const link = pageLink(mention.text, note.id, mention.text !== nameOf(note));
     const body = page.body.slice(0, mention.at) + link + page.body.slice(end);
     editPage(page, { body });
     await flushPages(page.id);

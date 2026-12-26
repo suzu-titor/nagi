@@ -234,7 +234,7 @@ fn a_vault_comes_in_with_its_folders_links_and_values() {
     assert_eq!(
         tides.body,
         format!(
-            "See [the punt](nagi:note/{}), [[Nowhere]] and ![[map.png]].\n`[[Tides]]`\n\n#full-moon\n",
+            "See [the punt](nagi:note/{} \"own\"), [[Nowhere]] and ![[map.png]].\n`[[Tides]]`\n\n#full-moon\n",
             punt.id
         )
         .replace("\n\n#full-moon", "\n\n#sea #full-moon")
@@ -242,14 +242,14 @@ fn a_vault_comes_in_with_its_folders_links_and_values() {
     assert_eq!(
         punt.body,
         format!(
-            "[up](nagi:note/{}) [web](https://a.example/b.md) [no](gone.md)",
+            "[up](nagi:note/{} \"own\") [web](https://a.example/b.md) [no](gone.md)",
             tides.id
         )
     );
     assert_eq!(
         body_of(&store, "Moon").body,
         format!(
-            "[Tides](nagi:note/{}) | [P](nagi:note/{})",
+            "[Tides](nagi:note/{}) | [P](nagi:note/{} \"own\")",
             tides.id, punt.id
         )
     );
@@ -314,7 +314,10 @@ fn what_is_exported_can_be_brought_in_again() {
     let b = page(
         &store,
         "Second",
-        &format!("[Plan (one)](nagi:note/{})\n", a.id),
+        &format!(
+            "[Plan (one)](nagi:note/{0}), [later](nagi:note/{0} \"own\")\n",
+            a.id
+        ),
     );
     set_fields(&store, "w", &a.notebook_id, &status()).unwrap();
     set_prop(&store, "w", &b.id, "status1", json!("done01")).unwrap();
@@ -329,12 +332,15 @@ fn what_is_exported_can_be_brought_in_again() {
     );
     let fresh = project();
     let got = import(&fresh, "w", to).unwrap();
-    assert_eq!((got.pages, got.notebooks, got.links), (2, 1, 1));
+    assert_eq!((got.pages, got.notebooks, got.links), (2, 1, 2));
     let plan = body_of(&fresh, "Plan (one)");
     let second = body_of(&fresh, "Second");
     assert_eq!(
         second.body,
-        format!("[Plan (one)](nagi:note/{})\n", plan.id)
+        format!(
+            "[Plan (one)](nagi:note/{0}), [later](nagi:note/{0} \"own\")\n",
+            plan.id
+        )
     );
     assert_eq!(notebook_list_all(&fresh, "w").unwrap()[0].fields.len(), 2);
 }

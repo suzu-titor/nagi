@@ -98,10 +98,10 @@ describe("[[", () => {
     await closed();
   });
 
-  it("keeps the words someone chose, and says what the page is called where there are none", async () => {
+  it("says what the page is called now, or the words that were chosen", async () => {
     const { view, b } = await start("", others);
     const id = `nagi:note/${b}3`;
-    const body = `It comes [later](${id}) every day, see [](${id}).`;
+    const body = `It comes [later](${id} "own") every day, see [Old name](${id}).`;
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
     await waitFor(() =>
       expect(view.contentDOM.textContent).toBe("It comes later every day, see Rounding."),

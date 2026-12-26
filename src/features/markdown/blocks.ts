@@ -4,7 +4,7 @@ import { CALLOUT_HEAD, calloutName, kindOf } from "../notebook/callouts";
 import { tagsIn } from "../notebook/tags";
 
 export interface Look {
-  /** What a page is called now, for a link that has no words of its own. */
+  /** What a page is called now. A link to it says so, unless its words were chosen. */
   titleOf?: (id: string) => string | undefined;
   /** Tags can be chosen. */
   tags?: boolean;
@@ -104,17 +104,24 @@ function callouts(state: StateCore): void {
   }
 }
 
-/** A link to a page without words of its own says what the page is called. */
+/** A link to a page says what the page is called now, or the words that someone chose. */
 function titles(state: StateCore): void {
   const { titleOf } = state.env as Env;
   for (const { children } of state.tokens) {
     if (!children) continue;
     for (let n = 0; n < children.length; n += 1) {
-      const id = /^nagi:note\/(.+)$/.exec(String(children[n]?.attrGet("href") ?? ""))?.[1];
-      if (!id || children[n + 1]?.type !== "link_close") continue;
+      const link = children[n];
+      const id = /^nagi:note\/(.+)$/.exec(String(link?.attrGet("href") ?? ""))?.[1];
+      const end = children.findIndex((t, at) => at > n && t.type === "link_close");
+      if (!link || !id || end < 0) continue;
+      const written = end > n + 1;
+      const own = link.attrGet("title") === "own" && written;
+      link.attrs = [["href", `nagi:note/${id}`]];
+      const title = own ? undefined : titleOf?.(id);
+      if (!title && written) continue;
       const words = new state.Token("text", "", 0);
-      words.content = titleOf?.(id) || "Untitled";
-      children.splice(n + 1, 0, words);
+      words.content = title || "Untitled";
+      children.splice(n + 1, end - n - 1, words);
     }
   }
 }

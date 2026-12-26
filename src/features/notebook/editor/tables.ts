@@ -134,7 +134,7 @@ function draw(state: EditorState, all: readonly Span[], open: readonly number[])
       const text = state.sliceDoc(from, to);
       const named = [
         ...[...text.matchAll(CITE)].map(([, id]) => cite(id as string)),
-        ...[...text.matchAll(PAGE_LINK)].map((m) => titles.get(m[2] as string)),
+        ...[...text.matchAll(PAGE_LINK)].map((m) => titles.get(m[2] as string) ?? null),
       ];
       const widget = new Table(text, JSON.stringify(named));
       return [Decoration.replace({ widget, block: true }).range(from, to)];
