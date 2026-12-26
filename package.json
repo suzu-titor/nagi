@@ -10,6 +10,8 @@
     "dev:ui": "vite",
     "build": "tauri build",
     "build:ui": "vite build",
+    "dev:site": "vite -c site/vite.config.ts",
+    "build:site": "vite build -c site/vite.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write . && cargo fmt --manifest-path src-tauri/Cargo.toml",
