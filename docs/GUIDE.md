@@ -1,0 +1,51 @@
+# A short guide
+
+Ten things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
+
+## Open a page
+
+Press **Ctrl+L**, type an address or a search, and press **Enter**. **Ctrl+T** opens a new tab. **Ctrl+K** finds a tab, a command or a setting by name. Your password manager opens from its own mark in the bar.
+
+Nagi can warn you about dangerous sites. Microsoft checks each address for that, so it is off until you turn it on in **Settings**, **Privacy and security**.
+
+## Ask about the page
+
+Press **Ctrl+J** to open Ask Nagi, or **Ctrl+K** and choose **Ask about this page**. The line above the message shows what will be sent. Take off anything you do not want to share, then send. A numbered mark in the answer takes you back to the passage. This needs Claude Code or Grok, installed and signed in.
+
+The microphone in the message box, or **Ctrl+Shift+M**, turns speech into text on this PC. Nothing is sent until you send it. The first time, Nagi asks before it fetches the speech model.
+
+## Keep it in a notebook
+
+Select a passage on the page, then **Ctrl+K** and **Keep in notebook**. Under a reply, **Save to notebook** keeps the answer with its sources. Open the notebook from the toolbar, or with **Ctrl+K** and **Show notebook**. Each project has its own notebooks.
+
+In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown from Obsidian or Notion.
+
+## Start from a question
+
+Switch to **Research**. Write the question, add pages or files if you have them, and choose **Ask**. Press **Search the web** first if Nagi should look it up, read what it finds and write it up with sources. Then choose **Look it up**.
+
+## Say research this, or build this
+
+In Ask Nagi, write what you want, such as "research this" or "build this". The line above the message says that Send will start a research or a build, and whether the page, this conversation, or both go along. Change that on the line if it is wrong, or choose **Just ask instead**. Nothing starts until you send.
+
+## Hand a task to Build
+
+Switch to **Build**, open a trusted project, and write the task. Claude Code or Grok works in a copy of your files and asks before it runs commands. Nothing reaches your files until you add it. From a page or a conversation, "build this" does the same. **Settings**, **AI and agents**, **Helpers at once** can go up to five.
+
+## See who is at work
+
+When a conversation is working, waiting, or needs you, the corner of the window says so in every mode. Open it to see what each one is doing, and go there.
+
+## Take You Time
+
+In Browse, choose **You Time** in the sidebar, or **Ctrl+K** and **You Time**. Work goes on behind it, with tabs of its own. The corner still says who is at work. One click takes you back.
+
+## Change how the window is laid out
+
+Right-click the sidebar or the tab strip to put tabs, the app rail, Ask Nagi and the notebook where you want them. **Ctrl+\\** puts two pages side by side. **Ctrl+,** opens Settings.
+
+## Bring work over
+
+On the first start, or later in **Settings**, **General**, bring bookmarks and history from another browser. If you use T3 Code, **Settings**, **General**, **From T3 Code** copies the threads you choose into their projects. T3 Code keeps its own copy, and nothing leaves this computer.
+
+If more than one person uses this Windows account, **Settings**, **Users** can add a user. Each user has their own projects, history and settings. Switching saves the work and opens Nagi again. Anyone signed in to Windows as you can open any user.

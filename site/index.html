@@ -37,6 +37,7 @@
       </a>
       <nav aria-label="This page">
         <a href="#browse">What it does</a>
+        <a href="#notebook">Notebooks</a>
         <a href="#yours">Privacy</a>
         <a href="https://github.com/suzu-titor/nagi">GitHub</a>
       </nav>
@@ -73,7 +74,8 @@
                 <h2>Ask the page you are on</h2>
                 <p>
                   The answer cites the passages it used, and a click takes you to them. Ads and
-                  trackers are blocked from the first start.
+                  trackers are blocked from the first start. Dictation writes what you say, on
+                  this computer.
                 </p>
               </article>
               <article>
@@ -116,13 +118,43 @@
         </div>
       </section>
 
+      <section class="notes" id="notebook" data-day="2.2" data-sea="1.32">
+        <div class="said">
+          <h2>Keep what you found</h2>
+          <p>
+            A passage from a page, or an answer with its sources, goes into a notebook of the
+            project. Pages can point to each other, and a page shows who points back. Tags, a map,
+            and a table or a board of properties sit with the covers. There are templates and a
+            page for today, and a folder from Obsidian or Notion can be brought in.
+          </p>
+        </div>
+        <div class="window notes-shots">
+          <!-- Pictures: docs/readme/notebook.webp and notebook-page.webp -->
+          <img
+            src="../docs/readme/notebook.webp"
+            width="1582"
+            height="991"
+            loading="lazy"
+            alt="A map of notebook pages as coloured lights, each reflected as in water, with lines between the pages that link to each other"
+          />
+          <img
+            src="../docs/readme/notebook-page.webp"
+            width="1582"
+            height="991"
+            loading="lazy"
+            alt="A notebook page about how a tide prediction is made, with its properties above, its sources below, and the pages that link here"
+          />
+        </div>
+      </section>
+
       <section class="yours" id="yours" data-day="2.5" data-sea="1.32">
         <div class="paper">
           <div>
             <h2>It stays on your computer</h2>
             <p>
               Nagi has no account, no server and no telemetry of its own. Your history, notes and
-              conversations are kept in your Windows profile.
+              conversations are kept in your Windows profile. People who share that account can
+              each have a user of their own.
             </p>
             <p>
               <a href="https://github.com/suzu-titor/nagi/blob/main/docs/SECURITY.md"
@@ -141,6 +173,13 @@
             <div>
               <dt>Lists for the ad blocker</dt>
               <dd>are fetched, so new ads are caught too.</dd>
+            </div>
+            <div>
+              <dt>Dangerous sites</dt>
+              <dd>
+                can be checked with Microsoft SmartScreen. That sends it each address, so it is off
+                until you turn it on in Settings.
+              </dd>
             </div>
             <div>
               <dt>New versions</dt>
