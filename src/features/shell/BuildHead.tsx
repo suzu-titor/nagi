@@ -5,6 +5,7 @@ import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../
 import { apps, setShown } from "../apps";
 import { conversation, threadId } from "../conversation";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
+import { BackgroundButton } from "./BackgroundButton";
 import type { ShellController } from "./controller";
 import { LAYOUTS, layoutOf } from "./layouts";
 import { goToLayout } from "./navigate";
@@ -269,6 +270,7 @@ export function BuildHead(props: {
         </Button>
       </Show>
       <div class="bw-end">
+        <BackgroundButton actions={props.shell.actions} />
         <DownloadsButton />
         <Show when={!props.compact} fallback={<ToolMenu changed={props.git?.changed ?? 0} />}>
           <ToolBar changed={props.git?.changed ?? 0} />

@@ -16,7 +16,17 @@ export async function loadHandoffs(): Promise<void> {
   const list = await call("handoff_list");
   // Those that began while the list was on its way are newer than it.
   const newer = handoffs.filter((h) => !list.some((l) => l.id === h.id)).map((h) => unwrap(h));
+  const cut = list.filter((h) => h.state === "working" && !handoffOf(h.id));
   setHandoffs(reconcile([...list, ...structuredClone(newer)], { key: "id" }));
+  // The window was loaded again. A build went on without it, and a research could not.
+  for (const { id, kind } of cut) {
+    if (kind === "build") void import("./build").then((b) => b.follow(id));
+    else {
+      update(id, (_, item) => {
+        item.state = "stopped";
+      });
+    }
+  }
 }
 
 let saving: Promise<unknown> = Promise.resolve();
@@ -44,7 +54,11 @@ export async function addHandoff(item: Handoff): Promise<void> {
 export function update(id: string, change: (detail: HandoffDetail, item: Handoff) => void): void {
   setHandoffs(
     (h) => h.id === id,
-    produce((item) => change(item.detail, item)),
+    produce((item) => {
+      change(item.detail, item);
+      if (item.state === "working") item.detail.endedAt = null;
+      else item.detail.endedAt ??= Date.now();
+    }),
   );
   void save(id).catch(() => {});
 }

@@ -5,40 +5,10 @@ import { AppError } from "../../lib/ipc";
 import { Button, showToast } from "../../ui";
 import { Glyph } from "../conversation/Helpers";
 import { shell } from "../conversation/page";
-import { providers } from "../conversation/state";
 import { SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
+import { many, saying } from "./words";
 import "./handoff.css";
-
-const many = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
-const read = (h: Handoff) => h.detail.pages.filter((p) => p.state === "kept").length;
-
-/** What it is doing right now, or how it ended, in one sentence. */
-export function saying(h: Handoff): string {
-  const { step, needs, problem, who } = h.detail;
-  const name = providers()?.find((p) => p.id === who.provider)?.name ?? "The agent";
-  if (h.kind === "build") {
-    if (h.state === "working") {
-      return needs === "answer" ? `${name} waits for your answer` : `${name} is building`;
-    }
-    if (h.state === "done") {
-      return needs === "review" ? "Finished, with changes to look at" : "Finished";
-    }
-    return problem ? `Stopped. ${problem}` : "Stopped";
-  }
-  if (h.state === "done") {
-    return read(h) ? `Written up from ${many(read(h), "page")}` : "Written up from what was here";
-  }
-  if (h.state === "failed") return problem ?? "Something went wrong.";
-  if (h.state === "stopped") return "Stopped";
-  return {
-    plan: "Working out what to search for",
-    search: "Searching the web",
-    read: read(h) ? `Reading, ${many(read(h), "page")} so far` : "Reading what it found",
-    write: read(h) ? `Writing up ${many(read(h), "page")}` : "Writing it up",
-    work: "Working",
-  }[step];
-}
 
 const glyph = (h: Handoff) => {
   if (h.state === "working") return h.detail.needs === "answer" ? "waiting" : "running";

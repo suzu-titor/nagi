@@ -6,7 +6,7 @@ import { Button, type Command, CommandPalette, Icon, movedOn, openMenu, Segmente
 import { hasAttachmentDrag, noteToAttachment, readDroppedAttachment } from "./attachments";
 import { ContextList } from "./ContextList";
 import { HandLine } from "./HandLine";
-import { builder, buildsIn, handing, projects, usesTalk } from "./handing";
+import { builder, buildsIn, handing, projects, usesPage, usesTalk } from "./handing";
 import { lineKey, PageLine } from "./PageLine";
 import { createPage, shell } from "./page";
 import { readPage } from "./read";
@@ -163,7 +163,11 @@ export function Composer(props: {
     const all = providers();
     if (!all) return null;
     const here = workspace();
-    if (handing()?.kind === "build") {
+    const wish = handing();
+    if (wish && !wish.topic && !usesTalk() && !usesPage() && !draft().attachments.length) {
+      return { text: "There is nothing here to start from yet. Say what it should be about." };
+    }
+    if (wish?.kind === "build") {
       const into = buildsIn();
       if (!into) {
         return projects().length
@@ -402,7 +406,7 @@ export function Composer(props: {
           }}
         />
       </Show>
-      <HandLine page={page} onDone={() => box.focus()} />
+      <HandLine onDone={() => box.focus()} />
       <PageLine
         page={page}
         open={open() !== null && open() === lineKey(page)}

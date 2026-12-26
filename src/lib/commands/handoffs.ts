@@ -33,6 +33,8 @@ export interface HandoffDetail {
   noteId: string | null;
   /** Why it stopped, or what it had to do without. */
   problem: string | null;
+  /** When the last of the work stopped. Missing while it goes on, and after Nagi was closed. */
+  endedAt?: number | null;
 }
 export interface Handoff {
   id: string;

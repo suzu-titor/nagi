@@ -6,8 +6,6 @@
 import type { Handoff } from "../../lib/commands/handoffs";
 import type { ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
-import { showToast } from "../../ui";
-import { shell } from "../conversation/page";
 import { emptyDraft } from "../conversation/state";
 import { nextTurn } from "../conversation/turn";
 import { firstLine } from "../conversation/words";
@@ -40,7 +38,8 @@ export async function startBuild(r: Request): Promise<string> {
     text: promptFor(r.text, r.items.length > 0),
   });
   if (next.problem) throw new AppError("invalid", next.problem);
-  const title = firstLine(r.topic) || r.items[0]?.title || firstLine(r.text);
+  const about = r.items[0]?.title.replace(/^Conversation: /, "");
+  const title = firstLine(r.topic) || about || firstLine(r.text);
   const thread = await call("thread_create", { workspaceId, origin: "build" });
   try {
     await call("thread_rename", { threadId: thread.id, title });
@@ -49,6 +48,9 @@ export async function startBuild(r: Request): Promise<string> {
       ...{ context: structuredClone(next.context), earlier: [], continueRunId: null },
       ...{ helpers: r.helpers, helpersAtOnce: null },
     });
+    // What is written there next goes on building, with the same agent.
+    const draft = { ...emptyDraft(), ...r.who, mode: "build" as const, helpers: r.helpers };
+    await call("thread_save_draft", { threadId: thread.id, draft }).catch(() => {});
     const id = crypto.randomUUID();
     await addHandoff({
       ...{ id, kind: "build", fromThreadId: r.from, workspaceId, threadId: thread.id },
@@ -67,7 +69,8 @@ export async function startBuild(r: Request): Promise<string> {
   }
 }
 
-async function follow(id: string): Promise<void> {
+/** Keeps an eye on it until it ends. */
+export async function follow(id: string): Promise<void> {
   const item = handoffOf(id);
   if (!item?.detail.runId) return;
   const { workspaceId, threadId } = item;
@@ -84,11 +87,6 @@ async function follow(id: string): Promise<void> {
       detail.needs = run.state === "done" && run.review === "open" ? "review" : null;
       detail.problem = run.message;
     });
-    if (run.state === "done") {
-      showToast(`The build “${item.detail.title}” is ready to look at`, {
-        action: { label: "Open", run: () => shell().openHandoff(item) },
-      });
-    }
   } catch {
     update(id, (_, h) => {
       h.state = "stopped";

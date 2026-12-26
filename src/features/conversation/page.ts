@@ -12,7 +12,7 @@ import { AppError } from "../../lib/ipc";
 import { AI, accessFor, hostOf, isPersonal, type SiteAccess } from "../../lib/prefs/ai";
 import { tabTitle } from "../shell/tab-title";
 import { type About, aboutPage, namesPage } from "./about";
-import { handing, usesPage } from "./handing";
+import { handing, setPageChoice, usesPage } from "./handing";
 import {
   allRead,
   clearPlaced,
@@ -355,7 +355,8 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
   const putBack = () => {
     const at = here();
     patchDraft({ left: draft().left.filter((k) => k !== offKey(at?.url ?? "")) });
-    if (at && !need()) void readPage(at.id, "page");
+    if (handing()) setPageChoice(true);
+    else if (at && !need()) void readPage(at.id, "page");
   };
 
   /**

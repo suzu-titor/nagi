@@ -267,8 +267,8 @@ A build can hand work to **helpers** through the same bridge (`delegate`,
 `wait_for_helpers`, `read_helper`, `take_changes`). A helper is an ordinary run
 in its own copy, with its own permission questions, shown under the message that
 started it. Only Claude Code can lead helpers. Helpers cannot have helpers.
-Settings say how many builds and how many helpers run at once, from one to four
-and two of each at first. A message can ask for fewer helpers, not more. Three
+Settings say how many builds and how many helpers run at once, up to four builds,
+two at first, and up to five helpers. A message can ask for fewer helpers, not more. Three
 questions can run at once. The rest wait in line.
 
 | Agent       | Ask | Build | Lead helpers | Ask before edits |

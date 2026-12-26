@@ -1,7 +1,6 @@
 import { Show } from "solid-js";
 import { Icon, openMenu } from "../../ui";
 import { goesOnIn } from "../handoff/start";
-import { siteName } from "../shell/sites";
 import {
   builder,
   buildsIn,
@@ -9,29 +8,20 @@ import {
   hasTalk,
   justAsk,
   projects,
-  setPageChoice,
   setProjectChoice,
   setTalkChoice,
-  usesPage,
   usesTalk,
 } from "./handing";
-import type { PageBeside } from "./page";
+import { chosenProvider } from "./state";
 
 /**
- * Says that Send starts a research or a build rather than asking, what goes along, and
- * where. Each part can be changed right here, and so can the whole of it.
+ * Says that Send starts a research or a build rather than asking, where, and whether what was
+ * said here goes along. The line of the page, right below, says that of the page.
  */
-export function HandLine(props: { page: PageBeside; onDone: () => void }) {
+export function HandLine(props: { onDone: () => void }) {
   const press = (work: () => unknown) => () => {
     work();
     props.onDone();
-  };
-  const page = () => props.page;
-  const takesPage = () => usesPage() && page().state() !== "left" && page().state() !== "off";
-  const togglePage = () => {
-    if (takesPage()) return setPageChoice(false);
-    setPageChoice(true);
-    if (page().state() === "left") page().putBack();
   };
   const chooseProject = (e: MouseEvent & { currentTarget: HTMLElement }) =>
     openMenu(
@@ -44,7 +34,12 @@ export function HandLine(props: { page: PageBeside; onDone: () => void }) {
       })),
     );
   const said = () => {
-    if (handing()?.kind === "build") return `Send lets ${builder()?.name ?? "an agent"} build`;
+    if (handing()?.kind === "build") {
+      const who = builder();
+      // The picker below names who answers here, which may be someone else.
+      const other = who && who.id !== chosenProvider()?.id ? ` with ${who.name}` : "";
+      return `Send starts a build${other}`;
+    }
     return goesOnIn() ? "Send looks this up for this research" : "Send starts a research";
   };
 
@@ -61,20 +56,6 @@ export function HandLine(props: { page: PageBeside; onDone: () => void }) {
               {buildsIn() ? `in ${buildsIn()?.name}` : "Choose a project"}
               <Icon name="down" size={12} />
             </button>
-          </Show>
-          <Show when={page().here()}>
-            {(here) => (
-              <button
-                type="button"
-                class="cv-hand-part"
-                aria-pressed={takesPage()}
-                title={`${here().title}, ${siteName(here().url)}`}
-                onClick={press(togglePage)}
-              >
-                <Icon name={takesPage() ? "check" : "plus"} size={12} />
-                This page
-              </button>
-            )}
           </Show>
           <Show when={hasTalk() && !goesOnIn()}>
             <button

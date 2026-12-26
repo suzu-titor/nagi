@@ -663,7 +663,7 @@ function prefer(
 }
 
 /** How many helpers may work at once in the settings, which a message can only lower. */
-export const mostHelpers = () => settings()?.ai?.helpersAtOnce ?? 2;
+export const mostHelpers = () => settings()?.ai?.helpersAtOnce ?? AI.helpersAtOnce;
 export const helpersAtOnce = () => Math.min(draft().helpersAtOnce ?? mostHelpers(), mostHelpers());
 
 /** Why nothing can answer, in the providers' own words. */

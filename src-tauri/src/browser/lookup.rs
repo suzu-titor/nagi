@@ -101,7 +101,9 @@ fn visit(app: &AppHandle, url: Url, near: bool) -> Result<Visit> {
         WebviewUrl::External("about:blank".parse().unwrap()),
     )
     .data_directory(app.state::<Store>().1.join("pages"))
+    // These are the same for every page, or the engine refuses to open one next to another.
     .browser_extensions_enabled(true)
+    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .incognito(true)
     .focused(false)
     .on_navigation(move |u| u.as_str() == "about:blank" || allowed(u.as_str(), near).is_ok())

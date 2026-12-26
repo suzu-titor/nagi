@@ -1,6 +1,7 @@
 import { createEffect, For, on, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import type { Research, ResearchSource } from "../../lib/commands/research";
+import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu } from "../../ui";
 import { InquiryPart } from "../handoff/HandoffCard";
 import { lastFor } from "../handoff/state";
@@ -14,6 +15,7 @@ import {
   openPage,
   pages,
 } from "../notebook/pages";
+import { rail } from "../shell/rail";
 import { openPanels, showPanel } from "../shell/view";
 import { isBrowsing } from "../shell/workspaces";
 import { askAcross, turnIntoTask } from "./ask";
@@ -59,6 +61,13 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
       },
     ),
   );
+  // Whoever sees how the look-up went need not be told again in the corner of the window.
+  createEffect(() => {
+    const threadId = lastFor(r().id)?.state === "working" ? null : lastFor(r().id)?.threadId;
+    if (session.layout !== "research" || !threadId) return;
+    if (!rail.threads.some((t) => t.id === threadId && t.unread)) return;
+    void call("thread_mark", { threadId, mark: "seen" }).catch(() => {});
+  });
   const documents = () => (loadedNotebook() === r().notebookId ? pages : []);
   /** Its notebook lies open in the panel, so the cover here would say it again. */
   const openBeside = () =>

@@ -6,9 +6,11 @@ import { batch, createSignal, onCleanup } from "solid-js";
 import { saveSession, session, setSession, workspace, workspaces } from "../../lib/app-state";
 import type { AgentEvent, Origin, ThreadSummary, Workspace } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
+import { shell } from "../conversation/page";
 import { stepWords } from "../conversation/steps";
 import { continueIn } from "./between";
 import { attempt } from "./data";
+import { lookupIn, workState } from "./lookups";
 import { isWorking, STATE_WORD, type ThreadState, threadState } from "./threads";
 import type { ShellActions } from "./types";
 import { isBrowsing } from "./workspaces";
@@ -66,7 +68,7 @@ const STOPPED: ThreadState[] = ["failed", "cut"];
 export function background(threads: readonly ThreadSummary[]): Background {
   const all: Background = { needs: [], running: [], stopped: [], finished: [] };
   for (const t of threads) {
-    const state = threadState(t, null);
+    const state = workState(t);
     if (state === "approval" || (state === "question" && t.unread)) all.needs.push(t);
     else if (isWorking(state)) all.running.push(t);
     else if (!t.unread || t.archived) continue;
@@ -111,4 +113,8 @@ export function useSteps(): (t: ThreadSummary) => string {
 const placeOf = (t: ThreadSummary): Origin => t.origin ?? (t.mode === "build" ? "build" : "browse");
 
 /** Goes to a conversation where it belongs, which ends You Time. */
-export const goTo = (t: ThreadSummary, actions: Opens) => continueIn(t, placeOf(t), actions);
+export function goTo(t: ThreadSummary, actions: Opens): void {
+  const lookup = lookupIn(t.id);
+  if (lookup) shell().openHandoff(lookup);
+  else void continueIn(t, placeOf(t), actions);
+}

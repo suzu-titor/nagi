@@ -3,6 +3,7 @@ import { settings } from "../../lib/app-state";
 import { AI, chosenSite, type SiteAccess, siteOf } from "../../lib/prefs/ai";
 import { IconButton, type MenuItem, openMenu } from "../../ui";
 import { SiteMark } from "../shell/SiteDialog";
+import { handing } from "./handing";
 import type { PageBeside, Source } from "./page";
 import { isPdf, NEARLY_EMPTY, setAccess } from "./read";
 import { draft, turn } from "./state";
@@ -88,6 +89,7 @@ export function PageLine(props: {
       case "left":
         return "Left out of this message";
       case "will":
+        if (handing()) return "Not part of this";
         if (draft().text.trim()) {
           return `Not part of this ${draft().mode === "build" ? "message" : "question"}`;
         }

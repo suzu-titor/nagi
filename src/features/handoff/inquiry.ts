@@ -10,10 +10,8 @@ import type { Research, ResearchSource } from "../../lib/commands/research";
 import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { allEngines, SEARCH, searchWith } from "../../lib/prefs/search";
-import { showToast } from "../../ui";
 import { noteToAttachment } from "../conversation/attachments";
 import { toNote } from "../conversation/citations";
-import { shell } from "../conversation/page";
 import { emptyDraft } from "../conversation/state";
 import { isSource, nextTurn, replyText } from "../conversation/turn";
 import { fitted } from "../notebook/cite";
@@ -147,10 +145,6 @@ async function carryOn(id: string): Promise<void> {
       item.state = "done";
     });
     given.delete(id);
-    const { title } = itemOf(id).detail;
-    showToast(`The research “${title}” is ready`, {
-      action: { label: "Open", run: () => shell().openHandoff(itemOf(id)) },
-    });
   } catch (cause) {
     if (cause instanceof Stopped || handoffOf(id)?.state !== "working") return;
     if (!(cause instanceof AppError)) console.error(cause);
@@ -324,24 +318,27 @@ async function search(id: string): Promise<void> {
   const engines = isLocal(engine) ? [engine] : [engine, PLAIN_ENGINE];
   const results: { url: string; title: string }[][] = [];
   const used = new Set<string>();
-  let trouble: unknown = null;
+  let unasked = 0;
   await each(
     item.detail.searches.map((s) => s.words),
     SEARCH_AT_ONCE,
     async (words, at) => {
       let found: { url: string; title: string }[] = [];
+      let answered = false;
       for (const url of engines) {
         check(id);
         try {
           found = await call("lookup_search", { address: searchWith(url, words) });
+          answered = true;
         } catch (cause) {
-          trouble = cause;
+          console.error(cause);
         }
         if (!found.length) continue;
         used.add(engineName(url));
         break;
       }
       results[at] = found;
+      if (!answered) unasked += 1;
       update(id, (detail) => {
         const mine = detail.searches[at];
         if (mine) mine.found = found.length;
@@ -349,6 +346,13 @@ async function search(id: string): Promise<void> {
     },
   );
   const { researchId, workspaceId } = check(id);
+  // A report from the pages at hand would look like one from the web.
+  if (unasked && unasked === item.detail.searches.length) {
+    throw new AppError(
+      "offline",
+      "The search engine could not be reached. Check your connection, then try again.",
+    );
+  }
   const known = await call("research_source_list", { workspaceId, researchId });
   const pages = choosePages(
     results,
@@ -358,9 +362,7 @@ async function search(id: string): Promise<void> {
   if (!pages.length && !item.detail.pages.length && !known.some((s) => s.characters > 0)) {
     throw new AppError(
       "empty",
-      trouble
-        ? "The search engine could not be reached. Check your connection, then try again."
-        : "The searches found nothing. Say it in other words, and start it again.",
+      "The searches found nothing. Say it in other words, and start it again.",
     );
   }
   update(id, (detail) => {

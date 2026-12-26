@@ -505,7 +505,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       if (mode === "ask") {
         return "Answer from the attached sources and cite them. You have no tools. (Mock text.)";
       }
-      return helpers ? "You can hand tasks to up to two helpers at a time. (Mock text.)" : "";
+      return helpers ? "You can hand tasks to up to five helpers at a time. (Mock text.)" : "";
     },
     run_prompt: ({ runId }) => prompts.get(runId) ?? missing(),
     ask_start: ({ target, ...args }) => {

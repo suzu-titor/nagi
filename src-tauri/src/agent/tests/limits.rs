@@ -34,11 +34,13 @@ impl World {
 #[test]
 fn damaged_settings_never_mean_no_limit() {
     let usual = Choices::from(&json!({}));
-    assert_eq!((usual.builds, usual.helpers), (2, 2));
+    assert_eq!((usual.builds, usual.helpers), (2, 5));
     assert!(!usual.ask_edits && usual.settle_after_days == 0);
     let odd = json!({ "ai": { "builds": 900, "helpersAtOnce": 0, "approvals": 7, "settleAfterDays": -3 } });
     let odd = Choices::from(&odd);
     assert_eq!((odd.builds, odd.helpers, odd.settle_after_days), (4, 1, 0));
+    let many = Choices::from(&json!({ "ai": { "helpersAtOnce": 900 } }));
+    assert_eq!(many.helpers, 5);
     assert!(Choices::from(&json!({ "ai": { "approvals": "all" } })).ask_edits);
 }
 

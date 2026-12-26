@@ -20,7 +20,7 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-pub const MAX_HELPERS_PER_LEAD: usize = 6;
+pub const MAX_HELPERS_PER_LEAD: usize = 10;
 pub const HELPERS_REASON: &str = "Only Claude Code can start helpers by itself for now.";
 
 /// Shared by all helpers in one `wait_for_helpers` reply. Claude Code cuts longer

@@ -24,7 +24,7 @@
 .sh-toolbar:has(.dl-button) {
   --more: 34px;
 }
-/* So does the one for what runs in the background, in You Time. */
+/* So does the one that says who is at work. */
 .sh-toolbar:has(.yt-button) {
   --more: 106px;
 }
