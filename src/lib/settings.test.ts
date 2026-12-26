@@ -36,6 +36,7 @@ it("repairs values that make no sense", () => {
     },
     writing: { font: "comic", width: "wide", defaultNotebooks: { w1: "b1", w2: 7 } },
     ai: { builds: 90, sites: { "a.example": "never", "b.example": "sometimes" } },
+    privacy: { smartScreen: "yes" },
   });
   expect(now.theme).toBe("system");
   expect(now.look).toMatchObject({ corners: 1.4, accent: null, density: "regular" });
@@ -44,6 +45,9 @@ it("repairs values that make no sense", () => {
   expect(now.writing).toMatchObject({ font: "sans", width: "wide" });
   expect(now.writing.defaultNotebooks).toEqual({ w1: "b1" });
   expect(now.ai).toMatchObject({ builds: 4, sites: { "a.example": "never" } });
+  expect(now.privacy.smartScreen).toBe(false);
+  expect(SETTINGS.privacy.smartScreen).toBe(false);
+  expect(normalizeSettings({ privacy: { smartScreen: true } }).privacy.smartScreen).toBe(true);
   expect(normalizeSettings(null)).toEqual(SETTINGS);
 });
 

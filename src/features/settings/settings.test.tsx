@@ -296,14 +296,14 @@ describe("privacy", () => {
     const toggle = (await screen.findByRole("switch", {
       name: "Warn about dangerous sites and downloads",
     })) as HTMLInputElement;
-    expect(toggle.checked).toBe(true);
+    expect(toggle.checked).toBe(false);
     expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull();
     fireEvent.click(toggle);
-    await waitFor(() => expect(saved()?.privacy.smartScreen).toBe(false));
+    await waitFor(() => expect(saved()?.privacy.smartScreen).toBe(true));
     const restart = await screen.findByRole("button", { name: "Restart now" });
     expect(restart).toBeTruthy();
     fireEvent.click(toggle);
-    await waitFor(() => expect(saved()?.privacy.smartScreen).toBe(true));
+    await waitFor(() => expect(saved()?.privacy.smartScreen).toBe(false));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull());
   });
 });
@@ -485,7 +485,7 @@ describe("starting", () => {
       startup: "resume",
       restoreTabs: false,
       hardwareAccelerationActive: true,
-      smartScreenActive: true,
+      smartScreenActive: false,
       lastWorkspaceId: project.id,
       launchUrls: [],
       recovered: true,

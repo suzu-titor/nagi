@@ -88,17 +88,17 @@ agent. This page says what keeps them apart, and what does not.
   names and colours. It cannot hold CSS, an address or a script.
 - **No telemetry.** Nagi has no accounts and no analytics. Suggestions as you
   type come from your own history and are not sent anywhere.
-- **Known phishing and malware sites are checked by Microsoft SmartScreen.**
-  Tabs, apps in the side rail and research lookups turn WebView2's Microsoft
-  Defender SmartScreen protection on by default. As you open pages and download
-  files, WebView2 sends their addresses to Microsoft to check against known
-  phishing and malware lists. A warning page stays interactive so you can go
+- **Optional warnings for known phishing and malware sites.** Microsoft
+  Defender SmartScreen is off by default so Nagi does not send visited
+  addresses anywhere without your choice. If you turn on **Warn about dangerous
+  sites and downloads** in **Settings**, **Privacy and security**, **Dangerous
+  sites** (takes effect after a restart), tabs, apps in the side rail and
+  research lookups use WebView2's SmartScreen check, sending visited addresses
+  and downloads to Microsoft. A warning page stays interactive so you can go
   back, read more, close the tab or continue at your own risk; until you
   continue, it is not kept in history and Nagi refuses to read its text for an
   assistant or Notebook. When WebView2 interrupts a download as unsafe, Nagi
-  says so in the window and in Downloads. You can turn this off in **Settings**,
-  **Privacy and security**, **Dangerous sites**; it takes effect after a
-  restart.
+  says so in the window and in Downloads.
 - **Ads and trackers are blocked in Nagi itself.** The engine is Brave's
   `adblock` crate. A small list written for Nagi ships with the program, so the
   first start still blocks when there is no network. Fuller lists are fetched
@@ -142,12 +142,15 @@ agent. This page says what keeps them apart, and what does not.
 
 ## What Nagi does not protect against
 
-- SmartScreen and the filter lists catch known harmful sites, not new or
-  unknown ones. Check the address before you type a password. Because Nagi draws
-  its own download bar instead of WebView2's, some SmartScreen download holds do
-  not report a blocked state back to Nagi and stay in progress until cancelled;
-  Windows still marks downloaded files from the web and checks executables when
-  you open them.
+- By default, Nagi does not ask Microsoft SmartScreen about the pages you open,
+  so without turning **Dangerous sites** on in **Settings**, **Privacy and
+  security**, it has no warning page for known phishing sites. Even with it on,
+  SmartScreen and the filter lists catch known harmful sites, not new or
+  unknown ones, and because Nagi draws its own download bar instead of
+  WebView2's, some SmartScreen download holds do not report a blocked state
+  back to Nagi and stay in progress until cancelled (Windows still marks
+  downloaded files from the web and checks executables when you open them).
+  Check the address before you type a password.
 - A trusted project's code, terminal and preview command run as you, with your
   permissions. Trust is not a sandbox.
 - If you allow a Claude Code command, it runs as you and can reach outside the

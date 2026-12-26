@@ -397,7 +397,7 @@ pub(super) fn install(
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
                 if let Some(args) = args {
-                    let Some(outcome) = course.ends(&args)? else {
+                    let Some(outcome) = course.ends(&args, smart_screen)? else {
                         return Ok(());
                     };
                     update(&a, &i, instance, |p| {
@@ -406,7 +406,9 @@ pub(super) fn install(
                         p.state.ready |= outcome.is_trouble();
                         p.state.error = match outcome {
                             browser::Outcome::Error(err) => Some(err),
-                            browser::Outcome::Warning | browser::Outcome::Ok { .. } => None,
+                            browser::Outcome::MaybeWarning { .. } | browser::Outcome::Ok { .. } => {
+                                None
+                            }
                         };
                     });
                 }

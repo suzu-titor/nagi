@@ -120,7 +120,7 @@ pub fn open(app: &AppHandle, manager: &PasswordManager) -> Result<()> {
         .map(|page| ask_for_start(&format!("{own}{page}")));
     let (from_link, from_window) = (app.clone(), app.clone());
     let smart_screen = crate::browser::smart_screen_active(app);
-    let builder = WebviewWindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         app,
         WINDOW,
         WebviewUrl::External("about:blank".parse().expect("a fixed address")),
@@ -131,7 +131,6 @@ pub fn open(app: &AppHandle, manager: &PasswordManager) -> Result<()> {
     .inner_size(400.0, 640.0)
     .min_inner_size(360.0, 420.0)
     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-    .additional_browser_args(&crate::browser::pages_browser_args(app))
     .on_navigation(move |u| {
         let stays = u.as_str() == "about:blank" || u.as_str().starts_with(&own);
         if !stays {
@@ -143,6 +142,9 @@ pub fn open(app: &AppHandle, manager: &PasswordManager) -> Result<()> {
         to_a_tab(&from_window, u.as_str());
         NewWindowResponse::Deny
     });
+    if let Some(args) = crate::browser::pages_browser_args(app) {
+        builder = builder.additional_browser_args(&args);
+    }
     let window = builder.build()?;
     window.with_webview(move |platform| unsafe {
         let Ok(core) = platform.controller().CoreWebView2() else {

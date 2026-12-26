@@ -94,12 +94,11 @@ threads you choose into their projects, to read or carry on with in Build.
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
 telemetry of its own. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
-already use. By default, WebView2 checks addresses you open and files you download with
-Microsoft SmartScreen to warn about phishing and malware; you can turn that off in
-**Settings**, **Privacy and security**. On its own, Nagi asks only for four things: filter
-lists for the ad blocker, whether a newer version is out, the weather if you chose a place,
-and your password manager's extension if you chose one. Suggestions as you type come from your
-own history.
+already use. Nagi itself asks only for four things: filter lists for the ad blocker, whether a
+newer version is out, the weather if you chose a place, and your password manager's extension
+if you chose one. Optional phishing and malware warnings through Microsoft SmartScreen are off
+by default and can be turned on in **Settings**, **Privacy and security**. Suggestions as you
+type come from your own history.
 [The privacy page](PRIVACY.md) lists each of them and how to turn it off, and
 [the security notes](docs/SECURITY.md) say what is and is not protected.
 

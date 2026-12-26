@@ -49,7 +49,7 @@ export const PRIVACY: Privacy = {
   tracking: "balanced",
   clearOnClose: false,
   shield: true,
-  smartScreen: true,
+  smartScreen: false,
   passwords: "none",
 };
 export function normalizePrivacy(saved: unknown): Privacy {
@@ -58,6 +58,7 @@ export function normalizePrivacy(saved: unknown): Privacy {
     ...privacy,
     historyDays: Math.round(within(0, 3650, privacy.historyDays)),
     tracking: oneOf(["off", "basic", "balanced", "strict"], privacy.tracking, PRIVACY.tracking),
+    smartScreen: field(saved, "smartScreen") === true,
     passwords: oneOf(
       ["none", "nagi", "bitwarden", "onepassword", "protonpass"],
       privacy.passwords,

@@ -387,20 +387,29 @@ this page.
 
 WebView2 environments that share a user-data folder must be created with
 identical `AdditionalBrowserArguments`, or Windows rejects later views with
-`0x8007139F`. `PrefsState` freezes the `data/pages` browser arguments once at
-startup (`prefs::browser_args`), and every view in that folder (`pages-profile`,
-`tab-*`, `lookup-*`, `app-*` and `passwords`) passes the same arguments and
-sets `ICoreWebView2Settings8::IsReputationCheckingRequired` to match
-`privacy.smartScreen` (on by default; changes take effect after a restart).
-The `ui` webview keeps SmartScreen off in its own `data/ui` folder.
+`0x8007139F`. `privacy.smartScreen` is off by default; when off, Nagi leaves
+wry's default browser arguments (`msSmartScreenProtection` disabled) untouched.
+When turned on (takes effect after a restart), `PrefsState` freezes the
+`data/pages` browser arguments once at startup (`prefs::browser_args`), and
+every view in that folder (`pages-profile`, `tab-*`, `lookup-*`, `app-*` and
+`passwords`) passes the same arguments and sets
+`ICoreWebView2Settings8::IsReputationCheckingRequired` to `true`, while the
+`ui` webview keeps SmartScreen off in `data/ui`.
 
-When SmartScreen replaces a page with a warning interstitial, `Course` in
-`browser/native.rs` reports `Outcome::Warning` instead of a loaded page or a
-Nagi error card. The warning stays interactive (including **Close page** via
-`WindowCloseRequested`), the address field marks the tab unsafe without a
-padlock or bookmark action, history skips the flagged address and rolls back
-any premature entry from a post-commit interstitial (`history::undo_visit`),
-and `browser_read` and the page context menu refuse to read the warning page.
+Because WebView2 also reports `IsSuccess = false` and `WebErrorStatus = UNKNOWN`
+for ordinary HTTP 4xx/5xx pages (and `IsErrorPage = true` for empty 404/500 and
+engine errors such as `ERR_UNSAFE_PORT`), `Course` in `browser/native.rs` only
+probes for a SmartScreen warning when SmartScreen was active at startup,
+`IsErrorPage` is true, `HttpStatusCode` is `0`, and `WebErrorStatus` is
+`UNKNOWN` or `OPERATION_CANCELED`. The tab is marked unsafe only on positive,
+language-independent proof inside the unforgeable `chrome-error://chromewebdata/`
+interstitial document (`#SmartScreenOutro`, `#moreInformationDropdownLink` +
+`#closePageButton`, or `loadTimeData.data_.smartScreenPageTitle`); any other
+result falls back to a normal page. Confirmed warning pages stay interactive
+(including **Close page** via `WindowCloseRequested`), show `Unsafe` in the
+address field without a padlock or bookmark action, stay out of history
+(rolling back post-commit interstitial entries via `history::undo_visit`), and
+are refused by `browser_read` and the page context menu.
 
 ## New versions
 

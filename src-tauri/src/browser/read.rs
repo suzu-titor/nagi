@@ -1777,9 +1777,6 @@ fn read_settled(w: &Webview, js: &str) -> Result<Value> {
 /// Whether a view shows a PDF, and what its script or the PDF's own parser says is in it.
 fn read_reply(w: &Webview, scope: ReadScope) -> Result<(bool, Result<Value>)> {
     let frame = native::main_frame(w, READ_TIMEOUT)?;
-    if frame.url.starts_with("chrome-error://") {
-        return Err(AppError::CannotRead(Unread::WarningPage));
-    }
     if web_url(&frame.url).is_err() {
         return Err(AppError::Unreadable);
     }

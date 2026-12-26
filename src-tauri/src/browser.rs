@@ -516,17 +516,17 @@ fn find_live_pages_webview(app: &AppHandle) -> Option<Webview> {
 }
 
 /// Exact additional browser arguments for every webview sharing the `pages` data folder.
-pub(crate) fn pages_browser_args(app: &AppHandle) -> String {
+/// Returns `None` when SmartScreen is off and hardware acceleration is on (wry's defaults).
+pub(crate) fn pages_browser_args(app: &AppHandle) -> Option<String> {
     if let Some(p) = app.try_state::<crate::prefs::PrefsState>() {
-        return p.pages_browser_args().to_owned();
+        return p.pages_browser_args().map(str::to_owned);
     }
-    let env_args = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
-    crate::prefs::browser_args(true, true, env_args.as_deref())
+    None
 }
 
 pub(crate) fn smart_screen_active(app: &AppHandle) -> bool {
     app.try_state::<crate::prefs::PrefsState>()
-        .is_none_or(|p| p.smart_screen_active())
+        .is_some_and(|p| p.smart_screen_active())
 }
 
 fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
@@ -538,7 +538,7 @@ fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
     if let Some(w) = find_live_pages_webview(app) {
         return Ok(w);
     }
-    let builder = WebviewBuilder::new(
+    let mut builder = WebviewBuilder::new(
         PROFILE_HOST,
         WebviewUrl::External("about:blank".parse().unwrap()),
     )
@@ -546,9 +546,11 @@ fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
     .browser_extensions_enabled(true)
     .focused(false)
     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-    .additional_browser_args(&pages_browser_args(app))
     .on_navigation(|u| u.as_str() == "about:blank")
     .on_new_window(|_, _| NewWindowResponse::Deny);
+    if let Some(args) = pages_browser_args(app) {
+        builder = builder.additional_browser_args(&args);
+    }
     let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
         builder,
         LogicalPosition::new(-100., -100.),
@@ -1109,7 +1111,7 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     let handle = app.clone();
     let instance = app.state::<Browser>().next_instance();
 
-    let builder = WebviewBuilder::new(
+    let mut builder = WebviewBuilder::new(
         format!("tab-{id}"),
         WebviewUrl::External("about:blank".parse().unwrap()),
     )
@@ -1118,7 +1120,6 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     .browser_extensions_enabled(true)
     .focused(false)
     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-    .additional_browser_args(&pages_browser_args(app))
     .on_navigation(|u| web_url(u.as_str()).is_ok())
     .on_new_window(|_, _| NewWindowResponse::Deny)
     .initialization_script(PAGE_INIT)
@@ -1143,6 +1144,9 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
             }
         }
     });
+    if let Some(args) = pages_browser_args(app) {
+        builder = builder.additional_browser_args(&args);
+    }
     let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
         builder,
         LogicalPosition::new(-100., -100.),

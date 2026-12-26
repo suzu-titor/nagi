@@ -429,19 +429,17 @@ pub fn run() {
             let _ = research::stop_unfinished(&store);
             let launch_urls = prefs::parse_launch_urls(std::env::args());
             let existing_env = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
-            let ui_browser_args = prefs::browser_args(
+            let ui_browser_args = prefs::ui_browser_args(
                 initial_prefs.performance.hardware_acceleration,
-                false,
+                initial_prefs.privacy.smart_screen,
                 existing_env.as_deref(),
             );
             let prefs_state =
                 prefs::PrefsState::new(initial_prefs, launch_urls, existing_env.as_deref());
-            if existing_env.is_some() {
+            let smart_screen_active = prefs_state.smart_screen_active();
+            if let (Some(_), Some(args)) = (&existing_env, prefs_state.pages_browser_args()) {
                 // Keep test/user env flags while honoring GPU and SmartScreen startup choices.
-                std::env::set_var(
-                    "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-                    prefs_state.pages_browser_args(),
-                );
+                std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args);
             }
             let keeper = prefs_state.get().privacy.passwords;
             app.manage(prefs_state);
@@ -488,19 +486,23 @@ pub fn run() {
                     }
                 });
             });
-            let ui_builder = WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
+            let mut ui_builder = WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
                 .data_directory(data.join("ui"))
                 .scroll_bar_style(ScrollBarStyle::FluentOverlay)
                 // Tauri's own file-drop handler swallows HTML drag and drop.
                 .disable_drag_drop_handler()
-                .additional_browser_args(&ui_browser_args)
                 .auto_resize();
+            if let Some(ref args) = ui_browser_args {
+                ui_builder = ui_builder.additional_browser_args(args);
+            }
             let ui = window.add_child(
                 ui_builder,
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1280.0, 800.0),
             )?;
-            browser::disable_ui_reputation_check(&ui);
+            if smart_screen_active {
+                browser::disable_ui_reputation_check(&ui);
+            }
             app.manage(recover::Recovery::default());
             recover::watch(&ui)?;
             notices::allow(&ui)?;

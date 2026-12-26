@@ -691,15 +691,36 @@ enum Shown {
     Trouble,
 }
 
+/// Language-independent positive proof that the current WebView2 internal error document
+/// (`chrome-error://chromewebdata/`) is Microsoft Defender SmartScreen's warning interstitial.
+/// Ordinary HTTP 4xx/5xx pages and generic Chromium error pages (empty 404/500, ERR_UNSAFE_PORT,
+/// ERR_BLOCKED_BY_RESPONSE, etc.) never satisfy this check, and websites cannot forge the
+/// `chrome-error://chromewebdata/` origin.
+const SMARTSCREEN_PROBE_JS: &str = r#"(() => {
+  if (location.href !== 'chrome-error://chromewebdata/') return false;
+  if (document.getElementById('SmartScreenOutro')) return true;
+  if (document.getElementById('moreInformationDropdownLink') && document.getElementById('closePageButton')) return true;
+  if (typeof loadTimeData === 'object' && loadTimeData && loadTimeData.data_ && 'smartScreenPageTitle' in loadTimeData.data_) return true;
+  return false;
+})()"#;
+
+fn is_smartscreen_probe_positive(raw_json: &str) -> bool {
+    raw_json.trim() == "true"
+}
+
 /// What became of a completed navigation.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Outcome {
-    /// Normal page load (`loaded = true`), or an interrupted/empty/auth load that left the
-    /// previous page alone (`loaded = false`).
+    /// Normal page load (`loaded = true`, including HTTP 4xx/5xx pages), or an
+    /// interrupted/download/204/auth load that left the previous page alone (`loaded = false`).
     Ok { loaded: bool },
-    /// Browser safety interstitial (such as Microsoft SmartScreen). Keep the webview visible
-    /// so the user can interact with it, but do not treat it as the site.
-    Warning,
+    /// SmartScreen was on at startup and WebView2 put an internal error page on screen with
+    /// no HTTP status code (`http_status == 0`) and UNKNOWN/CANCELED status. Caller must
+    /// positively verify the document is a SmartScreen warning page; otherwise treat as `Ok`.
+    MaybeWarning {
+        nav_id: u64,
+        loaded_if_not_warning: bool,
+    },
     /// Network, DNS, or TLS failure: Nagi hides the webview and shows its own error card.
     Error(Value),
 }
@@ -744,18 +765,25 @@ impl Course {
         self.set_out(id);
         Ok(())
     }
+    fn is_current(&self, id: u64) -> bool {
+        self.0.get().0 == id
+    }
     /// Nothing when this is about a page that was left. Otherwise whether it loaded,
-    /// showed a browser warning interstitial, or failed with an error card.
+    /// might be a SmartScreen warning interstitial needing document verification, or
+    /// failed with an error card.
     pub(crate) unsafe fn ends(
         &self,
         args: &ICoreWebView2NavigationCompletedEventArgs,
+        smart_screen: bool,
     ) -> windows_core::Result<Option<Outcome>> {
-        let (mut id, mut ok, mut status) =
-            (0, BOOL::default(), COREWEBVIEW2_WEB_ERROR_STATUS::default());
+        let (mut id, mut status) = (0, COREWEBVIEW2_WEB_ERROR_STATUS::default());
         args.NavigationId(&mut id)?;
-        args.IsSuccess(&mut ok)?;
         args.WebErrorStatus(&mut status)?;
-        Ok(self.outcome(id, ok.as_bool(), status))
+        let mut http_status = 0i32;
+        if let Ok(args2) = args.cast::<ICoreWebView2NavigationCompletedEventArgs2>() {
+            let _ = args2.HttpStatusCode(&mut http_status);
+        }
+        Ok(self.outcome(id, status, http_status, smart_screen))
     }
     fn set_out(&self, id: u64) {
         self.0.set((id, Shown::Nothing));
@@ -768,20 +796,13 @@ impl Course {
     fn outcome(
         &self,
         id: u64,
-        is_success: bool,
         status: COREWEBVIEW2_WEB_ERROR_STATUS,
+        http_status: i32,
+        smart_screen: bool,
     ) -> Option<Outcome> {
         let (now, shown) = self.0.get();
         if now != id {
             return None;
-        }
-        // Auth prompts leave an empty page while asking for credentials; not an error or warning.
-        if matches!(
-            status,
-            COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED
-                | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED
-        ) {
-            return Some(Outcome::Ok { loaded: false });
         }
         // A download, 204, or stopped load never puts an error page on screen.
         if shown != Shown::Trouble && status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED {
@@ -790,16 +811,25 @@ impl Course {
         if let Some(err) = page_error(status) {
             return Some(Outcome::Error(err));
         }
-        // SmartScreen and similar browser interstitials load an error page with UNKNOWN/CANCELED
-        // status, or complete with IsSuccess = false and UNKNOWN status.
-        if shown == Shown::Trouble
-            || (!is_success && status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN)
+        let loaded = status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+        // Only probe for SmartScreen when the protection was enabled at startup, WebView2
+        // committed an internal error page (IsErrorPage == true) with no HTTP status code
+        // (empty 404/500 report 404/500 here), and the status is UNKNOWN or CANCELED.
+        if smart_screen
+            && shown == Shown::Trouble
+            && http_status == 0
+            && matches!(
+                status,
+                COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN
+                    | COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
+            )
         {
-            return Some(Outcome::Warning);
+            return Some(Outcome::MaybeWarning {
+                nav_id: id,
+                loaded_if_not_warning: loaded,
+            });
         }
-        Some(Outcome::Ok {
-            loaded: is_success && status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN,
-        })
+        Some(Outcome::Ok { loaded })
     }
 }
 /// What to say when a page did not load, or nothing when it did or was only interrupted.
@@ -911,26 +941,28 @@ pub(super) fn install_lookup(
                 &mut token,
             )?;
         let error_page = Rc::new(Cell::new(false));
-        let reset_err = error_page.clone();
-        core.add_NavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(move |_, _| {
-                reset_err.set(false);
-                Ok(())
-            })),
-            &mut token,
-        )?;
-        let note_err = error_page.clone();
-        core.add_ContentLoading(
-            &ContentLoadingEventHandler::create(Box::new(move |_, args| {
-                if let Some(a) = args {
-                    let mut is_err = BOOL::default();
-                    a.IsErrorPage(&mut is_err)?;
-                    note_err.set(is_err.as_bool());
-                }
-                Ok(())
-            })),
-            &mut token,
-        )?;
+        if smart_screen {
+            let reset_err = error_page.clone();
+            core.add_NavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(move |_, _| {
+                    reset_err.set(false);
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            let note_err = error_page.clone();
+            core.add_ContentLoading(
+                &ContentLoadingEventHandler::create(Box::new(move |_, args| {
+                    if let Some(a) = args {
+                        let mut is_err = BOOL::default();
+                        a.IsErrorPage(&mut is_err)?;
+                        note_err.set(is_err.as_bool());
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        }
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
                 let (Some(s), Some(a)) = (sender, args) else {
@@ -945,9 +977,10 @@ pub(super) fn install_lookup(
                 a.IsSuccess(&mut good)?;
                 let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                 a.WebErrorStatus(&mut status)?;
-                let _ = arrived.send(match (good.as_bool() && !error_page.get(), status) {
+                let warning_err = smart_screen && error_page.get();
+                let _ = arrived.send(match (good.as_bool() && !warning_err, status) {
                     (true, _) => Arrived::Yes,
-                    (_, COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED) if !error_page.get() => {
+                    (_, COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED) if !warning_err => {
                         Arrived::Elsewhere
                     }
                     _ => Arrived::No,
@@ -1380,6 +1413,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             &mut token,
         )?;
         let (handle, tab) = (app.clone(), id.clone());
+        let course_done = course.clone();
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
                 if let (Some(s), Some(a)) = (sender, args) {
@@ -1391,48 +1425,75 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     if web_url(&take_pwstr(uri)).is_err() {
                         return Ok(());
                     }
-                    let Some(outcome) = course.ends(&a)? else {
+                    let Some(outcome) = course.ends(&a, smart_screen)? else {
                         return Ok(());
                     };
-                    let mut scroll = 0.;
-                    let mut succeeded = false;
-                    let mut warned = false;
-                    update_instance(&handle, &tab, instance, |p| {
-                        p.loading = false;
-                        match outcome {
-                            Outcome::Ok { loaded: true } => {
-                                succeeded = true;
-                                p.warning = false;
-                                p.error = None;
-                                scroll = std::mem::take(&mut p.restore);
-                                p.returning = (scroll > 0.).then(|| Instant::now() + RETURNING);
-                            }
-                            Outcome::Ok { loaded: false } => {}
-                            Outcome::Warning => {
-                                warned = true;
-                                p.warning = true;
-                                p.title.clear();
-                                p.error = None;
-                                p.pdf = false;
-                                p.favicon = None;
-                                p.favicon_gen = p.favicon_gen.wrapping_add(1);
-                            }
-                            Outcome::Error(err) => {
+                    match outcome {
+                        Outcome::Ok { loaded } => {
+                            finish_normal_load(&s, &handle, &tab, instance, loaded)?;
+                        }
+                        Outcome::Error(err) => {
+                            update_instance(&handle, &tab, instance, |p| {
+                                p.loading = false;
                                 p.warning = false;
                                 p.error = Some(err);
+                            });
+                        }
+                        Outcome::MaybeWarning {
+                            nav_id,
+                            loaded_if_not_warning,
+                        } => {
+                            let probe = windows_core::HSTRING::from(SMARTSCREEN_PROBE_JS);
+                            let (h, t, core_probe, course_probe) = (
+                                handle.clone(),
+                                tab.clone(),
+                                s.clone(),
+                                course_done.clone(),
+                            );
+                            let scheduled = s.ExecuteScript(
+                                &probe,
+                                &ExecuteScriptCompletedHandler::create(Box::new(
+                                    move |status, result| {
+                                        if !course_probe.is_current(nav_id)
+                                            || !is_current(&h, &t, instance)
+                                        {
+                                            return Ok(());
+                                        }
+                                        if status.is_ok() && is_smartscreen_probe_positive(&result)
+                                        {
+                                            update_instance(&h, &t, instance, |p| {
+                                                p.loading = false;
+                                                p.warning = true;
+                                                p.title.clear();
+                                                p.error = None;
+                                                p.pdf = false;
+                                                p.favicon = None;
+                                                p.favicon_gen = p.favicon_gen.wrapping_add(1);
+                                            });
+                                            undo_recent_warning_history(&h, &t, instance);
+                                        } else {
+                                            finish_normal_load(
+                                                &core_probe,
+                                                &h,
+                                                &t,
+                                                instance,
+                                                loaded_if_not_warning,
+                                            )?;
+                                        }
+                                        Ok(())
+                                    },
+                                )),
+                            );
+                            if scheduled.is_err() {
+                                finish_normal_load(
+                                    &s,
+                                    &handle,
+                                    &tab,
+                                    instance,
+                                    loaded_if_not_warning,
+                                )?;
                             }
                         }
-                    });
-                    if warned {
-                        undo_recent_warning_history(&handle, &tab, instance);
-                    }
-                    if succeeded {
-                        note_kind(&s, &handle, &tab, instance)?;
-                        record_history_visit(&handle, &tab, instance);
-                    }
-                    if scroll > 0. {
-                        let js = windows_core::HSTRING::from(return_to(scroll));
-                        s.ExecuteScript(&js, None)?;
                     }
                 }
                 Ok(())
@@ -1482,9 +1543,38 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             })),
             &mut token,
         )?;
-        Ok(())
+    Ok(())
     })
 }
+
+unsafe fn finish_normal_load(
+    core: &ICoreWebView2,
+    app: &AppHandle,
+    tab: &str,
+    instance: u64,
+    loaded: bool,
+) -> Com {
+    let mut scroll = 0.;
+    update_instance(app, tab, instance, |p| {
+        p.loading = false;
+        if loaded {
+            p.warning = false;
+            p.error = None;
+            scroll = std::mem::take(&mut p.restore);
+            p.returning = (scroll > 0.).then(|| Instant::now() + RETURNING);
+        }
+    });
+    if loaded {
+        note_kind(core, app, tab, instance)?;
+        record_history_visit(app, tab, instance);
+    }
+    if scroll > 0. {
+        let js = windows_core::HSTRING::from(return_to(scroll));
+        core.ExecuteScript(&js, None)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1493,46 +1583,87 @@ mod tests {
         let aborted = COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
         let unknown = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
         let canceled = COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
+        let auth = COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED;
         let course = Course::default();
         course.set_out(1);
         course.arrived(1, Shown::Page);
         course.set_out(2);
-        assert_eq!(course.outcome(1, false, aborted), None);
+        assert_eq!(course.outcome(1, aborted, 0, true), None);
         // A download, or a page that was stopped, leaves what was on screen as it was.
         assert_eq!(
-            course.outcome(2, false, aborted),
+            course.outcome(2, aborted, 0, true),
             Some(Outcome::Ok { loaded: false })
         );
         // A line that broke puts the browser's own page there, and that is trouble.
         course.arrived(2, Shown::Trouble);
         assert!(matches!(
-            course.outcome(2, false, aborted),
+            course.outcome(2, aborted, 0, true),
             Some(Outcome::Error(_))
         ));
-        // SmartScreen shows an error page with UNKNOWN or CANCELED status: a warning, not an error card.
-        assert_eq!(course.outcome(2, false, unknown), Some(Outcome::Warning));
-        assert_eq!(course.outcome(2, true, unknown), Some(Outcome::Warning));
-        assert_eq!(course.outcome(2, false, canceled), Some(Outcome::Warning));
-        // Auth prompts leave the page alone.
+        // Empty 404/500 pages have IsErrorPage=true with UNKNOWN, but report a real HTTP status:
+        // they must never be flagged as SmartScreen warnings.
         assert_eq!(
-            course.outcome(
-                2,
-                false,
-                COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED
-            ),
-            Some(Outcome::Ok { loaded: false })
-        );
-        // Once it is there, an image that never came does not take it away.
-        course.arrived(2, Shown::Page);
-        assert_eq!(
-            course.outcome(2, false, aborted),
-            Some(Outcome::Ok { loaded: false })
-        );
-        assert_eq!(
-            course.outcome(2, true, unknown),
+            course.outcome(2, unknown, 404, true),
             Some(Outcome::Ok { loaded: true })
         );
-        assert_eq!(course.outcome(2, false, unknown), Some(Outcome::Warning));
+        assert_eq!(
+            course.outcome(2, unknown, 500, true),
+            Some(Outcome::Ok { loaded: true })
+        );
+        // SmartScreen (or an engine error like ERR_UNSAFE_PORT) has IsErrorPage=true, UNKNOWN/CANCELED,
+        // and http_status == 0: only when SmartScreen was on at startup do we probe the document.
+        assert_eq!(
+            course.outcome(2, unknown, 0, true),
+            Some(Outcome::MaybeWarning {
+                nav_id: 2,
+                loaded_if_not_warning: true
+            })
+        );
+        assert_eq!(
+            course.outcome(2, canceled, 0, true),
+            Some(Outcome::MaybeWarning {
+                nav_id: 2,
+                loaded_if_not_warning: false
+            })
+        );
+        // When SmartScreen was off at startup, never treat anything as a warning.
+        assert_eq!(
+            course.outcome(2, unknown, 0, false),
+            Some(Outcome::Ok { loaded: true })
+        );
+        assert_eq!(
+            course.outcome(2, canceled, 0, false),
+            Some(Outcome::Ok { loaded: false })
+        );
+        // Auth prompts leave the page alone.
+        assert_eq!(
+            course.outcome(2, auth, 401, true),
+            Some(Outcome::Ok { loaded: false })
+        );
+        // Ordinary 200, 403, 404, and 500 pages with HTML bodies have Shown::Page: always loaded.
+        course.arrived(2, Shown::Page);
+        for code in [200, 403, 404, 500] {
+            assert_eq!(
+                course.outcome(2, unknown, code, true),
+                Some(Outcome::Ok { loaded: true }),
+                "HTTP {code} with body must load normally"
+            );
+        }
+        // Once it is there, an image that never came does not take it away.
+        assert_eq!(
+            course.outcome(2, aborted, 0, true),
+            Some(Outcome::Ok { loaded: false })
+        );
+    }
+
+    #[test]
+    fn smartscreen_probe_requires_strict_true_answer() {
+        assert!(is_smartscreen_probe_positive("true"));
+        assert!(is_smartscreen_probe_positive(" true \n"));
+        assert!(!is_smartscreen_probe_positive("false"));
+        assert!(!is_smartscreen_probe_positive("null"));
+        assert!(!is_smartscreen_probe_positive(""));
+        assert!(!is_smartscreen_probe_positive("\"true\""));
     }
     #[test]
     fn capped_stream_reader_enforces_hard_limit() {

@@ -23,7 +23,7 @@ export function DangerousSitesSettings() {
     <Group title="Dangerous sites">
       <Toggle
         label="Warn about dangerous sites and downloads"
-        note="Sends addresses you open and files you download to Microsoft SmartScreen to check for phishing and malware. Takes effect after a restart."
+        note="Off by default. When on, sends addresses you open and files you download to Microsoft SmartScreen to check for phishing and malware. Takes effect after a restart."
         also="smartscreen phishing malware unsafe dangerous sites downloads protection security"
         on={privacy().smartScreen}
         set={(smartScreen) => void saveSection("privacy", { smartScreen })}
