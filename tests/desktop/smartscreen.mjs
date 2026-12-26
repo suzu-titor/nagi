@@ -184,6 +184,8 @@ part("smartscreen", async ({ run, docs, ui, step }) => {
         await closePage.locator("#close-btn").click();
         await sleep(800);
         assert.equal((await tabs()).length, countBefore, "window.close() did not close the tab");
+        // Brought back by a restart it is the first page of its tab, and may close itself then.
+        await ui.go(docs.guide);
       },
     );
 
