@@ -72,7 +72,6 @@ export function clearCards(): void {
   setShownTag(null);
   setCards(reconcile([]));
   setCardsProject(null);
-  setShownTag(null);
 }
 
 const byId = createRoot(() => createMemo(() => new Map(cards.map((c) => [c.id, c]))));
