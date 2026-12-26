@@ -507,12 +507,17 @@ pub fn snapshot_project(root: &Path, index: &Path) -> Result<(String, Vec<String
 pub fn create_sandbox_from_commit(root: &Path, at: &Path, base: &str) -> Result<Sandbox> {
     let target = plain(at);
     let target = target.to_string_lossy();
-    git(
-        root,
-        &[
-            "worktree", "add", "--detach", "--quiet", "--", &target, base,
-        ],
-    )?;
+    let add = [
+        "worktree", "add", "--detach", "--quiet", "--", &target, base,
+    ];
+    // Git takes away its folder of copies with the last one. When that happens between this
+    // copy's two steps, the folder it wants to write in is gone, and a second try makes it.
+    if let Err(error) = git(root, &add) {
+        if !error.to_string().contains("could not create directory") {
+            return Err(error);
+        }
+        git(root, &add)?;
+    }
     let copy = Sandbox::at(root, at.to_path_buf(), base.into());
     if !copy.git_dir.is_dir() {
         let _ = discard(root, &copy);

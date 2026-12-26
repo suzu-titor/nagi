@@ -349,6 +349,47 @@ mod platform {
     struct ActiveDownload {
         operation: ICoreWebView2DownloadOperation,
         last_progress: Instant,
+        /// Every byte is here and SmartScreen has been given time to clear the file.
+        checking: bool,
+        /// SmartScreen did not clear it, so Nagi stopped it.
+        held: bool,
+    }
+
+    const HELD: &str = "Microsoft SmartScreen did not clear this file, so Nagi did not keep it.";
+
+    /// How long SmartScreen may think about a file that has arrived.
+    const CHECK_TIME: Duration = Duration::from_secs(20);
+
+    /// A file SmartScreen does not clear waits for an answer in WebView2's own download window,
+    /// which Nagi does not show. Stops it instead, so it is not left on the disk.
+    fn stop_if_held(app: &AppHandle, id: &str, bytes: i64, total: i64) {
+        if total <= 0 || bytes < total || !crate::browser::smart_screen_active(app) {
+            return;
+        }
+        let first = ACTIVE.with(|map| {
+            map.borrow_mut()
+                .get_mut(id)
+                .is_some_and(|entry| !std::mem::replace(&mut entry.checking, true))
+        });
+        if !first {
+            return;
+        }
+        let (app, id) = (app.clone(), id.to_owned());
+        std::thread::spawn(move || {
+            std::thread::sleep(CHECK_TIME);
+            let _ = app.run_on_main_thread(move || {
+                // Copied out first: cancelling fires a state event that needs the map itself.
+                let operation = ACTIVE.with(|map| {
+                    map.borrow_mut().get_mut(&id).map(|entry| {
+                        entry.held = true;
+                        entry.operation.clone()
+                    })
+                });
+                if let Some(operation) = operation {
+                    let _ = unsafe { operation.Cancel() };
+                }
+            });
+        });
     }
 
     struct PendingSavePrompt {
@@ -443,6 +484,8 @@ mod platform {
                 ActiveDownload {
                     operation: op.clone(),
                     last_progress: Instant::now(),
+                    checking: false,
+                    held: false,
                 },
             );
         });
@@ -455,6 +498,11 @@ mod platform {
                 let Some(op) = sender else {
                     return Ok(());
                 };
+                let mut bytes = 0i64;
+                let _ = op.BytesReceived(&mut bytes);
+                let mut total = -1i64;
+                let _ = op.TotalBytesToReceive(&mut total);
+                stop_if_held(&app_p, &id_p, bytes, total);
                 let should_emit = ACTIVE.with(|map| {
                     let mut m = map.borrow_mut();
                     let Some(entry) = m.get_mut(&id_p) else {
@@ -470,10 +518,6 @@ mod platform {
                 if !should_emit {
                     return Ok(());
                 }
-                let mut bytes = 0i64;
-                let _ = op.BytesReceived(&mut bytes);
-                let mut total = -1i64;
-                let _ = op.TotalBytesToReceive(&mut total);
                 let total_opt = (total >= 0).then_some(total);
                 if let Ok(Some(dl)) = update_record(
                     &app_p.state::<Store>(),
@@ -520,7 +564,11 @@ mod platform {
                         (DownloadState::Completed, None, Some(now_ms()), false)
                     }
                     _ => {
-                        if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED {
+                        let held =
+                            ACTIVE.with(|map| map.borrow().get(&id_s).is_some_and(|e| e.held));
+                        if held {
+                            (DownloadState::Failed, Some(HELD), Some(now_ms()), false)
+                        } else if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED {
                             (DownloadState::Paused, None, None, true)
                         } else if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED {
                             (DownloadState::Cancelled, None, Some(now_ms()), false)
@@ -565,6 +613,20 @@ mod platform {
             return Ok(());
         };
         let mut token = 0;
+        // For programs from a site that is new, WebView2 waits for an answer in its own download
+        // window, which Nagi does not show, so the download would never end. Nagi never opens a
+        // file by itself, and Windows still checks it, marked as from the web, when it is opened.
+        // With SmartScreen on, WebView2 decides by what Microsoft knows about the file.
+        if !crate::browser::smart_screen_active(&app) {
+            if let Ok(wv26) = core.cast::<ICoreWebView2_26>() {
+                let _ = wv26.add_SaveFileSecurityCheckStarting(
+                    &SaveFileSecurityCheckStartingEventHandler::create(Box::new(|_, args| {
+                        args.map_or(Ok(()), |args| args.SetSuppressDefaultPolicy(true))
+                    })),
+                    &mut token,
+                );
+            }
+        }
         wv4.add_DownloadStarting(
             &DownloadStartingEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else {

@@ -1,7 +1,7 @@
 // Everyday journeys in the real window: what a person does after opening Nagi,
 // then closing it and coming back. Each check is what the window should do.
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { powershell, sleep, until } from "./app.mjs";
@@ -24,6 +24,11 @@ async function localSite() {
       return;
     }
     res.setHeader("content-type", "text/html; charset=utf-8");
+    if (url.pathname === "/setup.exe") {
+      res.setHeader("content-type", "application/octet-stream");
+      res.end(Buffer.alloc(8000, 4));
+      return;
+    }
     if (url.pathname === "/ask") {
       res.end(`<!doctype html><title>asking</title><p>asking</p>
         <script>Notification.requestPermission().then((s) => { document.body.textContent = s; });</script>`);
@@ -38,7 +43,8 @@ async function localSite() {
       return;
     }
     res.end(`<!doctype html><title>Files</title>
-      <a href="/file.bin?name=report.bin" download="report.bin">Get report</a>`);
+      <a href="/file.bin?name=report.bin" download="report.bin">Get report</a>
+      <a href="/setup.exe" download="setup.exe">Get installer</a>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   return {
@@ -141,6 +147,24 @@ part(
         );
         await page().keyboard.press("Escape");
       });
+
+      await step(
+        "a program from a site that is new finishes and is marked as from the web",
+        async () => {
+          const web = await ui.go(`${docs.origin}/`);
+          const session = await web.context().browser().newBrowserCDPSession();
+          await session.send("Browser.setDownloadBehavior", { behavior: "default" });
+          await web.getByRole("link", { name: "Get installer" }).click();
+          const last = async () => (await run.app.invoke("downloads_list"))[0];
+          await until(
+            async () =>
+              (await last())?.fileName === "setup.exe" && (await last()).state === "completed",
+            "the program to finish downloading",
+          );
+          const mark = readFileSync(`${(await last()).path}:Zone.Identifier`, "utf8");
+          assert.match(mark, /ZoneId=3/);
+        },
+      );
 
       await step("a site asking to notify is given Allow and Deny", async () => {
         if (!run.app) await run.start({ agent: false });

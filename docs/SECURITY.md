@@ -153,11 +153,11 @@ agent. This page says what keeps them apart, and what does not.
   so without turning **Dangerous sites** on in **Settings**, **Privacy and
   security**, it has no warning page for known phishing sites. Even with it on,
   SmartScreen and the filter lists catch known harmful sites, not new or
-  unknown ones, and because Nagi draws its own download bar instead of
-  WebView2's, some SmartScreen download holds do not report a blocked state
-  back to Nagi and stay in progress until cancelled (Windows still marks
-  downloaded files from the web and checks executables when you open them).
-  Check the address before you type a password.
+  unknown ones. Check the address before you type a password.
+- Nagi saves programs you download without asking whether to keep them. It never
+  opens them by itself, and marks them as from the web, so Windows checks them
+  when you do. With **Dangerous sites** on, a file SmartScreen has not cleared
+  20 seconds after it arrived is stopped and removed.
 - A trusted project's code, terminal and preview command run as you, with your
   permissions. Trust is not a sandbox.
 - If you allow a Claude Code command, it runs as you and can reach outside the
