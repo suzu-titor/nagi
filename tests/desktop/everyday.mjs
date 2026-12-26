@@ -24,6 +24,12 @@ async function localSite() {
       return;
     }
     res.setHeader("content-type", "text/html; charset=utf-8");
+    if (url.pathname === "/new-program") {
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      return res.end(`<!doctype html><title>New program</title>
+        <a href="/setup.exe" download="setup.exe">Get installer</a>
+        <script>onload = () => document.querySelector("a").click();</script>`);
+    }
     if (url.pathname === "/setup.exe") {
       res.setHeader("content-type", "application/octet-stream");
       res.end(Buffer.alloc(8000, 4));
@@ -151,10 +157,11 @@ part(
       await step(
         "a program from a site that is new finishes and is marked as from the web",
         async () => {
-          const web = await ui.go(`${docs.origin}/`);
-          const session = await web.context().browser().newBrowserCDPSession();
-          await session.send("Browser.setDownloadBehavior", { behavior: "default" });
-          await web.getByRole("link", { name: "Get installer" }).click();
+          // The driver's own way with downloads now and then keeps one from ever ending, so it
+          // lets go of the pages, and the page presses the link itself.
+          await (await run.app.pages())[0].context().browser().close();
+          await ui.address().fill(`${docs.origin}/new-program`);
+          await ui.address().press("Enter");
           const last = async () => (await run.app.invoke("downloads_list"))[0];
           await until(
             async () =>
@@ -178,6 +185,7 @@ part(
       await step("Ctrl+F finds words on the open page", async () => {
         if (!run.app) await run.start({ agent: false });
         const web = await ui.go(`${docs.origin}/find`);
+        await page().locator('[data-tab][title="Find me"]').waitFor();
         await web.locator("body").click();
         await page().keyboard.press("Control+f");
         await page().getByRole("textbox", { name: /find/i }).waitFor({ timeout: 4_000 });
