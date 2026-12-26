@@ -33,7 +33,14 @@ const provider = (id: AgentProvider["id"], name: string): AgentProvider => ({
 });
 const writing = (): ThreadDraft => ({
   ...{ text: "", attachments: [], mode: "ask", provider: null, model: null },
-  ...{ effort: null, helpers: true, helpersAtOnce: null, left: [], withReading: false },
+  ...{
+    effort: null,
+    helpers: true,
+    helpersAtOnce: null,
+    permission: null,
+    left: [],
+    withReading: false,
+  },
 });
 
 export const harbour = project("harbour", "Harbour tides", "C:/projects/harbour");

@@ -59,6 +59,7 @@ import {
   showNotebook,
   showPage,
   useNotices,
+  useRequests,
   useWindowFrame,
 } from "./features/shell";
 import { prepareSky } from "./features/sky";
@@ -204,6 +205,7 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
   useAppearance();
   useWindowFrame();
   useNotices(actions);
+  useRequests();
   useApps({
     openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
   });

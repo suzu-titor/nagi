@@ -79,6 +79,7 @@ function Answers(props: { questions: AgentApproval[] }) {
           {(q) => (
             <li>
               <span>{ANSWER[q.answer as ApprovalAnswer]}</span> <code>{q.detail}</code>
+              <Show when={q.said}>{(said) => <p dir="auto">You said: {said()}</p>}</Show>
             </li>
           )}
         </For>

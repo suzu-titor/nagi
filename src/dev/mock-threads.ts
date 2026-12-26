@@ -54,6 +54,7 @@ const emptyDraft = (): ThreadDraft => ({
   effort: null,
   helpers: true,
   helpersAtOnce: null,
+  permission: null,
   left: [],
   withReading: false,
 });
@@ -127,6 +128,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       message: null,
       transcript: [],
       approvals: [],
+      permission: null,
       seq: 0,
       review: "none",
       reported: true,
@@ -195,6 +197,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
                 detail: "pnpm test test/tide.test.ts",
                 answer: null,
                 askedAt: Date.now(),
+                said: null,
               },
             ],
           }
@@ -255,7 +258,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     };
     const going = { state: "running", endedAt: null } as const;
     const wants = { ...going, state: "waiting" } as const;
-    const asked = { name: "Bash", detail: "cargo bench", answer: null, askedAt: now };
+    const asked = { name: "Bash", detail: "cargo bench", answer: null, askedAt: now, said: null };
     more(lantern, "Fade the lamps in at dusk", 0.1, { ...going, provider: "grok" }, {}, "dimmer");
     const approvals = [{ ...asked, requestId: "ask-2" }];
     more(lantern, "Measure the driver", 0.4, { ...wants, model: "opus", approvals }, {}, "dimmer");
@@ -505,7 +508,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       if (mode === "ask") {
         return "Answer from the attached sources and cite them. You have no tools. (Mock text.)";
       }
-      return helpers ? "You can hand tasks to up to five helpers at a time. (Mock text.)" : "";
+      return helpers ? "You can hand tasks to as many helpers as the work needs. (Mock text.)" : "";
     },
     run_prompt: ({ runId }) => prompts.get(runId) ?? missing(),
     ask_start: ({ target, ...args }) => {
@@ -526,8 +529,8 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       changed(args.threadId);
       return r.id;
     },
-    agent_start: ({ continueRunId, helpers: _, helpersAtOnce: __, ...args }) => {
-      const r = begin(args, { mode: "build" });
+    agent_start: ({ continueRunId, helpers: _, helpersAtOnce: __, permission, ...args }) => {
+      const r = begin(args, { mode: "build", permission: permission ?? "edits" });
       Object.assign(entryOf(args.threadId).marks, change.restore);
       if (continueRunId) runOf(continueRunId).review = "continued";
       r.transcript.push(tool("Read", "src/tide.ts"), tool("Edit", "src/tide.ts"));
@@ -550,11 +553,39 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       tell(r, { kind: "state", state: "cancelled", message: null });
       return null;
     },
-    agent_respond: ({ runId, requestId, allow }) => {
+    agent_permission: ({ runId, permission }) => {
+      const r = runOf(runId);
+      r.permission = permission;
+      tell(r, { kind: "permission", permission });
+      if (permission !== "auto") return null;
+      for (const asked of r.approvals.filter((q) => q.answer === null)) {
+        asked.answer = "allowed";
+        tell(r, { kind: "answered", requestId: asked.requestId, answer: "allowed", said: null });
+      }
+      play(r, "Ran the test. It passes, and it fails on the old bound.", "open");
+      return null;
+    },
+    agent_questions: () =>
+      threads.flatMap((t) =>
+        t.runs.flatMap((r) =>
+          r.approvals
+            .filter((q) => q.answer === null)
+            .map(({ requestId, name, detail, askedAt }) => {
+              const lead = t.thread.parentThreadId ? entryOf(t.thread.parentThreadId) : t;
+              return {
+                ...{ requestId, name, detail, askedAt, runId: r.id },
+                ...{ workspaceId: r.workspaceId, threadId: lead.thread.id },
+                ...{ title: lead.thread.title, helper: lead === t ? null : t.thread.title },
+              };
+            }),
+        ),
+      ),
+    agent_respond: ({ runId, requestId, allow, said }) => {
       const r = runOf(runId);
       const asked = r.approvals.find((q) => q.requestId === requestId) ?? missing();
       asked.answer = allow ? "allowed" : "refused";
-      tell(r, { kind: "answered", requestId, answer: asked.answer });
+      asked.said = said ?? null;
+      tell(r, { kind: "answered", requestId, answer: asked.answer, said: asked.said });
       play(r, "Ran the test. It passes, and it fails on the old bound.", "open");
       return null;
     },

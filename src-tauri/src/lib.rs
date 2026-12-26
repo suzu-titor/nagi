@@ -397,6 +397,7 @@ pub fn run() {
             frame::frame_fullscreen,
             frame::frame_end_page_fullscreen,
             frame::frame_corners,
+            frame::frame_hole,
             // The application rail.
             apps::apps_sync,
             apps::apps_open,

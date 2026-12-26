@@ -28,6 +28,17 @@ export interface Sheet {
   color: string;
 }
 
+/** An opening in the pages, in CSS pixels of the window. */
+export interface Hole {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+  /** Pixels of the screen to one of CSS. */
+  scale: number;
+}
+
 // --- Native browser services types (K) ---
 
 export interface HistoryEntry {
@@ -219,6 +230,8 @@ export interface SystemCommands {
   frame_end_page_fullscreen: [{ id: string }, null];
   /** Says how a page's sheet is rounded, before or while it is on screen. None is square. */
   frame_corners: [{ id: string; sheet: Sheet | null }, null];
+  /** An opening in every page on screen. Null closes it. */
+  frame_hole: [{ hole: Hole | null }, null];
 
   // --- Native browser services (K) ---
   /** Startup settings, active hardware acceleration state, and any launch URLs. */

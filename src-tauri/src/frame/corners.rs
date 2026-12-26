@@ -48,6 +48,15 @@ pub fn raise() {
     });
 }
 
+/// The windows of one page's corners.
+pub fn each(page: &str, mut work: impl FnMut(HWND)) {
+    CAPS.with_borrow(|caps| {
+        for (raw, _) in caps.get(page).into_iter().flatten() {
+            work(handle(*raw));
+        }
+    });
+}
+
 /// Whether two corners look the same, wherever they are.
 fn alike(a: &Corner, b: &Corner) -> bool {
     Corner {

@@ -1,0 +1,166 @@
+import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, Show } from "solid-js";
+import type { AgentQuestion } from "../../lib/contracts";
+import { AppError, call } from "../../lib/ipc";
+import { Button } from "../../ui";
+import { setAnswer } from "./state";
+import { wants } from "./words";
+import "./request.css";
+
+/** A request that has just moved under the pointer cannot be answered at once. */
+const SETTLE = 500;
+/** More lines than this do not fit on the card at once. */
+const LONG = 9;
+const MAX_SAID = 4_000;
+
+type Asked = Pick<AgentQuestion, "requestId">;
+
+/** Answers for what waits in one place, each sent once. */
+export function useAnswers(waiting: Accessor<readonly Asked[]>) {
+  const [settled, setSettled] = createSignal(false);
+  createEffect(
+    on(
+      () =>
+        waiting()
+          .map((q) => q.requestId)
+          .join(),
+      () => {
+        setSettled(false);
+        const wait = setTimeout(() => setSettled(true), SETTLE);
+        onCleanup(() => clearTimeout(wait));
+      },
+    ),
+  );
+  const [problem, setProblem] = createSignal<{ id: string; text: string } | null>(null);
+  const [answering, setAnswering] = createSignal<ReadonlySet<string>>(new Set());
+  const locked = (id: string) => !settled() || answering().has(id);
+
+  /** True once the answer has arrived. */
+  const send = async (id: string, work: () => Promise<unknown>): Promise<boolean> => {
+    if (locked(id)) return false;
+    setAnswering((now) => new Set(now).add(id));
+    setProblem(null);
+    try {
+      await work();
+      return true;
+    } catch (e) {
+      const text = e instanceof AppError ? e.message : "Try again.";
+      setProblem({ id, text: `Your answer didn't arrive. ${text}` });
+      return false;
+    } finally {
+      setAnswering((now) => new Set([...now].filter((x) => x !== id)));
+    }
+  };
+  return {
+    locked,
+    problem: (id: string) => (problem()?.id === id ? problem()?.text : undefined),
+    /** Words go with a no: they are what to do instead. */
+    answer: (runId: string, id: string, allow: boolean, said?: string) =>
+      send(id, async () => {
+        await call("agent_respond", { runId, requestId: id, allow, ...(said ? { said } : {}) });
+        setAnswer(runId, id, allow ? "allowed" : "refused", said ?? null);
+      }),
+    /** Allows this and whatever the build asks from here on. */
+    letGo: (runId: string, id: string) =>
+      send(id, () => call("agent_permission", { runId, permission: "auto" })),
+  };
+}
+export type Answers = ReturnType<typeof useAnswers>;
+
+/** One request: what is asked, in full, and every way to answer it. */
+export function RequestCard(props: {
+  question: AgentQuestion & { runId: string };
+  /** Who asks. */
+  asker: string;
+  project: string | undefined;
+  answers: Answers;
+  /** After an answer has arrived. */
+  onAnswered?: () => void;
+  /** Stands in for the plain name of who asks. */
+  name?: JSX.Element;
+}) {
+  let box!: HTMLTextAreaElement;
+  const id = () => props.question.requestId;
+  const runId = () => props.question.runId;
+  const [writing, setWriting] = createSignal(false);
+  const [said, setSaid] = createSignal("");
+  const locked = () => props.answers.locked(id());
+  const lines = () => props.question.detail.split("\n").length;
+  const done = (work: Promise<boolean>) =>
+    void work.then((arrived) => arrived && props.onAnswered?.());
+  const answer = (allow: boolean, words?: string) =>
+    done(props.answers.answer(runId(), id(), allow, words));
+  const tell = () => said().trim() && answer(false, said().trim());
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset would need a legend in the box
+    <div class="cv-ask" role="group" tabIndex={-1} aria-label={`${props.asker} asks`}>
+      <p>
+        {props.name ?? <strong>{props.asker}</strong>} {wants(props.question.name)}
+        <Show when={props.project}>{(name) => <> in its copy of {name()}</>}</Show>
+      </p>
+      <pre>{props.question.detail}</pre>
+      <Show when={lines() > LONG}>
+        <p class="cv-hint">{lines()} lines. Scroll to read all of them.</p>
+      </Show>
+      <Show when={props.answers.problem(id())}>{(text) => <p role="alert">{text()}</p>}</Show>
+      <Show
+        when={writing()}
+        fallback={
+          <div class="cv-actions">
+            <Button kind="primary" disabled={locked()} onClick={() => answer(true)}>
+              Allow once
+            </Button>
+            <Button disabled={locked()} onClick={() => answer(false)}>
+              Don't allow
+            </Button>
+            <Button
+              kind="quiet"
+              onClick={() => {
+                setWriting(true);
+                box.focus();
+              }}
+            >
+              Say something else
+            </Button>
+          </div>
+        }
+      >
+        <textarea
+          ref={box}
+          rows={2}
+          maxLength={MAX_SAID}
+          aria-label="What it should do instead"
+          placeholder="What should it do instead?"
+          value={said()}
+          onInput={(e) => setSaid(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+              e.preventDefault();
+              tell();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setWriting(false);
+            }
+          }}
+        />
+        <div class="cv-actions">
+          <Button kind="primary" disabled={locked() || !said().trim()} onClick={tell}>
+            Send
+          </Button>
+          <Button kind="quiet" onClick={() => setWriting(false)}>
+            Back
+          </Button>
+        </div>
+      </Show>
+      <button
+        type="button"
+        class="cv-link cv-let"
+        disabled={locked()}
+        title="Full autopilot: nothing in this build waits for you any more"
+        onClick={() => done(props.answers.letGo(runId(), id()))}
+      >
+        Allow everything in this build
+      </button>
+    </div>
+  );
+}

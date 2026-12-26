@@ -13,9 +13,12 @@ import {
   draft,
   effortsOf,
   fullName,
+  helperLimits,
   helpersAtOnce,
+  limitHelpers,
   mostHelpers,
   patchDraft,
+  permission,
   providers,
   runs,
   undecidedRun,
@@ -99,7 +102,8 @@ export function ProviderPicker(props: { at?: Elsewhere }) {
   );
 }
 
-const upTo = (n: number) => (n === 1 ? "one at a time" : `up to ${n} at once`);
+const upTo = (n: number) =>
+  n === 1 ? "one at a time" : Number.isFinite(n) ? `up to ${n} at once` : "as many as it needs";
 
 /** What a build may do and where it starts from. */
 export function BuildOptions() {
@@ -110,13 +114,21 @@ export function BuildOptions() {
     openMenu(
       e.currentTarget,
       "Helpers at once",
-      Array.from({ length: mostHelpers() }, (_, i) => i + 1).map((n) => ({
-        label: n === 1 ? "One at a time" : `Up to ${n} at once`,
+      helperLimits().map((n) => ({
+        label:
+          n === 1
+            ? "One at a time"
+            : Number.isFinite(n)
+              ? `Up to ${n} at once`
+              : "As many as it needs",
         checked: helpersAtOnce() === n,
-        // The most there can be is the usual, so it follows the settings.
-        onSelect: () => patchDraft({ helpersAtOnce: n === mostHelpers() ? null : n }),
+        onSelect: () => limitHelpers(n),
       })),
     );
+  const how = () => {
+    const id = using()?.id ?? "claude";
+    return permission() === "auto" && id !== "codex" ? ALONE : HOW[id];
+  };
   return (
     <>
       <Show when={canHand()}>
@@ -146,7 +158,7 @@ export function BuildOptions() {
           Also send earlier questions and pages
         </label>
       </Show>
-      <Show when={undecidedRun()} fallback={<span>{HOW[using()?.id ?? "claude"]}</span>}>
+      <Show when={undecidedRun()} fallback={<span>{how()}</span>}>
         <span>
           {continuedRun()
             ? "Carries on from the changes that wait for your decision."
@@ -160,6 +172,8 @@ export function BuildOptions() {
   );
 }
 
+const ALONE =
+  "Works in a separate copy and asks for nothing. Its commands run with your own rights.";
 const USUAL = "Works in a separate copy. Commands you allow still run with your own rights.";
 /** What the person should know before a build starts, where providers differ. */
 const HOW: Record<AgentProvider["id"], string> = {

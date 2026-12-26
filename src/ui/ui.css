@@ -1043,3 +1043,11 @@
     border: 1px solid CanvasText;
   }
 }
+.ui-pop[data-size="small"] {
+  width: min(300px, calc(100vw - 16px));
+}
+/* The page goes on right up to its edge, where a shadow would end in a hard line. */
+.ui-pop[data-quiet] {
+  max-height: min(560px, calc(100vh - 80px));
+  box-shadow: var(--sheet-edge);
+}

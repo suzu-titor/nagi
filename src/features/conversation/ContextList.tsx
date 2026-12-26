@@ -1,9 +1,15 @@
 import { createResource, For, type JSX, Show } from "solid-js";
-import type { AgentProvider, AgentRun, ContextAttachment, RunMode } from "../../lib/contracts";
+import type {
+  AgentProvider,
+  AgentRun,
+  ContextAttachment,
+  Permission,
+  RunMode,
+} from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { IconButton } from "../../ui";
 import { siteName } from "../shell/sites";
-import { chosenProvider, draft, removeContext, turn } from "./state";
+import { chosenProvider, draft, permission, removeContext, turn } from "./state";
 import { contextHead, contextKey, contextText, isKept, isSource } from "./turn";
 
 const size = (n: number) => `${n.toLocaleString()} characters`;
@@ -87,6 +93,7 @@ export const Detail = (props: { children: JSX.Element }) => (
 export function ExactText(props: {
   mode: RunMode;
   helpers: boolean;
+  permission?: Permission;
   provider: AgentProvider | undefined;
   prompt: string;
 }) {
@@ -97,6 +104,7 @@ export function ExactText(props: {
         mode: props.mode,
         helpers: props.helpers && !props.provider?.helpersReason,
         provider: props.provider?.id,
+        permission: props.permission,
       },
     (about) => call("run_rules", about),
   );
@@ -220,6 +228,7 @@ export function ContextList(props: {
         <ExactText
           mode={draft().mode}
           helpers={draft().helpers}
+          permission={permission()}
           provider={chosenProvider()}
           prompt={turn().prompt}
         />

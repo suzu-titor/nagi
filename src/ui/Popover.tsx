@@ -1,8 +1,8 @@
-import { createSignal, type JSX, onCleanup, onMount } from "solid-js";
+import { createSignal, type JSX, onCleanup, onMount, untrack } from "solid-js";
 import { Portal } from "solid-js/web";
 import { place as placeUnder } from "./menu-place";
 import { leave } from "./motion";
-import { holdOverlay } from "./overlay";
+import { cutPages, holdOverlay } from "./overlay";
 
 /** A small sheet under the button that opened it. It leaves on Escape or a press elsewhere. */
 export function Popover(props: {
@@ -10,12 +10,24 @@ export function Popover(props: {
   label: string;
   /** "start" hangs it from the left edge, and above when there is no room below. */
   align?: "start";
+  /** "small" is for a single choice. */
+  size?: "small";
+  /**
+   * It came by itself. The keyboard stays where it is and the page goes on behind it, with an
+   * opening cut out for this. It waits to be closed or answered.
+   */
+  quiet?: boolean;
   onClose: () => void;
   children: JSX.Element;
 }) {
-  holdOverlay();
+  // How it came decides how it goes.
+  const quiet = untrack(() => props.quiet);
+  if (!quiet) holdOverlay();
   let root!: HTMLDivElement;
-  onCleanup(() => leave(root, { opacity: 0, scale: "0.97" }, { overlay: true }));
+  onCleanup(() => {
+    if (quiet) cutPages(null);
+    else leave(root, { opacity: 0, scale: "0.97" }, { overlay: true });
+  });
   const [spot, setSpot] = createSignal<{ x: number; y: number; origin?: string }>({ x: 0, y: 0 });
   const place = () => {
     const box = props.anchor.getBoundingClientRect();
@@ -25,23 +37,25 @@ export function Popover(props: {
       setSpot(placeUnder({ kind: "under", box, align: "start" }, size, view));
       return;
     }
-    setSpot({
-      x: Math.max(8, Math.min(box.right - root.offsetWidth, innerWidth - root.offsetWidth - 8)),
-      y: box.bottom + 8,
-    });
+    const [width, height] = [root.offsetWidth, root.offsetHeight];
+    const x = Math.max(8, Math.min(box.right - width, innerWidth - width - 8));
+    const y = box.bottom + 8;
+    setSpot({ x, y });
+    const radius = Number.parseFloat(getComputedStyle(root).borderTopLeftRadius) || 0;
+    if (quiet) cutPages({ x, y, width, height, radius, scale: devicePixelRatio });
   };
 
   onMount(() => {
     place();
-    root.focus();
+    if (!quiet) root.focus();
     const outside = (e: Event) => {
       const at = e.target as Node;
       if (!root.contains(at) && !props.anchor.contains(at)) props.onClose();
     };
-    addEventListener("pointerdown", outside, true);
+    if (!quiet) addEventListener("pointerdown", outside, true);
     addEventListener("resize", place);
     // Its height follows what is in it, which matters when it hangs above.
-    const sized = props.align && new ResizeObserver(place);
+    const sized = (props.align || quiet) && new ResizeObserver(place);
     if (sized) sized.observe(root);
     onCleanup(() => {
       if (sized) sized.disconnect();
@@ -55,6 +69,8 @@ export function Popover(props: {
       <div
         ref={root}
         class="ui-pop"
+        data-size={props.size}
+        data-quiet={quiet ? "" : undefined}
         role="dialog"
         aria-label={props.label}
         tabIndex={-1}

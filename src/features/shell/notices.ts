@@ -14,6 +14,7 @@ import { closeSettings, settingsOpen } from "../settings/state";
 import { attempt } from "./data";
 import { lookupIn, workState } from "./lookups";
 import { goToBuild } from "./navigate";
+import { comesToCorner } from "./requests";
 import { isWorking, STATE_WORD, type ThreadState } from "./threads";
 import type { ShellActions } from "./types";
 import { showPanel, showTalk } from "./view";
@@ -138,7 +139,10 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
   const sayThroughWindows = async (news: readonly Notice[]) => {
     if (Notification.permission !== "granted") await Notification.requestPermission();
     // One with the same tag takes the place of the last.
-    const shown = new Notification("Nagi", { body: wording(news), tag: "conversations" });
+    // Nagi has a sound of its own for requests, and one is enough.
+    const silent = news.some((n) => n.state === "approval") && settings()?.ai.sound === true;
+    const about = { body: wording(news), tag: "conversations", silent };
+    const shown = new Notification("Nagi", about);
     shown.onclick = () => {
       shown.close();
       void call("app_to_front").catch(() => {});
@@ -155,6 +159,10 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
     if (!still()) said = new Map();
     for (const n of unseen) said.set(n.thread.id, n);
     for (const id of said.keys()) if (inSight(id)) said.delete(id);
+    // A request comes to the corner by itself, where it can be answered.
+    for (const n of said.values()) {
+      if (n.state === "approval" && comesToCorner()) said.delete(n.thread.id);
+    }
     // In You Time the button in the corner says it. Only what was asked there speaks up.
     for (const { thread } of said.values()) {
       if (inYouTime() && thread.workspaceId !== workspace()?.id) said.delete(thread.id);
