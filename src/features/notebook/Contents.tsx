@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Note, Notebook, PageCard } from "../../lib/contracts";
 import { Icon, type MenuItem, openMenu } from "../../ui";
 import { noteToAttachment, writeAttachmentDrag } from "../conversation";
@@ -37,10 +37,10 @@ export function Contents(props: {
   let nav!: HTMLElement;
   /** The row with the keyboard. Tab comes in at the open page. */
   const [active, setActive] = createSignal<string | null>(null);
-  const stop = () => {
+  const stop = createMemo(() => {
     const wanted = [active(), props.current].find((id) => id && pages.some((p) => p.id === id));
     return wanted ?? (plainPages()[0] ?? pages[0])?.id;
-  };
+  });
   const rows = () => [...nav.querySelectorAll<HTMLElement>("li > .nb-row")];
   /** Arrow keys go through every row. With Alt they move the page, and the keyboard goes along. */
   const key = (event: KeyboardEvent & { currentTarget: HTMLElement }, note: Note, at: number) => {
