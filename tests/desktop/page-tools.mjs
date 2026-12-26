@@ -142,10 +142,10 @@ part("page-tools", async ({ run, ui, step }) => {
       await ui.address().press("Enter");
       await until(async () => (await tabs()).some((t) => t.url.endsWith(".pdf")), "the PDF");
       await ui.button("Reload").waitFor();
-      await sleep(1_500);
+      // Asked before its reader is open, which must not spoil the search that comes after.
       await page().keyboard.press("Control+f");
       await field().fill("tide");
-      // Its reader may still be opening the file. Enter looks again.
+      // Enter looks again.
       const count = page().locator(".browser-find-count");
       const heard = [];
       await until(

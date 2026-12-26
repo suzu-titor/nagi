@@ -141,6 +141,8 @@ pub(super) fn find(
         options.SetShouldHighlightAllMatches(true)?;
         // Nagi has a field of its own for it.
         options.SetSuppressDefaultFindDialog(true)?;
+        // A search begun before a PDF was open never answers again until it is ended.
+        find.Stop()?;
         let done = find.clone();
         find.Start(
             &options,
