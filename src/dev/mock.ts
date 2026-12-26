@@ -17,6 +17,7 @@
  * ?tabs=left|right and ?compact=1 arrange the sidebar, ?apps=, ?ask= and ?notebook= take a side,
  * ?small=1 makes tabs compact, ?panels=agent,notebook opens them, and ?face=stacked, or any other,
  * chooses the clock. ?wall=sky puts the start screen's sky behind the new tab page.
+ * ?groups=1 puts some of the tabs in groups.
  * mock-pages.ts lists the options for what is on a page.
  */
 import { emit } from "@tauri-apps/api/event";
@@ -24,11 +25,13 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
   Bookmark,
   Commands,
+  GroupColor,
   NativeMenu,
   NativeMenuItem,
   SessionState,
   Settings,
   Tab,
+  TabGroup,
   TabRuntime,
   Workspace,
 } from "../lib/contracts";
@@ -104,6 +107,20 @@ let tabs: Tab[] = tide
     ]
   : [];
 const closed: Tab[] = [];
+let tabGroups: TabGroup[] = [];
+// ?groups=1 puts some of the tabs in groups.
+if (tide && new URLSearchParams(location.search).has("groups")) {
+  tabGroups = [
+    ["Tide data", "green"],
+    ["Charts", "purple"],
+  ].map(([name, color]) => ({
+    ...{ id: id("group"), workspaceId: tide.id, name: name as string, collapsed: false },
+    color: color as GroupColor,
+  }));
+  tabs.forEach((t, i) => {
+    t.groupId = [null, tabGroups[0]?.id, tabGroups[0]?.id, tabGroups[1]?.id][i] ?? null;
+  });
+}
 
 const bookmark = (
   workspaceId: string | null,
@@ -319,10 +336,31 @@ const handlers: Handlers = {
     if (last) tabs.push(last);
     return last ?? null;
   },
-  tab_reorder: ({ ids }) => {
+  tab_reorder: ({ ids, groups }) => {
     ids.forEach((id, position) => {
-      find(tabs, id).position = position;
+      const moved = find(tabs, id);
+      moved.position = position;
+      if (groups) moved.groupId = groups[position] ?? null;
     });
+    return null;
+  },
+  tab_set_sound: ({ id, volume, muted }) => {
+    Object.assign(find(tabs, id), { volume, muted });
+    return true;
+  },
+  tab_group_list: ({ workspaceId }) => tabGroups.filter((g) => g.workspaceId === workspaceId),
+  tab_group_create: ({ workspaceId, color }) => {
+    const made: TabGroup = { id: id("group"), workspaceId, name: "", color, collapsed: false };
+    tabGroups.push(made);
+    return { ...made };
+  },
+  tab_group_save: ({ id, ...change }) => {
+    Object.assign(find(tabGroups, id), change);
+    return null;
+  },
+  tab_group_remove: ({ id }) => {
+    tabGroups = tabGroups.filter((g) => g.id !== id);
+    for (const tab of tabs) if (tab.groupId === id) tab.groupId = null;
     return null;
   },
   bookmark_list: ({ workspaceId }) =>

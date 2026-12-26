@@ -44,6 +44,8 @@ You do not need an assistant or an account to browse with it.
   so it is off until you turn it on in **Settings**, **Privacy and security**.
 - **Your password manager has a button in the bar.** One press opens 1Password, Bitwarden or
   Proton Pass, and another closes it.
+- **Tabs in groups, each with its own volume.** Give a group a name and a colour, fold it away,
+  and right-click any tab to turn it down or mute it.
 - **Your layout.** Tabs left, right or on top, apps in a rail on either side, two pages side
   by side, and themes you can make and share as plain files.
 

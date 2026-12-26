@@ -327,6 +327,19 @@ Agents and previews belong to a Windows job object, so they end with Nagi even
 if it crashes. Nothing is run again on restart: an interrupted run is marked and
 its copy kept for you to review.
 
+## Tab groups and volume
+
+A group is a row in `tab_groups` with a name, a colour, and whether it is folded, and a tab
+names its group in `tabs.group_id`. Its tabs always stand together. `reorder.ts` works out
+every arrangement without touching the page, and the core stores order and groups in one
+step (`tab_reorder`). A pinned tab is in no group, and a group without tabs is gone.
+
+`browser/sound.rs` keeps the volume of each tab. Silence is WebView2's own mute. Anything
+between is done in the page by `browser/volume.js`, which scales media elements and stands
+before the speakers of Web Audio, while the page still reads the volume it set itself. Sound
+from Web Audio that began before the script came cannot be reached, so Nagi says so and
+offers to reload.
+
 ## Tabs that sleep
 
 A hidden tab is suspended after the time set in Settings, 30 minutes by default.

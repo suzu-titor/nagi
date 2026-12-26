@@ -8,9 +8,13 @@ import { createTypeahead } from "./typeahead";
 export type MenuItem =
   | "separator"
   | { heading: string }
+  /** A value from 0 to 100, set while the menu stays open. */
+  | { slider: string; value: number; onInput: (value: number) => void }
   | {
       label: string;
       icon?: IconName;
+      /** A dot of this colour in place of an icon: one of the group colours. */
+      swatch?: string;
       /** Shortcut or short detail on the right. */
       hint?: string;
       checked?: boolean;
@@ -22,7 +26,8 @@ export type MenuItem =
       onSelect?: () => void;
     };
 
-type Row = Exclude<MenuItem, "separator" | { heading: string }>;
+type Row = Extract<MenuItem, { label: string }>;
+type Slider = Extract<MenuItem, { slider: string }>;
 
 interface OpenMenu {
   items: MenuItem[];
@@ -106,6 +111,36 @@ function labelOf(row: HTMLElement): string {
   return row.querySelector(".ui-menu-label")?.textContent ?? "";
 }
 
+function SliderRow(props: { item: Slider; onPointerMove: (row: HTMLElement) => void }) {
+  let input!: HTMLInputElement;
+  const [value, setValue] = createSignal(props.item.value);
+  return (
+    <div class="ui-menu-slider" onPointerMove={() => props.onPointerMove(input)}>
+      <span class="ui-menu-label">{props.item.slider}</span>
+      <input
+        ref={input}
+        data-row
+        type="range"
+        min="0"
+        max="100"
+        step="5"
+        value={props.item.value}
+        aria-label={props.item.slider}
+        aria-valuetext={`${value()}%`}
+        style={{ "--at": `${value()}%` }}
+        tabIndex={-1}
+        // The menu keeps presses from taking the selection, which would hold the thumb still.
+        onPointerDown={(e) => e.stopPropagation()}
+        onInput={(e) => {
+          setValue(e.currentTarget.valueAsNumber);
+          props.item.onInput(value());
+        }}
+      />
+      <span class="ui-menu-hint">{value()}%</span>
+    </div>
+  );
+}
+
 /** One list of rows: the menu itself, or a submenu. */
 function Panel(props: {
   items: MenuItem[];
@@ -129,7 +164,7 @@ function Panel(props: {
   const typed = createTypeahead(labelOf);
   // The check marks and icons share one column. A menu with neither has none.
   const column = props.items.some(
-    (i) => typeof i === "object" && "label" in i && (i.icon || i.checked !== undefined),
+    (i) => typeof i === "object" && "label" in i && (i.icon || i.swatch || i.checked !== undefined),
   );
 
   onMount(() => {
@@ -156,12 +191,12 @@ function Panel(props: {
   let last: Point = [0, 0];
   let wait: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(wait));
-  const rest = (row: HTMLElement, item: Row) => {
+  const rest = (row: HTMLElement, item?: Row) => {
     clearTimeout(wait);
     // The tone of the row is enough under a pointer. The ring is for the keyboard.
     root.dataset.pointed = "";
     row.focus({ preventScroll: true });
-    if (item.items) {
+    if (item?.items) {
       if (props.opened() !== row) wait = setTimeout(() => props.open(row, item, false), 90);
     } else if (props.opened()) props.shut();
   };
@@ -194,6 +229,11 @@ function Panel(props: {
     if (e.ctrlKey || e.metaKey) {
       // A shortcut of Nagi's own: the menu gives way to it.
       closeMenu();
+      return;
+    }
+    // Up and down leave a slider. Every other key of its own moves it.
+    if (on instanceof HTMLInputElement && /^(ArrowLeft|ArrowRight|Home|End|Page.*)$/.test(e.key)) {
+      e.stopPropagation();
       return;
     }
     if (e.key === "Escape") props.depth ? props.back() : closeMenu();
@@ -238,6 +278,7 @@ function Panel(props: {
         {(item) => {
           if (item === "separator") return <hr />;
           if ("heading" in item) return <div class="ui-menu-heading">{item.heading}</div>;
+          if ("slider" in item) return <SliderRow item={item} onPointerMove={(row) => rest(row)} />;
           let row!: HTMLButtonElement;
           return (
             // biome-ignore lint/a11y/useAriaPropsSupportedByRole: checked rows are menuitemradio
@@ -265,8 +306,11 @@ function Panel(props: {
             >
               <Show when={column}>
                 <span class="ui-menu-icon">
-                  <Show when={item.checked ? "check" : item.icon}>
+                  <Show when={item.checked && !item.swatch ? "check" : item.icon}>
                     {(name) => <Icon name={name() as IconName} />}
+                  </Show>
+                  <Show when={item.swatch}>
+                    <span class="ui-menu-swatch" data-color={item.swatch} />
                   </Show>
                 </span>
               </Show>

@@ -41,7 +41,7 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     await ui.closeSettings();
     await ui.address().focus();
     await page().keyboard.press("Control+k");
-    const value = await style(page().locator(".ui-palette-body"), "backdropFilter");
+    const value = await style(page().locator("dialog .ui-palette-body"), "backdropFilter");
     await page().keyboard.press("Escape");
     return value;
   };

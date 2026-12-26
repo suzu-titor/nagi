@@ -13,6 +13,10 @@ pub struct Tab {
     pub(super) pinned: bool,
     pub scroll_y: f64,
     pub(super) last_active_at: i64,
+    pub(super) group_id: Option<String>,
+    /// Hundredths of what the page asks for.
+    pub(super) volume: i64,
+    pub(super) muted: bool,
     #[serde(skip)]
     pub(super) preview: bool,
 }
@@ -26,6 +30,9 @@ fn read(r: &Row) -> rusqlite::Result<Tab> {
         pinned: r.get("pinned")?,
         scroll_y: r.get("scroll_y")?,
         last_active_at: r.get("last_active_at")?,
+        group_id: r.get("group_id")?,
+        volume: r.get("volume")?,
+        muted: r.get("muted")?,
         preview: r.get("preview")?,
     })
 }
@@ -83,8 +90,9 @@ pub(super) fn forget_previews(store: &Store) {
 }
 #[tauri::command(async)]
 pub fn tab_set_pinned(store: State<'_, Store>, id: String, pinned: bool) -> Result<()> {
+    // A pinned tab stands apart from every group.
     store.conn().execute(
-        "UPDATE tabs SET pinned=? WHERE id=? AND closed_at IS NULL",
+        "UPDATE tabs SET pinned=?1, group_id=CASE WHEN ?1 THEN NULL ELSE group_id END WHERE id=?2 AND closed_at IS NULL",
         params![pinned, id],
     )?;
     Ok(())
@@ -102,12 +110,29 @@ pub fn tab_reopen(
     Ok(store.conn().query_row("UPDATE tabs SET closed_at=NULL WHERE id=(SELECT id FROM tabs WHERE workspace_id=?1 AND closed_at IS NOT NULL AND preview=0 AND (?2 IS NULL OR id=?2) ORDER BY closed_at DESC LIMIT 1) RETURNING *",params![workspace_id,id],read).optional()?)
 }
 #[tauri::command(async)]
-pub fn tab_reorder(store: State<'_, Store>, workspace_id: String, ids: Vec<String>) -> Result<()> {
+pub fn tab_reorder(
+    store: State<'_, Store>,
+    workspace_id: String,
+    ids: Vec<String>,
+    // The group of each tab, where that changes as well.
+    groups: Option<Vec<Option<String>>>,
+) -> Result<()> {
+    reorder(&store, &workspace_id, &ids, groups.as_deref())
+}
+fn reorder(
+    store: &Store,
+    workspace_id: &str,
+    ids: &[String],
+    groups: Option<&[Option<String>]>,
+) -> Result<()> {
+    if groups.is_some_and(|g| g.len() != ids.len()) {
+        return Err(missing());
+    }
     let mut c = store.conn();
     let tx = c.transaction()?;
     let n: i64 = tx.query_row(
         "SELECT count(*) FROM tabs WHERE workspace_id=? AND closed_at IS NULL AND preview=0",
-        [&workspace_id],
+        [workspace_id],
         |r| r.get(0),
     )?;
     let mut seen = std::collections::HashSet::new();
@@ -118,10 +143,10 @@ pub fn tab_reorder(store: State<'_, Store>, workspace_id: String, ids: Vec<Strin
         "SELECT position FROM tabs WHERE workspace_id=? AND closed_at IS NULL AND preview=0 ORDER BY position",
     )?;
     let slots = positions
-        .query_map([&workspace_id], |r| r.get::<_, i64>(0))?
+        .query_map([workspace_id], |r| r.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(positions);
-    for (pos, id) in slots.iter().zip(&ids) {
+    for (pos, id) in slots.iter().zip(ids) {
         if !seen.insert(id)
             || tx.execute(
                 "UPDATE tabs SET position=? WHERE id=? AND workspace_id=? AND closed_at IS NULL",
@@ -131,7 +156,120 @@ pub fn tab_reorder(store: State<'_, Store>, workspace_id: String, ids: Vec<Strin
             return Err(missing());
         }
     }
+    for (id, group) in ids.iter().zip(groups.unwrap_or_default()) {
+        tx.execute(
+            "UPDATE tabs SET group_id=(SELECT id FROM tab_groups WHERE id=?1 AND workspace_id=?2) WHERE id=?3 AND pinned=0",
+            params![group, workspace_id, id],
+        )?;
+    }
     tx.commit()?;
+    Ok(())
+}
+/// Sets how loud a tab is. False when its page makes a sound that was there first and cannot be
+/// turned down until the page is loaded again.
+#[tauri::command(async)]
+pub fn tab_set_sound(
+    app: AppHandle,
+    store: State<'_, Store>,
+    id: String,
+    volume: i64,
+    muted: bool,
+) -> Result<bool> {
+    store.conn().execute(
+        "UPDATE tabs SET volume=?,muted=? WHERE id=? AND closed_at IS NULL",
+        params![volume.clamp(0, 100), muted, id],
+    )?;
+    let t = tab(&store, &id)?;
+    let page = app
+        .state::<Browser>()
+        .pages()
+        .get(&id)
+        .map(|p| (p.instance, p.audible));
+    // A tab that is not loaded gets its volume when it is.
+    let (Some((instance, audible)), Ok(w)) = (page, view(&app, &id)) else {
+        return Ok(true);
+    };
+    Ok(native::set_sound(&w, &t, instance)? || !audible)
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TabGroup {
+    id: String,
+    workspace_id: String,
+    /// Empty until somebody names it.
+    name: String,
+    color: String,
+    collapsed: bool,
+}
+fn group(r: &Row) -> rusqlite::Result<TabGroup> {
+    Ok(TabGroup {
+        id: r.get("id")?,
+        workspace_id: r.get("workspace_id")?,
+        name: r.get("name")?,
+        color: r.get("color")?,
+        collapsed: r.get("collapsed")?,
+    })
+}
+fn group_color(color: &str) -> Result<&str> {
+    const COLORS: [&str; 8] = [
+        "grey", "red", "orange", "yellow", "green", "teal", "purple", "pink",
+    ];
+    if COLORS.contains(&color) {
+        Ok(color)
+    } else {
+        Err(AppError::Invalid("Choose one of the group colours.".into()))
+    }
+}
+#[tauri::command(async)]
+pub fn tab_group_list(store: State<'_, Store>, workspace_id: String) -> Result<Vec<TabGroup>> {
+    groups(&store, &workspace_id)
+}
+fn groups(store: &Store, workspace_id: &str) -> Result<Vec<TabGroup>> {
+    let c = store.conn();
+    // One that not even a closed tab remembers can never come back.
+    c.execute(
+        "DELETE FROM tab_groups WHERE workspace_id=?1 AND NOT EXISTS(SELECT 1 FROM tabs WHERE group_id=tab_groups.id)",
+        [workspace_id],
+    )?;
+    let mut q = c.prepare("SELECT * FROM tab_groups WHERE workspace_id=? ORDER BY rowid")?;
+    let rows = q.query_map([workspace_id], group)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+/// Makes a group. `tab_reorder` puts tabs in it.
+#[tauri::command(async)]
+pub fn tab_group_create(
+    store: State<'_, Store>,
+    workspace_id: String,
+    color: String,
+) -> Result<TabGroup> {
+    Ok(store.conn().query_row(
+        "INSERT INTO tab_groups(id,workspace_id,color) VALUES(?,?,?) RETURNING *",
+        params![new_id(), workspace_id, group_color(&color)?],
+        group,
+    )?)
+}
+#[tauri::command(async)]
+pub fn tab_group_save(
+    store: State<'_, Store>,
+    id: String,
+    name: String,
+    color: String,
+    collapsed: bool,
+) -> Result<()> {
+    let name: String = name.trim().chars().take(80).collect();
+    store.conn().execute(
+        "UPDATE tab_groups SET name=?,color=?,collapsed=? WHERE id=?",
+        params![name, group_color(&color)?, collapsed, id],
+    )?;
+    Ok(())
+}
+/// Takes a group away and leaves its tabs.
+#[tauri::command(async)]
+pub fn tab_group_remove(store: State<'_, Store>, id: String) -> Result<()> {
+    store
+        .conn()
+        .execute("DELETE FROM tab_groups WHERE id=?", [id])?;
     Ok(())
 }
 #[derive(Serialize)]
@@ -210,4 +348,80 @@ pub fn bookmark_remove_many(store: State<'_, Store>, ids: Vec<String>) -> Result
     }
     tx.commit()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn some_tabs() -> Store {
+        let store = Store::in_memory().unwrap();
+        store
+            .conn()
+            .execute_batch(
+                "INSERT INTO workspaces (id, name, created_at, last_opened_at) VALUES ('w','W',1,1),('v','V',1,1);
+                 INSERT INTO tabs (id, workspace_id, url, position, last_active_at, pinned) VALUES
+                 ('p','w','https://a.invalid/',0,1,1),('a','w','https://a.invalid/',1,1,0),
+                 ('b','w','https://a.invalid/',2,1,0),('c','w','https://a.invalid/',3,1,0);
+                 INSERT INTO tab_groups (id, workspace_id, color) VALUES ('g','w','green'),('far','v','grey');",
+            )
+            .unwrap();
+        store
+    }
+    fn order(store: &Store) -> Vec<(String, Option<String>)> {
+        let c = store.conn();
+        let mut q = c
+            .prepare("SELECT id,group_id FROM tabs ORDER BY position")
+            .unwrap();
+        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    }
+
+    #[test]
+    fn tabs_move_into_groups_of_their_own_project_only() {
+        let store = some_tabs();
+        let ids = ["p", "c", "a", "b"].map(String::from);
+        let own = Some("g".to_owned());
+        reorder(
+            &store,
+            "w",
+            &ids,
+            Some(&[own.clone(), own.clone(), own.clone(), Some("far".into())]),
+        )
+        .unwrap();
+        // A pinned tab stays out of groups, and a group of another project is none.
+        let expected = [
+            ("p", None),
+            ("c", own.clone()),
+            ("a", own.clone()),
+            ("b", None),
+        ]
+        .map(|(id, group)| (id.to_owned(), group));
+        assert_eq!(order(&store), expected);
+        // Moving alone leaves the groups as they are.
+        reorder(&store, "w", &["p", "a", "c", "b"].map(String::from), None).unwrap();
+        assert_eq!(order(&store)[1], ("a".to_owned(), own));
+        assert!(reorder(&store, "w", &ids, Some(&[None])).is_err());
+        assert!(reorder(&store, "w", &ids[1..], None).is_err());
+    }
+
+    #[test]
+    fn a_group_lasts_as_long_as_a_tab_remembers_it() {
+        let store = some_tabs();
+        assert_eq!(groups(&store, "w").unwrap(), []);
+        assert_eq!(groups(&store, "v").unwrap(), []);
+        let store = some_tabs();
+        store
+            .conn()
+            .execute_batch("UPDATE tabs SET group_id='g', closed_at=5 WHERE id='a'")
+            .unwrap();
+        assert_eq!(groups(&store, "w").unwrap().len(), 1);
+        store
+            .conn()
+            .execute_batch("DELETE FROM tab_groups WHERE id='g'")
+            .unwrap();
+        assert_eq!(order(&store).len(), 4, "its tabs stay");
+        assert_eq!(order(&store)[1].1, None);
+        assert!(group_color("blue; DROP TABLE tabs").is_err());
+    }
 }

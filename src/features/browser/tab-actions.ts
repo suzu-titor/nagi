@@ -1,4 +1,4 @@
-import { reconcile } from "solid-js/store";
+import { produce, reconcile } from "solid-js/store";
 import {
   previewTabId,
   saveSession,
@@ -13,6 +13,7 @@ import {
 import type { Tab } from "../../lib/contracts";
 import { AppError, call, on } from "../../lib/ipc";
 import { keywordSearch, SEARCH } from "../../lib/prefs/search";
+import { arrange, sortTabs } from "../shell/reorder";
 
 export function selectTab(id: string) {
   if (!tabs.some((t) => t.id === id)) return;
@@ -30,6 +31,25 @@ function add(tab: Tab | null) {
 export async function newTab(url = "nagi:newtab") {
   const workspaceId = workspace()?.id;
   if (workspaceId) return add(await call("tab_create", { workspaceId, url }));
+}
+/** Opens an address from a page. A page in a group has what it opens next to it. */
+async function openFrom(id: string, url: string) {
+  const added = await newTab(url);
+  const from = tabs.find((t) => t.id === id);
+  if (!added || !from?.groupId) return;
+  const sorted = sortTabs(tabs);
+  const at = sorted.filter((t) => t.id !== added.id).findIndex((t) => t.id === id) + 1;
+  const next = arrange(sorted, [added.id], at, from.groupId);
+  if (!next) return;
+  await call("tab_reorder", { workspaceId: added.workspaceId, ...next });
+  setTabs(
+    (t) => next.ids.includes(t.id),
+    produce((t) => {
+      const place = next.ids.indexOf(t.id);
+      t.position = place;
+      t.groupId = next.groups[place] ?? null;
+    }),
+  );
 }
 export async function reopenTab(id?: string) {
   const workspaceId = workspace()?.id;
@@ -93,7 +113,7 @@ export async function attachBrowserEvents() {
     setTabs((t) => t.id === page.id, { url: page.url, title: page.title });
   });
   const offPopup = await on("browser:popup", ({ tabId, url }) => {
-    if (session.activeTabId === tabId || session.splitTabId === tabId) void newTab(url);
+    if (session.activeTabId === tabId || session.splitTabId === tabId) void openFrom(tabId, url);
   });
   const offClose = await on("browser:close", ({ tabId }) => {
     if (tabs.some((t) => t.id === tabId)) void closeTab(tabId);

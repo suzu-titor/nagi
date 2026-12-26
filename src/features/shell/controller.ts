@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from "solid-js";
+import { createEffect, createMemo, createSignal, on } from "solid-js";
 import { runtime, saveSession, session, setSession, tabs, workspace } from "../../lib/app-state";
 import type { Shortcut, Workspace } from "../../lib/contracts";
 import { movedOn } from "../../ui";
@@ -8,8 +8,9 @@ import { askProjectForBuild } from "./move";
 import { goToBuild } from "./navigate";
 import { createPageActions } from "./page-actions";
 import type { PanelName } from "./panels";
-import { neighbour, sortTabs } from "./reorder";
+import { neighbour } from "./reorder";
 import { NEW_TAB, siteName } from "./sites";
+import { groupById, saveGroup, shownTabs } from "./tab-groups";
 import type { ShellActions } from "./types";
 import {
   arrangement,
@@ -33,8 +34,16 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
 
   const building = () => session.layout === "build";
   const panels = () => session.panels[session.layout];
-  const sorted = createMemo(() => sortTabs(tabs));
+  /** A folded group is stepped over. */
+  const sorted = createMemo(shownTabs);
   const tab = createMemo(() => tabs.find((t) => t.id === focusedTabId()));
+  // However a tab came to be the one in use, its group opens for it.
+  createEffect(
+    on(focusedTabId, () => {
+      const group = groupById(tab()?.groupId);
+      if (group?.collapsed) void saveGroup(group.id, { collapsed: false });
+    }),
+  );
   const live = () => {
     const id = tab()?.id;
     return id ? runtime[id] : undefined;

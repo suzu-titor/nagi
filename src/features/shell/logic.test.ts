@@ -10,7 +10,7 @@ import {
   largestColumn,
   splitRange,
 } from "./panels";
-import { moveTab, neighbour, sortTabs } from "./reorder";
+import { dropAt, linesOf, neighbour, sortTabs, stepGroup, stepTab } from "./reorder";
 import { comboFromEvent, normalizeCombo, runCombo, shortcutFor } from "./shortcuts";
 import {
   isHttps,
@@ -136,18 +136,107 @@ describe("tab order", () => {
     expect(tabs.map((t) => t.id)).toEqual(["p", "a", "c", "d"]);
   });
 
-  it("moves within a group only", () => {
-    expect(moveTab(tabs, "d", -1)).toEqual(["p", "a", "d", "c"]);
-    expect(moveTab(tabs, "d", -9)).toEqual(["p", "d", "a", "c"]);
-    expect(moveTab(tabs, "a", -1)).toBeNull();
-    expect(moveTab(tabs, "p", 1)).toBeNull();
-    expect(moveTab(tabs, "missing", 1)).toBeNull();
+  it("moves pinned and other tabs among their own", () => {
+    expect(stepTab(tabs, "d", -1)?.ids).toEqual(["p", "a", "d", "c"]);
+    expect(stepTab(tabs, "a", -1)).toBeNull();
+    expect(stepTab(tabs, "p", 1)).toBeNull();
+    expect(stepTab(tabs, "d", 1)).toBeNull();
+    expect(stepTab(tabs, "missing", 1)).toBeNull();
   });
 
   it("cycles with wrapping", () => {
     expect(neighbour(tabs, "d", 1)).toBe("p");
     expect(neighbour(tabs, "p", -1)).toBe("d");
     expect(neighbour([], null, 1)).toBeNull();
+  });
+});
+
+describe("tab groups", () => {
+  const make = (order: string) =>
+    order.split(" ").map((word, position) => {
+      const [id = "", groupId = null] = word.split(":");
+      return {
+        id,
+        pinned: groupId === "pin",
+        position,
+        groupId: groupId === "pin" ? null : groupId,
+      };
+    });
+  /** "a b:g" is the tab a, then the tab b in the group g. */
+  const show = (to: { ids: string[]; groups: (string | null)[] } | null | undefined) =>
+    to?.ids.map((id, i) => (to.groups[i] ? `${id}:${to.groups[i]}` : id)).join(" ") ?? null;
+  const none = new Set<string>();
+
+  it("stand together, where the first tab of the group is", () => {
+    expect(sortTabs(make("a b:g c d:g e")).map((t) => t.id)).toEqual(["a", "b", "d", "c", "e"]);
+  });
+
+  it("are entered and left one step at a time", () => {
+    const tabs = make("a b:g c:g d");
+    expect(show(stepTab(tabs, "a", 1))).toBe("a:g b:g c:g d");
+    expect(show(stepTab(tabs, "d", -1))).toBe("a b:g c:g d:g");
+    expect(show(stepTab(tabs, "b", 1))).toBe("a c:g b:g d");
+    expect(show(stepTab(tabs, "b", -1))).toBe("a b c:g d");
+    expect(show(stepTab(tabs, "c", 1))).toBe("a b:g c d");
+    expect(show(stepTab(make("a b:g"), "b", 1))).toBe("a b");
+  });
+
+  it("are passed whole when folded, or by another group", () => {
+    const tabs = make("p:pin a b:g c:g d:h e");
+    expect(show(stepTab(tabs, "a", 1, new Set(["g"])))).toBe("p b:g c:g a d:h e");
+    expect(show(stepGroup(tabs, "g", 1))).toBe("p a d:h b:g c:g e");
+    expect(show(stepGroup(tabs, "h", -1))).toBe("p a d:h b:g c:g e");
+    expect(show(stepGroup(tabs, "g", -1))).toBe("p b:g c:g a d:h e");
+    expect(stepGroup(make("p:pin b:g"), "g", -1)).toBeNull();
+    expect(stepGroup(tabs, "nobody", 1)).toBeNull();
+  });
+
+  describe("under the pointer", () => {
+    /** Drags a line, 32 pixels each, by a number of lines. */
+    const drag = (order: string, what: string, by: number, folded = none) => {
+      const tabs = make(order);
+      const lines = linesOf(tabs, folded);
+      const at = lines.findIndex((l) => ("group" in l ? `#${l.group}` : l.tab) === what);
+      const extents = lines.map((_, i) => ({ start: i * 32, size: 32 }));
+      return dropAt(tabs, lines, extents, folded, at, by * 32);
+    };
+
+    it("a tab let go between the lines of a group goes in", () => {
+      // Lines: a, #g, b, c, d.
+      expect(show(drag("a b:g c:g d", "d", -1).result)).toBe("a b:g d:g c:g");
+      expect(show(drag("a b:g c:g d", "a", 1).result)).toBe("a:g b:g c:g d");
+      expect(show(drag("a b:g c:g d", "a", 2).result)).toBe("b:g a:g c:g d");
+    });
+
+    it("the end of a group is in it, and a little further is out", () => {
+      expect(show(drag("a b:g c:g d", "d", -0.3).result)).toBe("a b:g c:g d:g");
+      expect(drag("a b:g c:g d", "d", -0.1).result).toBeNull();
+      expect(show(drag("a b:g c:g d", "c", 0.45).result)).toBe("a b:g c d");
+      expect(drag("a b:g c:g d", "c", 0.1).result).toBeNull();
+      expect(show(drag("a b:g c:g", "c", 5).result)).toBe("a b:g c");
+    });
+
+    it("a folded group is passed and not entered", () => {
+      const folded = new Set(["g"]);
+      // Lines: a, #g, d.
+      expect(show(drag("a b:g c:g d", "a", 1, folded).result)).toBe("b:g c:g a d");
+      expect(show(drag("a b:g c:g d", "d", -1, folded).result)).toBe("a d b:g c:g");
+      expect(drag("a b:g c:g d", "d", 0, folded).group).toBeNull();
+    });
+
+    it("a group goes along with its tabs, and never into another", () => {
+      // Lines: a, #g, b, c, #h, d, e.
+      const down = drag("a b:g c:g d:h e", "#g", 2);
+      expect(show(down.result)).toBe("a d:h b:g c:g e");
+      expect(down.shifts).toEqual([0, 64, 64, 64, -96, -96, 0]);
+      expect(show(drag("a b:g c:g d:h e", "#h", -2.4).result)).toBe("a d:h b:g c:g e");
+      expect(show(drag("a b:g c:g d:h e", "#h", -9).result)).toBe("d:h a b:g c:g e");
+    });
+
+    it("pinned tabs keep their end of the list", () => {
+      expect(show(drag("p:pin q:pin a b", "a", -5).result)).toBeNull();
+      expect(show(drag("p:pin q:pin a b", "p", 5).result)).toBe("q p a b");
+    });
   });
 });
 

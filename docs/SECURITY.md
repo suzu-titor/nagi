@@ -44,6 +44,11 @@ agent. This page says what keeps them apart, and what does not.
   to the assistant you chose. The assistant is told to leave private details out of the
   searches, but it is a model and can get that wrong, so do not start a research from a
   page or conversation whose subject has to stay with you. Sites you turned off are not read.
+- **Turning a tab down adds a script to its pages.** WebView2 can mute a tab but has no
+  volume for one, so once you move a tab's volume, Nagi puts `browser/volume.js` into that
+  tab's pages and frames. It lowers what they play, holds nothing but that number, and
+  sends nothing back. A page could work around it, which would only make it louder. Tabs
+  you never turned down have no such script.
 - **PDFs are parsed apart.** A second copy of Nagi with no window, no data and a
   limit on time and memory reads the file, so a broken one cannot take Nagi down.
   That copy still runs with your own rights.

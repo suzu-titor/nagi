@@ -2,6 +2,7 @@ mod lookup;
 mod native;
 pub mod pdf;
 mod read;
+mod sound;
 mod tabs;
 mod tools;
 use crate::{
@@ -795,6 +796,7 @@ fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     crate::shield::forget_in(app, id);
     app.state::<Browser>().pages().remove(id);
     crate::frame::drop_corners(app, id);
+    sound::forget(app, id);
     if let Ok(w) = view(app, id) {
         let _ = w.hide();
         w.close()?;
@@ -1158,6 +1160,7 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
             .pages()
             .insert(t.id.clone(), Runtime::new(t, instance));
         native::install(&w, app.clone(), t.id.clone(), instance)?;
+        native::prepare_sound(&w, t, instance)?;
         w.navigate(url)?;
         Ok(())
     })();
@@ -1646,6 +1649,9 @@ mod tests {
             pinned: false,
             scroll_y: 0.0,
             last_active_at: 1,
+            group_id: None,
+            volume: 100,
+            muted: false,
             preview: false,
         };
         Runtime::new(&t, 1)

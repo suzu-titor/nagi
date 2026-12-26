@@ -24,7 +24,9 @@ vi.mock("../../lib/ipc", async (original) => {
       if (name !== "browser_read") return null;
       core.reads.push(args);
       await core.wait;
-      const found = (args.scope === "page" ? core.pages : core.selected)[args.id];
+      const all = (args.scope === "page" ? core.pages : core.selected)[args.id];
+      // Several are given one after the other.
+      const found = Array.isArray(all) ? all.shift() : all;
       if (typeof found === "string") throw new actual.AppError(found, "From the core.");
       return found ? structuredClone(found) : null;
     },
@@ -232,6 +234,19 @@ describe("when a page can't be read", () => {
       [],
     ],
   ];
+  it("reads a page again that was just arriving", async () => {
+    core.pages.a = ["page_changed", capture("page", "a")];
+    expect(await readPage("a", "page")).toBe(true);
+    expect(core.reads).toHaveLength(2);
+  });
+
+  it("does not read what came after the page it was asked about", async () => {
+    core.pages.a = "page_changed";
+    core.wait = Promise.resolve().then(() => setRuntime("a", "url", "https://other.example.com/"));
+    expect(await readPage("a", "page")).toBe(false);
+    expect(core.reads).toHaveLength(1);
+  });
+
   it.each(cases)("%s: says what happened and what to do", async (_, arrange, says, ways) => {
     arrange();
     expect(await askAbout("b", "summarize")).toBe("failed");

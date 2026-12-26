@@ -109,7 +109,8 @@ export function removeSite(list: "shortcuts" | "pinnedSites", site: Shortcut): v
   });
 }
 
-export async function reorderTabs(ids: string[]): Promise<void> {
+/** Saves a new order, and with `groups` which group each tab is in. */
+export async function reorderTabs(ids: string[], groups?: (string | null)[]): Promise<void> {
   const current = workspace();
   if (!current) return;
   const before = tabs.map((t) => ({ ...t }));
@@ -118,13 +119,14 @@ export async function reorderTabs(ids: string[]): Promise<void> {
     reconcile(
       ids.flatMap((id, position) => {
         const tab = byId.get(id);
-        return tab ? [{ ...tab, position }] : [];
+        const groupId = groups ? (groups[position] ?? null) : tab?.groupId;
+        return tab ? [{ ...tab, position, groupId }] : [];
       }),
     ),
   );
   await attempt("Couldn't save the new tab order", async () => {
     try {
-      await call("tab_reorder", { workspaceId: current.id, ids });
+      await call("tab_reorder", { workspaceId: current.id, ids, groups });
     } catch (cause) {
       setTabs(reconcile(sortTabs(before)));
       throw cause;

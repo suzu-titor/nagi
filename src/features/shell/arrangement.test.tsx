@@ -6,12 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   setSession,
   setSettings,
+  setTabGroups,
   setTabs,
   settings,
   setWorkspace,
   setWorkspaces,
 } from "../../lib/app-state";
-import type { Tab, Workspace } from "../../lib/contracts";
+import type { Tab, TabGroup, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { FRAME, type Frame } from "../../lib/prefs/frame";
 import { defaultSession } from "../../lib/session";
@@ -279,5 +280,113 @@ describe("the layout menu", () => {
     expect(settings()?.frame).toEqual(FRAME);
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(settings()?.frame).toMatchObject({ tabs: "right", compactTabs: true, ask: "left" });
+  });
+});
+
+describe("tab groups", () => {
+  const group = { id: "g", workspaceId: "w", name: "Tides", color: "green", collapsed: false };
+  const name = () => screen.getByRole("button", { name: "Tab group Tides" });
+  const row = (id: string) => document.querySelector<HTMLElement>(`[data-tab="${id}"]`);
+  const grouped = async () => {
+    const made = await open({});
+    setTabGroups(reconcile([group as TabGroup]));
+    setTabs((t) => t.id === "second", { groupId: "g" });
+    return made;
+  };
+  afterEach(() => setTabGroups(reconcile([])));
+
+  it("fold away with a press, and open for a tab that is chosen", async () => {
+    await grouped();
+    expect(name().getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(name());
+    await waitFor(() => expect(row("second")).toBeNull());
+    expect(calls.find((c) => c.command === "tab_group_save")?.args).toEqual({
+      ...{ id: "g", name: "Tides", color: "green", collapsed: true },
+    });
+    setSession("activeTabId", "second");
+    await waitFor(() => expect(row("second")).toBeTruthy());
+  });
+
+  it("take a tab in with Alt and an arrow, and let it go again", async () => {
+    await grouped();
+    fireEvent.keyDown(row("first") as HTMLElement, { key: "ArrowDown", altKey: true });
+    await waitFor(() =>
+      expect(calls.find((c) => c.command === "tab_reorder")?.args).toMatchObject({
+        ...{ ids: ["first", "second"], groups: ["g", "g"] },
+      }),
+    );
+    expect(await screen.findByText(/in the group Tides/)).toBeTruthy();
+    calls.length = 0;
+    fireEvent.contextMenu(row("first") as HTMLElement);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from group" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.command === "tab_reorder")?.args.groups).toEqual(["g", null]),
+    );
+  });
+
+  it("begin from the menu of a tab, and ask for a name", async () => {
+    await open({});
+    vi.mocked(call).mockImplementation((async (command: string, args: Record<string, unknown>) => {
+      calls.push({ command, args });
+      return command === "tab_group_create" ? { ...group, id: "new", name: "" } : null;
+    }) as typeof call);
+    fireEvent.contextMenu(row("first") as HTMLElement);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Add to new group" }));
+    const field = await screen.findByRole("textbox", { name: "Name of the tab group" });
+    fireEvent.input(field, { target: { value: "Harbour" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await screen.findByRole("button", { name: "Tab group Harbour" });
+    expect(calls.find((c) => c.command === "tab_reorder")?.args.groups).toEqual(["new", null]);
+  });
+});
+
+describe("the sound of a tab", () => {
+  it("is set from its menu, which stays open", async () => {
+    await open({});
+    setTabs((t) => t.id === "first", { url: "https://a.example/" });
+    fireEvent.contextMenu(document.querySelector('[data-tab="first"]') as HTMLElement);
+    const slider = await screen.findByRole("slider", { name: "Volume" });
+    fireEvent.input(slider, { target: { value: "40" } });
+    fireEvent.input(slider, { target: { value: "35" } });
+    await waitFor(() =>
+      expect(calls.filter((c) => c.command === "tab_set_sound").map((c) => c.args)).toEqual([
+        { id: "first", volume: 35, muted: false },
+      ]),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mute tab" }));
+    await waitFor(() => expect(screen.getByRole("img", { name: "Muted" })).toBeTruthy());
+  });
+
+  it("never has two changes on their way, and ends with the last", async () => {
+    await open({});
+    setTabs((t) => t.id === "first", { url: "https://a.example/" });
+    const sent: { volume: number; done: () => void }[] = [];
+    vi.mocked(call).mockImplementation((async (command: string, args: { volume: number }) => {
+      if (command !== "tab_set_sound") return undefined;
+      await new Promise<void>((done) => sent.push({ volume: args.volume, done }));
+      return true;
+    }) as never);
+    fireEvent.contextMenu(document.querySelector('[data-tab="first"]') as HTMLElement);
+    const slider = await screen.findByRole("slider", { name: "Volume" });
+    fireEvent.input(slider, { target: { value: "60" } });
+    await waitFor(() => expect(sent.length).toBe(1));
+    fireEvent.input(slider, { target: { value: "40" } });
+    fireEvent.input(slider, { target: { value: "30" } });
+    await new Promise((done) => setTimeout(done, 200));
+    expect(sent.length).toBe(1);
+    sent[0]?.done();
+    await waitFor(() => expect(sent.map((s) => s.volume)).toEqual([60, 30]));
+    sent[1]?.done();
+  });
+
+  it("says when a page has to be loaded again for it", async () => {
+    await open({});
+    setTabs((t) => t.id === "first", { url: "https://b.example/" });
+    vi.mocked(call).mockImplementation((async () => false) as unknown as typeof call);
+    fireEvent.contextMenu(document.querySelector('[data-tab="first"]') as HTMLElement);
+    fireEvent.input(await screen.findByRole("slider", { name: "Volume" }), {
+      target: { value: "40" },
+    });
+    await screen.findByRole("button", { name: "Reload page" });
   });
 });

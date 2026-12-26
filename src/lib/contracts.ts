@@ -129,6 +129,24 @@ export interface Tab {
   pinned: boolean;
   scrollY: number;
   lastActiveAt: number;
+  /** The group it is in. A pinned tab is in none. */
+  groupId?: string | null;
+  /** How loud it is, from 0 to 100. Absent is 100. */
+  volume?: number;
+  muted?: boolean;
+}
+
+export type GroupColor =
+  "grey" | "red" | "orange" | "yellow" | "green" | "teal" | "purple" | "pink";
+
+/** Tabs of a project that belong together. */
+export interface TabGroup {
+  id: string;
+  workspaceId: string;
+  /** Empty until somebody names it. */
+  name: string;
+  color: GroupColor;
+  collapsed: boolean;
 }
 
 export interface TabRuntime {
@@ -683,7 +701,15 @@ export interface Commands
   tab_close: [{ id: string }, null];
   tab_reopen: [{ workspaceId: string; id?: string }, Tab | null];
   tab_set_pinned: [{ id: string; pinned: boolean }, null];
-  tab_reorder: [{ workspaceId: string; ids: string[] }, null];
+  /** `groups` says which group each tab is in, where that changes too. */
+  tab_reorder: [{ workspaceId: string; ids: string[]; groups?: (string | null)[] }, null];
+  /** False when the page made a sound that cannot be turned down until it is loaded again. */
+  tab_set_sound: [{ id: string; volume: number; muted: boolean }, boolean];
+  tab_group_list: [{ workspaceId: string }, TabGroup[]];
+  tab_group_create: [{ workspaceId: string; color: GroupColor }, TabGroup];
+  tab_group_save: [{ id: string; name: string; color: GroupColor; collapsed: boolean }, null];
+  /** Its tabs stay. */
+  tab_group_remove: [{ id: string }, null];
   bookmark_list: [{ workspaceId: string | null }, Bookmark[]];
   bookmark_add: [{ workspaceId: string | null; url: string; title: string }, Bookmark];
   bookmark_remove: [{ id: string }, null];

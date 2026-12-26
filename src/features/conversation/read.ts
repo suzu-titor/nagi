@@ -197,9 +197,18 @@ export function reader() {
   return {
     from,
     async take(tabId: string, scope: Scope): Promise<PageCapture | null> {
+      const url = urlOf(tabId);
+      const once = () => call("browser_read", { workspaceId: from?.id ?? "", id: tabId, scope });
       stay();
       try {
-        return await call("browser_read", { workspaceId: from?.id ?? "", id: tabId, scope });
+        return await once().catch((cause) => {
+          // It was just arriving. The same address is worth another look, a new one is not
+          // what the person asked about.
+          const arriving = cause instanceof AppError && cause.code === "page_changed";
+          if (!arriving || urlOf(tabId) !== url) throw cause;
+          stay();
+          return once();
+        });
       } finally {
         stay();
       }
