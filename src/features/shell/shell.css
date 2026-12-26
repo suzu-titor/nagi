@@ -9,7 +9,8 @@
 .sh-toolbar {
   /* Equal sides keep the address in the middle of the window, whatever the sides hold. */
   --more: 0px;
-  --side: calc(var(--caption-room) + 125px + var(--more));
+  --keeper: 0px;
+  --side: calc(var(--caption-room) + 125px + var(--more) + var(--keeper));
   position: absolute;
   inset: 0 0 auto;
   display: grid;
@@ -31,6 +32,9 @@
 .sh-toolbar:has(.yt-button):has(.dl-button) {
   --more: 140px;
 }
+.sh-toolbar:has(.pw-button) {
+  --keeper: 32px;
+}
 .sh-tools {
   display: flex;
   gap: 2px;
@@ -42,10 +46,10 @@
 }
 /* With the sidebar on the right, its button joins the others at that end. */
 .sh[data-sidebar="right"] .sh-toolbar {
-  --side: calc(var(--caption-room) + 157px + var(--more));
+  --side: calc(var(--caption-room) + 157px + var(--more) + var(--keeper));
 }
 /* Equal sides would push the buttons under the window's own while that button is there. */
-@media (max-width: 1040px) {
+@media (max-width: 1180px) {
   .sh .sh-toolbar:has(.yt-button) {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }

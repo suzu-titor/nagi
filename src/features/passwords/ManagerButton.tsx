@@ -10,7 +10,7 @@ export function ManagerButton() {
       {(name) => (
         <button
           type="button"
-          class="ui-icon-button"
+          class="ui-icon-button pw-button"
           aria-label={name()}
           title={name()}
           onClick={(e) => toggleManager(e.currentTarget)}
