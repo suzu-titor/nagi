@@ -298,9 +298,9 @@ export function backdrop(
     );
     gl.uniform4f(
       at.moonAt ?? null,
-      width * (small ? 0.8 : 0.71),
+      width * (small ? 0.91 : 0.71),
       Math.min(height * (small ? 0.1 : 0.21), sea * 0.4),
-      small ? 23 : 31,
+      small ? 19 : 31,
       0,
     );
     const wide = Math.max(1600, width);
