@@ -20,6 +20,8 @@
   --t-side: 280ms;
   --t-space: 280ms;
   --t-book: 280ms;
+  /* The welcome, the one place with time to spare. */
+  --t-dawn: 720ms;
   /* What is left of any of them when movement is turned off. */
   --t-fade: 100ms;
   /* And one curve for all of them: off at once, then a long, soft landing. */

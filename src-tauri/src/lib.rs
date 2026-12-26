@@ -1,6 +1,7 @@
 //! Nagi's native core. See docs/ARCHITECTURE.md for the trust boundaries.
 pub mod agent;
 pub mod apps;
+pub mod bring;
 pub mod browser;
 pub mod downloads;
 pub mod error;
@@ -14,6 +15,7 @@ pub mod menu;
 pub mod newtab;
 pub mod notes;
 pub mod notices;
+pub mod passwords;
 pub mod prefs;
 pub mod preview;
 pub mod recover;
@@ -210,6 +212,7 @@ pub fn run() {
             browser::bookmark_list,
             browser::bookmark_add,
             browser::bookmark_remove,
+            browser::bookmark_remove_many,
             browser::browser_show,
             browser::browser_set_bounds,
             browser::browser_hide,
@@ -383,6 +386,14 @@ pub fn run() {
             browser::browser_find_next,
             browser::browser_find_end,
             notices::app_to_front,
+            // Passwords, and what is brought over from another browser.
+            passwords::passwords_status,
+            passwords::passwords_retry,
+            passwords::passwords_open,
+            passwords::passwords_forget,
+            bring::bring_sources,
+            bring::bring_take,
+            bring::bring_file,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -411,6 +422,7 @@ pub fn run() {
                 }
                 merged
             };
+            let keeper = initial_prefs.privacy.passwords;
             app.manage(prefs::PrefsState::new(initial_prefs, launch_urls));
             let agents = agent::Agents::new(
                 app.state::<preview::Previews>().inner().clone(),
@@ -423,6 +435,8 @@ pub fn run() {
             app.manage(agents);
             app.manage(shield);
             shield::start(app.handle().clone());
+            app.manage(passwords::Passwords::default());
+            passwords::follow(app.handle(), keeper);
 
             browser::start(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)

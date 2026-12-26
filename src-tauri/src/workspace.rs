@@ -360,7 +360,17 @@ pub fn session_save(store: State<'_, Store>, workspace_id: String, state: Value)
     Ok(())
 }
 pub fn preferences(store: &Store) -> Result<Value> {
-    Ok(load(store,None)?.unwrap_or_else(||json!({"theme":"system","greeting":"sky","reduceTransparency":false,"showClock":true,"searchUrl":"https://duckduckgo.com/?q=%s","shortcuts":[],"pinnedSites":[],"suspendAfterMinutes":30})))
+    if let Some(saved) = load(store, None)? {
+        return Ok(saved);
+    }
+    // Whoever has a project was here before there was a welcome.
+    let known: bool =
+        store
+            .conn()
+            .query_row("SELECT EXISTS(SELECT 1 FROM workspaces)", [], |r| r.get(0))?;
+    Ok(
+        json!({"theme":"system","greeting":"sky","reduceTransparency":false,"showClock":true,"searchUrl":"https://duckduckgo.com/?q=%s","shortcuts":[],"pinnedSites":[],"suspendAfterMinutes":30,"welcomed":known}),
+    )
 }
 #[tauri::command(async)]
 pub fn settings_load(store: State<'_, Store>) -> Result<Value> {

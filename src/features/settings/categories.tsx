@@ -13,6 +13,7 @@ import { WritingSettings } from "../notebook/WritingSettings";
 import { LayoutSettings } from "../shell/LayoutSettings";
 import { LookSettings, ThemeSettings } from "../themes";
 import { PageSettings } from "../themes/PageSettings";
+import { Bookmarks } from "./Bookmarks";
 import { Downloads } from "./downloads/DownloadList";
 import { GeneralSettings } from "./General";
 import { History } from "./History";
@@ -56,6 +57,7 @@ export const VIEWS: Record<
   ViewId,
   { category: CategoryId; title: string; page: Component<{ openUrl: (url: string) => void }> }
 > = {
+  bookmarks: { category: "general", title: "Bookmarks", page: Bookmarks },
   history: { category: "privacy", title: "History", page: History },
   permissions: { category: "privacy", title: "Site permissions", page: Permissions },
   downloads: { category: "general", title: "Downloads", page: Downloads },

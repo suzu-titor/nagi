@@ -517,6 +517,7 @@ fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
         WebviewUrl::External("about:blank".parse().unwrap()),
     )
     .data_directory(app.state::<Store>().1.join("pages"))
+    .browser_extensions_enabled(true)
     .focused(false)
     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .on_navigation(|u| u.as_str() == "about:blank")
@@ -1072,6 +1073,8 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
         WebviewUrl::External("about:blank".parse().unwrap()),
     )
     .data_directory(app.state::<Store>().1.join("pages"))
+    // The same for every page, or the engine refuses to share the profile.
+    .browser_extensions_enabled(true)
     .focused(false)
     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .on_navigation(|u| web_url(u.as_str()).is_ok())

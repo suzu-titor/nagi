@@ -298,6 +298,7 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
         WebviewUrl::External("about:blank".parse().expect("a fixed address")),
     )
     .data_directory(app.state::<Store>().1.join("pages"))
+    .browser_extensions_enabled(true)
     .focused(false)
     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .on_navigation(|u| web_url(u.as_str()).is_ok())

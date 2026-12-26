@@ -22,6 +22,8 @@ import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { threadId } from "../conversation";
 import { NewTab } from "../newtab";
+import { managerName, openManager } from "../passwords/manager";
+import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { EdgeRail } from "./EdgeRail";
@@ -308,6 +310,16 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       },
       { label: "Reopen closed tab", hint: keysOf("reopenTab"), onSelect: props.shell.reopenTab },
       ...pageTools(),
+      "separator",
+      {
+        label: "Bookmarks",
+        icon: "star",
+        hint: keysOf("bookmarks"),
+        onSelect: () => openSettings("general", "bookmarks"),
+      },
+      ...(managerName()
+        ? [{ label: `Open ${managerName()}`, icon: "lock" as const, onSelect: openManager }]
+        : []),
       "separator",
       { heading: "Layout" },
       ...LAYOUTS.map((l) => ({

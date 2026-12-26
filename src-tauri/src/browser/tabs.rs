@@ -142,6 +142,8 @@ pub struct Bookmark {
     url: String,
     title: String,
     created_at: i64,
+    /// The names of the folders it lies in, from the outermost in.
+    folder: Vec<String>,
 }
 fn mark(r: &Row) -> rusqlite::Result<Bookmark> {
     Ok(Bookmark {
@@ -150,6 +152,12 @@ fn mark(r: &Row) -> rusqlite::Result<Bookmark> {
         url: r.get(2)?,
         title: r.get(3)?,
         created_at: r.get(4)?,
+        folder: r
+            .get::<_, String>(5)?
+            .split(crate::bring::INSIDE)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect(),
     })
 }
 #[tauri::command(async)]
@@ -171,7 +179,7 @@ pub fn bookmark_add(
     title: String,
 ) -> Result<Bookmark> {
     Ok(store.conn().query_row(
-        "INSERT INTO bookmarks VALUES(?,?,?,?,?) RETURNING *",
+        "INSERT INTO bookmarks VALUES(?,?,?,?,?,'') RETURNING *",
         params![
             new_id(),
             workspace_id,
@@ -187,5 +195,19 @@ pub fn bookmark_remove(store: State<'_, Store>, id: String) -> Result<()> {
     store
         .conn()
         .execute("DELETE FROM bookmarks WHERE id=?", [id])?;
+    Ok(())
+}
+/// Takes out several at once, such as a whole folder.
+#[tauri::command(async)]
+pub fn bookmark_remove_many(store: State<'_, Store>, ids: Vec<String>) -> Result<()> {
+    let mut conn = store.conn();
+    let tx = conn.transaction()?;
+    {
+        let mut remove = tx.prepare("DELETE FROM bookmarks WHERE id=?")?;
+        for id in &ids {
+            remove.execute([id])?;
+        }
+    }
+    tx.commit()?;
     Ok(())
 }

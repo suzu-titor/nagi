@@ -283,6 +283,7 @@ pub(super) fn install_profile_host(w: &Webview, app: &AppHandle) -> Result<()> {
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         if init_profile {
             crate::site::apply_tracking_on_core(&core, prefs.privacy.tracking);
+            crate::passwords::apply(&core, &app);
         }
         let _ = crate::downloads::attach_download_handler(&core, app);
         Ok(())
@@ -788,6 +789,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         scheme(&core, dark)?;
         if init_profile {
             crate::site::apply_tracking_on_core(&core, tracking);
+            crate::passwords::apply(&core, &app);
         }
         crate::frame::watch_page(&core, app.clone(), id.clone())?;
         crate::apps::watch_focus(&controller, app.clone())?;

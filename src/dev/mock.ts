@@ -4,7 +4,8 @@
  * Lets `pnpm dev:ui` run in an ordinary browser with made-up data. main.tsx
  * loads it only when import.meta.env.DEV is true and Tauri is absent.
  *
- * Address options: ?state=first (no projects yet), ?theme=dark, ?greeting=plain, time or day,
+ * Address options: ?state=first (no projects yet), ?state=welcome (never opened before, with
+ * ?others=none for no other browser), ?theme=dark, ?greeting=plain, time or day,
  * ?now=2026-12-25T22:30 for the clock, ?weather=clear|cloudy|overcast|fog|rain|heavy|snow|thunder
  * with ?wind=30 for the sky over a chosen place,
  * ?clock=1, and ?open=browse|research|build to start inside a project.
@@ -35,6 +36,7 @@ import { greetingSky, SKY } from "../lib/prefs/sky";
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
+import { firstRunHandlers, followKeeper } from "./mock-first-run";
 import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
@@ -57,7 +59,7 @@ const project = (name: string, folder: string, ago: number, trusted = true): Wor
   lastOpenedAt: now - ago * HOUR,
 });
 
-const first = options.get("state") === "first";
+const first = ["first", "welcome"].includes(options.get("state") ?? "");
 let projects: Workspace[] = first
   ? []
   : [
@@ -111,6 +113,7 @@ const bookmark = (
   workspaceId,
   title,
   url,
+  folder: [],
   createdAt: now - ago * HOUR,
 });
 let bookmarks: Bookmark[] = tide
@@ -130,6 +133,7 @@ const site = (title: string, url: string) => ({ id: id("site"), title, url });
 const look = options.get("look") ?? "";
 let settings: Settings = {
   ...SETTINGS,
+  welcomed: options.get("state") !== "welcome",
   ai: mockAi,
   look: { ...SETTINGS.look, lightTheme: look, darkTheme: look },
   frame: {
@@ -287,6 +291,7 @@ const handlers: Handlers = {
   settings_load: () => settings,
   settings_save: (args) => {
     settings = args.settings;
+    followKeeper(settings.privacy.passwords);
     return null;
   },
   tab_list: ({ workspaceId }) => {
@@ -328,6 +333,16 @@ const handlers: Handlers = {
     bookmarks = bookmarks.filter((b) => b.id !== id);
     return null;
   },
+  bookmark_remove_many: ({ ids }) => {
+    bookmarks = bookmarks.filter((b) => !ids.includes(b.id));
+    return null;
+  },
+  ...firstRunHandlers(
+    () => settings,
+    (title, url, folder) => {
+      bookmarks.push({ ...bookmark(null, title, url, 24 * 40), folder });
+    },
+  ),
   menu_done: () => null,
   browser_navigate: ({ id, url }) => {
     visit(find(tabs, id), url);

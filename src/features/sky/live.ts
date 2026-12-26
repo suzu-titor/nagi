@@ -5,16 +5,19 @@ import type { Place } from "../../lib/commands/newtab";
 import type { Settings } from "../../lib/contracts";
 import type { Theme } from "../../lib/theme";
 import { loadWeather, reportFor, type WeatherOptions, weatherOptions } from "../newtab/weather";
-import { look, shownTheme, solidly } from "../themes/appearance";
+import { look, setOverSky, shownTheme, solidly } from "../themes/appearance";
 import { HOLIDAY, themeFor } from "../themes/presets";
 import { themeVars } from "../themes/vars";
 import { painting } from "./clouds";
 import { isDark, type SkyPaint, skyPaint } from "./palette";
 import { type Scene, sceneFor, weatherNow } from "./scene";
 import { isFestive } from "./season";
+import type { Sun } from "./sun";
 
 const MINUTE = 60_000;
 const AGAIN = 15 * MINUTE;
+/** The weather under a sun that is held: a fine day. */
+const FAIR = { kind: "clear", cover: 0, gloom: 0, falls: null, amount: 0, wind: 2 } as const;
 
 /** The widget's place, or the one chosen in Settings. Nagi never works out one by itself. */
 export function skyWeather(from: Settings | null): WeatherOptions {
@@ -46,8 +49,13 @@ function nightOf(day: Theme): Theme {
 /**
  * @param wears whether the page under the sky changes into its night things. The new tab
  *              page keeps the window's own, and only its bare words take the sky's ink.
+ * @param held a sun to show in place of the real one, over a few clouds and no weather
  */
-export function useSky(active: () => boolean, wears = true): LiveSky {
+export function useSky(
+  active: () => boolean,
+  wears = true,
+  held: () => Sun | null = () => null,
+): LiveSky {
   const [time, setTime] = createSignal(Date.now());
   const mode = () => settings()?.greeting ?? "sky";
   const follows = createMemo(() => active() && (!wears || mode() === "sky"));
@@ -102,7 +110,7 @@ export function useSky(active: () => boolean, wears = true): LiveSky {
 
   const festive = createMemo(() => isFestive(shownTheme()));
   const place = (): Place | null => options().place;
-  const scene = createMemo(() =>
+  const real = createMemo(() =>
     sceneFor({
       time: time(),
       place: place(),
@@ -113,16 +121,22 @@ export function useSky(active: () => boolean, wears = true): LiveSky {
       festive: festive(),
     }),
   );
+  const scene = createMemo(() => {
+    const sun = held();
+    return sun ? { ...real(), ...FAIR, sun } : real();
+  });
   const night = createMemo(() => isDark(scene()) && shownTheme().base === "light");
   const worn = createMemo(() => (night() ? nightOf(shownTheme()) : shownTheme()));
   return {
-    shown: () => !wears || mode() !== "plain",
+    shown: () => !wears || held() !== null || mode() !== "plain",
     scene,
     festive,
     worn,
     paint: createMemo(() => skyPaint(scene(), worn(), shownTheme())),
     vars: createMemo(() =>
-      wears && night() && mode() !== "plain" ? themeVars(worn(), look(), solidly()) : undefined,
+      wears && night() && (held() || mode() !== "plain")
+        ? themeVars(worn(), look(), solidly())
+        : undefined,
     ),
   };
 }
@@ -139,4 +153,28 @@ export async function prepareSky(): Promise<void> {
   if (now.greeting !== "sky") return;
   const enough = new Promise((done) => setTimeout(done, 300));
   await Promise.race([loadWeather(skyWeather(now), false), enough]).catch(() => {});
+}
+
+/** What a page under this sky wears, as its style. */
+export function underSky(live: LiveSky): Record<string, string> | undefined {
+  if (!live.shown()) return undefined;
+  const { ink, page, field } = live.paint();
+  return {
+    ...Object.fromEntries(
+      Object.entries(live.vars() ?? {}).map(([name, value]) => [`--${name}`, value]),
+    ),
+    "--ink": ink,
+    "--page": page,
+    "--page-field": field,
+    "color-scheme": live.worn().base,
+  };
+}
+
+/** The window's own bar takes this sky's colours for as long as the caller is on screen. */
+export function wearSky(live: LiveSky): void {
+  createEffect(() => {
+    const now = live.shown() ? live.paint() : null;
+    setOverSky(now && { bar: now.sky[0], ink: now.ink, tone: now.tone });
+  });
+  onCleanup(() => setOverSky(null));
 }

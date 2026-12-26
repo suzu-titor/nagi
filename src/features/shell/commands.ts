@@ -9,6 +9,7 @@ import { addAnApp, apps, openApp, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { conversation, openThread } from "../conversation";
+import { managerName, openManager } from "../passwords/manager";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
@@ -178,6 +179,13 @@ const appCommands: Source = (shell) => [
     icon: "history",
     keys: keysOf("history"),
   }),
+  action("bookmarks", "Open bookmarks", () => openSettings("general", "bookmarks"), {
+    icon: "star",
+    keys: keysOf("bookmarks"),
+  }),
+  ...(managerName()
+    ? [action("passwords", `Open ${managerName()}`, openManager, { icon: "lock" })]
+    : []),
   action("downloads", "Show downloads", () => openSettings("general", "downloads"), {
     icon: "download",
   }),

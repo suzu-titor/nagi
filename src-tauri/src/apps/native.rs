@@ -276,6 +276,7 @@ pub(super) fn install(
         browser::scheme(&core, dark)?;
         if first {
             crate::site::apply_tracking_on_core(&core, tracking);
+            crate::passwords::apply(&core, &app);
         }
         crate::frame::watch_page(&core, app.clone(), id.clone())?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
