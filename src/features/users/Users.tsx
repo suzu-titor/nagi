@@ -1,5 +1,7 @@
 import { For, onMount, Show } from "solid-js";
 import { openMenu } from "../../ui";
+import { Wordmark } from "../shell/Brand";
+import { Sky, underSky, useSky, wearSky } from "../sky";
 import { Badge } from "./Badge";
 import { current, menu, opening, switchTo, users } from "./state";
 import "./users.css";
@@ -28,9 +30,18 @@ export function UserMark() {
   );
 }
 
-/** Asks who is here before anything of a user is shown. */
+/** Asks who is here, under Nagi's sky, before anything of a user is shown. */
 export function Chooser() {
+  const live = useSky(() => true);
+  wearSky(live);
+  let screen!: HTMLElement;
+  let words!: HTMLDivElement;
   let list!: HTMLDivElement;
+  const quiet = () => {
+    const [box, from] = [words.getBoundingClientRect(), screen.getBoundingClientRect()];
+    const top = box.top - from.top + screen.scrollTop;
+    return [box.left - from.left, top, box.right - from.left, top + box.height] as const;
+  };
   const rows = () => [...list.querySelectorAll<HTMLElement>("button")];
   onMount(() => (list.querySelector<HTMLElement>("[data-last]") ?? rows()[0])?.focus());
   const move = (e: KeyboardEvent) => {
@@ -42,12 +53,28 @@ export function Chooser() {
     all[(to + all.length) % all.length]?.focus();
   };
   return (
-    <main class="user-chooser">
+    <main
+      ref={screen}
+      class="gr user-chooser"
+      data-first=""
+      data-sky={live.shown() ? live.paint().tone : undefined}
+      style={underSky(live)}
+    >
       <div class="gr-drag" aria-hidden="true" />
-      <div class="user-ask">
-        <h1 id="user-ask">Who is here?</h1>
+      <Show when={live.shown()}>
+        <div class="gr-sky">
+          <Sky live={live} words={quiet} />
+        </div>
+      </Show>
+      <div class="gr-page">
+        <header class="gr-top">
+          <Wordmark height={34} />
+        </header>
+        <div ref={words} class="gr-hello">
+          <h1 id="user-ask">Who is here?</h1>
+        </div>
         {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would bring a form's look and words */}
-        <div ref={list} role="group" aria-labelledby="user-ask" onKeyDown={move}>
+        <div ref={list} class="user-list" role="group" aria-labelledby="user-ask" onKeyDown={move}>
           <For each={users()?.users}>
             {(user) => (
               <button

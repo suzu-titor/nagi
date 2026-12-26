@@ -129,27 +129,17 @@
   gap: 10px;
 }
 
-.user-chooser {
-  height: 100%;
-  overflow: auto;
-  display: grid;
-  background: var(--surface);
-  padding: calc(var(--toolbar) + 24px) 24px 48px;
+/* The names of those who may be here lie on the sky, where the start screen has its buttons. */
+.user-chooser .gr-page {
+  padding-bottom: 48px;
 }
-.user-ask {
-  width: min(340px, 100%);
-  margin: auto;
-}
-.user-ask h1 {
-  margin: 0 0 20px;
-  font: 400 var(--serif-xl) / 1.2 var(--font-serif);
-}
-.user-ask > div {
+.user-list {
   display: grid;
   gap: 2px;
-  margin: 0 -10px;
+  width: min(360px, 100%);
+  margin: 24px -10px 0;
 }
-.user-ask button {
+.user-list button {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -162,16 +152,16 @@
   overflow-wrap: anywhere;
   transition: background-color var(--t-hover);
 }
-.user-ask button > :last-child {
+.user-list button > :last-child {
   min-width: 0;
 }
-.user-ask button:hover {
+.user-list button:hover {
   background: var(--hover);
 }
-.user-ask button:active {
+.user-list button:active {
   background: var(--press);
 }
-.user-ask > p {
+.user-chooser [role="status"] {
   min-height: 20px;
   margin: 16px 0 0;
   color: var(--ink-3);
