@@ -5,11 +5,15 @@ fn unreachable() -> AppError {
     AppError::Unavailable("Could not download Whisper. Check your connection and try again.".into())
 }
 
-// WinHTTP follows the repository's HTTPS redirect to signed storage. No cookies.
+const HOST: &str = "huggingface.co";
+/// One revision of the makers' repository, so the file behind the address never changes.
+const PATH: &str =
+    "/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin";
+
+/// The whole model, or an error. WinHTTP follows the redirect to Hugging Face's storage, never
+/// away from HTTPS, and sends no cookies. `progress` hears how much is there and can stop it.
 #[cfg(windows)]
 pub fn fetch(mut progress: impl FnMut(usize) -> Result<()>) -> Result<Vec<u8>> {
-    let host = "huggingface.co";
-    let path = "/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin";
     use std::{
         ffi::c_void,
         time::{Duration, Instant},
@@ -33,7 +37,8 @@ pub fn fetch(mut progress: impl FnMut(usize) -> Result<()>) -> Result<Vec<u8>> {
             .ok_or_else(unreachable)
     };
     let failed = |_| unreachable();
-    let deadline = Instant::now() + Duration::from_secs(600);
+    // A line that stalls gives up after twelve seconds. This is for one that only trickles.
+    let deadline = Instant::now() + Duration::from_secs(3600);
 
     unsafe {
         let session = handle(WinHttpOpen(
@@ -46,14 +51,14 @@ pub fn fetch(mut progress: impl FnMut(usize) -> Result<()>) -> Result<Vec<u8>> {
         WinHttpSetTimeouts(session.0, 6_000, 6_000, 6_000, 12_000).map_err(failed)?;
         let connection = handle(WinHttpConnect(
             session.0,
-            &HSTRING::from(host),
+            &HSTRING::from(HOST),
             INTERNET_DEFAULT_HTTPS_PORT,
             0,
         ))?;
         let request = handle(WinHttpOpenRequest(
             connection.0,
             w!("GET"),
-            &HSTRING::from(path),
+            &HSTRING::from(PATH),
             PCWSTR::null(),
             PCWSTR::null(),
             std::ptr::null(),

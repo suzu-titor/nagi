@@ -186,15 +186,15 @@ pub fn run() {
         .manage(terminal::Terminals::default())
         .manage(preview::Previews::default())
         .invoke_handler(guarded(tauri::generate_handler![
+            app_ready,
+            app_quit,
+            app_stay,
+            app_appearance,
             dictation::dictation_model,
             dictation::dictation_download,
             dictation::dictation_cancel,
             dictation::dictation_delete,
             dictation::dictation_text,
-            app_ready,
-            app_quit,
-            app_stay,
-            app_appearance,
             update::update_status,
             update::update_check,
             update::update_fetch,
