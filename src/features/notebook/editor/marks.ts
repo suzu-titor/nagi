@@ -17,11 +17,14 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
+import { CALLOUT } from "../callouts";
 import { CITE, PAGE_LINK, shortTitle, sourceTitle } from "../cite";
 import { tagsIn } from "../tags";
-import { blocks, taskOf, tickHere } from "./blocks";
+import { callouts, changeCallout } from "./blocks";
+import { places } from "./places";
 import { hostOf, pageData, setPageData } from "./state";
 import { released, tables } from "./tables";
+import { taskOf, tasks, taskText, tickHere } from "./tasks";
 
 /** A paragraph is read in parts of about this many characters. */
 const PART = 2_000;
@@ -145,7 +148,7 @@ class PageLink extends WidgetType {
   }
 }
 
-const inCode = (state: EditorState, at: number) => {
+export const inCode = (state: EditorState, at: number) => {
   for (let n = syntaxTree(state).resolveInner(at, 1); n.parent; n = n.parent) {
     if (/Code/.test(n.name)) return true;
   }
@@ -368,6 +371,8 @@ function lines(view: EditorView): DecorationSet {
       enter: (node) => {
         const kind = node.name === "Blockquote" ? quote : node.name === "FencedCode" ? code : null;
         if (!kind) return true;
+        // A callout has its own look.
+        if (kind === quote && CALLOUT.test(doc.lineAt(node.from).text)) return true;
         const last = doc.lineAt(Math.min(node.to, to)).number;
         for (let n = doc.lineAt(Math.max(node.from, from)).number; n <= last; n += 1) {
           out.push(kind.range(doc.line(n).from));
@@ -524,8 +529,7 @@ const listLines = ViewPlugin.fromClass(
       this.all = lists(view);
     }
     update(u: ViewUpdate) {
-      // A box and the marks it stands for do not have the same width.
-      if (stale(u) || u.selectionSet) this.all = lists(u.view);
+      if (stale(u)) this.all = lists(u.view);
     }
   },
   { decorations: (p) => p.all },
@@ -609,24 +613,27 @@ const tagMarks = ViewPlugin.fromClass(
   },
 );
 
-/** Opens the marker, page link or tag that the caret touches. */
+/** Does what the caret touches: opens a marker, page link or tag, ticks a task, folds a toggle. */
 export function openAtCaret(view: EditorView): boolean {
-  const { head } = view.state.selection.main;
-  const line = view.state.doc.lineAt(head);
-  const here = references(view.state, line.from, line.to).find(
-    (r) => r.from <= head && r.to >= head,
-  );
-  if (!here) {
-    const tag = tagsIn(line.text).find(
-      ({ at, name }) => line.from + at <= head && line.from + at + name.length + 1 >= head,
-    );
-    if (!tag || inCode(view.state, line.from + tag.at)) return tickHere(view);
-    hostOf(view)?.openTag(tag.name);
+  const { state } = view;
+  const { head, empty } = state.selection.main;
+  if (!empty && tickHere(view)) return true;
+  const line = state.doc.lineAt(head);
+  // On a task the keys tick it, and only right before a link do they follow that.
+  const task = taskText(state, line) !== null;
+  const touches = (from: number, to: number) =>
+    from === head || (!task && from < head && to >= head);
+  const here = references(state, line.from, line.to).find((r) => touches(r.from, r.to));
+  if (here) {
+    if (!(here.widget instanceof Marker)) hostOf(view)?.openNote(here.id);
+    else if (here.widget.number) hostOf(view)?.openSource(here.id, null);
     return true;
   }
-  if (here.widget instanceof Marker) {
-    if (here.widget.number) hostOf(view)?.openSource(here.id, null);
-  } else hostOf(view)?.openNote(here.id);
+  const tag = tagsIn(line.text).find(({ at, name }) =>
+    touches(line.from + at, line.from + at + name.length + 1),
+  );
+  if (!tag || inCode(state, line.from + tag.at)) return tickHere(view) || changeCallout(view);
+  hostOf(view)?.openTag(tag.name);
   return true;
 }
 
@@ -639,6 +646,8 @@ export const marks: Extension = [
   listLines,
   inline,
   tagMarks,
-  blocks,
+  tasks,
+  callouts,
+  places,
   tables,
 ];

@@ -1,0 +1,129 @@
+/* What the editor draws in place of Markdown marks. Boxes and kinds are in markdown.css. */
+
+/* As wide as three columns of a list, which is where the text of the item starts. */
+.nb-task {
+  display: inline-flex;
+  align-items: center;
+  width: 1.5em;
+  text-indent: 0;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+.nb-task .md-box {
+  margin: 0;
+  vertical-align: baseline;
+  translate: 0 0.12em;
+}
+.nb-done {
+  color: var(--ink-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--control-line);
+}
+
+/* A divider has the height of a line of text, so the caret can go to it. */
+.nb-divider {
+  display: inline-block;
+  width: 100%;
+  height: 1px;
+  background: var(--line);
+  vertical-align: middle;
+}
+
+.nb-tag {
+  padding: 1px 6px 2px;
+  border-radius: 7px;
+  background: var(--track);
+  color: var(--ink-2);
+  font-size: 0.9em;
+}
+
+/* A callout is made of lines, because the caret goes through it like through any text. */
+.nb-editor .nb-callout {
+  padding-inline: 16px;
+  background: var(--kind-fill);
+}
+.nb-editor .nb-callout.nb-item {
+  padding-left: calc(16px + var(--hang));
+}
+.nb-editor .nb-callout-first {
+  padding-top: 10px;
+  border-radius: var(--radius-m) var(--radius-m) 0 0;
+  corner-shape: var(--curve);
+  font-weight: 600;
+}
+.nb-editor .nb-callout-last {
+  padding-bottom: 11px;
+  border-radius: 0 0 var(--radius-m) var(--radius-m);
+  corner-shape: var(--curve);
+}
+.nb-editor .nb-callout-first.nb-callout-last {
+  border-radius: var(--radius-m);
+}
+.nb-callout-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 1lh;
+  margin-left: -4px;
+  padding-right: 4px;
+  vertical-align: bottom;
+}
+.nb-callout-head button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: var(--ink-3);
+}
+.nb-callout-head button:hover {
+  background: var(--hover);
+}
+.nb-callout-head button:active {
+  background: var(--press);
+}
+.nb-fold svg {
+  transition: rotate var(--t-press) var(--ease);
+}
+.nb-fold[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+/* The kind stands in for a title. Someone who is writing one sees that it is not text. */
+.nb-callout-name {
+  padding: 0 3px;
+}
+.cm-focused .cm-activeLine .nb-callout-name {
+  color: var(--ink-3);
+}
+
+/* A toggle is part of the text: its lines start where its title does. */
+.nb-editor .nb-callout.md-kind-toggle {
+  padding: 0 0 0 20px;
+  background: none;
+}
+.nb-editor .nb-callout.md-kind-toggle.nb-item {
+  padding-left: calc(20px + var(--hang));
+}
+.nb-editor .md-kind-toggle.nb-callout-first {
+  padding-left: 0;
+  font-weight: 500;
+}
+.md-kind-toggle .nb-callout-head {
+  width: 24px;
+  padding: 0;
+}
+.md-kind-toggle .nb-callout-head:has(.nb-callout-name) {
+  width: auto;
+}
+
+@media (forced-colors: active) {
+  .nb-divider {
+    background: CanvasText;
+  }
+  .nb-tag {
+    border: 1px solid;
+  }
+  .nb-editor .nb-callout:not(.md-kind-toggle) {
+    border-inline: 1px solid;
+  }
+}
