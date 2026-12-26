@@ -77,7 +77,7 @@ part("delegation", async ({ run, ui, step }) => {
   await step("a message can have its helpers work one after the other", async () => {
     await ui.newConversation();
     await ui.modeChoice("Build").click();
-    await ui.button("up to 2 at once").click();
+    await ui.button("up to 5 at once").click();
     await ui.page().getByRole("menuitemradio", { name: "One at a time" }).click();
     const before = run.agent().length;
     await ui.say("[simulate: delegate in turn] Delegate.", "Build");
