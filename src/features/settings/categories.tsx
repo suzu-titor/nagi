@@ -8,7 +8,7 @@ import type { Component } from "solid-js";
 import { AppsSettings } from "../apps/AppsSettings";
 import { AgentSettings } from "../conversation/AgentSettings";
 import { AiContextSettings } from "../conversation/AiContextSettings";
-import { DictationSettings } from "../dictation/Model";
+import { DictationSettings } from "../dictation/DictationSettings";
 import { NewTabSettings } from "../newtab/NewTabSettings";
 import { WritingSettings } from "../notebook/WritingSettings";
 import { LayoutSettings } from "../shell/LayoutSettings";

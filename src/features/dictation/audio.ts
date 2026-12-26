@@ -1,6 +1,11 @@
 import processor from "./pcm.js?url&no-inline";
 
-// Keep the beginning of a word and prefer a pause to cutting through it.
+const RATE = 16_000;
+
+/**
+ * Cuts sound into phrases, at a pause where there is one, and leaves silence out. The quarter
+ * of a second before a phrase stays, so that the first word is whole.
+ */
 export function phrases(emit: (audio: number[]) => void, level: (value: number) => void) {
   let frames: number[] = [];
   let voiced = 0;
@@ -10,6 +15,7 @@ export function phrases(emit: (audio: number[]) => void, level: (value: number) 
     frames = [];
     voiced = quiet = 0;
   }
+  /** Takes 64 ms of sound. */
   function push(block: Int16Array) {
     let power = 0;
     for (const sample of block) power += sample * sample;
@@ -21,7 +27,9 @@ export function phrases(emit: (audio: number[]) => void, level: (value: number) 
     } else quiet++;
     frames.push(...block);
     if (!voiced && frames.length > 4096) frames.splice(0, block.length);
-    if ((quiet >= 9 && voiced) || frames.length >= 16000 * 8) flush();
+    // Half a second of quiet ends a phrase. A long one takes the next breath, and then any place.
+    const pause = frames.length > RATE * 5 ? 2 : 9;
+    if ((quiet >= pause && voiced) || frames.length >= RATE * 8) flush();
   }
   return { push, flush };
 }

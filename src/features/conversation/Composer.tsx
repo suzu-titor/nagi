@@ -3,7 +3,8 @@ import { tabs, workspace } from "../../lib/app-state";
 import type { ContextAttachment, Note } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { Button, type Command, CommandPalette, Icon, movedOn, openMenu, Segmented } from "../../ui";
-import { abandon, Microphone } from "../dictation/Microphone";
+import { Microphone } from "../dictation/Microphone";
+import { stop as stopDictation } from "../dictation/session";
 import { hasAttachmentDrag, noteToAttachment, readDroppedAttachment } from "./attachments";
 import { ContextList } from "./ContextList";
 import { HandLine } from "./HandLine";
@@ -18,6 +19,7 @@ import {
   addContext,
   chosenProvider,
   composerFocus,
+  currentPlace,
   draft,
   leftOut,
   loadProviders,
@@ -156,6 +158,11 @@ export function Composer(props: {
     ),
   );
 
+  /** Stays the same when an unsent message gets its conversation, unlike `threadId`. */
+  const unsent = () => {
+    threadId();
+    return `${workspace()?.id} ${currentPlace()}`;
+  };
   const building = () => draft().mode === "build";
   /** A build or a research is being started from what was just sent. */
   const [starting, setStarting] = createSignal(false);
@@ -231,7 +238,7 @@ export function Composer(props: {
 
   const submit = async () => {
     if (!ready() || activeRun()) return;
-    abandon(box);
+    stopDictation(box, "drop");
     // What the page says now goes along, or nothing is sent and its line says why.
     const whole = await page.prepare();
     if (whole && ready()) {
@@ -468,29 +475,31 @@ export function Composer(props: {
             onChange={(mode) => patchDraft({ mode })}
           />
           <ProviderPicker />
-          <Microphone box={() => box} owner={threadId()} />
-          <Show
-            when={activeRun()}
-            fallback={
-              <Button
-                ref={sendButton}
-                kind="primary"
-                disabled={!ready()}
-                onClick={() => void submit()}
-              >
-                Send
-              </Button>
-            }
-          >
-            {(run) => (
-              <Button
-                disabled={!canStop()}
-                onClick={() => void call("agent_cancel", { runId: run().id }).catch(() => {})}
-              >
-                Stop
-              </Button>
-            )}
-          </Show>
+          <div class="cv-end">
+            <Microphone box={() => box} message={unsent} />
+            <Show
+              when={activeRun()}
+              fallback={
+                <Button
+                  ref={sendButton}
+                  kind="primary"
+                  disabled={!ready()}
+                  onClick={() => void submit()}
+                >
+                  Send
+                </Button>
+              }
+            >
+              {(run) => (
+                <Button
+                  disabled={!canStop()}
+                  onClick={() => void call("agent_cancel", { runId: run().id }).catch(() => {})}
+                >
+                  Stop
+                </Button>
+              )}
+            </Show>
+          </div>
         </div>
       </div>
       <div class="cv-terms">

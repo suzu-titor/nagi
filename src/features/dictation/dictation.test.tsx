@@ -1,111 +1,264 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { afterEach, expect, it, vi } from "vitest";
-import { call } from "../../lib/ipc";
+import { createSignal } from "solid-js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppError, call } from "../../lib/ipc";
+import { normalizeDictation } from "../../lib/prefs/dictation";
+import { ToastHost } from "../../ui";
 import { capture, phrases } from "./audio";
-import { insert, Microphone } from "./Microphone";
+import { insert, untilTypingStops } from "./insert";
+import { Microphone } from "./Microphone";
 
 vi.mock("../../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/ipc")>()),
   call: vi.fn(),
+  on: vi.fn(async () => () => {}),
 }));
 vi.mock("./audio", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./audio")>()),
   capture: vi.fn(),
 }));
 
+const LOUD = new Int16Array(1024).fill(1200);
+const QUIET = new Int16Array(1024);
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
-  vi.restoreAllMocks();
 });
 
-it("uses the current caret and leaves typed words and selections intact", () => {
-  const box = document.createElement("textarea");
-  box.value = "Today outside";
-  box.setSelectionRange(0, 5);
-  insert(box, "we walked");
-  expect(box.value).toBe("Today we walked outside");
-  insert(box, "together");
-  expect(box.value).toBe("Today we walked together outside");
-});
+describe("writing words into a box", () => {
+  const write = (value: string, from: number, to: number, ...words: string[]) => {
+    const box = document.createElement("textarea");
+    box.value = value;
+    box.setSelectionRange(from, to);
+    for (const said of words) insert(box, said);
+    return box;
+  };
 
-it("keeps silence out and sends separate phrases on pauses", () => {
-  const emit = vi.fn();
-  const input = phrases(emit, vi.fn());
-  for (let i = 0; i < 100; i++) input.push(new Int16Array(1024));
-  input.flush();
-  expect(emit).not.toHaveBeenCalled();
-  for (let n = 0; n < 2; n++) {
-    for (let i = 0; i < 12; i++) input.push(new Int16Array(1024).fill(i < 3 ? 1200 : 0));
-  }
-  expect(emit).toHaveBeenCalledTimes(2);
-});
-
-function mount() {
-  let box!: HTMLTextAreaElement;
-  render(() => (
-    <div class="cv-box">
-      <textarea ref={box} />
-      <Microphone box={() => box} />
-    </div>
-  ));
-  vi.spyOn(box, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
-  return box;
-}
-
-it("releases the microphone on Escape and applies delayed words without sending", async () => {
-  const box = mount();
-  vi.mocked(call).mockResolvedValueOnce(true).mockResolvedValueOnce("flowers");
-  fireEvent.click(screen.getByRole("button", { name: "Start dictation" }));
-  await waitFor(() => expect(capture).toHaveBeenCalled());
-  const input = vi.mocked(capture).mock.calls[0];
-  if (!input) throw new Error("Missing microphone session");
-  const [signal, push] = input;
-  push(new Int16Array(1024).fill(1000));
-  push(new Int16Array(1024).fill(1000));
-  box.value = "garden";
-  fireEvent.keyDown(box, { key: "Escape" });
-  expect(signal.aborted).toBe(true);
-  await waitFor(() => expect(box.value).toBe("garden flowers"));
-  expect(call).toHaveBeenCalledTimes(2);
-});
-
-it("discards late words when the pane closes", async () => {
-  const box = mount();
-  let resolve!: (words: string) => void;
-  const words = new Promise<string>((done) => {
-    resolve = done;
+  it("goes on at the caret and replaces nothing that is selected", () => {
+    const box = write("Today outside", 0, 5, "we walked", "together");
+    expect(box.value).toBe("Today we walked together outside");
+    expect(box.selectionStart).toBe("Today we walked together".length);
   });
-  vi.mocked(call).mockResolvedValueOnce(true).mockReturnValueOnce(words);
-  fireEvent.click(screen.getByRole("button", { name: "Start dictation" }));
-  await waitFor(() => expect(capture).toHaveBeenCalled());
-  const input = vi.mocked(capture).mock.calls[0];
-  if (!input) throw new Error("Missing microphone session");
-  const [signal, push] = input;
-  for (let i = 0; i < 12; i++) push(new Int16Array(1024).fill(i < 3 ? 1000 : 0));
-  await waitFor(() => expect(call).toHaveBeenCalledTimes(2));
-  box.hidden = true;
-  await waitFor(() => expect(signal.aborted).toBe(true));
-  resolve("late");
-  await words;
-  expect(box.value).toBe("");
+
+  it("puts spaces only where they belong", () => {
+    expect(write("(", 1, 1, "like this").value).toBe("(like this");
+    expect(write("Yes", 3, 3, ", please").value).toBe("Yes, please");
+    expect(write("Look:\n", 6, 6, "a boat").value).toBe("Look:\na boat");
+    expect(write("今日は", 3, 3, "いい天気").value).toBe("今日はいい天気");
+  });
+
+  it("waits until nobody is typing", async () => {
+    vi.useFakeTimers();
+    const box = document.createElement("textarea");
+    const quiet = untilTypingStops(box, new AbortController().signal);
+    const done = vi.fn();
+    fireEvent.keyDown(box, { key: "g" });
+    void quiet().then(done);
+    await vi.advanceTimersByTimeAsync(400);
+    fireEvent.keyDown(box, { key: "a" });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(done).toHaveBeenCalled();
+  });
 });
 
-it("stops a stream that arrives after cancellation", async () => {
+describe("cutting sound into phrases", () => {
+  it("leaves silence out and cuts at pauses", () => {
+    const emit = vi.fn();
+    const sound = phrases(emit, vi.fn());
+    for (let i = 0; i < 100; i++) sound.push(QUIET);
+    sound.flush();
+    expect(emit).not.toHaveBeenCalled();
+    for (let i = 0; i < 24; i++) sound.push(i % 12 < 3 ? LOUD : QUIET);
+    expect(emit).toHaveBeenCalledTimes(2);
+  });
+
+  it("never lets a phrase grow past eight seconds", () => {
+    const emit = vi.fn();
+    const sound = phrases(emit, vi.fn());
+    for (let i = 0; i < 300; i++) sound.push(LOUD);
+    expect(emit).toHaveBeenCalledTimes(2);
+    for (const [audio] of emit.mock.calls) expect(audio.length).toBeLessThanOrEqual(129_024);
+  });
+});
+
+describe("the microphone in a message box", () => {
+  /** What the core answers. `text` may wait. */
+  let core: { model: boolean; seen: boolean; text: () => Promise<string> };
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false;
+    };
+    core = { model: true, seen: true, text: async () => "flowers" };
+    vi.mocked(call).mockImplementation((async (command: string) => {
+      if (command === "dictation_model") return core.model;
+      if (command === "frame_seen") return core.seen;
+      if (command === "dictation_text") return core.text();
+      return null;
+    }) as typeof call);
+  });
+  const sent = (command: string) =>
+    vi.mocked(call).mock.calls.filter(([name]) => (name as string) === command);
+
+  function mount() {
+    let box!: HTMLTextAreaElement;
+    const [message, setMessage] = createSignal("one");
+    render(() => (
+      <>
+        <div class="cv-box">
+          <textarea ref={box} />
+          <Microphone box={() => box} message={message} />
+        </div>
+        <ToastHost />
+      </>
+    ));
+    vi.spyOn(box, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    return { box, setMessage };
+  }
+  const button = () => screen.getByRole("button", { name: /Dictate|Stop dictation|last words/ });
+
+  async function start() {
+    const mounted = mount();
+    fireEvent.click(button());
+    await waitFor(() => expect(button().getAttribute("aria-label")).toBe("Stop dictation"));
+    const [signal, push, lost] = vi.mocked(capture).mock.calls[0] as Parameters<typeof capture>;
+    const say = () => {
+      for (let i = 0; i < 12; i++) push(i < 3 ? LOUD : QUIET);
+    };
+    return { ...mounted, signal, push, lost, say };
+  }
+
+  it("turns off on Escape and still writes the last words, without sending", async () => {
+    const { box, signal, push } = await start();
+    push(LOUD);
+    push(LOUD);
+    box.value = "garden";
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(signal.aborted).toBe(true);
+    await waitFor(() => expect(box.value).toBe("garden flowers"));
+    await waitFor(() => expect(button().getAttribute("aria-label")).toBe("Dictate"));
+    expect(new Set(vi.mocked(call).mock.calls.map(([name]) => name))).toEqual(
+      new Set(["dictation_model", "dictation_text"]),
+    );
+  });
+
+  it("keeps listening from one phrase to the next", async () => {
+    const { box, signal, say } = await start();
+    say();
+    await waitFor(() => expect(box.value).toBe("flowers"));
+    say();
+    await waitFor(() => expect(box.value).toBe("flowers flowers"));
+    expect(signal.aborted).toBe(false);
+  });
+
+  it("drops late words when the pane closes or another message is opened", async () => {
+    for (const leave of ["pane", "message"]) {
+      let answer!: (words: string) => void;
+      core.text = () => new Promise((done) => (answer = done));
+      const { box, setMessage, signal, say } = await start();
+      say();
+      await waitFor(() => expect(sent("dictation_text")).toHaveLength(1));
+      if (leave === "pane") box.hidden = true;
+      else setMessage("two");
+      await waitFor(() => expect(signal.aborted).toBe(true));
+      answer("late");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(box.value).toBe("");
+      cleanup();
+      vi.mocked(call).mockClear();
+      vi.mocked(capture).mockClear();
+    }
+  });
+
+  it("turns off when the window is minimized, and after two minutes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const first = await start();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(first.signal.aborted).toBe(false);
+    core.seen = false;
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(first.signal.aborted).toBe(true);
+    cleanup();
+    vi.mocked(capture).mockClear();
+    core.seen = true;
+    const second = await start();
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(second.signal.aborted).toBe(true);
+  });
+
+  it("says when nothing was heard", async () => {
+    await start();
+    fireEvent.click(button());
+    expect(await screen.findByText(/No speech was heard/)).toBeTruthy();
+  });
+
+  it("keeps what was said when the microphone is unplugged", async () => {
+    const { box, push, lost } = await start();
+    push(LOUD);
+    push(LOUD);
+    lost();
+    expect(await screen.findByText(/was disconnected/)).toBeTruthy();
+    await waitFor(() => expect(box.value).toBe("flowers"));
+  });
+
+  it.each([
+    ["NotFoundError", /No microphone found/],
+    ["NotAllowedError", /Privacy & security, then Microphone/],
+    ["NotReadableError", /Close other apps/],
+  ])("explains %s", async (name, words) => {
+    vi.mocked(capture).mockRejectedValue(new DOMException("", name));
+    mount();
+    fireEvent.click(button());
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(button().getAttribute("aria-label")).toBe("Dictate");
+  });
+
+  it("says why the model cannot be used", async () => {
+    core.text = () => Promise.reject(new AppError("invalid", "The speech model is damaged."));
+    const { signal, say } = await start();
+    say();
+    expect(await screen.findByText("The speech model is damaged.")).toBeTruthy();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("asks before it downloads, and calls the download off", async () => {
+    core.model = false;
+    mount();
+    fireEvent.click(button());
+    const yes = await screen.findByRole("button", { name: "Download" });
+    expect(screen.getByText(/60 MB, comes from Hugging Face/)).toBeTruthy();
+    expect(sent("dictation_download")).toHaveLength(0);
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.click(yes);
+    await waitFor(() => expect(sent("dictation_download")).toHaveLength(1));
+    cleanup();
+    expect(sent("dictation_cancel")[0]?.[1]).toEqual(sent("dictation_download")[0]?.[1]);
+  });
+});
+
+it("stops a microphone that opens after it was called off", async () => {
   const { capture: real } = await vi.importActual<typeof import("./audio")>("./audio");
   const stop = vi.fn();
-  const signal = new AbortController();
-  const devices = { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) };
-  const previous = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
-  Object.defineProperty(navigator, "mediaDevices", { value: devices, configurable: true });
-  try {
-    const done = real(signal.signal, vi.fn(), vi.fn());
-    signal.abort();
-    await done;
-    expect(stop).toHaveBeenCalledOnce();
-  } finally {
-    if (previous) Object.defineProperty(navigator, "mediaDevices", previous);
-    else Reflect.deleteProperty(navigator, "mediaDevices");
-  }
+  const session = new AbortController();
+  vi.stubGlobal("navigator", {
+    mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) },
+  });
+  const done = real(session.signal, vi.fn(), vi.fn());
+  session.abort();
+  await done;
+  vi.unstubAllGlobals();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("repairs saved choices", () => {
+  expect(normalizeDictation({ on: false, language: "fr" })).toEqual({ on: false, language: "fr" });
+  expect(normalizeDictation({ language: "xx" })).toEqual({ on: true, language: "auto" });
 });

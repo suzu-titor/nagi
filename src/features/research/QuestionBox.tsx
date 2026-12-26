@@ -1,10 +1,12 @@
 import { createEffect, createSignal, For, on, onMount, Show } from "solid-js";
+import { workspace } from "../../lib/app-state";
 import { AppError } from "../../lib/ipc";
 import { Button, Icon, openMenu } from "../../ui";
 import { chosenProvider, loadProviders, providers, unready, whyNot } from "../conversation";
 import { Chip, Detail, ExactText, exactText } from "../conversation/ContextList";
 import { ProviderPicker } from "../conversation/SendOptions";
-import { abandon, Microphone } from "../dictation/Microphone";
+import { Microphone } from "../dictation/Microphone";
+import { stop as stopDictation } from "../dictation/session";
 import "../conversation/conversation.css";
 import { begin, beginWith, needs, WAYS, wayOf } from "./begin";
 import { quoted } from "./collect";
@@ -72,7 +74,7 @@ export function QuestionBox() {
     !!using() && !blocked() && !busy() && !reading().length && question.text.trim() !== "";
   const ask = async () => {
     if (!ready()) return;
-    abandon(box);
+    stopDictation(box, "drop");
     setBusy(true);
     await begin();
     setBusy(false);
@@ -180,10 +182,12 @@ export function QuestionBox() {
           </button>
           <span class="rs-gap" />
           <ProviderPicker at={{ from: asDraft(), choose: chooseWho }} />
-          <Microphone box={() => box} />
-          <Button kind="primary" disabled={!ready()} onClick={() => void ask()}>
-            {question.web ? "Look it up" : "Ask"}
-          </Button>
+          <div class="cv-end">
+            <Microphone box={() => box} message={() => workspace()?.id} />
+            <Button kind="primary" disabled={!ready()} onClick={() => void ask()}>
+              {question.web ? "Look it up" : "Ask"}
+            </Button>
+          </div>
         </div>
       </div>
       <Show when={blocked() || message().said || question.text.trim() || question.chosen.length}>
