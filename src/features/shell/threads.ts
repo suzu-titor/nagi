@@ -116,6 +116,10 @@ export const PROVIDER: Record<AgentProvider["id"], string> = {
   grok: "Grok",
   kimi: "Kimi",
 };
+/** Conversations from another program can have answers from ones that Nagi cannot ask. */
+export const providerWord = (id: string): string =>
+  PROVIDER[id as AgentProvider["id"]] ??
+  `${id.slice(0, 1).toUpperCase()}${id.slice(1).replaceAll("_", " ")}`;
 
 /** Where conversations are from, and then what state they are in. One choice at a time. */
 export const FILTERS: { heading: string; options: { value: TalkFilter; label: string }[] }[] = [

@@ -5,6 +5,7 @@
  */
 
 import type { AppCommands, AppEvents } from "./commands/apps";
+import type { HandoffCommands } from "./commands/handoffs";
 import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
 import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
@@ -12,6 +13,7 @@ import type { SettingsCommands } from "./commands/settings";
 import type { SystemCommands, SystemEvents } from "./commands/system";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
+import type { UpdateCommands, UpdateEvents } from "./commands/update";
 import type { Ai } from "./prefs/ai";
 import type { Apps } from "./prefs/apps";
 import type { Frame } from "./prefs/frame";
@@ -110,6 +112,8 @@ export interface SessionState {
   drafts: Record<string, { text: string; baseHash: string }>;
   /** Null leaves the whole width to the conversation. */
   buildTool: BuildTool | null;
+  /** Set while browsing apart from any work. `from` is the project to go back to. */
+  youTime: { from: string | null } | null;
   panels: Record<Layout, PanelState>;
 }
 
@@ -184,6 +188,83 @@ export interface Notebook {
   favorite: boolean;
   createdAt: number;
   updatedAt: number;
+  /** What every page in it has a value for. */
+  fields: Field[];
+  arrangement: Arrangement;
+  /** The one that holds the page of each day. */
+  daily: boolean;
+}
+
+export interface Choice {
+  id: string;
+  name: string;
+  color: CoverColor;
+}
+
+export type FieldKind = "text" | "number" | "date" | "check" | "choice" | "choices";
+
+/** A property of a notebook's pages. */
+export interface Field {
+  id: string;
+  name: string;
+  kind: FieldKind;
+  options: Choice[];
+}
+
+/** An option is kept by its id, several as a list, and a day as `2026-12-26`. */
+export type PropValue = string | number | boolean | string[];
+export type Props = Record<string, PropValue>;
+
+/** How the pages of a notebook are shown when all of them are in sight. */
+export interface Arrangement {
+  view?: "table" | "board";
+  /** A field's id, "title" or "updated". */
+  sort?: string;
+  down?: boolean;
+  /** The field whose options are the columns of the board. */
+  group?: string;
+}
+
+/** A page without its text. */
+export interface PageCard {
+  id: string;
+  notebookId: string;
+  title: string;
+  position: number;
+  createdAt: number;
+  updatedAt: number;
+  tags: string[];
+  /** The pages its text points to. */
+  links: string[];
+  props: Props;
+  template: boolean;
+  /** The day a daily page is about. */
+  day: string | null;
+  /** Ticked tasks, and all of them. */
+  tasks: [number, number];
+}
+
+/** A place where another page speaks of this one. */
+export interface Mention {
+  noteId: string;
+  notebookId: string;
+  title: string;
+  passage: string;
+  /** False when the page only has the words, and no link. */
+  linked: boolean;
+  /** Where the words are in the page's text, and how they are written. */
+  at: number;
+  text: string;
+}
+
+/** What became of a folder of Markdown. */
+export interface Imported {
+  pages: number;
+  notebooks: number;
+  links: number;
+  files: number;
+  leftOut: string[];
+  notebookId: string | null;
 }
 
 /** The start of the page of a notebook that changed last, as Markdown. */
@@ -278,6 +359,8 @@ export interface Bookmark {
   workspaceId: string | null;
   url: string;
   title: string;
+  /** The folders it lies in, from the outside in. Empty outside any. */
+  folder: string[];
   createdAt: number;
 }
 
@@ -313,6 +396,8 @@ export interface Settings {
   /** Shortcuts the person changed, by command. Null takes the keys off it. */
   keys: Record<string, string | null>;
   customThemes: Theme[];
+  /** False only until the welcome of a first start is finished or skipped. */
+  welcomed: boolean;
 }
 
 export interface FileEntry {
@@ -521,6 +606,8 @@ export interface ThreadContent {
   thread: Thread;
   /** Set on a copy, while the conversation it was made from exists. */
   copiedFrom: { threadId: string; workspaceId: string; title: string } | null;
+  /** The program it was brought over from, such as "T3 Code". */
+  broughtFrom: string | null;
   draft: ThreadDraft;
   /** Oldest first. */
   runs: AgentRun[];
@@ -550,10 +637,12 @@ export interface AppErrorShape {
 /** Command name -> [arguments, result]. */
 export interface Commands
   extends AppCommands,
+    HandoffCommands,
     ResearchCommands,
     ThreadCommands,
     NewTabCommands,
     SystemCommands,
+    UpdateCommands,
     ThemeCommands,
     SettingsCommands,
     PageToolCommands {
@@ -592,6 +681,8 @@ export interface Commands
   bookmark_list: [{ workspaceId: string | null }, Bookmark[]];
   bookmark_add: [{ workspaceId: string | null; url: string; title: string }, Bookmark];
   bookmark_remove: [{ id: string }, null];
+  /** All of them or none. */
+  bookmark_remove_many: [{ ids: string[] }, null];
 
   /** Creates the native surface if needed, positions and shows it. */
   browser_show: [{ id: string; bounds: Bounds }, null];
@@ -705,6 +796,26 @@ export interface Commands
       sources: Writing["exportSources"];
     },
     number,
+  ];
+
+  /** Reads a folder of Markdown files. The folder stays as it is. */
+  note_import: [{ workspaceId: string; directory: string }, Imported];
+  /** Every page of a project, in the order of its notebook. */
+  note_cards: [{ workspaceId: string }, PageCard[]];
+  /** Links first, then pages that only have its name. */
+  note_mentions: [{ workspaceId: string; id: string }, Mention[]];
+  /** Null takes the value away. The text and its date stay as they are. */
+  note_set_prop: [
+    { workspaceId: string; id: string; fieldId: string; value: PropValue | null },
+    Props,
+  ];
+  note_set_template: [{ workspaceId: string; id: string; template: boolean }, null];
+  /** The page of a day. The title and text are for a day that has none yet. */
+  note_daily: [{ workspaceId: string; day: string; title: string; body: string }, Note];
+  notebook_set_fields: [{ workspaceId: string; id: string; fields: Field[] }, Notebook];
+  notebook_set_arrangement: [
+    { workspaceId: string; id: string; arrangement: Arrangement },
+    Notebook,
   ];
 
   file_list: [{ workspaceId: string; path: string }, FileEntry[]];
@@ -841,6 +952,7 @@ export interface Events
     ThreadEvents,
     NewTabEvents,
     SystemEvents,
+    UpdateEvents,
     PageToolEvents {
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;

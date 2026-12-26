@@ -655,7 +655,7 @@ const DOM_JS: &str = r#"
   };
 "#;
 
-fn with_dom(js: &str) -> String {
+pub(super) fn with_dom(js: &str) -> String {
     format!("(() => {{ {DOM_JS} return {js}; }})()")
 }
 
@@ -1707,7 +1707,7 @@ impl Drop for Peek<'_> {
 
 /// Whether the person lets Nagi read this address. The narrowest site they made
 /// a choice for decides, as in `accessFor` of the interface.
-fn reading_allowed(preferences: &Value, url: &str) -> bool {
+pub(super) fn reading_allowed(preferences: &Value, url: &str) -> bool {
     let host = Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(str::to_lowercase));
@@ -1774,6 +1774,26 @@ fn read_settled(w: &Webview, js: &str) -> Result<Value> {
     }
 }
 
+/// Whether a view shows a PDF, and what its script or the PDF's own parser says is in it.
+fn read_reply(w: &Webview, scope: ReadScope) -> Result<(bool, Result<Value>)> {
+    let frame = native::main_frame(w, READ_TIMEOUT)?;
+    let reply = match (frame.pdf, scope) {
+        (true, ReadScope::Selection) => Err(AppError::CannotRead(Unread::PdfSelection)),
+        (true, ReadScope::Page) => {
+            native::load_again(w, &frame, pdf::MAX_PDF_BYTES).and_then(pdf::parse)
+        }
+        (false, _) => {
+            let scope_json = serde_json::to_string(&scope)?;
+            read_settled(w, &with_dom(&format!("({READ_FN})({scope_json})")))
+        }
+    };
+    Ok((frame.pdf, reply))
+}
+pub(super) fn read_view(w: &Webview, scope: ReadScope) -> Result<(bool, Value)> {
+    let (pdf, reply) = read_reply(w, scope)?;
+    Ok((pdf, reply?))
+}
+
 fn read_once(
     app: &AppHandle,
     workspace_id: &str,
@@ -1826,18 +1846,7 @@ fn read_once(
         (before, w, peek)
     };
 
-    let frame = native::main_frame(&w, READ_TIMEOUT)?;
-    let reply = match (frame.pdf, scope) {
-        (true, ReadScope::Selection) => Err(AppError::CannotRead(Unread::PdfSelection)),
-        (true, ReadScope::Page) => {
-            native::load_again(&w, &frame, pdf::MAX_PDF_BYTES).and_then(pdf::parse)
-        }
-        (false, _) => {
-            let scope_json = serde_json::to_string(&scope)?;
-            let js = with_dom(&format!("({READ_FN})({scope_json})"));
-            read_settled(&w, &js)
-        }
-    };
+    let (pdf, reply) = read_reply(&w, scope)?;
 
     let after_live_url = w.url().ok().map(|u| u.to_string());
     let (after, active_ws, title, has_error) = {
@@ -1869,7 +1878,7 @@ fn read_once(
     let clean_url =
         crate::notes::clean_source_url(&before.url).map_err(|_| AppError::Unreadable)?;
     let title = match title.trim() {
-        "" if frame.pdf => file_name(&clean_url),
+        "" if pdf => file_name(&clean_url),
         _ => title.chars().take(MAX_TITLE_CHARS).collect(),
     };
     let source = NoteSource {
@@ -1881,7 +1890,7 @@ fn read_once(
 }
 
 /// What a file without a title is called.
-fn file_name(url: &str) -> String {
+pub(super) fn file_name(url: &str) -> String {
     let url = Url::parse(url).ok();
     let last = url
         .as_ref()

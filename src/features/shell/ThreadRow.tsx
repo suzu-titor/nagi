@@ -6,7 +6,7 @@ import { layoutOf } from "./layouts";
 import { ProjectTile } from "./ProjectTile";
 import { RenameField } from "./RenameField";
 import { StateGlyph } from "./StateGlyph";
-import { ago, PROVIDER, STATE_WORD, type ThreadState } from "./threads";
+import { ago, providerWord, STATE_WORD, type ThreadState } from "./threads";
 
 /** What has to be read, not only seen as a sign at the edge. */
 const SAID: ThreadState[] = [
@@ -71,7 +71,7 @@ export function ThreadRow(props: {
       word(),
       t().unread ? "Not read yet" : null,
       t().pinned ? "Favorite" : null,
-      t().provider ? PROVIDER[t().provider as AgentProvider["id"]] : null,
+      t().provider ? providerWord(t().provider as string) : null,
       t().provider ? modelName(t().provider as AgentProvider["id"], t().model) : null,
       t().branch ? `Branch ${t().branch}` : null,
       t().helpers ? helpersWord(t().helpers) : null,
@@ -136,7 +136,7 @@ export function ThreadRow(props: {
                   {(provider) => (
                     <span class="bw-who">
                       <ProviderMark id={provider()} />
-                      <span>{modelName(provider(), t().model) ?? PROVIDER[provider()]}</span>
+                      <span>{modelName(provider(), t().model) ?? providerWord(provider())}</span>
                     </span>
                   )}
                 </Show>

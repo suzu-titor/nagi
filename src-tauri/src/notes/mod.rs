@@ -2,11 +2,15 @@
 //! can never read, change or delete another's notes.
 pub mod covers;
 mod export;
+mod import;
+mod linked;
 mod previews;
 mod url;
 
 pub(crate) use covers::sweep;
 pub use export::ExportSources;
+pub use import::*;
+pub use linked::*;
 pub use previews::*;
 pub use url::{clean_kept_url, clean_source_url, drop_secrets};
 
@@ -65,7 +69,7 @@ pub struct PageSource {
     pub excerpt: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Notebook {
     pub id: String,
@@ -80,6 +84,12 @@ pub struct Notebook {
     pub favorite: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// What every page in it has a value for.
+    pub fields: Vec<Field>,
+    /// How its pages are shown. Only the interface reads it.
+    pub arrangement: serde_json::Value,
+    /// The one that holds the page of each day.
+    pub daily: bool,
 }
 
 /// What a cover is made of, apart from its picture.
@@ -227,13 +237,16 @@ fn read_notebook(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notebook> {
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
         favorite: row.get(10)?,
+        fields: serde_json::from_str(&row.get::<_, String>(11)?).unwrap_or_default(),
+        arrangement: object(&row.get::<_, String>(12)?),
+        daily: row.get(13)?,
     })
 }
 
 const NOTEBOOK_SELECT: &str =
     "SELECT n.id, n.workspace_id, n.title, n.color, n.symbol, n.texture, n.picture,
         (SELECT COUNT(*) FROM notes p WHERE p.notebook_id = n.id AND p.deleted_at IS NULL),
-        n.created_at, n.updated_at, n.favorite
+        n.created_at, n.updated_at, n.favorite, n.fields, n.arrangement, n.daily
      FROM notebooks n";
 
 pub(crate) fn load_notebook(
@@ -664,6 +677,9 @@ pub(crate) fn insert_notebook(
         favorite: false,
         created_at: now,
         updated_at: now,
+        fields: Vec::new(),
+        arrangement: serde_json::json!({}),
+        daily: false,
     };
     conn.execute(
         "INSERT INTO notebooks (id, workspace_id, title, color, symbol, texture, created_at, updated_at)
@@ -1272,13 +1288,13 @@ pub fn export(
         .map(|(note, path)| (note.id.clone(), slash_path(path, &dir)))
         .collect();
 
+    let values = front_matter(&store.conn(), workspace_id)?;
     let mut written = 0;
     for (note, path) in planned {
         let self_path = slash_path(&path, &dir);
-        write_new_file(
-            &path,
-            &export_markdown(&note, &file_of, &self_path, sources),
-        )?;
+        let text = export_markdown(&note, &file_of, &self_path, sources);
+        let front = values.get(&note.id).map_or("", String::as_str);
+        write_new_file(&path, &format!("{front}{text}"))?;
         written += 1;
     }
     Ok(written)
@@ -1436,6 +1452,8 @@ pub fn note_export(
     )
 }
 
+#[cfg(test)]
+mod linked_tests;
 #[cfg(test)]
 mod tests;
 

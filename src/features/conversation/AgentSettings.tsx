@@ -2,7 +2,7 @@ import { createSignal, For, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { AgentProvider, RunMode } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
-import { AI, type Ai } from "../../lib/prefs/ai";
+import { AI, type Ai, MOST_BUILDS, MOST_HELPERS } from "../../lib/prefs/ai";
 import { Button } from "../../ui";
 import { Choice, Group, Row, Toggle } from "../settings/parts";
 import { saveSection } from "../shell/data";
@@ -18,7 +18,8 @@ const DAYS = [
   [14, "After 2 weeks"],
   [30, "After a month"],
 ] as const;
-const counts = [1, 2, 3, 4].map((value) => ({ value, label: String(value) }));
+const upTo = (most: number) =>
+  Array.from({ length: most }, (_, i) => ({ value: i + 1, label: String(i + 1) }));
 
 /** A provider and its model are one choice, because a model belongs to one provider. */
 const key = (provider: string | null, model: string | null) =>
@@ -167,7 +168,7 @@ export function AgentSettings() {
           note="More wait for a free place."
           also="parallel limit"
           value={ai().builds}
-          options={counts}
+          options={upTo(MOST_BUILDS)}
           set={(builds) => save({ builds })}
         />
         <Toggle
@@ -182,7 +183,7 @@ export function AgentSettings() {
             label="Helpers at once"
             also="parallel limit delegation"
             value={ai().helpersAtOnce}
-            options={counts}
+            options={upTo(MOST_HELPERS)}
             set={(helpersAtOnce) => save({ helpersAtOnce })}
           />
         </Show>

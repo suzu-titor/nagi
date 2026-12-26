@@ -3,6 +3,7 @@ import "./shell.css";
 import "./build-shell.css";
 import "./arrangement.css";
 import "./frame.css";
+import "./you-time.css";
 
 export { CaptionButtons } from "./CaptionButtons";
 export {
@@ -30,3 +31,4 @@ export type {
 } from "./types";
 export { focusedTabId, showNotebook, showPanel } from "./view";
 export { useWindowFrame } from "./window-frame";
+export { endYouTime } from "./you-time";

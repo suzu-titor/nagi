@@ -123,6 +123,16 @@ export async function connect(folder) {
   );
 }
 
+/** Whether a browser is there to be connected to. */
+async function answers(folder) {
+  const file = join(folder, "EBWebView", "DevToolsActivePort");
+  if (!existsSync(file)) return false;
+  const [port] = readFileSync(file, "utf8").split("\n");
+  return fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2_000) })
+    .then((response) => response.ok)
+    .catch(() => false);
+}
+
 /** WebView2 holds a lock on its folder until its last process has gone. */
 function released(data) {
   return ["ui", "pages"].every((profile) => {
@@ -143,6 +153,7 @@ function released(data) {
  * @param options.env     further variables, inherited by the app's children
  * @param options.online  lets pages reach the internet
  * @param options.browser further WebView2 switches, such as a forced scale
+ * @param options.welcome leaves the welcome of a first start on screen
  */
 export async function launch({
   data,
@@ -152,6 +163,7 @@ export async function launch({
   env = {},
   online = false,
   browser = "",
+  welcome = false,
 }) {
   // Lets whoever shares this computer hold launches back, for example while
   // performance is being measured.
@@ -207,11 +219,17 @@ export async function launch({
     ui.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     ui.on("pageerror", (e) => errors.push(String(e)));
     await ui.waitForSelector(".gr, .sh, .user-chooser", { timeout: 45_000 });
+    if (!welcome && (await ui.locator(".wl").count())) {
+      await ui.getByRole("button", { name: "Skip setup", exact: true }).click();
+      await ui.waitForSelector(".gr:not(.wl)");
+    }
 
     let pageBrowser;
     const pages = async () => {
-      // Closing the last page ends its browser, and the next page starts another.
+      // Closing the last page ends its browser, and the next page starts another. Between
+      // the two there are none.
       if (!pageBrowser?.isConnected()) {
+        if (pageBrowser && !(await answers(join(data, "pages")))) return [];
         pageBrowser = await connect(join(data, "pages"));
         browsers.push(pageBrowser);
       }

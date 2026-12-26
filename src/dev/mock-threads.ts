@@ -15,6 +15,7 @@ import type {
   ThreadDraft,
   ThreadSummary,
 } from "../lib/contracts";
+import { PLAN, REPORT } from "./mock-handoffs";
 import { asContext, capture } from "./mock-pages";
 import { type Handlers, HOUR, id, missing, now, start } from "./mock-tools";
 
@@ -71,6 +72,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     marks: Marks;
     branch: string | null;
     copiedFrom: ThreadContent["copiedFrom"];
+    broughtFrom: string | null;
   }[] = [];
   const looks: ProjectLook[] = workspaces.map((workspaceId, i) => ({
     ...{ workspaceId, branch: ["main", "dimmer", "main", null][i] ?? null },
@@ -98,6 +100,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     };
     const entry = {
       ...{ thread, draft: emptyDraft(), runs: [] as AgentRun[], branch: null as string | null },
+      broughtFrom: null as string | null,
       copiedFrom: null as ThreadContent["copiedFrom"],
       marks: { pinned: false, settled: false, archived: false, unread: false, asks: false },
     };
@@ -502,18 +505,23 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       if (mode === "ask") {
         return "Answer from the attached sources and cite them. You have no tools. (Mock text.)";
       }
-      return helpers ? "You can hand tasks to up to two helpers at a time. (Mock text.)" : "";
+      return helpers ? "You can hand tasks to up to five helpers at a time. (Mock text.)" : "";
     },
     run_prompt: ({ runId }) => prompts.get(runId) ?? missing(),
     ask_start: ({ target, ...args }) => {
       const r = begin(args, { mode: "ask", target });
       const label = args.context.find((c) => c.kind === "page" || c.kind === "selection");
       const cite = label && "label" in label ? ` [${label.label}.p${label.blocks.length}]` : "";
+      const looking = args.prompt.includes("only plan the searches")
+        ? PLAN
+        : args.prompt.includes("Nagi searched the web and read") &&
+          REPORT.replace(/S1/g, label && "label" in label ? label.label : "S1");
       play(
         r,
-        target?.action === "brief"
-          ? "**Goal**\nShow the right high water when it falls on midnight.\n\n**What should change**\nCheck the last minute of the day as well as the first.\n\n**Constraints**\nKeep the public functions as they are.\n\n**How to check it**\nA station whose tide turns at midnight lists that time."
-          : `The table only adds up the waves, so the plan should say what it leaves out${cite}. A made-up station that turns at midnight is the case most likely to go wrong, so test that one first.\n\nEverything else in the plan still holds.`,
+        looking ||
+          (target?.action === "brief"
+            ? "**Goal**\nShow the right high water when it falls on midnight.\n\n**What should change**\nCheck the last minute of the day as well as the first.\n\n**Constraints**\nKeep the public functions as they are.\n\n**How to check it**\nA station whose tide turns at midnight lists that time."
+            : `The table only adds up the waves, so the plan should say what it leaves out${cite}. A made-up station that turns at midnight is the case most likely to go wrong, so test that one first.\n\nEverything else in the plan still holds.`),
       );
       changed(args.threadId);
       return r.id;

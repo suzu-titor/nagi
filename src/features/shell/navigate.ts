@@ -16,7 +16,8 @@ import {
 
 /** Each layout has a conversation of its own, which comes back with it. */
 export function goToLayout(layout: Layout): void {
-  setSession("layout", layout);
+  // Research and Build are work, so going there ends You Time.
+  setSession(layout === "browse" ? { layout } : { layout, youTime: null });
   setNarrowPane("document");
   saveSession();
 }

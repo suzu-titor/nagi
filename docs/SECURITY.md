@@ -29,6 +29,14 @@ agent. This page says what keeps them apart, and what does not.
   will be sent when it matters. It removes credentials and known secret parameters from the address,
   and wraps attached text in `NAGI_UNTRUSTED_REFERENCE` fences. Reading a page
   does not send it anywhere.
+- **Looking things up is done by Nagi, without your sign-ins.** When you start a research
+  that searches the web, an assistant without tools suggests the searches, and Nagi sends
+  those words to the search engine you chose in Settings, or to DuckDuckGo when that one
+  shows nothing. You see each search. Nagi then opens the pages it found in private views
+  that have no cookies and no sign-ins and refuse local addresses, and sends their text
+  to the assistant you chose. The assistant is told to leave private details out of the
+  searches, but it is a model and can get that wrong, so do not start a research from a
+  page or conversation whose subject has to stay with you. Sites you turned off are not read.
 - **PDFs are parsed apart.** A second copy of Nagi with no window, no data and a
   limit on time and memory reads the file, so a broken one cannot take Nagi down.
   That copy still runs with your own rights.
@@ -94,6 +102,26 @@ agent. This page says what keeps them apart, and what does not.
   MIT stubs. Brave's `adblock-resources` files are not fetched yet. Sign-in
   pages of Google, Microsoft and Apple, and payment pages of PayPal and
   Stripe, stay open.
+- **New versions come from GitHub and carry Nagi's signature.** Once a day, or
+  when you choose Check now, Nagi asks `github.com` for the file that names the
+  newest release (`update.rs`). GitHub sees your address and that Nagi asked,
+  and nothing about your work. Nothing is downloaded until you choose to
+  update. The installer runs only if it is signed with Nagi's own key for
+  exactly the version it claims to be, so neither a changed file nor an old one
+  under a new number is accepted. You can turn the daily question off.
+- **Bringing things over stays on the computer.** When you choose it, Nagi reads the
+  bookmarks and history of the browsers you ticked, from copies of their files that
+  it deletes again. It does not read their passwords, cookies or open tabs, and
+  nothing of it is sent anywhere. From T3 Code it reads the projects, threads and
+  messages, in a database that it opens for reading only, and never the tables or
+  files with logins, keys and sessions. No agent starts, and a folder that comes
+  along as a project may not run code until you allow it.
+- **A password manager comes from the Chrome Web Store, and only the one you
+  choose.** Nagi asks `clients2.google.com` for Bitwarden, 1Password or Proton Pass,
+  and once a day whether there is a newer one. Google sees your address and which one it is.
+  The package must carry the signature of that very extension, or it is thrown away.
+  The extension then runs in the pages you open with the rights it has in any other
+  browser, and talks to its own maker. It cannot reach Nagi's commands or your projects.
 - **Weather and the start screen's sky** ask Open-Meteo only when you choose a
   place: place search sends the name you type, and the forecast request sends
   those coordinates, your chosen units, `timezone=auto`, and requests current
@@ -103,6 +131,9 @@ agent. This page says what keeps them apart, and what does not.
 
 ## What Nagi does not protect against
 
+- Nagi does not ask Microsoft SmartScreen about the pages you open, so it has no
+  warning page for known phishing sites. The filter lists block some harmful
+  addresses, not all. Check the address before you type a password.
 - A trusted project's code, terminal and preview command run as you, with your
   permissions. Trust is not a sandbox.
 - If you allow a Claude Code command, it runs as you and can reach outside the

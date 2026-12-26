@@ -3,6 +3,8 @@
  * as in `../contracts.ts`, which includes these.
  */
 
+import type { Keeper } from "../prefs/use";
+
 // --- The window (J) ---
 
 /** A part of the window's caption that Windows hit tests, over what the interface paints. */
@@ -145,6 +147,61 @@ export interface DefaultBrowserStatus {
   httpsDefault: boolean;
 }
 
+/** One profile of another browser on this computer. */
+export interface BringSource {
+  id: string;
+  browser: string;
+  /** The profile's name, when that browser has more than one in use. */
+  profile: string | null;
+  bookmarks: number;
+  /** The browser's own icon, as a picture address. */
+  icon: string | null;
+}
+
+export interface Brought {
+  bookmarks: number;
+  /** Bookmarks that were in Nagi already. */
+  known: number;
+  visits: number;
+}
+
+/** A project in T3 Code, with the threads that can be brought over. */
+export interface T3Project {
+  id: string;
+  name: string;
+  folder: string;
+  /** Its folder is still there. Without it the threads have no project to go to. */
+  here: boolean;
+  /** Newest first. */
+  threads: {
+    id: string;
+    title: string;
+    updatedAt: number;
+    /** How many the person wrote. */
+    messages: number;
+    /** In Nagi already. */
+    brought: boolean;
+  }[];
+}
+export interface T3Brought {
+  threads: number;
+  /** Of those, the ones that were settled there and so are here. */
+  settled: number;
+  /** In Nagi already. */
+  known: number;
+  /** Gone from T3 Code since, or their folder is. */
+  missed: number;
+  /** So long that only the newest part came. */
+  shortened: number;
+}
+
+export type PasswordsStatus = { keeper: Keeper } & (
+  | { stage: "idle" }
+  | { stage: "fetching"; percent: number }
+  | { stage: "here"; version: string }
+  | { stage: "failed"; why: string }
+);
+
 export interface SystemCommands {
   // --- The window (J) ---
   /** The size of one caption button on screen, in physical pixels. */
@@ -218,6 +275,25 @@ export interface SystemCommands {
   shield_set_site: [{ origin: string; on: boolean }, ShieldStatus];
   shield_set_custom: [{ text: string }, ShieldStatus];
   shield_update: [undefined, ShieldStatus];
+
+  /** Other browsers here that have bookmarks or history. Only reads. */
+  bring_sources: [undefined, BringSource[]];
+  bring_take: [{ sources: string[]; what: { bookmarks: boolean; history: boolean } }, Brought];
+  /** Asks for a file of bookmarks. Null when none was picked. */
+  bring_file: [undefined, Brought | null];
+  /** Whether T3 Code was ever used here. */
+  bring_t3_here: [undefined, boolean];
+  /** Its projects and threads. Only reads. */
+  bring_t3_look: [undefined, T3Project[]];
+  bring_t3_take: [{ threads: string[] }, T3Brought];
+
+  passwords_status: [undefined, PasswordsStatus];
+  /** Tries the download of the chosen manager again. */
+  passwords_retry: [undefined, PasswordsStatus];
+  /** Opens the chosen manager's own window. */
+  passwords_open: [undefined, null];
+  /** Deletes every password saved in Nagi's own store. */
+  passwords_forget: [undefined, null];
 }
 
 export interface SystemEvents {
@@ -239,4 +315,5 @@ export interface SystemEvents {
   "shield:page": PageShield;
   "shield:ready": null;
   "shield:changed": ShieldStatus;
+  "passwords:changed": PasswordsStatus;
 }

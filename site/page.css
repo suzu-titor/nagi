@@ -1,0 +1,630 @@
+@font-face {
+  font-family: Newsreader;
+  src: url("@fontsource-variable/newsreader/files/newsreader-latin-standard-normal.woff2")
+    format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url("@fontsource-variable/inter/files/inter-latin-standard-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --ink: #141413;
+  --button: #1f1f1e;
+  --on-button: #f7f6f3;
+  --field: rgb(255 255 255 / 0.62);
+  --edge: max(24px, calc((100vw - 1328px) / 2));
+  --calm: cubic-bezier(0.22, 0.8, 0.24, 1);
+  color: var(--ink);
+  background: #b8c4e2;
+  font:
+    400 17px / 1.6 Inter,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  font-optical-sizing: auto;
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+:root[data-tone="dark"] {
+  --button: #ecebe7;
+  --on-button: #1f1f1e;
+  --field: rgb(255 255 255 / 0.14);
+  background: #0b1326;
+}
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  overflow-x: clip;
+  transition: color 0.5s ease;
+}
+h1,
+h2,
+p,
+dl,
+dd {
+  margin: 0;
+}
+h1,
+h2 {
+  font-family: Newsreader, Georgia, serif;
+  font-weight: 400;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(66px, 9.4vw, 138px);
+  line-height: 0.96;
+  letter-spacing: -0.032em;
+}
+h2 {
+  font-size: clamp(36px, 4.4vw, 60px);
+  line-height: 1.06;
+  letter-spacing: -0.022em;
+}
+p {
+  max-width: 34em;
+  text-wrap: pretty;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.22em;
+  text-decoration-thickness: 1px;
+}
+:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.kept {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.skip {
+  position: absolute;
+  z-index: 5;
+  left: 16px;
+  top: -80px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--button);
+  color: var(--on-button);
+}
+.skip:focus {
+  top: 16px;
+}
+
+/* The sky and the sea ------------------------------------------------ */
+.sky {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  /* A phone's address bar comes and goes. The sky does not jump with it. */
+  height: 100lvh;
+}
+.sky canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The top ------------------------------------------------------------- */
+.top {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 26px var(--edge);
+}
+.mark svg {
+  display: block;
+  width: 78px;
+  height: 42px;
+  fill: currentColor;
+}
+.mark {
+  border-radius: 6px;
+}
+.top nav,
+footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  font-size: 15px;
+}
+.top nav a,
+footer nav a {
+  padding: 6px 0;
+  text-decoration: none;
+  border-radius: 4px;
+}
+.top nav a:hover,
+footer nav a:hover {
+  text-decoration: underline;
+}
+
+/* Buttons ------------------------------------------------------------- */
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.act {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--field);
+  color: inherit;
+  font:
+    550 16px / 1 Inter,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.006em;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    transform 0.25s var(--calm),
+    background-color 0.5s ease,
+    color 0.5s ease;
+}
+.act.main {
+  background: var(--button);
+  color: var(--on-button);
+}
+.act:hover {
+  transform: translateY(-1px);
+}
+.act:active {
+  transform: scale(0.98);
+}
+.act svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Dawn ---------------------------------------------------------------- */
+.hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  min-height: 100svh;
+  padding: 120px var(--edge) calc(20svh + 44px);
+}
+.hero h1 {
+  max-width: 7.2em;
+  margin-left: -0.04em;
+}
+.lead {
+  max-width: 31em;
+  margin: 26px 0 30px;
+  font-size: 19px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero > * {
+    animation: settle 1.5s var(--calm) backwards;
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* A window of Nagi ---------------------------------------------------- */
+.window {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1582 / 991;
+  border-radius: 14px;
+  background: #e4e4e2;
+  box-shadow:
+    0 0 0 0.5px rgb(24 24 24 / 0.22),
+    0 2px 6px rgb(18 24 48 / 0.1),
+    0 28px 70px -12px rgb(18 24 48 / 0.34);
+}
+.window img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+}
+
+/* The working day ----------------------------------------------------- */
+.stage {
+  position: relative;
+  height: 400svh;
+}
+.stop {
+  position: absolute;
+  top: 0;
+}
+#research {
+  top: calc((100% - 100svh) / 2);
+}
+#build {
+  top: calc(100% - 100svh);
+}
+.held {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(300px, 4fr) 9fr;
+  align-items: center;
+  gap: clamp(28px, 4vw, 64px);
+  min-height: 100svh;
+  padding: 40px var(--edge);
+}
+.held .window {
+  width: min(100%, calc((100svh - 120px) * 1.596));
+  justify-self: end;
+}
+.modes {
+  --thumb: 0%;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: max-content;
+  padding: 4px;
+  border-radius: 24px;
+  background: #2b2b2a;
+  color: #dddbd6;
+  font:
+    550 15px / 40px Inter,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+.modes::before {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc((100% - 8px) / 3);
+  border-radius: 20px;
+  background: #545351;
+  transition: transform 0.5s var(--calm);
+}
+.modes[data-at="1"]::before {
+  transform: translateX(100%);
+}
+.modes[data-at="2"]::before {
+  transform: translateX(200%);
+}
+.modes a {
+  position: relative;
+  min-width: 96px;
+  padding: 0 14px;
+  border-radius: 20px;
+  text-align: center;
+  text-decoration: none;
+}
+.modes a[aria-current],
+.modes a:hover {
+  color: #fff;
+}
+.words {
+  display: grid;
+  margin-top: 34px;
+}
+.words article {
+  grid-area: 1 / 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+.words article[data-on] {
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 0.12s;
+}
+.words h2 {
+  font-size: clamp(34px, 3.4vw, 50px);
+}
+.words p {
+  margin-top: 18px;
+}
+.shots img {
+  opacity: 0;
+  transition:
+    opacity 0.45s ease,
+    transform 0.7s var(--calm);
+}
+.shots img[data-on] {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shots img {
+    transform: translateY(28px);
+  }
+  .shots img[data-on] ~ img {
+    transform: translateY(28px);
+  }
+  .shots img:has(~ img[data-on]) {
+    transform: translateY(-16px);
+  }
+}
+
+/* What stays and what leaves ------------------------------------------ */
+.yours {
+  display: grid;
+  align-items: center;
+  min-height: 118svh;
+  padding: 14svh var(--edge);
+}
+.paper {
+  display: grid;
+  grid-template-columns: 5fr 6fr;
+  gap: clamp(36px, 6vw, 96px);
+  padding: clamp(28px, 5vw, 72px);
+  border-radius: 24px;
+  background: #fafaf9;
+  color: #181818;
+}
+.paper p {
+  margin-top: 20px;
+}
+dl > div {
+  padding: 18px 0;
+  border-top: 1px solid rgb(24 24 24 / 0.12);
+}
+dl > div:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+dl > div:last-child {
+  padding-bottom: 0;
+}
+dt {
+  font-weight: 600;
+}
+dd {
+  color: #444443;
+}
+
+/* The evening --------------------------------------------------------- */
+.rest {
+  display: grid;
+  grid-template-columns: minmax(300px, 4fr) 8fr;
+  align-items: center;
+  gap: clamp(28px, 4vw, 64px);
+  min-height: 125svh;
+  padding: 12svh var(--edge);
+}
+.rest p {
+  margin: 20px 0 28px;
+}
+.swap img {
+  transition: transform 1s var(--calm);
+}
+.swap img:last-child {
+  transform: translateY(100%);
+}
+.swap[data-on] img:last-child {
+  transform: none;
+}
+.swap[data-on] img:first-child {
+  transform: scale(0.965);
+}
+
+/* Night --------------------------------------------------------------- */
+.weather {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 120svh;
+  padding: 14svh var(--edge);
+}
+.weather h2,
+.end h2 {
+  max-width: 11em;
+}
+.weather p {
+  margin: 22px 0 34px;
+}
+fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: fit-content;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 0;
+  font-weight: 550;
+}
+fieldset label {
+  position: relative;
+  cursor: pointer;
+}
+fieldset input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+fieldset span {
+  display: block;
+  min-width: 84px;
+  padding: 0 20px;
+  border-radius: 14px;
+  background: var(--field);
+  font:
+    550 16px / 48px Inter,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  text-align: center;
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
+}
+fieldset input:checked + span {
+  background: var(--button);
+  color: var(--on-button);
+}
+fieldset input:focus-visible + span {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+/* Still ---------------------------------------------------------------- */
+.end {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  min-height: 100svh;
+  padding: 120px var(--edge) calc(30svh + 40px);
+}
+.end p {
+  margin: 20px 0 28px;
+}
+.end [lang="ja"] {
+  font-family: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif;
+}
+.end .small {
+  max-width: 44em;
+  margin: 24px 0 0;
+  font-size: 15px;
+}
+footer {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 40px;
+  margin-top: -104px;
+  padding: 0 var(--edge) 32px;
+  font-size: 15px;
+}
+
+@media (max-width: 960px) {
+  .held {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: start;
+    gap: 28px;
+    height: 100svh;
+    padding: 28px 24px 24px;
+  }
+  .held .window {
+    width: auto;
+    height: 100%;
+    max-height: 62vw;
+    min-height: 240px;
+    justify-self: stretch;
+    aspect-ratio: auto;
+  }
+  .words {
+    margin-top: 24px;
+  }
+  .modes a {
+    min-width: 88px;
+  }
+  .paper,
+  .rest {
+    grid-template-columns: 1fr;
+  }
+  .rest {
+    align-content: center;
+  }
+}
+@media (max-width: 720px) {
+  :root {
+    --edge: 24px;
+    font-size: 16.5px;
+  }
+  .top {
+    padding-block: 18px;
+  }
+  .top nav {
+    gap: 20px;
+  }
+  .top nav a:first-child {
+    display: none;
+  }
+  .hero {
+    justify-content: flex-start;
+    padding-top: 128px;
+  }
+  .lead {
+    font-size: 17px;
+  }
+  .held .window {
+    max-height: none;
+  }
+  .held .window img {
+    object-position: 24% top;
+  }
+  .yours {
+    padding-inline: 12px;
+  }
+  .end {
+    padding: 150px 24px calc(22svh + 36px);
+  }
+  fieldset {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  legend {
+    grid-column: 1 / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    scroll-behavior: auto;
+  }
+  .modes::before,
+  .swap img,
+  .act {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .sky {
+    display: none;
+  }
+}

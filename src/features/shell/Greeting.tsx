@@ -3,25 +3,18 @@ import { saveSession, setSession, setWorkspaces, workspaces } from "../../lib/ap
 import type { Bookmark, Note, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu, showToast } from "../../ui";
-import { Offer, Sky, Sprig, useSky } from "../sky";
-import { setOverSky } from "../themes/appearance";
+import { Offer, Sky, Sprig, underSky, useSky, wearSky } from "../sky";
 import { UserMark } from "../users/Users";
 import { Wordmark } from "./Brand";
 import { FullscreenNotice } from "./CaptionButtons";
 import { attempt, createSample, pickFolder, setTrusted } from "./data";
 import { SiteMark } from "./SiteDialog";
-import { siteName, when } from "./sites";
+import { hello, siteName, when } from "./sites";
 import type { ShellActions } from "./types";
 
 const PROJECTS = 6;
 const RECENT_FOR_NOTES = 3;
 const LINES = 4;
-
-function hello(hour: number): string {
-  if (hour >= 5 && hour < 12) return "Good morning";
-  if (hour >= 12 && hour < 18) return "Good afternoon";
-  return "Good evening";
-}
 
 export function Greeting(props: {
   actions: Pick<ShellActions, "openWorkspace" | "newTab">;
@@ -137,11 +130,7 @@ export function Greeting(props: {
 
   const live = useSky(() => true);
   const sky = () => (live.shown() ? live.paint() : null);
-  createEffect(() => {
-    const now = sky();
-    setOverSky(now && { bar: now.sky[0], ink: now.ink, tone: now.tone });
-  });
-  onCleanup(() => setOverSky(null));
+  wearSky(live);
   let screen!: HTMLElement;
   let words!: HTMLDivElement;
   /** Where the words lie on the sky, which has its own corner at the top left of the screen. */
@@ -158,19 +147,7 @@ export function Greeting(props: {
       class="gr"
       data-first={first() ? "" : undefined}
       data-sky={sky()?.tone}
-      style={
-        sky()
-          ? {
-              ...Object.fromEntries(
-                Object.entries(live.vars() ?? {}).map(([name, value]) => [`--${name}`, value]),
-              ),
-              "--ink": sky()?.ink,
-              "--page": sky()?.page,
-              "--page-field": sky()?.field,
-              "color-scheme": live.worn().base,
-            }
-          : undefined
-      }
+      style={underSky(live)}
     >
       {/* The window is dragged by its top edge; the sky runs up under it. */}
       <div class="gr-drag" aria-hidden="true" />

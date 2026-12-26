@@ -35,7 +35,12 @@
   --before: 9px;
   /* 24px into the sheet, less the bar's own gap and the name's padding. */
   flex: 0 1000 max(0px, calc(var(--sheet) + 24px - 6px - 8px - var(--before)));
+  display: flex;
   min-width: 0;
+}
+/* Over the list, where no notice covers it. */
+.bw-lead:has(.yt-button) {
+  min-width: max-content;
 }
 .bw-head > .ui-icon-button + .bw-lead {
   --before: calc(9px + var(--control) + 8px);

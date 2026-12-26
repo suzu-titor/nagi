@@ -11,13 +11,17 @@ import {
   stopReveal,
 } from "../conversation";
 import { isSafeOpenUrl, MarkdownText } from "../markdown";
+import { AllPages } from "./all/AllPages";
 import { adoptRuns, meetProviders, openAsks, recipient, startAsk } from "./asks";
 import { Contents, dragPage } from "./Contents";
 import { lookup, numbered } from "./cite";
+import { Links } from "./Links";
 import { MiniCover } from "./library";
 import { MAX_TITLE_CHARS } from "./limits";
+import { ALL_PAGES } from "./linked";
 import { pageMenu } from "./page-menu";
 import { createPage, editPage, loadedNotebook, nameOf, openPage, pages, tell } from "./pages";
+import { PageProps } from "./props/PageProps";
 import { SaveState } from "./SaveState";
 import { type Showing, SourceList } from "./SourceList";
 import { findWaitingReplies } from "./waiting";
@@ -137,7 +141,16 @@ export function PageView(props: PageViewProps) {
         fallback={
           <div class="nb-page">
             <Head />
-            <Show when={loadedNotebook() === props.book.id && pages.length === 0}>
+            <Show when={props.noteId === ALL_PAGES && loadedNotebook() === props.book.id}>
+              <AllPages book={props.book} onOpen={open} />
+            </Show>
+            <Show
+              when={
+                props.noteId !== ALL_PAGES &&
+                loadedNotebook() === props.book.id &&
+                pages.length === 0
+              }
+            >
               <div class="nb-empty">
                 <h1>This notebook has no pages yet</h1>
                 <p>
@@ -346,6 +359,7 @@ function Sheet(
               write();
             }}
           />
+          <PageProps book={props.book} note={props.note} />
           <Show
             when={reading()}
             fallback={
@@ -386,6 +400,7 @@ function Sheet(
             showing={showing()}
             onSource={(source) => void show(source)}
           />
+          <Links note={props.note} onOpen={(id) => void toPage(id)} />
         </article>
       </div>
     </div>

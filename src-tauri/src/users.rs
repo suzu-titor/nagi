@@ -19,7 +19,8 @@ pub fn launch_urls() -> Vec<String> {
     std::env::remove_var(HANDOFF);
     match pending {
         Ok(json) => crate::prefs::parse_launch_urls(
-            serde_json::from_str::<Vec<String>>(&json).unwrap_or_default(),
+            std::iter::once(String::new())
+                .chain(serde_json::from_str::<Vec<String>>(&json).unwrap_or_default()),
         ),
         Err(_) => crate::prefs::parse_launch_urls(std::env::args()),
     }
@@ -286,6 +287,9 @@ pub fn user_change(
     let mut restart = false;
     match action {
         Action::List => {
+            if live.choose {
+                crate::frame::reveal(&app);
+            }
             live.repaired = false;
             live.choose = false;
             return Ok(next);

@@ -22,6 +22,8 @@ import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { threadId } from "../conversation";
 import { NewTab } from "../newtab";
+import { managerName, openManager } from "../passwords/manager";
+import { openSettings } from "../settings/state";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { EdgeRail } from "./EdgeRail";
@@ -67,6 +69,7 @@ import {
 } from "./view";
 import { pageFullscreen } from "./window-frame";
 import { isBrowsing } from "./workspaces";
+import { inYouTime, toggleYouTime } from "./you-time";
 
 const DEFAULTS = defaultSession().panels;
 const PANELS: PanelName[] = ["agent", "notebook"];
@@ -308,6 +311,16 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       { label: "Reopen closed tab", hint: keysOf("reopenTab"), onSelect: props.shell.reopenTab },
       ...pageTools(),
       "separator",
+      {
+        label: "Bookmarks",
+        icon: "star",
+        hint: keysOf("bookmarks"),
+        onSelect: () => openSettings("general", "bookmarks"),
+      },
+      ...(managerName()
+        ? [{ label: `Open ${managerName()}`, icon: "lock" as const, onSelect: openManager }]
+        : []),
+      "separator",
       { heading: "Layout" },
       ...LAYOUTS.map((l) => ({
         label: l.label,
@@ -315,6 +328,12 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         checked: l.value === layout(),
         onSelect: () => goToLayout(l.value),
       })),
+      {
+        label: "You Time",
+        icon: "calm",
+        checked: inYouTime(),
+        onSelect: () => void toggleYouTime(props.shell.actions),
+      },
       "separator",
       {
         label: isBrowsing(props.shell.project()) ? "Go to the start screen" : "Close project",

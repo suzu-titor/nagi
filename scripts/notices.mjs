@@ -84,10 +84,10 @@ async function npmPackages() {
   return sorted(await Promise.all(found));
 }
 
-async function rustCrates() {
+async function rustCrates(project) {
   const cargo = (command, options) =>
     run(
-      `cargo ${command} --locked --manifest-path src-tauri/Cargo.toml ${options}` +
+      `cargo ${command} --locked --manifest-path ${project}/Cargo.toml ${options}` +
         " x86_64-pc-windows-msvc",
     );
   // The tree says which crates are compiled: metadata alone also lists some
@@ -198,7 +198,13 @@ function licenceSections(components) {
   });
 }
 
-const [npm, crates] = await Promise.all([npmPackages(), rustCrates()]);
+const [npm, ofApp, ofSetup] = await Promise.all([
+  npmPackages(),
+  rustCrates("src-tauri"),
+  rustCrates("setup"),
+]);
+const known = new Set(ofApp.map((c) => `${c.name} ${c.version}`));
+const crates = sorted([...ofApp, ...ofSetup.filter((c) => !known.has(`${c.name} ${c.version}`))]);
 const other = otherMaterial();
 const all = [...npm, ...crates, ...other];
 
@@ -214,7 +220,8 @@ const notices = `# Third-party notices
 
 This file lists other people's work that ships in the Windows app: production
 npm packages, the Rust crates built for x86_64 Windows (including procedural
-macros, whose output ends up in the app), fonts and other bundled material.
+macros, whose output ends up in the app) and for its installer, fonts and other
+bundled material.
 
 Nagi's own code and artwork are under the MIT licence in the file LICENSE. What is
 listed here keeps its own licence. Names and marks belong to their owners.
@@ -239,9 +246,10 @@ ${bullets(unlicensed)}
 
 ### The installer
 
-The Windows installer is built with NSIS (<https://nsis.sourceforge.io/License>),
-which is under the zlib/libpng licence, with its LZMA compression code under
-CPL-1.0 and a linking exception. Its texts are not reproduced here.
+The program that installs Nagi carries an installer built with NSIS
+(<https://nsis.sourceforge.io/License>), which is under the zlib/libpng licence,
+with its LZMA compression code under CPL-1.0 and a linking exception. Its texts
+are not reproduced here.
 
 ### Filter lists and blocking resources
 

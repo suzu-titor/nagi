@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nagi. Not just a browser</title>
+    <meta
+      name="description"
+      content="A free, open source browser for Windows 11 that keeps your tabs, research, code and conversations together in one calm window."
+    />
+    <meta name="theme-color" content="#8fb2de" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Nagi. Not just a browser" />
+    <meta
+      property="og:description"
+      content="Browse, research and build in one calm window. Free and open source, for Windows 11."
+    />
+    <meta property="og:url" content="https://suzu-titor.github.io/nagi/" />
+    <meta property="og:image" content="https://suzu-titor.github.io/nagi/card.jpg" />
+    <meta property="og:image:alt" content="The word Nagi over a still sea at dawn" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://suzu-titor.github.io/nagi/" />
+    <link rel="icon" href="../assets/brand/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./page.css" />
+    <script type="module" src="./page.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <div class="sky" aria-hidden="true">
+      <canvas class="sky-paint"></canvas>
+      <canvas class="sky-fall"></canvas>
+    </div>
+
+    <header class="top">
+      <a class="mark" href="#top"><span class="unseen">Nagi, back to the top</span>
+        <svg aria-hidden="true"><use href="#nagi" /></svg>
+      </a>
+      <nav aria-label="This page">
+        <a href="#browse">What it does</a>
+        <a href="#yours">Privacy</a>
+        <a href="https://github.com/suzu-titor/nagi">GitHub</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top" data-day="0.12" data-sea="0.8">
+        <h1>Not just a&nbsp;browser</h1>
+        <p class="lead">
+          Nagi keeps your tabs, research, code and conversations together in one calm window. Open
+          it tomorrow, and everything is back where you left it.
+        </p>
+        <div class="acts">
+          <a class="act main" href="https://github.com/suzu-titor/nagi/releases/latest/download/nagi-setup.exe">
+            <svg aria-hidden="true"><use href="#down" /></svg>Download for Windows
+          </a>
+          <a class="act" href="https://youtu.be/R2YIv8wAjDU">
+            <svg aria-hidden="true"><use href="#play" /></svg>Watch the trailer
+          </a>
+        </div>
+      </section>
+
+      <section class="stage" data-day="0.95 2.05" data-sea="1.32" aria-label="What Nagi does">
+        <i class="stop" id="browse"></i><i class="stop" id="research"></i><i class="stop" id="build"></i>
+        <div class="held">
+          <div class="said">
+            <nav class="modes" aria-label="Kinds of work" data-at="0">
+              <a href="#browse" aria-current="true">Browse</a>
+              <a href="#research">Research</a>
+              <a href="#build">Build</a>
+            </nav>
+            <div class="words">
+              <article data-on>
+                <h2>Ask the page you are on</h2>
+                <p>
+                  The answer cites the passages it used, and a click takes you to them. Ads and
+                  trackers are blocked from the first start.
+                </p>
+              </article>
+              <article>
+                <h2>Start from a question</h2>
+                <p>
+                  Collect pages, PDFs and files, highlight what matters, and ask across all of it.
+                  The answers stay in notebooks, with their sources.
+                </p>
+              </article>
+              <article>
+                <h2>Hand over a task and keep the last word</h2>
+                <p>
+                  Claude Code or Grok works in a copy of your project and asks before it runs
+                  commands. Nothing reaches your files until you add it.
+                </p>
+              </article>
+            </div>
+          </div>
+          <div class="window shots">
+            <img
+              data-on
+              src="../docs/readme/browse.webp"
+              width="1582"
+              height="991"
+              alt="An article in Nagi with a question about it beside the page, answered with numbered sources"
+            />
+            <img
+              src="../docs/readme/research.webp"
+              width="1582"
+              height="991"
+              alt="The home of Research, with a question field and three notebooks beside their open pages"
+            />
+            <img
+              src="../docs/readme/build.webp"
+              width="1582"
+              height="991"
+              alt="A finished change in Build, waiting to be added to the project"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section class="yours" id="yours" data-day="2.5" data-sea="1.32">
+        <div class="paper">
+          <div>
+            <h2>It stays on your computer</h2>
+            <p>
+              Nagi has no account, no server and no telemetry of its own. Your history, notes and
+              conversations are kept in your Windows profile.
+            </p>
+            <p>
+              <a href="https://github.com/suzu-titor/nagi/blob/main/docs/SECURITY.md"
+                >What is protected, and what is not</a
+              >
+            </p>
+          </div>
+          <dl>
+            <div>
+              <dt>The page you ask about</dt>
+              <dd>
+                goes to the assistant you already use, with your question. You see what will be
+                sent first, and can take it off.
+              </dd>
+            </div>
+            <div>
+              <dt>Lists for the ad blocker</dt>
+              <dd>are fetched, so new ads are caught too.</dd>
+            </div>
+            <div>
+              <dt>New versions</dt>
+              <dd>are looked for on GitHub once a day. You can turn that off.</dd>
+            </div>
+            <div>
+              <dt>The weather</dt>
+              <dd>is asked for only if you choose a place.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="rest" id="you-time" data-day="4.55" data-sea="1.32">
+        <div class="said">
+          <h2>Then take You&nbsp;Time</h2>
+          <p>
+            One click and the work is out of sight, with tabs of your own in its place. The agents
+            carry on, and the corner tells you when one needs you.
+          </p>
+          <button class="act turn" type="button" aria-pressed="false">
+            <svg aria-hidden="true"><use href="#wave" /></svg><span>You Time</span>
+          </button>
+        </div>
+        <div class="window swap">
+          <img
+            src="../docs/readme/build.webp"
+            width="1582"
+            height="991"
+            loading="lazy"
+            alt="Build, with a finished change"
+          />
+          <img
+            src="../docs/readme/you-time.webp"
+            width="1582"
+            height="991"
+            loading="lazy"
+            alt="A recipe open in You Time, and in the corner a list of the two agents still at work"
+          />
+        </div>
+      </section>
+
+      <section class="weather" id="sky" data-day="6" data-sea="1.32">
+        <h2>The window shows your sky</h2>
+        <p>
+          The start screen turns to dusk and night with your clock. Choose your town, and it rains
+          and snows when it does there. Tonight’s moon is up there too, in its real phase.
+        </p>
+        <fieldset>
+          <legend>Change the weather on this page</legend>
+          <label><input type="radio" name="weather" value="clear" checked /><span>Clear</span></label>
+          <label><input type="radio" name="weather" value="cloudy" /><span>Cloudy</span></label>
+          <label><input type="radio" name="weather" value="rain" /><span>Rain</span></label>
+          <label><input type="radio" name="weather" value="snow" /><span>Snow</span></label>
+        </fieldset>
+      </section>
+
+      <section class="end" id="download" data-day="6" data-sea="0.7">
+        <h2>The wind drops, and the sea goes&nbsp;still</h2>
+        <p>In Japanese, that moment has a name: <span lang="ja">凪</span>, nagi.</p>
+        <div class="acts">
+          <a class="act main" href="https://github.com/suzu-titor/nagi/releases/latest/download/nagi-setup.exe">
+            <svg aria-hidden="true"><use href="#down" /></svg>Download for Windows
+          </a>
+          <a class="act" href="https://github.com/suzu-titor/nagi">See the code</a>
+        </div>
+        <p class="small">
+          Free and open source, about 8 MB, for Windows 11. Mac and Linux are planned. The installer
+          has no Windows certificate yet, so Windows asks before it runs: choose
+          <b>More info</b>, then <b>Run anyway</b>.
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <p>The sky on this page is painted by the same code as the one in Nagi.</p>
+      <nav aria-label="More">
+        <a href="https://github.com/suzu-titor/nagi/releases">Versions</a>
+        <a href="https://github.com/suzu-titor/nagi/issues/new/choose">Say what you think</a>
+        <a href="https://github.com/suzu-titor/nagi/blob/main/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/suzu-titor/nagi/blob/main/docs/CODE_SIGNING.md">Code signing policy</a>
+        <a href="https://github.com/suzu-titor/nagi/blob/main/LICENSE">MIT licence</a>
+        <a href="./notices.txt">Other people’s work</a>
+      </nav>
+    </footer>
+
+    <svg class="kept" aria-hidden="true">
+      <!-- mark -->
+      <symbol id="down" viewBox="0 0 18 18">
+        <path d="M9 2.5v9M5.2 8 9 11.7 12.8 8M3 15.2h12" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 18 18">
+        <path d="M5.4 3.4v11.2L14.4 9z" />
+      </symbol>
+      <symbol id="wave" viewBox="0 0 18 18">
+        <path d="M2 6.4c2.3 0 2.3-1.8 4.7-1.8S9 6.4 11.3 6.4s2.4-1.8 4.7-1.8M2 9.9c2.3 0 2.3-1.8 4.7-1.8S9 9.9 11.3 9.9s2.4-1.8 4.7-1.8M2 13.4c2.3 0 2.3-1.8 4.7-1.8S9 13.4 11.3 13.4s2.4-1.8 4.7-1.8" />
+      </symbol>
+    </svg>
+  </body>
+</html>

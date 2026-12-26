@@ -5,6 +5,7 @@ import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../
 import { apps, setShown } from "../apps";
 import { conversation, threadId } from "../conversation";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
+import { BackgroundButton } from "./BackgroundButton";
 import type { ShellController } from "./controller";
 import { LAYOUTS, layoutOf } from "./layouts";
 import { goToLayout } from "./navigate";
@@ -261,7 +262,9 @@ export function BuildHead(props: {
       <Show when={!props.narrow && !mirrored()}>
         <RailButton />
       </Show>
-      <span class="bw-lead" />
+      <span class="bw-lead">
+        <BackgroundButton actions={props.shell.actions} />
+      </span>
       <Show when={props.covered} fallback={<Name />}>
         <Button kind="quiet" icon="back" class="bw-back" onClick={() => props.onBack()}>
           {props.waiting > 0

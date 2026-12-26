@@ -13,9 +13,11 @@ import { render } from "solid-js/web";
 import type { ContextAttachment, Note, PageSource } from "../../../lib/contracts";
 import { comboFromEvent, shortcutFor } from "../../shell/shortcuts";
 import { adoptRuns, openAsks, partOf, setFound, settle, startAsk } from "../asks";
+import { allTags, cards, isTemplate, showTag } from "../cards";
 import { setEditorLink } from "../editor-link";
+import { filled, templatesIn, templateText } from "../linked";
 import { PageProposal } from "../PageProposal";
-import { editPage, nameOf, pages, withLatest } from "../pages";
+import { createPage, editPage, nameOf, notebooks, pages, tell, withLatest } from "../pages";
 import { asParagraphs, paragraphEnd, trimmed } from "../passage";
 import { writing } from "../writing";
 import { asked, askedAt, askedField, placeAsk, showAsks } from "./asked";
@@ -206,7 +208,35 @@ export function PageEditor(props: {
 
   const page: PageHost = {
     note: () => props.note,
-    others: () => pages.filter((p) => p.id !== props.note.id),
+    others: () => {
+      const here = props.note.notebookId;
+      const from = (id: string) => notebooks.find((b) => b.id === id);
+      return cards
+        .filter((c) => c.id !== props.note.id && !c.template)
+        .sort((a, b) => Number(b.notebookId === here) - Number(a.notebookId === here))
+        .map((c) => {
+          const book = from(c.notebookId);
+          const open = pages.find((p) => p.id === c.id);
+          return { id: c.id, title: nameOf(open ?? c), from: book ? nameOf(book) : "" };
+        });
+    },
+    makePage: async (title) => {
+      const { workspaceId, notebookId } = props.note;
+      return createPage({ workspaceId, notebookId, title }).catch((cause) => {
+        tell(cause, "The page could not be made.");
+        return null;
+      });
+    },
+    templates: () =>
+      isTemplate(props.note.id)
+        ? []
+        : templatesIn(props.note.notebookId).map((c) => ({ id: c.id, title: nameOf(c) })),
+    fromTemplate: async (id) => {
+      const { workspaceId, notebookId, title } = props.note;
+      return filled(await templateText(workspaceId, notebookId, id), title);
+    },
+    tags: () => allTags().map((t) => t.name),
+    openTag: (name) => showTag(name),
     change: (body, added) => editPage(props.note, { body }, added),
     openSource: (id, marker) => {
       const source = props.note.sources.find((s) => s.id === id);
@@ -270,7 +300,7 @@ export function PageEditor(props: {
   });
   createEffect(() => {
     props.note.id;
-    const titles = new Map(pages.map((p) => [p.id, nameOf(p)]));
+    const titles = new Map([...cards, ...pages].map((p) => [p.id, nameOf(p)]));
     const named = writing().citations === "titles";
     const data = { sources: [...props.note.sources], titles, active: props.active, named };
     view?.dispatch({ effects: setPageData.of(data) });

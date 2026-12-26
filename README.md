@@ -15,7 +15,17 @@
   <a href="docs/ARCHITECTURE.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/how-dark.png"><img src="docs/readme/how-light.png" alt="How it works" height="44"></picture></a>
 </p>
 
+<p align="center">
+  <a href="https://suzu-titor.github.io/nagi/">Visit the website</a>
+  &nbsp;&nbsp;
+  <a href="https://youtu.be/R2YIv8wAjDU">Watch the trailer</a>
+</p>
+
 <br>
+
+**Nagi is in beta, and looking for people to try it.** Use it for ten minutes, then
+[say where you got stuck](https://github.com/suzu-titor/nagi/issues/new?template=1-first-impression.yml).
+You do not need an assistant or an account to browse with it.
 
 ## Browse
 
@@ -28,12 +38,23 @@
 - **Your layout.** Tabs left, right or on top, apps in a rail on either side, two pages side
   by side, and themes you can make and share as plain files.
 
+## You Time
+
+![A recipe open in You Time, and in the corner a list of the two agents still at work](docs/readme/you-time.webp)
+
+Browse apart from your work, with tabs of its own. Agents and research go on in the
+background. The corner says how many are running, and opens to show what each one is doing
+and which one needs you. One click takes you back to where you were.
+
 ## Research
 
 ![The home of Research, with a question field and three notebooks lying open beside their covers](docs/readme/research.webp)
 
-Start from a question. Collect pages, PDFs and files, highlight what matters, ask across all
-of it, and keep the answers in notebooks with their sources.
+Start from a question, or say "start a research on this" while you browse. Nagi can search
+the web, read what it finds and write it up, with the passage behind every claim.
+
+Collect pages, PDFs and files, highlight what matters, ask across all of it, and keep the
+answers in notebooks with their sources.
 
 ## Build
 
@@ -42,6 +63,9 @@ of it, and keep the answers in notebooks with their sources.
 Hand a task to Claude Code or Grok. It works in a copy of your project, asks before it runs
 commands, and nothing reaches your files until you add it. Files, an editor, a terminal,
 changes and a live preview are in the same window.
+
+"Start a build from this" does the same from a page or a conversation. In every mode, the
+corner shows who is at work and who needs you.
 
 Browse, Research and Build each keep their own conversations. Moving one to another place is
 always your choice, and looking at one never lets it change code.
@@ -52,6 +76,18 @@ always your choice, and looking at one never lets it change code.
 
 The sky on the start screen is the sky outside. It turns to dusk and night with your clock,
 and if you choose a place, it rains and snows when it does there.
+
+## Moving in takes a minute
+
+![The first start of Nagi: a dawn sky, and a welcome](docs/readme/welcome.webp)
+
+The first start asks a few things and lets you skip any of them. Bring your bookmarks and
+history over from Chrome, Edge, Firefox and other browsers. Say where your passwords live:
+Bitwarden, 1Password and Proton Pass run as their own extensions, and Nagi can keep them
+itself. Then pick how it looks. All of it is in **Settings** later.
+
+Coming from [T3 Code](https://t3.codes)? **Settings**, **General**, **From T3 Code** copies the
+threads you choose into their projects, to read or carry on with in Build.
 
 ## Yours, and on your computer
 
@@ -64,9 +100,25 @@ Back up the whole Nagi data folder with Nagi closed, including `users.json` and
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
 telemetry of its own. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
-already use. Nagi itself asks only for two things: filter lists for the ad blocker, and the
-weather if you chose a place. Suggestions as you type come from your own history.
-[The security notes](docs/SECURITY.md) say what is and is not protected.
+already use. Nagi itself asks only for four things: filter lists for the ad
+blocker, whether a newer version is out, the weather if you chose a place, and your password
+manager's extension if you chose one. Suggestions as you type come from your own history.
+[The privacy page](PRIVACY.md) lists each of them and how to turn it off, and
+[the security notes](docs/SECURITY.md) say what is and is not protected.
+
+## Install and update
+
+![The installer: a moonlit sea, and one button](docs/readme/installer.webp)
+
+[Download the installer](https://github.com/suzu-titor/nagi/releases/latest) and run it. The
+wind drops, the sun comes up, and Nagi opens. It is not signed with a Windows certificate yet,
+so Windows asks before it runs: choose **More info**, then **Run anyway**. Windows 11 already
+has the WebView2 runtime it needs. `nagi-setup.exe /S` installs without a window.
+[The code signing policy](docs/CODE_SIGNING.md) says how to check the download, and what is
+planned.
+
+Nagi asks GitHub once a day whether a newer version is out, and tells you. **Settings**,
+**General** installs it, or turns the question off.
 
 ## Build it yourself
 
@@ -78,9 +130,10 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm build` makes the app at `src-tauri/target/release/nagi.exe` and an
-installer in `src-tauri/target/release/bundle/nsis`. The installer is not signed,
-so Windows warns before it runs.
+`pnpm build` makes the app at `src-tauri/target/release/nagi.exe` and a plain
+installer in `src-tauri/target/release/bundle/nsis`. `pnpm build:setup` puts that
+one into the window with the sea, as `nagi-setup.exe` beside it. Neither is signed,
+so Windows warns before they run.
 
 [The architecture notes](docs/ARCHITECTURE.md) say how it fits together, and
 [CONTRIBUTING.md](CONTRIBUTING.md) how to work on it.
@@ -156,7 +209,8 @@ the first start after a reboot will be slower.
   reopen its source after a restart.
 - Notes, conversations and sessions are stored unencrypted in your Windows
   profile.
-- There is no automatic update.
+- A new version is only installed when you choose it, and the agents still working then
+  are stopped.
 
 </details>
 

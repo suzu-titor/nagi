@@ -16,7 +16,7 @@ export type CategoryId =
   | "keyboard";
 
 /** A page of its own inside a category. */
-export type ViewId = "history" | "permissions" | "downloads";
+export type ViewId = "history" | "permissions" | "downloads" | "bookmarks";
 
 export interface Place {
   category: CategoryId;

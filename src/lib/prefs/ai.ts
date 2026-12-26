@@ -44,17 +44,21 @@ export const AI: Ai = {
   effort: null,
   helpers: true,
   builds: 2,
-  helpersAtOnce: 2,
+  helpersAtOnce: 5,
   approvals: "edits",
   settleAfterDays: 0,
   notices: true,
 };
 
+/** Of each at once, as in the core. */
+export const MOST_BUILDS = 4;
+export const MOST_HELPERS = 5;
+
 export function normalizeAi(saved: unknown): Ai {
   const ai = fill(AI, saved);
   const sites = field(saved, "sites");
   const name = (key: keyof Ai) => textOrNull(field(saved, key));
-  const count = (n: number) => Math.min(4, Math.max(1, Math.round(n)));
+  const count = (n: number, most: number) => Math.min(most, Math.max(1, Math.round(n)));
   return {
     ...ai,
     pages: oneOf(["ask", "always"], ai.pages, AI.pages),
@@ -68,8 +72,8 @@ export function normalizeAi(saved: unknown): Ai {
     buildProvider: name("buildProvider"),
     buildModel: name("buildModel"),
     effort: name("effort"),
-    builds: count(ai.builds),
-    helpersAtOnce: count(ai.helpersAtOnce),
+    builds: count(ai.builds, MOST_BUILDS),
+    helpersAtOnce: count(ai.helpersAtOnce, MOST_HELPERS),
     approvals: oneOf(["all", "edits"], ai.approvals, AI.approvals),
     settleAfterDays: Math.min(365, Math.max(0, Math.round(ai.settleAfterDays))),
   };

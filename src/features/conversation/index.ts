@@ -41,6 +41,8 @@ export {
   askNow,
   attachConversationEvents,
   type ChoicePatch,
+  chosenEffort,
+  chosenModel,
   chosenProvider,
   conversation,
   emptyDraft,
