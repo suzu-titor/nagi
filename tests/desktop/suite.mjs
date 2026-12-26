@@ -79,7 +79,14 @@ export function suite(name) {
      * simulated CLI on PATH; without it no agent is installed at all.
      * `welcome` leaves the welcome of a first start on screen.
      */
-    async start({ agent = true, args = [], env = {}, browser = "", welcome = false } = {}) {
+    async start({
+      agent = true,
+      args = [],
+      env = {},
+      browser = "",
+      sound = false,
+      welcome = false,
+    } = {}) {
       await app?.kill();
       app = null;
       app = await launch({
@@ -87,6 +94,7 @@ export function suite(name) {
         output,
         args,
         browser,
+        sound,
         welcome,
         path: agent ? `${simulatedCli}${delimiter}${bare}` : bare,
         env: {

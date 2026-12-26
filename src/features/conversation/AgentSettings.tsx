@@ -2,7 +2,7 @@ import { createSignal, For, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { AgentProvider, RunMode } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
-import { AI, type Ai, MOST_BUILDS, MOST_HELPERS } from "../../lib/prefs/ai";
+import { AI, type Ai, HELPER_LIMITS, MOST_BUILDS } from "../../lib/prefs/ai";
 import { Button } from "../../ui";
 import { Choice, Group, Row, Toggle } from "../settings/parts";
 import { saveSection } from "../shell/data";
@@ -154,12 +154,17 @@ export function AgentSettings() {
       <Group title="Building">
         <Choice
           label="Wait for you before"
-          note="Every build works in a copy of the project. Nothing reaches the project before you accept it."
-          also="approval permission ask allow"
+          note={
+            ai().approvals === "auto"
+              ? "Commands of every new build run with your own rights, without asking. Changes to the project still wait for your review."
+              : "Every build works in a copy of the project. Nothing reaches the project before you accept it. Each conversation can have its own choice."
+          }
+          also="approval permission ask allow autopilot access"
           value={ai().approvals}
           options={[
             { value: "edits", label: "Commands" },
             { value: "all", label: "Commands and changes to files" },
+            { value: "auto", label: "Nothing (full autopilot)" },
           ]}
           set={(approvals) => save({ approvals })}
         />
@@ -181,9 +186,16 @@ export function AgentSettings() {
         <Show when={ai().helpers}>
           <Choice
             label="Helpers at once"
+            note="More helpers use up your plan faster."
             also="parallel limit delegation"
             value={ai().helpersAtOnce}
-            options={upTo(MOST_HELPERS)}
+            options={[
+              { value: 0, label: "No limit" },
+              ...[...new Set([...HELPER_LIMITS, ai().helpersAtOnce])]
+                .filter(Boolean)
+                .sort((a, b) => a - b)
+                .map((value) => ({ value, label: String(value) })),
+            ]}
             set={(helpersAtOnce) => save({ helpersAtOnce })}
           />
         </Show>
@@ -195,6 +207,19 @@ export function AgentSettings() {
           also="notification notice alert toast done"
           on={ai().notices}
           set={(notices) => save({ notices })}
+        />
+        <Toggle
+          label="Show requests wherever you are"
+          note="When a build needs a yes or no, it asks in the corner of the window, and you can answer there."
+          also="permission approval popup ask allow"
+          on={ai().requests}
+          set={(requests) => save({ requests })}
+        />
+        <Toggle
+          label="Play a sound when a build needs you"
+          also="permission chime ding notification"
+          on={ai().sound}
+          set={(sound) => save({ sound })}
         />
         <Choice
           label="Settle quiet conversations"

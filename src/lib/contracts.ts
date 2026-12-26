@@ -499,8 +499,16 @@ export type AgentEvent = {
   | { kind: "tool"; name: string; detail: string }
   | { kind: "approval"; requestId: string; name: string; detail: string }
   /** Answered here, or closed because the run ended. */
-  | { kind: "answered"; requestId: string; answer: ApprovalAnswer }
+  | { kind: "answered"; requestId: string; answer: ApprovalAnswer; said?: string | null }
+  /** The person changed what this build may do without asking. */
+  | { kind: "permission"; permission: Permission }
 );
+
+/**
+ * What a build may do without asking. "all": commands and changes to files wait for the
+ * person. "edits": only commands do. "auto": nothing does.
+ */
+export type Permission = "all" | "edits" | "auto";
 
 export type AgentItem =
   { kind: "text"; text: string } | { kind: "tool"; name: string; detail: string };
@@ -516,6 +524,20 @@ export interface AgentApproval extends AgentQuestion {
   /** Null while waiting for the person. */
   answer: ApprovalAnswer | null;
   askedAt: number;
+  /** What the person said along with a no. */
+  said: string | null;
+}
+
+/** Something that waits for a yes or no, in any project, with who asks. */
+export interface OpenQuestion extends AgentQuestion {
+  runId: string;
+  askedAt: number;
+  workspaceId: string;
+  /** The conversation it belongs to, which for a helper is its lead's. */
+  threadId: string;
+  title: string;
+  /** The helper that asks, if it is one. */
+  helper: string | null;
 }
 
 /** The part of a note a reply may replace. Nothing changes until the person says so. */
@@ -547,6 +569,8 @@ export interface AgentRun {
   message: string | null;
   transcript: AgentItem[];
   approvals: AgentApproval[];
+  /** Null before it began, and for questions. */
+  permission: Permission | null;
   /** The last event this already includes. */
   seq: number;
   review: ReviewState;
@@ -573,6 +597,8 @@ export interface ThreadDraft {
   helpers: boolean;
   /** Null is as many as the settings allow. */
   helpersAtOnce: number | null;
+  /** Null follows the settings. */
+  permission: Permission | null;
   /** Ids of earlier runs and sources the person took off the next message. */
   left: string[];
   /** Sends earlier reading along with a build request. Off unless chosen. */
@@ -886,7 +912,15 @@ export interface Commands
 
   agent_providers: [undefined, AgentProvider[]];
   /** The fixed instructions Nagi sends with every message like this, for showing to the person. */
-  run_rules: [{ mode: RunMode; helpers: boolean; provider?: AgentProvider["id"] }, string];
+  run_rules: [
+    {
+      mode: RunMode;
+      helpers: boolean;
+      provider?: AgentProvider["id"];
+      permission?: Permission | null;
+    },
+    string,
+  ];
   /** Exactly what a run was sent, including its context and earlier messages. */
   run_prompt: [{ runId: string }, string];
   /** Works without a folder, Git or trust. Never has tools. */
@@ -921,6 +955,8 @@ export interface Commands
       helpers: boolean;
       /** Fewer helpers at once than the settings allow. */
       helpersAtOnce?: number | null;
+      /** Null follows the settings. */
+      permission?: Permission | null;
     },
     string,
   ];
@@ -941,7 +977,12 @@ export interface Commands
   ];
   /** Stopping a lead also stops its helpers. */
   agent_cancel: [{ runId: string }, null];
-  agent_respond: [{ runId: string; requestId: string; allow: boolean }, null];
+  /** With a no, `said` is what to do instead. */
+  agent_respond: [{ runId: string; requestId: string; allow: boolean; said?: string }, null];
+  /** For a build at work and its helpers. "auto" also allows what already waits. */
+  agent_permission: [{ runId: string; permission: Permission }, null];
+  /** Everything that waits for a yes or no, in every project. */
+  agent_questions: [undefined, OpenQuestion[]];
   agent_proposal: [{ runId: string }, AgentProposal];
   agent_accept: [{ runId: string; paths: string[] }, null];
   agent_reject: [{ runId: string }, null];

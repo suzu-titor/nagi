@@ -377,11 +377,13 @@ pub fn delete_range(store: &Store, since: i64, until: Option<i64>) -> Result<usi
             .execute("DELETE FROM history WHERE visited_at >= ?1", [since])?,
     };
     forget_closed(store, since, until.unwrap_or(i64::MAX))?;
+    crate::shield::tally::forget(store, Some(since), until)?;
     Ok(deleted)
 }
 
 pub fn clear_all(store: &Store) -> Result<usize> {
     forget_closed(store, i64::MIN, i64::MAX)?;
+    crate::shield::tally::forget(store, None, None)?;
     Ok(store.conn().execute("DELETE FROM history", [])?)
 }
 
@@ -426,9 +428,11 @@ pub fn history_delete(store: State<'_, Store>, id: String) -> Result<()> {
 #[tauri::command(async)]
 pub fn history_delete_range(
     store: State<'_, Store>,
+    shield: State<'_, crate::shield::Shield>,
     since: i64,
     until: Option<i64>,
 ) -> Result<usize> {
+    shield.tally.drop_waiting();
     delete_range(&store, since, until)
 }
 

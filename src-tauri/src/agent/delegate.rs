@@ -7,6 +7,7 @@ use super::{
     protocol::{Item, Provider},
     review::{self, Decision},
     runs::{start_build, Base, BuildRequest, Core, Message, Place},
+    schedule::Permission,
     threads::{self, ContextAttachment, Thread},
     MAX_PROMPT,
 };
@@ -20,7 +21,8 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-pub const MAX_HELPERS_PER_LEAD: usize = 10;
+/// Not a limit anyone should meet: it ends a lead that starts helpers in circles.
+pub const MAX_HELPERS_PER_LEAD: usize = 200;
 pub const HELPERS_REASON: &str = "Only Claude Code can start helpers by itself for now.";
 
 /// Shared by all helpers in one `wait_for_helpers` reply. Claude Code cuts longer
@@ -42,17 +44,18 @@ const START: &str = "You work in a separate copy of the project. Nothing reaches
 const CLAUDE_EDITS: &str = "Read, Glob, Grep, Edit and Write need no permission, so read and change files with them. The person has to read and approve every other command before it runs.";
 const OTHER_EDITS: &str = "Read and change files with your file tools, which need no permission inside this copy. The person has to read and approve every command before it runs.";
 const ASK_EDITS: &str = "Looking at files needs no permission. The person has to read and approve every change to a file and every command before it happens, so make each change whole and use your file tools for it.";
+const AUTO: &str = "The person has let you work on your own, so no file change and no command waits for them, and nobody is watching. Commands run with the rights of the person on their own computer. Stay inside your copy of the project: do not change, move or delete anything outside it, do not install programs on the computer, and do not publish, push, send or buy anything, unless the task asks for exactly that. Run what the work needs, such as its tests, and use your file tools to change files. If you cannot go on without an answer from the person, end with that one question.";
 const COMMANDS: &str = "Run only commands the work needs, such as its tests, keep each one short, and never write or edit files with a command. If something is refused, do not look for another way to do the same thing. Go on without it, and say so at the end. If you cannot go on without an answer from the person, end with that one question.";
 const HELPERS: &str = "You have helper tools mcp__nagi__delegate, mcp__nagi__wait_for_helpers, mcp__nagi__read_helper and mcp__nagi__take_changes for independent subtasks. Use helpers only when a task splits cleanly into parallel pieces. Each helper runs in its own separate copy of the project and does not see your conversation, so state everything it needs in the task. Wait for your helpers before you finish. Long reports and diffs are cut to fit one reply, and read_helper returns the rest. Pull in any changes you want with take_changes, and give a single clear summary at the end.";
 
 /// What every build is told.
-pub fn build_rules(provider: Provider, helpers: bool, ask_edits: bool) -> String {
-    let edits = match provider {
-        _ if ask_edits => ASK_EDITS,
-        Provider::Claude => CLAUDE_EDITS,
-        _ => OTHER_EDITS,
+pub fn build_rules(provider: Provider, helpers: bool, permission: Permission) -> String {
+    let mut rules = match (permission, provider) {
+        (Permission::Auto, _) => vec![START, AUTO],
+        (Permission::All, _) => vec![START, ASK_EDITS, COMMANDS],
+        (Permission::Edits, Provider::Claude) => vec![START, CLAUDE_EDITS, COMMANDS],
+        (Permission::Edits, _) => vec![START, OTHER_EDITS, COMMANDS],
     };
-    let mut rules = vec![START, edits, COMMANDS];
     if helpers {
         rules.push(HELPERS);
     }
@@ -229,6 +232,7 @@ pub(crate) fn delegate_by_hand(core: &Core, ask: ByHand) -> Result<Thread> {
             base: Some(base),
             helpers: false,
             helpers_at_once: None,
+            permission: None,
             program: ask.program,
             own_exe: ask.own_exe,
             project_root: root,

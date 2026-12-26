@@ -3,7 +3,7 @@ use crate::{
     agent::{
         protocol::{Item, Provider},
         runs::Place,
-        schedule::Agents,
+        schedule::{Agents, Permission},
     },
     error::{AppError, Result},
     store::{new_id, now_ms, Store},
@@ -122,6 +122,8 @@ pub struct AgentApproval {
     pub detail: String,
     pub answer: Option<String>,
     pub asked_at: i64,
+    /// What the person said along with a no.
+    pub said: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -142,6 +144,8 @@ pub struct AgentRun {
     pub message: Option<String>,
     pub transcript: Vec<Item>,
     pub approvals: Vec<AgentApproval>,
+    /// What it may do without asking. None before it has begun, and for questions.
+    pub permission: Option<String>,
     pub seq: u64,
     pub review: String,
     pub reported: bool,
@@ -166,6 +170,9 @@ pub struct ThreadDraft {
     /// None is as many as the settings allow.
     #[serde(default)]
     pub helpers_at_once: Option<usize>,
+    /// None follows the settings.
+    #[serde(default)]
+    pub permission: Option<Permission>,
     pub left: Vec<String>,
     pub with_reading: bool,
 }
@@ -181,6 +188,7 @@ impl ThreadDraft {
             effort: None,
             helpers: true,
             helpers_at_once: None,
+            permission: None,
             left: Vec::new(),
             with_reading: false,
         }
@@ -486,6 +494,7 @@ pub fn parse_draft(raw: &str, default_mode: &str) -> ThreadDraft {
         effort: None,
         helpers,
         helpers_at_once: None,
+        permission: None,
         left,
         with_reading,
     }
@@ -829,6 +838,52 @@ pub(super) fn summaries(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Something that waits for a yes or no, with who asks and where.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenQuestion {
+    pub request_id: String,
+    pub run_id: String,
+    pub name: String,
+    pub detail: String,
+    pub asked_at: i64,
+    pub workspace_id: String,
+    /// The conversation it belongs to, which for a helper is its lead's.
+    pub thread_id: String,
+    pub title: String,
+    /// The helper that asks, if it is one.
+    pub helper: Option<String>,
+}
+
+pub fn open_questions(store: &Store) -> Result<Vec<OpenQuestion>> {
+    let conn = store.conn();
+    let mut query = conn.prepare(
+        "SELECT a.id, a.run_id, a.name, a.detail, a.asked_at, lead.workspace_id,
+                lead.id AS thread_id, lead.title,
+                CASE WHEN lead.id <> t.id THEN t.title END AS helper
+         FROM approvals a
+         JOIN agent_runs r ON r.id = a.run_id
+         JOIN threads t ON t.id = r.thread_id
+         JOIN threads lead ON lead.id = COALESCE(t.parent_thread_id, t.id)
+         WHERE a.answer IS NULL
+         ORDER BY a.asked_at, a.rowid",
+    )?;
+    let rows = query.query_map([], |r| {
+        Ok(OpenQuestion {
+            request_id: r.get("id")?,
+            run_id: r.get("run_id")?,
+            name: r.get("name")?,
+            detail: r.get("detail")?,
+            asked_at: r.get("asked_at")?,
+            workspace_id: r.get("workspace_id")?,
+            thread_id: r.get("thread_id")?,
+            title: r.get("title")?,
+            helper: r.get("helper")?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<AgentRun>> {
     let mut query =
         conn.prepare("SELECT * FROM agent_runs WHERE thread_id = ?1 ORDER BY queued_at, rowid")?;
@@ -855,6 +910,7 @@ fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<
             message: r.get("message")?,
             transcript: serde_json::from_str(&transcript).unwrap_or_default(),
             approvals: Vec::new(),
+            permission: r.get("permission")?,
             seq: r.get::<_, i64>("seq")? as u64,
             review: r.get("review")?,
             reported: r.get::<_, Option<i64>>("reported_at")?.is_some(),
@@ -869,7 +925,7 @@ fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<
         std::collections::HashMap::new();
     if !runs.is_empty() {
         let mut asked = conn.prepare(
-            "SELECT a.run_id, a.id, a.name, a.detail, a.answer, a.asked_at
+            "SELECT a.run_id, a.id, a.name, a.detail, a.answer, a.asked_at, a.said
              FROM approvals a
              JOIN agent_runs r ON r.id = a.run_id
              WHERE r.thread_id = ?1
@@ -885,6 +941,7 @@ fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<
                         detail: r.get(3)?,
                         answer: r.get(4)?,
                         asked_at: r.get(5)?,
+                        said: r.get(6)?,
                     },
                 ))
             })?
@@ -905,6 +962,9 @@ fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<
                 run.state = live.state.into();
                 run.transcript = live.transcript;
                 run.seq = live.seq;
+                if run.mode == "build" {
+                    run.permission = Some(agents.permission_of(&run.id).id().into());
+                }
             }
             None => {
                 run.state = "interrupted".into();

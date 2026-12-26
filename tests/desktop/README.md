@@ -16,44 +16,45 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,permissions}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
-| File                 | What it proves                                                                                                         | Simulated CLI     |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `journey.mjs`        | Article to summary, follow-up, note, Build draft, two concurrent helpers, partial accept, return and restart           | yes               |
-| `modes.mjs`          | Browse, Research and Build with conversations of their own: list, filter, restart, copy, move, research, Build task    | yes               |
-| `layout.mjs`         | Tabs, app rail and side panels arranged independently, tab-bar right-click menu, scroll kept, reset with Undo          | no runs           |
-| `reading.mjs`        | Asking without Git or trust, typed questions, pages with every question, sites turned off, PDFs, citations, two tabs   | yes               |
-| `research.mjs`       | Collecting pages and files, highlights, asking across sources, a cited summary, side by side, a brief, and a restart   | yes               |
-| `home.mjs`           | Starting research from a question with tabs, a file and a notebook, notebook pictures, View all, an unsent question    | yes               |
-| `newtab.mjs`         | New tab search focus, widgets, clock style, dragging, running timer and restart                                        | no runs           |
-| `apps.mjs`           | App rail, isolation, popped windows, sign-in popups, sleeping tabs and restart                                         | no runs           |
-| `delegation.mjs`     | Simultaneous permission questions, cancelled helpers, one helper at a time, approving every change to a file           | yes               |
-| `review.mjs`         | Stale and overlapping changes, the project left alone                                                                  | yes               |
-| `restart.mjs`        | A CLI that reports tools, noise, crashes, sign-out, a killed app, settled and archived conversations                   | yes               |
-| `upgrade.mjs`        | An old database keeps notes and runs, and files nothing by itself (`NAGI_OLD_DB`, or `.local/fixtures/cycle1.db`)      | no runs           |
-| `keyboard.mjs`       | Keyboard-only use and accessible names at two widths                                                                   | yes               |
-| `failures.mjs`       | Offline, a password prompt, refused addresses, no assistant, damaged data                                              | no runs           |
-| `settings.mjs`       | Browsing settings take effect and are still there after a restart: search, history, downloads, permissions, keys       | no runs           |
-| `settings-looks.mjs` | Appearance, theme files through the real file dialog, AI choices, builds at once, citations and notebook rows          | yes               |
-| `everyday.mjs`       | Things kept when closing at once, downloads, site questions, notices about conversations, app windows after a restart  | yes               |
-| `page-tools.mjs`     | Finding words on a page, in a split and in a PDF; a size per site, after a restart, by default and cleared             | no runs           |
-| `sky.mjs`            | The start screen at every hour and in every weather, less motion, the Christmas themes, and its choice in Settings     | no runs           |
-| `shield.mjs`         | Ads and trackers blocked on local pages, a listed host still loading, per-site off, and the global switch after a save | no runs           |
-| `you-time.mjs`       | You Time over work that goes on: tabs of its own, the corner list, a restart, and the way back                         | simulated         |
-| `threads.mjs`        | threads from a made-up T3 Code: chosen in Settings, read in Build, carried on with, and not brought twice              | simulated         |
-| `handover.mjs`       | A research and a build started by a message in Browse: searches and pages read without sign-in, a report, a restart    | yes               |
-| `users.mjs`          | Users with projects, sign-ins and notes of their own: switching, a damaged list, who is here, links, deleting          | no runs           |
-| `dictation.mjs`      | Speech from a sound file written into every message box, off when minimized; needs `NAGI_SPEECH_TEST` for that part    | no runs           |
-| `linked.mjs`         | A folder of Markdown brought in, links and who points to a page, templates, today, Ctrl+K, and a restart               | no runs           |
-| `all-pages.mjs`      | Properties of pages, all pages as a table and a board, cards moved by key and by hand, and a restart                   | no runs           |
-| `smartscreen.mjs`    | SmartScreen off by default, opt-in restart, tabs/apps sharing, HTTP 4xx/5xx non-warning and window.close() offline     | no runs           |
-| `groups.mjs`         | Tab groups made, dragged, folded, closed and brought back; the volume of a tab in the page, a frame, and a restart     | no runs           |
-| `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                        | no runs           |
-| `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged     | no runs           |
-| `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                 | it is the subject |
+| File                 | What it proves                                                                                                        | Simulated CLI     |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `journey.mjs`        | Article to summary, follow-up, note, Build draft, two concurrent helpers, partial accept, return and restart          | yes               |
+| `modes.mjs`          | Browse, Research and Build with conversations of their own: list, filter, restart, copy, move, research, Build task   | yes               |
+| `layout.mjs`         | Tabs, app rail and side panels arranged independently, tab-bar right-click menu, scroll kept, reset with Undo         | no runs           |
+| `reading.mjs`        | Asking without Git or trust, typed questions, pages with every question, sites turned off, PDFs, citations, two tabs  | yes               |
+| `research.mjs`       | Collecting pages and files, highlights, asking across sources, a cited summary, side by side, a brief, and a restart  | yes               |
+| `home.mjs`           | Starting research from a question with tabs, a file and a notebook, notebook pictures, View all, an unsent question   | yes               |
+| `newtab.mjs`         | New tab search focus, widgets, clock style, dragging, running timer and restart                                       | no runs           |
+| `apps.mjs`           | App rail, isolation, popped windows, sign-in popups, sleeping tabs and restart                                        | no runs           |
+| `delegation.mjs`     | Simultaneous permission questions, cancelled helpers, one helper at a time, approving every change to a file          | yes               |
+| `review.mjs`         | Stale and overlapping changes, the project left alone                                                                 | yes               |
+| `restart.mjs`        | A CLI that reports tools, noise, crashes, sign-out, a killed app, settled and archived conversations                  | yes               |
+| `upgrade.mjs`        | An old database keeps notes and runs, and files nothing by itself (`NAGI_OLD_DB`, or `.local/fixtures/cycle1.db`)     | no runs           |
+| `keyboard.mjs`       | Keyboard-only use and accessible names at two widths                                                                  | yes               |
+| `failures.mjs`       | Offline, a password prompt, refused addresses, no assistant, damaged data                                             | no runs           |
+| `settings.mjs`       | Browsing settings take effect and are still there after a restart: search, history, downloads, permissions, keys      | no runs           |
+| `settings-looks.mjs` | Appearance, theme files through the real file dialog, AI choices, builds at once, citations and notebook rows         | yes               |
+| `everyday.mjs`       | Things kept when closing at once, downloads, site questions, notices about conversations, app windows after a restart | yes               |
+| `page-tools.mjs`     | Finding words on a page, in a split and in a PDF; a size per site, after a restart, by default and cleared            | no runs           |
+| `sky.mjs`            | The start screen at every hour and in every weather, less motion, the Christmas themes, and its choice in Settings    | no runs           |
+| `shield.mjs`         | Ads and trackers stopped, the report on them, a listed host as the page, per-site off, and the switch after a save    | no runs           |
+| `you-time.mjs`       | You Time over work that goes on: tabs of its own, the corner list, a restart, and the way back                        | simulated         |
+| `threads.mjs`        | threads from a made-up T3 Code: chosen in Settings, read in Build, carried on with, and not brought twice             | simulated         |
+| `handover.mjs`       | A research and a build started by a message in Browse: searches and pages read without sign-in, a report, a restart   | yes               |
+| `users.mjs`          | Users with projects, sign-ins and notes of their own: switching, a damaged list, who is here, links, deleting         | no runs           |
+| `dictation.mjs`      | Speech from a sound file written into every message box, off when minimized; needs `NAGI_SPEECH_TEST` for that part   | no runs           |
+| `linked.mjs`         | A folder of Markdown brought in, links and who points to a page, templates, today, Ctrl+K, and a restart              | no runs           |
+| `all-pages.mjs`      | Properties of pages, all pages as a table and a board, cards moved by key and by hand, and a restart                  | no runs           |
+| `smartscreen.mjs`    | SmartScreen off by default, opt-in restart, tabs/apps sharing, HTTP 4xx/5xx non-warning and window.close() offline    | no runs           |
+| `groups.mjs`         | Tab groups made, dragged, folded, closed and brought back; the volume of a tab in the page, a frame, and a restart    | no runs           |
+| `permissions.mjs`    | What a build may do by itself, and its requests answered from Browse while the page there goes on                     | simulated         |
+| `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                       | no runs           |
+| `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged    | no runs           |
+| `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                | it is the subject |
 
 Selectors for the window around the conversation are in `ui.mjs`.
 

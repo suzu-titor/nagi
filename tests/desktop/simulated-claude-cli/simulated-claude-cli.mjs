@@ -16,6 +16,7 @@
 //   [simulate: unknown citation]  also cite a passage that was never sent
 //   [simulate: tools]             (ask) claim in the first line to have tools
 //   [simulate: wait]              (build) edit, then stay busy until stopped
+//   [simulate: ask later]         (build) ask for permission once the gate "later" opens
 //   [simulate: two questions]     (build) ask for two permissions at once
 //   [simulate: delegate]          (build) two helpers at the same time
 //   [simulate: delegate asking]   ... where each helper asks for permission
@@ -338,8 +339,8 @@ async function openBridge() {
         input,
         tool_use_id: `simulated-${command}`,
       });
-      const { behavior } = JSON.parse(reply.text);
-      record({ event: "decision", behavior, command });
+      const { behavior, message } = JSON.parse(reply.text);
+      record({ event: "decision", behavior, command, message });
       return behavior === "allow";
     },
     end: () => child.stdin.end(),
@@ -483,6 +484,10 @@ async function build() {
     );
     finish("done");
   } else {
+    if (wants("ask later")) {
+      record({ event: "waiting" });
+      await gate("later");
+    }
     // Asked about, but deliberately never run.
     if (await bridge.allowed("echo simulated-agent-permission-check")) {
       await edit(bridge);

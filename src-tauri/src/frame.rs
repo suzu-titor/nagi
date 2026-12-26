@@ -20,6 +20,8 @@ use tauri::{AppHandle, Emitter, Manager, Window};
 #[cfg(windows)]
 mod corners;
 #[cfg(windows)]
+mod hole;
+#[cfg(windows)]
 mod native;
 #[cfg(windows)]
 mod seen;
@@ -422,6 +424,99 @@ pub(crate) fn fit_corners(app: &AppHandle, id: &str) {
         let id = id.to_owned();
         on_window(app, move |hwnd| corners::set(hwnd, id, &places));
     }
+    if lock_hole().open.is_some() {
+        cut(app, id);
+    }
+}
+
+/// An opening in the pages for something small of the interface's, in its own pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hole {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub radius: f64,
+    /// Physical pixels to one of the interface's.
+    pub scale: f64,
+}
+
+impl Hole {
+    /// In physical pixels of the window, with the radius. None for what is no size at all.
+    pub fn area(&self) -> Option<(Area, i32)> {
+        let scale = self.scale.clamp(0.25, 8.0);
+        let at = |v: f64| (v.clamp(-20_000.0, 20_000.0) * scale).round() as i32;
+        let area = Area {
+            left: at(self.x),
+            top: at(self.y),
+            right: at(self.x + self.width),
+            bottom: at(self.y + self.height),
+        };
+        let some = area.right > area.left && area.bottom > area.top;
+        some.then_some((area, at(self.radius.clamp(0.0, 64.0))))
+    }
+}
+
+/// The opening, and the pages that have it.
+#[derive(Default)]
+struct Holes {
+    open: Option<Hole>,
+    cut: HashSet<String>,
+}
+
+static HOLES: LazyLock<Mutex<Holes>> = LazyLock::new(Mutex::default);
+
+fn lock_hole() -> MutexGuard<'static, Holes> {
+    HOLES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Opens or closes the opening in every page. A page that comes later gets it as well.
+#[tauri::command(async)]
+pub fn frame_hole(app: AppHandle, hole: Option<Hole>) {
+    let hole = hole.filter(|h| h.area().is_some());
+    let mut pages = sheets().shown.clone();
+    {
+        let mut holes = lock_hole();
+        if holes.open == hole {
+            return;
+        }
+        holes.open = hole;
+        pages.extend(holes.cut.iter().cloned());
+    }
+    for id in pages {
+        cut(&app, &id);
+    }
+}
+
+/// Gives one page the opening there is now, or makes it whole again.
+fn cut(app: &AppHandle, id: &str) {
+    let hole = {
+        let mut holes = lock_hole();
+        if holes.open.is_some() {
+            holes.cut.insert(id.to_owned());
+        } else {
+            holes.cut.remove(id);
+        }
+        holes.open.and_then(|h| h.area())
+    };
+    #[cfg(windows)]
+    {
+        if let Some(page) = native_page(app, id) {
+            let _ = page.with_webview(move |platform| {
+                let mut host = windows::Win32::Foundation::HWND::default();
+                if unsafe { platform.controller().ParentWindow(&mut host) }.is_ok() {
+                    hole::cut(host, hole);
+                }
+            });
+        }
+        let id = id.to_owned();
+        on_window(app, move |_| {
+            corners::each(&id, |corner| hole::cut(corner, hole))
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (app, hole);
 }
 
 /// Takes a page's corners away with the page.
@@ -680,5 +775,23 @@ mod tests {
             client_area(window, framed, true, 8, hidden),
             area(2, 2, 1918, 1080)
         );
+    }
+
+    #[test]
+    fn an_opening_is_measured_in_pixels_of_the_screen() {
+        let hole = |width, scale| Hole {
+            x: 10.0,
+            y: 44.4,
+            width,
+            height: 20.0,
+            radius: 8.0,
+            scale,
+        };
+        let (area, radius) = hole(100.0, 1.5).area().unwrap();
+        let sides = [area.left, area.top, area.right, area.bottom];
+        assert_eq!((sides, radius), ([15, 67, 165, 97], 12));
+        assert_eq!(hole(0.0, 1.0).area(), None);
+        assert_eq!(hole(-5.0, 1.0).area(), None);
+        assert_eq!(hole(f64::NAN, 1.0).area(), None);
     }
 }

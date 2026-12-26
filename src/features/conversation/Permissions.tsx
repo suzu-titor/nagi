@@ -1,15 +1,9 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { AgentApproval } from "../../lib/contracts";
-import { AppError, call } from "../../lib/ipc";
-import { Button } from "../../ui";
-import { conversation, focusComposer, runs, setAnswer } from "./state";
+import { RequestCard, useAnswers } from "./RequestCard";
+import { conversation, focusComposer, runs } from "./state";
 import { wants } from "./words";
-
-/** A request that has just moved under the pointer cannot be answered at once. */
-const SETTLE = 500;
-/** More lines than this do not fit on the card at once. */
-const LONG = 9;
 
 /**
  * Everything that waits for a yes or no, from this conversation and its
@@ -31,51 +25,17 @@ export function Permissions() {
   );
   const from = (question: AgentApproval) =>
     sources().find(({ run }) => run.approvals.some((q) => q.requestId === question.requestId));
-
-  const [settled, setSettled] = createSignal(false);
-  createEffect(
-    on(
-      () =>
-        waiting()
-          .map((q) => q.requestId)
-          .join(),
-      () => {
-        setSettled(false);
-        const wait = setTimeout(() => setSettled(true), SETTLE);
-        onCleanup(() => clearTimeout(wait));
-      },
-    ),
-  );
-
-  const [problem, setProblem] = createSignal<{ id: string; text: string } | null>(null);
-  const [answering, setAnswering] = createSignal<ReadonlySet<string>>(new Set());
-  const locked = (q: AgentApproval) => !settled() || answering().has(q.requestId);
-
-  const answer = async (question: AgentApproval, allow: boolean) => {
-    const id = question.requestId;
-    const runId = from(question)?.run.id;
-    if (!runId || locked(question)) return;
-    const hadFocus = root?.contains(document.activeElement);
-    setAnswering((now) => new Set(now).add(id));
-    setProblem(null);
-    try {
-      await call("agent_respond", { runId, requestId: id, allow });
-      setAnswer(runId, id, allow ? "allowed" : "refused");
-      if (hadFocus) {
-        // The answered card is gone, so the keyboard goes to the next one or back to writing.
-        const next = root?.querySelector<HTMLElement>(".cv-ask");
-        if (next) next.focus();
-        else focusComposer();
-      }
-    } catch (e) {
-      const text = e instanceof AppError ? e.message : "Try again.";
-      setProblem({ id, text: `Your answer didn't arrive. ${text}` });
-    } finally {
-      setAnswering((now) => new Set([...now].filter((x) => x !== id)));
-    }
-  };
+  const answers = useAnswers(waiting);
   const asker = (q: AgentApproval) => from(q)?.helper ?? "This conversation";
   const newest = () => waiting().at(-1);
+  /** The answered card is gone, so the keyboard goes to the next one or back to writing. */
+  const goOn = () => {
+    const at = document.activeElement;
+    if (at && at !== document.body && !root?.contains(at)) return;
+    const next = root?.querySelector<HTMLElement>(".cv-ask");
+    if (next) next.focus();
+    else focusComposer();
+  };
 
   return (
     <>
@@ -86,30 +46,16 @@ export function Permissions() {
         <section ref={root} class="cv-asks" aria-label="Waiting for your permission">
           <For each={waiting()}>
             {(q) => (
-              // biome-ignore lint/a11y/useSemanticElements: a fieldset would need a legend in the box
-              <div class="cv-ask" role="group" tabIndex={-1} aria-label={`${asker(q)} asks`}>
-                <p>
-                  <strong>{asker(q)}</strong> {wants(q.name)}
-                  <Show when={workspace()?.name}>{(name) => <> in its copy of {name()}</>}</Show>
-                </p>
-                <pre>{q.detail}</pre>
-                <Show when={q.detail.split("\n").length > LONG}>
-                  <p class="cv-hint">
-                    {q.detail.split("\n").length} lines. Scroll to read all of them.
-                  </p>
-                </Show>
-                <Show when={problem()?.id === q.requestId}>
-                  <p role="alert">{problem()?.text}</p>
-                </Show>
-                <div class="cv-actions">
-                  <Button kind="primary" disabled={locked(q)} onClick={() => void answer(q, true)}>
-                    Allow once
-                  </Button>
-                  <Button disabled={locked(q)} onClick={() => void answer(q, false)}>
-                    Don't allow
-                  </Button>
-                </div>
-              </div>
+              <RequestCard
+                question={{
+                  ...{ requestId: q.requestId, name: q.name, detail: q.detail },
+                  runId: from(q)?.run.id ?? "",
+                }}
+                asker={asker(q)}
+                project={workspace()?.name}
+                answers={answers}
+                onAnswered={goOn}
+              />
             )}
           </For>
         </section>

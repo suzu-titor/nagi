@@ -72,6 +72,8 @@ async function targets(data) {
 
 async function start(data) {
   return launch({
+    // The page is muted by hand below. Muted by the engine, it would not count as playing.
+    sound: true,
     data,
     output,
     path: pathWithoutAgents(),
@@ -157,6 +159,25 @@ test("an app has its own page, keeps its sign-in and reaches nothing of Nagi's",
       await (await app.page(at("/app"), "the page again")).evaluate(() => window.born),
       born,
     );
+  });
+
+  await t.test("moving back and forth many times never freezes Nagi", async () => {
+    const id = (await state(app)).apps.items[0].id;
+    const answered = (what, command) =>
+      Promise.race([
+        app.invoke(command, { id }),
+        sleep(15_000).then(() => assert.fail(`Nagi froze while the app moved ${what}`)),
+      ]);
+    for (let i = 0; i < 25; i++) {
+      await answered("out", "apps_pop_out");
+      // Each time a little later, so that the change of focus falls in every part of the way back.
+      await sleep((i * 7) % 60);
+      await answered("back", "apps_pop_in");
+    }
+    // As the other steps expect it.
+    await until(async () => !(await state(app)).pages[0]?.popped, "the page to be back");
+    if (!(await panel().count())) await mark().click();
+    await panel().waitFor();
   });
 
   await t.test("signing in gets a small window that can answer the page", async () => {

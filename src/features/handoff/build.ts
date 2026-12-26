@@ -46,7 +46,7 @@ export async function startBuild(r: Request): Promise<string> {
     const runId = await call("agent_start", {
       ...{ threadId: thread.id, ...r.who, text: r.text, prompt: next.prompt },
       ...{ context: structuredClone(next.context), earlier: [], continueRunId: null },
-      ...{ helpers: r.helpers, helpersAtOnce: null },
+      ...{ helpers: r.helpers, helpersAtOnce: null, permission: null },
     });
     // What is written there next goes on building, with the same agent.
     const draft = { ...emptyDraft(), ...r.who, mode: "build" as const, helpers: r.helpers };

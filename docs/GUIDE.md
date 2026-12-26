@@ -14,6 +14,12 @@ Right-click a tab and choose **Add to new group**, then give it a name. Drag tab
 
 The same menu on a tab has a **Volume** slider and **Mute tab**. The volume belongs to that tab, and stays with it from page to page.
 
+## See what Mist stopped
+
+Mist stops ads and trackers. Its shield in the address field has the number for this page. Press it to see who was stopped, here and in the last thirty days. Move over the hills to read a single day. If part of a page is missing, turn Mist off for that site at the bottom.
+
+The numbers stay on this computer and say nothing about the pages you opened. Clearing history clears them too.
+
 ## Ask about the page
 
 Press **Ctrl+J** to open Ask Nagi, or **Ctrl+K** and choose **Ask about this page**. The line above the message shows what will be sent. Take off anything you do not want to share, then send. A numbered mark in the answer takes you back to the passage. This needs Claude Code or Grok, installed and signed in.
@@ -36,7 +42,19 @@ In Ask Nagi, write what you want, such as "research this" or "build this". The l
 
 ## Hand a task to Build
 
-Switch to **Build**, open a trusted project, and write the task. Claude Code or Grok works in a copy of your files and asks before it runs commands. Nothing reaches your files until you add it. From a page or a conversation, "build this" does the same. **Settings**, **AI and agents**, **Helpers at once** can go up to five.
+Switch to **Build**, open a trusted project, and write the task. Claude Code or Grok works in a copy of your files and asks before it runs commands. Nothing reaches your files until you add it. From a page or a conversation, "build this" does the same. A build can start as many helpers as it needs. **Settings**, **AI and agents**, **Helpers at once** sets a limit.
+
+## Choose what a build may do
+
+The button with a lock, a pencil or a shield under your message sets how much a build may do by itself. It counts for that conversation, also while the build works. **Settings**, **AI and agents**, **Wait for you before** sets it for new ones.
+
+- **Ask for everything**: every command and every change to a file waits for you.
+- **Ask before commands**: files change freely in Nagi's copy, and commands wait for you.
+- **Full autopilot**: nothing waits. Commands run with your own rights on this computer, so use it for projects and tasks you trust.
+
+In each of them the changes wait for your review before they reach your project.
+
+When a build needs an answer while you are somewhere else, Nagi plays a short sound and shows the request in the corner of the window. Allow it, refuse it, or choose **Say something else** and write what it should do instead. The page you were on goes on behind it. Both can be turned off in **Settings**, **AI and agents**.
 
 ## See who is at work
 

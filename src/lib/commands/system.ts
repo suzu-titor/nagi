@@ -28,6 +28,17 @@ export interface Sheet {
   color: string;
 }
 
+/** An opening in the pages, in CSS pixels of the window. */
+export interface Hole {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+  /** Pixels of the screen to one of CSS. */
+  scale: number;
+}
+
 // --- Native browser services types (K) ---
 
 export interface HistoryEntry {
@@ -140,6 +151,29 @@ export interface PageShield {
   siteOn: boolean;
 }
 
+export interface Tracker {
+  /** Its registered domain. Empty for ads that a site serves from its own address. */
+  name: string;
+  stopped: number;
+}
+
+export interface MistDay {
+  /** Such as "2026-12-26", by this computer's clock. */
+  day: string;
+  stopped: number;
+}
+
+/** What Mist stopped. The thirty days are kept without the pages it happened on. */
+export interface MistReport {
+  page: Tracker[];
+  pageStopped: number;
+  /** One for each of the last thirty days, oldest first. */
+  days: MistDay[];
+  stopped: number;
+  trackers: number;
+  most: Tracker[];
+}
+
 export interface DefaultBrowserStatus {
   /** Nagi's HKCU capability keys are registered with Windows. */
   registered: boolean;
@@ -219,6 +253,8 @@ export interface SystemCommands {
   frame_end_page_fullscreen: [{ id: string }, null];
   /** Says how a page's sheet is rounded, before or while it is on screen. None is square. */
   frame_corners: [{ id: string; sheet: Sheet | null }, null];
+  /** An opening in every page on screen. Null closes it. */
+  frame_hole: [{ hole: Hole | null }, null];
 
   // --- Native browser services (K) ---
   /** Startup settings, active hardware acceleration state, and any launch URLs. */
@@ -273,6 +309,7 @@ export interface SystemCommands {
 
   shield_status: [undefined, ShieldStatus];
   shield_page: [{ tabId: string }, PageShield];
+  shield_report: [{ tabId?: string }, MistReport];
   shield_set_on: [{ on: boolean }, ShieldStatus];
   shield_set_site: [{ origin: string; on: boolean }, ShieldStatus];
   shield_set_custom: [{ text: string }, ShieldStatus];

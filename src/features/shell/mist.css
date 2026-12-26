@@ -1,0 +1,248 @@
+/* What Mist stopped, under the shield --------------------------------- */
+.ui-pop:has(> .mi) {
+  /* The bank of mist runs from edge to edge. */
+  padding: 0;
+  max-height: min(620px, calc(100vh - 80px));
+  overflow: hidden;
+}
+.mi {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 0 16px;
+}
+.ui-pop .mi-top h2 {
+  margin: 0;
+  color: var(--ink-2);
+}
+.mi-said {
+  margin: 2px 16px 0;
+  font-family: var(--font-serif);
+  font-size: var(--serif-l);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+/* Thirty days, lying low. */
+.mi-bank {
+  margin-top: 38px;
+}
+.mi-plot {
+  position: relative;
+  height: 104px;
+  cursor: default;
+  touch-action: none;
+}
+.mi-plot:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.mi-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.mi-crest {
+  stop-color: var(--ink);
+  stop-opacity: 0.2;
+}
+.mi-foot {
+  stop-color: var(--ink);
+  stop-opacity: 0;
+}
+.mi-haze {
+  fill: var(--ink);
+  opacity: 0.1;
+  filter: blur(9px);
+}
+.mi-line {
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.mi-day {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  pointer-events: none;
+}
+.mi-day i {
+  position: absolute;
+  top: var(--rise);
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--sheet);
+}
+/* The words stay on one level above the highest day, so they never cross the line. */
+.mi-day::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: -0.5px;
+  width: 1px;
+  height: calc(var(--rise) + 8px);
+  background: var(--line);
+}
+.mi-day span {
+  position: absolute;
+  bottom: calc(100% + 11px);
+  left: -4px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mi-day[data-end] span {
+  right: -4px;
+  left: auto;
+}
+.mi-span {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -20px;
+  padding: 0 16px;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+/* Who it was. Each lies on a wisp as long as its share. */
+.mi-who {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding: 0 16px 0 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.mi-scroll {
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 8px 0;
+}
+.mi-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mi-list li {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 5px 8px;
+  font-size: var(--text-m);
+}
+.mi-list li::before {
+  content: "";
+  position: absolute;
+  inset: 1px 0;
+  z-index: -1;
+  width: calc(var(--part) * 100%);
+  min-width: 14px;
+  border-radius: 7px;
+  background: linear-gradient(
+    to right,
+    rgb(from var(--ink) r g b / 0.1),
+    rgb(from var(--ink) r g b / 0.03)
+  );
+}
+.mi-scroll {
+  isolation: isolate;
+}
+.mi-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mi-owner {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.mi-count {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.mi-more {
+  margin: 2px 0 0;
+}
+.mi-empty {
+  margin: 6px 8px 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.mi > .mi-empty {
+  margin: 8px 16px;
+}
+.mi-site {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--line);
+}
+.mi-site > span {
+  display: grid;
+  min-width: 0;
+}
+.mi-host {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.mi-site small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mi-plot svg {
+    transform-origin: bottom;
+    animation: mi-rise 0.7s var(--ease) backwards;
+  }
+  .mi-haze {
+    animation: mi-drift 1.4s var(--ease) backwards;
+  }
+  .mi-day {
+    animation: ui-fade-in 0.3s 0.35s var(--ease) backwards;
+  }
+}
+@keyframes mi-rise {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+}
+@keyframes mi-drift {
+  from {
+    transform: translateX(-36px);
+    opacity: 0;
+  }
+}
+@media (forced-colors: active) {
+  .mi-line {
+    stroke: CanvasText;
+  }
+  .mi-day i {
+    background: CanvasText;
+  }
+}

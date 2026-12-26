@@ -51,7 +51,7 @@ export function PrivacySettings() {
         setRules(status.custom);
         setProblem("");
       })
-      .catch(() => setProblem("Couldn't read ads and trackers."));
+      .catch(() => setProblem("Couldn't read what Mist is set to."));
   const keep = (work: Promise<ShieldStatus>) =>
     void work
       .then((status) => {
@@ -106,17 +106,17 @@ export function PrivacySettings() {
         />
       </Group>
       <PasswordSettings />
-      <Group title="Ads and trackers">
+      <Group title="Mist">
         <Toggle
-          label="Block ads and trackers"
-          note="On from the first start. Pages still load; ads and known trackers do not."
-          also="adblocker shield privacy lists"
+          label="Stop ads and trackers"
+          note="Pages still load; ads and known trackers do not. The shield in the address field shows what was stopped."
+          also="adblocker ad blocker block shield privacy report"
           on={shield()?.on ?? true}
           set={(on) => keep(call("shield_set_on", { on }))}
         />
         <Row
           label="Sites where it is off"
-          note="These sites load ads until you turn blocking back on."
+          note="These sites load their ads until you turn Mist back on."
           also="allowlist exceptions per site"
         >
           <Show when={shield()?.sitesOff.length === 0}>
@@ -143,7 +143,7 @@ export function PrivacySettings() {
         >
           <Button
             disabled={shield()?.on === false}
-            title={shield()?.on === false ? "Turn blocking on to fetch lists" : undefined}
+            title={shield()?.on === false ? "Turn Mist on to fetch lists" : undefined}
             onClick={() => keep(call("shield_update"))}
           >
             Update now

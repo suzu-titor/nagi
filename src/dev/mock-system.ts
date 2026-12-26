@@ -204,10 +204,44 @@ export function systemHandlers(
     shield_page: ({ tabId }) => ({
       tabId,
       url: "",
-      blocked: 3,
+      blocked: 12,
       on: true,
       siteOn: true,
     }),
+    shield_report: () => {
+      const first = new URLSearchParams(location.search).has("firstDay");
+      const page = [
+        { name: "doubleclick.net", stopped: 7 },
+        { name: "facebook.net", stopped: 3 },
+        { name: "", stopped: 2 },
+      ];
+      const counts = [
+        0, 0, 12, 31, 44, 28, 9, 17, 52, 71, 66, 40, 22, 18, 35, 58, 94, 128, 87, 41, 26, 33, 49,
+        62, 55, 38, 21, 46, 73, 57,
+      ];
+      const days = counts.map((n, i) => ({
+        day: new Date(Date.now() - (29 - i) * 86_400_000).toLocaleDateString("sv"),
+        stopped: first && i < 29 ? 0 : n,
+      }));
+      return {
+        page,
+        pageStopped: 12,
+        days,
+        stopped: days.reduce((sum, d) => sum + d.stopped, 0),
+        trackers: 41,
+        most: [
+          { name: "doubleclick.net", stopped: 318 },
+          { name: "googlesyndication.com", stopped: 204 },
+          { name: "", stopped: 151 },
+          { name: "scorecardresearch.com", stopped: 96 },
+          { name: "criteo.com", stopped: 88 },
+          { name: "facebook.net", stopped: 61 },
+          { name: "taboola.com", stopped: 47 },
+          { name: "amazon-adsystem.com", stopped: 40 },
+          { name: "hotjar.com", stopped: 22 },
+        ],
+      };
+    },
     shield_set_on: ({ on }) => ({
       on,
       ready: true,

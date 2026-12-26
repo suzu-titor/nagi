@@ -122,6 +122,7 @@ fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
 fn leave(app: &AppHandle) {
     apps::note_windows(app);
     browser::save_open(app);
+    shield::tally::write_now(app);
     site::clear_on_close_if_enabled(app);
     browser::close_profile_host(app);
 }
@@ -277,6 +278,8 @@ pub fn run() {
             agent::agent_delegate,
             agent::agent_cancel,
             agent::agent_respond,
+            agent::agent_permission,
+            agent::agent_questions,
             agent::agent_proposal,
             agent::agent_accept,
             agent::agent_reject,
@@ -319,6 +322,7 @@ pub fn run() {
             site::privacy_tracking_set,
             shield::shield_status,
             shield::shield_page,
+            shield::shield_report,
             shield::shield_set_on,
             shield::shield_set_site,
             shield::shield_set_custom,
@@ -395,6 +399,7 @@ pub fn run() {
             frame::frame_fullscreen,
             frame::frame_end_page_fullscreen,
             frame::frame_corners,
+            frame::frame_hole,
             // The application rail.
             apps::apps_sync,
             apps::apps_open,

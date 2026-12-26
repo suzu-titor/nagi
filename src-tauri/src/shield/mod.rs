@@ -1,8 +1,9 @@
-//! Built-in blocking of ads and trackers. The engine lives here; pages never
+//! Mist: built-in blocking of ads and trackers. The engine lives here; pages never
 //! talk to it. See docs/SECURITY.md for the addresses Nagi asks.
 mod engine;
 mod http;
 mod lists;
+pub mod tally;
 #[cfg(windows)]
 pub mod webview;
 
@@ -60,12 +61,16 @@ pub struct Shield {
     making: Mutex<()>,
     sites_off: RwLock<HashSet<String>>,
     pages: RwLock<HashMap<String, PageCount>>,
+    pub tally: tally::Tally,
+    /// Pages whose latest number is about to be told.
+    telling: Mutex<HashSet<String>>,
 }
 
-#[derive(Default, Clone)]
+#[derive(Default)]
 struct PageCount {
     url: String,
     blocked: u32,
+    trackers: tally::Counts,
 }
 
 impl Shield {
@@ -81,6 +86,8 @@ impl Shield {
             making: Mutex::new(()),
             sites_off: RwLock::new(HashSet::new()),
             pages: RwLock::new(HashMap::new()),
+            tally: tally::Tally::default(),
+            telling: Mutex::new(HashSet::new()),
         }
     }
 
@@ -172,26 +179,61 @@ impl Shield {
         let entry = pages.entry(tab_id.to_owned()).or_default();
         entry.url = url.to_owned();
         entry.blocked = 0;
+        entry.trackers.clear();
     }
 
-    pub fn note_block(&self, tab_id: &str) -> u32 {
+    pub fn note_block(&self, tab_id: &str, tracker: &str) -> u32 {
         let mut pages = self.pages.write().unwrap_or_else(|e| e.into_inner());
         let entry = pages.entry(tab_id.to_owned()).or_default();
         entry.blocked = entry.blocked.saturating_add(1);
+        tally::count_on_page(&mut entry.trackers, tracker);
         entry.blocked
     }
 
     pub fn page(&self, tab_id: &str) -> PageShield {
         let pages = self.pages.read().unwrap_or_else(|e| e.into_inner());
-        let entry = pages.get(tab_id).cloned().unwrap_or_default();
-        let origin = crate::site::normalize_origin(&entry.url).unwrap_or_default();
+        let (url, blocked) = pages
+            .get(tab_id)
+            .map(|p| (p.url.clone(), p.blocked))
+            .unwrap_or_default();
+        drop(pages);
+        let origin = crate::site::normalize_origin(&url).unwrap_or_default();
         PageShield {
             tab_id: tab_id.to_owned(),
-            url: entry.url,
-            blocked: entry.blocked,
+            url,
+            blocked,
             on: self.on(),
             site_on: origin.is_empty() || self.site_blocked(&origin),
         }
+    }
+
+    /// The address of a page, without counting what was stopped on it.
+    pub fn page_url(&self, tab_id: &str) -> String {
+        let pages = self.pages.read().unwrap_or_else(|e| e.into_inner());
+        pages.get(tab_id).map(|p| p.url.clone()).unwrap_or_default()
+    }
+
+    fn page_trackers(&self, tab_id: &str) -> (tally::Counts, u32) {
+        let pages = self.pages.read().unwrap_or_else(|e| e.into_inner());
+        pages
+            .get(tab_id)
+            .map(|p| (p.trackers.clone(), p.blocked))
+            .unwrap_or_default()
+    }
+
+    /// True for whoever should tell the number, false while somebody is about to.
+    pub fn tell(&self, tab_id: &str) -> bool {
+        self.telling
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(tab_id.to_owned())
+    }
+
+    pub fn told(&self, tab_id: &str) {
+        self.telling
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(tab_id);
     }
 
     pub fn forget_page(&self, tab_id: &str) {
@@ -323,6 +365,20 @@ pub fn shield_page(tab_id: String, shield: State<'_, Shield>) -> PageShield {
     shield.page(&tab_id)
 }
 
+/// What Mist stopped on a page and in the last thirty days.
+#[tauri::command(async)]
+pub fn shield_report(
+    store: State<'_, Store>,
+    shield: State<'_, Shield>,
+    tab_id: Option<String>,
+) -> Result<tally::Report> {
+    shield.tally.write(&store)?;
+    let (page, stopped) = tab_id
+        .map(|id| shield.page_trackers(&id))
+        .unwrap_or_default();
+    tally::report(&store, page, stopped)
+}
+
 #[tauri::command]
 pub fn shield_set_on(
     app: AppHandle,
@@ -389,7 +445,7 @@ pub fn shield_update(
 ) -> Result<ShieldStatus> {
     if !shield.on() {
         return Err(AppError::Invalid(
-            "Turn blocking on before fetching its lists.".into(),
+            "Turn Mist on before fetching its lists.".into(),
         ));
     }
     lists::update(shield.data(), true, || shield.on())?;

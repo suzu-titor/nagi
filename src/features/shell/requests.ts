@@ -1,0 +1,83 @@
+/**
+ * What builds ask, in every project. A request from a conversation that is not on screen comes
+ * to the person: a sound, and a card in the corner of the window that can be answered there.
+ */
+import { createSignal, onCleanup, onMount } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
+import { settings } from "../../lib/app-state";
+import type { AgentEvent, OpenQuestion } from "../../lib/contracts";
+import { call, on } from "../../lib/ipc";
+import { AI } from "../../lib/prefs/ai";
+import { modalOpen } from "../../ui/overlay";
+import { conversationInSight } from "../conversation";
+import { settingsOpen } from "../settings/state";
+import { chime } from "./chime";
+import { frameState, pageFullscreen } from "./window-frame";
+
+/** Oldest first. */
+const [asked, setAsked] = createStore<{ all: OpenQuestion[] }>({ all: [] });
+export const requests = () => asked.all;
+
+const [arrived, setArrived] = createSignal<ReadonlySet<string>>(new Set());
+/** Places on screen that can show what arrives. */
+const [corners, setCorners] = createSignal(0);
+export function useCorner(): void {
+  onMount(() => setCorners((n) => n + 1));
+  onCleanup(() => setCorners((n) => n - 1));
+}
+
+const wanted = (which: "requests" | "sound") => settings()?.ai?.[which] ?? AI[which];
+const inSight = (q: OpenQuestion) => !settingsOpen() && conversationInSight(q.threadId);
+
+/** Whether a request comes to the corner of the window, so that nothing else need speak of it. */
+export const comesToCorner = () => corners() > 0 && wanted("requests");
+
+/** What came by itself and has not been answered, put off or gone to. */
+export const arriving = (): OpenQuestion[] =>
+  settingsOpen() || modalOpen() || pageFullscreen()
+    ? []
+    : asked.all.filter((q) => arrived().has(q.requestId) && !inSight(q));
+
+/** The button in the corner still says how many wait. */
+export const putOff = () => setArrived(new Set<string>());
+
+const known = new Set<string>();
+/** Several helpers may ask at the same moment, and are heard once. */
+const TOGETHER = 60;
+
+async function look(): Promise<void> {
+  const all = await call("agent_questions");
+  const fresh = all.filter((q) => !known.has(q.requestId));
+  for (const q of fresh) known.add(q.requestId);
+  setAsked("all", reconcile(all, { key: "requestId" }));
+  const open = new Set(all.map((q) => q.requestId));
+  const unseen = fresh.filter((q) => !inSight(q) || !frameState().focused);
+  if (wanted("requests")) {
+    const news = unseen.map((q) => q.requestId);
+    setArrived((now) => new Set([...[...now].filter((id) => open.has(id)), ...news]));
+  }
+  if (unseen.length > 0 && wanted("sound")) chime();
+}
+
+const about = (e: AgentEvent) =>
+  e.kind === "approval" || e.kind === "answered" || (e.kind === "state" && asked.all.length > 0);
+
+/** Follows what is asked for as long as the window is there. */
+export function useRequests(): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const soon = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void look().catch(() => {}), TOGETHER);
+  };
+  const listening = on("agent:event", (e) => {
+    if (about(e)) soon();
+  });
+  onMount(soon);
+  onCleanup(() => {
+    clearTimeout(timer);
+    known.clear();
+    putOff();
+    setAsked("all", []);
+    void listening.then((stop) => stop());
+  });
+}

@@ -23,11 +23,12 @@ use crate::{
     terminal::kill_tree,
     UI_WEBVIEW,
 };
+use approval::Answer;
 use protocol::Provider;
 pub use recover::{forget, recover, require_idle};
 use runs::{AskRequest, BuildRequest, Core, Message, Place};
 pub use schedule::Agents;
-use schedule::Out;
+use schedule::{Out, Permission};
 use serde_json::json;
 #[cfg(test)]
 use std::sync::Arc;
@@ -120,7 +121,7 @@ pub(crate) fn claude_build_args(
     model: Option<&str>,
     effort: Option<&str>,
     helpers: bool,
-    ask_edits: bool,
+    permission: Permission,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         "-p",
@@ -134,8 +135,13 @@ pub(crate) fn claude_build_args(
         "--strict-mcp-config",
         "--no-session-persistence",
         "--permission-mode",
-        // Either way, everything that is not let through here asks the bridge.
-        if ask_edits { "manual" } else { "acceptEdits" },
+        // In each case what is not let through here asks the bridge, and Nagi decides there
+        // what waits for the person. So that can change while the build works.
+        if permission == Permission::All {
+            "manual"
+        } else {
+            "acceptEdits"
+        },
         "--tools",
         "Read,Edit,Write,Glob,Grep,Bash",
         "--permission-prompt-tool",
@@ -168,7 +174,7 @@ pub(crate) fn claude_build_args(
         );
     }
     args.push("--append-system-prompt".into());
-    args.push(delegate::build_rules(Provider::Claude, helpers, ask_edits).into());
+    args.push(delegate::build_rules(Provider::Claude, helpers, permission).into());
     args
 }
 
@@ -349,10 +355,15 @@ fn kimi(installed: bool) -> ProviderInfo {
 }
 
 /// The same texts that the agents are given before a message.
-fn rules_for(mode: &str, provider: Provider, helpers: bool, ask_edits: bool) -> Result<String> {
+fn rules_for(
+    mode: &str,
+    provider: Provider,
+    helpers: bool,
+    permission: Permission,
+) -> Result<String> {
     match mode {
         "ask" => Ok(ask::ASK_RULES.into()),
-        "build" => Ok(delegate::build_rules(provider, helpers, ask_edits)),
+        "build" => Ok(delegate::build_rules(provider, helpers, permission)),
         _ => Err(AppError::Invalid("Choose ask or build mode.".into())),
     }
 }
@@ -363,10 +374,16 @@ pub fn run_rules(
     mode: String,
     helpers: bool,
     provider: Option<String>,
+    permission: Option<Permission>,
 ) -> Result<String> {
     let provider = provider.as_deref().and_then(Provider::from_id);
     let provider = provider.unwrap_or(Provider::Claude);
-    rules_for(&mode, provider, helpers, agents.choices().ask_edits)
+    rules_for(
+        &mode,
+        provider,
+        helpers,
+        permission.unwrap_or(agents.choices().permission),
+    )
 }
 
 #[tauri::command(async)]
@@ -564,6 +581,7 @@ pub fn agent_start(
     continue_run_id: Option<String>,
     helpers: bool,
     helpers_at_once: Option<usize>,
+    permission: Option<Permission>,
 ) -> Result<String> {
     let thread = threads::get_thread(&store, &thread_id)?;
     let project_root = project_root(&store, &thread.workspace_id)?;
@@ -577,7 +595,8 @@ pub fn agent_start(
         &core,
         BuildRequest {
             helpers: helpers && thread.parent_thread_id.is_none(),
-            helpers_at_once: helpers_at_once.map(|n| n.max(1)),
+            helpers_at_once: helpers_at_once.filter(|n| *n > 0),
+            permission,
             place: place_of(thread),
             message: Message {
                 model,
@@ -648,8 +667,33 @@ pub fn agent_respond(
     run_id: String,
     request_id: String,
     allow: bool,
+    // What to do instead, with a no.
+    said: Option<String>,
 ) -> Result<()> {
-    agents.respond(&store, &run_id, &request_id, allow)
+    let said = said.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let answer = if allow {
+        Answer::Allow
+    } else {
+        Answer::Refuse(said)
+    };
+    agents.respond(&store, &run_id, &request_id, answer)
+}
+
+/// Changes what a build at work may do without asking.
+#[tauri::command(async)]
+pub fn agent_permission(
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+    run_id: String,
+    permission: Permission,
+) -> Result<()> {
+    agents.set_permission(&store, &run_id, permission)
+}
+
+/// Everything that waits for a yes or no, in every project.
+#[tauri::command(async)]
+pub fn agent_questions(store: State<'_, Store>) -> Result<Vec<threads::OpenQuestion>> {
+    threads::open_questions(&store)
 }
 
 #[tauri::command(async)]

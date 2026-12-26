@@ -256,6 +256,11 @@ the toolbar says so, with a way to it (`shell/notices.ts`). It is worked out fro
 the same list, so helpers never speak for themselves, and several make one line.
 While Nagi is behind other windows, Windows shows it too.
 
+A request for permission comes to the corner instead (`shell/requests.ts`), with a sound
+and its answers. It must not take the page away, as a menu does: someone may be typing
+there or watching something. So `frame_hole` cuts an opening of its size out of the native
+page (`frame/hole.rs`), and the interface under it is seen and clicked through that.
+
 ## Reading a page
 
 A page is read when a question is about it, or with every question if you chose
@@ -293,10 +298,14 @@ passage, its address and the date are kept with the page.
    new files, except those that look like secrets.
 2. When the agent wants to do something it has not been allowed to do, it asks
    and waits for your answer. No answer means no. Claude Code asks through a
-   small local bridge, Grok over the Agent Client Protocol. By default they ask
-   before commands. With **Commands and changes to files** in Settings they ask
-   before each edit too. Codex builds run under Codex's own workspace-write
-   sandbox and cannot ask, so that setting turns them off.
+   small local bridge, Grok over the Agent Client Protocol. What waits is a
+   **permission** of the build: `all` for commands and edits, `edits` when only
+   commands wait, `auto` when nothing does. `Agents::ask` decides it for each
+   request, so it can change while the build works (`agent_permission`), for a lead
+   and all of its helpers. Claude Code is only told at the start whether edits are
+   asked about, so `all` counts for them from the next message. A no can carry words,
+   which reach the agent as the reason. Codex builds run under Codex's own
+   workspace-write sandbox and cannot ask, so `all` turns them off.
 3. The result is a diff. You can preview the copy, add all or some of its files,
    or discard it. Adding checks first whether each file still fits. It never
    touches your index or stashes.
@@ -306,7 +315,8 @@ A build can hand work to **helpers** through the same bridge (`delegate`,
 in its own copy, with its own permission questions, shown under the message that
 started it. Only Claude Code can lead helpers. Helpers cannot have helpers.
 Settings say how many builds and how many helpers run at once, up to four builds,
-two at first, and up to five helpers. A message can ask for fewer helpers, not more. Three
+two at first, and helpers without a limit unless one is set. A message can ask for
+fewer helpers, not more. One build stops at 200 helpers, in case it runs away. Three
 questions can run at once. The rest wait in line.
 
 | Agent       | Ask | Build | Lead helpers | Ask before edits |
@@ -408,13 +418,20 @@ leaves memory a minute after the last words. `.cargo/config.toml` sets how whisp
 compiled: for any processor with AVX2, and with optimisation, which the `cmake` crate would
 otherwise drop. A processor without AVX2 is told so instead of crashing.
 
-## Ads and trackers
+## Mist, for ads and trackers
 
-Nagi blocks ads and trackers in its own core (`src-tauri/src/shield/`), with
+Mist blocks ads and trackers in Nagi's own core (`src-tauri/src/shield/`), with
 Brave's `adblock` crate. A small MIT list ships with the program. Fuller lists
 are fetched later from their official addresses. The page's own main document
 is never blocked. The address field shows a quiet shield with the count for
-this page.
+this page, and a press opens the report (`MistReport.tsx`).
+
+`shield/tally.rs` keeps the numbers. A page's own list is in memory and goes with
+the page. Requests are blocked on the page's thread, which must not wait for the
+database, so the counts gather in memory and are written a few seconds later, or
+as Nagi closes. `shield_days` has a row for each day and tracker of the last
+thirty days, and never the page. Ads that a site serves from its own domain are
+counted without a name, because that name would be the site's.
 
 ## Dangerous sites
 

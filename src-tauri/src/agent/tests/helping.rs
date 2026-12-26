@@ -245,8 +245,9 @@ fn a_lead_can_start_ten_helpers_and_a_failed_start_does_not_count() {
             parent_thread_id: Some(t.clone()),
             lane: Lane::Helper,
             at_once: None,
+            permission: None,
         };
-        w.agents.reserve(about, delegate::MAX_HELPERS_PER_LEAD)
+        w.agents.reserve(about, 10)
     };
     assert!((0..10).all(|n| reserve(n).is_ok()));
     assert!(reserve(10).unwrap_err().to_string().contains("at most 10"));

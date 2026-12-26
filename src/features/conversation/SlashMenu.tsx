@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show }
 import { Portal } from "solid-js/web";
 import { AppError, call } from "../../lib/ipc";
 import { Icon, showToast } from "../../ui";
+import { PERMISSIONS } from "./permission";
 import { offerFor, type SlashCommand, type Typed, typedCommand, without } from "./slash";
 import {
   activeRun,
@@ -15,13 +16,16 @@ import {
   effortsOf,
   focusComposer,
   fullName,
+  helperLimits,
   helpersAtOnce,
-  mostHelpers,
+  limitHelpers,
   newThread,
   patchDraft,
+  permission,
   providers,
   runs,
   setNotice,
+  setPermission,
   threadId,
   undecidedRun,
 } from "./state";
@@ -105,13 +109,30 @@ function commandsNow(): SlashCommand[] {
             checked: !draft().helpers,
             run: () => patchDraft({ helpers: false }),
           },
-          ...Array.from({ length: mostHelpers() }, (_, i) => i + 1).map((n) => ({
-            word: String(n),
-            label: n === 1 ? "One helper at a time" : `Up to ${n} helpers at once`,
+          ...helperLimits().map((n) => ({
+            word: Number.isFinite(n) ? String(n) : "all",
+            label:
+              n === 1
+                ? "One helper at a time"
+                : Number.isFinite(n)
+                  ? `Up to ${n} helpers at once`
+                  : "As many helpers as it needs",
             checked: draft().helpers && helpersAtOnce() === n,
-            run: () => patchDraft({ helpers: true, helpersAtOnce: n === mostHelpers() ? null : n }),
+            run: () => limitHelpers(n),
           })),
         ],
+      },
+    building &&
+      using?.id !== "codex" && {
+        name: "permissions",
+        note: "Choose what it may do without asking",
+        choices: () =>
+          PERMISSIONS.map(({ value, label }) => ({
+            word: { all: "everything", edits: "commands", auto: "autopilot" }[value],
+            label,
+            checked: permission() === value,
+            run: () => void setPermission(value),
+          })),
       },
     {
       name: "new",

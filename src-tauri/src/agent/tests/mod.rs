@@ -232,6 +232,7 @@ impl World {
                     },
                     parent_thread_id: parent,
                     at_once: None,
+                    permission: None,
                 },
                 delegate::MAX_HELPERS_PER_LEAD,
             )
@@ -333,7 +334,7 @@ impl World {
             name: "Bash".into(),
             input: json!({ "command": command }),
         };
-        std::thread::spawn(move || agents.ask(&store, &run, question))
+        std::thread::spawn(move || agents.ask(&store, &run, question) == Answer::Allow)
     }
 
     /// The id of an open question, once it was asked.
@@ -376,6 +377,7 @@ impl World {
             base: None,
             helpers: false,
             helpers_at_once: None,
+            permission: None,
             program,
             own_exe: "nagi.exe".into(),
             project_root: self.root.clone(),

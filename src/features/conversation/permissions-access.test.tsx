@@ -57,6 +57,7 @@ const ask = (requestId: string, detail: string, askedAt = 1): AgentApproval => (
   name: "Bash",
   detail,
   answer: null,
+  said: null,
   askedAt,
 });
 const sent = (name: string) => core.calls.filter(([n]) => n === name).map(([, args]) => args);

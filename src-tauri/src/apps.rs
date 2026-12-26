@@ -708,6 +708,20 @@ pub(crate) fn follow_theme(app: &AppHandle) {
     }
 }
 
+/// Puts a page into another window, on the window's own thread. Tauri holds a lock on the page
+/// while it does so, which its answer to a change of focus on that thread waits for. Asked from
+/// any other thread, the two could wait for each other for ever.
+fn move_to(app: &AppHandle, page: &Webview, window: &tauri::Window) -> Result<()> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (page, window) = (page.clone(), window.clone());
+    app.run_on_main_thread(move || {
+        let _ = tx.send(page.reparent(&window));
+    })?;
+    rx.recv_timeout(Duration::from_secs(10))
+        .map_err(|_| AppError::Unavailable("The app's page did not move.".into()))??;
+    Ok(())
+}
+
 /// Moves a page to a window of its own: one the person asked for now, in front, or one that
 /// was open before, back in its place and behind whatever they are doing. The caller holds
 /// the gate.
@@ -751,7 +765,7 @@ fn pop(app: &AppHandle, id: &str, before: Option<(places::Place, f64)>) -> Resul
     let moved = before
         .map_or(Ok(()), |(at, _)| places::put(&window, at))
         .and_then(|()| wake(app, id, &w))
-        .and_then(|()| Ok(w.reparent(&window)?))
+        .and_then(|()| move_to(app, &w, &window))
         .and_then(|()| {
             let size = window.inner_size()?;
             w.set_position(LogicalPosition::new(0.0, 0.0))?;
@@ -785,7 +799,7 @@ pub fn apps_pop_in(app: AppHandle, id: String) -> Result<()> {
     let main = app.get_window(MAIN_WINDOW).ok_or_else(missing)?;
     w.set_auto_resize(false)?;
     w.hide()?;
-    w.reparent(&main)?;
+    move_to(&app, &w, &main)?;
     if let Some(window) = app.get_window(&window_label(&id)) {
         window.destroy()?;
     }

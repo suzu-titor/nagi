@@ -195,7 +195,7 @@ export function RestSheet() {
         set={(searchUrl) => void saveSettings({ searchUrl })}
       />
       <Toggle
-        label="Block ads and trackers"
+        label="Stop ads and trackers with Mist"
         on={blocks()}
         set={(on) => {
           setBlocks(on);

@@ -1,3 +1,4 @@
+import type { Permission } from "../contracts";
 import { field, fill, oneOf, textOrNull } from "./fill";
 
 /**
@@ -22,15 +23,20 @@ export interface Ai {
   buildModel: string | null;
   effort: string | null;
   helpers: boolean;
-  /** How many builds, and how many helpers, may work at once. 1 to 4. */
+  /** How many builds may work at once. 1 to 4. */
   builds: number;
+  /** And how many helpers. 0 is as many as a build starts. */
   helpersAtOnce: number;
-  /** "all": commands and changes to files wait for you. "edits": only commands do. */
-  approvals: "all" | "edits";
+  /** What builds start with. Each can have its own. */
+  approvals: Permission;
   /** Conversations settle by themselves after this many days without activity. 0 is never. */
   settleAfterDays: number;
   /** Says so when a conversation that is not on screen finishes, fails or needs the person. */
   notices: boolean;
+  /** Shows what a build asks wherever the person is, to be answered there. */
+  requests: boolean;
+  /** A short sound when a build needs the person. */
+  sound: boolean;
 }
 
 export const AI: Ai = {
@@ -44,15 +50,19 @@ export const AI: Ai = {
   effort: null,
   helpers: true,
   builds: 2,
-  helpersAtOnce: 5,
+  helpersAtOnce: 0,
   approvals: "edits",
   settleAfterDays: 0,
   notices: true,
+  requests: true,
+  sound: true,
 };
 
-/** Of each at once, as in the core. */
+/** At once, as in the core. */
 export const MOST_BUILDS = 4;
-export const MOST_HELPERS = 5;
+/** What can be chosen besides no limit. */
+export const HELPER_LIMITS = [1, 2, 3, 5, 10, 20] as const;
+const MOST_HELPERS = 50;
 
 export function normalizeAi(saved: unknown): Ai {
   const ai = fill(AI, saved);
@@ -73,8 +83,8 @@ export function normalizeAi(saved: unknown): Ai {
     buildModel: name("buildModel"),
     effort: name("effort"),
     builds: count(ai.builds, MOST_BUILDS),
-    helpersAtOnce: count(ai.helpersAtOnce, MOST_HELPERS),
-    approvals: oneOf(["all", "edits"], ai.approvals, AI.approvals),
+    helpersAtOnce: Math.min(MOST_HELPERS, Math.max(0, Math.round(ai.helpersAtOnce))),
+    approvals: oneOf(["all", "edits", "auto"], ai.approvals, AI.approvals),
     settleAfterDays: Math.min(365, Math.max(0, Math.round(ai.settleAfterDays))),
   };
 }

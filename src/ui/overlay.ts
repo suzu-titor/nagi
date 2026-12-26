@@ -1,5 +1,7 @@
 import { createSignal, onCleanup } from "solid-js";
 import { setOverlays } from "../lib/app-state";
+import type { Hole } from "../lib/commands/system";
+import { call } from "../lib/ipc";
 
 const [modals, setModals] = createSignal(0);
 
@@ -13,6 +15,14 @@ const [pageStill, setPageStill] = createSignal<{ id: string; src: string } | nul
  * so that the menu does not wait for a second one.
  */
 export { pageStill, setPageStill };
+
+/**
+ * Cuts an opening out of every native page, so that something small can lie over them while
+ * they go on. Null closes it again.
+ */
+export function cutPages(hole: Hole | null): void {
+  void call("frame_hole", { hole }).catch(() => {});
+}
 
 /**
  * Native pages always draw above HTML, so anything that can cover the document

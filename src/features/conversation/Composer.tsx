@@ -10,6 +10,7 @@ import { ContextList } from "./ContextList";
 import { HandLine } from "./HandLine";
 import { builder, buildsIn, handing, projects, usesPage, usesTalk } from "./handing";
 import { lineKey, PageLine } from "./PageLine";
+import { PermissionPicker } from "./PermissionPicker";
 import { createPage, shell } from "./page";
 import { readPage } from "./read";
 import { BuildOptions, ProviderPicker } from "./SendOptions";
@@ -474,6 +475,7 @@ export function Composer(props: {
             onChange={(mode) => patchDraft({ mode })}
           />
           <ProviderPicker />
+          <PermissionPicker />
           <div class="cv-end">
             <Microphone box={() => box} message={unsent} />
             <Show

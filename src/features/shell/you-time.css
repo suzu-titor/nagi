@@ -83,3 +83,43 @@
     border: 1px solid ButtonText;
   }
 }
+.yt-came {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -6px 0 4px;
+}
+.ui-pop .yt-came h2 {
+  margin-bottom: 0;
+}
+/* In the corner a request lies on the sheet itself, not on a card of its own. */
+.yt-list .cv-ask {
+  padding: 6px 8px 10px;
+  background: none;
+  box-shadow: none;
+}
+.yt-list .cv-ask + .cv-ask {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.yt-asker {
+  font-weight: 600;
+  text-align: left;
+  border-radius: 4px;
+}
+.yt-asker:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The three answers stay on one line. */
+.yt-list .cv-actions {
+  gap: 6px;
+}
+.yt-list .cv-actions .ui-button {
+  padding-inline: 12px;
+}
+.yt-list .cv-actions [data-kind="quiet"] {
+  padding-inline: 8px;
+}

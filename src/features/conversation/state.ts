@@ -19,6 +19,7 @@ import type {
   Layout,
   NoteTarget,
   PageCapture,
+  Permission,
   RunMode,
   TalkState,
   Thread,
@@ -28,7 +29,7 @@ import type {
 } from "../../lib/contracts";
 import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
-import { AI, accessFor, chosenSite } from "../../lib/prefs/ai";
+import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { withAttachment } from "./attachments";
 import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
 
@@ -49,6 +50,7 @@ export const emptyDraft = (): ThreadDraft => ({
   effort: null,
   helpers: settings()?.ai?.helpers ?? true,
   helpersAtOnce: null,
+  permission: null,
   left: [],
   withReading: false,
 });
@@ -579,11 +581,33 @@ export function addCapture(capture: PageCapture): boolean {
 export function whyNot(p: AgentProvider, mode: RunMode): string | null {
   if (!p.available) return p.reason ?? `${p.name} is not ready.`;
   if (mode === "ask") return p.readingReason;
-  return settings()?.ai?.approvals === "all" && !p.asksEdits
-    ? `${p.name} can't ask before it changes a file. Settings say that every change waits for you.`
+  return permission() === "all" && !p.asksEdits
+    ? `${p.name} can't ask before it changes a file, and this build is set to ask for everything.`
     : null;
 }
 export const canUse = (p: AgentProvider, mode: RunMode) => whyNot(p, mode) === null;
+
+/** The build of this conversation that is at work now. */
+const building = () => {
+  const now = activeRun();
+  return now?.mode === "build" ? now : undefined;
+};
+/** What a build here may do without asking: the one at work, or else the next one. */
+export const permission = (): Permission =>
+  building()?.permission ?? draft().permission ?? settings()?.ai?.approvals ?? AI.approvals;
+
+/** For this conversation only. A build at work, and its helpers, follow at once. */
+export async function setPermission(to: Permission): Promise<void> {
+  const now = building();
+  patchDraft({ permission: to });
+  if (!now) return;
+  try {
+    await call("agent_permission", { runId: now.id, permission: to });
+  } catch (e) {
+    // It may have ended a moment ago, and then the next message has it.
+    if (runById(now.id) && isActive(runById(now.id)?.state ?? "done")) setNotice(message(e));
+  }
+}
 
 /** What the settings say questions and builds start with. */
 export function usual(mode: RunMode) {
@@ -668,8 +692,16 @@ function prefer(
 }
 
 /** How many helpers may work at once in the settings, which a message can only lower. */
-export const mostHelpers = () => settings()?.ai?.helpersAtOnce ?? AI.helpersAtOnce;
+export const mostHelpers = () => settings()?.ai?.helpersAtOnce || Number.POSITIVE_INFINITY;
 export const helpersAtOnce = () => Math.min(draft().helpersAtOnce ?? mostHelpers(), mostHelpers());
+/** What a message can be given, the most there can be last. */
+export const helperLimits = (): number[] => [
+  ...HELPER_LIMITS.filter((n) => n < mostHelpers()),
+  mostHelpers(),
+];
+/** The most is what the settings say, so choosing it follows them. */
+export const limitHelpers = (n: number) =>
+  patchDraft({ helpers: true, helpersAtOnce: n === mostHelpers() ? null : n });
 
 /** Why nothing can answer, in the providers' own words. */
 export const unready = (mode: RunMode) =>
@@ -800,7 +832,7 @@ async function sendNow(): Promise<void> {
       const atOnce = helpers ? sent.helpersAtOnce : null;
       await call("agent_start", {
         ...{ threadId: id, ...common, continueRunId },
-        ...{ helpers, helpersAtOnce: atOnce },
+        ...{ helpers, helpersAtOnce: atOnce, permission: sent.permission },
       });
     }
     clearSent(id, sent, used);
@@ -874,10 +906,15 @@ export async function setOutcome(runId: string, outcome: NoteTarget["outcome"]):
 }
 
 /** Shows an answer at once, before the core confirms it. */
-export const setAnswer = (runId: string, requestId: string, answer: ApprovalAnswer) =>
+export const setAnswer = (
+  runId: string,
+  requestId: string,
+  answer: ApprovalAnswer,
+  said: string | null = null,
+) =>
   patchRun(runId, (r) => {
     const asked = r.approvals.find((q) => q.requestId === requestId);
-    if (asked) asked.answer = answer;
+    if (asked) Object.assign(asked, { answer, said });
   });
 
 let deciding: Promise<unknown> = Promise.resolve();
@@ -974,14 +1011,18 @@ export function applyEvent(run: AgentRun, e: AgentEvent): void {
           detail: e.detail,
           answer: null,
           askedAt: e.at,
+          said: null,
         });
       }
       break;
     case "answered": {
       const asked = run.approvals.find((q) => q.requestId === e.requestId);
-      if (asked) asked.answer = e.answer;
+      if (asked) Object.assign(asked, { answer: e.answer, said: e.said ?? asked.said });
       break;
     }
+    case "permission":
+      run.permission = e.permission;
+      break;
     case "state":
       run.state = e.state;
       run.message = e.message;

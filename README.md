@@ -38,8 +38,9 @@ You do not need an assistant or an account to browse with it.
 - **Dictation stays on this PC.** A microphone button in the message box writes what you
   say. Speech is recognised here, nothing is saved as a recording, and nothing is sent
   until you send the message.
-- **Ads and trackers are blocked** from the first start, by Nagi itself and not by an
-  extension. The shield in the address field turns it off for a site.
+- **Mist stops ads and trackers** from the first start. It is part of Nagi and not an
+  extension. Its shield in the address field shows who was stopped on the page and in the
+  last thirty days, and turns it off for a site.
 - **Dangerous sites can get a warning.** Microsoft SmartScreen checks each address for that,
   so it is off until you turn it on in **Settings**, **Privacy and security**.
 - **Your password manager has a button in the bar.** One press opens 1Password, Bitwarden or
@@ -73,8 +74,12 @@ answers in notebooks with their sources.
 
 Hand a task to Claude Code or Grok. It works in a copy of your project, asks before it runs
 commands, and nothing reaches your files until you add it. Files, an editor, a terminal,
-changes and a live preview are in the same window. A build can hand work to helpers, up to
-five at once.
+changes and a live preview are in the same window. A build can hand work to as many helpers
+as it needs.
+
+You choose how much it may do by itself: ask for everything, ask before commands, or full
+autopilot. If it needs an answer while you browse, the request comes to you with a short
+sound. Allow it, refuse it, or tell it what to do instead, without leaving the page.
 
 "Start a build from this" does the same from a page or a conversation. In every mode, the
 corner shows who is at work and who needs you.
@@ -126,8 +131,8 @@ while Nagi is closed. It holds every user, but not project folders that are else
 Everything Nagi keeps is in your Windows profile. It has no account, no server and no
 telemetry of its own. A page is only sent to an assistant when your question is about it, or
 when you choose to send pages with every question, and it goes through the assistant you
-already use. Nagi itself asks only for these: filter lists for the ad
-blocker, whether a newer version is out, the weather if you chose a place, your password
+already use. Nagi itself asks only for these: filter lists for
+Mist, whether a newer version is out, the weather if you chose a place, your password
 manager's extension if you chose one, the speech model if you want to dictate, and Microsoft's
 check of dangerous sites if you turn it on. Suggestions as you type come from your own history.
 [The privacy page](PRIVACY.md) lists each of them and how to turn it off, and
@@ -231,7 +236,7 @@ the first start after a reboot will be slower.
 - An agent's copy leaves out ignored files (including installed dependencies),
   submodule contents, and new files that are locked, over 5 MB or look like
   secrets, such as `.env` or `credentials.json`.
-- The ad blocker hides and blocks by public lists. A site that sends its ads from its
+- Mist hides and blocks by public lists. A site that sends its ads from its
   own address can still show some.
 - Asking questions needs Claude Code or Grok, and leading helpers needs Claude
   Code. Codex can only run builds. It runs commands in a sandbox of its own

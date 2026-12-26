@@ -63,7 +63,7 @@ afterEach(cleanup);
 
 describe("permission", () => {
   const ask = (requestId: string, askedAt: number): AgentApproval => ({
-    ...{ requestId, name: "Bash", detail: requestId, answer: null, askedAt },
+    ...{ requestId, name: "Bash", detail: requestId, answer: null, askedAt, said: null },
   });
   const allow = () => screen.getAllByRole("button", { name: "Allow once" }) as HTMLButtonElement[];
 
@@ -127,7 +127,7 @@ describe("a reply", () => {
 
   it("says what was allowed, and names a helper's task in quotes and a command in code", () => {
     const answered = (requestId: string, answer: AgentApproval["answer"]): AgentApproval => ({
-      ...{ requestId, name: "Bash", detail: requestId, answer, askedAt: 1 },
+      ...{ requestId, name: "Bash", detail: requestId, answer, askedAt: 1, said: null },
     });
     const shown = (...answers: AgentApproval["answer"][]) => {
       const { container, unmount } = render(() => (

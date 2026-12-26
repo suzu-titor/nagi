@@ -1,0 +1,104 @@
+/* One request, wherever it is shown: over the message box, or in the corner of the window. */
+.cv-ask {
+  padding: 14px var(--hang, 14px);
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
+  background: var(--raised);
+  box-shadow: var(--lift);
+}
+.cv-ask:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.cv-ask p {
+  margin: 0;
+}
+.cv-ask pre {
+  margin: 11px 0 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--track);
+  /* The text scrolls and the two buttons stay. */
+  max-height: min(24vh, 210px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.cv-ask p.cv-hint,
+.cv-ask [role="alert"] {
+  margin-top: 8px;
+}
+.cv-ask textarea {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  max-height: 30vh;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--track);
+  field-sizing: content;
+  resize: none;
+}
+.cv-ask textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.cv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cv-actions [data-kind="quiet"] {
+  padding-inline: 10px;
+}
+.cv-let {
+  margin-top: 10px;
+}
+.cv-link {
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 500;
+  text-decoration-color: var(--control-line);
+}
+
+/* What can be done with a reply */
+.cv-after {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 10px 0 0 -9px;
+}
+.cv-after:not([data-last]) {
+  opacity: 0;
+}
+.cv-run:is(:hover, :focus-within) > .cv-after {
+  opacity: 1;
+}
+.cv-link {
+  min-height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+}
+.cv-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
+.cv-link:active {
+  color: var(--ink-2);
+}
+.cv-hint {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
