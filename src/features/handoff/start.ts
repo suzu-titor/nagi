@@ -75,12 +75,21 @@ export async function handOver(): Promise<boolean> {
   const talk = usesTalk() || into ? runs().map((r) => structuredClone(unwrap(r))) : [];
   const title = conversation.open?.thread.title ?? "";
   setNotice(null);
-  const { threadId, draft } = await takeMessage();
-  const note = talkNote(threadId, title, talk);
+  const sent = await takeMessage().catch((cause) => {
+    setNotice(
+      cause instanceof AppError ? cause.message : "The conversation could not be saved. Try again.",
+    );
+    return null;
+  });
+  if (!sent) return false;
+  const { threadId, draft } = sent;
+  const left = new Set(draft.left);
+  const included = talk.filter((r) => !left.has(r.id));
+  const note = talkNote(threadId, title, included);
   // Pages from before come along with the conversation, each once and as it was read last.
-  const own = new Set(draft.attachments.map(contextKey));
+  const own = new Set([...left, ...draft.attachments.map(contextKey)]);
   const urls = new Set(draft.attachments.filter(isSource).map((a) => a.source.url));
-  const before = talk
+  const before = included
     .flatMap((r) => r.context)
     .filter(isSource)
     .reverse()

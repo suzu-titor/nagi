@@ -6,7 +6,7 @@
 import type { Handoff } from "../../lib/commands/handoffs";
 import type { ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
-import { emptyDraft } from "../conversation/state";
+import { emptyDraft, setNotice } from "../conversation/state";
 import { nextTurn } from "../conversation/turn";
 import { firstLine } from "../conversation/words";
 import { ended } from "./run";
@@ -59,8 +59,13 @@ export async function startBuild(r: Request): Promise<string> {
         ...{ title, step: "work", runId, who: r.who, searches: [], engine: null },
         ...{ pages: [], needs: null, noteId: null, problem: null },
       },
+    }).catch(() => {
+      // agent_start already committed the work. Returning the draft could start it twice.
+      setNotice(
+        "The build started, but its progress could not be saved here. Open Build to follow it.",
+      );
     });
-    void follow(id);
+    if (handoffOf(id)) void follow(id);
     return id;
   } catch (cause) {
     // Refused while it runs, which is right: then it is there to be seen in Build.
