@@ -16,7 +16,9 @@
 </p>
 
 <p align="center">
-  <a href="https://suzu-titor.github.io/nagi/">suzu-titor.github.io/nagi</a>
+  <a href="https://suzu-titor.github.io/nagi/">Visit the website</a>
+  &nbsp;&nbsp;
+  <a href="https://youtu.be/R2YIv8wAjDU">Watch the trailer</a>
 </p>
 
 <br>
