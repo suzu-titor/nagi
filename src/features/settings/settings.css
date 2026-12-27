@@ -526,12 +526,6 @@
   font-size: inherit;
   font-weight: 600;
 }
-/* What is new in a version, as its author wrote it. */
-.se-notes {
-  max-height: 240px;
-  overflow: auto;
-  white-space: pre-line;
-}
 
 /* Bookmarks, by folder */
 .se-folder-head {

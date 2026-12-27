@@ -10,7 +10,8 @@ program until the separate SignPath work below is complete.
 1. Review the commit, including the workflow and build scripts. Wait for CI on
    the protected main branch. Use a new version such as `1.2.3` in `package.json`,
    the package section of `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
-   Check that the tag and release do not already exist.
+   Check that the tag and release do not already exist. Describe the version in
+   `CHANGELOG.md`: Nagi shows it before and after the update and in Settings.
 2. In **Actions → Prepare Windows release → Run workflow**, select main and enter
    the version without `v`. Leave the trial box checked for a rehearsal. Download
    the run's trial artifact. It contains the app, both installers and
@@ -22,8 +23,8 @@ program until the separate SignPath work below is complete.
    encrypted. An absent password means an empty password. Keep a secure backup.
    The key must match the public key already shipped to users. Never put it
    in workflow inputs, logs or the repository.
-4. Run again on the reviewed commit with the trial box cleared. Enter plain
-   release notes for both GitHub and the updater. Check the run's commit and
+4. Run again on the reviewed commit with the trial box cleared. Enter
+   the release notes for GitHub. The updater takes its own from `CHANGELOG.md`. Check the run's commit and
    the draft target before publishing. If the run fails, check for an incomplete
    draft before retrying.
 5. Extract the release artifact. Run `sha256sum -c SHA256SUMS` in Git Bash and

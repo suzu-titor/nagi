@@ -1,0 +1,88 @@
+.nw {
+  color: var(--ink-2);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.nw article + article {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.nw h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.nw-date {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.nw h4 {
+  margin: 20px 0 8px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.nw ul {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.nw strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+/* The list goes on below, so it fades there and does not stop in the middle of a line. */
+.ui-dialog-content:has(> .nw) {
+  max-height: 600px;
+  padding-bottom: 32px;
+  mask-image: linear-gradient(to top, transparent, #000 32px);
+}
+
+/*
+ * Glass the colour of dusk: about a third of what is behind it glows through, too blurred to be
+ * made out. It is the one coloured thing in Nagi's own look, and it comes once per version.
+ */
+.ui-dialog[open]:has(.nw) {
+  --ink-2: #3f3231;
+  --ink-3: #483835;
+  --line: rgb(70 30 20 / 0.16);
+  background:
+    radial-gradient(100% 60% at 0% 0%, rgb(240 140 140 / 0.42), transparent),
+    radial-gradient(100% 60% at 100% 100%, rgb(248 184 108 / 0.42), transparent),
+    rgb(255 240 232 / 0.66);
+  backdrop-filter: blur(56px) saturate(1.6) brightness(1.15);
+}
+:root[data-theme="dark"] .ui-dialog[open]:has(.nw) {
+  --ink-2: #e6d9d8;
+  --ink-3: #dfd0cf;
+  --line: rgb(255 226 214 / 0.16);
+  background:
+    radial-gradient(100% 60% at 0% 0%, rgb(178 78 104 / 0.42), transparent),
+    radial-gradient(100% 60% at 100% 100%, rgb(190 118 56 / 0.34), transparent),
+    rgb(46 28 38 / 0.64);
+  backdrop-filter: blur(56px) saturate(1.6) brightness(0.8);
+}
+/* Windows with its transparency effects off keeps the glass here: nothing behind it can be made
+   out, and the words were measured on it. Nagi's own switch and a contrast theme make it solid. */
+.ui-dialog[open]:has(.nw[data-solid]) {
+  background: #fdeee6;
+  backdrop-filter: none;
+}
+:root[data-theme="dark"] .ui-dialog[open]:has(.nw[data-solid]) {
+  background: #35232d;
+  backdrop-filter: none;
+}
+@media (forced-colors: active) {
+  .ui-dialog[open]:has(.nw) {
+    background: Canvas;
+    backdrop-filter: none;
+  }
+}

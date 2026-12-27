@@ -33,6 +33,7 @@ import {
 import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
 import { loadHandoffs } from "./features/handoff/state";
+import { News, tellNews } from "./features/news";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
 import { ManagerSheet } from "./features/passwords/ManagerSheet";
 import { showCitedInResearch } from "./features/research";
@@ -301,6 +302,7 @@ export default function App(props: {
     if (begin) await attempt("Couldn't free that tab", settleIn);
     if (!workspace()) await prepareSky();
     setReady(true);
+    if (!props.panes) void tellNews();
     // The window opens on this picture.
     onFirstPicture(() => void call("app_ready").catch(() => {}));
     requestAnimationFrame(() => {
@@ -328,6 +330,7 @@ export default function App(props: {
           <Shell panes={panes()} actions={actions} onSettings={() => openSettings()} />
         </Show>
         <SettingsLayers actions={actions} />
+        <News />
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
           <ResearchDialogs />
