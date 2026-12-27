@@ -22,8 +22,8 @@ export const quiet = {
     `--remap-path-prefix=${home}=home`,
     "-Clink-arg=/PDBALTPATH:nagi.pdb",
   ].join("\x1f"),
-  // The C++ in it names its own files in its messages.
-  CL: `${process.env.CL ?? ""} /d1trimfile:"${target}\\"`.trim(),
+  // The C++ in it names its own files in its messages. A backslash before the quote would undo it.
+  CL: `${process.env.CL ?? ""} /d1trimfile:"${target}"`.trim(),
 };
 
 if (import.meta.main) {

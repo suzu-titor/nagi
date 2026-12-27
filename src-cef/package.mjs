@@ -7,10 +7,12 @@ import {
   cpSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { quiet, target } from "./build.mjs";
 
@@ -94,7 +96,11 @@ for (const file of [
   join(release, `bundle/nsis/${NAME}-setup.exe`),
 ]) {
   const text = readFileSync(file);
-  if (["latin1", "utf16le"].some((kind) => text.includes(Buffer.from(`\\${mine}\\`, kind)))) {
+  const said = [`\\${mine}\\`, `/${mine}/`].flatMap((name) => [
+    Buffer.from(name, "latin1"),
+    Buffer.from(name, "utf16le"),
+  ]);
+  if (said.some((name) => text.includes(name))) {
     throw new Error(`${basename(file)} names a folder of this computer.`);
   }
 }
