@@ -521,11 +521,6 @@
     border: 2px solid Highlight;
   }
 }
-.se-new {
-  margin: 16px 0 4px;
-  font-size: inherit;
-  font-weight: 600;
-}
 
 /* Bookmarks, by folder */
 .se-folder-head {

@@ -38,9 +38,10 @@ function Parts(props: { parts: Part[] }) {
 }
 
 /** What a new version says about itself, before it is here. */
-export function Notes(props: { text: string }) {
+export function Notes(props: { version: string; text: string }) {
   return (
     <div class="nw" data-solid={solid()}>
+      <h3>Nagi {props.version}</h3>
       <Parts parts={readParts(props.text)} />
     </div>
   );
@@ -58,12 +59,11 @@ export function News() {
       block: "start",
     });
   };
-  const several = () => (shown()?.length ?? 0) > 1;
   return (
     <Dialog
       open={shown() !== null}
       size="medium"
-      title={several() ? "What's new" : `What's new in Nagi ${shown()?.[0]?.version ?? ""}`}
+      title="What's new"
       onClose={closeNews}
       footer={
         <>
@@ -82,11 +82,9 @@ export function News() {
         <For each={shown()}>
           {(version) => (
             <article>
-              <Show when={several()} fallback={<p class="nw-date">{version.date}</p>}>
-                <h3>
-                  Nagi {version.version} <span class="nw-date">{version.date}</span>
-                </h3>
-              </Show>
+              <h3>
+                Nagi {version.version} <span class="nw-date">{version.date}</span>
+              </h3>
               <Parts parts={version.parts} />
             </article>
           )}

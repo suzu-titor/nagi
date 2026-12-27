@@ -14,13 +14,20 @@
   justify-content: space-between;
   gap: 12px;
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
+  font-family: var(--font-serif);
+  font-size: 32px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.ui-dialog-content > p + .nw h3 {
+  margin-top: 20px;
 }
 .nw-date {
   color: var(--ink-3);
+  font-family: var(--font-ui);
   font-size: 13px;
-  font-weight: 400;
+  letter-spacing: 0;
 }
 .nw h4 {
   margin: 20px 0 8px;
@@ -32,8 +39,11 @@
   display: grid;
   gap: 8px;
   margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
+  padding: 0 0 0 18px;
+  list-style: disc;
+}
+.nw li::marker {
+  color: var(--dot);
 }
 .nw strong {
   color: var(--ink);
@@ -52,7 +62,8 @@
  */
 .ui-dialog[open]:has(.nw) {
   --ink-2: #3f3231;
-  --ink-3: #483835;
+  --ink-3: #3f302e;
+  --dot: #b4505c;
   --line: rgb(70 30 20 / 0.16);
   background:
     radial-gradient(100% 60% at 0% 0%, rgb(240 140 140 / 0.42), transparent),
@@ -63,6 +74,7 @@
 :root[data-theme="dark"] .ui-dialog[open]:has(.nw) {
   --ink-2: #e6d9d8;
   --ink-3: #dfd0cf;
+  --dot: #f0a08c;
   --line: rgb(255 226 214 / 0.16);
   background:
     radial-gradient(100% 60% at 0% 0%, rgb(178 78 104 / 0.42), transparent),

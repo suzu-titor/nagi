@@ -61,7 +61,9 @@ it("tells of everything since the version read about last", () => {
 it("opens once after an update, with the earlier versions a press away", async () => {
   render(() => <News />);
   await tellNews();
-  const dialog = await screen.findByRole("dialog", { name: "What's new in Nagi 0.9.0" });
+  const dialog = await screen.findByRole("dialog", { name: "What's new" });
+  expect(within(dialog).getByRole("heading", { name: /^Nagi 0\.9\.0/ })).toBeTruthy();
+  expect(within(dialog).queryByRole("heading", { name: /^Nagi 0\.7\.0/ })).toBeNull();
   expect(within(dialog).getByText("Undo a message, files included.")).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Earlier versions" }));
   expect(within(dialog).getByRole("heading", { name: /Nagi 0\.5\.0/ })).toBeTruthy();
@@ -83,7 +85,9 @@ it("leaves someone who has just installed Nagi to the welcome", async () => {
 });
 
 it("shows words from outside as words", () => {
-  const { container } = render(() => <Notes text={"New\n- <img src=x> Bold. **Not** a tag"} />);
+  const { container } = render(() => (
+    <Notes version="1.0.0" text={"New\n- <img src=x> Bold. **Not** a tag"} />
+  ));
   expect(container.querySelector("img")).toBeNull();
   expect(container.textContent).toContain("<img src=x> Bold.");
 });

@@ -125,8 +125,7 @@ function Version() {
           still working stop.
         </p>
         <Show when={found()?.notes}>
-          <h3 class="se-new">New in {found()?.version}</h3>
-          <Notes text={found()?.notes ?? ""} />
+          <Notes version={found()?.version ?? ""} text={found()?.notes ?? ""} />
         </Show>
       </Dialog>
     </>

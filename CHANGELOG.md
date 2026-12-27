@@ -3,9 +3,9 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
-## 0.9.0, 27 December 2026
+## 0.9.0, 28 December 2026
 
-### The new Build
+### 🛠️ The new Build
 
 - All your conversations in one list. They come from every project, with what each is doing: working, waiting for you, failed or done. Pin, snooze, settle and search them.
 - You see the work as it happens. Every command, every file and every question has a line of its own. When it is done it folds away.
@@ -15,7 +15,7 @@ sentence that stands for the rest.
 - Terminals and files stay with their conversation. Open as many as you need, below it or beside it.
 - You choose how much it may do. It can ask before everything, only before commands, or not at all.
 
-### Also new
+### ✨ Also new
 
 - Windows of their own. Drag a tab away from the others, or hold Browse, Research or Build and pull it out.
 - Incognito windows. Ctrl+Shift+N opens one, and what its pages kept is deleted when the last one closes.
@@ -28,13 +28,15 @@ sentence that stands for the rest.
 - Tab groups, and a volume for each tab. Right-click a tab for both.
 - This list. It opens once after an update, and Settings has every version.
 
-### Fixed
+### 🩹 Fixed
 
 - Nagi could freeze when an app went back into the side rail from its own window.
 - On a small screen the right and bottom edges were cut off, and the window buttons with them.
 - With tabs along the top, the empty part beside them did not move the window.
 
 ## 0.7.0, 26 December 2026
+
+### 🧵 Everything joins up
 
 - Start research or a build from Browse. Write "research this" or "build this" in Ask Nagi, and it goes on from your conversation or the page.
 - Notebooks that connect. Link pages, see who links back, use tags and templates, and look at it all as a map.
@@ -47,6 +49,8 @@ sentence that stands for the rest.
 
 ## 0.6.0, 26 December 2026
 
+### 🌅 Moving in
+
 - An installer worth looking at. A moonlit sea and one button.
 - A welcome. Bring bookmarks and history from your old browser, pick a look, and make Nagi your default browser.
 - Your password manager. Bitwarden, 1Password and Proton Pass run in Nagi as their own extensions.
@@ -54,6 +58,8 @@ sentence that stands for the rest.
 - Bookmarks have folders, search and a page of their own. Press Ctrl+Shift+O.
 
 ## 0.5.0, 26 December 2026
+
+### 👋 Hello, world
 
 - You Time. Browse apart from your work while agents and research go on in the background.
 - Updates. Nagi tells you when a newer version is out and installs it when you choose.
