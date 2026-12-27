@@ -34,6 +34,7 @@ import { say } from "../../lib/windows";
 import { withAttachment } from "./attachments";
 import { applyBuild, endBuild } from "./build-events";
 import { withoutCover } from "./cover-line";
+import { projectDefaults } from "./project-defaults";
 import {
   buildPrompt,
   contextKey,
@@ -625,7 +626,11 @@ const building = () => {
 };
 /** What a build here may do without asking: the one at work, or else the next one. */
 export const permission = (): Permission =>
-  building()?.permission ?? draft().permission ?? settings()?.ai?.approvals ?? AI.approvals;
+  building()?.permission ??
+  draft().permission ??
+  projectDefaults()?.defaultPermission ??
+  settings()?.ai?.approvals ??
+  AI.approvals;
 
 /** For this conversation only. A build at work, and its helpers, follow at once. */
 export async function setPermission(to: Permission): Promise<void> {
@@ -643,6 +648,11 @@ export async function setPermission(to: Permission): Promise<void> {
 /** What the settings say questions and builds start with. */
 export function usual(mode: RunMode) {
   const ai = settings()?.ai;
+  const own = mode === "build" ? projectDefaults() : undefined;
+  if (own?.defaultProvider) {
+    const provider = own.defaultProvider as AgentProvider["id"];
+    return { provider, model: own.defaultModel ?? null, effort: ai?.effort ?? null };
+  }
   const [provider, model] =
     mode === "ask" ? [ai?.askProvider, ai?.askModel] : [ai?.buildProvider, ai?.buildModel];
   return { provider: provider ?? null, model: model ?? null, effort: ai?.effort ?? null };

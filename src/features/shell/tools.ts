@@ -1,7 +1,8 @@
-import { createSignal } from "solid-js";
-import { createStore, produce } from "solid-js/store";
+import { batch, createSignal } from "solid-js";
+import { createStore, produce, reconcile, unwrap } from "solid-js/store";
 import { saveSession, session, setSession } from "../../lib/app-state";
-import type { BuildTool } from "../../lib/contracts";
+import type { BuildTool, KeptFrame } from "../../lib/contracts";
+import { MAX_FRAMES } from "../../lib/session";
 import type { IconName } from "../../ui";
 
 export interface ToolDef {
@@ -58,6 +59,42 @@ function blankFrame(initialTool: BuildTool | null = null): ThreadFrame {
     detailsOpen: false,
     closed: [],
   };
+}
+
+/** As the session keeps it: without what was closed, and with places for ids. */
+function kept(f: ThreadFrame): KeptFrame {
+  const at = (id: string | null) => {
+    const found = f.tabs.findIndex((t) => t.id === id);
+    return found < 0 ? null : found;
+  };
+  return {
+    ...{ tools: f.tabs.map((t) => t.tool), active: at(f.activeTabId), split: at(f.splitTabId) },
+    ...{ panel: f.panelOpen, maximized: f.maximized },
+    ...{ terminal: f.terminalOpen, details: f.detailsOpen },
+  };
+}
+
+function brought(back: KeptFrame): ThreadFrame {
+  const tabs = back.tools.map(makeTab);
+  const id = (n: number | null) => (n === null ? null : (tabs[n]?.id ?? null));
+  return {
+    ...{ tabs, activeTabId: id(back.active), splitTabId: id(back.split), closed: [] },
+    ...{ panelOpen: back.panel, maximized: back.maximized },
+    ...{ terminalOpen: back.terminal, detailsOpen: back.details },
+  };
+}
+
+/** Keeps it for the next start, and for Build's own window. */
+function keep(key: string, frame: ThreadFrame): void {
+  const at = key === DRAFT_KEY ? "" : key;
+  const others = Object.keys(session.buildFrames).filter((k) => k !== at);
+  batch(() => {
+    for (const old of others.slice(0, Math.max(0, others.length - MAX_FRAMES + 1))) {
+      setSession("buildFrames", old, undefined as unknown as KeptFrame);
+    }
+    setSession("buildFrames", at, kept(frame));
+  });
+  saveSession();
 }
 
 const [frames, setFrames] = createStore<Record<string, ThreadFrame>>({});
@@ -121,26 +158,37 @@ function syncSessionTool(): void {
   }
 }
 
-/** Switches per-conversation panel state when another conversation opens. */
-export function selectFrameForThread(threadId: string | null): void {
+/**
+ * Switches per-conversation panel state when another conversation opens. One that was only now
+ * begun keeps what stood open while its first words were written.
+ */
+export function selectFrameForThread(threadId: string | null, begun = false): void {
+  const before = currentKey() === DRAFT_KEY && threadId && begun ? frames[DRAFT_KEY] : undefined;
   const key = threadId ?? DRAFT_KEY;
   const first = Object.keys(frames).length === 0;
   setCurrentKey(key);
   if (!frames[key]) {
-    setFrames(key, blankFrame(first ? session.buildTool : null));
+    const back = session.buildFrames[threadId ?? ""];
+    if (before && !back) {
+      setFrames({ [key]: unwrap(before), [DRAFT_KEY]: blankFrame() });
+      keep(key, frameOf());
+    } else {
+      setFrames(key, back ? brought(back) : blankFrame(first ? session.buildTool : null));
+    }
   }
   syncSessionTool();
 }
 
+/** After Build's own window is gone: what it left in the session counts, not what this one knew. */
+export function rereadBuildFrames(): void {
+  const key = currentKey();
+  setFrames(reconcile({}));
+  selectFrameForThread(key === DRAFT_KEY ? null : key);
+}
+
 /** Resets all in-memory per-thread frames when changing workspaces. */
 export function resetBuildFrames(): void {
-  for (const key of Object.keys(frames)) {
-    setFrames(
-      produce((all) => {
-        delete all[key];
-      }),
-    );
-  }
+  setFrames(reconcile({}));
   setCurrentKey(DRAFT_KEY);
   setGoToFileOpen(false);
   setSearchFilesOpen(false);
@@ -152,6 +200,7 @@ function updateFrame(fn: (f: ThreadFrame) => void): void {
   const key = currentKey();
   ensureFrame(key);
   setFrames(key, produce(fn));
+  keep(key, frameOf());
   syncSessionTool();
 }
 

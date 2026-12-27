@@ -557,7 +557,7 @@ fn ready_build<'a>(
         if copy.is_some() {
             check_permission(req.provider, core.agents.permission_of(id))?;
         }
-        let (guard, work) = place::Working::begin(s, req, id, copy.as_ref())?;
+        let (guard, work) = place::Working::begin(s, &core.agents, req, id, copy.as_ref())?;
         core.agents.set_sandbox(id, work.clone());
         let branch = git::branch_name(&req.project_root);
         save_start(s, id, copy.as_ref(), branch.as_deref())?;

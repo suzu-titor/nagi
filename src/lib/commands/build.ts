@@ -300,6 +300,9 @@ export interface BuildCommands {
   ];
   work_apps: [undefined, { id: string; name: string }[]];
 
+  /** Gives the terminals of a new conversation to it, now that it is one. */
+  terminal_adopt: [{ workspaceId: string; threadId: string }, null];
+  /** Without a conversation, those that belong to none yet. */
   terminal_list: [{ workspaceId: string; threadId: string | null }, TerminalInfo[]];
 
   script_list: [{ workspaceId: string }, ProjectScript[]];

@@ -42,6 +42,58 @@ fn handoffs_and_helpers_default_to_a_copy() {
 
 #[cfg(windows)]
 #[test]
+fn a_new_worktree_is_set_up_once_and_a_failure_says_why() {
+    let w = World::new();
+    let id: String = w
+        .store
+        .conn()
+        .query_row("SELECT id FROM workspaces", [], |r| r.get(0))
+        .unwrap();
+    let marked = |command: &str, on_worktree| crate::scripts::ProjectScript {
+        id: String::new(),
+        name: "Install".into(),
+        command: command.into(),
+        on_worktree,
+        url: None,
+    };
+    let keep = |scripts| crate::scripts::save(&w.store, &id, scripts).unwrap();
+    let start = |t: &str| {
+        w.store
+            .conn()
+            .execute(
+                "UPDATE threads SET place='{\"kind\":\"worktree\"}' WHERE id=?1",
+                [t],
+            )
+            .unwrap();
+    };
+    keep(vec![
+        marked("echo x>>ready.txt", true),
+        marked("echo x>no.txt", false),
+    ]);
+    let t = w.thread();
+    start(&t);
+    for _ in 0..2 {
+        let cli = w.script(&["echo hi>direct.txt", script::DONE]);
+        let run = start_build(&w.core, w.build(&t, Provider::Claude, cli)).unwrap();
+        assert_eq!(w.ended(&run), ("done".into(), None, "none".into()));
+    }
+    let path = crate::commits::work_of(&w.store, &t).unwrap().folder;
+    assert_eq!(read(path.join("ready.txt")).lines().count(), 1);
+    assert!(!path.join("no.txt").exists());
+    let changed = w.shown(&t).runs[0].build.as_ref().unwrap()["changed"].clone();
+    assert_eq!(changed.as_array().unwrap().len(), 1, "{changed}");
+
+    keep(vec![marked("echo no such package& exit 3", true)]);
+    let t = w.thread();
+    start(&t);
+    let run = start_build(&w.core, w.build(&t, Provider::Claude, w.script(&[]))).unwrap();
+    let (state, message, _) = w.ended(&run);
+    assert_eq!(state, "failed");
+    assert!(message.unwrap().contains("no such package"));
+}
+
+#[cfg(windows)]
+#[test]
 fn a_direct_run_keeps_the_folder_and_has_a_checkpoint() {
     for kind in ["project", "worktree"] {
         let w = World::new();

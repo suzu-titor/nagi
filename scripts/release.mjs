@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { newIn } from "./changelog.mjs";
 
 const read = (file) => readFileSync(file, "utf8");
 const version = process.env.VERSION;
@@ -35,7 +36,7 @@ function collect(trial) {
     const url = `https://github.com/suzu-titor/nagi/releases/download/v${version}/${installer}`;
     const manifest = {
       version,
-      notes: process.env.NOTES ?? "",
+      notes: newIn(version),
       pub_date: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
       platforms: { "windows-x86_64": { signature, url } },
     };

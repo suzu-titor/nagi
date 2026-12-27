@@ -319,8 +319,9 @@ fn drain_lines(pipe: impl Read, limit: usize, tx: mpsc::Sender<String>) {
     }
 }
 
-fn run_command(root: &Path, line: &str) -> Result<(Arc<Tree>, mpsc::Receiver<String>)> {
-    let mut c = if cfg!(windows) {
+/// A line of the person's own, as a shell reads it, without a window.
+pub(crate) fn shell(line: &str) -> Command {
+    if cfg!(windows) {
         let mut c = Command::new("cmd.exe");
         #[cfg(windows)]
         {
@@ -333,8 +334,11 @@ fn run_command(root: &Path, line: &str) -> Result<(Arc<Tree>, mpsc::Receiver<Str
         let mut c = Command::new("sh");
         c.args(["-c", line]);
         c
-    };
-    let mut child = c
+    }
+}
+
+fn run_command(root: &Path, line: &str) -> Result<(Arc<Tree>, mpsc::Receiver<String>)> {
+    let mut child = shell(line)
         .current_dir(plain(root))
         .env("BROWSER", "none")
         .stdin(Stdio::null())
