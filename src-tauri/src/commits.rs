@@ -300,7 +300,7 @@ pub fn diff(
     Ok(read_diff(text))
 }
 
-fn read_diff(text: String) -> (Vec<FileChange>, String, bool) {
+pub(crate) fn read_diff(text: String) -> (Vec<FileChange>, String, bool) {
     let cut = text.contains("[The rest of this diff is too large to show.]");
     (files_of(&text), text, cut)
 }

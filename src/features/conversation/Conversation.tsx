@@ -19,6 +19,7 @@ import { HandoffCard } from "../handoff/HandoffCard";
 import { from as handedFrom } from "../handoff/state";
 import { bindShortcuts } from "../shell/shortcuts";
 import { openTool } from "../shell/view";
+import { JobStrip } from "../siblings/JobStrip";
 import { PassageBar } from "../sidechat/PassageBar";
 import { Activity } from "./Activity";
 import { BuildStart } from "./BuildStart";
@@ -481,6 +482,7 @@ export function Conversation(props: ConversationProps) {
       <div class="cv-foot">
         <Activity />
         <Show when={inBuild}>
+          <JobStrip onOpenUrl={props.onOpenUrl} />
           <PageStrip />
           <PassageBar root={() => scroller} />
         </Show>

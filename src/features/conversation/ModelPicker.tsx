@@ -1,9 +1,12 @@
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { AgentProvider } from "../../lib/contracts";
-import { Icon, IconButton, Popover } from "../../ui";
+import { Icon, IconButton, Popover, showToast } from "../../ui";
+import { forget, gets, MOST, mayShare, others, toggle } from "../siblings/pick";
+import { nameOf } from "../siblings/start";
 import { choosesPermission, PermissionChoice } from "./PermissionPicker";
 import { ProviderMark } from "./ProviderMark";
+import { branches, choosePlace } from "./place";
 import { saveAi } from "./read";
 import { rowKeys } from "./rows-keys";
 import {
@@ -46,7 +49,8 @@ export function ModelPicker(props: { onDone: () => void }) {
   const said = () => {
     const [p, effort] = [using(), chosenEffort()];
     const who = p ? fullName(p, chosenModel()) : name();
-    return effort ? `${who}, ${EFFORT(effort)} effort` : who;
+    const all = others().map((o) => nameOf(o));
+    return [effort ? `${who}, ${EFFORT(effort)} effort` : who, ...all].join(" and ");
   };
   const close = () => {
     setOpen(false);
@@ -68,7 +72,12 @@ export function ModelPicker(props: { onDone: () => void }) {
       >
         <Show when={using()}>{(p) => <ProviderMark id={p().id} />}</Show>
         <strong>{name()}</strong>
-        <Show when={chosenEffort()}>{(effort) => <span>{EFFORT(effort())}</span>}</Show>
+        <Show
+          when={others().length === 0}
+          fallback={<span class="bc-more">and {others().length} more</span>}
+        >
+          <Show when={chosenEffort()}>{(effort) => <span>{EFFORT(effort())}</span>}</Show>
+        </Show>
       </button>
       <Show when={open()}>
         <Popover anchor={button} align="end" label="Model" onClose={close}>
@@ -101,8 +110,20 @@ function Sheet(props: { onDone: () => void }) {
       shown() === FAVOURITES ? favourites().includes(r.key) : r.provider.id === shown(),
     );
   });
-  const chosen = (r: Row) => chosenProvider()?.id === r.provider.id && chosenModel() === r.model;
-  const take = (r: Row) => choose({ provider: r.provider.id, model: r.model });
+  const who = (r: Row) => ({ provider: r.provider.id, model: r.model, effort: null });
+  const chosen = (r: Row) => gets(who(r));
+  const take = (r: Row) => {
+    forget();
+    choose({ provider: r.provider.id, model: r.model });
+  };
+  /** The same message for one more model, or for one less. */
+  const add = (r: Row) => {
+    if (!branches().length) {
+      showToast("Several models need a folder each, and this project does not use Git yet.");
+    } else if (!toggle(who(r))) {
+      showToast(`${MOST} models can work on the same task at once.`);
+    } else if (others().length && draft().place?.kind !== "worktree") choosePlace("worktree");
+  };
   const star = (r: Row) => {
     const now = favourites();
     const next = now.includes(r.key) ? now.filter((k) => k !== r.key) : [...now, r.key];
@@ -156,6 +177,7 @@ function Sheet(props: { onDone: () => void }) {
               const first = rows()[0];
               if (e.key !== "Enter" || e.isComposing) return;
               e.preventDefault();
+              if (e.shiftKey && first && mayShare()) return add(first);
               if (words() && first) take(first);
               props.onDone();
             }}
@@ -175,6 +197,7 @@ function Sheet(props: { onDone: () => void }) {
                 data-row=""
                 aria-pressed={chosen(r)}
                 onClick={(e) => {
+                  if (e.shiftKey && mayShare()) return add(r);
                   take(r);
                   // With the keyboard it is one choice. With the mouse the effort may follow.
                   if (e.detail === 0) props.onDone();
@@ -190,6 +213,16 @@ function Sheet(props: { onDone: () => void }) {
                   <Icon name="check" size={14} />
                 </Show>
               </button>
+              <Show
+                when={mayShare() && branches().length > 0 && !(chosen(r) && others().length === 0)}
+              >
+                <IconButton
+                  icon={chosen(r) ? "minus" : "plus"}
+                  size={14}
+                  label={chosen(r) ? `Leave ${r.name} out` : `Also give it to ${r.name}`}
+                  onClick={() => add(r)}
+                />
+              </Show>
               <IconButton
                 icon="star"
                 size={14}
@@ -204,6 +237,9 @@ function Sheet(props: { onDone: () => void }) {
             </div>
           )}
         </For>
+        <Show when={mayShare() && branches().length > 0 && rows().length > 1}>
+          <p class="bc-none bc-tip">Shift+click gives this message to several models.</p>
+        </Show>
       </div>
       <Show when={efforts().length > 0}>
         <fieldset class="bc-efforts" aria-label="Effort">

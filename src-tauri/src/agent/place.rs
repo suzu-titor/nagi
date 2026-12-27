@@ -16,7 +16,7 @@ use crate::{
     worktree,
 };
 use rusqlite::params;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::State;
 
 fn registered(store: &Store, workspace: &str, path: &str) -> Result<PathBuf> {
@@ -162,8 +162,16 @@ impl<'a> Working<'a> {
             match threads::get_thread(store, thread)?.place {
                 Some(WorkPlace::Project) => req.project_root.clone(),
                 Some(WorkPlace::Worktree {
-                    path: Some(path), ..
-                }) => registered(store, &req.place.workspace_id, &path)?,
+                    path: Some(path),
+                    branch,
+                    ..
+                }) => {
+                    if let (false, Some(branch)) = (Path::new(&path).exists(), branch) {
+                        worktree::bring_back(&req.project_root, Path::new(&path), &branch)?;
+                        setup = true;
+                    }
+                    registered(store, &req.place.workspace_id, &path)?
+                }
                 Some(WorkPlace::Worktree {
                     path: None,
                     branch,

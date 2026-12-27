@@ -343,3 +343,9 @@
     outline-offset: -2px;
   }
 }
+
+.bc-list > .bc-tip {
+  margin-top: 10px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}

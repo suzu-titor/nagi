@@ -84,7 +84,9 @@ agent. This page says what keeps them apart, and what does not.
   question does not require trust.
 - **Where a build works is your choice, in a trusted project.** The default is
   the project folder, with a checkpoint before every message so the folder can
-  be put back. A worktree is a folder of its own on a branch. Nagi's copy is
+  be put back. A worktree is a folder of its own on a branch. One is removed only
+  when you say so, and where several models had the same task, what the others had
+  not committed is committed to their local branches first. Nagi's copy is
   still there: each such run gets its own Git worktree, and your files change
   only when you add the result. A build handed over from Browse or Research
   starts in the copy, because it can carry words of a web page. New files that

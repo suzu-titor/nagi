@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import { Icon, type IconName, Popover } from "../../ui";
+import { others } from "../siblings/pick";
 import { inWords } from "./message";
 import { PermissionPicker } from "./PermissionPicker";
 import {
@@ -35,7 +36,7 @@ export function PlaceStrip(props: { onDone: () => void }) {
     <div class="bc-strip">
       <Opens
         icon={words()?.icon ?? "folder"}
-        name={words()?.label ?? ""}
+        name={others().length ? "A new worktree each" : (words()?.label ?? "")}
         label="Where it works"
         shortcut="place"
         onDone={props.onDone}
@@ -115,13 +116,18 @@ function PlaceSheet(props: { onDone: () => void }) {
     <div ref={root} class="bc-sheet" onKeyDown={rowKeys}>
       <For each={PLACES}>
         {(p) => {
-          const missing = () => p.value === "worktree" && branches().length === 0;
+          const why = () => {
+            if (p.value === "worktree") {
+              return branches().length ? null : "This project does not use Git.";
+            }
+            return others().length ? "Several models need a folder each." : null;
+          };
           return (
             <button
               type="button"
               class="bc-choice"
               data-row=""
-              disabled={missing()}
+              disabled={why() !== null}
               aria-pressed={placeNow().kind === p.value}
               onClick={() => {
                 choosePlace(p.value);
@@ -131,7 +137,7 @@ function PlaceSheet(props: { onDone: () => void }) {
               <Icon name={p.icon} />
               <span>
                 {p.label}
-                <small>{missing() ? "This project does not use Git." : p.says}</small>
+                <small>{why() ?? p.says}</small>
               </span>
               <Show when={placeNow().kind === p.value}>
                 <Icon name="check" size={14} />

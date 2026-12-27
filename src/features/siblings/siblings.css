@@ -1,0 +1,134 @@
+/* Several models at the same task: who they are over the message box, and what each made. */
+.jb-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 4px 3px 6px;
+}
+.jb-ones {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.jb-one {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.jb-one > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jb-one > svg {
+  flex: none;
+}
+.jb-one:hover {
+  background: var(--hover);
+}
+.jb-one[aria-current] {
+  background: var(--selected);
+  color: var(--ink);
+}
+
+.ui-dialog[open]:has(.jb-compare) {
+  width: min(1240px, calc(100vw - 32px));
+}
+.jb-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 24px 0;
+  align-items: start;
+}
+.jb-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 16px;
+  border-left: 1px solid var(--line);
+}
+.jb-result:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.jb-compare .jb-result > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  padding: 0;
+}
+.jb-result h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-m);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jb-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.jb-facts ins,
+.jb-facts del {
+  text-decoration: none;
+}
+.jb-facts ins {
+  color: var(--added, var(--ink-2));
+}
+.jb-facts del {
+  color: var(--removed, var(--ink-2));
+}
+.jb-problem {
+  margin: 0;
+  color: var(--ink-2);
+}
+.jb-said {
+  max-height: 260px;
+  overflow: auto;
+  color: var(--ink-2);
+}
+.jb-choosing p + p {
+  margin-top: 10px;
+}
+.jb-none {
+  margin: 0;
+  color: var(--ink-3);
+}
+@media (max-width: 760px) {
+  .jb-result {
+    padding: 16px 0 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .jb-result:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+/* In the list, the others of the open conversation stand out a little. */
+.rl-card[data-tied]:not([data-current]) {
+  box-shadow: inset 2px 0 0 var(--line-strong, var(--line));
+}

@@ -356,6 +356,15 @@ the state of the open conversation, so one answers while the other works. Each q
 note with that conversation as it is at the moment: requests, steps, replies and what is under way
 (`mainAsItIs`). Someone who has not seen all of it is named before anything goes to them.
 
+## Several models at one task
+
+A first message in Build can go to up to four models. Each gets an ordinary conversation in a worktree
+of its own, and they share a `job` (`agent/siblings.rs`, `features/siblings`). They are compared from
+before their first message to how their folders are now. Going on with one unties them. When the others
+are put away, what they had not committed is committed to their branches, their worktrees are removed
+and their conversations archived. A folder with a file that Git should not keep, such as one that looks
+like a secret, stays. A conversation that goes on later gets its folder back from its branch.
+
 ## Building
 
 1. A trusted project can build in the project folder (the default), in a new

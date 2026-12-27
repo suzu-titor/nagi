@@ -4,6 +4,8 @@ import { call } from "../../lib/ipc";
 import { type Command, CommandPalette, Icon, movedOn, openMenu } from "../../ui";
 import { Microphone } from "../dictation/Microphone";
 import { stop as stopDictation } from "../dictation/session";
+import { forget, others } from "../siblings/pick";
+import { startOthers } from "../siblings/start";
 import { addItems, asideItems } from "./add-menu";
 import { aside, bringBack, putAside } from "./aside";
 import { takeIn, useGlideDown } from "./box-moves";
@@ -186,8 +188,15 @@ export function BuildComposer(props: BuildProps) {
         return;
       }
       const first = runs().length === 0 && building();
+      const whom = others();
+      const { helpers, helpersAtOnce, permission } = draft();
       await settlePlace();
       await go();
+      const begun = runs().at(-1);
+      if (whom.length && begun) {
+        forget();
+        await startOthers(begun, whom, { helpers, helpersAtOnce, permission });
+      }
       // It works on its own, and the next one can be written at once.
       if (way === "other" && first && activeRun()) await newThread();
     } catch (e) {

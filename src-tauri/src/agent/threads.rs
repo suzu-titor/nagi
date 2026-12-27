@@ -1069,7 +1069,11 @@ pub fn open_questions(store: &Store) -> Result<Vec<OpenQuestion>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<AgentRun>> {
+pub(super) fn load_runs(
+    conn: &Connection,
+    agents: &Agents,
+    thread_id: &str,
+) -> Result<Vec<AgentRun>> {
     let mut query =
         conn.prepare("SELECT * FROM agent_runs WHERE thread_id = ?1 ORDER BY queued_at, rowid")?;
     let list = |r: &Row, column: &str| -> rusqlite::Result<Vec<String>> {
@@ -1286,7 +1290,11 @@ pub(super) fn require_quiet(conn: &Connection, agents: &Agents, thread_id: &str)
 }
 
 /// For what a side chat would not survive. It holds nothing else up.
-fn require_quiet_beside(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<()> {
+pub(super) fn require_quiet_beside(
+    conn: &Connection,
+    agents: &Agents,
+    thread_id: &str,
+) -> Result<()> {
     let sides = super::side::beside(conn, thread_id)?;
     if agents.any(|_, about| sides.iter().any(|s| s.id == about.thread_id)) {
         return Err(AppError::Invalid(

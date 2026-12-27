@@ -12,9 +12,12 @@ use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 use tauri::State;
+
+/// Bigger files have no place in Git.
+const MOST_KEPT: u64 = 5 * 1024 * 1024;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +95,9 @@ fn unique_branch(project: &Path, wanted: &str) -> Result<String> {
     }
 }
 
+/// Two builds that begin at once would find the same name free.
+static MAKING: Mutex<()> = Mutex::new(());
+
 /// Makes a worktree on a new branch. The project's own checkout stays as it is.
 pub fn create(
     project: &Path,
@@ -99,6 +105,7 @@ pub fn create(
     branch: Option<&str>,
     base: Option<&str>,
 ) -> Result<(PathBuf, String)> {
+    let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
     git::verify_repo(project)?;
     let wanted = match branch {
         Some(name) if !name.trim().is_empty() => name.trim().to_string(),
@@ -273,6 +280,86 @@ pub fn remove(store: &Store, workspace_id: &str, path: &str) -> Result<()> {
         &["worktree", "remove", "--", &plain_path.to_string_lossy()],
     )?;
     Ok(())
+}
+
+/// Removes a worktree nobody needs for now. What was not committed is, on its branch, so that
+/// `bring_back` has everything. Where something could not be kept that way the folder stays.
+pub fn put_away(store: &Store, workspace_id: &str, path: &Path, thread_id: &str) -> Result<()> {
+    let project = project_root(store, workspace_id)?;
+    require_trusted(store, workspace_id)?;
+    if !path.is_dir() {
+        return Ok(());
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let stays = |why: &str| AppError::Invalid(format!("The folder {name} stays, because {why}."));
+    let root = std::fs::canonicalize(path)?;
+    let listed = git::git_line(&project, &["worktree", "list", "--porcelain"])?;
+    let known = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
+    if root == project
+        || !known
+            .filter_map(|p| std::fs::canonicalize(p).ok())
+            .any(|p| p == root)
+    {
+        return Err(stays("it is not a worktree of this project"));
+    }
+    let users = threads_in(store, workspace_id, path);
+    if users.iter().any(|t| t.id != thread_id) {
+        return Err(stays("another conversation works in it"));
+    }
+    if git::branch_name(&root).is_none() {
+        return Err(stays("it is on no branch"));
+    }
+    let changed = git::status(&root)?.files;
+    for file in &changed {
+        let big = root
+            .join(&file.path)
+            .metadata()
+            .is_ok_and(|m| m.len() > MOST_KEPT);
+        if big || git::looks_secret(&file.path) {
+            let what = if big {
+                "is too large"
+            } else {
+                "may hold a secret"
+            };
+            return Err(stays(&format!("{} {what} to be kept in Git", file.path)));
+        }
+    }
+    if !changed.is_empty() {
+        git::git(&root, &["add", "-A"])?;
+        let by = [
+            "-c",
+            "user.name=Nagi",
+            "-c",
+            "user.email=nagi@localhost.invalid",
+        ];
+        let commit = ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m"];
+        let words = ["Keep what was not committed when this was put away"];
+        git::git(&root, &[&by[..], &commit, &words].concat())?;
+    }
+    git::git(
+        &project,
+        &["worktree", "remove", "--", &plain(path).to_string_lossy()],
+    )
+    .map(drop)
+    .map_err(|_| stays("a program is still using it"))
+}
+
+/// Makes a folder that was put away again, for a conversation that goes on in it.
+pub fn bring_back(project: &Path, path: &Path, branch: &str) -> Result<()> {
+    let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+    git::verify_repo(project)?;
+    // Git remembers folders that went without it, and would refuse the name.
+    git::git(project, &["worktree", "prune"])?;
+    let at = plain(path);
+    let made = git::git(
+        project,
+        &["worktree", "add", "--", &at.to_string_lossy(), branch],
+    );
+    made.map(drop).map_err(|_| {
+        AppError::Unavailable(format!(
+            "The folder of this conversation is gone and could not be made again from the branch {branch}. Start a new conversation."
+        ))
+    })
 }
 
 /// Runs the scripts the person marked for new worktrees, one after another.

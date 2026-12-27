@@ -2,6 +2,7 @@ import { createSignal, createUniqueId, type JSX, Show } from "solid-js";
 import type { AgentProvider, Origin, ThreadSummary, Workspace } from "../../lib/contracts";
 import { Icon, IconButton, type IconName, openMenu } from "../../ui";
 import { modelName, ProviderMark } from "../conversation";
+import { conversation } from "../conversation/state";
 import { layoutOf } from "./layouts";
 import { ProjectTile } from "./ProjectTile";
 import { RenameField } from "./RenameField";
@@ -128,6 +129,7 @@ export function ThreadRow(props: {
       props.selected ? "Selected" : null,
       t().provider ? providerWord(t().provider as string) : null,
       t().provider ? modelName(t().provider as AgentProvider["id"], t().model) : null,
+      t().job ? "One of several on the same task" : null,
       t().branch ? `Branch ${t().branch}` : null,
       t().helpers ? helpersWord(t().helpers) : null,
       t().pullRequest ? `Pull request #${t().pullRequest?.number}` : null,
@@ -363,6 +365,7 @@ export function ThreadRow(props: {
       data-selected={props.selected ? "" : undefined}
       data-unread={t().unread ? "" : undefined}
       data-quiet={quietRead() ? "" : undefined}
+      data-tied={t().job && t().job === conversation.open?.thread.job ? "" : undefined}
       data-dragging={props.dragging ? "" : undefined}
       data-drop={props.dropEdge ?? undefined}
       data-file-over={fileOver() ? "" : undefined}
@@ -464,7 +467,18 @@ export function ThreadRow(props: {
           {/* Line 3: branch / worktree on left; helpers, PR, provider mark on right */}
           <span class="rl-line-bottom">
             <span class="rl-bottom-left">
-              <Show when={t().branch}>
+              {/* What tells apart those with the same task is who works at it. */}
+              <Show when={t().job ? t().provider : null}>
+                {(provider) => (
+                  <span class="rl-branch" title="Several models work on this task">
+                    <Icon name="layers" size={12} />
+                    <span class="rl-branch-text">
+                      {modelName(provider(), t().model) ?? providerWord(provider())}
+                    </span>
+                  </span>
+                )}
+              </Show>
+              <Show when={!t().job && t().branch}>
                 {(branch) => (
                   <span class="rl-branch">
                     <Icon name={t().worktreePath ? "worktree" : "branch"} size={12} />
@@ -472,7 +486,7 @@ export function ThreadRow(props: {
                   </span>
                 )}
               </Show>
-              <Show when={!t().branch && t().provider}>
+              <Show when={!t().job && !t().branch && t().provider}>
                 {(provider) => (
                   <span class="rl-branch">
                     <span class="rl-branch-text">
