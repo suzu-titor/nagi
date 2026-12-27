@@ -909,7 +909,11 @@ export interface Commands
   git_status: [{ workspaceId: string }, GitStatus];
   git_diff: [{ workspaceId: string; path: string | null }, string];
 
-  terminal_open: [{ workspaceId: string; cols: number; rows: number }, string];
+  /** Goes on with the project's terminal if one is running, wherever it was shown. */
+  terminal_open: [
+    { workspaceId: string; cols: number; rows: number },
+    { id: string; text: string; at: number },
+  ];
   terminal_write: [{ id: string; data: string }, null];
   terminal_resize: [{ id: string; cols: number; rows: number }, null];
   terminal_close: [{ id: string }, null];
@@ -1065,7 +1069,10 @@ export interface Events
   "browser:popup": { tabId: string; url: string };
   /** The page asked to close its own tab, such as SmartScreen's "Close page" button. */
   "browser:close": { tabId: string };
-  "terminal:data": { id: string; data: string };
+  /** `at` counts everything the terminal has written, up to the end of this. */
+  "terminal:data": { id: string; data: string; at: number };
+  /** Another window goes on with this terminal. */
+  "terminal:taken": { id: string };
   "terminal:exit": { id: string; code: number | null };
   "agent:event": AgentEvent;
   /** A run or helper was added, or a review was decided. Load the thread again. */

@@ -6,6 +6,7 @@ use crate::{
     store::{new_id, Store},
 };
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use serde::Serialize;
 use serde_json::json;
 use std::{
     collections::HashMap,
@@ -13,15 +14,49 @@ use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard},
 };
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, State, Window};
 
 const MAX_WRITE: usize = 1024 * 1024;
+/// How much of what a terminal has written can be shown again, in another window.
+const KEPT: usize = 256 * 1024;
+
+/// The end of what a terminal has written, and how much that was in all.
+#[derive(Default)]
+struct Written {
+    text: String,
+    at: u64,
+}
+
+impl Written {
+    fn add(&mut self, more: &str) -> u64 {
+        self.text.push_str(more);
+        self.at += more.len() as u64;
+        // Cut now and then, and at the start of a line, where no colour is cut in half.
+        if self.text.len() > 2 * KEPT {
+            let from = self.text.len() - KEPT;
+            let line = self.text.as_bytes()[from..].iter().position(|b| *b == b'\n');
+            let cut = line.map_or(self.text.len(), |n| from + n + 1);
+            self.text.drain(..cut);
+        }
+        self.at
+    }
+}
+
+/// A terminal as a window takes it up: what it has written so far, and how much that was.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Opened {
+    id: String,
+    text: String,
+    at: u64,
+}
 
 struct Session {
     master: Box<dyn MasterPty + Send>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     pid: Option<u32>,
+    project: String,
+    written: Arc<Mutex<Written>>,
 }
 
 #[derive(Default, Clone)]
@@ -71,12 +106,25 @@ impl Terminals {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The terminal that is still running in a project.
+    fn running(&self, project: &str) -> Option<Opened> {
+        let sessions = self.lock();
+        let (id, session) = sessions.iter().find(|(_, s)| s.project == project)?;
+        let written = session.written.lock().unwrap_or_else(|e| e.into_inner());
+        Some(Opened {
+            id: id.clone(),
+            text: written.text.clone(),
+            at: written.at,
+        })
+    }
+
     pub fn open(
         &self,
+        project: &str,
         cwd: &Path,
         cols: u16,
         rows: u16,
-        on_data: impl Fn(&str, String) + Send + 'static,
+        on_data: impl Fn(&str, String, u64) + Send + 'static,
         on_exit: impl Fn(&str, Option<u32>) + Send + 'static,
     ) -> Result<String> {
         let pair = native_pty_system()
@@ -100,6 +148,7 @@ impl Terminals {
             failed(e)
         })?;
         let id = new_id();
+        let written = Arc::new(Mutex::new(Written::default()));
         self.lock().insert(
             id.clone(),
             Session {
@@ -107,6 +156,8 @@ impl Terminals {
                 writer: Arc::new(Mutex::new(writer)),
                 killer: child.clone_killer(),
                 pid: child.process_id(),
+                project: project.to_owned(),
+                written: written.clone(),
             },
         );
         let data_id = id.clone();
@@ -120,7 +171,8 @@ impl Terminals {
                 pending.extend_from_slice(&buffer[..n]);
                 let text = take_text(&mut pending);
                 if !text.is_empty() {
-                    on_data(&data_id, text);
+                    let at = written.lock().unwrap_or_else(|e| e.into_inner()).add(&text);
+                    on_data(&data_id, text, at);
                 }
             }
         });
@@ -191,29 +243,43 @@ pub fn kill_tree(pid: u32) {
     let _ = pid;
 }
 
+/// Shows a project's terminal in the window that asks. One that is running goes on there, as
+/// when Build has gone to a window of its own, and the window that had it lets go of it.
 #[tauri::command(async)]
 pub fn terminal_open(
     app: AppHandle,
+    window: Window,
     store: State<'_, Store>,
     terminals: State<'_, Terminals>,
     workspace_id: String,
     cols: u16,
     rows: u16,
-) -> Result<String> {
+) -> Result<Opened> {
     let root = project_root(&store, &workspace_id)?;
     require_trusted(&store, &workspace_id)?;
+    if let Some(running) = terminals.running(&workspace_id) {
+        let gone = json!({ "id": running.id });
+        crate::windowing::tell_others(&window, "terminal:taken", gone);
+        return Ok(running);
+    }
     let exits = app.clone();
-    terminals.open(
+    let id = terminals.open(
+        &workspace_id,
         &root,
         cols,
         rows,
-        move |id, data| {
-            crate::windowing::tell(&app, "terminal:data", json!({ "id": id, "data": data }));
+        move |id, data, at| {
+            let said = json!({ "id": id, "data": data, "at": at });
+            crate::windowing::tell(&app, "terminal:data", said);
         },
         move |id, code| {
             crate::windowing::tell(&exits, "terminal:exit", json!({ "id": id, "code": code }));
         },
-    )
+    )?;
+    Ok(Opened {
+        id,
+        ..Opened::default()
+    })
 }
 
 #[tauri::command(async)]
@@ -258,6 +324,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_the_end_of_a_long_output_is_kept() {
+        let mut written = Written::default();
+        let line = format!("{}\n", "x".repeat(99));
+        for _ in 0..10_000 {
+            written.add(&line);
+        }
+        assert_eq!(written.at, 1_000_000);
+        assert!(written.text.len() <= 2 * KEPT && written.text.len() >= KEPT - 100);
+        assert!(written.text.starts_with("xxx") && written.text.len() % 100 == 0);
+        written.add(&"é".repeat(2 * KEPT));
+        assert!(written.text.is_empty(), "one endless line is let go of");
+    }
+
     #[cfg(windows)]
     #[test]
     fn runs_resizes_and_closes_a_real_shell() {
@@ -267,10 +347,11 @@ mod tests {
         let all = Terminals::default();
         let id = all
             .open(
+                "harbour",
                 dir.path(),
                 80,
                 24,
-                move |_, d| {
+                move |_, d, _| {
                     let _ = tx.send(d);
                 },
                 move |_, code| {
@@ -289,6 +370,10 @@ mod tests {
             }
         }
         assert!(seen.contains("nagi-ok"), "output was: {seen:?}");
+        assert!(all.running("lights").is_none());
+        let again = all.running("harbour").unwrap();
+        assert_eq!(again.id, id);
+        assert!(again.text.contains("nagi-ok") && again.at >= again.text.len() as u64);
         all.resize(&id, 120, 40).unwrap();
         all.close(&id);
         exited.recv_timeout(Duration::from_secs(30)).unwrap();

@@ -99,8 +99,8 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     async () => {
       const page = await other();
       // High enough for the switch to be on the smallest screen.
-    await app().place(0, -200);
-    await app().place(640, 200, named("Build"));
+      await app().place(0, -200);
+      await app().place(640, 200, named("Build"));
       const near = () => page.evaluate(() => Math.abs(screenX * devicePixelRatio - 640) < 12);
       await until(near, "the window to know that it has moved");
       const switchAt = await middle(mode(main(), "Research"));
@@ -121,6 +121,38 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
       await windows();
     },
   );
+
+  await step("a terminal goes on in Build's window, and comes back with it", async () => {
+    const shell = (page) => page.getByRole("region", { name: "Terminal" });
+    const written = (page) => shell(page).locator(".xterm-rows").textContent();
+    const says = (page, text) =>
+      until(async () => (await written(page)).includes(text), `"${text}" in the terminal`, 30_000);
+    const type = async (page, line) => {
+      await shell(page).locator("textarea").focus();
+      await page.keyboard.type(line);
+      await page.keyboard.press("Enter");
+    };
+    await goes(main(), "Build");
+    await main().getByRole("button", { name: "Terminal", exact: true }).click();
+    const ready = async () => (await written(main())).trim() !== "";
+    await until(ready, "a prompt", 30_000);
+    await type(main(), "$place = 'pier'; 'at the ' + $place");
+    await says(main(), "at the pier");
+    await pull(main(), mode(main(), "Build"), free, { hold: 500 });
+    await windows("Build");
+    const page = await other();
+    await says(page, "at the pier");
+    await type(page, "'still at the ' + $place");
+    await says(page, "still at the pier");
+    await app().screenshot(`${run.output}/terminal.png`, named("Build"));
+    await page.getByRole("button", { name: /^Bring Build back/ }).click();
+    await windows();
+    await says(main(), "still at the pier");
+    await type(main(), "'back from the ' + $place");
+    await says(main(), "back from the pier");
+    await run.shot("the terminal is back");
+    await main().getByRole("button", { name: "Terminal", exact: true }).click();
+  });
 
   await step("the notebook is written in Research's window and read everywhere", async () => {
     await pull(main(), mode(main(), "Research"), free, { hold: 500 });
