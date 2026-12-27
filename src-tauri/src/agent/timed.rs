@@ -408,6 +408,37 @@ pub(super) enum Began {
     Busy,
 }
 
+/// What nobody chose for this task: first the project's own defaults say it, as they do for a
+/// build by hand. After them come the settings, which the build looks up itself.
+fn with_project_defaults(store: &Store, plan: &Plan) -> Result<Plan> {
+    let found: Option<(Option<String>, Option<String>)> = store
+        .conn()
+        .query_row(
+            "SELECT default_permission, default_place FROM project_looks WHERE workspace_id = ?1",
+            [&plan.workspace_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let (permission, place) = found.unwrap_or_default();
+    let place = place.and_then(|kind| match kind.as_str() {
+        "project" => Some(WorkPlace::Project),
+        "copy" => Some(WorkPlace::Copy),
+        "worktree" => Some(WorkPlace::Worktree {
+            branch: None,
+            base: None,
+            path: None,
+        }),
+        _ => None,
+    });
+    Ok(Plan {
+        permission: plan
+            .permission
+            .or_else(|| permission.and_then(|id| Permission::from_id(&id))),
+        place: plan.place.clone().or(place),
+        ..plan.clone()
+    })
+}
+
 /// Starts it like a message sent by hand. `ready` says until when the provider is full, and
 /// `send` sends what waits in a conversation.
 pub(super) fn begin(
@@ -417,7 +448,7 @@ pub(super) fn begin(
     ready: impl FnOnce(Provider) -> Result<Option<i64>>,
     send: impl FnOnce(&str) -> Result<()>,
 ) -> Result<Began> {
-    let plan = &task.plan;
+    let plan = &with_project_defaults(store, &task.plan)?;
     let last = task.last.as_ref();
     if last.is_some_and(|l| matches!(l.state.as_str(), "queued" | "running" | "waiting")) {
         return Ok(Began::Busy);
@@ -432,6 +463,10 @@ pub(super) fn begin(
     let before = last.and_then(|l| l.thread_id.as_deref());
     let (thread, made) = conversation(store, plan, before)?;
     let chosen = options(plan, provider, helpers);
+    if made {
+        // Who opens it can go on in it with the same choices.
+        threads::save_draft(store, &thread, &chosen)?;
+    }
     // By itself, because sending needs the database too.
     let put = queue::put(&store.conn(), &thread, &plan.text, &[], "build", chosen);
     if let Err(e) = put.and_then(|()| send(&thread)) {

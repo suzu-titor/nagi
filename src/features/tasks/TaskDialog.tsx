@@ -9,6 +9,7 @@ import { Button, Dialog } from "../../ui";
 import { shell } from "../conversation/page";
 import { asks, PERMISSIONS, permissionWords } from "../conversation/permission";
 import { PLACES, placeWords } from "../conversation/place";
+import { projectDefaults } from "../conversation/project-defaults";
 import { effortsOf, fullName, loadProviders, providers } from "../conversation/state";
 import { EFFORT, firstLine } from "../conversation/words";
 import { editing, loadTasks, projects, setEditing } from "./state";
@@ -96,7 +97,8 @@ function Form(props: { plan: TaskPlan }) {
     patch({ provider, model, effort: effort && known.includes(effort) ? effort : null });
   };
 
-  const usualMay = () => settings()?.ai?.approvals ?? AI.approvals;
+  const own = () => projectDefaults(plan().workspaceId);
+  const usualMay = () => own()?.defaultPermission ?? settings()?.ai?.approvals ?? AI.approvals;
   const may = () => plan().permission ?? usualMay();
   /** It could not start as it stands. */
   const cannot = () => {
@@ -114,7 +116,7 @@ function Form(props: { plan: TaskPlan }) {
   const next = () => nextOf(plan().when);
   const ready = () =>
     plan().text.trim() !== "" && !!project() && next() !== null && !cannot() && !saving();
-  const usualPlace = () => settings()?.ai?.place ?? AI.place;
+  const usualPlace = () => own()?.defaultPlace ?? settings()?.ai?.place ?? AI.place;
 
   const save = async (e?: Event) => {
     e?.preventDefault();
@@ -223,7 +225,7 @@ function Form(props: { plan: TaskPlan }) {
             label="Permission"
             value={plan().permission ?? ""}
             options={[
-              { value: "", label: `As in Settings: ${permissionWords(usualMay())?.label}` },
+              { value: "", label: `As usual: ${permissionWords(usualMay())?.label}` },
               ...PERMISSIONS,
             ]}
             set={(permission) => patch({ permission: permission || null })}
@@ -240,7 +242,7 @@ function Form(props: { plan: TaskPlan }) {
           label="Works in"
           value={plan().place?.kind ?? ""}
           options={[
-            { value: "", label: `As in Settings: ${placeWords(usualPlace())?.label}` },
+            { value: "", label: `As usual: ${placeWords(usualPlace())?.label}` },
             ...PLACES,
           ]}
           set={(kind) =>

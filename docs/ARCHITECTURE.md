@@ -420,6 +420,14 @@ Before one starts, `agent/limits.rs` asks the provider's own program how much of
 used. If a limit is used up, the task waits until it starts anew. What can't be found out
 holds nothing back.
 
+## Usage
+
+Settings, Usage shows two things that are never mixed. The limits are what each assistant's own
+program says about its plan, read by `agent/limits.rs` without a sign-in of Nagi's own and
+without calling a model. The counts come from the saved runs (`agent/usage.rs`): messages,
+tokens and time by day, model and project. Runs in a copied conversation and those brought over
+from another program are left out. Where a provider reports nothing, the page says so.
+
 ## Tab groups and volume
 
 A group is a row in `tab_groups` with a name, a colour, and whether it is folded, and a tab

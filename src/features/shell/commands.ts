@@ -339,6 +339,7 @@ const appCommands: Source = (shell) => [
   }),
   action("tasks", "Scheduled tasks", showTasks, { icon: "clock" }),
   action("task-new", "New scheduled task", () => write(), { icon: "clock" }),
+  action("usage", "Usage and limits", () => openSettings("usage"), { icon: "clock" }),
   action("history", "Open history", () => openSettings("privacy", "history"), {
     icon: "history",
     keys: keysOf("history"),

@@ -15,6 +15,7 @@ import { LayoutSettings } from "../shell/LayoutSettings";
 import { TaskSettings } from "../tasks/TaskSettings";
 import { LookSettings, ThemeSettings } from "../themes";
 import { PageSettings } from "../themes/PageSettings";
+import { UsageSettings } from "../usage/UsageSettings";
 import { UserSettings } from "../users/UserSettings";
 import { Bookmarks } from "./Bookmarks";
 import { Downloads } from "./downloads/DownloadList";
@@ -55,6 +56,7 @@ const ALL: Category[] = [
     sections: [AgentSettings, AiContextSettings, DictationSettings],
   },
   { id: "tasks", label: "Scheduled tasks", sections: [TaskSettings] },
+  { id: "usage", label: "Usage", sections: [UsageSettings] },
   { id: "research", label: "Research and notebooks", sections: [WritingSettings] },
   { id: "keyboard", label: "Keyboard", sections: [KeyboardSettings] },
 ];

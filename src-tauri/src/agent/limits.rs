@@ -386,6 +386,26 @@ mod tests {
         }
     }
 
+    /// Asks the assistants that are really installed here. It calls no model.
+    #[test]
+    #[ignore = "needs signed-in assistants"]
+    fn the_installed_programs_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("nagi.db")).unwrap();
+        for provider in Provider::ALL {
+            let Ok((_, program)) = installed(provider.id()) else {
+                continue;
+            };
+            let found = read(&store, provider, &program).unwrap();
+            let kinds: Vec<_> = found.windows.iter().map(|w| w.kind).collect();
+            println!("{}: {kinds:?} {:?}", provider.id(), found.reason);
+            assert!(found
+                .windows
+                .iter()
+                .all(|w| (0.0..=100.0).contains(&w.used)));
+        }
+    }
+
     #[test]
     fn only_a_full_limit_for_everything_holds_back() {
         let window = |used, models: Option<&str>, resets_at| Window {

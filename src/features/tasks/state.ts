@@ -1,11 +1,11 @@
 /** The scheduled tasks, and the one being written. */
 import { createSignal } from "solid-js";
-import { settings, workspace, workspaces } from "../../lib/app-state";
+import { workspace, workspaces } from "../../lib/app-state";
 import type { ScheduledTask, TaskPlan, TaskWhen } from "../../lib/commands/tasks";
 import { AppError, call, on } from "../../lib/ipc";
 import { isMain } from "../../lib/windows";
 import { dismissToast, showToast } from "../../ui";
-import { providers } from "../conversation/state";
+import { providers, usual } from "../conversation/state";
 import { closeSettings, openSettings } from "../settings/state";
 import { isBrowsing } from "../shell/workspaces";
 import { nagiInFront } from "../windows/sight";
@@ -42,16 +42,14 @@ const NINE = "09:00";
 export function write(start: { title?: string; text?: string; when?: TaskWhen } = {}): void {
   const here = workspace();
   const project = here && !isBrowsing(here) ? here : projects().find((p) => p.trusted);
-  const ai = settings()?.ai;
-  const usual =
-    providers()?.find((p) => p.id === ai?.buildProvider && p.available) ??
-    providers()?.find((p) => p.available);
-  const chosen = usual?.id === ai?.buildProvider;
+  const wanted = usual("build");
+  const ready = providers()?.filter((p) => p.available);
+  const who = ready?.find((p) => p.id === wanted.provider) ?? ready?.[0];
   setEditing({
     ...{ id: null, title: start.title ?? "", text: start.text ?? "" },
     workspaceId: project?.id ?? projects()[0]?.id ?? "",
-    provider: usual?.id ?? "claude",
-    model: chosen ? (ai?.buildModel ?? null) : null,
+    provider: who?.id ?? "claude",
+    model: who?.id === wanted.provider ? wanted.model : null,
     effort: null,
     fast: false,
     ...{ permission: null, place: null, sameThread: false },

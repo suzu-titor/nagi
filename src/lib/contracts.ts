@@ -26,6 +26,7 @@ import type { TaskCommands, TaskEvents } from "./commands/tasks";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
 import type { UpdateCommands, UpdateEvents } from "./commands/update";
+import type { UsageCommands } from "./commands/usage";
 import type { WindowCommands, WindowEvents } from "./commands/windows";
 import type { Ai } from "./prefs/ai";
 import type { Apps } from "./prefs/apps";
@@ -805,6 +806,7 @@ export interface AppErrorShape {
 export interface Commands
   extends AppCommands,
     TaskCommands,
+    UsageCommands,
     HandoffCommands,
     ResearchCommands,
     ThreadCommands,

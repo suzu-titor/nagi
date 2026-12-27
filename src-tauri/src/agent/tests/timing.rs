@@ -164,6 +164,14 @@ fn it_goes_into_a_new_conversation_or_always_the_same_one() {
         (made.title.as_str(), made.origin),
         ("Check the packages", Some(Origin::Build))
     );
+    let draft: String = w
+        .store
+        .conn()
+        .query_row("SELECT draft FROM threads WHERE id = ?1", [&first], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(draft.contains(r#""mode":"build""#), "it goes on building");
     let waiting = queue::list(&w.store.conn(), &first).unwrap();
     assert_eq!(waiting.messages[0].text, "Look for old packages.");
     assert_eq!(task(&w).last.unwrap().state, "queued");
@@ -187,6 +195,32 @@ fn it_goes_into_a_new_conversation_or_always_the_same_one() {
     assert_eq!(task(&w).last.unwrap().state, "gone");
     w.sql("DELETE FROM threads");
     assert_ne!(start(now_ms()), first, "that conversation is gone");
+}
+
+#[test]
+fn a_projects_own_defaults_count() {
+    let w = World::new();
+    let when = When::Every { minutes: 60 };
+    let open = Plan {
+        place: None,
+        ..plan(&w, when, false)
+    };
+    timed::save(&w.store, &open, now_ms()).unwrap();
+    w.sql(&format!(
+        "INSERT INTO project_looks (workspace_id, default_place, default_permission)
+         VALUES ('{}', 'copy', 'all')",
+        w.project
+    ));
+    timed::begin(&w.store, &task(&w), now_ms(), |_| Ok(None), |_| Ok(())).unwrap();
+    let thread = task(&w).last.unwrap().thread_id.unwrap();
+    let place = threads::get_thread(&w.store, &thread).unwrap().place;
+    assert_eq!(place, Some(WorkPlace::Copy));
+    let chosen: String = w
+        .store
+        .conn()
+        .query_row("SELECT options FROM waiting_messages", [], |r| r.get(0))
+        .unwrap();
+    assert!(chosen.contains(r#""permission":"all""#), "{chosen}");
 }
 
 #[test]

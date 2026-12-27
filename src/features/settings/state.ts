@@ -13,6 +13,7 @@ export type CategoryId =
   | "performance"
   | "ai"
   | "tasks"
+  | "usage"
   | "research"
   | "keyboard";
 

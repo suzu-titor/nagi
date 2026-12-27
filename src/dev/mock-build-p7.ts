@@ -1,5 +1,6 @@
-/** Made-up scheduled tasks. ?tasks=none shows the page before there are any. Development only. */
+/** Made-up scheduled tasks and usage. ?tasks=none shows the page before there are any. Development only. */
 import type { ScheduledTask } from "../lib/commands/tasks";
+import type { UsageCount, UsageLimits } from "../lib/commands/usage";
 import { type Handlers, HOUR, id, missing, now, start } from "./mock-tools";
 
 const at = (days: number, hour: number, minute = 0) => {
@@ -7,6 +8,59 @@ const at = (days: number, hour: number, minute = 0) => {
   day.setDate(day.getDate() + days);
   return day.setHours(hour, minute, 0, 0);
 };
+
+const limits = (): UsageLimits[] => [
+  {
+    ...{ provider: "claude", plan: "max", reason: null, readAt: Date.now() },
+    windows: [
+      { kind: "session", minutes: 300, models: null, used: 73.3, resetsAt: now + 2 * HOUR },
+      { kind: "week", minutes: 10_080, models: null, used: 41, resetsAt: at(4, 7) },
+      { kind: "week", minutes: 10_080, models: "Fable", used: 94, resetsAt: at(4, 7) },
+    ],
+  },
+  {
+    ...{ provider: "codex", plan: "plus", reason: null, readAt: Date.now() },
+    windows: [
+      { kind: "session", minutes: 300, models: null, used: 100, resetsAt: now + HOUR },
+      { kind: "week", minutes: 10_080, models: null, used: 0.4, resetsAt: at(6, 13) },
+    ],
+  },
+  {
+    ...{ provider: "grok", plan: null, windows: [], readAt: Date.now() },
+    reason: "Grok doesn't tell other programs how much of its plan is used.",
+  },
+];
+
+/** The same numbers each time, with quiet weekends. */
+function counts(days: number, workspaceId: string): UsageCount[] {
+  const kinds = [
+    ["claude", "sonnet", workspaceId, 1],
+    ["claude", "opus", workspaceId, 0.4],
+    ["codex", null, "elsewhere", 0.6],
+    ["grok", null, workspaceId, 0.15],
+  ] as const;
+  return Array.from({ length: days }, (_, i) => {
+    const date = new Date(at(-i, 12));
+    const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const much = [0, 6].includes(date.getDay()) ? 0.2 : 1 + Math.sin(i * 1.7) * 0.6;
+    return kinds.flatMap(([provider, model, project, share]): UsageCount[] => {
+      const messages = Math.round(much * share * 9);
+      const told = provider !== "grok";
+      return messages === 0
+        ? []
+        : [
+            {
+              ...{ day, provider, model, workspaceId: project, messages },
+              input: told ? messages * 21_000 : 0,
+              output: told ? messages * 4_300 : 0,
+              cached: told ? messages * 260_000 : 0,
+              unknown: told ? 0 : messages,
+              took: messages * 260_000,
+            },
+          ];
+    });
+  }).flat();
+}
 
 export function buildP7Handlers(workspaceId: string | undefined): Handlers {
   const task = (patch: Partial<ScheduledTask>): ScheduledTask => ({
@@ -66,6 +120,8 @@ export function buildP7Handlers(workspaceId: string | undefined): Handlers {
     return next;
   };
   return {
+    usage_limits: () => limits(),
+    usage_counts: ({ days }) => counts(days, workspaceId ?? ""),
     task_list: () => tasks,
     task_save: ({ plan }) => {
       const title = plan.title || (plan.text.split("\n")[0] ?? "");

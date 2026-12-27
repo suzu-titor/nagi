@@ -46,6 +46,8 @@ part("tasks", async ({ run, ui, step }) => {
     const { thread, runs } = await call("thread_open", open);
     assert.deepEqual([thread.origin, runs.length], ["build", 2]);
     assert.deepEqual(runs[0].build.place, { kind: "copy" });
+    const [used, ...others] = await call("usage_counts", { days: 7 });
+    assert.deepEqual([used.messages, used.workspaceId, others.length], [2, project.id, 0]);
     await call("task_delete", { id });
   });
 
