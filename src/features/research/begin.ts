@@ -11,7 +11,6 @@ import {
   openThread,
   patchDraft,
   prepareCaptures,
-  runs,
   send,
   setNotice,
   threadId,
@@ -164,11 +163,9 @@ export async function begin(): Promise<boolean> {
     patchDraft({ mode: "ask", text, ...(provider ? { provider, model, effort } : {}) });
     if (!whole) return true;
     clearQuestion();
-    const before = runs().length;
     const book = await bookOf(research).catch(() => undefined);
-    await send(NAME_IT);
-    const run = threadId() === thread.id ? runs()[before] : undefined;
-    if (run) void nameFrom(research, thread.id, run.id, text, book).catch(() => {});
+    const run = await send(NAME_IT);
+    if (run) void nameFrom(research, thread.id, run, text, book).catch(() => {});
     if (said) setNotice(said);
     return true;
   });
