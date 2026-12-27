@@ -235,11 +235,14 @@ part("settings", async ({ run, ui, step }) => {
   });
 
   await step("tracking, the history page and clearing do what they say", async () => {
-    await ui.choose("Privacy and security", "Tracking prevention", "Strict");
-    await until(
-      async () => (await run.app.invoke("privacy_tracking_get")) === "strict",
-      "the pages' own setting",
-    );
+    // Chromium has no such levels, and Nagi offers what it has instead.
+    if (!CHROMIUM) {
+      await ui.choose("Privacy and security", "Tracking prevention", "Strict");
+      await until(
+        async () => (await run.app.invoke("privacy_tracking_get")) === "strict",
+        "the pages' own setting",
+      );
+    }
 
     await go("north");
     await visited(web.at("north"));

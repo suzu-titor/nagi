@@ -387,6 +387,19 @@
        // A CEF popup (including DevTools) never inherits the root IPC identity.
        if self.opener.is_some() || browser.as_ref().is_none_or(|browser| browser.is_popup() != 0 || !self.frame_navigation_state.has_browser_id(browser.identifier())) { return 0; }
        ipc::on_process_message_received(self, frame, source_process, message)
+--- a/src/cef_impl/client/process.rs
++++ b/src/cef_impl/client/process.rs
+@@ -27,6 +27,10 @@
+       self.context.wake_event_loop();
+     }
+ 
++    fn default_client(&self) -> Option<Client> {
++      Some(crate::stray::client())
++    }
++
+     fn on_schedule_message_pump_work(&self, delay_ms: i64) {
+       self.context.cef_pump.on_schedule_message_pump_work(delay_ms);
+       self.context.wake_event_loop();
 --- a/src/cef_impl/request_context.rs
 +++ b/src/cef_impl/request_context.rs
 @@ -383,7 +383,25 @@
@@ -702,14 +715,16 @@
    wrap_resource_handler => WebResourceHandlerArgs;
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -41,6 +41,13 @@
+@@ -41,6 +41,15 @@
  mod window;
  mod window_builder;
  mod window_handle;
 +mod page_client;
++mod stray;
 +#[cfg(windows)]
 +mod windows_bootstrap;
 +pub use cef_impl::request_context::forget_incognito;
++pub use stray::on_stray_page;
 +pub use page_client::{PageAnswer, PageClient, PagePopup, PageRequest};
 +#[cfg(windows)]
 +pub use windows_bootstrap::with_windows_bootstrap;
@@ -997,6 +1012,142 @@
  }
  
  /// Why the sandbox is being turned off.
+--- a/src/stray.rs
++++ b/src/stray.rs
+@@ -0,0 +1,133 @@
++// SPDX-License-Identifier: Apache-2.0
++// SPDX-License-Identifier: MIT
++
++//! Windows that Chromium opens by itself, such as for a tab that an extension asks for. The
++//! application did not make them and could neither place nor close them, so none stays: where it
++//! was to go is told to the application, and the window goes away unseen.
++
++use std::sync::{
++  Arc, Mutex, PoisonError,
++  atomic::{AtomicBool, Ordering},
++};
++
++use cef::*;
++
++type Told = Arc<dyn Fn(&str) + Send + Sync>;
++static TOLD: Mutex<Option<Told>> = Mutex::new(None);
++
++/// Hears of each address that Chromium wanted to open in a window of its own. Runs on CEF's UI
++/// thread.
++pub fn on_stray_page(told: impl Fn(&str) + Send + Sync + 'static) {
++  *TOLD.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(told));
++}
++
++fn hide(browser: &Browser) {
++  #[cfg(windows)]
++  if let Some(host) = browser.host() {
++    use windows::Win32::{
++      Foundation::HWND,
++      UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, SW_HIDE, ShowWindow},
++    };
++    let window = HWND(host.window_handle().0 as _);
++    unsafe {
++      let _ = ShowWindow(GetAncestor(window, GA_ROOT), SW_HIDE);
++    }
++  }
++  #[cfg(not(windows))]
++  let _ = browser;
++}
++
++wrap_client! {
++  pub(crate) struct Stray {
++    done: Arc<AtomicBool>,
++  }
++
++  impl Client {
++    fn life_span_handler(&self) -> Option<LifeSpanHandler> {
++      Some(StrayLife::new())
++    }
++    fn request_handler(&self) -> Option<RequestHandler> {
++      Some(StrayRequests::new(self.done.clone()))
++    }
++    fn load_handler(&self) -> Option<LoadHandler> {
++      Some(StrayLoads::new(self.done.clone()))
++    }
++  }
++}
++
++pub(crate) fn client() -> Client {
++  Stray::new(Arc::new(AtomicBool::new(false)))
++}
++
++/// Tells where it was to go, once, and closes it.
++fn end(done: &AtomicBool, browser: &Browser, url: &str) {
++  if done.swap(true, Ordering::Relaxed) {
++    return;
++  }
++  hide(browser);
++  let told = TOLD.lock().unwrap_or_else(PoisonError::into_inner).clone();
++  if let Some(told) = told {
++    told(url);
++  }
++  if let Some(host) = browser.host() {
++    host.close_browser(1);
++  }
++}
++
++wrap_life_span_handler! {
++  struct StrayLife;
++
++  impl LifeSpanHandler {
++    fn on_after_created(&self, browser: Option<&mut Browser>) {
++      if let Some(browser) = browser {
++        hide(browser);
++      }
++    }
++  }
++}
++
++wrap_request_handler! {
++  struct StrayRequests {
++    done: Arc<AtomicBool>,
++  }
++
++  impl RequestHandler {
++    fn on_before_browse(
++      &self,
++      browser: Option<&mut Browser>,
++      frame: Option<&mut Frame>,
++      request: Option<&mut Request>,
++      _user_gesture: std::os::raw::c_int,
++      _is_redirect: std::os::raw::c_int,
++    ) -> std::os::raw::c_int {
++      if let (Some(browser), Some(frame), Some(request)) = (browser, frame, request)
++        && frame.is_main() != 0
++      {
++        end(&self.done, browser, &CefString::from(&request.url()).to_string());
++      }
++      1
++    }
++  }
++}
++
++wrap_load_handler! {
++  struct StrayLoads {
++    done: Arc<AtomicBool>,
++  }
++
++  impl LoadHandler {
++    // For a window that went nowhere, such as an empty one.
++    fn on_loading_state_change(
++      &self,
++      browser: Option<&mut Browser>,
++      is_loading: std::os::raw::c_int,
++      _can_go_back: std::os::raw::c_int,
++      _can_go_forward: std::os::raw::c_int,
++    ) {
++      if let Some(browser) = browser.filter(|_| is_loading == 0) {
++        let url = browser.main_frame().map(|frame| CefString::from(&frame.url()).to_string());
++        end(&self.done, browser, &url.unwrap_or_default());
++      }
++    }
++  }
++}
 --- a/src/tauri_ext.rs
 +++ b/src/tauri_ext.rs
 @@ -272,6 +272,10 @@

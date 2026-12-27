@@ -121,8 +121,10 @@ test("an app has its own page, keeps its sign-in and reaches nothing of Nagi's",
       const internals = window.__TAURI_INTERNALS__;
       if (!internals) return "no bridge";
       try {
-        await internals.invoke("settings_load");
-        return "answered";
+        // On Nagi's own Chromium nobody even hears the question.
+        const silent = new Promise((done) => setTimeout(done, 5_000, "no answer"));
+        const asked = internals.invoke("settings_load").then(() => "answered");
+        return await Promise.race([asked, silent]);
       } catch (error) {
         return `refused: ${JSON.stringify(error)}`;
       }

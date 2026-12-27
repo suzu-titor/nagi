@@ -128,7 +128,11 @@ mod chosen {
         at: impl Into<tauri::Position>,
         size: impl Into<tauri::Size>,
     ) -> tauri::Result<Webview> {
-        window.add_child(builder.position(at).size(size))
+        let (position, size) = (at.into(), size.into());
+        let page = window.add_child(builder.position(position).size(size))?;
+        // Chromium's runtime takes these for the pixels of an ordinary screen.
+        page.set_bounds(tauri::Rect { position, size })?;
+        Ok(page)
     }
 
     /// Chromium only takes a profile from inside the folder it was started with.

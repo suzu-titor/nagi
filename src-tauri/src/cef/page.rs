@@ -620,6 +620,14 @@ pub(crate) fn settle_profile(browser: &cef::Browser, app: &AppHandle) {
         // Nagi keeps the history itself, where the person can see it and delete from it.
         view::prefer(browser, "history.saving_disabled", true.into());
         crate::passwords::apply(browser, app);
+        // A password manager may open a page of its own, such as its welcome.
+        let app = app.clone();
+        tauri_runtime_cef::on_stray_page(move |url| {
+            if let Ok(url) = web_url(url) {
+                let url = json!({ "url": url.as_str() });
+                let _ = app.emit_to(crate::UI_WEBVIEW, "app:open-url", url);
+            }
+        });
     }
 }
 
