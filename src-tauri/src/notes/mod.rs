@@ -5,6 +5,7 @@ mod export;
 mod import;
 mod linked;
 mod previews;
+mod sticky;
 mod url;
 
 pub(crate) use covers::sweep;
@@ -12,6 +13,7 @@ pub use export::ExportSources;
 pub use import::*;
 pub use linked::*;
 pub use previews::*;
+pub use sticky::*;
 pub use url::{clean_kept_url, clean_source_url, drop_secrets};
 
 use crate::{
@@ -650,7 +652,7 @@ fn insert_sources(
 fn last_changed_notebook(conn: &Connection, workspace_id: &str) -> Result<Option<String>> {
     conn.query_row(
         "SELECT id FROM notebooks
-         WHERE workspace_id = ?1 AND deleted_at IS NULL
+         WHERE workspace_id = ?1 AND deleted_at IS NULL AND sticky = 0
          ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT 1",
         [workspace_id],
         |row| row.get(0),
@@ -721,12 +723,13 @@ fn resolve_notebook(
     .id)
 }
 
+/// All but the one for sticky notes, which has a place of its own.
 pub fn notebook_list_all(store: &Store, workspace_id: &str) -> Result<Vec<Notebook>> {
     let conn = store.conn();
     require_workspace(&conn, workspace_id)?;
     let mut stmt = conn.prepare(&format!(
         "{NOTEBOOK_SELECT}
-         WHERE n.workspace_id = ?1 AND n.deleted_at IS NULL
+         WHERE n.workspace_id = ?1 AND n.deleted_at IS NULL AND n.sticky = 0
          ORDER BY n.updated_at DESC, n.id DESC"
     ))?;
     let notebooks = stmt

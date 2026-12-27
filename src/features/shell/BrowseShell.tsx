@@ -31,6 +31,7 @@ import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { EdgeRail } from "./EdgeRail";
 import { LAYOUTS } from "./layouts";
+import { noteItem } from "./NoteButton";
 import { goToLayout, previewProposal, showPage } from "./navigate";
 import {
   canSplit,
@@ -329,6 +330,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         hint: keysOf("palette"),
         onSelect: () => props.shell.setPalette(true),
       },
+      noteItem(),
       { label: "Reopen closed tab", hint: keysOf("reopenTab"), onSelect: props.shell.reopenTab },
       ...pageTools(),
       "separator",

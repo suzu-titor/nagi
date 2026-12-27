@@ -10,6 +10,7 @@ import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
 import { preparePages } from "../notebook";
+import { StickyNote, toggleNote } from "../sticky";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
 import { starting } from "./between";
@@ -20,6 +21,7 @@ import { createShell } from "./controller";
 import { attempt, refreshBookmarks } from "./data";
 import { layoutMenu } from "./layout-menu";
 import { MoveConversation } from "./MoveConversation";
+import { showPage } from "./navigate";
 import { NARROW } from "./panels";
 import { Keep, useSize } from "./parts";
 import { bindShortcuts } from "./shortcuts";
@@ -224,6 +226,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         previousRegion: ({ fromPage }) => cycleRegion(-1, fromPage),
         // Declined, the key is left for whatever has the keyboard.
         ask: () => (tabsOnly() ? false : shell.askNagi()),
+        note: ({ fromPage }) => toggleNote(fromPage),
         split: () => (shell.building() ? false : shell.split.toggle()),
         rail: () =>
           !tabsOnly() && (shell.building() || arrangement().compact ? shell.toggleRail() : false),
@@ -270,6 +273,11 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           })
         }
         onClose={closePalette}
+      />
+      <StickyNote
+        onOpenUrl={(url) =>
+          void attempt("Couldn't open that page", () => showPage(url, null, props.actions))
+        }
       />
       <CompareTabs page={shell.page} />
       <MoveConversation actions={props.actions} />

@@ -19,6 +19,7 @@ import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
 import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
 import type { SettingsCommands } from "./commands/settings";
+import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
@@ -763,7 +764,8 @@ export interface Commands
     PageToolCommands,
     WindowCommands,
     BuildCommands,
-    DictationCommands {
+    DictationCommands,
+    StickyCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
   app_appearance: [{ dark: boolean; bar: number; ink: number }, null];

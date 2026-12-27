@@ -9,6 +9,7 @@ import { openMenu } from "../../ui";
 import { setPageStill } from "../../ui/overlay";
 import { addContext, focusComposer } from "../conversation";
 import { editorLink } from "../notebook/editor-link";
+import { addPassage } from "../sticky";
 import { interfaceRows, pageRows } from "./rows";
 
 /** What was under the pointer, or under the keyboard when the menu key was pressed. */
@@ -65,13 +66,19 @@ async function inInterface(asked: NativeMenu, spot: Spot | null): Promise<void> 
 async function onPage(asked: NativeMenu, id: string): Promise<void> {
   const { pick, answer, closed } = answerer(asked.token);
   const pane = document.querySelector(`.browser-pane[data-page-id="${CSS.escape(id)}"]`);
-  const rows = pageRows(asked.items, pick);
+  // A click elsewhere takes the keyboard with it, and so does a note. Otherwise it goes back to
+  // the page.
+  let away = false;
+  const words = asked.selection.trim();
+  const toNote = () => {
+    away = true;
+    addPassage(words, id);
+  };
+  const rows = pageRows(asked.items, pick, words && !asked.editable ? toNote : undefined);
   if (!pane || rows.length === 0) return answer();
   if (asked.still) setPageStill({ id, src: asked.still });
   // The keys go to Nagi while its menu is open.
   void call("browser_focus_ui").catch(() => {});
-  // A click elsewhere takes the keyboard with it. Otherwise it goes back to the page.
-  let away = false;
   const outside = (e: Event) => {
     if (!(e.target as Element).closest?.(".ui-menu")) away = true;
   };

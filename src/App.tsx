@@ -58,6 +58,7 @@ import {
   useWindowFrame,
 } from "./features/shell";
 import { prepareSky } from "./features/sky";
+import { unkeptNotes } from "./features/sticky";
 import { useAppearance } from "./features/themes/appearance";
 import { askedAgain, Welcome, welcoming } from "./features/welcome";
 import { useWindows } from "./features/windows/follow";
@@ -214,7 +215,7 @@ export default function App(props: {
     const home = await comeHome().catch(() => false);
     await Promise.allSettled([flushAll(), flushSession()]);
     // A window that is still there has something that it could not save.
-    const left = unsavedPages() + (home ? 0 : Math.max(1, extraWindows().length));
+    const left = unsavedPages() + unkeptNotes() + (home ? 0 : Math.max(1, extraWindows().length));
     if (left === 0) return quit();
     setUnsaved(left);
     await call("app_stay");

@@ -104,7 +104,7 @@ export function showPanel(panel: PanelName): void {
  * it shows what is open in it, which only the window that has it knows.
  */
 export function showNotebook(
-  at: { notebookId: string; noteId: string | null } | null = null,
+  at: { notebookId: string | null; noteId: string | null } | null = null,
 ): void {
   const { notebookId = null, noteId = null } = at ?? {};
   const workspaceId = workspace()?.id;

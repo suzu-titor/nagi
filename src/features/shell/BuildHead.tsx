@@ -11,6 +11,7 @@ import { modeItems } from "../windows/ModeSwitch";
 import { BackgroundButton } from "./BackgroundButton";
 import type { ShellController } from "./controller";
 import { LAYOUTS, layoutOf } from "./layouts";
+import { NoteButton, noteItem } from "./NoteButton";
 import { goToLayout } from "./navigate";
 import { RenameField } from "./RenameField";
 import { openSummary } from "./rail";
@@ -127,6 +128,7 @@ export function BuildHead(props: {
         hint: keysOf("palette"),
         onSelect: () => props.shell.setPalette(true),
       },
+      noteItem(),
       ...(summary
         ? [
             {
@@ -283,6 +285,9 @@ export function BuildHead(props: {
       </Show>
       <div class="bw-end">
         <DownloadsButton />
+        <Show when={!props.narrow}>
+          <NoteButton />
+        </Show>
         <Show when={!props.compact} fallback={<ToolMenu changed={props.git?.changed ?? 0} />}>
           <ToolBar changed={props.git?.changed ?? 0} />
         </Show>
