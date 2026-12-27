@@ -1,4 +1,5 @@
 mod cdp;
+pub mod incognito;
 mod lookup;
 #[cfg_attr(feature = "cef", path = "cef/page.rs")]
 mod native;
@@ -739,6 +740,7 @@ pub fn set_dark(app: &AppHandle, dark: bool) {
     if let Some(w) = find_live_pages_webview(app) {
         let _ = native::set_dark(&w, dark);
     }
+    incognito::set_dark(app, dark);
 }
 fn is_current(app: &AppHandle, id: &str, instance: u64) -> bool {
     app.state::<Browser>()

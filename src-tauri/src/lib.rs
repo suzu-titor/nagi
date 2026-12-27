@@ -5,6 +5,8 @@ pub mod bring;
 pub mod browser;
 #[cfg(feature = "cef")]
 mod cef;
+pub mod checkpoint;
+pub mod commits;
 mod dictation;
 pub mod downloads;
 mod engine;
@@ -22,6 +24,7 @@ pub mod notices;
 pub mod passwords;
 pub mod prefs;
 pub mod preview;
+pub mod pulls;
 pub mod recover;
 pub mod research;
 pub mod shield;
@@ -33,6 +36,7 @@ pub mod update;
 mod users;
 mod windowing;
 pub mod workspace;
+pub mod worktree;
 
 use engine::Engine;
 use std::{
@@ -279,6 +283,18 @@ pub fn run() {
             files::file_write,
             git::git_status,
             git::git_diff,
+            commits::work_state,
+            commits::work_diff,
+            commits::git_branches,
+            commits::git_switch,
+            commits::git_log,
+            commits::git_write_message,
+            commits::git_commit,
+            commits::git_push,
+            commits::git_pull,
+            commits::git_create_pull_request,
+            worktree::worktree_list,
+            worktree::worktree_remove,
             terminal::terminal_open,
             terminal::terminal_write,
             terminal::terminal_resize,
@@ -311,8 +327,14 @@ pub fn run() {
             agent::run_set_outcome,
             agent::rail::rail_load,
             agent::rail::thread_mark,
+            agent::rail::thread_snooze,
+            agent::rail::thread_reorder,
+            agent::rail::thread_set_auto_settle,
             agent::rail::project_fold,
             agent::rail::project_set_logo,
+            agent::rail::project_set_settings,
+            agent::rail::project_create,
+            agent::rail::project_clone,
             notes::notebook_list,
             notes::notebook_create,
             notes::notebook_update,
@@ -337,6 +359,10 @@ pub fn run() {
             notes::note_daily,
             notes::notebook_set_fields,
             notes::notebook_set_arrangement,
+            notes::sticky_list,
+            notes::sticky_create,
+            notes::sticky_look,
+            notes::sticky_to_notebook,
             prefs::app_startup,
             history::history_list,
             history::history_suggest,
@@ -372,6 +398,9 @@ pub fn run() {
             // Settings.
             app_restart,
             // Nagi's other windows, and what is carried between them.
+            windowing::incognito::incognito_open,
+            windowing::incognito::incognito_start,
+            browser::incognito::incognito_page,
             windowing::window_about,
             windowing::window_list,
             windowing::window_name,
@@ -486,7 +515,9 @@ pub fn run() {
             let (users, data) = engine::users(data)?;
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));
+            windowing::incognito::discard_old(&data);
             let store = Store::open(&data.join("nagi.db"))?;
+            checkpoint::remember_data(data.clone());
             agent::recover(&store)?;
             downloads::recover(&store)?;
             // Read preferences before any webview exists so hardware acceleration takes effect.

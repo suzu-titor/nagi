@@ -10,6 +10,7 @@ import { addAnApp, apps, openApp, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { conversation, openThread } from "../conversation";
+import { newIncognito } from "../incognito/open";
 import {
   addPage,
   cards,
@@ -22,6 +23,7 @@ import {
 import { managerName, openManager } from "../passwords/manager";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
+import { newNote, openNote, openWall } from "../sticky";
 import { openAside } from "../windows/carry";
 import { modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
@@ -66,6 +68,10 @@ const tabCommands: Source = (shell) =>
   }));
 
 const pageCommands: Source = (shell) => [
+  action("incognito", "New incognito window", () => newIncognito(), {
+    icon: "incognito",
+    keys: keysOf("incognito"),
+  }),
   action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: keysOf("newTab") }),
   action("reopen", "Reopen closed tab", shell.reopenTab, {
     icon: "reload",
@@ -204,7 +210,8 @@ const notePageCommands: Source = () => {
           id: card.id,
           group: "Notebook pages",
           label: nameOf(card),
-          detail: books.get(card.notebookId),
+          // The sticky notes have a notebook that is not among the others.
+          detail: books.get(card.notebookId) ?? (books.size ? "Notes" : undefined),
           icon: "notebook" as const,
           run: () => {
             showNotebook({ notebookId: card.notebookId, noteId: card.id });
@@ -212,6 +219,12 @@ const notePageCommands: Source = () => {
         },
   );
 };
+
+const stickyCommands: Source = () => [
+  action("note", "Sticky note", () => void openNote(), { icon: "note", keys: keysOf("note") }),
+  action("new-note", "New sticky note", newNote, { icon: "plus" }),
+  ...(tabsOnly() ? [] : [action("notes", "All notes", () => openWall(), { icon: "note" })]),
+];
 
 const conversationCommands: Source = (shell) => [
   action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: keysOf("ask") }),
@@ -352,6 +365,7 @@ const forTabs: Source = (shell) => {
       : []),
     ...tabCommands(shell),
     ...pageCommands(shell),
+    ...stickyCommands(shell),
     ...bookmarkCommands(shell),
   ];
 };
@@ -364,6 +378,7 @@ export function shellCommands(shell: ShellController): Command[] {
     pageCommands,
     surfaceCommands,
     notebookCommands,
+    stickyCommands,
     conversationCommands,
     appCommands,
     ...(isMain() ? [railCommands] : []),

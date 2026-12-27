@@ -98,6 +98,11 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.miniz_oxide]
 opt-level = 2
+# A page asks the filters hundreds of times while it loads.
+[profile.dev.package.adblock]
+opt-level = 2
+[profile.dev.package.regex-automata]
+opt-level = 2
 # Checking the speech model takes seconds without this.
 [profile.dev.package.sha2]
 opt-level = 2

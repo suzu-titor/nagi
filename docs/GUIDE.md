@@ -1,6 +1,6 @@
 # A short guide
 
-Twelve things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
+Thirteen things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
 
 ## Open a page
 
@@ -22,6 +22,12 @@ Hold **Browse**, **Research** or **Build** for a moment, then drag the button to
 
 Without the mouse, right-click a tab or a mode, or press **Ctrl+K** and type "window".
 
+## Browse without leaving a trace here
+
+Press **Ctrl+Shift+N** for an incognito window, or right-click a link and choose **Open link in incognito window**. It starts signed out everywhere. When you close the last incognito window, Nagi forgets the pages, cookies and open tabs in it. Files you download and bookmarks you make stay.
+
+The sites themselves, your employer or school and your network can still see what you visit. Ask Nagi is not in these windows, because it would keep a record.
+
 ## See what Mist stopped
 
 Mist stops ads and trackers. Its shield in the address field has the number for this page. Press it to see who was stopped, here and in the last thirty days. Move over the hills to read a single day. If part of a page is missing, turn Mist off for that site at the bottom.
@@ -39,6 +45,12 @@ The microphone in the message box, or **Ctrl+Shift+M**, turns speech into text o
 Select a passage on the page, then **Ctrl+K** and **Keep in notebook**. Under a reply, **Save to notebook** keeps the answer with its sources. Open the notebook from the toolbar, or with **Ctrl+K** and **Show notebook**. Each project has its own notebooks.
 
 In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown from Obsidian or Notion.
+
+## Write a sticky note
+
+**Ctrl+Shift+J**, or the note button in the bar, puts a sticky note over the page or over your work in Build. What is under it goes on. Write, and it is kept as you type. Drag it by its top edge and stretch it by its corner. **Escape** puts it away, and the same keys bring it back. The note remembers the page or the project it was written on. To take words from a page, select them, right-click and choose **Add to note**.
+
+All your notes are in **Research** under **Notes**. There you can search them, pin them, change their paper, or make one a page of a notebook. No assistant sees a note unless you choose **Add to message**.
 
 ## Start from a question
 

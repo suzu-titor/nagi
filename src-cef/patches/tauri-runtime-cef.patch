@@ -380,6 +380,53 @@
        // A CEF popup (including DevTools) never inherits the root IPC identity.
        if self.opener.is_some() || browser.as_ref().is_none_or(|browser| browser.is_popup() != 0 || !self.frame_navigation_state.has_browser_id(browser.identifier())) { return 0; }
        ipc::on_process_message_received(self, frame, source_process, message)
+--- a/src/cef_impl/request_context.rs
++++ b/src/cef_impl/request_context.rs
+@@ -383,7 +383,25 @@
+   });
+ 
+   let mut handler = WebviewRequestContextHandler::new(Arc::new(Mutex::new(Some(wrapped_callback))));
+-  let request_context = request_context_create_context(Some(&settings), Some(&mut handler));
++  // Incognito webviews that name the same profile share what is in memory. CEF gives each
++  // context without a folder a store of its own.
++  let shared = webview_attributes
++    .profile_identifier
++    .filter(|_| webview_attributes.incognito);
++  let request_context = match shared {
++    Some(profile) => INCOGNITO.with_borrow_mut(|all| {
++      let first = match all.get(&profile) {
++        Some(first) => first.clone(),
++        None => {
++          let first = request_context_create_context(Some(&settings), None)?;
++          all.insert(profile, first.clone());
++          first
++        }
++      };
++      request_context_cef_create_context_shared(Some(&mut first.clone()), Some(&mut handler))
++    }),
++    None => request_context_create_context(Some(&settings), Some(&mut handler)),
++  };
+   (*rc_holder.lock().unwrap()).clone_from(&request_context);
+ 
+   if let Some(request_context) = request_context.as_ref() {
+@@ -403,6 +421,17 @@
+   request_context
+ }
+ 
++thread_local! {
++  static INCOGNITO: std::cell::RefCell<std::collections::HashMap<[u8; 16], RequestContext>> =
++    std::cell::RefCell::default();
++}
++
++/// Lets go of what incognito webviews with this profile identifier have in common. It is gone
++/// from memory once the last of them has closed. Call on the main thread.
++pub fn forget_incognito(profile: &[u8; 16]) {
++  INCOGNITO.with_borrow_mut(|all| all.remove(profile));
++}
++
+ #[cfg(test)]
+ mod data_store_tests {
+   use super::data_store_directory_name;
 --- a/src/cef_impl/request_handler.rs
 +++ b/src/cef_impl/request_handler.rs
 @@ -158,6 +158,7 @@
@@ -597,13 +644,14 @@
    wrap_resource_handler => WebResourceHandlerArgs;
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -41,6 +41,12 @@
+@@ -41,6 +41,13 @@
  mod window;
  mod window_builder;
  mod window_handle;
 +mod page_client;
 +#[cfg(windows)]
 +mod windows_bootstrap;
++pub use cef_impl::request_context::forget_incognito;
 +pub use page_client::{PageAnswer, PageClient, PagePopup, PageRequest};
 +#[cfg(windows)]
 +pub use windows_bootstrap::with_windows_bootstrap;

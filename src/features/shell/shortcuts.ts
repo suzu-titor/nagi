@@ -12,6 +12,7 @@ import { windowCombo } from "./window-frame";
 export type ShortcutId =
   | "address"
   | "newTab"
+  | "incognito"
   | "closeTab"
   | "reopenTab"
   | "nextTab"
@@ -29,6 +30,7 @@ export type ShortcutId =
   | "zoomReset"
   | "palette"
   | "ask"
+  | "note"
   | "dictate"
   | "split"
   | "rail"
@@ -68,6 +70,7 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   action("zoomIn", "Zoom in", "Pages", "ctrl+=", "ctrl+shift+="),
   action("zoomOut", "Zoom out", "Pages", "ctrl+-"),
   action("zoomReset", "Reset zoom", "Pages", "ctrl+0"),
+  action("incognito", "New incognito window", "Window", "ctrl+shift+n"),
   action("newTab", "New tab", "Tabs", "ctrl+t"),
   action("closeTab", "Close tab", "Tabs", "ctrl+w"),
   action("reopenTab", "Reopen closed tab", "Tabs", "ctrl+shift+t"),
@@ -76,6 +79,7 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   action("palette", "Search commands", "Window", "ctrl+k"),
   action("dictate", "Start or stop dictation", "Window", "ctrl+shift+m"),
   action("ask", "Ask Nagi", "Window", "ctrl+j"),
+  action("note", "Sticky note", "Window", "ctrl+shift+j"),
   action("split", "Split view", "Window", "ctrl+\\"),
   action("rail", "Show or hide the sidebar in Build and compact view", "Window", "ctrl+b"),
   action("nextRegion", "Move to the next area", "Window", "f6"),
@@ -129,6 +133,7 @@ const TAKES_FOCUS = new Set<ShortcutId>([
   "nextRegion",
   "previousRegion",
   "ask",
+  "note",
   "dictate",
   "settings",
   "history",

@@ -96,7 +96,29 @@ pub(super) fn set_dark(w: &Webview, dark: bool) -> Result<()> {
     Ok(())
 }
 
-fn zoom(browser: &cef::Browser, factor: f64) {
+pub(super) fn zoom_now(browser: &cef::Browser) -> f64 {
+    STEP.powf(browser.host().map_or(0., |host| host.zoom_level()))
+}
+
+/// The person's own size, for a site that has not been given another.
+pub(super) fn usual_zoom(browser: &cef::Browser, usual: f64) {
+    if browser.host().is_some_and(|host| host.zoom_level() == 0.) {
+        zoom(browser, usual);
+    }
+}
+
+/// Chromium's own bar for finding words on a page, for pages that have no field of Nagi's.
+pub(super) fn open_find(w: &Webview) -> Result<()> {
+    w.set_focus()?;
+    view::run(w, |browser| {
+        if let Some(host) = browser.host() {
+            let find = unsafe { sys::cef_id_for_command_id_name(c"IDC_FIND".as_ptr()) };
+            host.execute_chrome_command(find, WindowOpenDisposition::CURRENT_TAB);
+        }
+    })
+}
+
+pub(super) fn zoom(browser: &cef::Browser, factor: f64) {
     if let Some(host) = browser.host() {
         host.set_zoom_level(factor.ln() / STEP.ln());
     }
@@ -328,8 +350,7 @@ impl PageClient for Page {
                 return sound::heard(browser, session, event, params);
             }
             if session.is_empty() && params["payload"] == "\"zoom\"" {
-                let level = browser.host().map_or(0., |host| host.zoom_level());
-                heard_zoom(&app, &id, instance, STEP.powf(level));
+                heard_zoom(&app, &id, instance, zoom_now(browser));
             } else if session.is_empty() {
                 heard_scroll(&app, &id, instance, params);
             }

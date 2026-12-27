@@ -6,6 +6,7 @@
 //! Tabs that were not taken anywhere are where Browse is.
 
 mod ghost;
+pub mod incognito;
 
 use crate::{
     browser::{self, Browser},
@@ -73,6 +74,7 @@ struct Carried {
 
 #[derive(Default)]
 struct Inner {
+    private: incognito::Session,
     open: BTreeMap<String, Extra>,
     /// The tabs that were taken somewhere, by the window they are in.
     homes: HashMap<String, String>,
@@ -201,6 +203,9 @@ fn gone() -> AppError {
 
 /// The window a tab is in. Everything else that has a page, such as an app, is in the main one.
 pub(crate) fn window_of(app: &AppHandle, tab: &str) -> String {
+    if let Some(window) = incognito::window_of_page(tab) {
+        return window.to_owned();
+    }
     let Some(all) = app.try_state::<Windowing>() else {
         return MAIN_WINDOW.to_owned();
     };
@@ -606,7 +611,7 @@ fn open(
         middle: matches!(what, What::Mode { .. }),
         moves: begin.moves,
     });
-    let built = build(app, &label, area, n);
+    let built = build(app, &label, area, n, false);
     // Its project may have been deleted meanwhile, and then nothing would ever close it.
     let wanted = all.lock().open.contains_key(&label);
     if built.is_err() || !wanted {
@@ -622,16 +627,17 @@ fn open(
 }
 
 /// Makes the window and its interface, unseen until that has drawn itself.
-fn build(app: &AppHandle, label: &str, area: Area, n: u64) -> Result<()> {
+fn build(app: &AppHandle, label: &str, area: Area, n: u64, private: bool) -> Result<()> {
     let window = WindowBuilder::new(app, label)
-        .title(title("New window"))
+        .title(title(if private { "Incognito" } else { "New window" }))
         .inner_size(1024.0, 720.0)
         .min_inner_size(420.0, 360.0)
         .visible(false)
         .build()?;
     let (own, name) = (app.clone(), label.to_owned());
     window.on_window_event(move |event| match event {
-        WindowEvent::CloseRequested { api, .. } => {
+        WindowEvent::Destroyed if private => incognito::closed(&own, &name),
+        WindowEvent::CloseRequested { api, .. } if !private => {
             api.prevent_close();
             let (app, name) = (own.clone(), name.clone());
             std::thread::spawn(move || ask_to_leave(&app, &name, false));
@@ -651,6 +657,9 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64) -> Result<()> {
             .scroll_bar_style(ScrollBarStyle::FluentOverlay)
             .disable_drag_drop_handler()
             .auto_resize();
+    if private {
+        builder = builder.initialization_script("window.__NAGI_INCOGNITO__ = true");
+    }
     if let Some(arguments) = &arguments {
         builder = builder.additional_browser_args(arguments);
     }
@@ -768,6 +777,12 @@ pub fn window_leave(app: AppHandle, window: Window, stay: bool) {
 
 /// Ends a window. What it had goes back to where it would be without it.
 fn finish(app: &AppHandle, label: &str) {
+    if incognito::profile(app, label).is_ok() {
+        if let Some(window) = app.get_window(label) {
+            let _ = window.destroy();
+        }
+        return;
+    }
     let all = app.state::<Windowing>();
     let browser = app.state::<Browser>();
     crate::menu::dismiss(app);

@@ -7,6 +7,7 @@ import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { AddressField } from "./AddressField";
 import { BackgroundButton } from "./BackgroundButton";
 import type { ShellController } from "./controller";
+import { NoteButton } from "./NoteButton";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 import { arrangement } from "./view";
@@ -87,6 +88,9 @@ export function Toolbar(props: {
         <DownloadsButton />
         <Show when={!props.narrow && arrangement().manager}>
           <ManagerButton />
+        </Show>
+        <Show when={!props.narrow}>
+          <NoteButton />
         </Show>
         <Show when={!props.narrow && shown("split")}>
           <IconButton

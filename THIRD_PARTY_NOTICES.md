@@ -75,13 +75,16 @@ addresses. They are not in the repository or the Windows app.
   (<https://easylist.to/pages/licence.html>)
 - uBlock Origin filters (uAssets): GPL-3.0
   (<https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE>)
+- Lists for single languages, given out by Adblock Plus: each under the licence
+  named at its top, mostly GPL-3.0 or Creative Commons
+  (<https://easylist.to/pages/other-supplementary-filter-lists-and-easylist-variants.html>)
 - Peter Lowe's ad and tracking server list: McRae General Public License
   (<https://pgl.yoyo.org/adservers/>)
 
 Nagi ships its own MIT stubs for redirect filters (empty script, empty page, a
-blank pixel). Brave's adblock-resources
-(<https://github.com/brave/adblock-resources>) are not fetched yet. The
-repository is MPL-2.0; some files keep other terms of their own.
+blank pixel). uBlock Origin's scriptlets and web-accessible resources (GPL-3.0,
+<https://github.com/gorhill/uBlock>) are fetched by the program at run time from
+one fixed release. They are not in the repository or the Windows app either.
 
 ## npm packages
 

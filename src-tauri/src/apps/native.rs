@@ -276,6 +276,8 @@ pub(super) fn begin(
     url: Url,
 ) -> Result<()> {
     install(w, app, id, instance, muted)?;
+    #[cfg(windows)]
+    crate::shield::webview::prepare(w, app, id, url.as_str());
     Ok(w.navigate(url)?)
 }
 

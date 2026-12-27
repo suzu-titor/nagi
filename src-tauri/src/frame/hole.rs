@@ -1,4 +1,4 @@
-//! An opening in a child window. What lies under it is seen through it and gets its clicks,
+//! Openings in a child window. What lies under one is seen through it and gets its clicks,
 //! while the page around it goes on. Everything here runs on the window's thread.
 
 use super::Area;
@@ -36,31 +36,39 @@ fn place(child: HWND) -> Option<Area> {
     }
 }
 
-/// Cuts the area, in pixels of the parent, out of a child. None makes the child whole.
-pub fn cut(child: HWND, hole: Option<(Area, i32)>) {
-    let through = hole.zip(place(child)).filter(|((hole, _), page)| {
-        hole.left < page.right
-            && hole.right > page.left
-            && hole.top < page.bottom
-            && hole.bottom > page.top
-    });
+/// Cuts the areas, in pixels of the parent, out of a child. None of them makes the child whole.
+pub fn cut(child: HWND, holes: &[(Area, i32)]) {
+    let page = place(child);
+    let through: Vec<_> = holes
+        .iter()
+        .filter(|(hole, _)| {
+            page.is_some_and(|page| {
+                hole.left < page.right
+                    && hole.right > page.left
+                    && hole.top < page.bottom
+                    && hole.bottom > page.top
+            })
+        })
+        .collect();
     unsafe {
-        let Some(((hole, radius), page)) = through else {
+        let Some(page) = page.filter(|_| !through.is_empty()) else {
             SetWindowRgn(child, None, true);
             return;
         };
         let left = CreateRectRgn(0, 0, page.right - page.left, page.bottom - page.top);
-        // The end of a region is not part of it, and a round one is a pixel short besides.
-        let opening = CreateRoundRectRgn(
-            hole.left - page.left,
-            hole.top - page.top,
-            hole.right - page.left + 1,
-            hole.bottom - page.top + 1,
-            radius * 2,
-            radius * 2,
-        );
-        CombineRgn(Some(left), Some(left), Some(opening), RGN_DIFF);
-        let _ = DeleteObject(HGDIOBJ(opening.0));
+        for (hole, radius) in through {
+            // The end of a region is not part of it, and a round one is a pixel short besides.
+            let opening = CreateRoundRectRgn(
+                hole.left - page.left,
+                hole.top - page.top,
+                hole.right - page.left + 1,
+                hole.bottom - page.top + 1,
+                radius * 2,
+                radius * 2,
+            );
+            CombineRgn(Some(left), Some(left), Some(opening), RGN_DIFF);
+            let _ = DeleteObject(HGDIOBJ(opening.0));
+        }
         // The window owns the region from here on, unless it refuses it.
         if SetWindowRgn(child, Some(left), true) == 0 {
             let _ = DeleteObject(HGDIOBJ(left.0));

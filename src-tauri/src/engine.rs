@@ -58,6 +58,9 @@ mod chosen {
         Users::open(data)
     }
 
+    /// The last incognito window has closed. WebView2's profile went with its pages.
+    pub(crate) fn private_ended(_: &AppHandle, _: uuid::Uuid) {}
+
     /// Does something with the window that a page is in, on the thread it belongs to.
     #[cfg(windows)]
     pub(crate) fn with_host(
@@ -136,6 +139,12 @@ mod chosen {
     }
 
     /// Opened already, before Chromium was started.
+    pub(crate) fn private_ended(app: &AppHandle, id: uuid::Uuid) {
+        let _ = tauri::Manager::run_on_main_thread(app, move || {
+            tauri_runtime_cef::forget_incognito(id.as_bytes());
+        });
+    }
+
     pub(crate) fn users(_: PathBuf) -> std::io::Result<(Users, PathBuf)> {
         crate::cef::users()
     }

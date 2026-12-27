@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { openWorkspace, session, workspace } from "../../lib/app-state";
+import { openWorkspace, session, workspace, workspaces } from "../../lib/app-state";
 import type { ThreadMark } from "../../lib/commands/threads";
 import type { Origin, ThreadSummary } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
@@ -9,8 +9,17 @@ import { askResearch, continueIn, copyTo, fileUnder, makeTask } from "./between"
 import { attempt } from "./data";
 import { LAYOUTS } from "./layouts";
 import { askMove } from "./move";
-import { refreshAll } from "./rail";
-import { holdReason, isWorking, type ThreadState, threadState } from "./threads";
+import { pushUndo, refreshAll } from "./rail";
+import { buildSnoozeMenuItems, CustomSnoozeDialog } from "./SnoozeMenu";
+import {
+  canSnooze,
+  formatSnoozeWake,
+  holdReason,
+  isSnoozed,
+  isWorking,
+  type ThreadState,
+  threadState,
+} from "./threads";
 import type { ShellActions } from "./types";
 import { isBrowsing } from "./workspaces";
 
@@ -24,33 +33,186 @@ export async function renameThread(id: string, title: string): Promise<void> {
 }
 
 const PROBLEM: Record<ThreadMark, string> = {
-  pin: "Couldn't add it to your favorites",
-  unpin: "Couldn't take it out of your favorites",
+  pin: "Couldn't pin the conversation",
+  unpin: "Couldn't unpin the conversation",
   settle: "Couldn't settle the conversation",
   archive: "Couldn't archive the conversation",
   restore: "Couldn't restore the conversation",
   seen: "Couldn't mark it as read",
   unread: "Couldn't mark it as unread",
 };
-const SAID: Partial<Record<ThreadMark, string>> = { settle: "Settled", archive: "Archived" };
 
-/** Marks a conversation. What leaves the list can be brought back from the message about it. */
-export async function markThread(t: ThreadSummary, mark: ThreadMark): Promise<void> {
+/** Marks a conversation. Undoable actions push to the 5-second Ctrl+Z stack. */
+export async function markThread(
+  t: ThreadSummary,
+  mark: ThreadMark,
+  silent = false,
+): Promise<boolean> {
   const reason = holdReason(t, threadState(t, conversation.open));
   if ((mark === "settle" || mark === "archive") && reason) {
-    showToast(reason);
+    if (!silent) showToast(reason);
+    return false;
+  }
+  const ok = await attempt(PROBLEM[mark], async () => {
+    if (mark === "unread" && threadId() === t.id) keepUnread(t.id);
+    await call("thread_mark", { threadId: t.id, mark });
+    if (!silent) {
+      if (mark === "settle") {
+        pushUndo(`Settled “${t.title}”`, () => void markThread(t, "restore", true));
+      } else if (mark === "archive") {
+        pushUndo(`Archived “${t.title}”`, () => void markThread(t, "restore", true));
+      } else if (mark === "pin") {
+        pushUndo(`Pinned “${t.title}”`, () => void markThread(t, "unpin", true));
+      } else if (mark === "unpin") {
+        pushUndo(`Unpinned “${t.title}”`, () => void markThread(t, "pin", true));
+      }
+    }
+    await refreshAll();
+    return true;
+  });
+  return ok === true;
+}
+
+/** Snoozes a conversation until `until` (ms, or -1 indefinitely) with 5s undo. */
+export async function snoozeThread(
+  t: ThreadSummary,
+  until: number,
+  silent = false,
+): Promise<boolean> {
+  const reason = holdReason(t, threadState(t, conversation.open));
+  if (reason) {
+    if (!silent) showToast(reason);
+    return false;
+  }
+  const previous = t.snoozedUntil ?? null;
+  const wasPinned = t.pinned;
+  const ok = await attempt("Couldn't snooze the conversation", async () => {
+    await call("thread_snooze", { threadId: t.id, until });
+    if (!silent) {
+      const label = formatSnoozeWake(until, Date.now());
+      pushUndo(`Snoozed “${t.title}” (${label})`, async () => {
+        await call("thread_snooze", { threadId: t.id, until: previous });
+        if (wasPinned) await call("thread_mark", { threadId: t.id, mark: "pin" });
+        await refreshAll();
+      });
+    }
+    await refreshAll();
+    return true;
+  });
+  return ok === true;
+}
+
+/** Wakes a snoozed conversation immediately, with 5s undo. */
+export async function wakeThread(t: ThreadSummary, silent = false): Promise<boolean> {
+  const previous = t.snoozedUntil ?? null;
+  const ok = await attempt("Couldn't wake the conversation", async () => {
+    await call("thread_snooze", { threadId: t.id, until: null });
+    if (!silent && previous !== null) {
+      pushUndo(`Woke “${t.title}”`, async () => {
+        await call("thread_snooze", { threadId: t.id, until: previous });
+        await refreshAll();
+      });
+    }
+    await refreshAll();
+    return true;
+  });
+  return ok === true;
+}
+
+/** Turns automatic settling on or off for one conversation. */
+export async function toggleAutoSettle(t: ThreadSummary): Promise<void> {
+  const next = t.autoSettle === false;
+  await attempt("Couldn't update automatic settling", async () => {
+    await call("thread_set_auto_settle", { threadId: t.id, enabled: next });
+    await refreshAll();
+    showToast(
+      next
+        ? `Automatic settling turned on for “${t.title}”`
+        : `Automatic settling turned off for “${t.title}”`,
+    );
+  });
+}
+
+/** Asks the core to regenerate a title, surviving cleanly if unsupported. */
+export async function retitleThread(t: ThreadSummary): Promise<void> {
+  try {
+    await call("thread_retitle", { threadId: t.id });
+    await refreshAll();
+    if (threadId() === t.id) await openThread(t.id);
+    showToast("Title updated");
+  } catch {
+    showToast("Title regeneration is not available yet.");
+  }
+}
+
+/** Applies a mark to multiple conversations at once with one grouped Ctrl+Z undo. */
+export async function bulkMark(targets: ThreadSummary[], mark: ThreadMark): Promise<void> {
+  const eligible = targets.filter((t) => {
+    if (t.temporary) return false;
+    if (mark === "settle" || mark === "archive") {
+      return holdReason(t, threadState(t, conversation.open)) === null;
+    }
+    return true;
+  });
+  if (eligible.length === 0) {
+    showToast("None of the selected conversations can be changed right now.");
     return;
   }
   await attempt(PROBLEM[mark], async () => {
-    if (mark === "unread" && threadId() === t.id) keepUnread(t.id);
-    await call("thread_mark", { threadId: t.id, mark });
-    const said = SAID[mark];
-    if (said) {
-      const undo = () => void markThread(t, "restore");
-      showToast(`${said} “${t.title}”`, { action: { label: "Undo", run: undo } });
+    await Promise.all(eligible.map((t) => call("thread_mark", { threadId: t.id, mark })));
+    const count = eligible.length;
+    const noun = count === 1 ? "1 conversation" : `${count} conversations`;
+    const reverse: Partial<Record<ThreadMark, ThreadMark>> = {
+      settle: "restore",
+      archive: "restore",
+      pin: "unpin",
+      unpin: "pin",
+    };
+    const verb: Partial<Record<ThreadMark, string>> = {
+      settle: "Settled",
+      archive: "Archived",
+      pin: "Pinned",
+      unpin: "Unpinned",
+      restore: "Restored",
+    };
+    const rev = reverse[mark];
+    if (rev && verb[mark]) {
+      pushUndo(`${verb[mark]} ${noun}`, async () => {
+        await Promise.all(eligible.map((t) => call("thread_mark", { threadId: t.id, mark: rev })));
+        await refreshAll();
+      });
     }
     await refreshAll();
   });
+}
+
+/** Snoozes multiple conversations at once with one grouped undo. */
+export async function bulkSnooze(targets: ThreadSummary[], until: number): Promise<void> {
+  const eligible = targets.filter((t) => canSnooze(t, threadState(t, conversation.open)));
+  if (eligible.length === 0) {
+    showToast("None of the selected conversations can be snoozed right now.");
+    return;
+  }
+  const prev = eligible.map((t) => ({ id: t.id, until: t.snoozedUntil ?? null }));
+  await attempt("Couldn't snooze those conversations", async () => {
+    await Promise.all(eligible.map((t) => call("thread_snooze", { threadId: t.id, until })));
+    const count = eligible.length;
+    const noun = count === 1 ? "1 conversation" : `${count} conversations`;
+    pushUndo(`Snoozed ${noun}`, async () => {
+      await Promise.all(prev.map((p) => call("thread_snooze", { threadId: p.id, until: p.until })));
+      await refreshAll();
+    });
+    await refreshAll();
+  });
+}
+
+async function copyText(text: string, label: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(`Copied ${label}`);
+  } catch {
+    showToast(`Couldn't copy ${label}`, { error: true });
+  }
 }
 
 /** Continuing, copying and filing between Browse, Research and Build. */
@@ -59,18 +221,17 @@ function between(
   t: ThreadSummary,
   actions: Pick<ShellActions, "openWorkspace">,
 ): MenuItem[] {
-  /** A menu of its own, so the first one stays short. */
-  const next = (label: string, icon: IconName, items: MenuItem[]): MenuItem => ({
-    ...{
-      label: `${label}…`,
-      icon,
-      onSelect: () => openMenu(at, label, [{ heading: label }, ...items]),
-    },
-  });
   const modes = (not: Origin | null, onSelect: (mode: Origin) => void): MenuItem[] =>
     LAYOUTS.filter((l) => l.value !== not).map(({ value, label, icon }) => ({
-      ...{ label, icon, onSelect: () => onSelect(value) },
+      label,
+      icon,
+      onSelect: () => onSelect(value),
     }));
+  const next = (label: string, icon: IconName, items: MenuItem[]): MenuItem => ({
+    label: `${label}…`,
+    icon,
+    onSelect: () => openMenu(at, label, [{ heading: label }, ...items]),
+  });
   return [
     next(
       "Continue in",
@@ -93,7 +254,6 @@ function between(
     ),
     ...(t.state
       ? [
-          "separator" as const,
           {
             label: "Start research from this…",
             icon: "research" as const,
@@ -106,11 +266,10 @@ function between(
           },
         ]
       : []),
-    "separator",
   ];
 }
 
-/** Renaming, marking, filing and deleting, for the rows of a list. */
+/** Renaming, marking, snoozing, filing and deleting, for the rows of a list. */
 export function useThreadActions(list: {
   /** Needed where the list has other projects than the one that is open. */
   actions?: () => Pick<ShellActions, "openWorkspace">;
@@ -121,7 +280,9 @@ export function useThreadActions(list: {
   empty: () => HTMLElement | null | undefined;
 }) {
   const [renaming, setRenaming] = createSignal<string | null>(null);
-  const [deleting, setDeleting] = createSignal<ThreadSummary | null>(null);
+  const [deleting, setDeleting] = createSignal<ThreadSummary[] | null>(null);
+  const [snoozingCustom, setSnoozingCustom] = createSignal<ThreadSummary[] | null>(null);
+
   const focusRow = (id: string | undefined) => {
     if (id)
       list
@@ -131,22 +292,36 @@ export function useThreadActions(list: {
   };
   const state = (t: ThreadSummary): ThreadState => threadState(t, conversation.open);
 
-  const askDelete = (t: ThreadSummary) => {
-    const reason = holdReason(t, state(t));
-    if (reason) showToast(reason);
-    else setDeleting(t);
+  const askDelete = (t: ThreadSummary | ThreadSummary[]) => {
+    const targets = Array.isArray(t) ? t : [t];
+    const blocked = targets.find((item) => holdReason(item, state(item)) !== null);
+    if (blocked && targets.length === 1) {
+      showToast(holdReason(blocked, state(blocked)) ?? "Stop the reply first.");
+      return;
+    }
+    const deletable = targets.filter((item) => holdReason(item, state(item)) === null);
+    if (deletable.length === 0) {
+      showToast("None of the selected conversations can be deleted right now.");
+      return;
+    }
+    setDeleting(deletable);
   };
-  const remove = async (t: ThreadSummary) => {
+
+  const remove = async (targets: ThreadSummary[]) => {
     setDeleting(null);
-    const at = list.rows().findIndex((item) => item.id === t.id);
-    const wasOpen = threadId() === t.id;
+    const first = targets[0];
+    if (!first) return;
+    const at = list.rows().findIndex((item) => item.id === first.id);
+    const openId = threadId();
+    const wasOpen = openId !== null && targets.some((t) => t.id === openId);
     await attempt("Couldn't delete the conversation", async () => {
-      // Leaving first keeps its unsent message from being saved to a deleted conversation.
       if (wasOpen) await newThread();
       try {
-        await call("thread_delete", { threadId: t.id });
+        for (const t of targets) {
+          await call("thread_delete", { threadId: t.id });
+        }
       } catch (e) {
-        if (wasOpen) await openThread(t.id);
+        if (wasOpen && openId) await openThread(openId);
         throw e;
       }
       await refreshAll();
@@ -158,41 +333,118 @@ export function useThreadActions(list: {
     });
   };
 
-  const marks = (t: ThreadSummary): MenuItem[] => {
-    const item = (label: string, mark: ThreadMark, icon?: "star" | "check" | "folder") => ({
-      ...{ label, icon, onSelect: () => void markThread(t, mark) },
+  const openCustomSnooze = (targets: ThreadSummary[]) => setSnoozingCustom(targets);
+
+  const statusGroup = (t: ThreadSummary): MenuItem[] => {
+    const item = (label: string, mark: ThreadMark, icon?: IconName): MenuItem => ({
+      label,
+      icon,
+      onSelect: () => void markThread(t, mark),
     });
+    const nowMs = Date.now();
+    const snoozed = isSnoozed(t, nowMs);
     if (t.archived || t.settled) {
       return [
-        item("Restore", "restore"),
-        ...(t.archived ? [] : [item("Archive", "archive", "folder")]),
-        "separator",
+        item("Restore", "restore", "reload"),
+        ...(t.archived ? [] : [item("Archive", "archive", "archive")]),
       ];
     }
     return [
-      t.pinned ? item("Remove from favorites", "unpin", "star") : item("Favorite", "pin", "star"),
+      t.pinned ? item("Unpin", "unpin", "pinOff") : item("Pin", "pin", "pin"),
+      snoozed
+        ? {
+            label: "Wake",
+            icon: "alarmOff",
+            onSelect: () => void wakeThread(t),
+          }
+        : {
+            label: "Snooze",
+            icon: "clock",
+            disabled: !canSnooze(t, state(t)),
+            items: buildSnoozeMenuItems(
+              (until) => void snoozeThread(t, until),
+              () => openCustomSnooze([t]),
+            ),
+          },
+      item("Settle", "settle", "check"),
       ...(t.unread
         ? [item("Mark as read", "seen")]
         : isWorking(state(t)) || !t.state
           ? []
           : [item("Mark as unread", "unread")]),
-      item("Settle", "settle", "check"),
-      item("Archive", "archive", "folder"),
-      "separator",
     ];
   };
 
+  const copyGroup = (t: ThreadSummary): MenuItem[] => {
+    const projectPath =
+      t.worktreePath ?? workspaces().find((w) => w.id === t.workspaceId)?.path ?? null;
+    const children: MenuItem[] = [
+      {
+        label: "Thread ID",
+        icon: "copy",
+        onSelect: () => void copyText(t.id, "thread ID"),
+      },
+      ...(t.branch
+        ? [
+            {
+              label: "Branch",
+              icon: "branch" as const,
+              onSelect: () => void copyText(t.branch as string, "branch name"),
+            },
+          ]
+        : []),
+      ...(projectPath
+        ? [
+            {
+              label: "Path",
+              icon: "folder" as const,
+              onSelect: () => void copyText(projectPath, "path"),
+            },
+          ]
+        : []),
+    ];
+    return [{ label: "Copy", icon: "copy", items: children }];
+  };
+
   const menu = (at: MouseEvent | HTMLElement, t: ThreadSummary) => {
-    const items: MenuItem[] = [
-      ...between(at, t, list.actions?.() ?? { openWorkspace }),
-      ...(t.temporary ? [] : marks(t)),
+    const editGroup: MenuItem[] = [
       { label: "Rename", icon: "edit", hint: "F2", onSelect: () => setRenaming(t.id) },
+      ...(t.state
+        ? [
+            {
+              label: "Regenerate title",
+              icon: "sparkles" as const,
+              onSelect: () => void retitleThread(t),
+            },
+          ]
+        : []),
+      ...(!t.temporary
+        ? [
+            {
+              label: "Auto-settle when quiet",
+              checked: t.autoSettle !== false,
+              onSelect: () => void toggleAutoSettle(t),
+            },
+          ]
+        : []),
+      ...between(at, t, list.actions?.() ?? { openWorkspace }),
       ...(isBrowsing(workspace()) && t.temporary
         ? [
             {
               label: "Move to a project…",
               icon: "folder" as const,
               onSelect: () => askMove(t.id),
+            },
+          ]
+        : []),
+    ];
+    const removeGroup: MenuItem[] = [
+      ...(!t.temporary && !t.archived
+        ? [
+            {
+              label: "Archive",
+              icon: "archive" as const,
+              onSelect: () => void markThread(t, "archive"),
             },
           ]
         : []),
@@ -204,7 +456,73 @@ export function useThreadActions(list: {
         onSelect: () => askDelete(t),
       },
     ];
+    const items: MenuItem[] = [
+      ...(t.temporary ? [] : [...statusGroup(t), "separator" as const]),
+      ...editGroup,
+      "separator",
+      ...copyGroup(t),
+      "separator",
+      ...removeGroup,
+    ];
     openMenu(at, t.title, items);
+  };
+
+  /** Bulk context menu when several conversations are selected at once. */
+  const bulkMenu = (
+    at: MouseEvent | HTMLElement,
+    targets: ThreadSummary[],
+    onDone?: () => void,
+  ) => {
+    const allPinned = targets.every((t) => t.pinned);
+    const items: MenuItem[] = [
+      { heading: `${targets.length} selected` },
+      {
+        label: allPinned ? "Unpin all" : "Pin all",
+        icon: allPinned ? "pinOff" : "pin",
+        onSelect: () => {
+          void bulkMark(targets, allPinned ? "unpin" : "pin");
+          onDone?.();
+        },
+      },
+      {
+        label: "Snooze",
+        icon: "clock",
+        items: buildSnoozeMenuItems(
+          (until) => {
+            void bulkSnooze(targets, until);
+            onDone?.();
+          },
+          () => openCustomSnooze(targets),
+        ),
+      },
+      {
+        label: "Settle all",
+        icon: "check",
+        onSelect: () => {
+          void bulkMark(targets, "settle");
+          onDone?.();
+        },
+      },
+      "separator",
+      {
+        label: "Archive all",
+        icon: "archive",
+        onSelect: () => {
+          void bulkMark(targets, "archive");
+          onDone?.();
+        },
+      },
+      {
+        label: "Delete all",
+        icon: "trash",
+        danger: true,
+        onSelect: () => {
+          askDelete(targets);
+          onDone?.();
+        },
+      },
+    ];
+    openMenu(at, `${targets.length} conversations`, items);
   };
 
   /** Whether the key meant something here. */
@@ -223,28 +541,60 @@ export function useThreadActions(list: {
     requestAnimationFrame(() => focusRow(t.id));
   };
 
-  const Confirm = () => (
-    <Dialog
-      open={deleting() !== null}
-      title="Delete this conversation?"
-      onClose={() => setDeleting(null)}
-      footer={
-        <>
-          <Button kind="quiet" autofocus onClick={() => setDeleting(null)}>
-            Keep it
-          </Button>
-          <Button kind="danger" onClick={() => void remove(deleting() as ThreadSummary)}>
-            Delete conversation
-          </Button>
-        </>
-      }
-    >
-      <p>
-        “{deleting()?.title}” and its messages will be removed. Anything you saved from it to a
-        notebook stays.
-      </p>
-    </Dialog>
-  );
+  const Confirm = () => {
+    const targets = () => deleting() ?? [];
+    const customTargets = () => snoozingCustom() ?? [];
+    return (
+      <>
+        <Dialog
+          open={targets().length > 0}
+          title={
+            targets().length === 1
+              ? "Delete this conversation?"
+              : `Delete ${targets().length} conversations?`
+          }
+          onClose={() => setDeleting(null)}
+          footer={
+            <>
+              <Button kind="quiet" autofocus onClick={() => setDeleting(null)}>
+                Keep it
+              </Button>
+              <Button kind="danger" onClick={() => void remove(targets())}>
+                {targets().length === 1 ? "Delete conversation" : `Delete ${targets().length}`}
+              </Button>
+            </>
+          }
+        >
+          <p>
+            {targets().length === 1
+              ? `“${targets()[0]?.title}” and its messages will be removed. Anything you saved from it to a notebook stays.`
+              : `These ${targets().length} conversations and their messages will be removed. Anything you saved from them to a notebook stays.`}
+          </p>
+        </Dialog>
+        <CustomSnoozeDialog
+          open={customTargets().length > 0}
+          title={customTargets().length === 1 ? customTargets()[0]?.title : undefined}
+          onClose={() => setSnoozingCustom(null)}
+          onSnooze={(until) => {
+            const list = customTargets();
+            if (list.length === 1 && list[0]) void snoozeThread(list[0], until);
+            else if (list.length > 1) void bulkSnooze(list, until);
+          }}
+        />
+      </>
+    );
+  };
 
-  return { state, menu, key, renaming, renamed, focusRow, Confirm };
+  return {
+    state,
+    menu,
+    bulkMenu,
+    key,
+    renaming,
+    renamed,
+    focusRow,
+    openCustomSnooze,
+    askDelete,
+    Confirm,
+  };
 }

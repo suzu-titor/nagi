@@ -298,10 +298,11 @@ pub fn frame_end_page_fullscreen(app: AppHandle, id: String) {
     }
 }
 
-/// A tab's page or an app's, by the tab or app it belongs to.
+/// A tab's page or an app's, by the tab or app it belongs to, or an incognito one by its name.
 fn native_page(app: &AppHandle, id: &str) -> Option<tauri::Webview> {
     app.get_webview(&format!("tab-{id}"))
         .or_else(|| app.get_webview(&format!("app-{id}")))
+        .or_else(|| windowing::incognito::window_of_page(id).and_then(|_| app.get_webview(id)))
 }
 
 /// One corner window: where it goes in the window, in physical pixels, and what it paints.
@@ -481,11 +482,34 @@ impl Hole {
     }
 }
 
-/// The opening in each window that has one, and the pages that are cut.
+/// The openings in each window that has any, each with what it is for, and the pages that are cut.
 #[derive(Default)]
 struct Holes {
-    open: HashMap<String, Hole>,
+    open: HashMap<String, Vec<(HoleFor, Hole)>>,
     cut: HashSet<String>,
+}
+
+/// Something that came by itself and the sticky note can be over a page at the same time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HoleFor {
+    #[default]
+    Sheet,
+    Note,
+}
+
+impl Holes {
+    /// Opens, moves or closes one opening of a window. False when that changes nothing.
+    fn set(&mut self, window: &str, of: HoleFor, hole: Option<Hole>) -> bool {
+        let open = self.open.entry(window.to_owned()).or_default();
+        let before = open.iter().find(|(each, _)| *each == of).map(|(_, h)| *h);
+        open.retain(|(each, _)| *each != of);
+        open.extend(hole.map(|h| (of, h)));
+        if open.is_empty() {
+            self.open.remove(window);
+        }
+        before != hole
+    }
 }
 
 static HOLES: LazyLock<Mutex<Holes>> = LazyLock::new(Mutex::default);
@@ -494,20 +518,16 @@ fn lock_hole() -> MutexGuard<'static, Holes> {
     HOLES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Opens or closes the opening in every page of the window. A page that comes later gets it too.
+/// Opens or closes an opening in every page of the window. A page that comes later gets it too.
 #[tauri::command(async)]
-pub fn frame_hole(window: Window, hole: Option<Hole>) {
+pub fn frame_hole(window: Window, hole: Option<Hole>, of: Option<HoleFor>) {
     let hole = hole.filter(|h| h.area().is_some());
     let mut pages = sheets().shown.clone();
     {
         let mut holes = lock_hole();
-        if holes.open.get(window.label()).copied() == hole {
+        if !holes.set(window.label(), of.unwrap_or_default(), hole) {
             return;
         }
-        match hole {
-            Some(hole) => holes.open.insert(window.label().to_owned(), hole),
-            None => holes.open.remove(window.label()),
-        };
         pages.extend(holes.cut.iter().cloned());
     }
     let app = window.app_handle();
@@ -518,35 +538,36 @@ pub fn frame_hole(window: Window, hole: Option<Hole>) {
     }
 }
 
-/// Gives one page the opening there is now in its window, or makes it whole again.
+/// Gives one page the openings there are now in its window, or makes it whole again.
 fn cut(app: &AppHandle, id: &str) {
     let window = windowing::window_of(app, id);
-    let hole = {
+    let open: Vec<_> = {
         let mut holes = lock_hole();
-        let hole = holes.open.get(&window).copied();
-        if hole.is_some() {
-            holes.cut.insert(id.to_owned());
-        } else {
+        let open = holes.open.get(&window).cloned().unwrap_or_default();
+        if open.is_empty() {
             holes.cut.remove(id);
+        } else {
+            holes.cut.insert(id.to_owned());
         }
-        hole.and_then(|h| h.area())
+        open.iter().filter_map(|(_, h)| h.area()).collect()
     };
     #[cfg(windows)]
     {
         if let Some(page) = native_page(app, id) {
+            let open = open.clone();
             let _ = engine::with_host(&page, move |host| {
                 if let Some(host) = host {
-                    hole::cut(host, hole);
+                    hole::cut(host, &open);
                 }
             });
         }
         let id = id.to_owned();
         let _ = app.run_on_main_thread(move || {
-            corners::each(&id, |corner| hole::cut(corner, hole));
+            corners::each(&id, |corner| hole::cut(corner, &open));
         });
     }
     #[cfg(not(windows))]
-    let _ = (app, hole);
+    let _ = (app, open);
 }
 
 /// Slides a page under the interface, or back over it. Under it, the page goes on and keeps
@@ -843,6 +864,30 @@ mod tests {
             client_area(window, framed, true, 8, hidden),
             area(2, 2, 1918, 1080)
         );
+    }
+
+    #[test]
+    fn a_note_and_a_sheet_have_openings_of_their_own() {
+        let hole = |x| Hole {
+            x,
+            y: 0.0,
+            width: 10.0,
+            height: 10.0,
+            radius: 0.0,
+            scale: 1.0,
+        };
+        let mut holes = Holes::default();
+        assert!(holes.set("main", HoleFor::Note, Some(hole(1.0))));
+        assert!(!holes.set("main", HoleFor::Note, Some(hole(1.0))));
+        assert!(holes.set("main", HoleFor::Sheet, Some(hole(5.0))));
+        assert!(holes.set("main", HoleFor::Note, Some(hole(2.0))));
+        assert_eq!(holes.open["main"].len(), 2);
+        // The sheet goes, and the note keeps its place.
+        assert!(holes.set("main", HoleFor::Sheet, None));
+        assert_eq!(holes.open["main"], [(HoleFor::Note, hole(2.0))]);
+        assert!(holes.set("main", HoleFor::Note, None));
+        assert!(!holes.set("main", HoleFor::Note, None));
+        assert!(holes.open.is_empty());
     }
 
     #[test]

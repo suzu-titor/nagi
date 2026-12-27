@@ -116,26 +116,6 @@ fn kind_of(kind: i32) -> Option<&'static str> {
     })
 }
 
-/// Something harmless of the kind that was asked for, since an error can stop a page's scripts.
-fn empty_for(kind: &str) -> PageAnswer {
-    let (mime, bytes): (&str, &[u8]) = match kind {
-        "script" => ("application/javascript", b";"),
-        "stylesheet" => ("text/css", b""),
-        "image" => (
-            "image/gif",
-            b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;",
-        ),
-        "subdocument" => ("text/html", b"<!doctype html><title></title>"),
-        "font" => ("font/woff2", b""),
-        "media" => ("application/octet-stream", b""),
-        _ => ("text/plain", b""),
-    };
-    PageAnswer::Body {
-        mime: mime.into(),
-        bytes: bytes.to_vec(),
-    }
-}
-
 /// Takes the empty box of a stopped frame off the page.
 fn take_away(app: &AppHandle, id: &str, url: &str) {
     let Ok(url) = serde_json::to_string(url) else {
@@ -211,11 +191,22 @@ pub(crate) fn request(app: &AppHandle, id: &str, asked: &PageRequest) -> PageAns
         Decision::Block => {
             if kind == "subdocument" {
                 take_away(app, id, &asked.url);
+                PageAnswer::Body {
+                    mime: "text/html".into(),
+                    bytes: b"<!doctype html><title></title>".to_vec(),
+                }
+            } else {
+                // Lists count on a stopped request failing: a page then takes the way it has
+                // for that.
+                PageAnswer::Refuse
             }
-            empty_for(kind)
         }
         Decision::Redirect { body, mime } => PageAnswer::Body { mime, bytes: body },
     };
+    // Nothing about an incognito page is counted or told.
+    if id.starts_with("private-") {
+        return answer;
+    }
     // Telling the interface can take a moment, and this is the network's own thread.
     let (app, id) = (app.clone(), id.to_owned());
     let (url, page) = (asked.url.clone(), page.clone());
@@ -230,17 +221,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_page_itself_always_loads_and_a_stopped_part_gets_something_harmless() {
+    fn the_page_itself_always_loads() {
         assert_eq!(kind_of(0), None);
         assert_eq!(kind_of(19), None);
         assert_eq!(kind_of(1), Some("subdocument"));
         assert_eq!(kind_of(99), Some("other"));
-        let PageAnswer::Body { mime, bytes } = empty_for("script") else {
-            panic!("a script must be answered");
-        };
-        assert_eq!(
-            (mime.as_str(), bytes.as_slice()),
-            ("application/javascript", &b";"[..])
-        );
     }
 }

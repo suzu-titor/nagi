@@ -245,14 +245,15 @@ async function bringBack(items: Deleted[]): Promise<void> {
   if (loadedNotebook() === last.notebookId) openPage(last.notebookId, last.id);
 }
 
-export async function deletePage(note: Note): Promise<void> {
+/** False when it is still there. `back` hears when an undo has brought it back. */
+export async function deletePage(note: Note, back?: () => void): Promise<boolean> {
   const { id, workspaceId, notebookId } = note;
   try {
     await autosave.flush(id);
     await call("note_delete", { workspaceId, id });
   } catch (cause) {
     tell(cause, "The page could not be deleted.");
-    return;
+    return false;
   }
   autosave.hold(id);
   const at = pages.findIndex((p) => p.id === id);
@@ -266,11 +267,13 @@ export async function deletePage(note: Note): Promise<void> {
   }
   void loadNotebooks(workspaceId).catch(() => {});
   const restore = async () => {
-    const back = await call("note_restore", { workspaceId, id });
+    const page = await call("note_restore", { workspaceId, id });
     autosave.release(id);
-    return back;
+    back?.();
+    return page;
   };
   offerUndo([{ what: "page", title, workspaceId, restore }]);
+  return true;
 }
 
 /** Puts a page at a place in its notebook, or into another one. */

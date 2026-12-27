@@ -12,6 +12,8 @@ export function parts(items: AgentItem[]): Part[] {
     if (item.kind === "text") {
       const text = withoutCover(item.text);
       if (text.trim()) out.push({ kind: "text", text });
+    } else if (item.kind !== "tool") {
+      // Shown once the conversation has rows for them.
     } else if (last?.kind === "work") last.steps.push(item);
     else out.push({ kind: "work", steps: [item] });
   }
