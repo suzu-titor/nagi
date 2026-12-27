@@ -18,6 +18,15 @@ agent. This page says what keeps them apart, and what does not.
   its switch is on, and only for its own site. In an app's own window, camera and
   microphone requests are asked by WebView2, not by Nagi, and choices saved in
   Nagi are not used there.
+- **Incognito windows share nothing with the others.** Their pages run in WebView2's private
+  mode, in a browser process and a data folder of their own, which all incognito windows share
+  and which is deleted with the last one, or at the next start after a crash. Before a page
+  opens, the core checks that WebView2 really made the profile private, and opens nothing if
+  not. These pages are never in the database, the saved session, the history, Mist's report or
+  the list of downloads. The core lets an incognito window act only on its own pages, and no
+  other window on them. What a private page opens becomes a tab beside it. There is no assistant
+  there, notifications are refused because Windows would keep them, and links to other programs
+  do nothing. Windows, other programs you run and the sites you visit are outside of this.
 - **Dictation stays on this PC.** Nagi's own interface may use the microphone, and only after
   you press the button or its shortcut. The core allows it for that one webview and its own
   address, and nothing is remembered. Tabs and apps have another profile and ask as before. The

@@ -1,6 +1,6 @@
 # A short guide
 
-Twelve things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
+Thirteen things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
 
 ## Open a page
 
@@ -21,6 +21,12 @@ Drag a tab away from the others and let go. It becomes a window of its own, on a
 Hold **Browse**, **Research** or **Build** for a moment, then drag the button to wherever you want it. It opens up into a window with that mode in it, and what is running there goes along, a terminal too. To bring it back, drop the button on the others, press the button beside it, or close the window. The main window always keeps one of the three.
 
 Without the mouse, right-click a tab or a mode, or press **Ctrl+K** and type "window".
+
+## Browse without leaving a trace here
+
+Press **Ctrl+Shift+N** for an incognito window, or right-click a link and choose **Open link in incognito window**. It starts signed out everywhere. When you close the last incognito window, Nagi forgets the pages, cookies and open tabs in it. Files you download and bookmarks you make stay.
+
+The sites themselves, your employer or school and your network can still see what you visit. Ask Nagi is not in these windows, because it would keep a record.
 
 ## See what Mist stopped
 

@@ -11,6 +11,12 @@ Mist, which stops ads and trackers, counts what it stopped for its report. It ke
 tracker and a number for thirty days, never the page it happened on. Clearing history clears
 the counts of the same days.
 
+An incognito window adds nothing to that folder that outlasts it. While one is open, WebView2 may
+use a folder of its own for these pages. Nagi deletes it when the last incognito window closes, or
+at the next start if Nagi was stopped before that. No history, page icon, site zoom or download is
+noted, and Mist does not count what it stops there. Files you download and bookmarks you make
+stay. Sites, your network and whoever runs this computer can still see your visits.
+
 ## What Nagi asks the internet for by itself
 
 | What                              | Who is asked                                         | When                                    | How to stop it                                       |
