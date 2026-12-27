@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -50,6 +50,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `linked.mjs`         | A folder of Markdown brought in, links and who points to a page, templates, today, Ctrl+K, and a restart              | no runs           |
 | `all-pages.mjs`      | Properties of pages, all pages as a table and a board, cards moved by key and by hand, and a restart                  | no runs           |
 | `smartscreen.mjs`    | SmartScreen off by default, opt-in restart, tabs/apps sharing, HTTP 4xx/5xx non-warning and window.close() offline    | no runs           |
+| `incognito.mjs`      | Private cookies and storage, popup isolation, closing the last window, raw data checks and crash recovery             | no runs           |
 | `windows.mjs`        | A tab pulled out with its page, put back, moved and closed; a mode held out of the switch; closing with windows open  | no runs           |
 | `windows-modes.mjs`  | A build, a terminal, an unsent message and the notebook in windows of their own; another project; the way back        | simulated         |
 | `groups.mjs`         | Tab groups made, dragged, folded, closed and brought back; the volume of a tab in the page, a frame, and a restart    | no runs           |

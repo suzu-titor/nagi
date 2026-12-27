@@ -24,6 +24,7 @@ Each area has one owner at a time. Shared files change through integration.
 | -------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Shell, greeting, sky | `src/features/shell`, `src/features/sky`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `menu.rs`, `recover.rs`                   |
 | Windows              | `src/features/windows`, `src/lib/windows.ts`                               | `windowing.rs`, `windowing/ghost.rs`                           |
+| Incognito windows    | `src/features/incognito`                                                   | `windowing/incognito.rs`, `browser/incognito.rs`               |
 | New tab              | `src/features/newtab`                                                      | `newtab/`                                                      |
 | Side rail of apps    | `src/features/apps`                                                        | `apps*`                                                        |
 | Themes               | `src/features/themes`, `src/lib/theme.ts`                                  | `themes.rs`                                                    |
@@ -90,6 +91,18 @@ tabs closes them with it, as in other browsers, and Ctrl+Shift+T opens them agai
 closes, all windows go back with everything they have. One that cannot save something stays,
 and then so does Nagi. If the interface of such a window crashes, its window goes and what it had is in the
 main one.
+
+## Incognito windows
+
+`windowing/incognito.rs` keeps them apart from the windows above, so nothing that saves a session,
+moves a tab or lists windows comes across one. While at least one is open there is a session: a
+random id that names a data folder and a private profile, which all of them share. Another folder
+means another browser process, so closing the last page ends it and the folder can go.
+
+A page is a webview named after its window (`private-win-2-7`). It is not in `Browser::pages`, and
+`browser/incognito.rs` has its own few events, which tell its window and write nothing. Its tabs
+exist only in that window's interface (`pages.ts`). An empty tab has no webview yet. Anything new
+that stores something about a page belongs in the ordinary path only.
 
 ## Layout and menus
 

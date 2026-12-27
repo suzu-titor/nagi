@@ -165,7 +165,7 @@ it("lays a page's menu over the picture that came with it", async () => {
 
 it("offers a note for selected words of a page, ahead of the page's own rows", () => {
   const add = vi.fn();
-  const rows = pageRows([item("copy", { label: "Copy" })], () => {}, add);
+  const rows = pageRows([item("copy", { label: "Copy" })], () => {}, { note: add });
   expect(labels(rows)).toEqual(["Add to note", "Copy"]);
   const [first] = rows;
   if (first && first !== "separator" && "onSelect" in first) first.onSelect?.();

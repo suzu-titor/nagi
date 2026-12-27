@@ -12,6 +12,7 @@ import { windowCombo } from "./window-frame";
 export type ShortcutId =
   | "address"
   | "newTab"
+  | "incognito"
   | "closeTab"
   | "reopenTab"
   | "nextTab"
@@ -69,6 +70,7 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   action("zoomIn", "Zoom in", "Pages", "ctrl+=", "ctrl+shift+="),
   action("zoomOut", "Zoom out", "Pages", "ctrl+-"),
   action("zoomReset", "Reset zoom", "Pages", "ctrl+0"),
+  action("incognito", "New incognito window", "Window", "ctrl+shift+n"),
   action("newTab", "New tab", "Tabs", "ctrl+t"),
   action("closeTab", "Close tab", "Tabs", "ctrl+w"),
   action("reopenTab", "Reopen closed tab", "Tabs", "ctrl+shift+t"),

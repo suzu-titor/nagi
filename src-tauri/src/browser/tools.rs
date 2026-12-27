@@ -20,7 +20,7 @@ pub(crate) fn whole(factor: f64) -> f64 {
 }
 
 /// The next size up or down, also from one between two steps.
-fn step(from: f64, larger: bool) -> f64 {
+pub(super) fn step(from: f64, larger: bool) -> f64 {
     let next = if larger {
         STEPS.iter().find(|s| **s > from + SAME)
     } else {

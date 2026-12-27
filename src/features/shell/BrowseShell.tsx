@@ -22,6 +22,7 @@ import { apps, panel, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { threadId } from "../conversation";
+import { incognitoItem } from "../incognito/open";
 import { NewTab } from "../newtab";
 import { managerName, openManager } from "../passwords/manager";
 import { openSettings } from "../settings/state";
@@ -331,6 +332,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         onSelect: () => props.shell.setPalette(true),
       },
       noteItem(),
+      incognitoItem(),
       { label: "Reopen closed tab", hint: keysOf("reopenTab"), onSelect: props.shell.reopenTab },
       ...pageTools(),
       "separator",

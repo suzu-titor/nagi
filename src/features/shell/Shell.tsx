@@ -9,6 +9,7 @@ import { findStep, openFind } from "../browser/find";
 import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
+import { newIncognito, onBookmarks } from "../incognito/open";
 import { preparePages } from "../notebook";
 import { StickyNote, toggleNote } from "../sticky";
 import { BrowseShell } from "./BrowseShell";
@@ -119,6 +120,9 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     }),
   );
 
+  // An incognito window has no project, so it only says that they changed.
+  onCleanup(onBookmarks(() => void refreshBookmarks().catch(() => {})));
+
   // Pages of the notebook can be found from here, also when it was never open.
   createEffect(() => {
     const id = projectId();
@@ -205,6 +209,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           shell.focusAddress();
         },
         newTab: () => void shell.newTab(),
+        incognito: () => newIncognito(),
         closeTab: () => shell.closeTab(),
         reopenTab: shell.reopenTab,
         palette: ({ fromPage }) => {
