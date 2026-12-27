@@ -61,6 +61,7 @@ export const emptyDraft = (): ThreadDraft => ({
   provider: null,
   model: null,
   effort: null,
+  fast: null,
   helpers: settings()?.ai?.helpers ?? true,
   helpersAtOnce: null,
   permission: null,
@@ -306,8 +307,8 @@ const usualMode = (mode: Layout): RunMode =>
  */
 const freshDraft = (mode: Layout): ThreadDraft => {
   const run = usualMode(mode);
-  const { provider, model, effort } = session.talks[mode];
-  const last = usual(run).provider ? {} : { provider, model, effort };
+  const { provider, model, effort, fast } = session.talks[mode];
+  const last = usual(run).provider ? {} : { provider, model, effort, fast };
   return { ...emptyDraft(), ...last, mode: run };
 };
 
@@ -659,7 +660,7 @@ export function usual(mode: RunMode) {
 }
 
 /** Who answers a message. The home of Research has one that is in no conversation yet. */
-export type Choice = Pick<ThreadDraft, "mode" | "provider" | "model" | "effort">;
+export type Choice = Pick<ThreadDraft, "mode" | "provider" | "model" | "effort" | "fast">;
 
 /** The chosen provider. Never another one in its place. */
 export function chosenProvider(from: Choice = draft()): AgentProvider | undefined {
@@ -707,12 +708,24 @@ export function chosenEffort(from: Choice = draft()): string | null {
   return wanted && known.includes(wanted) ? wanted : null;
 }
 
+/** What a model says about being faster, or null when it can't be. */
+export const fastOf = (p: AgentProvider | undefined, model: string | null) =>
+  p?.models.find((m) => m.id === model)?.fast ?? null;
+
+/** Whether it answers the faster way. Null when there is no such choice. */
+export function chosenFast(from: Choice = draft()): boolean | null {
+  const can = fastOf(chosenProvider(from), chosenModel(from));
+  // A question has no tools and no speed of its own.
+  return can && from.mode === "build" ? (from.fast ?? can.usual) : null;
+}
+
 export type ChoicePatch = Partial<Omit<Choice, "mode">>;
 /** One choice along with the ones it depends on. */
 export const withChoice = (from: Choice, patch: ChoicePatch): Omit<Choice, "mode"> => ({
   provider: chosenProvider(from)?.id ?? null,
   model: chosenModel(from),
   effort: chosenEffort(from),
+  fast: from.fast ?? null,
   ...patch,
 });
 
@@ -725,7 +738,7 @@ export function choose(patch: ChoicePatch): void {
 
 /** The next new conversation in this place starts with the same choices. */
 function prefer(
-  chosen: Pick<TalkState, "provider" | "model" | "effort">,
+  chosen: Pick<TalkState, "provider" | "model" | "effort" | "fast">,
   mode = conversation.mode,
 ): void {
   setSession("talks", mode, chosen);
@@ -781,7 +794,7 @@ export async function loadProviders(): Promise<void> {
 function clearSent(
   id: string,
   sent: ThreadDraft,
-  used: Pick<ThreadDraft, "provider" | "model" | "effort">,
+  used: Pick<ThreadDraft, "provider" | "model" | "effort" | "fast">,
 ): void {
   const shown = threadId() === id ? conversation.open : null;
   const now = shown ? unwrap(draft()) : (unsaved.get(id) ?? sent);
@@ -809,8 +822,8 @@ function clearSent(
 export async function takeMessage(): Promise<{ threadId: string; draft: ThreadDraft }> {
   const sent = structuredClone(unwrap(draft()));
   const id = await ensureThread();
-  const { provider, model, effort } = sent;
-  clearSent(id, sent, { provider, model, effort });
+  const { provider, model, effort, fast } = sent;
+  clearSent(id, sent, { provider, model, effort, fast });
   return { threadId: id, draft: sent };
 }
 /** Puts it back when nothing came of it. What was typed since comes after it. */
@@ -861,7 +874,10 @@ async function sendNow(after: string): Promise<string | null> {
     return null;
   }
   if (activeRun() || newRecipient()) return null;
-  const used = { provider: using.id, model: chosenModel(), effort: chosenEffort() };
+  const used = {
+    ...{ provider: using.id, model: chosenModel(), effort: chosenEffort() },
+    fast: chosenFast(),
+  };
   const common = {
     ...used,
     text: sent.text.trim(),

@@ -18,7 +18,8 @@ export interface TaskPlan {
   provider: AgentProvider["id"];
   model: string | null;
   effort: string | null;
-  fast: boolean;
+  /** Null leaves it to the assistant's own set-up. */
+  fast: boolean | null;
   /** Null follows the settings, as for a build started by hand. */
   permission: Permission | null;
   place: WorkPlace | null;

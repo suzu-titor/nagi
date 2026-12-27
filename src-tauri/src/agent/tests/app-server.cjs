@@ -71,6 +71,13 @@ function work(text) {
       end();
     });
   }
+  const lost = /\[lost (.+?)\]/.exec(text);
+  if (lost) {
+    const params = { threadId: thread, name: lost[1], status: "failed", error: "It did not start" };
+    send({ method: "mcpServer/startupStatus/updated", params });
+    send({ method: "mcpServer/startupStatus/updated", params });
+    return end();
+  }
   if (text.includes("[server]")) {
     const params = {
       serverName: "books",

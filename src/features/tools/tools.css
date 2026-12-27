@@ -1,0 +1,172 @@
+/* Tool servers for builds, and what the agents already have. */
+.tool-list {
+  margin-top: 6px;
+}
+.tool-server {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 20px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.tool-server h4 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tool-server .st-name p {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.tool-server .st-name .tool-runs {
+  color: var(--ink-2);
+}
+.tool-side {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  gap: 8px;
+  margin-right: -8px;
+}
+.tool-problem,
+.tool-server .st-name .tool-problem {
+  color: var(--danger);
+  font-size: var(--text-s);
+}
+.tool-more summary {
+  width: fit-content;
+  margin-top: 3px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  cursor: default;
+}
+.tool-more summary:hover {
+  color: var(--ink);
+}
+
+/* In the agents ---------------------------------------------------- */
+.tool-asked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 6px;
+}
+.tool-asked .st-note {
+  margin: 0;
+}
+.tool-asked .ui-button {
+  flex: none;
+}
+.tool-agent {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.tool-agent h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: inherit;
+  font-weight: 600;
+}
+.tool-agent .st-note {
+  margin: 0;
+}
+.tool-agent li {
+  display: grid;
+  grid-template-columns: minmax(0, 170px) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 14px;
+  padding: 4px 0;
+}
+.tool-agent li > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-agent li > :nth-child(2),
+.tool-agent li > small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.tool-agent li[data-off] > :first-child {
+  color: var(--ink-3);
+}
+.tool-agent .tool-more ul {
+  max-height: 300px;
+  margin-top: 4px;
+  overflow: auto;
+}
+
+/* Writing one ------------------------------------------------------- */
+.tool-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.tool-form > label,
+.tool-form legend {
+  margin: 16px 0 5px;
+  padding: 0;
+  color: var(--ink-2);
+}
+.tool-form > label:first-child,
+.tool-form legend {
+  margin-top: 0;
+}
+.tool-form > .ui-field {
+  width: 100%;
+}
+.tool-line {
+  min-height: 56px;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+.tool-form p {
+  margin-top: 6px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.tool-form p.tool-problem {
+  color: var(--danger);
+}
+.tool-form fieldset {
+  width: 100%;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+.tool-value {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.tool-form fieldset > .ui-button {
+  margin-left: -8px;
+}
+.tool-form .ui-select {
+  max-width: 100%;
+}
+
+@media (max-width: 479px) {
+  .tool-agent li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+  }
+  .tool-agent li > :nth-child(2) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .tool-value {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .tool-value > :nth-child(2) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}

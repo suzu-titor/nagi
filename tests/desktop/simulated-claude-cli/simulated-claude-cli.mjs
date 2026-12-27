@@ -137,6 +137,13 @@ const COMMON = {
   "--no-session-persistence": true,
 };
 
+/** A skill of the person, a command of the program, and one that Nagi has no use for. */
+const OWN = [
+  { name: "tide-check", description: "Compares tide tables", source: "user" },
+  { name: "code-review", description: "Reviews the changes", argumentHint: "", builtin: true },
+  { name: "color", description: "Colours the terminal", builtin: true },
+];
+
 /** Questions about the program itself. No conversation starts, so no model would be called. */
 if (args.includes("--input-format") && !args.includes("--permission-prompt-tool")) {
   await aboutItself();
@@ -155,7 +162,10 @@ async function aboutItself() {
     const { type, request_id, request } = JSON.parse(line);
     if (type !== "control_request") fail("a message was sent where only questions belong.");
     record({ event: "about", subject: request.subtype, args });
-    const response = { subscription_type: "simulated", rate_limits: { limits } };
+    const response =
+      request.subtype === "initialize"
+        ? { commands: OWN }
+        : { subscription_type: "simulated", rate_limits: { limits } };
     const said = { subtype: "success", request_id, response };
     process.stdout.write(`${JSON.stringify({ type: "control_response", response: said })}\n`);
   }
@@ -223,6 +233,14 @@ if (asking) {
 } else {
   for await (const line of input) {
     const frame = JSON.parse(line);
+    if (frame.request?.subtype === "mcp_set_servers") {
+      // What they are told stays in this disposable folder, and holds no real key.
+      record({ event: "tools", servers: frame.request.servers });
+      const response = { added: Object.keys(frame.request.servers), removed: [], errors: {} };
+      const said = { subtype: "success", request_id: frame.request_id, response };
+      process.stdout.write(`${JSON.stringify({ type: "control_response", response: said })}\n`);
+      continue;
+    }
     if (frame.type !== "user") fail("Expected a user frame");
     replay(frame);
     prompt = frame.message.content;

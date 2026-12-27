@@ -7,7 +7,8 @@ CREATE TABLE scheduled_tasks(
     provider TEXT NOT NULL,
     model TEXT,
     effort TEXT,
-    fast INTEGER NOT NULL DEFAULT 0,
+    -- Null leaves the speed to the assistant's own set-up.
+    fast INTEGER,
     -- Null follows the settings, as for a build started by hand.
     permission TEXT,
     place TEXT,
@@ -49,4 +50,4 @@ CREATE TABLE tool_server_projects(
     PRIMARY KEY(server_id, workspace_id)
 ) STRICT;
 
-ALTER TABLE agent_runs ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE agent_runs ADD COLUMN fast INTEGER;

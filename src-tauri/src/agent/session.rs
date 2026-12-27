@@ -2,11 +2,13 @@
 //! Only a live turn can reach the approval bridge. Idle processes expire.
 use super::{
     approval::{self, Answer, HelperHandler},
-    delegate,
+    delegate, found,
     process::{self, Next, Ran, Tree},
     quiet,
     runs::{BuildRequest, Core, Reading},
-    sending, Agents, ContextAttachment, Permission, MAX_PROMPT,
+    sending,
+    tools::{self, Tools},
+    Agents, ContextAttachment, Permission, MAX_PROMPT,
 };
 use crate::{
     error::{AppError, Result},
@@ -21,7 +23,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::{mpsc, Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::State;
 
@@ -48,6 +50,8 @@ pub(super) type Heard = Arc<Mutex<HashSet<String>>>;
 
 const CONFIRMED_WITHIN: Duration = Duration::from_secs(10);
 const GOES_ON_WITHIN: Duration = Duration::from_secs(5);
+/// How long a build waits for its tool servers before it begins.
+const TOOLS_WITHIN: Duration = Duration::from_secs(30);
 
 fn user(id: &str, text: &str, pictures: &[&Kept]) -> Result<Value> {
     let mut content = json!(text);
@@ -473,6 +477,30 @@ pub(super) fn turn_prompt(
     })
 }
 
+/// Gives Claude Code the person's tool servers before it reads the message. They go through its
+/// input, where nothing else on this computer can read their keys.
+fn connect(core: &Core, id: &str, pipe: &Pipe, tools: &Tools) -> Result<()> {
+    let request = json!({"subtype":"mcp_set_servers","servers":tools.for_claude()});
+    pipe.send(json!({"type":"control_request","request_id":"tools","request":request}))?;
+    let end = Instant::now() + TOOLS_WITHIN;
+    while let Some(left) = end.checked_duration_since(Instant::now()) {
+        // One that is still starting then joins later.
+        let Some(line) = pipe.next_within(left) else {
+            break;
+        };
+        let frame: Value =
+            serde_json::from_str(&line.map_err(AppError::Unavailable)?).unwrap_or_default();
+        if let Some(said) = super::limits::claude_answer(&frame, "tools") {
+            for (name, why) in said["errors"].as_object().into_iter().flatten() {
+                let why = why.as_str().unwrap_or("It did not start.");
+                tools::tell_trouble(core, id, name, why);
+            }
+            break;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn claude(
     core: &Core,
     id: &str,
@@ -492,6 +520,11 @@ pub(super) fn claude(
         folders.dedup();
         Ok(folders)
     })?;
+    let tools = if isolated {
+        Tools::default()
+    } else {
+        core.store.with(|s| Tools::of(s, req))?
+    };
     let key = json!([
         req.program,
         folder,
@@ -500,7 +533,8 @@ pub(super) fn claude(
         permission,
         helpers,
         isolated,
-        folders
+        folders,
+        tools.mark()
     ])
     .to_string();
     let resume = core.store.with(|s| previous(s, req, id, folder))?;
@@ -540,8 +574,16 @@ pub(super) fn claude(
             if let Some(native) = &resume {
                 cmd.arg("--resume").arg(native);
             }
+            let pipe = Pipe::start(cmd, folder)?;
+            if !core.agents.attach(id, pipe.tree.clone()) {
+                return Err(gone());
+            }
+            tools.tell_left_out(core, id);
+            if !tools.ready.is_empty() {
+                connect(core, id, &pipe, &tools)?;
+            }
             Session {
-                pipe: Pipe::start(cmd, folder)?,
+                pipe,
                 bridge: Some(bridge),
                 native: resume.clone().unwrap_or_default(),
                 key,
@@ -565,7 +607,18 @@ pub(super) fn claude(
             })
         }),
     });
-    let (message, kept) = turn_prompt(core, id, req, resume.is_some())?;
+    let (mut message, kept) = turn_prompt(core, id, req, resume.is_some())?;
+    if !isolated {
+        let named = core
+            .store
+            .with(|s| found::named_skills(s, &req.program, &req.project_root, &req.message.text));
+        if !named.is_empty() {
+            message += &format!(
+                "\n\nUse these skills, named above with $: {}.",
+                named.join(", ")
+            );
+        }
+    }
     let pictures = sending::pictures(&kept);
     let first = new_id();
     session.pipe.send(user(&first, &message, &pictures)?)?;

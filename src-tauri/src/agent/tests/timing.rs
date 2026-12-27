@@ -18,7 +18,7 @@ fn plan(w: &World, when: When, same_thread: bool) -> Plan {
         provider: "claude".into(),
         model: None,
         effort: None,
-        fast: false,
+        fast: None,
         permission: None,
         place: Some(WorkPlace::Copy),
         when,

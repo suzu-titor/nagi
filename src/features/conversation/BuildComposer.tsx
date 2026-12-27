@@ -23,7 +23,9 @@ import { createPage } from "./page";
 import { placeNow, placeSettled, settlePlace } from "./place";
 import { type Recalled, step } from "./recall";
 import { Shelf } from "./Shelf";
+import { SkillMenu } from "./SkillMenu";
 import { SlashMenu } from "./SlashMenu";
+import { namedWords } from "./skills";
 import {
   activeRun,
   addContext,
@@ -298,7 +300,9 @@ export function BuildComposer(props: BuildProps) {
     if (activeRun()) {
       return following() === "queue" ? "Write what comes next" : "Say something while it works";
     }
-    return building() ? "Describe the change. @ for files, / for commands" : "Ask a question";
+    return building()
+      ? "Describe the change. @ for files, $ for skills, / for commands"
+      : "Ask a question";
   };
   /** What Send does while something works. */
   const later = () => {
@@ -343,6 +347,7 @@ export function BuildComposer(props: BuildProps) {
       <div class="bc-frame" ref={frame}>
         <SlashMenu box={() => box} drawer />
         <MentionMenu box={() => box} />
+        <SkillMenu box={() => box} />
         <div class="cv-box bc-box">
           <Shelf />
           <ContextList
@@ -357,7 +362,7 @@ export function BuildComposer(props: BuildProps) {
           />
           <div class="bc-text">
             <div ref={mirror} class="bc-mirror" aria-hidden="true">
-              <For each={pieces(draft().text, draft().attachments)}>
+              <For each={pieces(draft().text, draft().attachments, namedWords(draft().text))}>
                 {(piece) => <span data-named={piece.named ? "" : undefined}>{piece.text}</span>}
               </For>
             </div>

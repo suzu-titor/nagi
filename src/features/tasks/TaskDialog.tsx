@@ -10,7 +10,7 @@ import { shell } from "../conversation/page";
 import { asks, PERMISSIONS, permissionWords } from "../conversation/permission";
 import { PLACES, placeWords } from "../conversation/place";
 import { projectDefaults } from "../conversation/project-defaults";
-import { effortsOf, fullName, loadProviders, providers } from "../conversation/state";
+import { effortsOf, fastOf, fullName, loadProviders, providers } from "../conversation/state";
 import { EFFORT, firstLine } from "../conversation/words";
 import { editing, loadTasks, projects, setEditing } from "./state";
 import { WhenChoice } from "./WhenChoice";
@@ -94,7 +94,10 @@ function Form(props: { plan: TaskPlan }) {
       model,
     );
     const effort = plan().effort;
-    patch({ provider, model, effort: effort && known.includes(effort) ? effort : null });
+    patch({
+      ...{ provider, model, fast: null },
+      effort: effort && known.includes(effort) ? effort : null,
+    });
   };
 
   const own = () => projectDefaults(plan().workspaceId);
@@ -219,6 +222,20 @@ function Form(props: { plan: TaskPlan }) {
             }))}
             set={(effort) => patch({ effort: effort || null })}
           />
+        </Show>
+        <Show when={fastOf(who(), plan().model)}>
+          {(fast) => (
+            <Pick
+              label="Speed"
+              value={(plan().fast ?? fast().usual) ? "fast" : "usual"}
+              options={[
+                { value: "usual", label: "Standard" },
+                { value: "fast", label: "Fast" },
+              ]}
+              set={(speed) => patch({ fast: speed === "fast" })}
+              note={fast().note}
+            />
+          )}
         </Show>
         <Show when={asks(who())}>
           <Pick<Permission | "">

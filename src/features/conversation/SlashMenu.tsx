@@ -7,6 +7,7 @@ import { write } from "../tasks/state";
 import { OfferedRows, useOffered } from "./Offered";
 import { asks, PERMISSIONS } from "./permission";
 import { branches, choosePlace, PLACES, placeNow, placeSettled } from "./place";
+import { lookForSkills, ownCommands } from "./skills";
 import { offerFor, type SlashCommand, type Typed, typedCommand, without } from "./slash";
 import {
   activeRun,
@@ -49,7 +50,7 @@ const mark = (how: "settle" | "archive", said: string) => () => {
 };
 
 /** Only what can be done right now, so nothing here ever answers "not possible". */
-function commandsNow(): SlashCommand[] {
+function commandsNow(typed: string): SlashCommand[] {
   const using = chosenProvider();
   const building = draft().mode === "build";
   const efforts = effortsOf(using, chosenModel());
@@ -178,7 +179,9 @@ function commandsNow(): SlashCommand[] {
       run: () => void call("agent_cancel", { runId: answering.id }).catch(tell),
     },
   ];
-  return list.filter((c): c is SlashCommand => !!c);
+  const own = list.filter((c): c is SlashCommand => !!c);
+  // Nagi's own come first, also where the agent has one of the same name.
+  return [...own, ...ownCommands(typed).filter((c) => !own.some((o) => o.name === c.name))];
 }
 
 /** Where a character of a text box is on screen, measured on a copy of the box. */
@@ -231,7 +234,7 @@ export function SlashMenu(props: { box: () => HTMLTextAreaElement; drawer?: bool
   };
   const offer = createMemo(() => {
     const now = typed();
-    return now && closed() !== now.start ? offerFor(now, commandsNow(), enter) : null;
+    return now && closed() !== now.start ? offerFor(now, commandsNow(now.name), enter) : null;
   });
   const take = (index: number) => {
     const now = offer();
@@ -239,7 +242,8 @@ export function SlashMenu(props: { box: () => HTMLTextAreaElement; drawer?: bool
     if (!now || !item) return;
     // The commands themselves only move on to their choices.
     const moves =
-      !now.command && commandsNow().some((c) => `/${c.name}` === item.label && c.choices);
+      !now.command &&
+      commandsNow(now.typed.name).some((c) => `/${c.name}` === item.label && c.choices);
     if (!moves) {
       const { value, selectionStart } = props.box();
       const left = without(value, now.typed, selectionStart);
@@ -256,6 +260,7 @@ export function SlashMenu(props: { box: () => HTMLTextAreaElement; drawer?: bool
     }
   };
 
+  lookForSkills(() => typed() !== null);
   const look = () => {
     const box = props.box();
     const next =
@@ -270,7 +275,7 @@ export function SlashMenu(props: { box: () => HTMLTextAreaElement; drawer?: bool
     look();
     const now = typed();
     if (now?.start !== 0 || now.rest !== "") return;
-    const command = commandsNow().find((c) => c.name === now.name);
+    const command = commandsNow(now.name).find((c) => c.name === now.name);
     if (!command?.run) return;
     const { value, selectionStart } = props.box();
     write(value.slice(selectionStart), 0);

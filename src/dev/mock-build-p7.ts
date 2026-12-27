@@ -1,5 +1,6 @@
 /** Made-up scheduled tasks and usage. ?tasks=none shows the page before there are any. Development only. */
 import type { ScheduledTask } from "../lib/commands/tasks";
+import type { FoundTools, ToolServer } from "../lib/commands/tools";
 import type { UsageCount, UsageLimits } from "../lib/commands/usage";
 import { type Handlers, HOUR, id, missing, now, start } from "./mock-tools";
 
@@ -62,6 +63,39 @@ function counts(days: number, workspaceId: string): UsageCount[] {
   }).flat();
 }
 
+const found = (): FoundTools[] => {
+  const none = { servers: [], skills: [], commands: [], problem: null, readAt: Date.now() };
+  const yours = "Your own set-up";
+  const skill = (name: string, note: string, source = yours) => ({ name, note, source });
+  return [
+    {
+      ...none,
+      ...{ provider: "claude", tellsSkills: true },
+      servers: [
+        { name: "charts", runs: "npx", source: "This project", on: true },
+        { name: "issues", runs: "issues.example.com", source: yours, on: false },
+      ],
+      skills: [
+        skill("pdf", "Read, fill and make PDF files"),
+        skill("release-notes", "Write what is new from the commits", "This project"),
+        skill("tide-check", "Compare a tide table with the official one", "This project"),
+      ],
+      commands: [
+        { name: "compact", note: "Free up context by summing up what was said", takes: "[what]" },
+        { name: "code-review", note: "Review the current changes for mistakes", takes: "" },
+        { name: "security-review", note: "Look for weak spots in the changes", takes: "" },
+      ],
+    },
+    {
+      ...none,
+      ...{ provider: "codex", tellsSkills: true },
+      servers: [{ name: "charts", runs: "uvx", source: yours, on: true }],
+      skills: [skill("pdf", "Read, fill and make PDF files", "Comes with Codex")],
+    },
+    { ...none, provider: "grok", tellsSkills: false },
+  ];
+};
+
 export function buildP7Handlers(workspaceId: string | undefined): Handlers {
   const task = (patch: Partial<ScheduledTask>): ScheduledTask => ({
     id: id("task"),
@@ -119,7 +153,53 @@ export function buildP7Handlers(workspaceId: string | undefined): Handlers {
     tasks = tasks.map((t) => (t.id === which ? next : t));
     return next;
   };
+  let servers: ToolServer[] =
+    start.get("tasks") === "none"
+      ? []
+      : [
+          {
+            ...{ id: "ts1", name: "harbour-log", command: "npx", url: null },
+            args: ["-y", "@example/harbour-log", "--read-only"],
+            ...{ names: ["HARBOUR_KEY"], everywhere: true, projects: {} },
+          },
+          {
+            ...{ id: "ts2", name: "maps", command: null, url: "https://maps.example.com/mcp" },
+            ...{ args: [], names: ["Authorization"], everywhere: false, projects: {} },
+          },
+        ];
+  const keep = (server: ToolServer) => {
+    servers = [...servers.filter((s) => s.id !== server.id), server];
+    return server;
+  };
   return {
+    tools_list: () => servers,
+    tools_found: ({ provider }) => found().filter((f) => !provider || f.provider === provider),
+    tools_save: ({ plan: { values, onlyIn, ...plan } }) =>
+      keep({
+        ...plan,
+        id: plan.id ?? id("tool"),
+        names: values.map((v) => v.name),
+        everywhere: !onlyIn,
+        projects: onlyIn ? { [onlyIn]: true } : {},
+      }),
+    tools_use: ({ id: which, workspaceId: at, on }) => {
+      const server = servers.find((s) => s.id === which) ?? missing();
+      return keep(
+        at
+          ? { ...server, projects: { ...server.projects, [at]: on } }
+          : { ...server, everywhere: on },
+      );
+    },
+    tools_remove: ({ id: which }) => {
+      servers = servers.filter((s) => s.id !== which);
+      return null;
+    },
+    tools_test: ({ id: which }) => {
+      if (which === "ts2") {
+        throw new Error("It wants to know who you are. Add a header with your key.");
+      }
+      return ["read_log", "find_ship", "list_berths"];
+    },
     usage_limits: () => limits(),
     usage_counts: ({ days }) => counts(days, workspaceId ?? ""),
     task_list: () => tasks,

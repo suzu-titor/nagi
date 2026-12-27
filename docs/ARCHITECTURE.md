@@ -420,6 +420,26 @@ Before one starts, `agent/limits.rs` asks the provider's own program how much of
 used. If a limit is used up, the task waits until it starts anew. What can't be found out
 holds nothing back.
 
+## Tools for builds
+
+`agent/tools.rs` keeps the tool servers (MCP) that the person adds, with their values sealed.
+`Tools::of` says which ones a build gets. Each agent is given them in its own way, always over
+its input: Claude Code by a control request before the first message, Codex in the
+configuration of the thread, Grok and Gemini when a session opens. A resting process is used
+again only while its servers are still the same. One that does not start becomes a failed step,
+and the build goes on. `agent/handshake.rs` is the test in Settings: it greets a server and
+lists its tools, over a program's input or over HTTP, and uses none.
+
+`agent/found.rs` looks at what the agents have already: tool servers, skills and commands. It
+asks each program where that needs no model, and reads its file of settings otherwise. The
+message box offers the skills after "$" and Claude Code's own commands after "/". Nagi adds a
+line for Claude Code that names the chosen skills, because it knows no sign for them inside a
+text. Codex reads "$" itself.
+
+The switch for speed in the model sheet is there where a model's own list has a faster way that
+counts against the plan. That is so for Codex. Claude Code's fast mode is always paid for by
+itself, so Nagi does not offer it.
+
 ## Usage
 
 Settings, Usage shows two things that are never mixed. The limits are what each assistant's own

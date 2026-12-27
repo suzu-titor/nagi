@@ -51,7 +51,7 @@ export function write(start: { title?: string; text?: string; when?: TaskWhen } 
     provider: who?.id ?? "claude",
     model: who?.id === wanted.provider ? wanted.model : null,
     effort: null,
-    fast: false,
+    fast: null,
     ...{ permission: null, place: null, sameThread: false },
     when: start.when ?? { kind: "days", time: NINE, days: [1, 2, 3, 4, 5] },
   });

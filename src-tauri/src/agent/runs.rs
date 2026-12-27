@@ -39,6 +39,8 @@ pub(crate) struct Core {
 pub(crate) struct Message {
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Codex alone can be told. None leaves it to its own set-up.
+    pub fast: Option<bool>,
     pub text: String,
     pub prompt: String,
     pub context: Vec<ContextAttachment>,
@@ -182,8 +184,8 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
     tx.execute(
         "INSERT INTO agent_runs
          (id, thread_id, workspace_id, mode, provider, model, text, prompt, context, earlier,
-          target, state, parent_run_id, continued_from, queued_at, effort, permission)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+          target, state, parent_run_id, continued_from, queued_at, effort, permission, fast)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             row.id,
             place.thread_id,
@@ -202,6 +204,7 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
             now_ms(),
             message.effort,
             row.permission.map(Permission::id),
+            message.fast,
         ],
     )?;
     if let Some(work) = row.work {

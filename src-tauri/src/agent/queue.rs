@@ -87,10 +87,11 @@ pub(super) fn add(
     })?;
     let mut options = threads::parse_draft(&draft, mode);
     if options.mode != mode || options.provider.is_none() {
-        if let Some((provider,model,effort))=db.query_row("SELECT provider,model,effort FROM agent_runs WHERE thread_id=?1 AND mode=?2 ORDER BY queued_at DESC,rowid DESC LIMIT 1",[thread,mode],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?{
+        if let Some((provider,model,effort,fast))=db.query_row("SELECT provider,model,effort,fast FROM agent_runs WHERE thread_id=?1 AND mode=?2 ORDER BY queued_at DESC,rowid DESC LIMIT 1",[thread,mode],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?{
             options.provider=Some(provider);
             options.model=model;
             options.effort=effort;
+            options.fast=fast;
         }else{
             let key=if mode=="build"{"buildProvider"}else{"askProvider"};
             let settings:String=db.query_row("SELECT value FROM settings WHERE key='preferences'",[],|r|r.get(0)).optional()?.unwrap_or_default();
@@ -98,6 +99,7 @@ pub(super) fn add(
             options.provider=settings["ai"][key].as_str().map(Into::into);
             options.model=None;
             options.effort=None;
+            options.fast=None;
         }
     }
     if options.provider.is_none() {
@@ -173,6 +175,7 @@ fn send(core: &Core, store: &Store, thread: &str) -> Result<()> {
     let message = Message {
         model: options.model,
         effort: options.effort,
+        fast: options.fast,
         prompt,
         current: None,
         text: item.text,

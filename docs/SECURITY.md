@@ -116,6 +116,16 @@ agent. This page says what keeps them apart, and what does not.
   sends a message or repeats a command. A scheduled task is written by you alone: no page,
   answer or agent can make or change one. It starts only while Nagi is open, in a trusted
   project, asks for permission as any build does, and a time that was missed is only offered.
+- **Tool servers are yours alone, and only for builds.** Only you add one, in Settings, and
+  adding or testing one runs the command you wrote. A build gets those that are on for its
+  project when it works in the project folder or a worktree. A question, a page, a helper and
+  a build in Nagi's copy never get any. Nagi has the agent ask before it uses one of their
+  tools, by the same rules as for a command. The values of variables and headers are sealed
+  with Windows' data protection for your account. The interface learns their names alone, and
+  an agent gets them through its input, not in its arguments or a file. Addresses must use
+  https, except on this computer, and a value does not go along when you change to another
+  address. Nagi reads the set-up of your agents to show what is there, without arguments,
+  addresses in full or values, and never writes to it.
 - **Agents and previews end with Nagi.** Windows stops them even if Nagi is
   killed. A terminal's programs are closed when Nagi exits normally.
 - **Notices name the conversation.** While Nagi is behind other windows, a notice

@@ -118,7 +118,8 @@ pub struct Plan {
     pub model: Option<String>,
     pub effort: Option<String>,
     #[serde(default)]
-    pub fast: bool,
+    /// None leaves it to the assistant's own set-up.
+    pub fast: Option<bool>,
     pub permission: Option<Permission>,
     pub place: Option<WorkPlace>,
     pub when: When,
@@ -392,6 +393,7 @@ fn options(plan: &Plan, provider: Provider, helpers: bool) -> ThreadDraft {
         provider: Some(provider.id().into()),
         model: plan.model.clone(),
         effort: plan.effort.clone(),
+        fast: plan.fast,
         helpers: helpers && delegate::no_helpers(provider).is_none(),
         permission: plan.permission,
         ..ThreadDraft::empty("build")

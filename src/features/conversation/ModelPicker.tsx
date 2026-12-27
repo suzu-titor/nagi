@@ -9,10 +9,12 @@ import { rowKeys } from "./rows-keys";
 import {
   choose,
   chosenEffort,
+  chosenFast,
   chosenModel,
   chosenProvider,
   draft,
   effortsOf,
+  fastOf,
   fullName,
   modelName,
   providers,
@@ -46,7 +48,8 @@ export function ModelPicker(props: { onDone: () => void }) {
   const said = () => {
     const [p, effort] = [using(), chosenEffort()];
     const who = p ? fullName(p, chosenModel()) : name();
-    return effort ? `${who}, ${EFFORT(effort)} effort` : who;
+    const how = effort ? `${who}, ${EFFORT(effort)} effort` : who;
+    return chosenFast() ? `${how}, fast` : how;
   };
   const close = () => {
     setOpen(false);
@@ -69,6 +72,9 @@ export function ModelPicker(props: { onDone: () => void }) {
         <Show when={using()}>{(p) => <ProviderMark id={p().id} />}</Show>
         <strong>{name()}</strong>
         <Show when={chosenEffort()}>{(effort) => <span>{EFFORT(effort())}</span>}</Show>
+        <Show when={chosenFast()}>
+          <span>Fast</span>
+        </Show>
       </button>
       <Show when={open()}>
         <Popover anchor={button} align="end" label="Model" onClose={close}>
@@ -232,6 +238,22 @@ function Sheet(props: { onDone: () => void }) {
             </For>
           </div>
         </fieldset>
+      </Show>
+      <Show when={chosenFast() !== null}>
+        <label class="bc-may bc-fast">
+          <span>
+            Fast
+            <small>{fastOf(chosenProvider(), chosenModel())?.note}</small>
+          </span>
+          <input
+            class="ui-switch"
+            type="checkbox"
+            role="switch"
+            checked={chosenFast() === true}
+            aria-checked={chosenFast() === true}
+            onChange={(e) => choose({ fast: e.currentTarget.checked })}
+          />
+        </label>
       </Show>
       <Show when={choosesPermission()}>
         <div class="bc-may">

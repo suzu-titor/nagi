@@ -35,6 +35,7 @@ mod saving;
 mod server;
 mod sessions;
 mod timing;
+mod tooling;
 mod uploading;
 mod using;
 mod working;
@@ -365,6 +366,7 @@ impl World {
         Message {
             model: None,
             effort: None,
+            fast: None,
             text: text.into(),
             prompt: text.into(),
             context: vec![],
