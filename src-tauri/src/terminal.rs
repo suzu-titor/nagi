@@ -34,7 +34,9 @@ impl Written {
         // Cut now and then, and at the start of a line, where no colour is cut in half.
         if self.text.len() > 2 * KEPT {
             let from = self.text.len() - KEPT;
-            let line = self.text.as_bytes()[from..].iter().position(|b| *b == b'\n');
+            let line = self.text.as_bytes()[from..]
+                .iter()
+                .position(|b| *b == b'\n');
             let cut = line.map_or(self.text.len(), |n| from + n + 1);
             self.text.drain(..cut);
         }
