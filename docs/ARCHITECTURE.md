@@ -466,6 +466,16 @@ are fetched later from their official addresses. The page's own main document
 is never blocked. The address field shows a quiet shield with the count for
 this page, and a press opens the report (`MistReport.tsx`).
 
+Requests are only half of it. For each page `engine.rs` also makes scripts that
+WebView2 runs before the page's own: the hiding rules as a style sheet, rules that
+CSS cannot say (`page.js` finds those elements and watches for new ones), and
+uBlock Origin's scriptlets, which take the ads out of what a player such as
+YouTube's is told. Frames of other sites get scripts of their own.
+`helpers.rs` reads the scriptlets and stand-in resources from one pinned
+uBlock Origin release. They are GPL, so they are fetched to the person's computer
+and never shipped. `lists.rs` keeps the lists, and `engine-2.bin` the finished
+rules, so a start reads them in about a tenth of a second.
+
 `shield/tally.rs` keeps the numbers. A page's own list is in memory and goes with
 the page. Requests are blocked on the page's thread, which must not wait for the
 database, so the counts gather in memory and are written a few seconds later, or

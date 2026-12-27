@@ -125,12 +125,21 @@ agent. This page says what keeps them apart, and what does not.
   later from their official addresses, at most once a day, or when you choose
   Update now, and never while Mist is off:
   - EasyList and EasyPrivacy from `easylist.to`
-  - uBlock Origin's own filters from `raw.githubusercontent.com/uBlockOrigin/uAssets`
+  - uBlock Origin's own filters from `ublockorigin.github.io`
   - Peter Lowe's list from `pgl.yoyo.org`
+  - uBlock Origin's helper scripts from one fixed release on `github.com`, which
+    sends on to `release-assets.githubusercontent.com`. They are fetched once
 
   Those requests carry no cookies, no page address, and nothing about you or
-  the pages you open. Nagi asks only those hosts. `$redirect` uses Nagi's own
-  MIT stubs. Brave's `adblock-resources` files are not fetched yet. Sign-in
+  the pages you open. Nagi asks only those hosts.
+
+  Many ads, YouTube's among them, are only stopped by a script that runs in the
+  page before the page's own. Lists can name such a script but never bring one.
+  The scripts come out of the one release above, whose checksum is part of
+  Nagi's code and is checked every time they are read. The more powerful of them
+  answer to uBlock Origin's own lists alone. They run in the page like any of
+  its scripts, with no way to Nagi's commands. Rules that you write yourself
+  cannot use them either. Sign-in
   pages of Google, Microsoft and Apple, and payment pages of PayPal and
   Stripe, stay open. The report under the shield is made from counts by day and
   tracker, kept for thirty days on this computer without the pages they came

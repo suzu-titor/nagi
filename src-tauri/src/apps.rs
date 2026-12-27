@@ -338,7 +338,11 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
         .hide()
         .map_err(AppError::from)
         .and_then(|()| native::install(&w, app, id, instance, entry.muted))
-        .and_then(|()| Ok(w.navigate(url)?));
+        .and_then(|()| {
+            #[cfg(windows)]
+            crate::shield::webview::prepare(&w, app, id, url.as_str());
+            Ok(w.navigate(url)?)
+        });
     if let Err(e) = ready {
         lock(&apps.pages).remove(id);
         let _ = w.close();

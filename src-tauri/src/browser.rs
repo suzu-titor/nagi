@@ -1242,6 +1242,8 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
             .insert(t.id.clone(), Runtime::new(t, instance));
         native::install(&w, app.clone(), t.id.clone(), instance)?;
         native::prepare_sound(&w, t, instance)?;
+        #[cfg(windows)]
+        crate::shield::webview::prepare(&w, app, &t.id, url.as_str());
         w.navigate(url)?;
         Ok(())
     })();

@@ -3,9 +3,10 @@ use super::{engine::request_type_from_context, tally, Decision, Shield};
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
+    sync::mpsc,
     time::Duration,
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Webview};
 use webview2_com::{
     take_pwstr, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
     Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler,
@@ -66,7 +67,14 @@ pub unsafe fn attach(core: &ICoreWebView2, app: AppHandle, id: String) -> window
             if let Some(shield) = handle.try_state::<Shield>() {
                 shield.note_page(&tab, &url);
             }
-            inject(&handle, &tab, &sender, &url);
+            let ready = SCRIPTS.with(|m| {
+                let mut map = m.borrow_mut();
+                let first = map.get_mut(&tab).and_then(|slot| slot.first.take());
+                first.is_some_and(|first| same_page(&first, &url))
+            });
+            if !ready {
+                inject(&handle, &tab, &sender, &url, None);
+            }
             Ok(())
         })),
         &mut 0,
@@ -121,6 +129,8 @@ struct ScriptSlot {
     generation: u64,
     /// The sites of the frames that have theirs already.
     frames: HashSet<String>,
+    /// The page a new view is about to open, when its scripts are in place already.
+    first: Option<String>,
 }
 
 thread_local! {
@@ -136,7 +146,31 @@ fn works_on(shield: &Shield, url: &str) -> bool {
         })
 }
 
-unsafe fn inject(app: &AppHandle, id: &str, core: &ICoreWebView2, url: &str) {
+/// Puts the scripts for the first page of a new view in place and waits until they are. While a
+/// view is that young, scripts given to it as the page starts to load come too late for it.
+pub fn prepare(w: &Webview, app: &AppHandle, id: &str, url: &str) {
+    let (done, all_done) = mpsc::channel();
+    let (app, id, url) = (app.clone(), id.to_owned(), url.to_owned());
+    let asked = w.with_webview(move |platform| unsafe {
+        if let Ok(core) = platform.controller().CoreWebView2() {
+            inject(&app, &id, &core, &url, Some(done));
+            SCRIPTS.with(|m| m.borrow_mut().entry(id).or_default().first = Some(url));
+        }
+    });
+    if asked.is_ok() {
+        // Nobody sends anything: it ends when the last script has let go of its end. A page
+        // that would have to wait longer opens without them.
+        let _ = all_done.recv_timeout(Duration::from_millis(800));
+    }
+}
+
+unsafe fn inject(
+    app: &AppHandle,
+    id: &str,
+    core: &ICoreWebView2,
+    url: &str,
+    done: Option<mpsc::Sender<()>>,
+) {
     let Some(shield) = app.try_state::<Shield>() else {
         return;
     };
@@ -152,7 +186,7 @@ unsafe fn inject(app: &AppHandle, id: &str, core: &ICoreWebView2, url: &str) {
     }
     if works_on(&shield, url) {
         for script in shield.engine().page_scripts(url) {
-            add_script(core, id, generation, script);
+            add_script(core, id, generation, script, done.clone());
         }
     }
 }
@@ -182,17 +216,24 @@ unsafe fn inject_frame(app: &AppHandle, id: &str, core: &ICoreWebView2, url: &st
     });
     if let Some(generation) = generation {
         for script in shield.engine().frame_scripts(url) {
-            add_script(core, id, generation, script);
+            add_script(core, id, generation, script, None);
         }
     }
 }
 
 /// Stays until the page goes elsewhere. One that is only ready after that goes at once.
-unsafe fn add_script(core: &ICoreWebView2, id: &str, generation: u64, script: String) {
+unsafe fn add_script(
+    core: &ICoreWebView2,
+    id: &str,
+    generation: u64,
+    script: String,
+    done: Option<mpsc::Sender<()>>,
+) {
     let (again, id) = (core.clone(), id.to_owned());
     let _ = core.AddScriptToExecuteOnDocumentCreated(
         &HSTRING::from(script),
         &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, sid| {
+            let _done = &done;
             let late = SCRIPTS.with(|m| match m.borrow_mut().get_mut(&id) {
                 Some(slot) if slot.generation == generation => {
                     slot.ids.push(sid.clone());
@@ -283,10 +324,20 @@ unsafe fn decide(
             }
         }
         Decision::Block => {
-            let (mime, body) = empty_for(context);
-            answer(core, args, 200, mime, &body)?;
             if context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
+                answer(
+                    core,
+                    args,
+                    200,
+                    "text/html",
+                    b"<!doctype html><title></title>",
+                )?;
                 take_away(core, &url);
+            } else {
+                // Lists count on a stopped request failing, as it does in other browsers: a
+                // page then takes the way it has for that. WebView2 has no way to refuse a
+                // request, but the engine refuses this port before it asks anybody.
+                request.SetUri(w!("https://0.0.0.0:1/"))?;
             }
             stopped(app, &shield, id, &url, &page_url);
             Ok(())
@@ -373,23 +424,6 @@ fn same_page(a: &str, b: &str) -> bool {
         url.split('#').next().unwrap_or(url).trim_end_matches('/')
     }
     !a.is_empty() && strip(a).eq_ignore_ascii_case(strip(b))
-}
-
-fn empty_for(context: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> (&'static str, Vec<u8>) {
-    match context {
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => ("application/javascript", b";".to_vec()),
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => ("text/css", Vec::new()),
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => (
-            "image/gif",
-            b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;".to_vec(),
-        ),
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => {
-            ("text/html", b"<!doctype html><title></title>".to_vec())
-        }
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT => ("font/woff2", Vec::new()),
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA => ("application/octet-stream", Vec::new()),
-        _ => ("text/plain", Vec::new()),
-    }
 }
 
 unsafe fn answer(
