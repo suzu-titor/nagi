@@ -44,6 +44,7 @@ export async function startBuild(r: Request): Promise<string> {
   const title = firstLine(r.topic) || about || firstLine(r.text);
   const thread = await call("thread_create", { workspaceId, origin: "build" });
   try {
+    await call("thread_set_place", { threadId: thread.id, place: { kind: "copy" } });
     await call("thread_rename", { threadId: thread.id, title });
     const runId = await call("agent_start", {
       ...{ threadId: thread.id, ...r.who, text: r.text, prompt: next.prompt },

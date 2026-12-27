@@ -129,6 +129,7 @@ pub struct AgentApproval {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentRun {
+    pub build: Option<Value>,
     pub id: String,
     pub thread_id: String,
     pub workspace_id: String,
@@ -224,6 +225,7 @@ impl Origin {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
+    pub place: Option<crate::commits::WorkPlace>,
     pub id: String,
     pub workspace_id: String,
     pub title: String,
@@ -514,6 +516,9 @@ pub fn parse_draft(raw: &str, default_mode: &str) -> ThreadDraft {
 
 fn thread_from_row(r: &Row) -> rusqlite::Result<Thread> {
     Ok(Thread {
+        place: r
+            .get::<_, Option<String>>("place")?
+            .and_then(|v| serde_json::from_str(&v).ok()),
         id: r.get("id")?,
         workspace_id: r.get("workspace_id")?,
         title: r.get("title")?,
@@ -927,7 +932,9 @@ fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<
         let context: String = r.get("context")?;
         let target: Option<String> = r.get("target")?;
         let transcript: String = r.get("transcript")?;
+        let field=|key:&str|r.get::<_,Option<String>>(key).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok());
         Ok(AgentRun {
+            build:field("place").map(|place|serde_json::json!({"place":place,"checkpoint":r.get::<_,bool>("checkpoint").unwrap_or(false),"changed":field("changed"),"choices":null,"tokens":null})),
             id: r.get("id")?,
             thread_id: r.get("thread_id")?,
             workspace_id: r.get("workspace_id")?,
@@ -1184,7 +1191,7 @@ pub fn move_thread(
     }
     let tx = conn.transaction()?;
     tx.execute(
-        "UPDATE threads SET workspace_id = ?2, temporary = 0 WHERE id = ?1 OR parent_thread_id = ?1",
+        "UPDATE threads SET place=CASE WHEN workspace_id=?2 THEN place END, work_path=CASE WHEN workspace_id=?2 THEN work_path END, workspace_id = ?2, temporary = 0 WHERE id = ?1 OR parent_thread_id = ?1",
         params![thread_id, workspace_id],
     )?;
     tx.execute(

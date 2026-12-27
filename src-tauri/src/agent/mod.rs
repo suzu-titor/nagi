@@ -1,12 +1,13 @@
 //! Runs coding and reading agents the person already has installed and signed in to.
 //!
-//! Build runs edit a disposable Git worktree, never the open project. Ask runs
+//! Build runs work in a trusted folder or a reviewable copy. Ask runs
 //! execute with every tool turned off inside a fresh empty folder. Nagi holds
 //! no provider credentials and never re-runs anything after a restart.
 pub mod approval;
 pub mod ask;
 pub mod delegate;
 pub mod grok;
+pub mod place;
 pub(crate) mod process;
 pub mod protocol;
 pub mod rail;

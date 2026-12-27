@@ -27,6 +27,7 @@ mod helping;
 mod limits;
 mod marking;
 mod origins;
+mod places;
 mod previewing;
 mod restarting;
 mod reviewing;
@@ -369,6 +370,14 @@ impl World {
     }
 
     fn build(&self, thread: &str, provider: Provider, program: PathBuf) -> BuildRequest {
+        // Existing review and helper fixtures exercise the disposable copy.
+        self.store
+            .conn()
+            .execute(
+                r#"UPDATE threads SET place='{"kind":"copy"}' WHERE id=?1 AND place IS NULL"#,
+                [thread],
+            )
+            .unwrap();
         BuildRequest {
             place: self.place(thread),
             message: self.message("Work"),

@@ -1,6 +1,6 @@
 //! Starts runs and sees each one through to its end.
 use super::{
-    approval, ask, delegate, grok,
+    approval, ask, delegate, grok, place,
     process::{self, Next, Ran},
     protocol::{self, AskCheck, Item, Parsed, Provider},
     quiet,
@@ -120,6 +120,7 @@ struct NewRow<'a> {
     target: Option<&'a NoteTarget>,
     permission: Option<Permission>,
     /// The undecided changes this carries on with.
+    work: Option<&'a crate::commits::WorkPlace>,
     continues: Option<&'a Decision<'a>>,
 }
 
@@ -196,6 +197,9 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
             row.permission.map(Permission::id),
         ],
     )?;
+    if let Some(work) = row.work {
+        place::save(&tx, &thread, row.id, work)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -367,6 +371,11 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
     let usual = || core.agents.choices().permission;
     check_permission(req.provider, permission.unwrap_or_else(usual))?;
     settle_wording(&mut req.message, req.provider);
+    let work = core.store.with(|s| {
+        require_trusted(s, &req.place.workspace_id)?;
+        place::resolve(s, &req)
+    })?;
+    let isolated = matches!(work, crate::commits::WorkPlace::Copy);
     // Held until the earlier run is marked, so nobody else decides meanwhile.
     let decision = match req.continue_run_id.as_deref() {
         Some(earlier) => Some(core.store.with(|s| {
@@ -385,7 +394,7 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
             Ok(decision)
         })?),
         None => {
-            if req.base.is_none() {
+            if isolated && req.base.is_none() {
                 git::verify_repo(&req.project_root)?;
             }
             None
@@ -416,7 +425,7 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
         // project shows up before anything is saved.
         let copy = match &decision {
             Some(d) => Some(d.open.copy.clone()),
-            None if now => Some(make_copy(s, &id, &req)?),
+            None if now && isolated => Some(make_copy(s, &id, &req)?),
             None => None,
         };
         if let Some(d) = &decision {
@@ -431,6 +440,7 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
             message: &req.message,
             target: None,
             permission,
+            work: Some(&work),
             continues: decision.as_ref(),
         };
         if let Err(e) = save_new(s, &row) {
@@ -450,9 +460,12 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
 }
 
 pub(super) fn run_build(core: &Core, id: &str, req: BuildRequest, mut copy: Option<Sandbox>) {
-    let ran = ready_build(core, id, &req, &mut copy)
-        .and_then(|copy| Ok((drive_build(core, id, &req, &copy)?, copy)));
-    let (problem, copy) = match ran {
+    let ran = ready_build(core, id, &req, &mut copy).and_then(|(guard, work)| {
+        let problem = drive_build(core, id, &req, &work, copy.is_some())?;
+        guard.finish(core, &req.place.workspace_id, copy.as_ref());
+        Ok(problem)
+    });
+    let problem = match ran {
         Ok(ran) => ran,
         Err(e) => {
             never_ran(core, id, &e);
@@ -467,12 +480,14 @@ pub(super) fn run_build(core: &Core, id: &str, req: BuildRequest, mut copy: Opti
     if sealed.closing {
         return;
     }
-    let (gone, empty) = {
+    let (gone, empty) = if let Some(copy) = &copy {
         // A helper's changes may still be on their way into this copy.
         let _deciding = core.agents.deciding();
         let gone = !copy.root.is_dir();
-        let empty = gone || git::proposal_files(&copy).is_ok_and(|f| f.is_empty());
+        let empty = gone || git::proposal_files(copy).is_ok_and(|f| f.is_empty());
         (gone, empty)
+    } else {
+        (false, true)
     };
     let (state, message) = match problem {
         _ if sealed.cancelled => ("cancelled", None),
@@ -493,7 +508,7 @@ pub(super) fn run_build(core: &Core, id: &str, req: BuildRequest, mut copy: Opti
             ran: true,
         };
         core.agents.finish(s, id, end);
-        if empty {
+        if let Some(copy) = copy.filter(|_| empty) {
             remove_copy(s, Some(&req.project_root), &copy);
         }
     });
@@ -501,27 +516,31 @@ pub(super) fn run_build(core: &Core, id: &str, req: BuildRequest, mut copy: Opti
 
 /// Everything a build needs before its process can start. Its turn may come
 /// long after it was asked for, so what allowed it then is checked again.
-fn ready_build(
+fn ready_build<'a>(
     core: &Core,
-    id: &str,
+    id: &'a str,
     req: &BuildRequest,
     copy: &mut Option<Sandbox>,
-) -> Result<Sandbox> {
+) -> Result<(place::Working<'a>, Sandbox)> {
     if core.agents.stopping(id) {
         return Err(AppError::Invalid("This was stopped.".into()));
     }
     check_permission(req.provider, core.agents.permission_of(id))?;
     core.store.with(|s| {
         require_trusted(s, &req.place.workspace_id)?;
-        let ready = match copy.take() {
-            Some(copy) => copy,
-            None => make_copy(s, id, req)?,
-        };
-        *copy = Some(ready.clone());
-        core.agents.set_sandbox(id, ready.clone());
+        if copy.is_none()
+            && matches!(
+                threads::get_thread(s, &req.place.thread_id)?.place,
+                Some(crate::commits::WorkPlace::Copy)
+            )
+        {
+            *copy = Some(make_copy(s, id, req)?);
+        }
+        let (guard, work) = place::Working::begin(s, req, id, copy.as_ref())?;
+        core.agents.set_sandbox(id, work.clone());
         let branch = git::branch_name(&req.project_root);
-        save_start(s, id, Some(&ready), branch.as_deref())?;
-        Ok(ready)
+        save_start(s, id, copy.as_ref(), branch.as_deref())?;
+        Ok((guard, work))
     })
 }
 
@@ -531,6 +550,7 @@ fn drive_build(
     id: &str,
     req: &BuildRequest,
     copy: &Sandbox,
+    isolated: bool,
 ) -> Result<Option<String>> {
     let mut command = quiet(&req.program);
     let mut bridge = None;
@@ -545,7 +565,11 @@ fn drive_build(
     match req.provider {
         Provider::Grok => {
             command.args(grok::build_args(model, effort));
-            let rules = delegate::build_rules(req.provider, false, permission);
+            let rules = if isolated {
+                delegate::build_rules(req.provider, false, permission)
+            } else {
+                delegate::direct_rules(req.provider, false, permission)
+            };
             return drive_grok(core, id, command, copy, req, rules);
         }
         Provider::Claude => {
@@ -563,16 +587,27 @@ fn drive_build(
                 move |q| asking.store.with(|s| asking.agents.ask(s, &run, q)),
                 handler,
             )?;
-            let file = copy.root.with_extension("mcp.json");
+            let file = core.store.with(|s| s.1.join(format!("{id}.mcp.json")));
             std::fs::write(&file, approval::mcp_config(&req.own_exe.to_string_lossy()))?;
+            let mut args =
+                super::claude_build_args(&plain(&file), model, effort, helpers, permission);
+            if !isolated {
+                args.retain(|a| {
+                    !matches!(
+                        a.to_str(),
+                        Some(
+                            "--restricted"
+                                | "--strict-mcp-config"
+                                | "--tools"
+                                | "Read,Edit,Write,Glob,Grep,Bash"
+                        )
+                    )
+                });
+                *args.last_mut().unwrap() =
+                    delegate::direct_rules(req.provider, helpers, permission).into();
+            }
             command
-                .args(super::claude_build_args(
-                    &plain(&file),
-                    model,
-                    effort,
-                    helpers,
-                    permission,
-                ))
+                .args(args)
                 .envs(listener.env())
                 // A person may take a long time to answer, and so may helpers.
                 .env("MCP_TOOL_TIMEOUT", "86400000");
@@ -675,6 +710,7 @@ pub(crate) fn start_ask(core: &Core, mut req: AskRequest) -> Result<String> {
         message: &req.message,
         target: req.target.as_ref(),
         permission: None,
+        work: None,
         continues: None,
     };
     core.store

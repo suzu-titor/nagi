@@ -294,6 +294,7 @@ pub fn run() {
             terminal::terminal_close,
             preview::preview_start,
             preview::preview_stop,
+            agent::place::thread_set_place,
             agent::thread_list,
             agent::thread_find,
             agent::thread_create,
