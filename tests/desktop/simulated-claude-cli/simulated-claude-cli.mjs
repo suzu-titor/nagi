@@ -257,7 +257,7 @@ async function answer() {
   }
   if (await commonPaths()) return;
   if (request.includes("only plan the searches")) {
-    say("**Crossing the sill in a storm**");
+    say("**Crossing the sill in a storm**\n\nCover: teal, wave");
     say("I look for what moves the water besides the moon.");
     say("- Search: harbour sill low water\n- Search: storm surge harbour");
     record({ event: "answered", cited: [] });
@@ -278,6 +278,7 @@ async function answer() {
   for (const { id, text } of cited.slice(0, 2)) {
     say(`The page says: ${text.slice(0, 80).replace(/[[\]]/g, "")} [${id}]`);
   }
+  if (request.includes("<!-- cover:")) say("<!-- cover: Boats and the sill | green | compass -->");
   if (wants("unknown citation")) say("This claim points nowhere [S99.p99].");
   record({ event: "answered", cited: cited.slice(0, 2).map((p) => p.id) });
   finish("done");

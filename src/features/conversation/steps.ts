@@ -1,4 +1,5 @@
 import type { AgentItem } from "../../lib/contracts";
+import { withoutCover } from "./cover-line";
 
 export type Tool = Extract<AgentItem, { kind: "tool" }>;
 type Part = { kind: "text"; text: string } | { kind: "work"; steps: Tool[] };
@@ -9,7 +10,8 @@ export function parts(items: AgentItem[]): Part[] {
   for (const item of items) {
     const last = out.at(-1);
     if (item.kind === "text") {
-      if (item.text.trim()) out.push({ kind: "text", text: item.text });
+      const text = withoutCover(item.text);
+      if (text.trim()) out.push({ kind: "text", text });
     } else if (last?.kind === "work") last.steps.push(item);
     else out.push({ kind: "work", steps: [item] });
   }

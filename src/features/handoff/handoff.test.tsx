@@ -4,6 +4,7 @@ import { cleanup, configure, fireEvent, render, screen, waitFor } from "@solidjs
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Handlers } from "../../dev/mock-tools";
 import type { Handoff } from "../../lib/commands/handoffs";
+import type { Notebook } from "../../lib/contracts";
 import { core, fillWindow, harbour, layOut, lights } from "../shell/fake-core";
 
 const store = vi.hoisted(() => ({ handlers: {} as Record<string, (args: never) => unknown> }));
@@ -35,14 +36,15 @@ await Promise.all([
 const { closeWorkspace, openWorkspace, session, setSession } = await import("../../lib/app-state");
 const { dismissToast } = await import("../../ui");
 const { handoffs, setHandoffs } = await import("./state");
-const { clearQuestion, flushQuestion, lookUp } = await import("../research/question");
+const { clearQuestion, flushQuestion } = await import("../research/question");
 const { goHome } = await import("../research/place");
 
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const ENGINE = "https://find.example/?q=%s";
-const PLAN = "**The sill in a storm**\n\nI look for what moves the water.\n\n- Search: storm surge";
+const PLAN =
+  "**The sill in a storm**\n\nCover: teal, wave\n\nI look for what moves the water.\n\n- Search: storm surge";
 const text = (words: string) => ({
   ...{ id: "c", tabId: "", scope: "page" },
   source: { url: "https://a.example/surge", title: "Storm surge", capturedAt: 1 },
@@ -77,12 +79,12 @@ async function open(layout: "browse" | "research") {
 async function lookItUp(words: string) {
   const box = await screen.findByRole("textbox", { name: "Your question" });
   fireEvent.input(box, { target: { value: words } });
-  const web = await button("Search the web");
-  if (web.getAttribute("aria-pressed") !== "true") fireEvent.click(web);
+  // A question by itself is looked up, without anything to switch on.
+  expect((await button("Search the web")).getAttribute("aria-pressed")).toBe("true");
   await waitFor(async () =>
-    expect((await button("Look it up")).hasAttribute("disabled")).toBe(false),
+    expect((await button("Start research")).hasAttribute("disabled")).toBe(false),
   );
-  fireEvent.click(await button("Look it up"));
+  fireEvent.click(await button("Start research"));
   await waitFor(() => expect(sent()).toHaveLength(1));
 }
 
@@ -96,7 +98,6 @@ beforeEach(() => {
 });
 afterEach(async () => {
   goHome();
-  lookUp(false);
   clearQuestion();
   await flushQuestion();
   dismissToast();
@@ -165,7 +166,12 @@ describe("a research from its home", () => {
     if (notes?.length) expect(page?.body).toContain("The wind holds the water up");
     // The words of the person never leave as a search. Only those of the plan do.
     expect(JSON.stringify(core.named("lookup_search"))).not.toContain("sill");
-    await screen.findByText("Written up from 1 page");
+    await screen.findByText("Written from 1 source");
+    // The assistant named it and chose its cover, and what it wrote is there to be read.
+    const books = store.handlers.notebook_list as unknown as (at: object) => Notebook[];
+    const [book] = books({ workspaceId: harbour.id });
+    expect(book).toMatchObject({ title: "The sill in a storm", color: "teal", symbol: "wave" });
+    await screen.findByRole("article", { name: "What Nagi found out" });
     expect(await button("Look further")).toBeTruthy();
   });
 
@@ -181,7 +187,7 @@ describe("a research from its home", () => {
     fireEvent.click(await button("Try again"));
     await waitFor(() => expect(sent()).toHaveLength(2));
     // It goes on with the plan it had.
-    expect(sent()[1]?.prompt).toContain("Write the page for the user's notebook");
+    expect(sent()[1]?.prompt).toContain("What you write now is the research itself");
   });
 
   it("asks another engine when the person's own finds nothing", async () => {

@@ -66,6 +66,7 @@ const TALK =
 const ALL =
   /\b(?:both|everything(?: here)?(?! (?:that )?(?:we|you|i)\b)|all (?:of )?(?:this|that|it)|(?:any|the|this|full|whole|all(?: the)?) context)\b/i;
 const THIS = /\b(?:this|that|it|these|here)\b/i;
+const AT_FIRST = /^(?:this|that|it|these|here)\b(?!'s)/i;
 /** What only joins the request to its topic. */
 const JOIN =
   /^(?:[\s,.:;-]+|(?:for me|please|pls|now|based (?:on|off)(?: of)?|off(?: of)?|about|around|regarding|concerning|with|using|from|for|on|into|in|of|to|and|find out|see|figure out|look into|which|that)\b)+/i;
@@ -88,13 +89,18 @@ export function wishIn(message: string): Wish | null {
   const asked = (kind === "research" ? research : build) as RegExpExecArray;
   const after = message.slice(asked.index + asked[0].length);
   const rest = after.replace(JOIN, "");
+  // "Into tools, what makes it good" is about the tools. "On it" is about what is here.
+  const pointed =
+    THIS.test(asked[0]) ||
+    AT_FIRST.test(rest) ||
+    /\b(?:based (?:on|off)(?: of)?|from|using) (?:this|that|it|these)\b/i.test(rest);
   const said = `${asked[0]} ${text.slice(asked.index + asked[0].length)}`;
   // "Start a chat" names what is started, not what was said in it.
   const about = said.slice(asked[0].length);
   const all = ALL.test(said);
   const page = PAGE.test(text) || all;
   const talk = TALK.test(about) || all || TALK.test(text.slice(0, asked.index));
-  const bare = !page && !talk && (THIS.test(said) || !/[\p{L}\p{N}]/u.test(rest));
+  const bare = !page && !talk && (pointed || !/[\p{L}\p{N}]/u.test(rest));
   const pointer = page || talk || bare;
   const topic = pointer
     ? (/\b(?:about|on|into|how|why|what|whether|which) (?!(?:this|that|it|the|these|we|my|our|website|convo)\b).{4,}/i

@@ -34,7 +34,9 @@ In a page, type `[[` to link to another page, or `@` to name a page or a source.
 
 ## Start from a question
 
-Switch to **Research**. Write the question, add pages or files if you have them, and choose **Ask**. Press **Search the web** first if Nagi should look it up, read what it finds and write it up with sources. Then choose **Look it up**.
+Switch to **Research**. Write what you want to know and choose **Start research**. Nagi searches the web, reads what it finds, weighs it and writes its own answer, with a mark behind every fact that opens the passage it is from. The assistant also names the research and chooses a colour and a symbol for its notebook. A name you gave yourself stays.
+
+If you add pages or files first, the button says **Ask**, and the answer is from those. **Search the web** changes that either way. Under any answer, **Research this** looks it up.
 
 ## Say research this, or build this
 

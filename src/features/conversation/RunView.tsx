@@ -53,6 +53,12 @@ export function RunView(props: {
     prepareBuild([briefFrom(props.run)]);
     props.surface.onBuild();
   };
+  const [looking, setLooking] = createSignal(false);
+  const research = async () => {
+    setLooking(true);
+    const { researchThis } = await import("../handoff/start");
+    await researchThis(props.run).finally(() => setLooking(false));
+  };
   /** What stands above these already, larger. */
   const offer = () => (props.last ? offered(props.run) : null);
   const outcome = () => {
@@ -126,6 +132,17 @@ export function RunView(props: {
           <button type="button" class="cv-link" onClick={() => void save()}>
             {offer() === "notebook" ? "Save somewhere else…" : "Save to notebook"}
           </button>
+          <Show when={props.run.mode === "ask" && !props.run.target && props.last}>
+            <button
+              type="button"
+              class="cv-link"
+              title="Nagi searches the web for this and writes what it finds out"
+              disabled={looking()}
+              onClick={() => void research()}
+            >
+              Research this
+            </button>
+          </Show>
           <Show when={props.run.mode === "ask" && workspace()?.path && offer() !== "plan"}>
             <button type="button" class="cv-link" onClick={build}>
               Build from this

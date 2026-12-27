@@ -8,7 +8,7 @@ import { ProviderPicker } from "../conversation/SendOptions";
 import { Microphone } from "../dictation/Microphone";
 import { stop as stopDictation } from "../dictation/session";
 import "../conversation/conversation.css";
-import { begin, beginWith, needs, WAYS, wayOf } from "./begin";
+import { begin, needs } from "./begin";
 import { quoted } from "./collect";
 import { questionMenu, setEditing } from "./dialog-state";
 import {
@@ -16,6 +16,7 @@ import {
   chooseWho,
   chosenSources,
   extentOf,
+  looksUp,
   lookUp,
   message,
   question,
@@ -26,6 +27,7 @@ import {
   useQuestion,
   write,
 } from "./question";
+import { beginWith, WAYS, wayOf } from "./ways";
 
 const [wanted, setWanted] = createSignal(0);
 /** Puts the keyboard in the field of the home. */
@@ -143,7 +145,7 @@ export function QuestionBox() {
           ref={box}
           rows={3}
           aria-label="Your question"
-          placeholder="Ask a question, or say what you are looking into"
+          placeholder="What do you want to look into?"
           readOnly={busy()}
           onInput={(e) => write(e.currentTarget.value)}
           onKeyDown={(e) => {
@@ -173,9 +175,13 @@ export function QuestionBox() {
           <button
             type="button"
             class="cv-add"
-            aria-pressed={question.web === true}
-            title="Nagi searches the web, reads what it finds and writes it up with sources"
-            onClick={() => lookUp(!question.web)}
+            aria-pressed={looksUp()}
+            title={
+              looksUp()
+                ? "Nagi searches the web, reads what it finds and writes it up with sources"
+                : "Answers from what you added and what the assistant knows"
+            }
+            onClick={() => lookUp(!looksUp())}
           >
             <Icon name="search" size={14} />
             Search the web
@@ -185,7 +191,7 @@ export function QuestionBox() {
           <div class="cv-end">
             <Microphone box={() => box} message={() => workspace()?.id} />
             <Button kind="primary" disabled={!ready()} onClick={() => void ask()}>
-              {question.web ? "Look it up" : "Ask"}
+              {looksUp() ? "Start research" : "Ask"}
             </Button>
           </div>
         </div>

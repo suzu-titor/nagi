@@ -18,7 +18,7 @@ export function saying(h: Handoff): string {
     return problem ? `Stopped. ${problem}` : "Stopped";
   }
   if (h.state === "done") {
-    return read(h) ? `Written up from ${many(read(h), "page")}` : "Written up from what was here";
+    return read(h) ? `Written from ${many(read(h), "source")}` : "Written from what was here";
   }
   if (h.state === "failed") return problem ?? "Something went wrong.";
   if (h.state === "stopped") return "Stopped";
@@ -26,7 +26,7 @@ export function saying(h: Handoff): string {
     plan: "Working out what to search for",
     search: "Searching the web",
     read: read(h) ? `Reading, ${many(read(h), "page")} so far` : "Reading what it found",
-    write: read(h) ? `Writing up ${many(read(h), "page")}` : "Writing it up",
+    write: read(h) ? `Weighing ${many(read(h), "source")} and writing` : "Writing the research",
     work: "Working",
   }[step];
 }

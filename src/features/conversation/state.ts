@@ -31,6 +31,7 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { withAttachment } from "./attachments";
+import { withoutCover } from "./cover-line";
 import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
 
 const DRAFT_DELAY = 400;
@@ -133,7 +134,9 @@ export const currentPlace = () => place;
 const reports = (): ContextAttachment[] =>
   (conversation.open?.helpers ?? []).flatMap((h) => {
     const last = h.runs.at(-1);
-    const said = last?.transcript.findLast((i) => i.kind === "text")?.text.trim();
+    const said = withoutCover(
+      last?.transcript.findLast((i) => i.kind === "text")?.text ?? "",
+    ).trim();
     if (!last || !said || isActive(last.state) || last.reported) return [];
     const content = said.length > MAX_REPORT ? `${said.slice(0, MAX_REPORT)}\n[…]` : said;
     return [{ kind: "result" as const, id: last.id, title: h.thread.title, content }];
@@ -793,44 +796,53 @@ async function showStarted(id: string): Promise<void> {
   }
 }
 
-export async function send(): Promise<void> {
-  if (activeRun() || sending()) return;
+/**
+ * `after` is for the assistant alone. It is in the exact text, but not in the message shown.
+ * Returns the run it started, which may be over before it is on screen.
+ */
+export async function send(after = ""): Promise<string | null> {
+  if (activeRun() || sending()) return null;
   setSending(true);
   here();
   const mine = place;
   try {
     await deciding;
     // Another conversation has its own message.
-    if (place === mine) await sendNow();
+    return place === mine ? await sendNow(after) : null;
   } finally {
     setSending(false);
   }
 }
 
-async function sendNow(): Promise<void> {
+async function sendNow(after: string): Promise<string | null> {
   const { mode } = conversation;
   const using = chosenProvider();
   const next = turn();
   const sent = structuredClone(unwrap(draft()));
-  if (!using || !canUse(using, sent.mode) || !sent.text.trim() || next.problem) return;
-  if (activeRun() || newRecipient()) return;
+  if (!using || !canUse(using, sent.mode) || !sent.text.trim() || next.problem) {
+    return null;
+  }
+  if (activeRun() || newRecipient()) return null;
   const used = { provider: using.id, model: chosenModel(), effort: chosenEffort() };
   const common = {
     ...used,
     text: sent.text.trim(),
-    prompt: next.prompt,
+    // The words of the person come first in it.
+    prompt: after ? sent.text + after + next.prompt.slice(sent.text.length) : next.prompt,
     context: structuredClone(unwrap(next.context)),
     earlier: next.earlier.map((r) => r.id),
   };
   const continueRunId = continuedRun()?.id ?? null;
   const helpers = sent.helpers && using.helpersReason === null;
   setNotice(null);
+  let run: string | null = null;
   try {
     const id = await ensureThread();
-    if (sent.mode === "ask") await call("ask_start", { threadId: id, ...common, target: null });
-    else {
+    if (sent.mode === "ask") {
+      run = await call("ask_start", { threadId: id, ...common, target: null });
+    } else {
       const atOnce = helpers ? sent.helpersAtOnce : null;
-      await call("agent_start", {
+      run = await call("agent_start", {
         ...{ threadId: id, ...common, continueRunId },
         ...{ helpers, helpersAtOnce: atOnce, permission: sent.permission },
       });
@@ -842,6 +854,7 @@ async function sendNow(): Promise<void> {
     // What was typed stays in the box, so nothing needs to be written again.
     setNotice(message(e));
   }
+  return run;
 }
 
 /**
