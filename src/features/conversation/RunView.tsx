@@ -17,7 +17,6 @@ import {
   patchDraft,
   prepareBuild,
   rewindThread,
-  runs,
 } from "./state";
 import { isActive, isSource, replyText } from "./turn";
 import { files, firstLine, REVIEW, STATE } from "./words";
@@ -128,13 +127,9 @@ export function RunView(props: {
     await researchThis(props.run).finally(() => setLooking(false));
   };
 
-  /** Whether this turn or any turn after it can revert project files. */
-  const hasCheckpoint = () => {
-    const list = runs();
-    const at = list.findIndex((r) => r.id === props.run.id);
-    const slice = at >= 0 ? list.slice(at) : [props.run];
-    return slice.some((r) => r.build?.checkpoint || (r.build?.changed?.length ?? 0) > 0);
-  };
+  /** Whether the files can go back to before this message. In Nagi's copy they were never here. */
+  const hasCheckpoint = () =>
+    props.run.build?.checkpoint === true && props.run.build.place?.kind !== "copy";
 
   const confirmRewind = async (revertFiles: boolean) => {
     if (busy()) return;
@@ -171,6 +166,8 @@ export function RunView(props: {
 
   const changed = () => {
     if (!props.build || active() || props.run.review === "open") return [];
+    // What came of a copy is said in words below. There is no folder left to look at.
+    if (props.run.build?.place?.kind === "copy") return [];
     return props.run.build?.changed ?? [];
   };
   const totals = () =>
@@ -321,7 +318,7 @@ export function RunView(props: {
               <Button kind="quiet" onClick={() => props.onOpenDiff?.(props.run.id)}>
                 Review
               </Button>
-              <Show when={!activeRun()}>
+              <Show when={hasCheckpoint() && !activeRun()}>
                 <Button kind="quiet" onClick={() => setRewinding(true)}>
                   Undo
                 </Button>
