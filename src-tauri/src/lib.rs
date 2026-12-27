@@ -9,6 +9,7 @@ mod dictation;
 pub mod downloads;
 pub mod error;
 pub mod files;
+pub mod find;
 pub mod frame;
 pub mod git;
 pub mod history;
@@ -18,12 +19,14 @@ pub mod menu;
 pub mod newtab;
 pub mod notes;
 pub mod notices;
+pub mod openers;
 pub mod passwords;
 pub mod prefs;
 pub mod preview;
 pub mod pulls;
 pub mod recover;
 pub mod research;
+pub mod scripts;
 pub mod shield;
 pub mod site;
 pub mod store;
@@ -274,6 +277,13 @@ pub fn run() {
             files::file_list,
             files::file_read,
             files::file_write,
+            files::file_create,
+            files::file_rename,
+            files::file_delete,
+            find::files_find,
+            find::files_search,
+            openers::work_apps,
+            openers::work_open_in,
             git::git_status,
             git::git_diff,
             commits::work_state,
@@ -289,9 +299,12 @@ pub fn run() {
             worktree::worktree_list,
             worktree::worktree_remove,
             terminal::terminal_open,
+            terminal::terminal_list,
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close,
+            scripts::script_list,
+            scripts::script_save,
             preview::preview_start,
             preview::preview_stop,
             agent::thread_list,

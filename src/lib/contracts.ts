@@ -978,17 +978,29 @@ export interface Commands
   git_status: [{ workspaceId: string }, GitStatus];
   git_diff: [{ workspaceId: string; path: string | null }, string];
 
-  /** Goes on with the project's terminal if one is running, wherever it was shown. */
+  /** Goes on with a terminal if one is running, or starts a fresh one where the thread works. */
   terminal_open: [
-    { workspaceId: string; cols: number; rows: number },
-    { id: string; text: string; at: number },
+    {
+      workspaceId: string;
+      cols: number;
+      rows: number;
+      threadId?: string | null;
+      id?: string | null;
+      fresh?: boolean;
+      title?: string | null;
+      command?: string | null;
+    },
+    { id: string; text: string; at: number; title?: string; cwd?: string; servers?: string[] },
   ];
   terminal_write: [{ id: string; data: string }, null];
   terminal_resize: [{ id: string; cols: number; rows: number }, null];
   terminal_close: [{ id: string }, null];
 
   /** A run id shows that run's proposed files instead of the project's. */
-  preview_start: [{ workspaceId: string; command: string | null; runId: string | null }, string];
+  preview_start: [
+    { workspaceId: string; command: string | null; runId: string | null; threadId?: string | null },
+    string,
+  ];
   preview_stop: [{ workspaceId: string }, null];
 
   /** Newest first. Helpers' threads are left out. */
