@@ -352,19 +352,31 @@ passage, its address and the date are kept with the page.
    undone.
 2. When the agent wants to do something it has not been allowed to do, it asks
    and waits for your answer. No answer means no. Claude Code asks through a
-   small local bridge, Grok over the Agent Client Protocol. What waits is a
+   small local bridge, Grok and Gemini over the Agent Client Protocol, Codex through
+   its own app server (`codex app-server`). What waits is a
    **permission** of the build: `all` for commands and edits, `edits` when only
    commands wait, `auto` when nothing does. `Agents::ask` decides it for each
    request, so it can change while the build works (`agent_permission`), for a lead
    and all of its helpers. Claude Code is only told at the start whether edits are
    asked about, so `all` counts for them from the next message. A no can carry words,
-   which reach the agent as the reason. Codex builds run under Codex's own
-   workspace-write sandbox and cannot ask, so `all` turns them off.
+   which reach the agent as the reason. In Nagi's copy Codex runs under its own
+   workspace-write sandbox and cannot ask, so `all` turns it off there, and Gemini
+   does not work there at all.
 3. Changes show as a diff: uncommitted work, one message, against the base, or
    one commit. You can commit, push, pull and open a pull request with your own
    Git and GitHub CLI, always on a press. A copy still waits for you to add or
    discard its files. Adding checks first whether each file still fits. It never
    touches your index or stashes.
+
+In the project folder and in worktrees a conversation keeps one agent process, which
+rests for up to five minutes between two messages. Later, and after a restart, the
+agent takes up its own record of the conversation. If it no longer has one, it gets
+the earlier messages anew. Claude Code and Codex take a message while they work. For
+the others it waits in line until they are done. In a copy nothing rests, so the copy
+can be removed. Pictures and files you add are kept in Nagi's data and handed over
+with their message. Titles and commit messages come from the quickest model of the
+agent a conversation already uses, with its tools off (Codex keeps a read-only
+sandbox instead).
 
 A build can hand work to **helpers** through the same bridge (`delegate`,
 `wait_for_helpers`, `read_helper`, `take_changes`). A helper is an ordinary run
@@ -379,7 +391,8 @@ questions can run at once. The rest wait in line.
 | ----------- | --- | ----- | ------------ | ---------------- |
 | Claude Code | Yes | Yes   | Yes          | Yes              |
 | Grok        | Yes | Yes   | No           | Yes              |
-| Codex       | No  | Yes   | No           | No               |
+| Codex       | No  | Yes   | No           | Not in a copy    |
+| Gemini      | No  | Yes   | No           | Yes              |
 | Kimi Code   | No  | No    | No           | No               |
 
 Kimi Code is named in the list with the reason: Nagi cannot turn off its tools or
