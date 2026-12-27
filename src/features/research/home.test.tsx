@@ -71,6 +71,7 @@ async function open(sample: boolean) {
 const { clearQuestion, flushQuestion, question } = await import("./question");
 const { goHome } = await import("./place");
 const { buildPrompt } = await import("../conversation/turn");
+const { NAME_IT } = await import("../conversation/cover-line");
 
 const field = () => screen.findByRole("textbox", { name: "Your question" });
 const addTabs = async (...names: RegExp[]) => {
@@ -120,7 +121,8 @@ describe("asking", () => {
   it("makes a research of a plain question and asks it", async () => {
     await open(false);
     const box = await field();
-    expect((await button("Ask")).hasAttribute("disabled")).toBe(true);
+    expect((await button("Start research")).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(await button("Search the web"));
     type(box, "When does the sill dry? I need it for the crossing in May.");
     fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
     expect(core.named("research_create")).toHaveLength(0);
@@ -153,7 +155,7 @@ describe("asking", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     const [message] = sent();
     expect(message?.context).toHaveLength(2);
-    expect(shown).toContain(buildPrompt(message?.text ?? "", message?.context ?? []));
+    expect(shown).toContain(buildPrompt((message?.text ?? "") + NAME_IT, message?.context ?? []));
     // Both are sources of the research now, and the answer can point into them.
     const sources = ask<{ id: string; title: string }[]>("research_source_list", {
       ...{ ...inHarbour, researchId: researches()[0]?.id },
@@ -244,6 +246,7 @@ describe("asking", () => {
 
   it("leaves nothing half made when the start fails", async () => {
     await open(false);
+    fireEvent.click(await button("Search the web"));
     type(await field(), "Will this work?");
     core.refuse.thread_create = "The disk is full.";
     await waitFor(async () => expect((await button("Ask")).hasAttribute("disabled")).toBe(false));

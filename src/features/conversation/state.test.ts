@@ -400,7 +400,9 @@ describe("sending", () => {
   it("sends a question through the path without tools", async () => {
     core.threads.set("made", content("made"));
     state.patchDraft({ text: "Why?" });
-    await state.send();
+    // Which run it is comes from the core: a quick one can be over before it is on screen.
+    expect(await state.send()).toBe("run-new");
+    expect(state.runs().map((r) => r.id)).not.toContain("run-new");
     expect(called("ask_start")).toHaveLength(1);
     expect(called("agent_start")).toHaveLength(0);
     expect(state.draft().text).toBe("");

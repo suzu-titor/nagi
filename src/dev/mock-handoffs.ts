@@ -29,6 +29,8 @@ const textOf = (title: string): PageBlock[] =>
 
 export const PLAN = `**Why tide tables are wrong in storms**
 
+Cover: teal, wave
+
 I'll look at what the tables are made from, and what moves the water besides the moon.
 
 - Search: how tide tables are calculated

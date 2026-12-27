@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { ago } from "../notebook/library/dates";
-import { beginWith, titleFrom, WAYS } from "./begin";
+import { titleFrom } from "./title";
+import { beginWith, WAYS } from "./ways";
 
 const [summarize, compare] = WAYS;
 
