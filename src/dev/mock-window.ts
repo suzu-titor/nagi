@@ -21,6 +21,12 @@ export function windowHandlers(): Handlers {
       }
       return null;
     },
+    window_about: () => null,
+    window_list: () => [],
+    window_pages: () => [],
+    window_bars: () => null,
+    window_hand: () => null,
+    windows_home: () => null,
     frame_fullscreen: ({ on }) => {
       state.fullscreen = on === true;
       say();

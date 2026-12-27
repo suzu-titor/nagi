@@ -6,6 +6,7 @@ import { createSignal } from "solid-js";
 import { session, workspace, workspaces } from "../../lib/app-state";
 import type { Origin, Thread, ThreadContent } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
+import { elsewhere } from "../../lib/windows";
 import { showToast } from "../../ui";
 import {
   briefFrom,
@@ -62,6 +63,9 @@ export async function continueIn(talk: Talk | null, mode: Origin, actions: Opens
   if (mode === "build" && isBrowsing(talk ? projectOf(talk) : workspace())) {
     return void askProjectForBuild([], talk?.id);
   }
+  const workspaceId = talk?.workspaceId ?? workspace()?.id;
+  const threadId = talk?.id ?? null;
+  if (elsewhere(mode, { kind: "conversation", mode, threadId, workspaceId })) return;
   await attempt(`Couldn't open this in ${layoutOf(mode).label}`, async () => {
     if (talk) await enterProject(talk, actions);
     if (session.layout !== mode) goToLayout(mode);
@@ -128,6 +132,8 @@ export const makeTask = (talk: Talk, actions: Opens) =>
     const answer = runs.findLast((r) => r.mode === "ask" && r.state === "done" && replyText(r));
     const items = [...(brief ? [brief] : []), ...(answer ? [briefFrom(answer)] : [])];
     if (isBrowsing(workspace())) return askProjectForBuild(items, talk.id);
+    const workspaceId = workspace()?.id;
+    if (elsewhere("build", { kind: "build", items, fresh: true, workspaceId })) return;
     if (items.length) prepareBuild(items, { fresh: true });
     else {
       goToLayout("build");

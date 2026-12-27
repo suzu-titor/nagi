@@ -4,6 +4,7 @@
  */
 import { runtime, session, workspace, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
+import { isMain, MODES, tabsOnly } from "../../lib/windows";
 import type { Command } from "../../ui";
 import { addAnApp, apps, openApp, setShown } from "../apps";
 import { openFind } from "../browser/find";
@@ -22,6 +23,8 @@ import {
 import { managerName, openManager } from "../passwords/manager";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
+import { openAside } from "../windows/carry";
+import { modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
 import { attempt, bookmarks } from "./data";
 import { layoutCommands } from "./layout-menu";
@@ -69,6 +72,16 @@ const pageCommands: Source = (shell) => [
     icon: "reload",
     keys: keysOf("reopenTab"),
   }),
+  ...(shell.tab() && !(tabsOnly() && shell.sorted().length < 2)
+    ? [
+        action(
+          "tab-aside",
+          "Move tab to a new window",
+          () => void openAside({ kind: "tab", id: shell.tab()?.id ?? "" }),
+          { icon: "popout" },
+        ),
+      ]
+    : []),
   ...(shell.building()
     ? []
     : [
@@ -218,14 +231,27 @@ const conversationCommands: Source = (shell) => [
 
 const appCommands: Source = (shell) => [
   ...LAYOUTS.filter((l) => l.value !== session.layout).map((l) =>
-    action(l.value, `Switch to ${l.label}`, () => goToLayout(l.value), { icon: l.icon }),
+    action(l.value, `Switch to ${l.label}`, () => void goToLayout(l.value), { icon: l.icon }),
   ),
-  action(
-    "you-time",
-    inYouTime() ? "Leave You Time" : "You Time",
-    () => void toggleYouTime(shell.actions),
-    { icon: "calm" },
-  ),
+  ...(isMain()
+    ? [
+        action(
+          "you-time",
+          inYouTime() ? "Leave You Time" : "You Time",
+          () => void toggleYouTime(shell.actions),
+          { icon: "calm" },
+        ),
+      ]
+    : []),
+  ...(inYouTime()
+    ? []
+    : MODES.flatMap((mode) =>
+        modeItems(mode).flatMap((item) =>
+          typeof item === "object" && "label" in item && item.onSelect
+            ? [action(`window-${mode}`, item.label, item.onSelect, { icon: item.icon })]
+            : [],
+        ),
+      )),
   action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
     icon: "rail",
     keys: shell.building() || arrangement().compact ? keysOf("rail") : undefined,
@@ -248,6 +274,10 @@ const appCommands: Source = (shell) => [
   action("downloads", "Show downloads", () => openSettings("general", "downloads"), {
     icon: "download",
   }),
+];
+
+/** Apps are in the main window only. */
+const railCommands: Source = () => [
   action(
     "app-rail",
     apps().shown ? "Hide app rail" : "Show app rail",
@@ -270,13 +300,17 @@ const projectCommands: Source = (shell) => [
     icon: "folder",
     run: () => void shell.openFolder(),
   },
-  {
-    id: "close",
-    group: "Projects",
-    label: isBrowsing(shell.project()) ? "Go to the start screen" : "Close project",
-    icon: "home",
-    run: shell.closeProject,
-  },
+  ...(isMain()
+    ? [
+        {
+          id: "close",
+          group: "Projects",
+          label: isBrowsing(shell.project()) ? "Go to the start screen" : "Close project",
+          icon: "home" as const,
+          run: shell.closeProject,
+        },
+      ]
+    : []),
   ...workspaces()
     .filter((w) => w.id !== shell.project()?.id && !isBrowsing(w))
     .map((w) => ({
@@ -299,7 +333,26 @@ const bookmarkCommands: Source = (shell) =>
     run: () => void shell.newTab(b.url),
   }));
 
+/** Tabs in a window of their own have the page to work with, and little else. */
+const forTabs: Source = (shell) => {
+  const id = shell.page.tabId();
+  return [
+    ...(id
+      ? [
+          {
+            ...{ id: "find", group: "This page", label: "Find in page", icon: "search" as const },
+            ...{ keys: keysOf("find"), run: () => openFind(id) },
+          },
+        ]
+      : []),
+    ...tabCommands(shell),
+    ...pageCommands(shell),
+    ...bookmarkCommands(shell),
+  ];
+};
+
 export function shellCommands(shell: ShellController): Command[] {
+  if (tabsOnly()) return forTabs(shell);
   return [
     readingCommands,
     tabCommands,
@@ -308,6 +361,7 @@ export function shellCommands(shell: ShellController): Command[] {
     notebookCommands,
     conversationCommands,
     appCommands,
+    ...(isMain() ? [railCommands] : []),
     layoutCommands,
     projectCommands,
     bookmarkCommands,

@@ -129,6 +129,7 @@ fn run(
         window.clone(),
         store.clone(),
         workspace.id.clone(),
+        None,
     )?;
     let mut probes = serde_json::Map::new();
     let mut checks = serde_json::Map::new();
@@ -247,6 +248,7 @@ fn run(
             window.clone(),
             store.clone(),
             workspace.id.clone(),
+            None,
         )?;
         browser_show(app.clone(), window.clone(), id.clone(), bounds)?;
         put(&format!("{origin}_restored"), wait(&w, "!document.hidden"));
@@ -316,7 +318,7 @@ fn run(
         "document.title==='Tall page' && document.readyState==='complete'",
     );
     eval(&dw, "window.scrollTo(0, 250); window.scrollY");
-    browser_hide(app.clone(), did.clone())?;
+    browser_hide(app.clone(), window.clone(), did.clone())?;
     let discarded = tall_loaded
         && (0..100).any(|_| {
             if app.get_webview(&dlabel).is_none()

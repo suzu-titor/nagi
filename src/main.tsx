@@ -14,6 +14,7 @@ import { setUsers, users } from "./features/users/state";
 import { Chooser } from "./features/users/Users";
 import { onFirstPicture } from "./lib/first-picture";
 import { call, on } from "./lib/ipc";
+import { setExtraWindows, setOwnWindow } from "./lib/windows";
 import { showToast, ToastHost } from "./ui";
 
 // Undefined means the real panes. The mock replaces those that need the native app.
@@ -46,14 +47,20 @@ function Opening() {
   );
 }
 
+// A window of its own for a tab or a mode knows what it is there for before it draws anything.
+const about = await call("window_about").catch(() => null);
+if (about) {
+  setOwnWindow({ label: about.label, mode: about.mode });
+  setExtraWindows(await call("window_list").catch(() => []));
+}
 // Without the list there is still the app, for the user whose folder is open.
 const list = await call("user_change", { action: { kind: "list" } }).catch(() => undefined);
 setUsers(list);
 render(
   () => (
     <>
-      <Show when={!users()?.choose} fallback={<Opening />}>
-        <App panes={panes} />
+      <Show when={about || !users()?.choose} fallback={<Opening />}>
+        <App panes={panes} begin={about ?? undefined} />
       </Show>
       <UserDialogs />
     </>

@@ -4,6 +4,7 @@ import { tabs, workspace, workspaces } from "../../../lib/app-state";
 import type { ClosedTab } from "../../../lib/commands/newtab";
 import type { Notebook, ThreadSummary, Workspace } from "../../../lib/contracts";
 import { call } from "../../../lib/ipc";
+import { elsewhere } from "../../../lib/windows";
 import { Button } from "../../../ui";
 import { conversation, focusComposer, openThread } from "../../conversation";
 import { openPage } from "../../notebook";
@@ -177,6 +178,9 @@ export function Agents() {
 
   const open = async (agent: Agent) => {
     await attempt("Couldn't open that conversation", async () => {
+      const { id: threadId, workspaceId } = agent.thread;
+      if (elsewhere("build", { kind: "conversation", mode: "build", threadId, workspaceId }))
+        return;
       if (agent.project.id !== workspace()?.id)
         await page.shell.actions.openWorkspace(agent.project);
       goToBuild(focusComposer);

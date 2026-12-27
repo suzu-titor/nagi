@@ -3,6 +3,7 @@ import { flushSession, settings } from "../../lib/app-state";
 import { flushAll } from "../../lib/flush";
 import { call } from "../../lib/ipc";
 import { PERFORMANCE } from "../../lib/prefs/use";
+import { askMain, comeHome, isMain } from "../../lib/windows";
 import { Button, showToast } from "../../ui";
 import { apps } from "../apps/state";
 import { unsavedPages } from "../notebook";
@@ -20,6 +21,8 @@ const SLEEP = [
 
 /** Saves everything, then starts Nagi again, as closing it would. */
 export async function restart(): Promise<void> {
+  if (!isMain()) return askMain("restart");
+  await comeHome().catch(() => {});
   await Promise.allSettled([flushAll(), flushSession()]);
   if (unsavedPages() > 0) {
     showToast("A page has text that could not be saved. Restart Nagi once it is.", {

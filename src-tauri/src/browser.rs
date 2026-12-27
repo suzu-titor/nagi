@@ -995,10 +995,14 @@ pub fn browser_hide_all(app: AppHandle, window: Window) -> Result<()> {
     activate(&app, window.label(), None)
 }
 #[tauri::command(async)]
-pub fn browser_hide(app: AppHandle, id: String) -> Result<()> {
+pub fn browser_hide(app: AppHandle, window: Window, id: String) -> Result<()> {
     let b = app.state::<Browser>();
     let _gate = b.gate();
-    hide(&app, &id)
+    // A pane that lets go of a tab after it went to another window has nothing to hide.
+    if window_of(&app, &id) == window.label() {
+        hide(&app, &id)?;
+    }
+    Ok(())
 }
 #[tauri::command(async)]
 pub fn browser_set_bounds(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {

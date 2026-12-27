@@ -1,12 +1,11 @@
 import { type Component, createEffect, createSignal, For, type JSX, on, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { session, settings } from "../../lib/app-state";
-import type { Layout, Shortcut } from "../../lib/contracts";
-import { Button, Icon, IconButton, openMenu, play, Segmented } from "../../ui";
+import type { Shortcut } from "../../lib/contracts";
+import { Button, Icon, IconButton, openMenu, play } from "../../ui";
+import { ModeSwitch } from "../windows/ModeSwitch";
 import { removeSite } from "./data";
-import { LAYOUTS } from "./layouts";
 import { ProjectHead } from "./ProjectHead";
-import { waitingModes } from "./rail";
 import { SiteDialog, type SiteEdit, SiteMark } from "./SiteDialog";
 import { keysOf } from "./shortcuts";
 import { TabList } from "./TabList";
@@ -61,7 +60,6 @@ export function Sidebar(props: {
   onSelectTab: (id: string) => void;
   onNewTab: () => void;
   onOpenSite: (site: Shortcut) => void;
-  onLayout: (layout: Layout) => void;
   onTrust: () => void;
   onOpenProject: () => void;
   /** Research's own list, above the tabs or in their place. */
@@ -168,14 +166,7 @@ export function Sidebar(props: {
             </Button>
           }
         >
-          <Segmented
-            look="float"
-            label="Layout"
-            value={session.layout}
-            options={LAYOUTS.map(({ value, label }) => ({ value, label }))}
-            marks={waitingModes()}
-            onChange={props.onLayout}
-          />
+          <ModeSwitch />
         </Show>
       </div>
       <SiteDialog edit={edit()} onClose={() => setEdit(null)} />

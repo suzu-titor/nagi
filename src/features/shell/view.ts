@@ -1,7 +1,8 @@
 import { createSignal } from "solid-js";
-import { saveSession, session, setSession, settings } from "../../lib/app-state";
+import { saveSession, session, setSession, settings, workspace } from "../../lib/app-state";
 import type { BuildTool, RightPanel } from "../../lib/contracts";
 import { FRAME, type Frame } from "../../lib/prefs/frame";
+import { elsewhere, isAway, tabsOnly } from "../../lib/windows";
 import { patchPanels } from "./data";
 import { type PanelName, panelsOpen, withPanel } from "./panels";
 
@@ -11,8 +12,11 @@ export type NarrowPane = "tabs" | "document" | "notebook" | "agent" | "tool";
 /** Which half of a split browser the toolbar controls. */
 export const [focusedSide, setFocusedSide] = createSignal<"main" | "side">("main");
 export const [narrowPane, setNarrowPane] = createSignal<NarrowPane>("document");
-/** How the person has arranged the window. */
-export const arrangement = (): Frame => settings()?.frame ?? FRAME;
+/** How the person has arranged the window. One that has only tabs is a strip and the page. */
+export const arrangement = (): Frame => {
+  const frame = settings()?.frame ?? FRAME;
+  return tabsOnly() ? { ...frame, tabs: "top", compact: false, toolbar: [] } : frame;
+};
 
 /**
  * Whether a compact sidebar is out, and what brought it: a pointer that leaves takes it
@@ -33,10 +37,15 @@ const [home, setHome] = createSignal<{ rightPanel: RightPanel; otherPanel: Right
 });
 /** Which side of the page each panel is on. */
 export const panelSides = () => ({ agent: arrangement().ask, notebook: arrangement().notebook });
-/** The panels beside the page, the one opened last first. */
+/**
+ * The panels beside the page, the one opened last first. The notebook is only ever open in one
+ * window, and that is the one with Research.
+ */
 export function openPanels(): PanelName[] {
+  if (tabsOnly()) return [];
   const { rightPanel, otherPanel } = atHome() ? home() : session.panels[session.layout];
-  return panelsOpen(rightPanel, otherPanel, panelSides());
+  const open = panelsOpen(rightPanel, otherPanel, panelSides());
+  return isAway("research") ? open.filter((p) => p !== "notebook") : open;
 }
 /** Opens or closes one panel. On the same side as the other, it takes its place. */
 export function setPanelOpen(name: PanelName, open: boolean): void {
@@ -82,12 +91,19 @@ export function showTalk(): void {
 
 /** Opens a side panel in Browse or Research, at any window width. */
 export function showPanel(panel: PanelName): void {
+  if (panel === "notebook" && isAway("research")) {
+    showNotebook();
+    return;
+  }
   setPanelOpen(panel, true);
   setNarrowPane(panel);
 }
 
 /** Build has no side panel, so showing the notebook from there moves to Research. */
 export function showNotebook(): void {
+  const { openNotebookId: notebookId, openNoteId: noteId } = session;
+  const workspaceId = workspace()?.id;
+  if (elsewhere("research", { kind: "notebook", notebookId, noteId, workspaceId })) return;
   if (session.layout === "build") setSession("layout", "research");
   showPanel("notebook");
 }

@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { TalkFilter, ThreadSummary, Workspace } from "../../lib/contracts";
-import { Icon, openMenu, Segmented, useGlide, useListMotion } from "../../ui";
+import { Icon, openMenu, useGlide, useListMotion } from "../../ui";
 import {
   conversation,
   focusComposer,
@@ -10,9 +10,9 @@ import {
   openThread,
   threadId,
 } from "../conversation";
+import { ModeSwitch } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
 import { attempt } from "./data";
-import { LAYOUTS } from "./layouts";
 import { goToLayout } from "./navigate";
 import { FIRST, ProjectGroup } from "./ProjectGroup";
 import {
@@ -24,7 +24,6 @@ import {
   railProjects,
   useRail,
   useWritten,
-  waitingModes,
 } from "./rail";
 import { ThreadRow } from "./ThreadRow";
 import { markThread, useThreadActions } from "./thread-actions";
@@ -412,14 +411,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
 
       <actions.Confirm />
       <div class="sb-foot">
-        <Segmented
-          look="float"
-          label="Layout"
-          value="build"
-          options={LAYOUTS.map(({ value, label }) => ({ value, label }))}
-          marks={waitingModes()}
-          onChange={goToLayout}
-        />
+        <ModeSwitch />
       </div>
     </nav>
   );

@@ -15,6 +15,7 @@ import type { SystemCommands, SystemEvents } from "./commands/system";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
 import type { UpdateCommands, UpdateEvents } from "./commands/update";
+import type { WindowCommands, WindowEvents } from "./commands/windows";
 import type { Ai } from "./prefs/ai";
 import type { Apps } from "./prefs/apps";
 import type { Dictation } from "./prefs/dictation";
@@ -714,6 +715,7 @@ export interface Commands
     ThemeCommands,
     SettingsCommands,
     PageToolCommands,
+    WindowCommands,
     DictationCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
@@ -727,7 +729,8 @@ export interface Commands
   workspace_list: [undefined, Workspace[]];
   workspace_open_folder: [{ path: string }, Workspace];
   workspace_create_sample: [undefined, Workspace];
-  workspace_touch: [{ id: string }, Workspace];
+  /** `follows` is set by a window that goes along with another one. */
+  workspace_touch: [{ id: string; follows?: boolean }, Workspace];
   workspace_set_trusted: [{ id: string; trusted: boolean }, Workspace];
   workspace_forget: [{ id: string }, null];
   /** The one place for browsing without a project. Has no folder. */
@@ -1047,6 +1050,7 @@ export interface Events
     SystemEvents,
     UpdateEvents,
     PageToolEvents,
+    WindowEvents,
     DictationEvents {
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;

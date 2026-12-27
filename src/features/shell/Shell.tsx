@@ -2,6 +2,7 @@ import { createEffect, createMemo, lazy, on, onCleanup, onMount, Show, Suspense 
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { sidebarSide } from "../../lib/prefs/frame";
+import { isMain, tabsOnly } from "../../lib/windows";
 import { appear, type Command, CommandPalette, modalOpen, openMenu, slideIn } from "../../ui";
 import { AppDock, dockWidth } from "../apps";
 import { findStep, openFind } from "../browser/find";
@@ -35,7 +36,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
   let root!: HTMLDivElement;
   const size = useSize(() => root);
   /** Small is what is left beside the application rail, which is all the layout has. */
-  const narrow = () => size().width - dockWidth(size().width) < NARROW;
+  const narrow = () => size().width - dockWidth(size().width) < NARROW && !tabsOnly();
   const shell = createShell({
     get actions() {
       return props.actions;
@@ -221,10 +222,11 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         forward: () => shell.onTab("forward"),
         nextRegion: ({ fromPage }) => cycleRegion(1, fromPage),
         previousRegion: ({ fromPage }) => cycleRegion(-1, fromPage),
-        ask: () => shell.askNagi(),
         // Declined, the key is left for whatever has the keyboard.
+        ask: () => (tabsOnly() ? false : shell.askNagi()),
         split: () => (shell.building() ? false : shell.split.toggle()),
-        rail: () => (shell.building() || arrangement().compact ? shell.toggleRail() : false),
+        rail: () =>
+          !tabsOnly() && (shell.building() || arrangement().compact ? shell.toggleRail() : false),
       }),
     );
   });
@@ -239,11 +241,14 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       data-sidebar={sidebarSide(arrangement())}
       data-compact-tabs={arrangement().compactTabs ? "" : undefined}
       onContextMenu={arrangeAt}
+      data-tabs-only={tabsOnly() ? "" : undefined}
       data-page-fullscreen={pageFullscreen() ? "" : undefined}
     >
       <FullscreenNotice />
       <div class="sh-frame">
-        <AppDock side={arrangement().apps} width={size().width} filling={pageFullscreen()} />
+        <Show when={isMain()}>
+          <AppDock side={arrangement().apps} width={size().width} filling={pageFullscreen()} />
+        </Show>
         <Keep when={!shell.building()} class="sh-layout">
           <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />
         </Keep>

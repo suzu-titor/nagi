@@ -4,6 +4,7 @@ import { session, workspace } from "../../lib/app-state";
 import type { Chosen, Research, ResearchSource } from "../../lib/commands/research";
 import type { Notebook, Thread } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
+import { askMain, isMain } from "../../lib/windows";
 import {
   chosenEffort,
   chosenModel,
@@ -106,13 +107,15 @@ export async function lookInto(
 }
 
 /** Names it once the answer is there, whose last line says how. */
-async function nameFrom(
-  { id, workspaceId, title }: Research,
+export async function nameFrom(
+  research: Research,
   threadId: string,
   runId: string,
   text: string,
   book: Notebook | undefined,
 ): Promise<void> {
+  if (!isMain()) return askMain("nameFrom", research, threadId, runId, text, book);
+  const { id, workspaceId, title } = research;
   const run = await ended({ workspaceId, threadId }, runId);
   const last = run.transcript.findLast((i) => i.kind === "text");
   const named = last?.kind === "text" ? coverIn(last.text) : null;

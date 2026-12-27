@@ -1,11 +1,13 @@
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { sidebarSide } from "../../lib/prefs/frame";
+import { isAway, isMain } from "../../lib/windows";
 import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../../ui";
 import { apps, setShown } from "../apps";
 import { conversation, threadId } from "../conversation";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { userMenu } from "../users/state";
+import { modeItems } from "../windows/ModeSwitch";
 import { BackgroundButton } from "./BackgroundButton";
 import type { ShellController } from "./controller";
 import { LAYOUTS, layoutOf } from "./layouts";
@@ -140,21 +142,27 @@ export function BuildHead(props: {
         label: l.label,
         icon: l.icon,
         checked: l.value === session.layout,
-        onSelect: () => goToLayout(l.value),
+        hint: isAway(l.value) && isMain() ? "In its own window" : undefined,
+        onSelect: () => void goToLayout(l.value),
       })),
+      ...modeItems("build"),
       "separator",
-      {
-        label: isBrowsing(workspace()) ? "Go to the start screen" : "Close project",
-        icon: "home",
-        onSelect: props.shell.closeProject,
-      },
-      {
-        label: apps().shown ? "Hide app rail" : "Show app rail",
-        icon: "rail",
-        hint: "Ctrl+Alt+0",
-        onSelect: () => setShown(!apps().shown),
-      },
-      ...userMenu(),
+      ...(isMain()
+        ? [
+            {
+              label: isBrowsing(workspace()) ? "Go to the start screen" : "Close project",
+              icon: "home" as const,
+              onSelect: props.shell.closeProject,
+            },
+            {
+              label: apps().shown ? "Hide app rail" : "Show app rail",
+              icon: "rail" as const,
+              hint: "Ctrl+Alt+0",
+              onSelect: () => setShown(!apps().shown),
+            },
+            ...userMenu(),
+          ]
+        : []),
       { label: "Settings", icon: "settings", onSelect: props.shell.openSettings },
     ];
     openMenu(e.currentTarget, "More", items, "end");

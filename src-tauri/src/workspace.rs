@@ -62,6 +62,8 @@ pub fn workspace_touch(
     window: tauri::Window,
     store: State<'_, Store>,
     id: String,
+    // Set by a window that goes along with another one, which must not lead the others back.
+    follows: Option<bool>,
 ) -> Result<Workspace> {
     let w = store.conn().query_row(
         "UPDATE workspaces SET last_opened_at=? WHERE id=? RETURNING *",
@@ -69,7 +71,7 @@ pub fn workspace_touch(
         row,
     )?;
     crate::browser::activate(&app, window.label(), Some(id.clone()))?;
-    crate::windowing::project_changed(&window, &id);
+    crate::windowing::project_changed(&window, &id, follows == Some(true));
     Ok(w)
 }
 #[tauri::command(async)]

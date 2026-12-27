@@ -171,3 +171,22 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
   for (const panel of Object.values(merged.panels)) panel.rail = rail;
   return merged;
 }
+
+const OWN: Record<Layout, (keyof SessionState)[]> = {
+  browse: ["activeTabId", "splitTabId"],
+  research: ["research", "openNotebookId", "openNoteId", "notebookFull"],
+  build: ["openFiles", "activeFile", "previewUrl", "drafts", "buildTool"],
+};
+/** What a session keeps for one mode, over what another says about the rest. */
+export function partOf(
+  mode: Layout,
+  from: SessionState,
+  rest: Pick<SessionState, "talks" | "panels">,
+): Partial<SessionState> {
+  const own = Object.fromEntries(OWN[mode].map((key) => [key, structuredClone(from[key])]));
+  return {
+    ...own,
+    talks: { ...rest.talks, [mode]: { ...from.talks[mode] } },
+    panels: { ...rest.panels, [mode]: { ...from.panels[mode] } },
+  };
+}

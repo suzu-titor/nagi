@@ -6,11 +6,13 @@ import { createEffect, onCleanup } from "solid-js";
 import { session, settings, workspace, workspaces } from "../../lib/app-state";
 import type { AgentEvent, ThreadSummary } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
+import { elsewhere } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { conversationInSight, focusComposer, openThread } from "../conversation";
 import { shell } from "../conversation/page";
 import { handoffs } from "../handoff/state";
 import { closeSettings, settingsOpen } from "../settings/state";
+import { nagiInFront, seenElsewhere } from "../windows/sight";
 import { attempt } from "./data";
 import { lookupIn, workState } from "./lookups";
 import { goToBuild } from "./navigate";
@@ -18,7 +20,6 @@ import { comesToCorner } from "./requests";
 import { isWorking, STATE_WORD, type ThreadState } from "./threads";
 import type { ShellActions } from "./types";
 import { showPanel, showTalk } from "./view";
-import { frameState } from "./window-frame";
 import { isBrowsing } from "./workspaces";
 import { inYouTime } from "./you-time";
 
@@ -100,13 +101,16 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
     return lookupIn(id)?.researchId === research.id;
   };
   const inSight = (id: string) =>
-    !settingsOpen() && (conversationInSight(id) || researchInSight(id));
+    seenElsewhere(id) || (!settingsOpen() && (conversationInSight(id) || researchInSight(id)));
 
   const open = ({ thread }: Notice) =>
     attempt("Couldn't open that conversation", async () => {
       closeSettings();
       const lookup = lookupIn(thread.id);
       if (lookup) return shell().openHandoff(lookup);
+      const { id: threadId, workspaceId } = thread;
+      const task = { kind: "conversation", mode: "build", threadId, workspaceId } as const;
+      if (thread.mode === "build" && elsewhere("build", task)) return;
       if (workspace()?.id !== thread.workspaceId) {
         const target =
           workspaces().find((w) => w.id === thread.workspaceId) ??
@@ -132,7 +136,7 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
     still = showToast(wording([...said.values()]), {
       key: "conversations",
       action: { label: "Open", run: openFirst },
-      hold: () => !frameState().focused,
+      hold: () => !nagiInFront(),
     });
   };
 
@@ -154,7 +158,7 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
   const look = async () => {
     const news = newsOf(await everyThread(), ended, asking);
     if (!settings()?.ai.notices) return;
-    const away = !frameState().focused;
+    const away = !nagiInFront();
     const unseen = news.filter((n) => !inSight(n.thread.id));
     if (!still()) said = new Map();
     for (const n of unseen) said.set(n.thread.id, n);

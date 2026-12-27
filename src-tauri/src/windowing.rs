@@ -220,8 +220,9 @@ pub(crate) fn tell_others<T: Serialize + Clone>(asked: &Window, event: &str, pay
 }
 
 /// A window shows another project. Browse, Research and Build are always in the same one, so
-/// the others that have one of them follow. Tabs in a window of their own stay as they are.
-pub(crate) fn project_changed(window: &Window, project: &str) {
+/// the others that have one of them follow, unless this one was only following itself. Tabs in
+/// a window of their own stay as they are.
+pub(crate) fn project_changed(window: &Window, project: &str, follows: bool) {
     let app = window.app_handle();
     let Some(all) = app.try_state::<Windowing>() else {
         return;
@@ -233,6 +234,9 @@ pub(crate) fn project_changed(window: &Window, project: &str) {
             if extra.mode.is_none() {
                 return;
             }
+        }
+        if follows {
+            return;
         }
         let with_mode = inner.open.iter().filter(|(_, w)| w.mode.is_some());
         let labels = with_mode.map(|(label, _)| label.clone());
@@ -746,6 +750,14 @@ pub fn window_hand(app: AppHandle, mode: Option<Mode>, task: Option<Value>) -> R
         tell_window(&app, &label, "window:task", task);
     }
     Ok(())
+}
+
+/// Puts a tab that was pulled out back among the others, where Browse is.
+#[tauri::command(async)]
+pub fn window_send_home(app: AppHandle, id: String) {
+    app.state::<Windowing>().lock().homes.remove(&id);
+    settle_pages(&app);
+    announce(&app);
 }
 
 /// The runtime state of the pages in a window, for an interface that has just got them.

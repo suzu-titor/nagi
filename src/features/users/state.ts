@@ -3,6 +3,7 @@ import { createSignal } from "solid-js";
 import { flushSession } from "../../lib/app-state";
 import { flushAll } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
+import { askMain, comeHome, isMain } from "../../lib/windows";
 import { type MenuItem, showToast } from "../../ui";
 import { openSettings } from "../settings/state";
 
@@ -72,6 +73,7 @@ function hold(): () => void {
 }
 
 async function saveAll(): Promise<void> {
+  await comeHome();
   await flushAll(true);
   await flushSession();
   const { unsavedPages } = await import("../notebook");
@@ -80,6 +82,11 @@ async function saveAll(): Promise<void> {
 
 /** Saves everything and starts Nagi again for someone else. */
 export async function switchTo(user: User, stop = false): Promise<void> {
+  if (!isMain()) {
+    // The main window may have something to ask first.
+    void call("window_hand", { mode: null, task: null }).catch(() => {});
+    return askMain("switchTo", user, stop);
+  }
   if (working) return;
   if (user.id === current()?.id) {
     setUsers((now) => now && { ...now, choose: false });

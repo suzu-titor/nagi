@@ -287,6 +287,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         window.clone(),
         store.clone(),
         workspace.id.clone(),
+        None,
     )?;
     let ws = workspace.id.clone();
 
@@ -533,7 +534,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         &w1,
         "window.seen = []; document.addEventListener('visibilitychange', () => window.seen.push(document.visibilityState)); true",
     );
-    browser_hide(app.clone(), t1.id.clone())?;
+    browser_hide(app.clone(), window.clone(), t1.id.clone())?;
     let cap_hidden =
         browser_read(app.clone(), ws.clone(), t1.id.clone(), ReadScope::Page)?.unwrap();
     thread::sleep(Duration::from_millis(300));
@@ -542,7 +543,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         &w1,
         "window.seen.join() === 'hidden,visible,hidden,visible'",
     );
-    browser_hide(app.clone(), t1.id.clone())?;
+    browser_hide(app.clone(), window.clone(), t1.id.clone())?;
     put(
         "tab_not_on_screen_is_read_and_rests_again",
         rested && cap_hidden.blocks == cap_a.blocks && cap_hidden.source.title == "Harbour notes",
@@ -605,7 +606,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
 
     // 7. Reveal: inline tags, list citation, table citation, open shadow root,
     //    adoptedStyleSheets wipe recovery, changed after removal, not_open.
-    browser_hide(app.clone(), t2.id.clone())?;
+    browser_hide(app.clone(), window.clone(), t2.id.clone())?;
     browser_show(app.clone(), window.clone(), t1.id.clone(), bounds)?;
     wait(&w1, "!document.hidden");
 
@@ -722,7 +723,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     );
 
     // 9. Inner scrolling pane scrolls into view on reveal.
-    browser_hide(app.clone(), t1.id.clone())?;
+    browser_hide(app.clone(), window.clone(), t1.id.clone())?;
     browser_show(app.clone(), window.clone(), t2.id.clone(), bounds)?;
     browser_navigate(
         app.clone(),
@@ -823,7 +824,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     put("navigation_during_read_rejected", nav_rejected);
 
     // 13. Reading-position anchor survives a width change.
-    browser_hide(app.clone(), t2.id.clone())?;
+    browser_hide(app.clone(), window.clone(), t2.id.clone())?;
     browser_show(app.clone(), window.clone(), t1.id.clone(), bounds)?;
     browser_navigate(
         app.clone(),

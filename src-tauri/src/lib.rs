@@ -374,6 +374,7 @@ pub fn run() {
             windowing::window_bring_back,
             windowing::window_hand,
             windowing::window_pages,
+            windowing::window_send_home,
             windowing::carry_begin,
             windowing::carry_picture,
             windowing::carry_move,

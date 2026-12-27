@@ -3,6 +3,7 @@ import { runtime, saveSession, session, setSession, tabs } from "../../lib/app-s
 import { call } from "../../lib/ipc";
 import { type Side, sidebarSide } from "../../lib/prefs/frame";
 import { defaultSession } from "../../lib/session";
+import { isAway, isMain, tabsOnly } from "../../lib/windows";
 import {
   IconButton,
   type MenuItem,
@@ -25,6 +26,7 @@ import { NewTab } from "../newtab";
 import { managerName, openManager } from "../passwords/manager";
 import { openSettings } from "../settings/state";
 import { userMenu } from "../users/state";
+import { modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { EdgeRail } from "./EdgeRail";
@@ -65,6 +67,7 @@ import {
   setNarrowPane,
   setPanelOpen,
   setPeek,
+  showNotebook,
   studying,
   uncoverPage,
 } from "./view";
@@ -81,7 +84,8 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   let body!: HTMLDivElement;
   const size = useSize(() => body);
   const panels = () => props.shell.panels();
-  const narrow = () => size().width < NARROW;
+  /** Tabs in a window of their own need no more room than the page. */
+  const narrow = () => size().width < NARROW && !tabsOnly();
   const layout = () => session.layout;
   const side = () => sidebarSide(arrangement());
   /** A compact sidebar takes no room: it comes out over the page when asked. */
@@ -129,7 +133,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   });
   const railOpen = () => panels().railOpen && (!tight() || railAnyway());
   const showRail = () =>
-    props.shown && (narrow() ? narrowPane() === "tabs" : !compact() && railOpen());
+    props.shown && !tabsOnly() && (narrow() ? narrowPane() === "tabs" : !compact() && railOpen());
   /** Whether a panel is on screen. One opened before the other may have no room. */
   const visible = (name: PanelName) => {
     if (narrow()) return wanted().includes(name);
@@ -248,6 +252,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   props.shell.split.toggle = () => void toggleSplit();
 
   const togglePanel = (next: PanelName) => {
+    if (next === "notebook" && isAway("research")) return showNotebook();
     if (narrow()) setNarrowPane(narrowPane() === next ? "document" : next);
     else setPanelOpen(next, !visible(next));
   };
@@ -299,6 +304,21 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     ];
   };
 
+  /** The three modes, and what the one on screen can do about its window. */
+  const layoutItems = (): MenuItem[] =>
+    tabsOnly()
+      ? []
+      : [
+          { heading: "Layout" },
+          ...LAYOUTS.map((l) => ({
+            label: l.label,
+            icon: l.icon,
+            checked: l.value === layout(),
+            hint: isAway(l.value) && isMain() ? "In its own window" : undefined,
+            onSelect: () => void goToLayout(l.value),
+          })),
+          ...(inYouTime() ? [] : modeItems(layout())),
+        ];
   const openUrl = (url: string) =>
     void attempt("Couldn't open that page", () => showPage(url, null, props.shell.actions));
   const more = (e: MouseEvent & { currentTarget: HTMLElement }) => {
@@ -322,32 +342,30 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         ? [{ label: `Open ${managerName()}`, icon: "lock" as const, onSelect: openManager }]
         : []),
       "separator",
-      { heading: "Layout" },
-      ...LAYOUTS.map((l) => ({
-        label: l.label,
-        icon: l.icon,
-        checked: l.value === layout(),
-        onSelect: () => goToLayout(l.value),
-      })),
-      {
-        label: "You Time",
-        icon: "calm",
-        checked: inYouTime(),
-        onSelect: () => void toggleYouTime(props.shell.actions),
-      },
-      "separator",
-      {
-        label: isBrowsing(props.shell.project()) ? "Go to the start screen" : "Close project",
-        icon: "home",
-        onSelect: props.shell.closeProject,
-      },
-      {
-        label: apps().shown ? "Hide app rail" : "Show app rail",
-        icon: "rail",
-        hint: "Ctrl+Alt+0",
-        onSelect: () => setShown(!apps().shown),
-      },
-      ...userMenu(),
+      ...layoutItems(),
+      ...(isMain()
+        ? [
+            {
+              label: "You Time",
+              icon: "calm" as const,
+              checked: inYouTime(),
+              onSelect: () => void toggleYouTime(props.shell.actions),
+            },
+            "separator" as const,
+            {
+              label: isBrowsing(props.shell.project()) ? "Go to the start screen" : "Close project",
+              icon: "home" as const,
+              onSelect: props.shell.closeProject,
+            },
+            {
+              label: apps().shown ? "Hide app rail" : "Show app rail",
+              icon: "rail" as const,
+              hint: "Ctrl+Alt+0",
+              onSelect: () => setShown(!apps().shown),
+            },
+            ...userMenu(),
+          ]
+        : ["separator" as const]),
       { label: "Settings", icon: "settings", onSelect: props.shell.openSettings },
     ];
     openMenu(e.currentTarget, "More", items, "end");
@@ -484,7 +502,9 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   const switcher = (): Segment<NarrowPane>[] => [
     { value: "tabs", label: "Tabs", icon: "rail" },
     { value: "document", label: "Page", icon: "browse" },
-    { value: "notebook", label: "Notebook", icon: "notebook" },
+    ...(isAway("research")
+      ? []
+      : [{ value: "notebook" as const, label: "Notebook", icon: "notebook" as const }]),
     { value: "agent", label: "Ask Nagi", icon: "agent" },
   ];
 
@@ -532,7 +552,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                 setPeek(null);
                 props.shell.openSite(site);
               }}
-              onLayout={goToLayout}
               onTrust={props.shell.askTrust}
               onOpenProject={() => void props.shell.openFolder()}
               research={layout() === "research" ? props.panes.researchList : undefined}
@@ -547,7 +566,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             onSelectTab={props.shell.selectTab}
             onNewTab={() => void props.shell.newTab()}
             onOpenSite={props.shell.openSite}
-            onLayout={goToLayout}
             onTrust={props.shell.askTrust}
             onOpenProject={() => void props.shell.openFolder()}
             research={layout() === "research" ? props.panes.researchList : undefined}

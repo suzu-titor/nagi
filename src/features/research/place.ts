@@ -4,6 +4,7 @@ import { saveSession, session, setSession, workspace } from "../../lib/app-state
 import type { Place, Research } from "../../lib/commands/research";
 import type { ResearchPlace } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
+import { elsewhere, isAway } from "../../lib/windows";
 import { conversation, newThread, openThread } from "../conversation";
 import { loadNotebooks, notebooks, openPage } from "../notebook/pages";
 import { closePanels, setNarrowPane } from "../shell/view";
@@ -33,6 +34,9 @@ export interface Spot {
 export const [spot, setSpot] = createSignal<Spot | null>(null);
 
 function go(place: Partial<ResearchPlace>): void {
+  const { id = null } = { ...session.research, ...place };
+  const there = { kind: "research", researchId: id, noteId: null } as const;
+  if (elsewhere("research", { ...there, workspaceId: workspace()?.id })) return;
   setSession("research", place);
   setSession({ layout: "research", notebookFull: false });
   setNarrowPane("document");
@@ -104,6 +108,7 @@ export async function openResearch(id: string, then: Partial<ResearchPlace> = {}
   setSpot(null);
   chooseNone();
   go({ view: "desk", sourceId: null, beside: [], list: "sources", ...then, id });
+  if (isAway("research")) return;
   await attempt("This research could not be opened.", async () => {
     const research = await call("research_open", { workspaceId, id });
     if (workspace()?.id !== workspaceId) return;
@@ -133,7 +138,7 @@ function follow(): void {
   );
   createEffect(
     on([() => session.research.id, listed], ([id, project]) => {
-      if (!project || project !== workspace()?.id) return;
+      if (!project || project !== workspace()?.id || isAway("research")) return;
       if (!id) return void (loaded() && clearSources());
       // It was deleted, so the home is the place to be.
       if (!all.some((r) => r.id === id)) return goHome();
@@ -142,7 +147,7 @@ function follow(): void {
   );
   createEffect(() => {
     const { view, sourceId, beside } = session.research;
-    if (!loaded() || loaded() !== session.research.id) return;
+    if (!loaded() || loaded() !== session.research.id || isAway("research")) return;
     if (view === "reader" && !sourceOf(sourceId)) openStart();
     if (view !== "compare") return;
     const left = beside.filter((id) => sourceOf(id));

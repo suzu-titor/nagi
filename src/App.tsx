@@ -51,6 +51,7 @@ import {
   Greeting,
   missedPassage,
   type NotebookPaneProps,
+  reorderTabs,
   runCombo,
   runPageAction,
   Shell,
@@ -65,6 +66,8 @@ import {
 import { prepareSky } from "./features/sky";
 import { useAppearance } from "./features/themes/appearance";
 import { askedAgain, Welcome, welcoming } from "./features/welcome";
+import { useWindows } from "./features/windows/follow";
+import { goNow } from "./features/windows/leave";
 import {
   closeWorkspace,
   flushSession,
@@ -79,11 +82,12 @@ import {
   tabs,
   workspace,
 } from "./lib/app-state";
-import type { SelectionCapture } from "./lib/contracts";
+import type { SelectionCapture, SessionState } from "./lib/contracts";
 import { onFirstPicture } from "./lib/first-picture";
 import { flushAll } from "./lib/flush";
 import { call, on } from "./lib/ipc";
 import { normalizeSettings } from "./lib/settings";
+import { comeHome, extraWindows, isMain, tabsOnly } from "./lib/windows";
 import { Button, Dialog, MenuHost, showToast, ToastHost } from "./ui";
 
 /** Not needed for the first screen, so they load right after it. */
@@ -156,11 +160,24 @@ const actions: ShellActions = {
   },
   closeWorkspace: async () => {
     endYouTime();
+    await comeHome();
     await Promise.all([flushAll(), endPreview()]);
     await closeWorkspace();
     setWorkspaces(await call("workspace_list"));
   },
 };
+
+/** A tab that was pulled out leaves its group, and the ones that are pinned. */
+async function settleIn(): Promise<void> {
+  if (!tabsOnly()) return;
+  for (const { id, pinned } of tabs) if (pinned) await actions.setTabPinned(id, false);
+  if (tabs.some((t) => t.groupId)) {
+    await reorderTabs(
+      tabs.map((t) => t.id),
+      tabs.map(() => null),
+    );
+  }
+}
 
 function NotebookPane(props: NotebookPaneProps) {
   return <Show when={workspace()?.id}>{(id) => <Notebook {...props} workspaceId={id()} />}</Show>;
@@ -190,25 +207,34 @@ const realPanes: ShellPanes = {
 };
 
 /** `panes` replaces some of the real ones, for the browser-only preview of the interface. */
-export default function App(props: { panes?: Partial<ShellPanes> }) {
+export default function App(props: {
+  panes?: Partial<ShellPanes>;
+  /** What a window beside the main one starts from. */
+  begin?: { workspaceId: string; session: SessionState | null };
+}) {
   const [ready, setReady] = createSignal(false);
   /** How many pages could not be saved when the window was closing. */
   const [unsaved, setUnsaved] = createSignal(0);
-  const quit = () => void call("app_quit");
+  const quit = () => void (isMain() ? call("app_quit") : goNow());
   const saveAndQuit = async () => {
+    await comeHome().catch(() => {});
     await Promise.allSettled([flushAll(), flushSession()]);
-    const left = unsavedPages();
+    // A window that is still there has something that it could not save.
+    const left = unsavedPages() + extraWindows().length;
     if (left === 0) return quit();
     setUnsaved(left);
     await call("app_stay");
   };
   useAppearance();
   useWindowFrame();
-  useNotices(actions);
   useRequests();
-  useApps({
-    openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
-  });
+  useWindows(actions, setUnsaved);
+  if (isMain()) {
+    useNotices(actions);
+    useApps({
+      openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
+    });
+  }
   createEffect(() => {
     const theme = settings()?.theme;
     if (!theme || props.panes) return;
@@ -265,7 +291,13 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
       }
     });
     // Before the first screen, so the greeting does not flash past.
-    await attempt("Couldn't pick up where you left off", () => startUp(actions));
+    const { begin } = props;
+    await attempt("Couldn't pick up where you left off", () =>
+      begin
+        ? openWorkspace({ id: begin.workspaceId }, { follows: true, state: begin.session })
+        : startUp(actions),
+    );
+    if (begin) await attempt("Couldn't free that tab", settleIn);
     if (!workspace()) await prepareSky();
     setReady(true);
     // The window opens on this picture.
@@ -302,22 +334,22 @@ export default function App(props: { panes?: Partial<ShellPanes> }) {
       </Show>
       <Dialog
         open={unsaved() > 0}
-        title="Quit anyway?"
+        title={isMain() ? "Quit anyway?" : "Close anyway?"}
         onClose={() => setUnsaved(0)}
         footer={
           <>
             <Button kind="quiet" autofocus onClick={() => setUnsaved(0)}>
-              Keep Nagi open
+              {isMain() ? "Keep Nagi open" : "Keep it open"}
             </Button>
             <Button kind="danger" onClick={quit}>
-              Quit anyway
+              {isMain() ? "Quit anyway" : "Close anyway"}
             </Button>
           </>
         }
       >
         <p>
           {unsaved() === 1 ? "A page has" : `${unsaved()} pages have`} text that could not be saved.
-          Quitting now loses it.
+          {isMain() ? "Quitting" : "Closing"} now loses it.
         </p>
       </Dialog>
       <CaptionButtons />

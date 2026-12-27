@@ -8,6 +8,7 @@ import { previewTabId, runtime, session, tabs, workspace } from "../../lib/app-s
 import type { Handoff } from "../../lib/commands/handoffs";
 import type { Tab, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
+import { elsewhere } from "../../lib/windows";
 import { showToast } from "../../ui";
 import {
   askAbout,
@@ -116,6 +117,9 @@ export function createPageActions(shell: {
   const openHandoff = (item: Handoff) => {
     const talk = { id: item.threadId, workspaceId: item.workspaceId };
     if (item.kind === "build") return void continueIn(talk, "build", shell.actions());
+    const { researchId, workspaceId, detail } = item;
+    const there = { kind: "research", researchId, noteId: detail.noteId, workspaceId } as const;
+    if (elsewhere("research", there)) return;
     void attempt("Couldn't open the research", async () => {
       await enterProject(talk, shell.actions());
       const { openResearch } = await import("../research/place");

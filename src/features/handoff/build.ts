@@ -6,6 +6,7 @@
 import type { Handoff } from "../../lib/commands/handoffs";
 import type { ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
+import { askMain, isMain } from "../../lib/windows";
 import { emptyDraft, setNotice } from "../conversation/state";
 import { nextTurn } from "../conversation/turn";
 import { firstLine } from "../conversation/words";
@@ -32,6 +33,7 @@ The user wrote this while browsing in Nagi, and it started this build. What it r
     : text;
 
 export async function startBuild(r: Request): Promise<string> {
+  if (!isMain()) return askMain("startBuild", r);
   const { workspaceId } = r;
   const next = nextTurn([], {
     ...{ ...emptyDraft(), mode: "build", withReading: true, attachments: r.items },

@@ -1,8 +1,9 @@
-import { saveSession, session, setSession, tabs } from "../../lib/app-state";
+import { saveSession, session, setSession, tabs, workspace } from "../../lib/app-state";
 import type { Layout } from "../../lib/contracts";
+import { elsewhere, isAway, say } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { previewFrom } from "../build";
-import { type RevealProblem, setNotice, startTask } from "../conversation";
+import { type RevealProblem, setNotice, startTask, takePrepared, threadId } from "../conversation";
 import type { ShellActions } from "./types";
 import {
   type NarrowPane,
@@ -14,12 +15,17 @@ import {
   uncoverPage,
 } from "./view";
 
-/** Each layout has a conversation of its own, which comes back with it. */
-export function goToLayout(layout: Layout): void {
+/**
+ * Each layout has a conversation of its own, which comes back with it. False when another window
+ * has it, which comes to the front then, and nothing changes in this one.
+ */
+export function goToLayout(layout: Layout): boolean {
+  if (elsewhere(layout)) return false;
   // Research and Build are work, so going there ends You Time.
   setSession(layout === "browse" ? { layout } : { layout, youTime: null });
   setNarrowPane("document");
   saveSession();
+  return true;
 }
 
 /** Where the person was reading when a page last took over a narrow window. */
@@ -47,11 +53,12 @@ export async function showPage(
     await actions.newTab(url);
     return;
   }
-  if (!tabs.some((t) => t.id === tabId)) return;
+  if (!tabId) return;
+  if (!tabs.some((t) => t.id === tabId)) return say({ kind: "show-tab", id: tabId });
   const beside = !building && tabId === session.splitTabId;
   // The toolbar, and Escape in the conversation, belong to the page just shown.
   setFocusedSide(beside ? "side" : "main");
-  if (!beside && tabId !== session.activeTabId) await actions.selectTab(tabId as string);
+  if (!beside && tabId !== session.activeTabId) await actions.selectTab(tabId);
 }
 
 const onScreen = (what: string) =>
@@ -86,6 +93,11 @@ export function missedPassage(why: RevealProblem): void {
 
 /** Goes to Build with what was prepared for it and the message box ready. Nothing is sent. */
 export function goToBuild(focusComposer: () => void): void {
+  if (isAway("build")) {
+    const [items, workspaceId] = [takePrepared(), workspace()?.id];
+    elsewhere("build", { kind: "build", items, fresh: items.length > 0, workspaceId });
+    return;
+  }
   if (session.layout !== "build") goToLayout("build");
   showTalk();
   void startTask().catch(() => setNotice("The request could not be prepared. Try again."));
@@ -94,6 +106,7 @@ export function goToBuild(focusComposer: () => void): void {
 
 /** Shows a run's proposed files in Build's preview. The preview says what it shows. */
 export function previewProposal(runId: string): void {
+  if (elsewhere("build", { kind: "preview", runId, threadId: threadId() })) return;
   if (session.layout !== "build") goToLayout("build");
   openTool("preview");
   void previewFrom(runId);
