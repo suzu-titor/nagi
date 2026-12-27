@@ -291,9 +291,14 @@ pub(super) fn parse(bytes: Vec<u8>) -> Result<Value> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    #[cfg(unix)]
+    crate::job::limit_memory(&mut command, MAX_MEMORY);
     let mut child = command.spawn()?;
-    crate::job::tie(&child);
-    crate::job::limit_memory(&child, MAX_MEMORY);
+    #[cfg(windows)]
+    {
+        crate::job::tie(&child);
+        crate::job::limit_memory(&child, MAX_MEMORY);
+    }
     let (Some(mut input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(AppError::CannotRead(Unread::BadPdf));
     };

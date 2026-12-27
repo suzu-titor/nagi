@@ -39,6 +39,19 @@ reqwest = { version = "0.13", default-features = false, features = ["native-tls"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls"] }
 
+[target.'cfg(unix)'.dependencies]
+dirs = "7"
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "3.1", features = ["v2_40"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSString"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["WKContentWorld", "WKWebView", "WKFrameInfo", "WKNavigation", "block2"] }
+
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"

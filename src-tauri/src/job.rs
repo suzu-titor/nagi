@@ -1,5 +1,6 @@
 //! Ties child processes to Nagi's own lifetime. Windows ends everything in the
 //! job when its last handle closes, which happens even if Nagi is killed.
+#[cfg(windows)]
 use std::process::Child;
 
 /// Best effort: an unusual host may already forbid nested jobs, and the normal
@@ -59,10 +60,47 @@ pub fn limit_memory(child: &Child, bytes: usize) {
     }
 }
 
-#[cfg(not(windows))]
-pub fn tie(_: &Child) {}
-#[cfg(not(windows))]
-pub fn limit_memory(_: &Child, _: usize) {}
+/// Give helpers a group of their own before exec, so their descendants can be
+/// stopped together even if the original process exits first.
+#[cfg(unix)]
+pub fn group(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+}
+
+#[cfg(unix)]
+pub fn limit_memory(command: &mut std::process::Command, bytes: usize) {
+    use std::os::unix::process::CommandExt;
+    // Only async-signal-safe operations may run between fork and exec.
+    unsafe {
+        command.pre_exec(move || {
+            let cap = bytes as libc::rlim_t;
+            let limit = libc::rlimit {
+                rlim_cur: cap,
+                rlim_max: cap,
+            };
+            if libc::setrlimit(libc::RLIMIT_AS, &limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
+#[cfg(all(test, unix))]
+mod unix_tests {
+    use super::*;
+    #[test]
+    fn group_is_private_and_can_be_stopped() {
+        let mut command = std::process::Command::new("/bin/sh");
+        group(&mut command);
+        let mut child = command.args(["-c", "sleep 30 & wait"]).spawn().unwrap();
+        let pid = child.id();
+        assert_eq!(unsafe { libc::getpgid(pid as _) }, pid as i32);
+        crate::terminal::kill_tree(pid);
+        assert!(!child.wait().unwrap().success());
+    }
+}
 
 #[cfg(all(test, windows))]
 mod tests {

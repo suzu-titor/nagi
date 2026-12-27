@@ -32,6 +32,7 @@ pub struct Tree {
 
 impl Tree {
     pub fn new(child: &Child) -> Arc<Self> {
+        #[cfg(windows)]
         crate::job::tie(child);
         Arc::new(Self {
             pid: child.id(),
@@ -44,6 +45,8 @@ impl Tree {
     /// Blocks until the process itself is gone, and says whether it went well.
     pub fn wait(&self, mut child: Child) -> bool {
         let ended = child.wait();
+        #[cfg(unix)]
+        kill_tree(self.pid);
         // Windows may give the id to another program once `child` is dropped.
         self.gone.store(true, Ordering::Release);
         ended.is_ok_and(|s| s.success())

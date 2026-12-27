@@ -87,7 +87,16 @@ fn find_program(name: &str, path: Option<OsString>) -> Option<PathBuf> {
                 .iter()
                 .map(move |e| dir.join(name).with_extension(e))
         })
-        .find(|p| p.is_file())
+        .find(|p| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                p.metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            }
+            #[cfg(windows)]
+            p.is_file()
+        })
 }
 
 fn locate(provider: Provider) -> Option<PathBuf> {
@@ -98,6 +107,8 @@ fn locate(provider: Provider) -> Option<PathBuf> {
 /// session when Nagi itself was started from one.
 pub(crate) fn quiet(program: &Path) -> Command {
     let mut c = Command::new(program);
+    #[cfg(unix)]
+    crate::job::group(&mut c);
     if std::env::var_os("CLAUDECODE").is_some() {
         for (key, _) in std::env::vars_os() {
             let name = key.to_string_lossy();
@@ -224,6 +235,7 @@ fn probe(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| ProbeError::Failed)?;
+    #[cfg(windows)]
     crate::job::tie(&child);
     let pid = child.id();
     let (out_tx, out_rx) = mpsc::channel();

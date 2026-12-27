@@ -334,6 +334,8 @@ fn run_command(root: &Path, line: &str) -> Result<(Arc<Tree>, mpsc::Receiver<Str
         c.args(["-c", line]);
         c
     };
+    #[cfg(unix)]
+    crate::job::group(&mut c);
     let mut child = c
         .current_dir(plain(root))
         .env("BROWSER", "none")
