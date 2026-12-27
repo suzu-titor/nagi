@@ -23,6 +23,15 @@
 //   [simulate: delegate staying]  ... where helper beta waits for the gate "beta"
 //   [simulate: delegate in turn]  ... where neither expects the other to run
 //   [simulate: question]          (build) change nothing and end with a question
+//   [simulate: choices]           (build) ask which theme, and say what was chosen
+//   [simulate: steer]             (build) wait for a second message and repeat it
+//   [simulate: session]           (build) say the id of the conversation it keeps
+//   [simulate: die]               (build) vanish in the middle
+//   [simulate: flood]             (build) write far more than Nagi keeps
+//   [simulate: title]             give the conversation this title when asked: Simulated title
+//
+// Nagi also asks for titles and commit messages, with every tool off. Those are recorded
+// as "title" and "commit". Without the word above a title is refused, so names stay put.
 //
 // A gate is opened by creating the file "gate-<name>" beside the stop file.
 import { spawn } from "node:child_process";
@@ -72,9 +81,10 @@ function flags(known) {
   for (let i = 0; i < args.length; i += 1) {
     const kind = known[args[i]];
     if (!kind) fail(`unexpected argument ${JSON.stringify(args[i])}.`);
-    if (seen.has(args[i])) fail(`${args[i]} was given twice.`);
+    if (seen.has(args[i]) && kind !== "each") fail(`${args[i]} was given twice.`);
     const name = args[i];
     if (kind === "switch") seen.set(name, true);
+    else if (kind === "each") seen.set(name, [...(seen.get(name) ?? []), args[++i]]);
     else if (kind === "value") {
       if (i + 1 >= args.length) fail(`${name} has no value.`);
       seen.set(name, args[++i]);
@@ -150,6 +160,8 @@ if (asking) {
     "--mcp-config": "value",
     "--allowedTools": "list",
     "--append-system-prompt": "value",
+    "--replay-user-messages": "switch",
+    "--add-dir": "each",
   });
   const direct = !seen.has("--restricted");
   const { "--no-session-persistence": _, ...buildFlags } = COMMON;
@@ -169,6 +181,11 @@ if (asking) {
   if (extra.length) fail(`tools allowed without asking: ${extra.join(", ")}.`);
 }
 
+/** The real one repeats a message once it begins to read it. */
+const replay = (frame) => {
+  if (!seen.has("--replay-user-messages")) return;
+  process.stdout.write(`${JSON.stringify({ ...frame, isReplay: true })}\n`);
+};
 let prompt = "";
 process.stdin.setEncoding("utf8");
 const session = seen.get("--resume") || crypto.randomUUID();
@@ -180,15 +197,34 @@ if (asking) {
   for await (const line of input) {
     const frame = JSON.parse(line);
     if (frame.type !== "user") fail("Expected a user frame");
+    replay(frame);
     prompt = frame.message.content;
+    const pictures = Array.isArray(prompt) ? prompt.filter((b) => b.type === "image").length : 0;
     if (Array.isArray(prompt)) prompt = prompt.map((block) => block.text ?? block.type).join("\n");
-    record({ event: "session", session, resume: seen.has("--resume") });
+    const folders = seen.get("--add-dir") ?? [];
+    record({ event: "session", session, resume: seen.has("--resume"), pictures, folders });
     await turn();
     if (process.exitCode) break;
+    process.stdout.write('{"type":"command_lifecycle","state":"completed"}\n');
   }
 }
 
+/** A few words for Nagi itself, not for a conversation. */
+function short(kind) {
+  record({ event: kind, args, prompt });
+  const out = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+  const text = kind === "commit" ? "Say when the ferry leaves" : "Simulated title";
+  const given = kind === "commit" || prompt.includes("[simulate: title]");
+  out({ type: "system", subtype: "init", tools: [], mcp_servers: [] });
+  const event = { type: "content_block_delta", delta: { type: "text_delta", text } };
+  if (given) out({ type: "stream_event", event });
+  out({ type: "result", subtype: "success", is_error: !given, result: given ? text : "no title" });
+}
+
 async function turn() {
+  const rules = seen.get("--system-prompt") ?? "";
+  if (rules.startsWith("You name conversations")) return short("title");
+  if (rules.startsWith("You write commit messages")) return short("commit");
   const files = asking ? readdirSync(".") : null;
   record({
     event: "run",
@@ -494,11 +530,14 @@ async function turn() {
     if (wants("die")) process.exit(3);
     if (wants("flood")) {
       for (let i = 0; i < 10; i++) delta("x".repeat(550000));
+      record({ event: "flooded" });
       return;
     }
     if (wants("steer")) {
-      const steering = await input.next();
-      say(JSON.parse(steering.value).message.content);
+      record({ event: "waiting" });
+      const steering = JSON.parse((await input.next()).value);
+      replay(steering);
+      say(steering.message.content);
       finish("done");
       return;
     }

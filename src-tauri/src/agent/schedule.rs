@@ -425,6 +425,10 @@ impl Agents {
     pub(super) fn pool(&self) -> &super::session::Pool {
         &self.0.pool
     }
+    /// Before a folder of this project goes away.
+    pub fn free_folders(&self, workspace: &str) {
+        self.pool().free(workspace);
+    }
     pub(super) fn listen(&self, id: &str, to: Option<super::session::Steering>) {
         if let Some(live) = self.lock().runs.get_mut(id) {
             live.steer = to;

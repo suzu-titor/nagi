@@ -16,11 +16,7 @@ use crate::{
 };
 use rusqlite::params;
 use serde_json::Value;
-use std::{
-    fs,
-    sync::{LazyLock, Mutex},
-    thread::JoinHandle,
-};
+use std::{fs, sync::LazyLock, thread::JoinHandle};
 
 mod acp;
 mod asking;

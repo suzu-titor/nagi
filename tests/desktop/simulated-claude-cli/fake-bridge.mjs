@@ -32,7 +32,8 @@ function helper(task) {
     env: { ...process.env, FAKE_ROLE: "helper", FAKE_HOLD: "1" },
     stdio: ["pipe", "ignore", "inherit"],
   });
-  child.stdin.end(task);
+  const frame = { type: "user", uuid: "first", message: { role: "user", content: task } };
+  child.stdin.end(`${JSON.stringify(frame)}\n`);
   return { cwd, done: new Promise((done) => child.once("exit", done)) };
 }
 

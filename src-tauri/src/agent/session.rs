@@ -293,6 +293,12 @@ pub(super) struct Session {
     workspace: String,
     stamp: String,
 }
+fn works(line: &str) -> bool {
+    let frame: Value = serde_json::from_str(line).unwrap_or_default();
+    let kind = frame["type"].as_str().unwrap_or_default();
+    matches!(kind, "stream_event" | "assistant" | "user" | "result")
+}
+
 impl Session {
     pub fn new(pipe: Pipe, key: String, workspace: &str, native: &str) -> Self {
         Self {
@@ -305,12 +311,13 @@ impl Session {
         }
     }
 
-    /// Whether it can take another message. Claude Code says nothing between two turns, so
-    /// words of its own mean that it went on by itself. The others also send news then.
+    /// Whether it can take another message. All of them send some news between two turns. If
+    /// Claude Code speaks or works, it went on by itself, and its words belong to no turn.
     fn rests(&self) -> bool {
         loop {
             match self.pipe.output.try_recv() {
                 Ok(Ok(_)) if self.bridge.is_none() => {}
+                Ok(Ok(line)) if !works(&line) => {}
                 Ok(_) | Err(mpsc::TryRecvError::Disconnected) => return false,
                 Err(mpsc::TryRecvError::Empty) => return !self.pipe.tree.ended(),
             }
@@ -325,6 +332,31 @@ impl Pool {
             .lock()
             .unwrap()
             .retain(|_, s| workspace.is_some_and(|w| w != s.workspace))
+    }
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+    /// Ends the resting processes of a project and waits until they have let go of its folders.
+    pub fn free(&self, workspace: &str) {
+        let mut pool = self.0.lock().unwrap();
+        let ids: Vec<String> = pool
+            .iter()
+            .filter(|(_, s)| s.workspace == workspace)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let trees: Vec<_> = ids
+            .iter()
+            .filter_map(|id| pool.remove(id))
+            .map(|s| s.pipe.tree.clone())
+            .collect();
+        drop(pool);
+        for _ in 0..100 {
+            if trees.iter().all(|t| t.ended()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
     pub fn forget(&self, id: &str) {
         self.0.lock().unwrap().remove(id);
@@ -621,7 +653,9 @@ pub(super) fn claude(
         problem = Some(limit_reached(core, req.provider.name(), ends));
     }
     timeline.finish(core, id, problem.is_some());
+    // A resting process holds on to its folder, and a copy goes once it is decided on.
     if problem.is_none()
+        && !isolated
         && !session.native.is_empty()
         && req.place.parent_thread_id.is_none()
         && !core.agents.stopping(id)

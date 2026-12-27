@@ -45,7 +45,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{mpsc, Mutex},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, State};
@@ -304,20 +304,16 @@ fn probe(
 #[tauri::command(async)]
 pub fn agent_providers() -> Vec<ProviderInfo> {
     let check = |p: Provider| {
-        let info = |version, reason: Option<String>| {
-            let (reading_reason, models) = match p {
-                Provider::Claude => (reason.clone(), ask::claude_models()),
-                Provider::Codex if reason.is_none() => {
-                    (Some(ask::CODEX_READING_REASON.into()), codex_models())
-                }
-                Provider::Codex => (Some(ask::CODEX_READING_REASON.into()), Vec::new()),
-                Provider::Gemini if reason.is_none() => {
-                    (Some(ask::GEMINI_READING_REASON.into()), gemini_models())
-                }
-                Provider::Gemini => (Some(ask::GEMINI_READING_REASON.into()), Vec::new()),
-                // Its own list, so that only models of this account are offered.
-                Provider::Grok if reason.is_none() => (None, grok_models()),
-                Provider::Grok => (reason.clone(), Vec::new()),
+        let info = |version: Option<String>, reason: Option<String>| {
+            let models = match (locate(p), &version) {
+                (Some(program), Some(version)) => models_of(p, &program, version),
+                _ if p == Provider::Claude => ask::claude_models(),
+                _ => Vec::new(),
+            };
+            let reading_reason = match p {
+                Provider::Claude | Provider::Grok => reason.clone(),
+                Provider::Codex => Some(ask::CODEX_READING_REASON.into()),
+                Provider::Gemini => Some(ask::GEMINI_READING_REASON.into()),
             };
             ProviderInfo {
                 id: p.id(),
@@ -357,29 +353,42 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
     found
 }
 
-fn grok_models() -> Vec<ModelInfo> {
-    locate(Provider::Grok)
-        .and_then(|program| probe(&program, &["models"], PROBE_TIMEOUT).ok())
-        .map(|said| ask::grok_models(&said))
-        .unwrap_or_default()
-}
-
-/// Codex's own list for this account, or the one that came with it.
-fn codex_models() -> Vec<ModelInfo> {
-    let list = |about: &[&str]| {
-        let said = probe(&locate(Provider::Codex)?, about, PROBE_TIMEOUT).ok()?;
-        Some(ask::codex_models(&said)).filter(|m| !m.is_empty())
+/// The models a provider's own program lists. That can take it seconds, so a list is read once
+/// for each version. One that could not be read is asked for again the next time.
+fn models_of(provider: Provider, program: &Path, version: &str) -> Vec<ModelInfo> {
+    static KNOWN: Mutex<Vec<(String, Vec<ModelInfo>)>> = Mutex::new(Vec::new());
+    let key = format!("{} {version}", provider.id());
+    let known = |all: &[(String, Vec<ModelInfo>)]| {
+        let found = all.iter().find(|(k, _)| *k == key)?;
+        Some(found.1.clone())
     };
-    list(&["debug", "models"])
-        .or_else(|| list(&["debug", "models", "--bundled"]))
-        .unwrap_or_default()
-}
-
-fn gemini_models() -> Vec<ModelInfo> {
-    locate(Provider::Gemini)
-        .and_then(|program| probe(&program, &["models"], PROBE_TIMEOUT).ok())
-        .map(|said| ask::gemini_models(&said))
-        .unwrap_or_default()
+    if let Some(found) = known(&KNOWN.lock().unwrap()) {
+        return found;
+    }
+    let ask = |about: &[&str], read: fn(&str) -> Vec<ModelInfo>| {
+        let said = probe(program, about, PROBE_TIMEOUT).unwrap_or_default();
+        read(&said)
+    };
+    let found = match provider {
+        Provider::Claude => return ask::claude_models(),
+        Provider::Grok => ask(&["models"], ask::grok_models),
+        Provider::Gemini => ask(&["models"], ask::gemini_models),
+        Provider::Codex => std::thread::scope(|s| {
+            // The list for this account, or else the one that came with the program.
+            let own = s.spawn(|| ask(&["debug", "models"], ask::codex_models));
+            let bundled = ask(&["debug", "models", "--bundled"], ask::codex_models);
+            let own = own.join().unwrap_or_default();
+            if own.is_empty() {
+                bundled
+            } else {
+                own
+            }
+        }),
+    };
+    if !found.is_empty() {
+        KNOWN.lock().unwrap().push((key, found.clone()));
+    }
+    found
 }
 
 /// Listed so that nobody wonders where it is. Nagi never starts it.

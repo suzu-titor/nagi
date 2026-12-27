@@ -22,6 +22,8 @@ fn reuses_the_process_and_resumes_only_the_selected_history() {
         SESSION,
         &says("hi"),
         DONE,
+        // The real one says this once the turn is over.
+        r#"echo {"type":"command_lifecycle","state":"completed"}"#,
         "goto again",
     ]);
     let send = |earlier: &[&str]| {
@@ -66,4 +68,31 @@ fn steering_goes_only_to_a_running_turn() {
     assert_eq!(w.ended(&id).0, "done");
     assert!(read(sent).contains("Change direction"));
     assert!(session::steer(&w.store, &w.agents, &id, "late", &[]).is_err());
+}
+
+#[test]
+fn nothing_rests_in_a_folder_that_goes_away() {
+    let w = World::new();
+    let cli = w.script(&[
+        ":again",
+        "set /p line= || exit /b 1",
+        SESSION,
+        DONE,
+        "goto again",
+    ]);
+    // In a copy the process ends with its turn, so the copy can be removed.
+    let t = w.thread();
+    let id = start_build(&w.core, w.build(&t, Provider::Claude, cli.clone())).unwrap();
+    assert_eq!(w.ended(&id), ("done".into(), None, "none".into()));
+    eventually("the copy goes", || {
+        !w.store.1.join("runs").join(&id).exists()
+    });
+
+    let t = w.thread();
+    let id = start_build(&w.core, request(&w, &t, &cli, &[])).unwrap();
+    assert_eq!(w.ended(&id).0, "done");
+    let key = threads::get_thread(&w.store, &t).unwrap().workspace_id;
+    eventually("it rests", || w.agents.pool().len() == 1);
+    w.agents.free_folders(&key);
+    assert_eq!(w.agents.pool().len(), 0);
 }

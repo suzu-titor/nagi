@@ -342,7 +342,13 @@ pub fn worktree_list(store: State<'_, Store>, workspace_id: String) -> Result<Ve
 }
 
 #[tauri::command(async)]
-pub fn worktree_remove(store: State<'_, Store>, workspace_id: String, path: String) -> Result<()> {
+pub fn worktree_remove(
+    store: State<'_, Store>,
+    agents: State<'_, crate::agent::Agents>,
+    workspace_id: String,
+    path: String,
+) -> Result<()> {
+    agents.free_folders(&workspace_id);
     remove(&store, &workspace_id, &path)
 }
 
