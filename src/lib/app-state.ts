@@ -1,8 +1,17 @@
 import { batch, createSignal } from "solid-js";
-import { createStore, reconcile, unwrap } from "solid-js/store";
-import type { SessionState, Settings, Tab, TabGroup, TabRuntime, Workspace } from "./contracts";
+import { createStore, produce, reconcile, unwrap } from "solid-js/store";
+import type {
+  Layout,
+  SessionState,
+  Settings,
+  Tab,
+  TabGroup,
+  TabRuntime,
+  Workspace,
+} from "./contracts";
 import { call } from "./ipc";
-import { defaultSession, normalizeSession } from "./session";
+import { defaultSession, normalizeSession, partOf } from "./session";
+import { isAway, modesHere, ownWindow } from "./windows";
 
 const SAVE_DELAY = 400;
 
@@ -67,13 +76,39 @@ function change(work: () => Promise<void>): Promise<void> {
   return done;
 }
 
-export function openWorkspace(target: Workspace): Promise<void> {
+/** A saved session as this window can show it: only its own modes, and only tabs that it has. */
+function suited(state: SessionState, own: readonly Tab[]): SessionState {
+  if (isAway(state.layout)) {
+    state.layout = modesHere()[0] ?? "browse";
+    state.youTime = null;
+  }
+  if (ownWindow() || isAway("browse")) {
+    const has = (id: string | null) => own.some((t) => t.id === id);
+    if (!has(state.splitTabId)) state.splitTabId = null;
+    if (!has(state.activeTabId)) state.activeTabId = latestOf(own);
+  }
+  return state;
+}
+const latestOf = (all: readonly Tab[]) =>
+  [...all].sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0]?.id ?? null;
+
+/**
+ * Opens a project. `follows` is for a window that goes along with another one, and `state` is
+ * what a new window starts from instead of what was saved.
+ */
+export function openWorkspace(
+  target: Pick<Workspace, "id">,
+  { follows, state }: { follows?: boolean; state?: SessionState | null } = {},
+): Promise<void> {
   return change(async () => {
     if (workspace()) {
       await flushSession();
       await call("browser_hide_all");
     }
-    const touched = await call("workspace_touch", { id: target.id });
+    const touched = await call("workspace_touch", {
+      id: target.id,
+      ...(follows ? { follows } : {}),
+    });
     const [saved, savedTabs, savedGroups] = await Promise.all([
       call("session_load", { workspaceId: target.id }),
       call("tab_list", { workspaceId: target.id }),
@@ -83,10 +118,63 @@ export function openWorkspace(target: Workspace): Promise<void> {
       setTabGroups(reconcile(savedGroups ?? []));
       setTabs(reconcile(savedTabs));
       setRuntime(reconcile({}));
-      setSession(reconcile(normalizeSession(saved)));
+      setSession(reconcile(suited(normalizeSession(state ?? saved), savedTabs)));
       setWorkspace(touched);
     });
+    if (ownWindow()) await syncTabs();
   });
+}
+
+/** Has exactly the tabs that are in this window, after some have come or gone. */
+export async function syncTabs(): Promise<void> {
+  const here = workspace();
+  if (!here) return;
+  const [mine, groups, pages] = await Promise.all([
+    call("tab_list", { workspaceId: here.id }),
+    call("tab_group_list", { workspaceId: here.id }),
+    call("window_pages"),
+  ]);
+  if (workspace()?.id !== here.id) return;
+  batch(() => {
+    const before = tabs.map((t) => t.id);
+    setTabGroups(reconcile(groups ?? []));
+    setTabs(reconcile(mine));
+    const has = (id: string | null) => mine.some((t) => t.id === id);
+    const known = (id: string) => has(id) || id === previewTabId();
+    // One that is not here any more is another window's to tell of.
+    setRuntime(
+      produce((all) => {
+        for (const id of Object.keys(all)) if (!known(id)) Reflect.deleteProperty(all, id);
+      }),
+    );
+    for (const page of pages) if (known(page.id)) setRuntime(page.id, reconcile(page));
+    const next = { active: session.activeTabId, split: session.splitTabId };
+    if (!has(next.split)) next.split = null;
+    if (!has(next.active)) {
+      // As after closing it: the one beside it, or else its neighbour in the list.
+      const at = before.indexOf(next.active ?? "");
+      const near = [...before.slice(at + 1), ...before.slice(0, Math.max(0, at)).reverse()];
+      next.active = next.split ?? near.find((id) => has(id)) ?? latestOf(mine);
+      next.split = null;
+    }
+    if (next.active === session.activeTabId && next.split === session.splitTabId) return;
+    setSession({ activeTabId: next.active, splitTabId: next.split });
+    saveSession();
+  });
+}
+
+/** Takes a mode in again that another window had, as that window has saved it. */
+export async function takeBack(mode: Layout): Promise<void> {
+  const here = workspace();
+  if (!here) return;
+  // What waits to be saved knows this mode only as it was when it left.
+  clearTimeout(timer);
+  pending = null;
+  await writing.catch(() => {});
+  const saved = await call("session_load", { workspaceId: here.id });
+  if (workspace()?.id !== here.id || isAway(mode)) return;
+  setSession(partOf(mode, normalizeSession(saved), unwrap(session)));
+  saveSession();
 }
 
 export function closeWorkspace(): Promise<void> {

@@ -14,7 +14,6 @@ import {
   loadNotebooks,
   nameOf,
   notebooks,
-  openPage,
   saveProblem,
   saveStatus,
   withLatest,
@@ -61,7 +60,10 @@ export async function saveToNotebook(request: SaveRequest): Promise<boolean> {
 const SHOWN_PAGES = 6;
 const NEW_BOOK = "new-notebook";
 
-function Choose(props: { asking: Asking; onShow?: () => void }) {
+function Choose(props: {
+  asking: Asking;
+  onShow?: (at: { notebookId: string; noteId: string }) => void;
+}) {
   const form = createUniqueId();
   const openNow = () => props.asking.pages.find((p) => p.id === session.openNoteId);
   const caret = () => editorLink()?.hasCaret(openNow()?.id ?? "") ?? false;
@@ -154,8 +156,8 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
           action: {
             label: "Show",
             run: () => {
-              openPage(note.notebookId, note.id);
-              props.onShow?.();
+              const { notebookId, id: noteId } = note;
+              props.onShow?.({ notebookId, noteId });
             },
           },
         },
@@ -281,8 +283,10 @@ function Choose(props: { asking: Asking; onShow?: () => void }) {
   );
 }
 
-/** Mounted once by the app. `onShow` brings the notebook into view. */
-export function SaveToNotebook(props: { onShow?: () => void }) {
+/** Mounted once by the app. `onShow` brings a page into view. */
+export function SaveToNotebook(props: {
+  onShow?: (at: { notebookId: string; noteId: string }) => void;
+}) {
   return (
     <Show when={asking()} keyed>
       {(now) => <Choose asking={now} onShow={props.onShow} />}

@@ -1,0 +1,74 @@
+/* Browse, Research and Build, and how they come off their switch and go back on it. */
+.wn-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wn-switch .ui-segmented {
+  flex: 1;
+  min-width: 0;
+}
+.wn-switch .ui-segmented button {
+  touch-action: none;
+  transition:
+    color var(--t-hover) var(--ease),
+    background var(--t-hover) var(--ease),
+    scale 320ms var(--ease),
+    opacity var(--t-tab) var(--ease);
+}
+/* It gives a little under the finger, as something that can be lifted does. */
+.wn-switch .ui-segmented [data-state="held"] {
+  scale: 0.93;
+}
+.wn-switch .ui-segmented [data-state="lifted"] {
+  opacity: 0;
+  transition-duration: 0ms;
+}
+/* Its place stays, open, for as long as it is in a window of its own. */
+.wn-switch .ui-segmented [data-state="away"] {
+  opacity: 0.62;
+  outline: 1px dashed var(--float-line);
+  outline-offset: -3px;
+}
+.wn-switch .ui-segmented [data-state="away"]:hover,
+.wn-switch .ui-segmented [data-state="away"]:focus-visible {
+  opacity: 1;
+}
+.wn-switch .ui-segmented [data-state="away"]:focus-visible {
+  outline: 2px solid var(--float-focus);
+}
+.wn-switch[data-coming] .ui-segmented {
+  outline: 2px solid var(--float-focus);
+  outline-offset: 2px;
+}
+
+/* A tab that has left with the pointer, and the place where one from another window goes in. */
+.sb-list .sb-row[data-carried] {
+  opacity: 0.32;
+}
+.sb-list[data-coming] > li {
+  transition: transform var(--t-tab) var(--ease);
+}
+.sh-strip[data-coming],
+.sb-list[data-coming] {
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+/* A window of tabs has nothing under its strip but the page. */
+.sh[data-tabs-only] .sh-toolbar {
+  --side: calc(var(--caption-room) + 100px + var(--more) + var(--keeper));
+}
+@media (width < 620px) {
+  .sh[data-tabs-only] .sh-toolbar {
+    grid-template-columns: auto minmax(90px, 1fr) auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wn-switch .ui-segmented [data-state="held"] {
+    scale: none;
+  }
+}
+[data-motion="less"] .wn-switch .ui-segmented [data-state="held"] {
+  scale: none;
+}

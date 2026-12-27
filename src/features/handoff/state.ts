@@ -2,6 +2,7 @@
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
 import type { Handoff, HandoffDetail } from "../../lib/commands/handoffs";
 import { call } from "../../lib/ipc";
+import { isMain, say } from "../../lib/windows";
 
 export const [handoffs, setHandoffs] = createStore<Handoff[]>([]);
 export const handoffOf = (id: string) => handoffs.find((h) => h.id === id);
@@ -18,6 +19,8 @@ export async function loadHandoffs(): Promise<void> {
   const newer = handoffs.filter((h) => !list.some((l) => l.id === h.id)).map((h) => unwrap(h));
   const cut = list.filter((h) => h.state === "working" && !handoffOf(h.id));
   setHandoffs(reconcile([...list, ...structuredClone(newer)], { key: "id" }));
+  // The main window works on them all, and tells the others how far each is.
+  if (!isMain()) return;
   // The window was loaded again. A build went on without it, and a research could not.
   for (const { id, kind } of cut) {
     if (kind === "build") void import("./build").then((b) => b.follow(id));
@@ -35,9 +38,16 @@ export function save(id: string): Promise<void> {
   const item = handoffOf(id);
   if (!item) return Promise.resolve();
   const now = structuredClone(unwrap(item));
+  say({ kind: "handoff", item: now });
   const work = saving.catch(() => {}).then(() => call("handoff_save", { item: now }));
   saving = work;
   return work.then(() => {});
+}
+
+/** The main window has told how far one is. */
+export function toldOf(item: Handoff): void {
+  const at = handoffs.findIndex((h) => h.id === item.id);
+  setHandoffs(at < 0 ? handoffs.length : at, reconcile(item));
 }
 
 export async function addHandoff(item: Handoff): Promise<void> {

@@ -1,13 +1,10 @@
 //! New versions of Nagi. The list of releases on GitHub is asked for one small file that names
 //! the newest. An installer is only run if it carries the signature of Nagi's own key, for the
 //! version it claims to be, and only when the person says so.
-use crate::{
-    error::{AppError, Result},
-    UI_WEBVIEW,
-};
+use crate::error::{AppError, Result};
 use serde::Serialize;
 use std::sync::{mpsc, Mutex, MutexGuard};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 /// Notes are shown as plain text, and need no more room than this.
@@ -152,7 +149,7 @@ pub async fn update_fetch(app: AppHandle, updates: State<'_, Updates>) -> Result
                 let percent = total.map_or(0, |t| got * 100 / t.max(1));
                 if percent > told {
                     told = percent;
-                    let _ = app.emit_to(UI_WEBVIEW, "update:progress", percent.min(100));
+                    crate::windowing::tell(&app, "update:progress", percent.min(100));
                 }
             },
             || {},

@@ -7,6 +7,7 @@ import { runtime, saveSession, session, setSession, tabs, workspace } from "../.
 import type { NewSource, Research, ResearchSource } from "../../lib/commands/research";
 import type { Note, PageCapture } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
+import { elsewhere } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { newTab, selectTab } from "../browser/tab-actions";
 import { samePage } from "../conversation";
@@ -201,6 +202,7 @@ export async function addNote(note: Note): Promise<boolean> {
 
 /** Brings a page into view, in its own tab when it is open. Returns the tab. */
 export async function openLive(url: string): Promise<string | null> {
+  if (elsewhere("research", { kind: "page", url })) return null;
   if (session.layout === "build") setSession("layout", "research");
   uncoverPage();
   setNarrowPane("document");

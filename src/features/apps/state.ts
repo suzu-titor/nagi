@@ -6,13 +6,18 @@ import type { AppEntry, AppState } from "../../lib/commands/apps";
 import type { PermissionRequest } from "../../lib/commands/system";
 import { call, on } from "../../lib/ipc";
 import { APPS, type Apps, type SideApp } from "../../lib/prefs/apps";
+import { isMain } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { saveSection } from "../shell/data";
 import { GUTTER } from "../shell/panels";
 import { bindShortcuts, keysOf, runCombo, shortcutFor } from "../shell/shortcuts";
 import { canAdd, moved, panelFit, RAIL, saysUnread } from "./model";
 
-export const apps = (): Apps => settings()?.apps ?? APPS;
+/** Apps live in the main window. The others have no rail for them. */
+export const apps = (): Apps => {
+  const all = settings()?.apps ?? APPS;
+  return isMain() ? all : { ...all, shown: false };
+};
 export const appById = (id: string | null) => apps().items.find((app) => app.id === id);
 export const saveApps = (patch: Partial<Apps>) => saveSection("apps", patch);
 

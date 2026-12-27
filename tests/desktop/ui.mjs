@@ -225,10 +225,15 @@ export function screen(run) {
     },
     address: () => page().locator("#nagi-address"),
     async go(url) {
+      // A page that is there already loads again, and what was there before is not it.
+      for (const p of await run.app.pagesNow()) {
+        if (p.url() === url) await p.evaluate(() => (window.before = true)).catch(() => {});
+      }
       await self.address().fill(url);
       // In the field itself: a new conversation may take the keyboard a moment later.
       await self.address().press("Enter");
-      const web = await run.app.page((p) => p.url() === url, url);
+      const fresh = (p) => p.evaluate(() => !window.before).catch(() => false);
+      const web = await run.app.page(async (p) => p.url() === url && (await fresh(p)), url);
       await web.waitForLoadState();
       return web;
     },

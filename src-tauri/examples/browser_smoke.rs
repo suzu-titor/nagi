@@ -1,6 +1,6 @@
 //! Offline WebView2 integration check. The synthetic hostname is mapped to
 //! the loopback server only in this process's disposable WebView2 environment.
-use nagi_lib::{browser::*, store::Store, workspace::*};
+use nagi_lib::{browser::*, store::Store, terminal::Terminals, workspace::*};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -121,9 +121,17 @@ fn run(
     port: u16,
     events: Arc<Mutex<HashMap<String, Value>>>,
 ) -> nagi_lib::error::Result<bool> {
+    let window = app.get_window("main").expect("its window");
     let store = app.state::<Store>();
     let workspace = workspace_open_folder(store.clone(), store.1.to_string_lossy().into_owned())?;
-    workspace_touch(app.clone(), store.clone(), workspace.id.clone())?;
+    workspace_touch(
+        app.clone(),
+        window.clone(),
+        store.clone(),
+        app.state::<Terminals>(),
+        workspace.id.clone(),
+        None,
+    )?;
     let mut probes = serde_json::Map::new();
     let mut checks = serde_json::Map::new();
     let mut put = |name: &str, ok: bool| {
@@ -138,11 +146,18 @@ fn run(
     };
     for (origin, host) in [("loopback", "127.0.0.1"), ("remote", "nagi-smoke.invalid")] {
         let url = format!("http://{host}:{port}/?token=private#fragment");
-        let t = tab_create(store.clone(), workspace.id.clone(), url.clone(), None)?;
+        let t = tab_create(
+            app.clone(),
+            window.clone(),
+            store.clone(),
+            workspace.id.clone(),
+            url.clone(),
+            None,
+        )?;
         let id = t.id;
         let label = format!("tab-{id}");
         put(&format!("{origin}_lazy"), app.get_webview(&label).is_none());
-        browser_show(app.clone(), id.clone(), bounds)?;
+        browser_show(app.clone(), window.clone(), id.clone(), bounds)?;
         let w = app.get_webview(&label).unwrap();
         let loaded = wait(
             &w,
@@ -180,6 +195,7 @@ fn run(
         for width in 400..420 {
             browser_set_bounds(
                 app.clone(),
+                window.clone(),
                 id.clone(),
                 Bounds {
                     width: width as f64,
@@ -201,35 +217,36 @@ fn run(
             sel["text"] == "Sample passage"
                 && sel["source"]["url"] == format!("http://{host}:{port}/"),
         );
+        // What a page makes of its own functions is nothing to the reader.
         eval(
             &w,
             "window.getSelection=()=>({toString:()=> 'a'.repeat(50000)});true",
         );
         let sel = browser_capture_selection(app.clone(), id.clone())?.unwrap_or(Value::Null);
         put(
-            &format!("{origin}_cap"),
-            sel["text"].as_str().is_some_and(|s| s.len() == 20000) && sel["truncated"] == true,
-        );
-        eval(
-            &w,
-            "window.getSelection=()=>({toString:()=>({text:'odd'})});true",
-        );
-        put(
-            &format!("{origin}_odd"),
-            browser_capture_selection(app.clone(), id.clone())?.is_none(),
+            &format!("{origin}_selection_not_faked"),
+            sel["text"] == "Sample passage",
         );
         put(
             &format!("{origin}_png"),
             browser_snapshot(app.clone(), id.clone())?
                 .is_some_and(|s| s.starts_with("data:image/png;base64,iVBOR")),
         );
-        browser_hide_all(app.clone())?;
+        browser_hide_all(app.clone(), window.clone())?;
         put(
             &format!("{origin}_hidden"),
-            wait(&w, "document.hidden") && browser_show(app.clone(), id.clone(), bounds).is_err(),
+            wait(&w, "document.hidden")
+                && browser_show(app.clone(), window.clone(), id.clone(), bounds).is_err(),
         );
-        workspace_touch(app.clone(), store.clone(), workspace.id.clone())?;
-        browser_show(app.clone(), id.clone(), bounds)?;
+        workspace_touch(
+            app.clone(),
+            window.clone(),
+            store.clone(),
+            app.state::<Terminals>(),
+            workspace.id.clone(),
+            None,
+        )?;
+        browser_show(app.clone(), window.clone(), id.clone(), bounds)?;
         put(&format!("{origin}_restored"), wait(&w, "!document.hidden"));
         let has_favicon = (0..50).any(|_| {
             if events
@@ -262,29 +279,42 @@ fn run(
         tab_close(app.clone(), store.clone(), id.clone())?;
         put(
             &format!("{origin}_closed"),
-            browser_show(app.clone(), id.clone(), bounds).is_err(),
+            browser_show(app.clone(), window.clone(), id.clone(), bounds).is_err(),
         );
         put(
             &format!("{origin}_reopened"),
-            tab_reopen(app.clone(), store.clone(), workspace.id.clone(), None)?
-                .is_some_and(|t| t.id == id),
+            tab_reopen(
+                app.clone(),
+                window.clone(),
+                store.clone(),
+                workspace.id.clone(),
+                None,
+            )?
+            .is_some_and(|t| t.id == id),
         );
     }
     // Exercise sleep -> discard at 2x threshold -> recreate with scroll restored.
     std::env::set_var("NAGI_SUSPEND_AFTER_SECONDS", "1");
     start(app.clone());
     let tall_url = format!("http://127.0.0.1:{port}/tall");
-    let discard_tab = tab_create(store.clone(), workspace.id.clone(), tall_url, None)?;
+    let discard_tab = tab_create(
+        app.clone(),
+        window.clone(),
+        store.clone(),
+        workspace.id.clone(),
+        tall_url,
+        None,
+    )?;
     let did = discard_tab.id;
     let dlabel = format!("tab-{did}");
-    browser_show(app.clone(), did.clone(), bounds)?;
+    browser_show(app.clone(), window.clone(), did.clone(), bounds)?;
     let dw = app.get_webview(&dlabel).unwrap();
     let tall_loaded = wait(
         &dw,
         "document.title==='Tall page' && document.readyState==='complete'",
     );
     eval(&dw, "window.scrollTo(0, 250); window.scrollY");
-    browser_hide(app.clone(), did.clone())?;
+    browser_hide(app.clone(), window.clone(), did.clone())?;
     let discarded = tall_loaded
         && (0..100).any(|_| {
             if app.get_webview(&dlabel).is_none()
@@ -300,7 +330,7 @@ fn run(
             false
         });
     put("discarded", discarded);
-    browser_show(app.clone(), did.clone(), bounds)?;
+    browser_show(app.clone(), window.clone(), did.clone(), bounds)?;
     let dw2 = app.get_webview(&dlabel).unwrap();
     let restored = wait(
         &dw2,
@@ -343,6 +373,8 @@ fn main() {
     tauri::Builder::default()
         .manage(store)
         .manage(Browser::default())
+        .manage(Terminals::default())
+        .manage(nagi_lib::passwords::Passwords::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             if invoke.message.webview_ref().label() != nagi_lib::UI_WEBVIEW {

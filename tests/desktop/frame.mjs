@@ -353,7 +353,7 @@ test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, asy
   await t.test("with the sidebar on the right, the corners move with the page", async () => {
     await corners(first, 4, "the corners");
     const before = (await page(first)).left;
-    await choose(pick("Sidebar", "On the right"));
+    await choose(pick("Tabs", "On the right"));
     await until(async () => {
       const { left } = await page(first);
       const [corner] = first.info().corners;
@@ -370,15 +370,23 @@ test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, asy
     await until(async () => (await page(first)).top > before, "the page to make room");
     await sleep(600);
     near((await corners(first, 4, "the corners"))[0][1], (await page(first)).top);
-    // The strip drags the window where no tab is.
+    // Where no tab is, the strip has the interface's menu, so it isn't Windows' title bar. It
+    // still maximizes the window as that would.
     const strip = await ui.locator('[data-region="tabs"]').boundingBox();
     const at = [(strip.x + strip.width - 12) * first.dpr, (strip.y + 16) * first.dpr];
-    assert.deepEqual(first.hits([at]), [HT.caption]);
     await first.app.screenshot(join(output, "tabs-top.png"));
+    assert.deepEqual(first.hits([at]), [HT.client]);
+    const empty = [strip.x + strip.width - 12, strip.y + 16];
+    await ui.mouse.dblclick(...empty);
+    await until(() => first.info().maximized, "the window to be maximized");
+    await ui.mouse.dblclick(...empty);
+    await until(() => !first.info().maximized, "the window to be as it was");
   });
 
   await t.test("a compact sidebar comes out over the page, which is put away", async () => {
-    await choose((dialog) => dialog.getByRole("switch", { name: "Compact mode" }).click());
+    await choose((dialog) =>
+      dialog.getByRole("switch", { name: /^Hide sidebar automatically/ }).click(),
+    );
     await until(async () => (await ui.locator("#nagi-rail").count()) === 0, "the sidebar to go");
     await corners(first, 4, "the page to take its room");
     await ui.getByRole("button", { name: "Show sidebar" }).click();

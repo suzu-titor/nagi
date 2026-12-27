@@ -4,6 +4,7 @@ import { saveSession, session, setSession, workspace } from "../../lib/app-state
 import type { ContextAttachment, Thread, Workspace } from "../../lib/contracts";
 import { flushAll } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
+import { elsewhere, isAway } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { focusComposer, openThread, prepareBuild, threadId } from "../conversation";
 import { goToBuild, goToLayout } from "./navigate";
@@ -60,7 +61,10 @@ export async function moveTo(
   const did = move.copy ? "copied" : "moved";
   try {
     await actions.openWorkspace(target);
-    if (move.build) goToLayout("build");
+    const task = { kind: "conversation", mode: "build", threadId: went?.id ?? null } as const;
+    const there = move.build && !items.length && elsewhere("build", task);
+    if (there) return void showToast(`${move.copy ? "Copied" : "Moved"} to ${target.name}`);
+    if (move.build && !isAway("build")) goToLayout("build");
     if (went && !items.length) await openThread(went.id);
   } catch {
     throw new AppError(

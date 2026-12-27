@@ -8,11 +8,13 @@ import { settings } from "../../lib/app-state";
 import type { AgentEvent, OpenQuestion } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
+import { isMain } from "../../lib/windows";
 import { modalOpen } from "../../ui/overlay";
 import { conversationInSight } from "../conversation";
 import { settingsOpen } from "../settings/state";
+import { isFirst, nagiInFront, seenElsewhere } from "../windows/sight";
 import { chime } from "./chime";
-import { frameState, pageFullscreen } from "./window-frame";
+import { pageFullscreen } from "./window-frame";
 
 /** Oldest first. */
 const [asked, setAsked] = createStore<{ all: OpenQuestion[] }>({ all: [] });
@@ -27,14 +29,15 @@ export function useCorner(): void {
 }
 
 const wanted = (which: "requests" | "sound") => settings()?.ai?.[which] ?? AI[which];
-const inSight = (q: OpenQuestion) => !settingsOpen() && conversationInSight(q.threadId);
+const inSight = (q: OpenQuestion) =>
+  seenElsewhere(q.threadId) || (!settingsOpen() && conversationInSight(q.threadId));
 
 /** Whether a request comes to the corner of the window, so that nothing else need speak of it. */
 export const comesToCorner = () => corners() > 0 && wanted("requests");
 
 /** What came by itself and has not been answered, put off or gone to. */
 export const arriving = (): OpenQuestion[] =>
-  settingsOpen() || modalOpen() || pageFullscreen()
+  !isFirst() || settingsOpen() || modalOpen() || pageFullscreen()
     ? []
     : asked.all.filter((q) => arrived().has(q.requestId) && !inSight(q));
 
@@ -51,12 +54,13 @@ async function look(): Promise<void> {
   for (const q of fresh) known.add(q.requestId);
   setAsked("all", reconcile(all, { key: "requestId" }));
   const open = new Set(all.map((q) => q.requestId));
-  const unseen = fresh.filter((q) => !inSight(q) || !frameState().focused);
+  const unseen = fresh.filter((q) => !inSight(q) || !nagiInFront());
   if (wanted("requests")) {
     const news = unseen.map((q) => q.requestId);
     setArrived((now) => new Set([...[...now].filter((id) => open.has(id)), ...news]));
   }
-  if (unseen.length > 0 && wanted("sound")) chime();
+  // One of Nagi's windows is enough to be heard.
+  if (unseen.length > 0 && isMain() && wanted("sound")) chime();
 }
 
 const about = (e: AgentEvent) =>

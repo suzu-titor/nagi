@@ -11,11 +11,16 @@ import {
 } from "solid-js";
 import { runtime, session, tabs } from "../../lib/app-state";
 import type { Tab, TabGroup } from "../../lib/contracts";
+import { call } from "../../lib/ipc";
+import { tabsOnly } from "../../lib/windows";
 import { Icon, IconButton, type MenuItem, openMenu, useGlide, useListMotion } from "../../ui";
+import { type Carry, openAside } from "../windows/carry";
+import { arrivals, carryTab, tabOver } from "../windows/tab";
 import { attempt } from "./data";
 import { RenameField } from "./RenameField";
 import {
   type Arrangement,
+  arrange,
   type Drop,
   dropAt,
   type Extent,
@@ -44,10 +49,13 @@ import { silent, soundItems } from "./tab-sound";
 import { tabTitle } from "./tab-title";
 import type { ShellActions } from "./types";
 import { arrangement, focusedTabId } from "./view";
+import { movesWindow } from "./window-frame";
 
 /** Between two tabs along the top. */
 const GAP = 4;
 const DRAG_START = 5;
+/** This far beside the list a tab comes out of the window. */
+const TEAR = 30;
 /** The least a tab along the top keeps its title in, as arrangement.css draws it. */
 const NARROWEST = 120;
 /** The strip's own padding and the two buttons after the tabs. */
@@ -103,8 +111,51 @@ export function TabList(props: {
   };
   const step = (tab: Tab, by: 1 | -1) => stepTab(sorted(), tab.id, by, foldedGroups());
 
+  /** The tab that is out of the window now, under the pointer. */
+  const [out, setOut] = createSignal<string | null>(null);
+  const extentsNow = (): Extent[] =>
+    [...list.children].map((li) => {
+      const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = li as HTMLElement;
+      return props.across
+        ? { start: offsetLeft, size: offsetWidth }
+        : { start: offsetTop, size: offsetHeight };
+    });
+  /**
+   * The line before which a tab from another window would go in: never among the pinned ones,
+   * and at the end when it is let go beside the list.
+   */
+  const slotFor = (at: { x: number; y: number }): number => {
+    const box = list.getBoundingClientRect();
+    const along = props.across ? at.x - box.left : at.y - box.top;
+    const within = props.across ? along <= box.width + 40 : at.y <= box.bottom + 40;
+    const all = lines();
+    const pins = all.filter((l) => "tab" in l && tabs.find((t) => t.id === l.tab)?.pinned).length;
+    if (!within) return all.length;
+    const slot = extentsNow().filter((e) => along > e.start + e.size / 2).length;
+    return Math.max(pins, slot);
+  };
+  const coming = createMemo(() => {
+    const at = tabOver();
+    return at && list ? slotFor(at) : null;
+  });
+  /** One from another window has been let go here. It has come with the others by now. */
+  arrivals((id, at) => {
+    const line = lines()[slotFor(at)];
+    const rest = sorted().filter((t) => t.id !== id);
+    const before = !line
+      ? undefined
+      : "tab" in line
+        ? line.tab
+        : rest.find((t) => t.groupId === line.group)?.id;
+    const slot = before && before !== id ? rest.findIndex((t) => t.id === before) : rest.length;
+    void applyArrangement(arrange(sorted(), [id], slot, null));
+    props.onSelect(id);
+  });
+
   const shift = (index: number): string | undefined => {
-    const px = drag()?.drop.shifts[index];
+    const from = coming();
+    const room = props.across ? NARROWEST / 2 : 14;
+    const px = from === null ? drag()?.drop.shifts[index] : index >= from ? room : 0;
     return px ? (props.across ? `translateX(${px}px)` : `translateY(${px}px)`) : undefined;
   };
 
@@ -119,34 +170,72 @@ export function TabList(props: {
     const axis = props.across ? "clientX" : "clientY";
     const from = e[axis];
     let extents: Extent[] = [];
+    let carried: Carry | null = null;
+    /** How far beside the list, or past the edge of the window, the pointer is. */
+    const beside = (m: PointerEvent) => {
+      const box = list.getBoundingClientRect();
+      const across = props.across
+        ? Math.max(box.top - m.clientY, m.clientY - box.bottom)
+        : Math.max(box.left - m.clientX, m.clientX - box.right);
+      const past = props.across
+        ? Math.max(-m.clientX, m.clientX - innerWidth)
+        : Math.max(-m.clientY, m.clientY - innerHeight);
+      return Math.max(across, past);
+    };
     const onMove = (m: PointerEvent) => {
       const by = m[axis] - from;
-      if (!dragged && Math.abs(by) < DRAG_START) return;
+      const tab = tabs.find((t) => t.id === key);
+      const pulled = tab ? beside(m) : 0;
+      if (!dragged && Math.abs(by) < DRAG_START && pulled <= 0) return;
       if (!dragged) {
         row.setPointerCapture(m.pointerId);
         // Where every row is now. While they move aside, this stays the measure.
-        extents = [...list.children].map((li) => {
-          const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = li as HTMLElement;
-          return props.across
-            ? { start: offsetLeft, size: offsetWidth }
-            : { start: offsetTop, size: offsetHeight };
-        });
+        extents = extentsNow();
       }
       dragged = true;
+      if (carried) {
+        if (pulled > TEAR / 2) return carried.move(m);
+        // Back over the list it is one of its rows again.
+        carried.cancel();
+        carried = null;
+        setOut(null);
+      } else if (tab && pulled > TEAR) {
+        carried = carryTab(tab, m);
+        if (carried) {
+          setDrag(null);
+          setOut(key);
+          return;
+        }
+      }
       const at = keys().indexOf(key);
       setDrag({ key, drop: dropAt(sorted(), lines(), extents, foldedGroups(), at, by) });
     };
-    const end = (m: PointerEvent) => {
-      row.removeEventListener("pointermove", onMove);
-      row.removeEventListener("pointerup", end);
-      row.removeEventListener("pointercancel", end);
+    const end = (m: PointerEvent | null) => {
+      removeEventListener("pointermove", onMove);
+      removeEventListener("pointerup", end);
+      removeEventListener("pointercancel", end);
+      removeEventListener("keydown", giveUp, true);
       const drop = drag()?.drop;
       setDrag(null);
-      if (drop && m.type === "pointerup") move(key, what, drop.result);
+      if (carried) {
+        if (m?.type === "pointerup") void carried.drop(m).finally(() => setOut(null));
+        else {
+          carried.cancel();
+          setOut(null);
+        }
+      } else if (drop && m?.type === "pointerup") move(key, what, drop.result);
     };
-    row.addEventListener("pointermove", onMove);
-    row.addEventListener("pointerup", end);
-    row.addEventListener("pointercancel", end);
+    const giveUp = (k: KeyboardEvent) => {
+      if (k.key !== "Escape" || !dragged) return;
+      k.preventDefault();
+      k.stopPropagation();
+      end(null);
+    };
+    // Pulled straight out, the pointer leaves the row before the row has hold of it.
+    addEventListener("pointermove", onMove);
+    addEventListener("pointerup", end);
+    addEventListener("pointercancel", end);
+    addEventListener("keydown", giveUp, true);
   };
 
   /** Arrows, Home and End go through every row, names of groups included. */
@@ -207,6 +296,24 @@ export function TabList(props: {
       },
       ...soundItems(tab, props.actions),
       "separator",
+      ...(tabsOnly() && tabs.length < 2
+        ? []
+        : [
+            {
+              label: "Move to a new window",
+              icon: "popout" as const,
+              onSelect: () => void openAside({ kind: "tab", id: tab.id }),
+            },
+          ]),
+      ...(tabsOnly()
+        ? [
+            {
+              label: "Move back to the other tabs",
+              icon: "popin" as const,
+              onSelect: () => void call("window_send_home", { id: tab.id }).catch(() => {}),
+            },
+          ]
+        : []),
       { label: "Close tab", icon: "close", hint: keysOf("closeTab"), onSelect: () => close(tab) },
     ];
     openMenu(at, tabTitle(tab), items);
@@ -227,6 +334,7 @@ export function TabList(props: {
             : undefined
         }
         data-lifted={drag()?.key === tab.id ? "" : undefined}
+        data-carried={out() === tab.id ? "" : undefined}
         data-color={groupById(drag()?.key === tab.id ? drag()?.drop.group : tab.groupId)?.color}
         style={{ transform: shift(i()) }}
       >
@@ -366,7 +474,14 @@ export function TabList(props: {
 
   return (
     <>
-      <ul ref={list} class="sb-list" aria-label="Tabs" data-dragging={drag() ? "" : undefined}>
+      <ul
+        ref={list}
+        class="sb-list"
+        aria-label="Tabs"
+        data-tabs
+        data-dragging={drag() ? "" : undefined}
+        data-coming={coming() === null ? undefined : ""}
+      >
         <For each={keys()}>
           {(key, i) => (
             <Show
@@ -409,6 +524,7 @@ export function TabStrip(props: {
     requestAnimationFrame(() => setOver(scroller.scrollWidth > scroller.clientWidth + 1));
   };
   onMount(() => {
+    movesWindow(strip);
     const watcher = new ResizeObserver(measure);
     watcher.observe(strip);
     watcher.observe(scroller);

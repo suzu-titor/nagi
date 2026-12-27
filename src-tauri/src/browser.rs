@@ -8,7 +8,8 @@ mod tools;
 use crate::{
     error::{AppError, Result},
     store::{now_ms, Store},
-    MAIN_WINDOW, UI_WEBVIEW,
+    windowing::{tell_about, window_of},
+    MAIN_WINDOW,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 pub use lookup::*;
@@ -31,8 +32,8 @@ use std::{
 pub use tabs::*;
 use tauri::{
     webview::{NewWindowResponse, ScrollBarStyle, WebviewBuilder},
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
-    Rect, State, Webview, WebviewUrl,
+    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, State,
+    Webview, WebviewUrl, Window,
 };
 pub use tools::*;
 pub(crate) use tools::{clear_zoom, set_usual_zoom, whole};
@@ -290,7 +291,7 @@ pub(super) enum SuspendAction {
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Runtime {
+pub struct Runtime {
     id: String,
     url: String,
     title: String,
@@ -451,11 +452,38 @@ impl Drop for CloseGuard<'_> {
         }
     }
 }
+/// The project that each of Nagi's windows shows. Only its pages may be on screen there.
+#[derive(Default)]
+pub(crate) struct Projects(HashMap<String, String>);
+impl Projects {
+    pub(crate) fn set(&mut self, window: &str, project: Option<String>) {
+        match project {
+            Some(project) => self.0.insert(window.to_owned(), project),
+            None => self.0.remove(window),
+        };
+    }
+    pub(crate) fn of(&self, window: &str) -> Option<&str> {
+        self.0.get(window).map(String::as_str)
+    }
+    /// Whether any window shows it.
+    fn shows(&self, project: &str) -> bool {
+        self.0.values().any(|p| p == project)
+    }
+    /// Every project that a window shows.
+    pub(crate) fn shown(&self) -> std::collections::HashSet<String> {
+        self.0.values().cloned().collect()
+    }
+    /// Takes a project out of every window that shows it, and says which they were.
+    fn forget(&mut self, project: &str) -> Vec<String> {
+        let gone = self.0.extract_if(|_, p| p == project);
+        gone.map(|(window, _)| window).collect()
+    }
+}
 /// Only worker commands take the gate. UI callbacks never wait on a command
 /// that may itself be waiting for the WebView2 message pump.
 #[derive(Default)]
 pub struct Browser {
-    active: Mutex<Option<String>>,
+    active: Mutex<Projects>,
     pages: Mutex<HashMap<String, Runtime>>,
     closing: Mutex<HashMap<String, usize>>,
     profile_host: Mutex<()>,
@@ -469,7 +497,7 @@ impl Browser {
     fn zooms(&self) -> MutexGuard<'_, tools::Zooms> {
         self.zooms.lock().unwrap_or_else(|e| e.into_inner())
     }
-    fn gate(&self) -> MutexGuard<'_, Option<String>> {
+    pub(crate) fn gate(&self) -> MutexGuard<'_, Projects> {
         self.active.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn pages(&self) -> MutexGuard<'_, HashMap<String, Runtime>> {
@@ -733,7 +761,7 @@ fn update_instance(app: &AppHandle, id: &str, instance: u64, f: impl FnOnce(&mut
         }
         page.clone()
     };
-    let _ = app.emit_to(UI_WEBVIEW, "browser:tab", snapshot);
+    tell_about(app, id, "browser:tab", snapshot);
 }
 fn begin_favicon(app: &AppHandle, id: &str, instance: u64) -> Option<u64> {
     let state = app.state::<Browser>();
@@ -760,7 +788,7 @@ fn update_favicon(
         page.favicon = icon;
         page.clone()
     };
-    let _ = app.emit_to(UI_WEBVIEW, "browser:tab", snapshot);
+    tell_about(app, id, "browser:tab", snapshot);
 }
 fn complete_suspend(
     app: &AppHandle,
@@ -784,7 +812,7 @@ fn complete_suspend(
         )
     };
     if let Some(snapshot) = snapshot {
-        let _ = app.emit_to(UI_WEBVIEW, "browser:tab", snapshot);
+        tell_about(app, id, "browser:tab", snapshot);
     }
     (action, visible)
 }
@@ -895,26 +923,69 @@ fn hide(app: &AppHandle, id: &str) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn activate(app: &AppHandle, next: Option<String>) -> Result<()> {
-    let b = app.state::<Browser>();
-    let mut gate = b.gate();
-    let ids: Vec<_> = b.pages().keys().cloned().collect();
-    for id in ids {
+/// The tabs with a page whose home is this window.
+fn in_window(app: &AppHandle, window: &str) -> Vec<String> {
+    let mut ids: Vec<_> = app.state::<Browser>().pages().keys().cloned().collect();
+    ids.retain(|id| window_of(app, id) == window);
+    ids
+}
+/// Hides every page of a window. The caller holds the gate.
+pub(crate) fn hide_in(app: &AppHandle, window: &str) -> Result<()> {
+    for id in in_window(app, window) {
         hide(app, &id)?
     }
-    *gate = next;
     Ok(())
 }
-/// The project whose pages may be on screen.
+pub(crate) fn live_in(app: &AppHandle, window: &str) -> Vec<Runtime> {
+    let ids = in_window(app, window);
+    let b = app.state::<Browser>();
+    let pages = b.pages();
+    ids.iter().filter_map(|id| pages.get(id).cloned()).collect()
+}
+/// Moves every page whose tab is in another window now over to it, out of sight until that
+/// window shows it. The caller holds the gate.
+pub(crate) fn settle_pages(app: &AppHandle) {
+    let ids: Vec<_> = app.state::<Browser>().pages().keys().cloned().collect();
+    for id in ids {
+        // A window that is still being made gets its pages once it is there. Until then they
+        // must not stay in one that is about to go.
+        let home = app.get_window(&window_of(app, &id));
+        let home = home.or_else(|| app.get_window(MAIN_WINDOW));
+        let (Ok(w), Some(home)) = (view(app, &id), home) else {
+            continue;
+        };
+        if w.window().label() == home.label() {
+            continue;
+        }
+        let _ = hide(app, &id);
+        // One that cannot move is made again where it belongs.
+        if crate::apps::move_to(app, &w, &home).is_err() {
+            let _ = destroy(app, &id);
+        }
+    }
+}
+pub(crate) fn project_of_tab(app: &AppHandle, id: &str) -> Option<String> {
+    let tab = tab(&app.state::<Store>(), id).ok()?;
+    Some(tab.workspace_id)
+}
+/// Changes which project a window shows.
+pub(crate) fn activate(app: &AppHandle, window: &str, next: Option<String>) -> Result<()> {
+    let b = app.state::<Browser>();
+    let mut gate = b.gate();
+    hide_in(app, window)?;
+    gate.set(window, next);
+    Ok(())
+}
+/// The project whose pages may be on screen in the main window.
 pub(crate) fn open_workspace(app: &AppHandle) -> Option<String> {
-    app.state::<Browser>().gate().clone()
+    let b = app.state::<Browser>();
+    let gate = b.gate();
+    gate.of(MAIN_WINDOW).map(str::to_owned)
 }
 pub(crate) fn forget(app: &AppHandle, workspace: &str) -> Result<()> {
     let b = app.state::<Browser>();
     let mut gate = b.gate();
-    if gate.as_deref() == Some(workspace) {
-        *gate = None
-    }
+    crate::windowing::forget_workspace(app, gate.forget(workspace));
     b.flush();
     let ids: Vec<_> = b
         .pages()
@@ -928,21 +999,30 @@ pub(crate) fn forget(app: &AppHandle, workspace: &str) -> Result<()> {
     Ok(())
 }
 #[tauri::command(async)]
-pub fn browser_hide_all(app: AppHandle) -> Result<()> {
-    activate(&app, None)
+pub fn browser_hide_all(app: AppHandle, window: Window) -> Result<()> {
+    activate(&app, window.label(), None)
 }
 #[tauri::command(async)]
-pub fn browser_hide(app: AppHandle, id: String) -> Result<()> {
+pub fn browser_hide(app: AppHandle, window: Window, id: String) -> Result<()> {
     let b = app.state::<Browser>();
     let _gate = b.gate();
-    hide(&app, &id)
+    // A pane that lets go of a tab after it went to another window has nothing to hide.
+    if window_of(&app, &id) == window.label() {
+        hide(&app, &id)?;
+    }
+    Ok(())
 }
 #[tauri::command(async)]
-pub fn browser_set_bounds(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
+pub fn browser_set_bounds(
+    app: AppHandle,
+    window: Window,
+    id: String,
+    bounds: Bounds,
+) -> Result<()> {
     let b = app.state::<Browser>();
     let _gate = b.gate();
     let visible = b.pages().get(&id).is_some_and(|p| p.hidden.is_none());
-    if visible {
+    if visible && window_of(&app, &id) == window.label() {
         view(&app, &id)?.set_bounds(bounds.rect()?)?;
         crate::frame::fit_corners(&app, &id);
     }
@@ -1149,7 +1229,8 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     if let Some(args) = pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
-    let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
+    let home = app.get_window(&window_of(app, &t.id)).ok_or_else(missing)?;
+    let w = home.add_child(
         builder,
         LogicalPosition::new(-100., -100.),
         LogicalSize::new(1., 1.),
@@ -1172,8 +1253,14 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     }
     Ok(w)
 }
+/// Has a page in the window that shows it, also when that asks before the page was moved over.
+/// False when it cannot be moved, and then it is made again.
+fn arrives(app: &AppHandle, id: &str, page: &Webview, window: &Window) -> bool {
+    page.window().label() == window.label()
+        || (hide(app, id).is_ok() && crate::apps::move_to(app, page, window).is_ok())
+}
 #[tauri::command(async)]
-pub fn browser_show(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
+pub fn browser_show(app: AppHandle, window: Window, id: String, bounds: Bounds) -> Result<()> {
     let rect = bounds.rect()?;
     let b = app.state::<Browser>();
     let gate = b.gate();
@@ -1182,12 +1269,13 @@ pub fn browser_show(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
     }
     let store = app.state::<Store>();
     let t = tab(&store, &id)?;
-    if gate.as_deref() != Some(&t.workspace_id) {
+    // A tab is in one window. One that was just carried away is not brought back by this.
+    if gate.of(window.label()) != Some(&t.workspace_id) || window_of(&app, &id) != window.label() {
         return Err(missing());
     }
     let has_page = b.pages().contains_key(&id);
     let (w, created) = match (has_page, view(&app, &id)) {
-        (true, Ok(w)) => (w, false),
+        (true, Ok(w)) if arrives(&app, &id, &w, &window) => (w, false),
         (_, stale) => {
             if let Ok(stale) = stale {
                 let _ = stale.hide();
@@ -1239,7 +1327,7 @@ pub fn browser_show(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
     tools::fit_zoom(&app, &id);
     let snapshot = b.pages().get(&id).cloned();
     if let Some(snapshot) = snapshot {
-        let _ = app.emit_to(UI_WEBVIEW, "browser:tab", snapshot);
+        tell_about(&app, &id, "browser:tab", snapshot);
     }
     store.conn().execute(
         "UPDATE tabs SET last_active_at=? WHERE id=?",
@@ -1257,7 +1345,7 @@ pub fn browser_navigate(app: AppHandle, id: String, url: String) -> Result<()> {
     }
     let store = app.state::<Store>();
     let t = tab(&store, &id)?;
-    if gate.as_deref() != Some(&t.workspace_id) {
+    if !gate.shows(&t.workspace_id) {
         return Err(missing());
     }
     if let Ok(w) = view(&app, &id) {
@@ -1315,10 +1403,8 @@ pub fn browser_focus(app: AppHandle, id: String) -> Result<()> {
     Ok(())
 }
 #[tauri::command(async)]
-pub fn browser_focus_ui(app: AppHandle) -> Result<()> {
-    app.get_webview(UI_WEBVIEW)
-        .ok_or_else(missing)?
-        .set_focus()?;
+pub fn browser_focus_ui(webview: Webview) -> Result<()> {
+    webview.set_focus()?;
     Ok(())
 }
 #[tauri::command(async)]
@@ -1440,7 +1526,7 @@ pub fn start(app: AppHandle) {
                             b.flush();
                             let _ = destroy(&app, &id);
                             snapshot.live = false;
-                            let _ = app.emit_to(UI_WEBVIEW, "browser:tab", snapshot);
+                            tell_about(&app, &id, "browser:tab", snapshot);
                         }
                     }
                 }

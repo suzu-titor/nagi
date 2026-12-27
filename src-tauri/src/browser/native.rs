@@ -137,8 +137,9 @@ fn with_finder(
 unsafe fn tell_found(app: &AppHandle, tab: &str, find: &ICoreWebView2Find) {
     let (mut count, mut at) = (0, 0);
     if find.MatchCount(&mut count).is_ok() && find.ActiveMatchIndex(&mut at).is_ok() {
-        let _ = app.emit_to(
-            UI_WEBVIEW,
+        tell_about(
+            app,
+            tab,
             "browser:find",
             json!({ "tabId": tab, "count": count.max(0), "at": at.max(0) }),
         );
@@ -897,8 +898,9 @@ unsafe fn add_action_item(
     item.add_CustomItemSelected(
         &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
             if is_current(&handle, &tab, instance) {
-                let _ = handle.emit_to(
-                    UI_WEBVIEW,
+                tell_about(
+                    &handle,
+                    &tab,
                     "browser:action",
                     json!({"tabId": tab, "action": action}),
                 );
@@ -1165,8 +1167,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                         (crate::site::PermissionState::Deny, _) => {}
                         (crate::site::PermissionState::Allow, _)
                         | (crate::site::PermissionState::Default, true) => {
-                            let _ = handle.emit_to(
-                                UI_WEBVIEW,
+                            tell_about(
+                                &handle,
+                                &tab,
                                 "browser:popup",
                                 json!({"tabId":tab,"url":url.as_str()}),
                             );
@@ -1220,8 +1223,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                             keys.has(combo) && !own
                         }) {
                             a.SetHandled(true)?;
-                            let _ = handle.emit_to(
-                                UI_WEBVIEW,
+                            tell_about(
+                                &handle,
+                                &tab,
                                 "browser:shortcut",
                                 json!({"tabId":tab,"combo":combo}),
                             );
@@ -1266,9 +1270,10 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                                     if !is_current(&h, &t, instance) {
                                         return;
                                     }
+                                    let from = t.clone();
                                     if let Ok(Some(value)) = browser_capture_selection(h.clone(), t)
                                     {
-                                        let _ = h.emit_to(UI_WEBVIEW, "browser:capture", value);
+                                        tell_about(&h, &from, "browser:capture", value);
                                     }
                                 });
                                 Ok(())
@@ -1306,7 +1311,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                 }
                 // Nagi draws these, its own rows among them, as it draws every menu.
                 if is_current(&handle, &tab, instance) {
-                    crate::menu::ask(&handle, Some(tab.clone()), &sender, &args)?;
+                    crate::menu::ask(&handle, tab.clone(), &sender, &args)?;
                 }
                 Ok(())
             })),
@@ -1398,7 +1403,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         core.add_WindowCloseRequested(
             &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
                 if is_current(&handle, &tab, instance) {
-                    let _ = handle.emit_to(UI_WEBVIEW, "browser:close", json!({"tabId": tab}));
+                    tell_about(&handle, &tab, "browser:close", json!({"tabId": tab}));
                 }
                 Ok(())
             })),

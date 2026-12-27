@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { sidebarSide, type ToolbarItem } from "../../lib/prefs/frame";
+import { tabsOnly } from "../../lib/windows";
 import { IconButton } from "../../ui";
 import { ManagerButton } from "../passwords/ManagerButton";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
@@ -40,7 +41,7 @@ export function Toolbar(props: {
   return (
     <header class="sh-toolbar" data-region="toolbar">
       <div class="sh-tools">
-        <Show when={!props.narrow && !mirrored()}>{railButton()}</Show>
+        <Show when={!props.narrow && !mirrored() && !tabsOnly()}>{railButton()}</Show>
         <IconButton
           icon="back"
           label="Back"
@@ -80,7 +81,9 @@ export function Toolbar(props: {
         onToggleBookmark={() => void props.shell.toggleBookmark()}
       />
       <div class="sh-tools" data-end>
-        <BackgroundButton actions={props.shell.actions} />
+        <Show when={!tabsOnly()}>
+          <BackgroundButton actions={props.shell.actions} />
+        </Show>
         <DownloadsButton />
         <Show when={!props.narrow && arrangement().manager}>
           <ManagerButton />
@@ -117,7 +120,7 @@ export function Toolbar(props: {
           aria-haspopup="menu"
           onClick={(e) => props.onMore(e)}
         />
-        <Show when={!props.narrow && mirrored()}>{railButton()}</Show>
+        <Show when={!props.narrow && mirrored() && !tabsOnly()}>{railButton()}</Show>
       </div>
     </header>
   );

@@ -2,7 +2,6 @@ import { createSignal, onMount } from "solid-js";
 import { workspace } from "../../../lib/app-state";
 import { call } from "../../../lib/ipc";
 import { Button, showToast } from "../../../ui";
-import { openPage } from "../../notebook";
 import { attempt } from "../../shell/data";
 import { showNotebook } from "../../shell/view";
 import { kept } from "../kept";
@@ -32,8 +31,8 @@ export function Notes() {
         sources: [],
       });
       const show = () => {
-        if (page.workspaceId === workspace()?.id) openPage(page.notebookId, page.id);
-        showNotebook();
+        const here = page.workspaceId === workspace()?.id;
+        showNotebook(here ? { notebookId: page.notebookId, noteId: page.id } : null);
       };
       showToast("Kept in Notebook", { action: { label: "Show", run: show } });
     });

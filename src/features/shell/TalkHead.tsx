@@ -1,5 +1,6 @@
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
 import { session } from "../../lib/app-state";
+import { elsewhere } from "../../lib/windows";
 import { Icon, IconButton, modalOpen, play } from "../../ui";
 import { conversation, threadId } from "../conversation";
 import type { ShellController } from "./controller";
@@ -43,6 +44,7 @@ export function TalkHead(props: {
   /** Build holds the whole list. It shows everything once, and keeps its own filter. */
   const showAll = () => {
     close();
+    if (elsewhere("build", { kind: "all-conversations" })) return;
     goToLayout("build");
     passAll();
     if (props.narrow) setNarrowPane("tabs");

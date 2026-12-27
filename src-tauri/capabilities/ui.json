@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "ui",
-  "description": "Only the trusted UI webview. Web pages have no capability at all.",
-  "webviews": ["ui"],
+  "description": "Only the webviews of Nagi's own interface, whose labels no page can have. Web pages have no capability at all.",
+  "webviews": ["ui", "ui-*"],
   "permissions": ["core:default", "core:window:allow-set-theme", "dialog:allow-open"]
 }

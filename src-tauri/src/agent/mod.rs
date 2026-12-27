@@ -21,7 +21,6 @@ use crate::{
     files::{project_root, require_trusted},
     store::Store,
     terminal::kill_tree,
-    UI_WEBVIEW,
 };
 use approval::Answer;
 use protocol::Provider;
@@ -40,7 +39,7 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 use threads::{
     AgentProposal, ContextAttachment, ModelInfo, NoteTarget, Origin, ProviderInfo, Thread,
     ThreadContent, ThreadDraft, ThreadSummary,
@@ -192,13 +191,13 @@ const CODEX_ARGS: &[&str] = &[
 /// Passes everything that happens to runs on to the interface.
 pub fn tell_interface(app: AppHandle) -> impl Fn(Out) + Send + 'static {
     move |out| {
-        let _ = match out {
-            Out::Event(event) => app.emit_to(UI_WEBVIEW, "agent:event", event),
+        match out {
+            Out::Event(event) => crate::windowing::tell(&app, "agent:event", event),
             Out::Changed {
                 workspace_id,
                 thread_id,
-            } => app.emit_to(
-                UI_WEBVIEW,
+            } => crate::windowing::tell(
+                &app,
                 "thread:changed",
                 json!({ "workspaceId": workspace_id, "threadId": thread_id }),
             ),

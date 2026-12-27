@@ -390,6 +390,7 @@ fn recycle(_path: &Path) -> bool {
 #[tauri::command(async)]
 pub fn user_change(
     app: AppHandle,
+    window: tauri::Window,
     state: State<'_, Users>,
     store: State<'_, crate::Store>,
     action: Action,
@@ -409,7 +410,7 @@ pub fn user_change(
             return Ok(next);
         }
         Action::Asking => {
-            crate::frame::reveal(&app);
+            crate::frame::reveal(&window);
             return Ok(next);
         }
         Action::Ask { on } => next.ask = on,

@@ -10,6 +10,7 @@ import type { NewSource, Research, ResearchSource } from "../../lib/commands/res
 import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { allEngines, SEARCH, searchWith } from "../../lib/prefs/search";
+import { askMain, isMain } from "../../lib/windows";
 import { noteToAttachment } from "../conversation/attachments";
 import { toNote } from "../conversation/citations";
 import { emptyDraft } from "../conversation/state";
@@ -88,8 +89,12 @@ async function makeResearch(r: Request): Promise<Research> {
   });
 }
 
-/** Makes the research and its conversation, and sets it going. Returns once it is on its way. */
+/**
+ * Makes the research and its conversation, and sets it going. Returns once it is on its way.
+ * The main window does all this for the others, so that it goes on when they are closed.
+ */
 export async function startInquiry(r: Request): Promise<string> {
+  if (!isMain()) return askMain("startInquiry", r);
   const { workspaceId } = r;
   const research = r.into ?? (await makeResearch(r));
   let { threadId } = research;
@@ -167,6 +172,7 @@ async function carryOn(id: string): Promise<void> {
 }
 
 export function stopInquiry(id: string): void {
+  if (!isMain()) return void askMain("stopInquiry", id).catch(() => {});
   const item = handoffOf(id);
   if (item?.state !== "working") return;
   const { runId, step } = item.detail;
@@ -181,6 +187,8 @@ export function stopInquiry(id: string): void {
 
 /** Goes on from where it stopped. What it has read already is not read again. */
 export async function resumeInquiry(id: string): Promise<void> {
+  // It goes on for long, so nothing here waits for it.
+  if (!isMain()) return void askMain("resumeInquiry", id).catch(() => {});
   const item = handoffOf(id);
   if (!item || item.state === "working" || going.has(id)) return;
   update(id, (detail, h) => {

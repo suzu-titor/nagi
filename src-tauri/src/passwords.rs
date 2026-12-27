@@ -10,7 +10,6 @@ use crate::{
     error::{AppError, Result},
     prefs::PrefsState,
     store::Store,
-    UI_WEBVIEW,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -18,7 +17,7 @@ use std::{
     sync::{Mutex, MutexGuard},
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -184,7 +183,7 @@ fn tell(app: &AppHandle, turn: u32, stage: Stage) -> bool {
         }
         now.stage = stage;
     }
-    let _ = app.emit_to(UI_WEBVIEW, "passwords:changed", passwords.status());
+    crate::windowing::tell(app, "passwords:changed", passwords.status());
     true
 }
 

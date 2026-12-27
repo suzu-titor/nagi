@@ -11,6 +11,7 @@ export function windowHandlers(): Handlers {
     frame_seen: () => true,
     frame_buttons: () => null,
     frame_menu: () => null,
+    frame_drag: () => null,
     frame_end_page_fullscreen: () => null,
     frame_corners: () => null,
     frame_hole: () => null,
@@ -21,6 +22,13 @@ export function windowHandlers(): Handlers {
       }
       return null;
     },
+    window_about: () => null,
+    window_list: () => [],
+    window_name: () => null,
+    window_pages: () => [],
+    window_bars: () => null,
+    window_hand: () => null,
+    windows_home: () => true,
     frame_fullscreen: ({ on }) => {
       state.fullscreen = on === true;
       say();

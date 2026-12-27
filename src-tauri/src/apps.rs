@@ -711,7 +711,7 @@ pub(crate) fn follow_theme(app: &AppHandle) {
 /// Puts a page into another window, on the window's own thread. Tauri holds a lock on the page
 /// while it does so, which its answer to a change of focus on that thread waits for. Asked from
 /// any other thread, the two could wait for each other for ever.
-fn move_to(app: &AppHandle, page: &Webview, window: &tauri::Window) -> Result<()> {
+pub(crate) fn move_to(app: &AppHandle, page: &Webview, window: &tauri::Window) -> Result<()> {
     let (tx, rx) = std::sync::mpsc::channel();
     let (page, window) = (page.clone(), window.clone());
     app.run_on_main_thread(move || {

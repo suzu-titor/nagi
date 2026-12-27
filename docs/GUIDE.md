@@ -1,6 +1,6 @@
 # A short guide
 
-Eleven things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
+Twelve things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
 
 ## Open a page
 
@@ -13,6 +13,14 @@ Nagi can warn you about dangerous sites. Microsoft checks each address for that,
 Right-click a tab and choose **Add to new group**, then give it a name. Drag tabs in and out of a group, or press **Alt** and an arrow key. Click the name to fold the group away, and right-click it for its colour and the rest. Groups are there again after a restart.
 
 The same menu on a tab has a **Volume** slider and **Mute tab**. The volume belongs to that tab, and stays with it from page to page.
+
+## Take a tab, or a whole mode, out of the window
+
+Drag a tab away from the others and let go. It becomes a window of its own, on any screen, and the page goes on as it was. Drag it back onto the other tabs to put it back. Closing that window closes the tabs in it.
+
+Hold **Browse**, **Research** or **Build** for a moment, then drag the button to wherever you want it. It opens up into a window with that mode in it, and what is running there goes along, a terminal too. To bring it back, drop the button on the others, press the button beside it, or close the window. The main window always keeps one of the three.
+
+Without the mouse, right-click a tab or a mode, or press **Ctrl+K** and type "window".
 
 ## See what Mist stopped
 

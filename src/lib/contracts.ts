@@ -15,6 +15,7 @@ import type { SystemCommands, SystemEvents } from "./commands/system";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
 import type { UpdateCommands, UpdateEvents } from "./commands/update";
+import type { WindowCommands, WindowEvents } from "./commands/windows";
 import type { Ai } from "./prefs/ai";
 import type { Apps } from "./prefs/apps";
 import type { Dictation } from "./prefs/dictation";
@@ -714,6 +715,7 @@ export interface Commands
     ThemeCommands,
     SettingsCommands,
     PageToolCommands,
+    WindowCommands,
     DictationCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
@@ -727,7 +729,8 @@ export interface Commands
   workspace_list: [undefined, Workspace[]];
   workspace_open_folder: [{ path: string }, Workspace];
   workspace_create_sample: [undefined, Workspace];
-  workspace_touch: [{ id: string }, Workspace];
+  /** `follows` is set by a window that goes along with another one. */
+  workspace_touch: [{ id: string; follows?: boolean }, Workspace];
   workspace_set_trusted: [{ id: string; trusted: boolean }, Workspace];
   workspace_forget: [{ id: string }, null];
   /** The one place for browsing without a project. Has no folder. */
@@ -906,7 +909,11 @@ export interface Commands
   git_status: [{ workspaceId: string }, GitStatus];
   git_diff: [{ workspaceId: string; path: string | null }, string];
 
-  terminal_open: [{ workspaceId: string; cols: number; rows: number }, string];
+  /** Goes on with the project's terminal if one is running, wherever it was shown. */
+  terminal_open: [
+    { workspaceId: string; cols: number; rows: number },
+    { id: string; text: string; at: number },
+  ];
   terminal_write: [{ id: string; data: string }, null];
   terminal_resize: [{ id: string; cols: number; rows: number }, null];
   terminal_close: [{ id: string }, null];
@@ -1047,6 +1054,7 @@ export interface Events
     SystemEvents,
     UpdateEvents,
     PageToolEvents,
+    WindowEvents,
     DictationEvents {
   /** The window is closing. Save, then call app_quit or app_stay within four seconds. */
   "app:closing": null;
@@ -1061,7 +1069,10 @@ export interface Events
   "browser:popup": { tabId: string; url: string };
   /** The page asked to close its own tab, such as SmartScreen's "Close page" button. */
   "browser:close": { tabId: string };
-  "terminal:data": { id: string; data: string };
+  /** `at` counts everything the terminal has written, up to the end of this. */
+  "terminal:data": { id: string; data: string; at: number };
+  /** Another window goes on with this terminal. */
+  "terminal:taken": { id: string };
   "terminal:exit": { id: string; code: number | null };
   "agent:event": AgentEvent;
   /** A run or helper was added, or a review was decided. Load the thread again. */

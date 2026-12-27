@@ -1,7 +1,7 @@
 //! What Nagi itself says through Windows while its window is not in front, such as that a
 //! conversation has finished. The interface shows it as any page would, through WebView2.
-use crate::{error::Result, MAIN_WINDOW};
-use tauri::{AppHandle, Manager, Url, Webview};
+use crate::error::Result;
+use tauri::{Manager, Url, Webview, Window};
 use webview2_com::{
     take_pwstr, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler,
 };
@@ -42,12 +42,10 @@ fn own_address(ui: &Webview) -> Url {
     development.flatten().unwrap_or_else(built)
 }
 
-/// Brings Nagi's window to the front, for someone who chose such a notification.
+/// Brings the window that told it to the front, for someone who chose such a notification.
 #[tauri::command(async)]
-pub fn app_to_front(app: AppHandle) -> Result<()> {
-    if let Some(window) = app.get_window(MAIN_WINDOW) {
-        window.unminimize()?;
-        window.set_focus()?;
-    }
+pub fn app_to_front(window: Window) -> Result<()> {
+    window.unminimize()?;
+    window.set_focus()?;
     Ok(())
 }

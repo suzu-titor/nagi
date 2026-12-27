@@ -98,11 +98,13 @@ export function powershell(args) {
 }
 
 /** Moves, photographs or closes the window of one process. */
-async function windowDo(pid, action, out, size) {
+async function windowDo(pid, action, out, size, name, at) {
   const args = ["-File", windowScript, "-ProcessId", String(pid), "-Do", action];
   if (out) args.push("-Out", out);
   if (size) args.push("-Width", String(size[0]), "-Height", String(size[1]));
-  await powershell(args).catch((error) => {
+  if (name) args.push("-Name", name);
+  if (at) args.push("-X", String(at[0]), "-Y", String(at[1]));
+  return powershell(args).catch((error) => {
     throw new Error(`Window ${action} failed: ${error.message}`);
   });
 }
@@ -246,6 +248,8 @@ export async function launch({
       ui,
       errors,
       pages,
+      /** The same, without waiting for a first one. */
+      pagesNow: async () => ((await answers(join(data, "pages"))) ? pages() : []),
       /** Ends the process that draws the interface. Returns the interface that comes back. */
       async crashInterface() {
         const session = await ui.context().newCDPSession(ui);
@@ -293,8 +297,23 @@ export async function launch({
       },
       pid: child.pid,
       /** The window's size, in the pixels of an ordinary screen. */
-      resize: (width, height) => windowDo(child.pid, "back", null, [width, height]),
-      screenshot: (file) => windowDo(child.pid, "shot", file),
+      resize: (width, height, name) => windowDo(child.pid, "back", null, [width, height], name),
+      screenshot: (file, name) => windowDo(child.pid, "shot", file, null, name),
+      /** Puts a window somewhere on the screen. Without a name it is the main one. */
+      place: (x, y, name) => windowDo(child.pid, "place", null, null, name, [x, y]),
+      /** Closes one window beside the main one, as its close button does. */
+      closeWindow: (name) => windowDo(child.pid, "close", null, null, name),
+      /** How wide and high the inside of a window is, in physical pixels. */
+      insideOf: async (name) =>
+        (await windowDo(child.pid, "size", null, null, name)).trim().split(/\s+/).map(Number),
+      /** What the taskbar calls each window. */
+      windowNames: async () => (await windowDo(child.pid, "list")).split(/\r?\n/),
+      /** The interfaces of the windows beside the main one. */
+      others: () =>
+        browsers[0]
+          .contexts()[0]
+          .pages()
+          .filter((page) => page !== ui),
       /** Closes the window as a person does, with WM_CLOSE. Returns the exit code. */
       async close() {
         await windowDo(child.pid, "close");

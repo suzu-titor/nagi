@@ -5,6 +5,7 @@ import type { UpdateStatus } from "../../lib/commands/update";
 import { flushAll } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { GENERAL } from "../../lib/prefs/use";
+import { askMain, comeHome, isMain } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { unsavedPages } from "../notebook";
 import { attempt } from "../shell/data";
@@ -42,10 +43,12 @@ export const lookForUpdate = () => step("asking", () => call("update_check"));
 
 /** Fetches the installer, then saves everything and hands over to it. */
 export async function installUpdate(): Promise<void> {
+  if (!isMain()) return askMain("installUpdate");
   setPercent(0);
   if (!update()?.found?.ready && !(await step("fetching", () => call("update_fetch")))) return;
+  const home = await comeHome().catch(() => false);
   await Promise.allSettled([flushAll(), flushSession()]);
-  if (unsavedPages() > 0) {
+  if (!home || unsavedPages() > 0) {
     showToast("A page has text that could not be saved. Update Nagi once it is.", { error: true });
     return;
   }

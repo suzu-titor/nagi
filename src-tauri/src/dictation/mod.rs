@@ -13,7 +13,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 use whisper_rs::{
     get_lang_id, install_logging_hooks, FullParams, SamplingStrategy, WhisperContext,
     WhisperContextParameters,
@@ -67,7 +67,7 @@ impl Speech {
             let percent = received * 100 / SIZE;
             if percent != last {
                 last = percent;
-                let _ = app.emit_to(crate::UI_WEBVIEW, "dictation:progress", percent);
+                crate::windowing::tell(app, "dictation:progress", percent);
             }
             Ok(())
         })?;

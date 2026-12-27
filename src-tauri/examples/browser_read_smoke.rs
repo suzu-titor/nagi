@@ -1,7 +1,7 @@
 //! Offline WebView2 end-to-end check for browser_read, browser_reveal, isolated
 //! world execution, and resize scroll anchoring. Keeps its window off-screen
 //! without taking focus and uses a disposable data directory.
-use nagi_lib::{browser::*, store::Store, workspace::*};
+use nagi_lib::{browser::*, store::Store, terminal::Terminals, workspace::*};
 use serde_json::{json, Value};
 use std::{
     io::{Read, Write},
@@ -279,9 +279,17 @@ fn wait(w: &Webview, js: &str) -> bool {
 }
 
 fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
+    let window = app.get_window("main").expect("its window");
     let store = app.state::<Store>();
     let workspace = workspace_open_folder(store.clone(), store.1.to_string_lossy().into_owned())?;
-    workspace_touch(app.clone(), store.clone(), workspace.id.clone())?;
+    workspace_touch(
+        app.clone(),
+        window.clone(),
+        store.clone(),
+        app.state::<Terminals>(),
+        workspace.id.clone(),
+        None,
+    )?;
     let ws = workspace.id.clone();
 
     let mut checks = serde_json::Map::new();
@@ -299,6 +307,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
 
     // 1. Lazy tab (not live) fails with unavailable without waking it.
     let lazy_tab = tab_create(
+        app.clone(),
+        window.clone(),
         store.clone(),
         ws.clone(),
         format!("http://127.0.0.1:{port}/article"),
@@ -318,8 +328,15 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
 
     // 2. Article extraction: every hiding method, form controls, frames, structure, shadow DOM.
     let article_url = format!("http://127.0.0.1:{port}/article?token=secret&keep=1#frag");
-    let t1 = tab_create(store.clone(), ws.clone(), article_url, None)?;
-    browser_show(app.clone(), t1.id.clone(), bounds)?;
+    let t1 = tab_create(
+        app.clone(),
+        window.clone(),
+        store.clone(),
+        ws.clone(),
+        article_url,
+        None,
+    )?;
+    browser_show(app.clone(), window.clone(), t1.id.clone(), bounds)?;
     let w1 = app.get_webview(&format!("tab-{}", t1.id)).unwrap();
     let loaded1 = wait(
         &w1,
@@ -483,6 +500,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
 
     // 4. Two tabs are never mixed up (both open side-by-side as in split view).
     let t2 = tab_create(
+        app.clone(),
+        window.clone(),
         store.clone(),
         ws.clone(),
         format!("http://127.0.0.1:{port}/second"),
@@ -502,8 +521,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         height: 460.,
         scale: None,
     };
-    browser_set_bounds(app.clone(), t1.id.clone(), left_bounds)?;
-    browser_show(app.clone(), t2.id.clone(), right_bounds)?;
+    browser_set_bounds(app.clone(), window.clone(), t1.id.clone(), left_bounds)?;
+    browser_show(app.clone(), window.clone(), t2.id.clone(), right_bounds)?;
     let w2 = app.get_webview(&format!("tab-{}", t2.id)).unwrap();
     wait(
         &w2,
@@ -516,21 +535,21 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         &w1,
         "window.seen = []; document.addEventListener('visibilitychange', () => window.seen.push(document.visibilityState)); true",
     );
-    browser_hide(app.clone(), t1.id.clone())?;
+    browser_hide(app.clone(), window.clone(), t1.id.clone())?;
     let cap_hidden =
         browser_read(app.clone(), ws.clone(), t1.id.clone(), ReadScope::Page)?.unwrap();
     thread::sleep(Duration::from_millis(300));
-    browser_show(app.clone(), t1.id.clone(), left_bounds)?;
+    browser_show(app.clone(), window.clone(), t1.id.clone(), left_bounds)?;
     let rested = wait(
         &w1,
         "window.seen.join() === 'hidden,visible,hidden,visible'",
     );
-    browser_hide(app.clone(), t1.id.clone())?;
+    browser_hide(app.clone(), window.clone(), t1.id.clone())?;
     put(
         "tab_not_on_screen_is_read_and_rests_again",
         rested && cap_hidden.blocks == cap_a.blocks && cap_hidden.source.title == "Harbour notes",
     );
-    browser_set_bounds(app.clone(), t2.id.clone(), bounds)?;
+    browser_set_bounds(app.clone(), window.clone(), t2.id.clone(), bounds)?;
     put(
         "two_tabs_not_mixed",
         cap_a.tab_id == t1.id
@@ -588,8 +607,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
 
     // 7. Reveal: inline tags, list citation, table citation, open shadow root,
     //    adoptedStyleSheets wipe recovery, changed after removal, not_open.
-    browser_hide(app.clone(), t2.id.clone())?;
-    browser_show(app.clone(), t1.id.clone(), bounds)?;
+    browser_hide(app.clone(), window.clone(), t2.id.clone())?;
+    browser_show(app.clone(), window.clone(), t1.id.clone(), bounds)?;
     wait(&w1, "!document.hidden");
 
     let clean_article_url = format!("http://127.0.0.1:{port}/article?keep=1");
@@ -705,8 +724,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     );
 
     // 9. Inner scrolling pane scrolls into view on reveal.
-    browser_hide(app.clone(), t1.id.clone())?;
-    browser_show(app.clone(), t2.id.clone(), bounds)?;
+    browser_hide(app.clone(), window.clone(), t1.id.clone())?;
+    browser_show(app.clone(), window.clone(), t2.id.clone(), bounds)?;
     browser_navigate(
         app.clone(),
         t2.id.clone(),
@@ -806,8 +825,8 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     put("navigation_during_read_rejected", nav_rejected);
 
     // 13. Reading-position anchor survives a width change.
-    browser_hide(app.clone(), t2.id.clone())?;
-    browser_show(app.clone(), t1.id.clone(), bounds)?;
+    browser_hide(app.clone(), window.clone(), t2.id.clone())?;
+    browser_show(app.clone(), window.clone(), t1.id.clone(), bounds)?;
     browser_navigate(
         app.clone(),
         t1.id.clone(),
@@ -832,6 +851,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
 
     browser_set_bounds(
         app.clone(),
+        window.clone(),
         t1.id.clone(),
         Bounds {
             width: 340.,
@@ -894,6 +914,8 @@ fn main() {
     tauri::Builder::default()
         .manage(store)
         .manage(Browser::default())
+        .manage(Terminals::default())
+        .manage(nagi_lib::passwords::Passwords::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             WindowBuilder::new(app, "main")

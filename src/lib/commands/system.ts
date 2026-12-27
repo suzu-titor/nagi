@@ -248,6 +248,8 @@ export interface SystemCommands {
   frame_action: [{ action: CaptionPart }, null];
   /** The window's system menu, at a point of the interface in physical pixels. */
   frame_menu: [{ x?: number; y?: number }, null];
+  /** Moves the window with the pointer until the button that is down now comes up. */
+  frame_drag: [undefined, null];
   frame_fullscreen: [{ on: boolean }, null];
   /** Asks a tab's page to leave its own fullscreen. */
   frame_end_page_fullscreen: [{ id: string }, null];
