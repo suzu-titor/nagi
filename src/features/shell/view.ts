@@ -5,6 +5,7 @@ import { FRAME, type Frame } from "../../lib/prefs/frame";
 import { elsewhere, isAway, tabsOnly } from "../../lib/windows";
 import { patchPanels } from "./data";
 import { type PanelName, panelsOpen, withPanel } from "./panels";
+import { closeRightPanel, openToolTab, resetBuildFrames } from "./tools";
 
 /** Which single pane a narrow window shows. `tool` is the tool open in Build. */
 export type NarrowPane = "tabs" | "document" | "notebook" | "agent" | "tool";
@@ -67,15 +68,13 @@ export function focusedTabId(): string | null {
 }
 
 export function openTool(tool: BuildTool): void {
-  setSession("buildTool", tool);
+  openToolTab(tool);
   setNarrowPane("tool");
-  saveSession();
 }
 
 export function closeTool(): void {
-  setSession("buildTool", null);
+  closeRightPanel();
   setNarrowPane("document");
-  saveSession();
 }
 
 export function toggleTool(tool: BuildTool): void {
@@ -132,4 +131,5 @@ export function resetView(): void {
   setNarrowPane("document");
   setTalkWanted(false);
   setHome({ rightPanel: null, otherPanel: null });
+  resetBuildFrames();
 }
