@@ -174,7 +174,7 @@ fn app_restart(app: AppHandle) {
 
 fn start_again(app: AppHandle) -> ! {
     leave(&app);
-    app.restart()
+    engine::start_again(&app)
 }
 
 /// Something needs an answer first. The window closes when it is asked to again.

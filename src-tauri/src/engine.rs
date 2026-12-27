@@ -81,6 +81,10 @@ mod chosen {
     }
 
     /// What an interface needs from the engine before it exists. Here that comes after.
+    pub(crate) fn start_again(app: &AppHandle) -> ! {
+        app.restart()
+    }
+
     pub(crate) fn in_front(window: &Window) -> bool {
         window.is_focused().unwrap_or(true)
     }
@@ -178,6 +182,16 @@ mod chosen {
                 host.notify_move_or_resize_started();
             }
         });
+    }
+
+    /// Tauri starts the next one and leaves in the middle of its loop. Chromium is still at work
+    /// then, and the process hangs at its end with the folder of the profiles in its hands.
+    pub(crate) fn start_again(app: &AppHandle) -> ! {
+        crate::cef::follow_me();
+        app.exit(0);
+        loop {
+            std::thread::park();
+        }
     }
 
     /// The runtime calls a window left as soon as the keys go to the page inside it.

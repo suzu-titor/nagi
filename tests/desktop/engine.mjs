@@ -1,8 +1,7 @@
 // The browser engine of the app under test, seen from outside. Nagi with WebView2 has one
 // browser for the interface and one for the pages, and each writes down its debugging port.
-// Nagi on its own Chromium has one browser for everything and is told a port.
+// Nagi on its own Chromium has one browser for everything.
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { sleep, until } from "./app.mjs";
@@ -28,26 +27,14 @@ export const BROWSER_ARGUMENTS = [
   `--host-resolver-rules="${RESOLVER}"`,
 ].join(" ");
 
-let port;
-function freePort() {
-  return new Promise((done, fail) => {
-    const server = createServer().once("error", fail);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      server.close(() => done(port));
-    });
-  });
-}
-
 /** What the engine is started with. */
-export async function engineEnvironment({ online, sound, browser }) {
+export function engineEnvironment({ online, sound, browser }) {
   // Whoever sits at this computer hears nothing of a test.
   const more = [...AWAKE, ...(sound ? [] : ["--mute-audio"]), ...browser.split(" ")].filter(
     Boolean,
   );
   if (CHROMIUM) {
-    port ??= await freePort();
-    const all = [`--remote-debugging-port=${port}`, ...more];
+    const all = ["--remote-debugging-port=0", ...more];
     if (!online) all.push(`--host-resolver-rules=${RESOLVER}`);
     return { NAGI_CHROMIUM_ARGUMENTS: JSON.stringify(all) };
   }
@@ -55,27 +42,16 @@ export async function engineEnvironment({ online, sound, browser }) {
   return { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: [all, ...more].join(" ") };
 }
 
-const portFile = (folder) => join(folder, "EBWebView", "DevToolsActivePort");
-const portOf = (folder) => {
-  if (CHROMIUM) return port;
-  return existsSync(portFile(folder)) && readFileSync(portFile(folder), "utf8").split("\n")[0];
-};
-
-/**
- * Where a browser is spoken to. A Nagi that follows another one can find its port still taken, and
- * Chromium then takes the same one on the other address of this computer.
- */
-async function address(folder) {
-  const first = `http://127.0.0.1:${portOf(folder)}`;
-  if (!CHROMIUM) return first;
-  const second = `http://[::1]:${port}`;
-  const shows = async (at) => {
-    const answer = await fetch(`${at}/json/list`, { signal: AbortSignal.timeout(2_000) });
-    if (!(await answer.json()).some(({ url }) => isInterface(url))) throw new Error("nobody");
-    return at;
-  };
-  return Promise.any([first, second].map(shows)).catch(() => first);
+/** Where the engine of a profile writes its port down. All profiles of one Chromium share one. */
+function portFile(folder) {
+  if (!CHROMIUM) return join(folder, "EBWebView", "DevToolsActivePort");
+  for (let at = dirname(folder); ; at = dirname(at)) {
+    const own = join(at, "chromium");
+    if (existsSync(own) || at === dirname(at)) return join(own, "DevToolsActivePort");
+  }
 }
+const portOf = (folder) =>
+  existsSync(portFile(folder)) && readFileSync(portFile(folder), "utf8").split("\n")[0];
 
 /** Connects to the browser of one profile, the folder "ui" or "pages". */
 export async function connect(folder) {
@@ -88,7 +64,7 @@ export async function connect(folder) {
   const options = { timeout: 10_000, ...(CHROMIUM ? { noDefaults: true } : {}) };
   // Read again each time: a browser that restarts gets a new port.
   return until(
-    async () => chromium.connectOverCDP(await address(folder), options),
+    () => chromium.connectOverCDP(`http://127.0.0.1:${portOf(folder)}`, options),
     "a debugging connection",
     30_000,
   );
@@ -97,7 +73,7 @@ export async function connect(folder) {
 /** Whether a browser is there to be connected to. */
 export async function answers(folder) {
   if (!portOf(folder)) return false;
-  return fetch(`${await address(folder)}/json/version`, {
+  return fetch(`http://127.0.0.1:${portOf(folder)}/json/version`, {
     signal: AbortSignal.timeout(2_000),
   })
     .then((response) => response.ok)
@@ -106,7 +82,7 @@ export async function answers(folder) {
 
 /** Every page the engine itself knows of in one profile. Playwright misses some new windows. */
 export async function targets(folder) {
-  const list = await (await fetch(`${await address(folder)}/json/list`)).json();
+  const list = await (await fetch(`http://127.0.0.1:${portOf(folder)}/json/list`)).json();
   return list.filter((target) => target.type === "page" && !(CHROMIUM && isInterface(target.url)));
 }
 
@@ -120,8 +96,8 @@ export const pagesIn = (browser) =>
   all(browser).filter((page) => !CHROMIUM || !isInterface(page.url()));
 
 /** What is open in Nagi's own Chromium: which pages, and all there is to see of them. */
-async function open() {
-  const list = await (await fetch(`${await address()}/json/list`)).json();
+async function open(folder) {
+  const list = await (await fetch(`http://127.0.0.1:${portOf(folder)}/json/list`)).json();
   const seen = ({ id, type, url, title }) => [id, type, url, title].join(" ");
   const pages = list.filter((target) => target.type === "page");
   return { pages: pages.map((target) => target.id).join(), all: list.map(seen).join() };
@@ -136,12 +112,12 @@ export function following(folder, keep) {
   let known;
   return async () => {
     if (CHROMIUM) {
-      let now = await open();
+      let now = await open(folder);
       if (now.pages !== known || !browser?.isConnected()) {
         // A frame that is just being made when somebody connects is left waiting for them.
         for (let quiet = 0; quiet < 4; quiet += 1) {
           await sleep(250);
-          const next = await open();
+          const next = await open(folder);
           if (next.all !== now.all) quiet = -1;
           now = next;
         }

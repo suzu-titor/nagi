@@ -16,6 +16,7 @@ pub(crate) mod ui;
 pub(crate) mod view;
 
 pub(crate) use crate::{browser::sound, shield::webview as mist};
+pub(crate) use once::follow_me;
 
 use crate::{prefs::Prefs, store::Store, users::Users};
 use std::{
@@ -180,6 +181,10 @@ pub unsafe extern "C" fn RunWinMain(
         return 1;
     };
     let helper = std::env::args().any(|a| a.starts_with("--type="));
+    if !helper {
+        once::end_at_once_on_exit();
+        once::wait_for_the_last();
+    }
     if !helper && std::env::var_os("NAGI_DATA_DIR").is_none() && once::told_the_other() {
         return 0;
     }
@@ -190,5 +195,8 @@ pub unsafe extern "C" fn RunWinMain(
             crate::run()
         }
     });
+    if !helper {
+        once::end();
+    }
     0
 }

@@ -9,6 +9,7 @@ import { part } from "./part.mjs";
 
 part("users", async ({ run, docs, step, ui }) => {
   let page;
+  let browser;
   let shots = 0;
   const invoke = (command, args) =>
     page.evaluate(
@@ -35,12 +36,14 @@ part("users", async ({ run, docs, step, ui }) => {
     const asked = Date.now();
     await act();
     await gone;
+    await Promise.all([run.app.letGo(), browser?.close()]);
     // Only then is it sure which browser draws it: the same user can get the same one again.
     await until(() => existsSync(env.NAGI_READY_FILE), "Nagi to say it is ready", 60_000);
     console.log(`Nagi was back after ${Date.now() - asked} ms`);
     await until(
       async () => {
-        const browser = await connect(join(folder(id), "ui"));
+        await browser?.close();
+        browser = await connect(join(folder(id), "ui"));
         page = interfacesIn(browser)[0];
         return page?.locator(first).first().isVisible();
       },
@@ -62,10 +65,10 @@ part("users", async ({ run, docs, step, ui }) => {
     await invoke("workspace_touch", { id: workspaceId });
     const tab = await invoke("tab_create", { workspaceId, url: docs.guide });
     await invoke("browser_show", { id: tab.id, bounds: { x: 10, y: 80, width: 400, height: 300 } });
-    const browser = await connect(join(folder(id), "pages"));
+    const pages = await connect(join(folder(id), "pages"));
     try {
       const site = await until(
-        () => pagesIn(browser).find((p) => p.url().startsWith(docs.guide)),
+        () => pagesIn(pages).find((p) => p.url().startsWith(docs.guide)),
         "the local website",
       );
       return await site.evaluate((v) => {
@@ -75,7 +78,7 @@ part("users", async ({ run, docs, step, ui }) => {
         return before;
       }, value);
     } finally {
-      await browser.close();
+      await pages.close();
       await invoke("tab_close", { id: tab.id });
       await invoke("browser_hide_all");
     }

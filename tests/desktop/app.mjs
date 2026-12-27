@@ -224,13 +224,15 @@ export async function launch({
         this.ui = ui;
         return ui;
       },
+      /** Ends every connection. Nagi's own Chromium does not end while there is one. */
+      letGo: () => Promise.all(browsers.splice(0).map((browser) => browser.close())),
       /**
        * Waits for something with nobody connected. Nagi's own Chromium holds back a window that a
        * page opens, and the page with it, for as long as a test driver looks on.
        */
       async unwatched(wait) {
         if (!CHROMIUM) return wait();
-        await Promise.all(browsers.splice(0).map((browser) => browser.close()));
+        await this.letGo();
         await wait();
         ui = await watch();
         this.ui = ui;
