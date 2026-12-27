@@ -253,7 +253,9 @@ pub fn kill_tree(pid: u32) {
     #[cfg(unix)]
     if let Ok(group @ 2..) = i32::try_from(pid) {
         // PTYs start a session. Agents and previews start a process group.
-        unsafe { libc::killpg(group, libc::SIGKILL); }
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
+        }
     }
 }
 
