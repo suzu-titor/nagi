@@ -93,13 +93,13 @@ pub fn show_in_folder(path: &Path) -> Result<()> {
             .arg(path)
             .status()
             .map_err(|e| AppError::Unavailable(format!("Could not show that file: {e}")))?;
-        return if status.success() {
+        if status.success() {
             Ok(())
         } else {
             Err(AppError::Unavailable(
                 "The system could not show that file.".into(),
             ))
-        };
+        }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -128,13 +128,13 @@ pub fn recycle(path: &Path) -> bool {
             .to_string()
             .replace('\\', "\\\\")
             .replace('"', "\\\"");
-        return Command::new("osascript")
+        Command::new("osascript")
             .args([
                 "-e",
                 &format!("tell application \"Finder\" to delete POSIX file \"{escaped}\""),
             ])
             .status()
-            .is_ok_and(|s| s.success());
+            .is_ok_and(|s| s.success())
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {

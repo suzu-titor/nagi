@@ -298,6 +298,7 @@ fn began(app: &AppHandle, id: &str, instance: u64, url: &str, lookup: bool) {
     });
 }
 
+#[cfg(target_os = "linux")]
 fn failed_load(app: &AppHandle, id: &str, instance: u64, lookup: bool) {
     if lookup {
         return;
@@ -308,6 +309,7 @@ fn failed_load(app: &AppHandle, id: &str, instance: u64, lookup: bool) {
     });
 }
 
+#[cfg(target_os = "linux")]
 fn note_history(app: &AppHandle, id: &str, instance: u64, url: &str, back: bool, forward: bool) {
     if web_url(url).is_err() {
         return;
@@ -319,6 +321,7 @@ fn note_history(app: &AppHandle, id: &str, instance: u64, url: &str, back: bool,
     });
 }
 
+#[cfg(target_os = "linux")]
 fn shortcut(app: &AppHandle, id: &str, combo: &str) {
     let keys = app.state::<crate::keys::Forwarded>();
     if keys.has(combo) {

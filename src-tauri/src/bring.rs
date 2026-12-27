@@ -62,6 +62,8 @@ enum Family {
 #[derive(Clone, Copy)]
 enum Root {
     Local,
+    // On macOS every browser keeps its things in one place.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Roaming,
 }
 
