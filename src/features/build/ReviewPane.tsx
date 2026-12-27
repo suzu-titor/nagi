@@ -11,7 +11,7 @@ import { DiffSources } from "./DiffSources";
 import { DiffView } from "./DiffView";
 import { commentsAsAttachments, type DiffLine, type LineComment, parseDiff } from "./diff";
 import { PullRequestDialog } from "./PullRequest";
-import { reviewTick } from "./review-state";
+import { reviewTick, setWantedDiff, wantedDiff } from "./review-state";
 import "./git.css";
 
 const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -95,6 +95,12 @@ export function ReviewPane() {
   }, load);
   const latest = () => (data.error ? undefined : data.latest);
   const refresh = () => void refetch();
+  createEffect(() => {
+    const next = wantedDiff();
+    if (!next) return;
+    setSource(next);
+    setWantedDiff(null);
+  });
   createEffect(on(reviewTick, refresh, { defer: true }));
   window.addEventListener("focus", refresh);
   onCleanup(() => window.removeEventListener("focus", refresh));
