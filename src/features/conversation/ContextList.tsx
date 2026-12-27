@@ -49,6 +49,7 @@ const kind = (item: ContextAttachment) => {
   if (item.kind === "page") return `Page on ${siteName(item.source.url)}`;
   if (item.kind === "selection") return `Selected on ${siteName(item.source.url)}`;
   if (item.kind === "note") return item.part ? "Part of a notebook page" : "Notebook page";
+  if (item.kind === "comment") return `Comment on ${item.path}`;
   return item.kind === "result" ? "Helper's report" : "File";
 };
 

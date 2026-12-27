@@ -40,6 +40,7 @@ import { greetingSky, SKY } from "../lib/prefs/sky";
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
+import { buildP6Handlers } from "./mock-build-p6";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
 import { handoffHandlers } from "./mock-handoffs";
 import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
@@ -265,6 +266,7 @@ const handlers: Handlers = {
   ...handoffHandlers(),
   ...researchHandlers(known, books),
   ...threadHandlers(known, tabs[1]),
+  ...buildP6Handlers,
   ...pages.handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
