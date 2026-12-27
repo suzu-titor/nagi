@@ -10,6 +10,7 @@ pub mod grok;
 pub mod place;
 pub(crate) mod process;
 pub mod protocol;
+pub mod queue;
 pub mod rail;
 mod recover;
 pub(crate) mod review;
@@ -554,6 +555,7 @@ pub fn ask_start(
         AskRequest {
             place: place_of(thread),
             message: Message {
+                waiting: None,
                 model,
                 effort,
                 text,
@@ -605,6 +607,7 @@ pub fn agent_start(
             permission,
             place: place_of(thread),
             message: Message {
+                waiting: None,
                 model,
                 effort,
                 text,

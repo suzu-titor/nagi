@@ -375,6 +375,7 @@ fn save_end(
             asks
         ],
     )?;
+    tx.execute("UPDATE threads SET queue_held=CASE WHEN send_after=?1 THEN 0 WHEN ?2!='done' AND EXISTS(SELECT 1 FROM waiting_messages WHERE thread_id=threads.id) THEN 1 ELSE queue_held END,send_after=NULL WHERE id=(SELECT thread_id FROM agent_runs WHERE id=?1)",params![run_id,end.state])?;
     if !end.ran {
         tx.execute(
             "UPDATE agent_runs SET sandbox = '', base = '', started_at = NULL WHERE id = ?1",
@@ -1104,6 +1105,7 @@ fn save_stop(store: &Store, ids: &[String]) -> Result<()> {
     let tx = conn.transaction()?;
     let now = now_ms();
     for id in ids {
+        tx.execute("UPDATE threads SET queue_held=1 WHERE id=(SELECT thread_id FROM agent_runs WHERE id=?1) AND send_after IS NOT ?1 AND EXISTS(SELECT 1 FROM waiting_messages WHERE thread_id=threads.id)",[id])?;
         tx.execute(
             "UPDATE agent_runs SET cancel_requested_at = ?2 WHERE id = ?1 AND ended_at IS NULL",
             params![id, now],

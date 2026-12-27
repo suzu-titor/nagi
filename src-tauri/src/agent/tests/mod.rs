@@ -29,6 +29,7 @@ mod marking;
 mod origins;
 mod places;
 mod previewing;
+mod queueing;
 mod restarting;
 mod reviewing;
 mod saving;
@@ -362,6 +363,7 @@ impl World {
             text: text.into(),
             prompt: text.into(),
             context: vec![],
+            waiting: None,
             current: None,
             earlier: vec![],
         }

@@ -1199,6 +1199,10 @@ pub fn move_thread(
          WHERE thread_id IN (SELECT id FROM threads WHERE id = ?1 OR parent_thread_id = ?1)",
         params![thread_id, workspace_id],
     )?;
+    if thread.workspace_id != workspace_id {
+        tx.execute("UPDATE threads SET queue_held=1 WHERE id=?1 AND EXISTS(SELECT 1 FROM waiting_messages WHERE thread_id=?1)",[thread_id])?;
+        tx.execute("UPDATE agent_runs SET checkpoint=0,session_id=NULL,session_folder=NULL WHERE thread_id=?1",[thread_id])?;
+    }
     let moved = tx.query_row(
         "UPDATE threads SET updated_at = ?2 WHERE id = ?1 RETURNING *",
         params![thread_id, now_ms()],

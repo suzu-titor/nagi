@@ -42,6 +42,7 @@ pub(crate) struct Message {
     pub prompt: String,
     pub context: Vec<ContextAttachment>,
     pub current: Option<String>,
+    pub waiting: Option<(String, i64)>,
     pub earlier: Vec<String>,
 }
 
@@ -168,6 +169,9 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
                     .into(),
             ));
         }
+    }
+    if let Some((id, version)) = &message.waiting {
+        super::queue::claim(&tx, &thread.id, id, *version)?;
     }
     threads::touch(&tx, &thread, &message.text)?;
     if let Some(decision) = row.continues {
@@ -455,8 +459,14 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
     let copy = prepared.inspect_err(|_| core.agents.abort(&id))?;
     drop(decision);
     let (mine, run) = (core.clone(), id.clone());
-    core.agents
-        .launch(&id, Box::new(move || run_build(&mine, &run, req, copy)));
+    core.agents.launch(
+        &id,
+        Box::new(move || {
+            let thread = req.place.thread_id.clone();
+            run_build(&mine, &run, req, copy);
+            super::queue::after(&mine, &thread)
+        }),
+    );
     Ok(id)
 }
 
@@ -675,8 +685,13 @@ pub(crate) fn start_ask(core: &Core, mut req: AskRequest) -> Result<String> {
         .with(|s| save_new(s, &row))
         .inspect_err(|_| core.agents.abort(&id))?;
     let (mine, run) = (core.clone(), id.clone());
-    core.agents
-        .launch(&id, Box::new(move || run_ask(&mine, &run, &req)));
+    core.agents.launch(
+        &id,
+        Box::new(move || {
+            run_ask(&mine, &run, &req);
+            super::queue::after(&mine, &req.place.thread_id)
+        }),
+    );
     Ok(id)
 }
 
