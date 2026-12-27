@@ -20,6 +20,8 @@ import {
 } from "../../ui";
 import { apps, panel, setShown } from "../apps";
 import { openFind } from "../browser/find";
+import { isUp } from "../browser/places";
+import { paperItems } from "../browser/trail";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { threadId } from "../conversation";
 import { incognitoItem } from "../incognito/open";
@@ -294,6 +296,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         hint: keysOf("find"),
         onSelect: () => openFind(id),
       },
+      ...paperItems(id),
       { heading: `Zoom, ${zoomOf(id)}` },
       { label: "Zoom in", hint: keysOf("zoomIn"), onSelect: () => zoomPage("in", id) },
       { label: "Zoom out", hint: keysOf("zoomOut"), onSelect: () => zoomPage("out", id) },
@@ -375,18 +378,28 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     openMenu(e.currentTarget, "More", items, "end");
   };
 
-  const BrowserView = (p: { id: string | null }) => (
-    <Show when={(p.id && (runtime[p.id]?.url ?? tabs.find((t) => t.id === p.id)?.url)) || NEW_TAB}>
-      {(shown) => (
-        <Show
-          when={p.id && shown() !== NEW_TAB}
-          fallback={<NewTab shell={props.shell} tabId={p.id} />}
-        >
+  const BrowserView = (p: { id: string | null }) => {
+    const web = () => {
+      const url = p.id && (runtime[p.id]?.url ?? tabs.find((t) => t.id === p.id)?.url);
+      return !!url && url !== NEW_TAB;
+    };
+    /** A new tab page stays until the page that was opened from it can be seen. */
+    const view = createMemo<{ id: string | null; web: boolean; stays: boolean }>((was) => {
+      const [id, on] = [p.id, web()];
+      const from = was?.id === id && (!was.web || was.stays);
+      return { id, web: on, stays: on && !!id && from && !isUp(id) && !runtime[id]?.error };
+    });
+    return (
+      <>
+        <Show when={!view().web || view().stays}>
+          <NewTab shell={props.shell} tabId={p.id} />
+        </Show>
+        <Show when={view().web}>
           <props.panes.browser tabId={p.id as string} />
         </Show>
-      )}
-    </Show>
-  );
+      </>
+    );
+  };
 
   const Half = (p: { side: "main" | "side" }) => {
     const id = () => (p.side === "main" ? session.activeTabId : session.splitTabId);

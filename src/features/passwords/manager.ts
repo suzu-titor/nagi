@@ -1,7 +1,7 @@
-/** The password manager someone uses, and its window. */
+/** The password manager someone uses, and its sheet. */
+import { createSignal } from "solid-js";
 import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { attempt } from "../shell/data";
 import { keeperChoice } from "./keepers";
 
 /** Its name, or null when Nagi or nobody keeps passwords. */
@@ -10,14 +10,24 @@ export function managerName(): string | null {
   return choice.manager ? choice.name : null;
 }
 
-const open = (button?: { right: number; bottom: number }) =>
-  void attempt(`Couldn't open ${managerName()}`, () => call("passwords_open", { button }));
+const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
 
-export const openManager = () => open();
+/** What the open sheet hangs from, or null while it is closed. */
+export const managerAnchor = anchor;
 
-/** Opens its window below a button, and closes it again. */
-export function toggleManager(button: HTMLElement): void {
-  const { right, bottom } = button.getBoundingClientRect();
-  const pixels = (n: number) => Math.round(n * devicePixelRatio);
-  open({ right: pixels(right), bottom: pixels(bottom + 6) });
+/** Under its button. Without one it hangs from the end of the bar, where the button would be. */
+export const openManager = () =>
+  void setAnchor(
+    document.querySelector<HTMLElement>(".pw-button") ??
+      document.querySelector<HTMLElement>(".sh-tools[data-end]") ??
+      document.body,
+  );
+
+export const toggleManager = () => (anchor() ? closeManager() : openManager());
+
+/** The page goes first: it is a window of its own, and would stay behind the leaving sheet. */
+export async function closeManager(): Promise<void> {
+  if (!anchor()) return;
+  await call("passwords_close").catch(() => {});
+  setAnchor(null);
 }

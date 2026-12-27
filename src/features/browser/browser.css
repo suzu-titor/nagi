@@ -35,6 +35,10 @@
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
+.browser-ways {
+  display: flex;
+  gap: 8px;
+}
 .browser-pane p {
   margin: 0 0 8px;
   color: var(--ink-2);

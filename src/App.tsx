@@ -34,6 +34,7 @@ import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
 import { loadHandoffs } from "./features/handoff/state";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
+import { ManagerSheet } from "./features/passwords/ManagerSheet";
 import { showCitedInResearch } from "./features/research";
 import { freshStart, openSettings, SettingsLayers, startUp } from "./features/settings";
 import {
@@ -354,6 +355,7 @@ export default function App(props: {
       </Dialog>
       <CaptionButtons />
       <MenuHost />
+      <ManagerSheet />
       <ToastHost />
     </>
   );

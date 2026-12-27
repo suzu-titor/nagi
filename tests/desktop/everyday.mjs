@@ -106,7 +106,9 @@ part(
         await tray.getByRole("button", { name: "Done" }).click();
         await page().getByRole("textbox", { name: "Add a task" }).fill("Check the tide table");
         await page().getByRole("textbox", { name: "Add a task" }).press("Enter");
-        await page().getByRole("textbox", { name: "Quick note" }).fill("Written just before close");
+        await page()
+          .getByRole("textbox", { name: "Note", exact: true })
+          .fill("Written just before close");
         assert.equal(await run.close(), 0);
         await run.start({ agent: false });
         const resume = page().getByRole("button", { name: /^Resume/ });
@@ -117,7 +119,7 @@ part(
         }
         await page().getByText("Check the tide table").waitFor();
         assert.equal(
-          await page().getByRole("textbox", { name: "Quick note" }).inputValue(),
+          await page().getByRole("textbox", { name: "Note", exact: true }).inputValue(),
           "Written just before close",
         );
       });

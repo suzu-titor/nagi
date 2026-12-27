@@ -20,7 +20,7 @@ const LIST_LIMIT: u64 = 512 * 1024;
 const PICTURE_LIMIT: u64 = 8 * 1024 * 1024;
 const LISTS: [&str; 3] = ["notes", "tasks", "timer"];
 
-pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| AppError::Internal("That file has no folder.".into()))?;
@@ -41,7 +41,7 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 /// The file's bytes, or nothing if there is no such file. Refuses one over `limit`.
-pub(super) fn read(path: &Path, limit: u64) -> Result<Option<Vec<u8>>> {
+pub(crate) fn read(path: &Path, limit: u64) -> Result<Option<Vec<u8>>> {
     let file = match fs::File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),

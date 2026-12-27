@@ -336,7 +336,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         article_url,
         None,
     )?;
-    browser_show(app.clone(), window.clone(), t1.id.clone(), bounds)?;
+    browser_show(app.clone(), window.clone(), t1.id.clone(), bounds, None)?;
     let w1 = app.get_webview(&format!("tab-{}", t1.id)).unwrap();
     let loaded1 = wait(
         &w1,
@@ -522,7 +522,13 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         scale: None,
     };
     browser_set_bounds(app.clone(), window.clone(), t1.id.clone(), left_bounds)?;
-    browser_show(app.clone(), window.clone(), t2.id.clone(), right_bounds)?;
+    browser_show(
+        app.clone(),
+        window.clone(),
+        t2.id.clone(),
+        right_bounds,
+        None,
+    )?;
     let w2 = app.get_webview(&format!("tab-{}", t2.id)).unwrap();
     wait(
         &w2,
@@ -539,7 +545,13 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     let cap_hidden =
         browser_read(app.clone(), ws.clone(), t1.id.clone(), ReadScope::Page)?.unwrap();
     thread::sleep(Duration::from_millis(300));
-    browser_show(app.clone(), window.clone(), t1.id.clone(), left_bounds)?;
+    browser_show(
+        app.clone(),
+        window.clone(),
+        t1.id.clone(),
+        left_bounds,
+        None,
+    )?;
     let rested = wait(
         &w1,
         "window.seen.join() === 'hidden,visible,hidden,visible'",
@@ -608,7 +620,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
     // 7. Reveal: inline tags, list citation, table citation, open shadow root,
     //    adoptedStyleSheets wipe recovery, changed after removal, not_open.
     browser_hide(app.clone(), window.clone(), t2.id.clone())?;
-    browser_show(app.clone(), window.clone(), t1.id.clone(), bounds)?;
+    browser_show(app.clone(), window.clone(), t1.id.clone(), bounds, None)?;
     wait(&w1, "!document.hidden");
 
     let clean_article_url = format!("http://127.0.0.1:{port}/article?keep=1");
@@ -725,7 +737,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
 
     // 9. Inner scrolling pane scrolls into view on reveal.
     browser_hide(app.clone(), window.clone(), t1.id.clone())?;
-    browser_show(app.clone(), window.clone(), t2.id.clone(), bounds)?;
+    browser_show(app.clone(), window.clone(), t2.id.clone(), bounds, None)?;
     browser_navigate(
         app.clone(),
         t2.id.clone(),
@@ -826,7 +838,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
 
     // 13. Reading-position anchor survives a width change.
     browser_hide(app.clone(), window.clone(), t2.id.clone())?;
-    browser_show(app.clone(), window.clone(), t1.id.clone(), bounds)?;
+    browser_show(app.clone(), window.clone(), t1.id.clone(), bounds, None)?;
     browser_navigate(
         app.clone(),
         t1.id.clone(),

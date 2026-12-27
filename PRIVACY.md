@@ -24,6 +24,7 @@ stay. Sites, your network and whoever runs this computer can still see your visi
 | Whether a newer version is out    | GitHub                                                                                                                                              | Once a day                              | **Settings**, **General**, **Look for new versions** |
 | Filter lists for Mist             | easylist.to, easylist-downloads.adblockplus.org (only lists for the languages you set in Windows), ublockorigin.github.io, pgl.yoyo.org, github.com | At most once a day                      | Turn Mist off in **Settings**                        |
 | The weather                       | Open-Meteo                                                                                                                                          | Only if you choose a place              | Remove the place                                     |
+| Your calendars                    | Google, or whoever keeps the calendar you connected                                                                                                 | When a new tab page is open             | Remove it in the calendar's settings                 |
 | The speech model for dictation    | Hugging Face                                                                                                                                        | Once, after you say yes                 | Do not download it                                   |
 | Your password manager's extension | Google's Chrome Web Store                                                                                                                           | Only if you choose one, then once a day | Choose another way to keep passwords                 |
 
@@ -45,6 +46,9 @@ your name, the pages you open or anything from your work.
   title from the same assistant, after the first reply. Their own privacy policies apply.
 - **Dictation** sends nothing. Your speech becomes text on your computer, and the sound is not
   saved.
+- **A calendar you connect** is read, never changed. Nagi asks for it with the private address its
+  maker gives you, and keeps that address and the events on this computer, sealed by Windows for
+  your account. Adding an event opens the maker's own page.
 - **A password manager's extension** talks to its own maker, as it does in other browsers.
 
 ## What Windows adds

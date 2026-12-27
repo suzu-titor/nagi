@@ -110,6 +110,17 @@ export const PAGE_TOOLS: ReadonlySet<ShortcutId> = new Set([
 ]);
 
 /**
+ * A page answers these itself, and some use them for their own things, such as saving a
+ * document. So they are never taken from a page, only heard from Nagi's own controls.
+ */
+export const PAGE_KEYS: Readonly<Record<string, PageTool>> = {
+  "ctrl+p": "print",
+  "ctrl+s": "save",
+  f12: "inspect",
+};
+export type PageTool = "print" | "save" | "inspect";
+
+/**
  * `fromPage` is true when a web page had the keyboard, and `tabId` names it if it was a tab's.
  * Return false to leave the key alone.
  */
@@ -121,6 +132,8 @@ export type ShortcutHandlers = Record<
   tabNumber: (n: number) => void;
   /** Returns false when the rail has no app at that place. */
   appNumber: (n: number) => unknown;
+  /** Returns false when there is no page to do it with. */
+  pageTool: (tool: PageTool) => unknown;
 };
 
 /** "tab3" and "app3" go to one handler each, with their number. */
@@ -350,6 +363,15 @@ function handlerFor(id: ShortcutId): Partial<ShortcutHandlers> | undefined {
   return [...bound].reverse().find((handlers) => handlers[name]);
 }
 
+/** Keys of the page, pressed while something of Nagi's has the keyboard. */
+function askPage(combo: string, target: Element | null): boolean {
+  const tool = PAGE_KEYS[combo];
+  // Editors and terminals have their own use for them.
+  if (!tool || target?.closest(".xterm, .cm-editor") || settingsOpen() || modalOpen()) return false;
+  const handlers = [...bound].reverse().find((h) => h.pageTool);
+  return !!handlers && handlers.pageTool?.(tool) !== false;
+}
+
 function dispatch(id: ShortcutId, fromPage: boolean, tabId: string | null = null): boolean {
   const handlers = handlerFor(id);
   if (!handlers) return false;
@@ -394,8 +416,13 @@ function listen(e: KeyboardEvent): void {
   if (e.defaultPrevented || e.getModifierState?.("AltGraph")) return;
   const combo = comboFromEvent(e);
   const id = shortcutFor(combo);
-  if (!id) return;
   const target = e.target instanceof Element ? e.target : null;
+  if (!id) {
+    if (!askPage(combo, target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   if (target?.closest(".xterm") && TERMINAL_KEEPS.test(combo)) return;
   // A notebook page asks about the text right there, and does so itself.
   const writing = target?.closest(".cm-editor") && !target.closest(".build-code");

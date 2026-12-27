@@ -6,6 +6,7 @@ import { isMain, tabsOnly } from "../../lib/windows";
 import { appear, type Command, CommandPalette, modalOpen, openMenu, slideIn } from "../../ui";
 import { AppDock, dockWidth } from "../apps";
 import { findStep, openFind } from "../browser/find";
+import { pageTool } from "../browser/trail";
 import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
@@ -26,6 +27,7 @@ import { showPage } from "./navigate";
 import { NARROW } from "./panels";
 import { Keep, useSize } from "./parts";
 import { bindShortcuts } from "./shortcuts";
+import { NEW_TAB } from "./sites";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
 import { arrangement, focusedTabId, resetView } from "./view";
@@ -227,6 +229,11 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         reload: () => shell.onTab("reload"),
         back: () => shell.onTab("back"),
         forward: () => shell.onTab("forward"),
+        pageTool: (tool) => {
+          const id = focusedTabId();
+          if (!id || shell.building() || shell.url() === NEW_TAB) return false;
+          pageTool(id, tool);
+        },
         nextRegion: ({ fromPage }) => cycleRegion(1, fromPage),
         previousRegion: ({ fromPage }) => cycleRegion(-1, fromPage),
         // Declined, the key is left for whatever has the keyboard.

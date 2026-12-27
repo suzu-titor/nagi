@@ -186,6 +186,16 @@ agent. This page says what keeps them apart, and what does not.
   The package must carry the signature of that very extension, or it is thrown away.
   The extension then runs in the pages you open with the rights it has in any other
   browser, and talks to its own maker. It cannot reach Nagi's commands or your projects.
+  Its page opens in a sheet of the window, but as a page of its own: it shares nothing with
+  the interface around it, and links in it open in a tab.
+- **A calendar is connected by its private address, and only read.** Whoever has that
+  address can read the calendar, so Nagi keeps it, and what it fetched, sealed with
+  Windows' data protection for your account and never shows it again. When you choose
+  **Connect Google Calendar**, Nagi opens Google's own settings in a tab and looks for the
+  address of the calendar you pick there, in that tab and only while the notice says so. If
+  Google hides it, Nagi takes it from the clipboard after you press Google's copy button, and
+  looks at nothing in the clipboard that is not such an address. It never sees your password
+  and asks for no access to your Google account. Requests go to https addresses only.
 - **Weather and the start screen's sky** ask Open-Meteo only when you choose a
   place: place search sends the name you type, and the forecast request sends
   those coordinates, your chosen units, `timezone=auto`, and requests current

@@ -68,6 +68,9 @@ beforeEach(() => {
   layOut(() => 0);
 });
 afterEach(async () => {
+  // The search would still be open in the next window.
+  for (const open of document.querySelectorAll("dialog"))
+    fireEvent(open, new Event("cancel", { cancelable: true }));
   cleanup();
   const { closeWorkspace } = await import("../../lib/app-state");
   await closeWorkspace();
@@ -324,5 +327,82 @@ describe("what a page can do to a message", () => {
     await waitFor(() => expect(along()[0]).toContain("Reading the Wrenmouth sill"));
     expect(send().disabled).toBe(false);
     setPreviewTabId(null);
+    setSession({ layout: "browse" });
+  });
+});
+
+describe("what the browser itself does with a page", () => {
+  const press = (at: Element, key: string, code: string) =>
+    fireEvent.keyDown(at, { key, code, ctrlKey: key !== "F12" });
+
+  it("prints, saves and inspects from Nagi's own controls", async () => {
+    await open();
+    press(document.body, "p", "KeyP");
+    press(document.body, "s", "KeyS");
+    press(document.body, "F12", "F12");
+    expect(core.named("browser_tool")).toEqual([
+      { id: "tides", tool: "print" },
+      { id: "tides", tool: "save" },
+      { id: "tides", tool: "inspect" },
+    ]);
+  });
+
+  it("leaves those keys alone on a new tab", async () => {
+    core.tabs[0] = core.tab("tides", "harbour", "nagi:newtab");
+    await open();
+    press(document.body, "p", "KeyP");
+    expect(core.named("browser_tool")).toEqual([]);
+  });
+
+  it("lists the earlier pages, the nearest first, and goes to the one chosen", async () => {
+    core.answers.browser_trail = {
+      at: 2,
+      pages: [
+        { entry: 4, title: "", url: "about:blank" },
+        { entry: 5, title: "Harbour office", url: "https://harbour.example.org/" },
+        { entry: 7, title: "Tides", url: TIDES },
+      ],
+    };
+    await open();
+    core.load("tides", TIDES, { canGoBack: true });
+    fireEvent.contextMenu(button("Back"));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Harbour office"]);
+    fireEvent.click(items[0] as HTMLElement);
+    await waitFor(() => expect(core.named("browser_go_to")).toEqual([{ id: "tides", entry: 5 }]));
+  });
+
+  it("asks before a page opens another program, and says when there is none", async () => {
+    await open();
+    const from = "https://calls.example.org/";
+    core.emit("browser:outside", { tabId: "tides", from, scheme: "wave", program: "Wave Calls" });
+    await screen.findByText(/wants to open Wave Calls/);
+    expect(core.named("browser_open_outside")).toEqual([]);
+    fireEvent.click(button("Open"));
+    expect(core.named("browser_open_outside")).toEqual([{ id: "tides", scheme: "wave" }]);
+    core.emit("browser:outside", { tabId: "tides", from, scheme: "odd", program: null });
+    await screen.findByText("No program on this computer opens odd links.");
+  });
+
+  it("says what there is to know about a site under its lock, and forgets it when asked", async () => {
+    const site = "https://tides.example.com";
+    core.answers.browser_site = { cookies: 3 };
+    core.answers.permissions_list = [
+      { origin: site, kind: "camera", state: "allow" },
+      { origin: "https://other.example.com", kind: "location", state: "allow" },
+    ];
+    await open();
+    fireEvent.click(button(/^The connection is private/));
+    await screen.findByText("3 cookies on this computer");
+    expect(screen.queryByLabelText("Location")).toBeNull();
+    fireEvent.change(await screen.findByLabelText("Camera"), { target: { value: "deny" } });
+    await waitFor(() =>
+      expect(core.named("permissions_set")).toEqual([
+        { origin: site, kind: "camera", state: "deny" },
+      ]),
+    );
+    fireEvent.click(button("Clear its data"));
+    await screen.findByText("Everything it kept here is gone.");
+    expect(core.named("browser_clear_site")).toEqual([{ id: "tides" }]);
   });
 });
