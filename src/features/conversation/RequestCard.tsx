@@ -1,4 +1,5 @@
 import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, Show } from "solid-js";
+import type { WorkPlace } from "../../lib/commands/build";
 import type { AgentQuestion } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu } from "../../ui";
@@ -68,12 +69,22 @@ export function useAnswers(waiting: Accessor<readonly Asked[]>) {
 }
 export type Answers = ReturnType<typeof useAnswers>;
 
+/** Where it would happen, which is what decides how careful a yes has to be. */
+export function whereabouts(place: WorkPlace | null | undefined, project: string) {
+  if (place?.kind === "project") return ` in ${project}`;
+  if (place?.kind === "worktree")
+    return place.branch ? ` in ${project}, on ${place.branch}` : ` in a worktree of ${project}`;
+  return place?.kind === "copy" ? ` in its copy of ${project}` : ` for ${project}`;
+}
+
 /** One request: what is asked, in full, and every way to answer it. */
 export function RequestCard(props: {
   question: AgentQuestion & { runId: string };
   /** Who asks. */
   asker: string;
   project: string | undefined;
+  /** Where its build works. Unknown for one from before Nagi recorded it. */
+  place?: WorkPlace | null | undefined;
   answers: Answers;
   /** After an answer has arrived. */
   onAnswered?: () => void;
@@ -129,7 +140,7 @@ export function RequestCard(props: {
         <div class="cv-ask" role="group" tabIndex={-1} aria-label={`${props.asker} asks`}>
           <p>
             {props.name ?? <strong>{props.asker}</strong>} {wants(props.question.name)}
-            <Show when={props.project}>{(name) => <> in its copy of {name()}</>}</Show>
+            <Show when={props.project}>{(name) => <>{whereabouts(props.place, name())}</>}</Show>
           </p>
           <pre>{props.question.detail}</pre>
           <Show when={lines() > LONG}>

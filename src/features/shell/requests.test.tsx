@@ -73,6 +73,20 @@ describe("a request from elsewhere", () => {
     expect(core.named("frame_hole").at(-1)).toHaveProperty("hole.width");
   });
 
+  it("says where the work would happen", async () => {
+    const tree = { kind: "worktree", branch: "fix-tides", base: null, path: null } as const;
+    arrive(
+      ask("a", { place: { kind: "project" } }),
+      ask("b", { place: tree }),
+      ask("c", { place: { kind: "copy" } }),
+    );
+    await card(/3 requests need you/);
+    const says = (id: string) => screen.getByRole("group", { name: `Task ${id} asks` }).textContent;
+    expect(says("a")).toContain(` in ${harbour.name}`);
+    expect(says("b")).toContain(` in ${harbour.name}, on fix-tides`);
+    expect(says("c")).toContain(` in its copy of ${harbour.name}`);
+  });
+
   it("goes with its answer, and what to do instead goes along", async () => {
     arrive(ask("a"));
     await card(/A build needs you/);

@@ -190,10 +190,13 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     await ui.newConversation();
     await ui.say("Add a line.", "Build");
     // The command is asked about either way. The change to a file only with this choice.
-    await ui.button("Allow once").click({ timeout: 30_000 });
-    await ui.asks().filter({ hasText: "wants to change a file" }).waitFor({ timeout: 30_000 });
+    await ui.yes().click({ timeout: 30_000 });
+    await ui
+      .asks()
+      .filter({ hasText: /wants to change a file|File change approval/ })
+      .waitFor({ timeout: 30_000 });
     assert.deepEqual([flag("--model"), flag("--permission-mode")], ["haiku", "manual"]);
-    await ui.button("Don't allow").click();
+    await ui.no().click();
     await ui.lastRun(project.id);
     await ui.choose("AI and agents", "Wait for you before", "Commands");
   });

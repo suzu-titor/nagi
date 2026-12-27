@@ -53,6 +53,7 @@ export function Permissions(props: { helpersOnly?: boolean } = {}) {
                 }}
                 asker={asker(q)}
                 project={workspace()?.name}
+                place={from(q)?.run.build?.place}
                 answers={answers}
                 onAnswered={goOn}
               />

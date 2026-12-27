@@ -100,7 +100,7 @@ if (!existsSync(source)) {
         await ui.menu("Build").click();
         const origin = async () => (await list()).find((t) => t.id === id).origin;
         await until(async () => (await origin()) === "build", "it to be filed");
-        const own = ui.page().getByRole("list", { name: `Conversations in ${project.name}` });
+        const own = ui.page().getByRole("list", { name: "Active conversations" });
         await ui.railRow(title, own).first().waitFor();
         await ui.button("Undo").click();
         await until(async () => (await origin()) === null, "that to be undone");

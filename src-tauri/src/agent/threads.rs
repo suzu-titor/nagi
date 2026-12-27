@@ -1003,13 +1003,15 @@ pub struct OpenQuestion {
     pub title: String,
     /// The helper that asks, if it is one.
     pub helper: Option<String>,
+    /// Where its build works, as recorded when it began.
+    pub place: Option<crate::commits::WorkPlace>,
 }
 
 pub fn open_questions(store: &Store) -> Result<Vec<OpenQuestion>> {
     let conn = store.conn();
     let mut query = conn.prepare(
         "SELECT a.id, a.run_id, a.name, a.detail, a.asked_at, lead.workspace_id,
-                lead.id AS thread_id, lead.title,
+                lead.id AS thread_id, lead.title, r.place,
                 CASE WHEN lead.id <> t.id THEN t.title END AS helper
          FROM approvals a
          JOIN agent_runs r ON r.id = a.run_id
@@ -1029,6 +1031,9 @@ pub fn open_questions(store: &Store) -> Result<Vec<OpenQuestion>> {
             thread_id: r.get("thread_id")?,
             title: r.get("title")?,
             helper: r.get("helper")?,
+            place: r
+                .get::<_, Option<String>>("place")?
+                .and_then(|text| serde_json::from_str(&text).ok()),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

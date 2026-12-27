@@ -16,8 +16,8 @@ part("delegation", async ({ run, ui, step }) => {
     await ui.asks().nth(1).waitFor({ timeout: 30_000 });
     await run.shot("two questions");
     const second = ui.asks().filter({ hasText: "echo second-question" });
-    await ui.button("Don't allow", second).click();
-    await ui.button("Allow once", ui.asks().filter({ hasText: "echo first-question" })).click();
+    await ui.no(second).click();
+    await ui.yes(ui.asks().filter({ hasText: "echo first-question" })).click();
     await ui.lastRun(project.id);
     assert.deepEqual(decisions().sort(), [
       ["echo first-question", "allow"],
@@ -32,8 +32,8 @@ part("delegation", async ({ run, ui, step }) => {
     await ui.ask("Helper beta").waitFor({ timeout: 30_000 });
     await ui.ask("Helper alpha").waitFor();
     await run.shot("helpers asking");
-    await ui.button("Don't allow", ui.ask("Helper beta")).click();
-    await ui.button("Allow once", ui.ask("Helper alpha")).click();
+    await ui.no(ui.ask("Helper beta")).click();
+    await ui.yes(ui.ask("Helper alpha")).click();
     await ui.lastRun(project.id);
     const mine = decisions().filter(([c]) => c.startsWith("echo helper-"));
     assert.deepEqual(mine.sort(), [
@@ -122,10 +122,13 @@ part("delegation", async ({ run, ui, step }) => {
     await run.app.invoke("settings_save", { settings: { ...settings, ai } });
     await ui.newConversation();
     await ui.say("Add a line.", "Build");
-    await ui.button("Allow once").click({ timeout: 30_000 });
-    await ui.asks().filter({ hasText: "wants to change a file" }).waitFor();
+    await ui.yes().click({ timeout: 30_000 });
+    await ui
+      .asks()
+      .filter({ hasText: /wants to change a file|File change approval/ })
+      .waitFor();
     await run.shot("asks about a file");
-    await ui.button("Don't allow").click();
+    await ui.no().click();
     const done = await ui.lastRun(project.id);
     assert.equal(done.review, "none");
     assert.deepEqual(decisions().at(-1), ["edit index.html", "deny"]);

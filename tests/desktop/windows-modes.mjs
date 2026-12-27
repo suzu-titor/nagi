@@ -35,13 +35,13 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     await goes(main(), "Build");
     await ui.box("Build").fill(TASK);
     await ui.send().click();
-    await ui.button("Allow once").waitFor({ timeout: 30_000 });
+    await ui.yes().waitFor({ timeout: 30_000 });
     await pull(main(), mode(main(), "Build"), free, { hold: 500 });
     await windows("Build");
     const page = await other();
     const there = inside(page);
     assert.equal(await mode(main(), "Browse").getAttribute("aria-checked"), "true");
-    await there.button("Allow once").click({ timeout: 30_000 });
+    await there.yes().click({ timeout: 30_000 });
     await there.proposal().waitFor({ timeout: 30_000 });
     await app().screenshot(`${run.output}/build-done.png`, named("Build"));
     await there.button("Discard changes").click();
@@ -73,7 +73,7 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     await ui.send().click();
     const card = main().getByRole("region", { name: /^Build: / });
     await ui.button("Open in Build", card).click();
-    await page.getByRole("button", { name: "Allow once", exact: true }).click({ timeout: 30_000 });
+    await inside(page).yes().click({ timeout: 30_000 });
     await inside(page).proposal().waitFor({ timeout: 30_000 });
     assert.equal(await mode(main(), "Browse").getAttribute("aria-checked"), "true");
     await inside(page).button("Discard changes").click();

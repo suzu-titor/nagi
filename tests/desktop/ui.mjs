@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { powershell, until } from "./app.mjs";
 
+/** Every request for a yes or no: one that says who asks, or a card in a turn of Build. */
+const ASKS = / asks$|^(Command|File change|Web request) approval$|^Permission request$/;
+
 /** Everything here takes a running suite, so it keeps working across restarts. */
 export function screen(run) {
   const page = () => run.app.ui;
@@ -48,9 +51,12 @@ export function screen(run) {
       messages()
         .getByRole("link", { name: new RegExp(`^Source ${n}:`) })
         .last(),
-    asks: () => region("Waiting for your permission").getByRole("group"),
-    ask: (who = "This conversation") =>
-      page().getByRole("group", { name: `${who} asks`, exact: true }),
+    /** Requests above the message box, and in Build also below the step that asked. */
+    asks: () => page().getByRole("group", { name: ASKS }),
+    ask: (who) => page().getByRole("group", { name: who ? `${who} asks` : ASKS, exact: !!who }),
+    /** The two answers. Build has T3 Code's words for them. */
+    yes: (within = page()) => within.getByRole("button", { name: /^(Allow once|Approve)$/ }),
+    no: (within = page()) => within.getByRole("button", { name: /^(Don't allow|Decline)$/ }),
     proposal: () => region("Proposed changes").last(),
     add: () => button("Add to this message", composer()),
     menu: (name) => page().getByRole("menuitem", { name, exact: true }),

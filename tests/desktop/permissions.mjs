@@ -84,10 +84,10 @@ part("permissions", async ({ run, ui, step }) => {
       await ui.box("Build").waitFor();
       await picker("Ask before commands").waitFor();
       await ui.say(TASK, "Build");
-      await ui.ask().getByRole("button", { name: "Allow once" }).waitFor({ timeout: 30_000 });
+      await ui.yes(ui.ask()).waitFor({ timeout: 30_000 });
       await sleep(400);
       assert.equal(await corner().count(), 0, "it asks in its conversation, which is in sight");
-      await ui.button("Allow once").click();
+      await ui.yes().click();
       await ui.lastRun(project.id);
       assert.equal(decisions().at(-1).behavior, "allow");
     });

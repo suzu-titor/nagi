@@ -73,7 +73,7 @@ part("modes", async ({ run, docs, ui, step }) => {
     await until(async () => (await named(ASKED)).state === "done", "the answer");
     // Choosing Build is for one message. After it the next one is a question again.
     await ui.say("Add a line to the harbour page.", "Build");
-    await button("Allow once").click({ timeout: 30_000 });
+    await ui.yes().click({ timeout: 30_000 });
     await until(async () => (await named(ASKED)).reviewOpen, "the proposed changes");
     await onlyAsks();
     await button("Discard changes").click();

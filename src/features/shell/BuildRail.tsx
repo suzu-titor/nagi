@@ -56,6 +56,7 @@ import { bulkMark, markThread, snoozeThread, useThreadActions, wakeThread } from
 import {
   arrange,
   arrangeFlat,
+  filterName,
   isBackgroundWorking,
   isSnoozed,
   needsYou,
@@ -834,7 +835,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
           </For>
           <Show when={filter() !== "mode"}>
             <button type="button" class="rl-active-pill" onClick={() => chooseFilter("mode")}>
-              <span>{filter() === "favorites" ? "Pinned" : filter()}</span>
+              <span>{filter() === "all" ? "All modes" : filterName(filter())}</span>
               <Icon name="close" size={11} />
             </button>
           </Show>

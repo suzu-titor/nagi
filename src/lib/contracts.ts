@@ -614,6 +614,8 @@ export interface OpenQuestion extends AgentQuestion {
   title: string;
   /** The helper that asks, if it is one. */
   helper: string | null;
+  /** Where its build works, as recorded when it began. */
+  place?: WorkPlace | null;
 }
 
 /** The part of a note a reply may replace. Nothing changes until the person says so. */
