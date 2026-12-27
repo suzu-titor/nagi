@@ -622,6 +622,16 @@ pub fn copy_thread(
     origin: Origin,
     workspace_id: Option<&str>,
 ) -> Result<Thread> {
+    copy_through(store, thread_id, origin, workspace_id, None)
+}
+
+pub(super) fn copy_through(
+    store: &Store,
+    thread_id: &str,
+    origin: Origin,
+    workspace_id: Option<&str>,
+    through: Option<&str>,
+) -> Result<Thread> {
     let mut conn = store.conn();
     let from = find(&conn, thread_id)?;
     if from.parent_thread_id.is_some() {
@@ -637,7 +647,7 @@ pub fn copy_thread(
     }
     let tx = conn.transaction()?;
     let copy = insert_thread(&tx, target, origin, &from.title, Some(&from.id))?;
-    let ended: Vec<(String, String)> = tx
+    let mut ended: Vec<(String, String)> = tx
         .prepare(
             "SELECT id, earlier FROM agent_runs
              WHERE thread_id = ?1 AND state NOT IN ('queued', 'running', 'waiting')
@@ -645,6 +655,19 @@ pub fn copy_thread(
         )?
         .query_map([thread_id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    if let Some(id) = through {
+        let at = ended
+            .iter()
+            .position(|(run, _)| run == id)
+            .ok_or_else(|| AppError::Invalid("Choose a finished message to fork from.".into()))?;
+        ended.truncate(at + 1);
+    }
+    if origin == Origin::Build && from.origin != Some(Origin::Build) {
+        tx.execute(
+            r#"UPDATE threads SET place='{"kind":"copy"}' WHERE id=?1"#,
+            [&copy.id],
+        )?;
+    }
     let ids: std::collections::HashMap<&str, String> =
         ended.iter().map(|(id, _)| (&**id, new_id())).collect();
     for (id, earlier) in &ended {
@@ -654,11 +677,11 @@ pub fn copy_thread(
             "INSERT INTO agent_runs
              (id, thread_id, workspace_id, mode, provider, model, effort, text, prompt, context,
               earlier, state, message, transcript, seq, review, accepted_paths, branch, asks,
-              queued_at, started_at, ended_at)
+              queued_at, started_at, ended_at,place,tokens,changed)
              SELECT ?2, ?3, ?4, mode, provider, model, effort, text, prompt, context,
               ?5, state, message, transcript, seq,
               CASE review WHEN 'none' THEN 'none' ELSE 'elsewhere' END, '[]', branch, 0,
-              queued_at, started_at, ended_at
+              queued_at, started_at, ended_at,place,tokens,changed
              FROM agent_runs WHERE id = ?1",
             params![
                 id,
@@ -669,6 +692,7 @@ pub fn copy_thread(
             ],
         )?;
     }
+    let copy = find(&tx, &copy.id)?;
     tx.commit()?;
     Ok(copy)
 }

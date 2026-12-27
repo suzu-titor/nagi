@@ -7,6 +7,7 @@ pub mod approval;
 pub mod ask;
 pub mod delegate;
 pub mod grok;
+pub mod history;
 pub mod place;
 pub(crate) mod process;
 pub mod protocol;

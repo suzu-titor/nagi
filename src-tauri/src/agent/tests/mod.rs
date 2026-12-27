@@ -25,6 +25,7 @@ use std::{
 mod asking;
 mod events;
 mod helping;
+mod history;
 mod limits;
 mod marking;
 mod origins;
