@@ -5,7 +5,15 @@ import { call } from "../../lib/ipc";
 import { nameOf, namingAt, pathItem, type Typing, talkItem } from "./mentions";
 import { inWords } from "./message";
 import { type OfferedRow, OfferedRows, useOffered } from "./Offered";
-import { addContext, conversation, draft, patchDraft, setNotice, threadId } from "./state";
+import {
+  addContext,
+  conversation,
+  currentPlace,
+  draft,
+  patchDraft,
+  setNotice,
+  threadId,
+} from "./state";
 
 const MOST_FILES = 40;
 const MOST_TALKS = 6;
@@ -93,7 +101,8 @@ export function MentionMenu(props: { box: () => HTMLTextAreaElement }) {
     box.value = text;
     box.setSelectionRange(caret, caret);
     if ("path" in row) return void addContext(pathItem(row.path));
-    const mine = threadId();
+    // Unlike its id, this stays the same when an unsent message gets its conversation.
+    const mine = currentPlace();
     try {
       const { runs } = await call("thread_open", {
         threadId: row.talk.id,
@@ -101,7 +110,7 @@ export function MentionMenu(props: { box: () => HTMLTextAreaElement }) {
       });
       const item = talkItem(row.talk, runs);
       // It may have been taken out again, or another conversation opened.
-      if (threadId() === mine && draft().text.includes(nameOf(item) ?? "")) addContext(item);
+      if (currentPlace() === mine && draft().text.includes(nameOf(item) ?? "")) addContext(item);
     } catch (e) {
       setNotice(inWords(e));
     }

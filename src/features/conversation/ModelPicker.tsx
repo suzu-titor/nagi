@@ -13,6 +13,7 @@ import {
   chosenProvider,
   draft,
   effortsOf,
+  fullName,
   modelName,
   providers,
   whyNot,
@@ -42,6 +43,11 @@ export function ModelPicker(props: { onDone: () => void }) {
     if (!p) return providers() ? "Choose who builds" : "Checking…";
     return modelName(p.id, chosenModel()) ?? p.name;
   };
+  const said = () => {
+    const [p, effort] = [using(), chosenEffort()];
+    const who = p ? fullName(p, chosenModel()) : name();
+    return effort ? `${who}, ${EFFORT(effort)} effort` : who;
+  };
   const close = () => {
     setOpen(false);
     props.onDone();
@@ -55,7 +61,7 @@ export function ModelPicker(props: { onDone: () => void }) {
         data-shortcut="model"
         aria-haspopup="dialog"
         aria-expanded={open()}
-        aria-label={`Model: ${using()?.name ?? ""} ${name()}${chosenEffort() ? `, ${EFFORT(chosenEffort())} effort` : ""}`}
+        aria-label={`Model: ${said()}`}
         data-waiting={providers() ? undefined : ""}
         disabled={!providers()}
         onClick={() => setOpen((v) => !v)}

@@ -293,10 +293,12 @@ export function BuildComposer(props: BuildProps) {
     return building() ? "Describe the change. @ for files, / for commands" : "Ask a question";
   };
   /** What Send does while something works. */
-  const later = () =>
-    following() === "queue"
-      ? "Send when the build is done. Ctrl+Enter says it while the build works."
-      : "Say it while the build works. Ctrl+Enter sends it when the build is done.";
+  const later = () => {
+    const other = settings()?.ai?.sendWith === "ctrl" ? "Ctrl+Shift+Enter" : "Ctrl+Enter";
+    return following() === "queue"
+      ? `Send when the build is done. ${other} says it while the build works.`
+      : `Say it while the build works. ${other} sends it when the build is done.`;
+  };
   const named = () => new Set(namedIn(draft().text, draft().attachments).map((s) => s.key));
 
   return (
