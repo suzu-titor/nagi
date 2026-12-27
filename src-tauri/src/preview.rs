@@ -72,6 +72,17 @@ impl Previews {
         self.lock().contains_key(workspace_id)
     }
 
+    /// What runs for a preview, by project.
+    pub(crate) fn roots(&self) -> Vec<(String, crate::servers::Root)> {
+        use crate::servers::Root;
+        let all = self.lock();
+        let root = |p: &Preview| match &p.running {
+            Running::Static { port, .. } => Root::Own(*port),
+            Running::Command(tree) => Root::Tree(tree.clone()),
+        };
+        all.iter().map(|(id, p)| (id.clone(), root(p))).collect()
+    }
+
     pub fn stop_all(&self) {
         self.stop_where(|_, _| true);
     }

@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import { runtime, session, tabs } from "../../lib/app-state";
 import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { agentPage, watch, whose } from "../agentpage/state";
 import { PickBar, PickButton } from "../annotate";
 import { incognitoItem } from "../incognito/open";
 import { NewTab } from "../newtab";
@@ -22,6 +23,12 @@ export function shownPage(): string | null {
 export function BrowserTool(props: { shell: ShellController; panes: ShellPanes }) {
   const listTabs = (e: MouseEvent & { currentTarget: HTMLElement }) => {
     const items: MenuItem[] = [
+      ...(agentPage()
+        ? [
+            { label: `${whose()}'s page`, icon: "bot" as const, onSelect: () => watch(true) },
+            "separator" as const,
+          ]
+        : []),
       ...props.shell.sorted().map((t) => ({
         label: tabTitle(t),
         checked: t.id === session.activeTabId,

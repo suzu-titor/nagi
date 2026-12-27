@@ -301,12 +301,14 @@ pub fn frame_end_page_fullscreen(app: AppHandle, id: String) {
     }
 }
 
-/// A tab's page or an app's, by the tab or app it belongs to, or an incognito one by its name.
+/// A tab's page or an app's, by the tab or app it belongs to, or an incognito one or an
+/// assistant's by its name.
 fn native_page(app: &AppHandle, id: &str) -> Option<tauri::Webview> {
     app.get_webview(&format!("tab-{id}"))
         .or_else(|| app.get_webview(&format!("app-{id}")))
         .or_else(|| keeper_page(app, id))
         .or_else(|| windowing::incognito::window_of_page(id).and_then(|_| app.get_webview(id)))
+        .or_else(|| crate::browser::driven::window_of_page(id).and_then(|_| app.get_webview(id)))
 }
 
 /// The password manager's page, in its sheet in whichever window asked for it.

@@ -55,7 +55,7 @@ pub(crate) fn directory(data: &Path, id: Uuid) -> PathBuf {
 
 // WebView2 holds on to its folder until its browser process has ended, which on a busy computer
 // takes a while. What a crash or a quick exit leaves behind goes at the next start.
-fn discard(folder: PathBuf) {
+pub(crate) fn discard(folder: PathBuf) {
     std::thread::spawn(move || {
         for _ in 0..240 {
             if !folder.exists() || std::fs::remove_dir_all(&folder).is_ok() {

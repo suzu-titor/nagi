@@ -386,6 +386,15 @@ impl Terminals {
         }
     }
 
+    /// The shells at work, by project.
+    pub(crate) fn roots(&self) -> Vec<(String, crate::servers::Root)> {
+        let all = self.lock();
+        let shells = all.values().filter_map(|s| Some((s, s.pid?)));
+        shells
+            .map(|(s, pid)| (s.project.clone(), crate::servers::Root::Shell(pid)))
+            .collect()
+    }
+
     /// Ends the terminals of every project that `gone` is true of.
     pub fn close_where(&self, gone: impl Fn(&str) -> bool) {
         let ids: Vec<_> = {

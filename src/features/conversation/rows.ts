@@ -5,7 +5,7 @@
 import type { BuildStep } from "../../lib/commands/build";
 import type { AgentItem } from "../../lib/contracts";
 import { withoutCover } from "./cover-line";
-import { stepWords } from "./steps";
+import { PAGE, stepWords } from "./steps";
 
 export type Row = {
   kind: "text" | "step" | "group" | "tasks" | "plan" | "compacted";
@@ -27,7 +27,7 @@ const WHAT: [RegExp, BuildStep["what"]][] = [
   [/^(read|notebookread)$/i, "read"],
   [/^(grep|glob|ls|search)$/i, "search"],
   [/^(edit|multiedit|write|notebookedit)$/i, "edit"],
-  [/^web/i, "web"],
+  [/^web|browser_[a-z]+$/i, "web"],
   [/^(task|agent)$|__delegate$/i, "agent"],
 ];
 export type Step = Extract<AgentItem, { kind: "step" | "tool" }>;
@@ -126,7 +126,8 @@ export function stepLine(step: Step, live = false): { verb: string; detail: stri
       ? { verb: "Thinking", detail: thought ? oneLine(thought) : "" }
       : { verb: "", detail: oneLine(thought) };
   }
-  if (what === "web") return { verb: live ? "Looking up" : "Looked up", detail: step.detail };
+  if (what === "web" && !PAGE.test(step.name))
+    return { verb: live ? "Looking up" : "Looked up", detail: step.detail };
   const own = /__delegate$/.test(step.name);
   if (what === "agent" && !own) return { verb: "Helper", detail: oneLine(step.detail) };
   const name = NAMED[what] ?? step.name;
@@ -149,10 +150,12 @@ const QUIET = /__(wait_for_helpers|read_helper)$/;
 /** "Changed 1 file and ran 2 commands". A file counts once, however often it was opened. */
 export function groupLine(steps: Step[]): string {
   const said = COUNTED.map(([what, verb, one, many]) => {
-    const hits = steps.filter((s) => whatOf(s) === what);
+    const hits = steps.filter((s) => whatOf(s) === what && !PAGE.test(s.name));
     const n = one === "file" ? new Set(hits.map((s) => s.detail)).size : hits.length;
     return n ? `${verb} ${n} ${n === 1 ? one : many}` : "";
   }).filter(Boolean);
+  const own = steps.filter((s) => PAGE.test(s.name)).length;
+  if (own) said.push(`used its page ${own} ${own === 1 ? "time" : "times"}`);
   const others = steps.filter((s) => !COUNTED.some(([what]) => what === whatOf(s)));
   const taken = others.filter((s) => TAKEN.test(s.name));
   const used = others.filter((s) => !TAKEN.test(s.name) && !QUIET.test(s.name)).length;

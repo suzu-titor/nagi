@@ -442,6 +442,7 @@ impl Lead {
         }
         let lead = self.clone();
         Ok(Reply {
+            picture: None,
             text: wait_reply(&done),
             delivered: Some(Box::new(move || lead.reported(&wanted))),
         })

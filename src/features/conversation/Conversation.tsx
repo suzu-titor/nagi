@@ -12,6 +12,7 @@ import { session, workspace } from "../../lib/app-state";
 import type { AskedChoices } from "../../lib/commands/build";
 import type { Handoff } from "../../lib/commands/handoffs";
 import type { AgentRun, PageSource } from "../../lib/contracts";
+import { PageStrip } from "../agentpage/PageStrip";
 import { openFile } from "../build/editor-state";
 import { showRunDiff } from "../build/review-state";
 import { HandoffCard } from "../handoff/HandoffCard";
@@ -478,6 +479,9 @@ export function Conversation(props: ConversationProps) {
       </div>
       <div class="cv-foot">
         <Activity />
+        <Show when={inBuild}>
+          <PageStrip />
+        </Show>
         <Permissions helpersOnly={inBuild} />
         <Composer
           drawer={

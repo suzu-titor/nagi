@@ -4,6 +4,7 @@
  * Change this file only through the integration owner (docs/ARCHITECTURE.md).
  */
 
+import type { AgentPageCommands, AgentPageEvents } from "./commands/agentpage";
 import type { AppCommands, AppEvents } from "./commands/apps";
 import type {
   BuildCommands,
@@ -818,6 +819,7 @@ export interface Commands
     PageToolCommands,
     WindowCommands,
     BuildCommands,
+    AgentPageCommands,
     PickCommands,
     DictationCommands,
     StickyCommands {
@@ -1190,6 +1192,7 @@ export interface Events
     ResearchEvents,
     ThreadEvents,
     BuildEvents,
+    AgentPageEvents,
     PickEvents,
     NewTabEvents,
     SystemEvents,

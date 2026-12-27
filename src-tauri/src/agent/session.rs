@@ -1,11 +1,11 @@
 //! A running provider belongs to one thread and one working directory.
 //! Only a live turn can reach the approval bridge. Idle processes expire.
 use super::{
-    approval::{self, Answer, HelperHandler},
-    delegate,
+    approval::{self, Answer, HelperHandler, PageHandler},
+    delegate, pages,
     process::{self, Next, Ran, Tree},
     quiet,
-    runs::{BuildRequest, Core, Reading},
+    runs::{BuildRequest, Core, Place, Reading},
     sending, Agents, ContextAttachment, Permission, MAX_PROMPT,
 };
 use crate::{
@@ -214,6 +214,7 @@ fn gone() -> AppError {
 struct Turn {
     core: Core,
     id: String,
+    place: Place,
     helpers: Option<HelperHandler>,
 }
 type Current = Arc<Mutex<Option<Turn>>>;
@@ -233,7 +234,7 @@ impl Bridge {
         core: &Core,
         req: &BuildRequest,
         id: &str,
-        helpers: bool,
+        (helpers, own_page): (bool, bool),
         cmd: &mut Command,
     ) -> Result<Self> {
         let current = Current::default();
@@ -248,6 +249,11 @@ impl Bridge {
                 .and_then(|t| t.helpers)
                 .ok_or_else(|| "This run has ended.".to_string())?;
             h(call)
+        });
+        let turn = get();
+        let page: PageHandler = Arc::new(move |tool, input| {
+            let t = turn().ok_or_else(|| "This run has ended.".to_string())?;
+            pages::call(&t.core, &t.id, &t.place, tool, input)
         });
         let listener = approval::Listener::start(
             move |q| {
@@ -284,6 +290,7 @@ impl Bridge {
                 t.core.store.with(|s| t.core.agents.ask(s, &t.id, q))
             },
             helpers.then_some(handler),
+            own_page.then_some(page),
         )?;
         let file = core.store.with(|s| s.1.join(format!("{id}.mcp.json")));
         std::fs::write(&file, approval::mcp_config(&req.own_exe.to_string_lossy()))?;
@@ -368,6 +375,13 @@ impl Pool {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+    /// The resting processes, by project.
+    pub fn trees(&self) -> Vec<(String, Arc<Tree>)> {
+        let pool = self.0.lock().unwrap();
+        pool.values()
+            .map(|s| (s.workspace.clone(), s.pipe.tree.clone()))
+            .collect()
     }
     pub fn forget(&self, id: &str) {
         self.0.lock().unwrap().remove(id);
@@ -484,6 +498,12 @@ pub(super) fn turn_prompt(
     })
 }
 
+/// A lead can use a page of its own, unless the person has turned that off. Helpers cannot:
+/// nobody would see what several of them do at once.
+pub(super) fn has_page(core: &Core, req: &BuildRequest) -> bool {
+    core.agents.offers_pages() && req.place.parent_thread_id.is_none()
+}
+
 pub(super) fn claude(
     core: &Core,
     id: &str,
@@ -494,6 +514,7 @@ pub(super) fn claude(
 ) -> Result<Option<String>> {
     let thread = &req.place.thread_id;
     let helpers = req.helpers && req.place.parent_thread_id.is_none();
+    let own_page = has_page(core, req);
     // Added files of the whole conversation, so that the next message can use the same process.
     let folders = core.store.with(|s| -> Result<Vec<PathBuf>> {
         let mut kept = sending::added_before(s, &req.message.earlier);
@@ -510,6 +531,7 @@ pub(super) fn claude(
         req.message.effort,
         permission,
         helpers,
+        own_page,
         isolated,
         folders
     ])
@@ -520,7 +542,7 @@ pub(super) fn claude(
         Some(s) => s,
         None => {
             let mut cmd = quiet(&req.program);
-            let bridge = Bridge::start(core, req, id, helpers, &mut cmd)?;
+            let bridge = Bridge::start(core, req, id, (helpers, own_page), &mut cmd)?;
             let mut args = super::claude_build_args(
                 &plain(&bridge.file),
                 req.message.model.as_deref(),
@@ -542,6 +564,9 @@ pub(super) fn claude(
                 });
                 *args.last_mut().unwrap() =
                     delegate::direct_rules(req.provider, helpers, permission).into();
+            }
+            if own_page {
+                pages::offer(&mut args);
             }
             cmd.args(args);
             cmd.arg("--replay-user-messages");
@@ -568,6 +593,7 @@ pub(super) fn claude(
     *current.lock().unwrap() = Some(Turn {
         core: core.clone(),
         id: id.into(),
+        place: req.place.clone(),
         helpers: helpers.then(|| {
             delegate::handler(delegate::Lead {
                 core: core.clone(),

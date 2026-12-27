@@ -164,6 +164,14 @@ fn main_key(name: &str) -> &'static str {
         "Read" | "Edit" | "Write" | "MultiEdit" => "file_path",
         "Glob" | "Grep" => "pattern",
         "mcp__nagi__delegate" => "title",
+        "mcp__nagi__browser_open" | "browser_open" => "url",
+        "mcp__nagi__browser_click"
+        | "browser_click"
+        | "mcp__nagi__browser_type"
+        | "browser_type" => "element",
+        "mcp__nagi__browser_press" | "browser_press" => "key",
+        "mcp__nagi__browser_wait" | "browser_wait" => "text",
+        super::pages::REQUEST => "site",
         "mcp__nagi__read_helper" | "mcp__nagi__take_changes" => "task_id",
         _ => "",
     }

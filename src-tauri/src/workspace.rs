@@ -158,6 +158,8 @@ pub fn workspace_forget(
     crate::agent::require_idle(&agents, &id)?;
     conn.execute("DELETE FROM workspaces WHERE id=?", [id])?;
     crate::notes::sweep(&store, &conn);
+    drop(conn);
+    crate::browser::driven::tidy(&app);
     Ok(())
 }
 #[tauri::command(async)]

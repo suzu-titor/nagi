@@ -10,6 +10,7 @@ mod codex;
 pub mod delegate;
 pub mod grok;
 pub mod history;
+mod pages;
 pub mod place;
 pub(crate) mod process;
 pub mod protocol;
@@ -533,12 +534,14 @@ fn tell_changed(agents: &Agents, workspace_id: &str, thread_id: &str, lead: Opti
 
 #[tauri::command(async)]
 pub fn thread_delete(
+    app: AppHandle,
     store: State<'_, Store>,
     agents: State<'_, Agents>,
     thread_id: String,
 ) -> Result<()> {
     let was = threads::delete_thread(&store, &agents, &thread_id)?;
     agents.pool().forget(&thread_id);
+    crate::browser::driven::close(&app, &thread_id);
     tell_changed(
         &agents,
         &was.workspace_id,

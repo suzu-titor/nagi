@@ -50,6 +50,7 @@ fn what(name: &str) -> &str {
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "fileChange" | "search_replace"
         | "write" => "edit",
         "WebSearch" | "WebFetch" | "webSearch" => "web",
+        own if super::pages::is_one(own.trim_start_matches("mcp__nagi__")) => "web",
         "Task" | "Agent" | "collabAgentToolCall" => "agent",
         "Thinking" | "reasoning" => "thinking",
         _ => "tool",

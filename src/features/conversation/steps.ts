@@ -25,12 +25,23 @@ const LOOK = /^(read|notebookread)$/i;
 const CHANGE = /^(edit|multiedit|write|notebookedit)$/i;
 const SEARCH = /^(grep|glob|ls|search)$/i;
 
+/** What an assistant does with its own page. */
+export const PAGE = /browser_[a-z]+$/;
+
 /** While it happens, once it has, and what the detail is to a person. */
 const WORDS: [RegExp, string, string, "code" | "title" | null][] = [
   [COMMAND, "Running", "Ran", "code"],
   [LOOK, "Reading", "Read", "code"],
   [CHANGE, "Editing", "Edited", "code"],
   [SEARCH, "Searching for", "Searched for", "code"],
+  [/browser_open$/, "Opening", "Opened", "code"],
+  [/browser_read$/, "Reading the page", "Read the page", null],
+  [/browser_click$/, "Clicking", "Clicked", "title"],
+  [/browser_type$/, "Typing into", "Typed into", "title"],
+  [/browser_press$/, "Pressing", "Pressed", "code"],
+  [/browser_scroll$/, "Scrolling the page", "Scrolled the page", null],
+  [/browser_wait$/, "Waiting for the page", "Waited for the page", null],
+  [/browser_picture$/, "Looking at the page", "Looked at the page", null],
   [/__delegate$/, "Handing over", "Handed over", "title"],
   [/__wait_for_helpers$/, "Waiting for helpers", "Waited for helpers", null],
   [/__read_helper$/, "Reading a helper's work", "Read a helper's work", null],
@@ -60,6 +71,7 @@ const COUNTED: [RegExp, string, string, string][] = [
   [CHANGE, "edited", "file", "files"],
   [COMMAND, "ran", "command", "commands"],
   [SEARCH, "searched", "time", "times"],
+  [PAGE, "used its page", "time", "times"],
   [/__delegate$/, "handed over", "task", "tasks"],
   [/__take_changes$/, "took in the changes of", "helper", "helpers"],
 ];

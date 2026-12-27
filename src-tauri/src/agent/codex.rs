@@ -2,10 +2,10 @@
 //! in worktrees. Codex signs in by itself. It never gets a token from Nagi, and Nagi reads none.
 use super::{
     approval::{instead, Answer, Question},
-    delegate,
+    delegate, pages,
     protocol::{self, Item},
     quiet,
-    runs::{BuildRequest, Core},
+    runs::{BuildRequest, Core, Place},
     sending,
     session::{self, Format, Pipe, Session, Steering, Unconfirmed},
     timeline::{self, text, Timeline},
@@ -204,12 +204,39 @@ fn answer(core: &Core, run: &str, say: &Sender<String>, frame: &Value, proposed:
     }
 }
 
+/// Does what it asks of its own page, on a thread of its own like every answer.
+fn use_page(core: &Core, run: &str, place: &Place, say: &Sender<String>, frame: &Value) {
+    let p = &frame["params"];
+    let (result, good) = match pages::call(core, run, place, text(&p["tool"]), &p["arguments"]) {
+        Ok(reply) => {
+            let mut items = vec![json!({"type":"inputText","text":reply.text})];
+            items.extend(reply.picture.map(|data| {
+                json!({"type":"inputImage","imageUrl":format!("data:image/jpeg;base64,{data}")})
+            }));
+            (items, true)
+        }
+        Err(why) => (vec![json!({"type":"inputText","text":why})], false),
+    };
+    let result = json!({"contentItems":result,"success":good});
+    let _ = say.send(format!("{}\n", json!({"id":frame["id"],"result":result})));
+}
+
+/// The tools for its own page, as Codex takes tools that its client has.
+fn page_tools() -> Value {
+    let tools = pages::list().into_iter().map(|mut tool| {
+        tool["type"] = json!("function");
+        tool
+    });
+    json!(tools.collect::<Vec<_>>())
+}
+
 /* One turn ------------------------------------------------------------------ */
 
 /// Follows what happens in a turn, also in the agents that Codex starts by itself.
 struct Turn<'a> {
     core: &'a Core,
     id: &'a str,
+    place: &'a Place,
     folder: String,
     native: String,
     active: String,
@@ -264,7 +291,10 @@ impl Turn<'_> {
                 tool = format!("mcp__{}__{}", text(&it["server"]), text(&it["tool"]));
                 (&*tool, it["arguments"].to_string())
             }
-            "dynamicToolCall" => (text(&it["tool"]), it["arguments"].to_string()),
+            "dynamicToolCall" => {
+                let tool = text(&it["tool"]);
+                (tool, protocol::describe(tool, &it["arguments"]))
+            }
             "imageView" => ("Read", text(&it["path"]).to_string()),
             other => (other, String::new()),
         };
@@ -433,11 +463,16 @@ fn open(
     folder: &Path,
     permission: Permission,
     resume: Option<&str>,
+    own_page: bool,
 ) -> Result<(String, bool)> {
-    let params = json!({
+    let mut rules = delegate::direct_rules(req.provider, false, permission);
+    if own_page {
+        rules = format!("{rules} {}", pages::RULES);
+    }
+    let mut params = json!({
         "cwd":plain(folder),"model":req.message.model,"sandbox":sandbox(permission),
         "approvalPolicy":"untrusted","approvalsReviewer":"user",
-        "developerInstructions":delegate::direct_rules(req.provider,false,permission)
+        "developerInstructions":rules
     });
     let id_of = |started: Value| match text(&started["thread"]["id"]) {
         "" => Err(fail("Codex could not open this conversation.")),
@@ -453,6 +488,10 @@ fn open(
             return Ok((id, true));
         }
     }
+    // A conversation that is taken up again still has the tools it began with.
+    if own_page {
+        params["dynamicTools"] = page_tools();
+    }
     pipe.send(json!({"id":OPEN_AFRESH,"method":"thread/start","params":params}))?;
     Ok((reply(pipe, OPEN_AFRESH).and_then(id_of)?, false))
 }
@@ -466,13 +505,15 @@ pub(super) fn run(
 ) -> Result<Option<String>> {
     let resume = core.store.with(|s| session::previous(s, req, id, folder))?;
     let message = &req.message;
+    let own_page = session::has_page(core, req);
     let key = json!([
         "codex",
         req.program,
         folder,
         permission,
         message.model,
-        message.effort
+        message.effort,
+        own_page
     ]);
     let key = key.to_string();
     let thread = &req.place.thread_id;
@@ -490,8 +531,8 @@ pub(super) fn run(
                 return Err(fail(""));
             }
             // From here on it has started, so what goes wrong is how the run ended.
-            let opened =
-                initialize(&pipe).and_then(|()| open(&pipe, req, folder, permission, known));
+            let opened = initialize(&pipe)
+                .and_then(|()| open(&pipe, req, folder, permission, known, own_page));
             let (native, resumed) = match opened {
                 Ok(opened) => opened,
                 Err(e) => return Ok(Some(e.to_string())),
@@ -507,7 +548,7 @@ pub(super) fn run(
     let (words, kept) = session::turn_prompt(core, id, req, resumed)?;
     let input = input(&words, &sending::pictures(&kept));
     let effort = message.effort.as_deref();
-    let outcome = turn(core, id, &mut session, folder, input, effort);
+    let outcome = turn(core, id, req, &mut session, folder, input, effort);
     core.agents.listen(id, None);
     if outcome.is_ok() && req.place.parent_thread_id.is_none() && !core.agents.stopping(id) {
         pool.park(thread.clone(), session);
@@ -518,6 +559,7 @@ pub(super) fn run(
 fn turn(
     core: &Core,
     id: &str,
+    req: &BuildRequest,
     session: &mut Session,
     folder: &Path,
     input: Value,
@@ -530,6 +572,7 @@ fn turn(
     let mut turn = Turn {
         core,
         id,
+        place: &req.place,
         folder: plain(folder).to_string_lossy().into_owned(),
         native: session.native.clone(),
         active: String::new(),
@@ -601,9 +644,16 @@ fn follow(turn: &mut Turn, pipe: &Pipe, waiting: &Unconfirmed) -> Result<()> {
                     | "item/commandExecution/requestApproval"
                     | "item/permissions/requestApproval"
                     | "mcpServer/elicitation/request"
+                    | "item/tool/call"
             );
             if !known || !turn.ours(p) {
                 unsupported(pipe, &frame["id"])?;
+                continue;
+            }
+            if method == "item/tool/call" {
+                let (core, id, say) = (core.clone(), id.to_string(), pipe.input.clone());
+                let place = turn.place.clone();
+                std::thread::spawn(move || use_page(&core, &id, &place, &say, &frame));
                 continue;
             }
             let proposed = turn.proposals.get(text(&p["itemId"])).cloned();

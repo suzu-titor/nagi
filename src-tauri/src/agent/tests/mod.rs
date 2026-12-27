@@ -501,6 +501,7 @@ mod script {
 
         pub fn call(&self, tool: &str, input: Value) -> std::result::Result<Value, String> {
             approval::relay_helper(&self.address, &self.token, tool, &input)
+                .map(|(reply, stream)| (reply.text, stream))
                 .map(|(text, _)| serde_json::from_str(&text).unwrap())
         }
     }

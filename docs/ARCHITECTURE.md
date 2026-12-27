@@ -396,6 +396,16 @@ two at first, and helpers without a limit unless one is set. A message can ask f
 fewer helpers, not more. One build stops at 200 helpers, in case it runs away. Three
 questions can run at once. The rest wait in line.
 
+A build can also use a **page of its own**. `agent/pages.rs` holds the tools (`browser_open`,
+`browser_read` and so on) and tells what comes back. Claude Code reaches them through the bridge,
+Codex as `dynamicTools` over its own pipe. `browser/driven.rs` keeps one private webview per
+conversation, at most three, closed after 20 minutes without use. `driven/steps.rs` decides whether
+a step may happen and waits for what it set off, `driven/steps/acts.rs` does it with the engine's
+own input, and `driven.js` reads the page in an isolated world as an outline whose parts have names
+such as `e12`. The Browser tool shows that page in place of the person's tabs (`features/agentpage`).
+Helpers have no page. `servers.rs` answers which program listens on a port and to which project it
+belongs.
+
 | Agent       | Ask | Build | Lead helpers | Ask before edits |
 | ----------- | --- | ----- | ------------ | ---------------- |
 | Claude Code | Yes | Yes   | Yes          | Yes              |

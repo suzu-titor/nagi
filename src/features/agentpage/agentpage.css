@@ -1,0 +1,44 @@
+/* The page an assistant uses. Its amber line is the colour its clicks are marked with. */
+.gp-address {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-driver.gp-driver,
+.gp-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--text-s);
+}
+.gp-driver.gp-driver {
+  flex: none;
+  height: 38px;
+  padding: 0 8px 0 14px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.gp-driver[data-who="assistant"] {
+  box-shadow: inset 0 -2px 0 var(--cover-amber);
+}
+.gp-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-where {
+  color: var(--ink-3);
+}
+.gp-strip {
+  min-height: 36px;
+  padding: 3px 4px 3px 12px;
+}

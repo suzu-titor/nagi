@@ -1,5 +1,6 @@
 /** Made-up answers for pointing at a page. The mock page can be clicked. Development only. */
 import { emit } from "@tauri-apps/api/event";
+import type { AgentPage } from "../lib/commands/agentpage";
 import type { Picked } from "../lib/commands/pick";
 import type { Handlers } from "./mock-tools";
 
@@ -55,7 +56,33 @@ document.addEventListener(
   true,
 );
 
+/** An assistant's page, for "?page=busy", "held" or "idle". */
+let shown: AgentPage | null = null;
+const wanted = new URLSearchParams(location.search).get("page");
+function pageOf(threadId: string): AgentPage | null {
+  if (!wanted) return null;
+  shown ??= {
+    ...{ threadId, url: "http://localhost:5173/cart?step=2", title: "Cart" },
+    ...{ loading: false, error: null, held: wanted === "held" },
+    doing: wanted === "busy" ? "Clicking the button that places the order" : null,
+  };
+  return { ...shown, threadId };
+}
+
 export const buildP8Handlers: Handlers = {
+  agent_page_state: ({ threadId }) => pageOf(threadId),
+  agent_page: ({ threadId, action }) => {
+    const now = pageOf(threadId);
+    if (!now) return null;
+    if (action.kind === "close") {
+      shown = null;
+      void emit("agentpage:closed", { threadId });
+    } else if (action.kind === "take" || action.kind === "giveBack") {
+      shown = { ...now, held: action.kind === "take", doing: null };
+      void emit("agentpage:changed", shown);
+    }
+    return action.kind === "snapshot" ? pictureOf(900, 700) : null;
+  },
   pick_start: ({ id, mode }) => {
     on = { id, region: mode === "region" };
     return null;

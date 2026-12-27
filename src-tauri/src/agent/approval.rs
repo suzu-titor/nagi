@@ -4,6 +4,7 @@
 //! stdio. That copy relays each request over an authenticated loopback socket
 //! to the running app. Anything that goes wrong is a refusal. Helper tools are
 //! enforced in the app listener, never just in the bridge.
+use super::pages;
 use crate::error::Result;
 use serde_json::{json, Value};
 use std::{
@@ -34,7 +35,9 @@ const HELPER_TOOLS: [&str; 4] = [
 const ADDRESS: &str = "NAGI_APPROVAL_ADDRESS";
 const TOKEN: &str = "NAGI_APPROVAL_TOKEN";
 const HELPERS: &str = "NAGI_APPROVAL_HELPERS";
+const PAGES: &str = "NAGI_APPROVAL_PAGES";
 const MAX_LINE: u64 = 2 * 1024 * 1024;
+const NO_PAGES: &str = "This run has no page of its own.";
 const REFUSED: &str =
     "The person using Nagi did not allow this, or it was too long to show them in full.";
 /// The most that a person can say along with a no.
@@ -85,6 +88,8 @@ pub enum HelperCall {
 /// What a lead is told.
 pub struct Reply {
     pub text: String,
+    /// A JPEG in base64.
+    pub picture: Option<String>,
     /// Called once the reply is on its way to the agent.
     pub delivered: Option<Box<dyn FnOnce() + Send>>,
 }
@@ -93,6 +98,7 @@ impl From<String> for Reply {
     fn from(text: String) -> Self {
         Self {
             text,
+            picture: None,
             delivered: None,
         }
     }
@@ -101,27 +107,43 @@ impl From<String> for Reply {
 pub type HelperHandler =
     Arc<dyn Fn(HelperCall) -> std::result::Result<Reply, String> + Send + Sync>;
 
+/// Answers the tools for the agent's own page, by their names.
+pub type PageHandler =
+    Arc<dyn Fn(&str, &Value) -> std::result::Result<Reply, String> + Send + Sync>;
+
+/// What a run is offered besides asking for permission.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Offers {
+    pub helpers: bool,
+    pub pages: bool,
+}
+
 /// Listens for one run. Dropping it stops the listener thread automatically.
 pub struct Listener {
     pub address: SocketAddr,
     pub token: String,
-    has_helpers: bool,
+    offers: Offers,
     stopped: Arc<AtomicBool>,
 }
 
 impl Listener {
     /// `ask` blocks until the person answers.
-    /// Without `helpers`, every helper request is refused, even with a valid token.
+    /// Without `helpers`, every helper request is refused, even with a valid token. The same
+    /// goes for `pages`.
     pub fn start(
         ask: impl Fn(Question) -> Answer + Send + Sync + 'static,
         helpers: Option<HelperHandler>,
+        pages: Option<PageHandler>,
     ) -> Result<Self> {
         let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let listener = Self {
             address: socket.local_addr()?,
             // Two random UUIDs: 244 bits, never written to disk or logs by Nagi.
             token: format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4()),
-            has_helpers: helpers.is_some(),
+            offers: Offers {
+                helpers: helpers.is_some(),
+                pages: pages.is_some(),
+            },
             stopped: Arc::default(),
         };
         let (token, stopped) = (listener.token.clone(), listener.stopped.clone());
@@ -131,9 +153,12 @@ impl Listener {
                 if stopped.load(Ordering::Acquire) {
                     break;
                 }
-                let (token, ask, helpers) = (token.clone(), ask.clone(), helpers.clone());
+                let (token, ask) = (token.clone(), ask.clone());
+                let (helpers, pages) = (helpers.clone(), pages.clone());
                 // On its own thread, so a silent connection holds up nobody.
-                std::thread::spawn(move || serve(stream, &token, &*ask, helpers.as_ref()));
+                std::thread::spawn(move || {
+                    serve(stream, &token, &*ask, helpers.as_ref(), pages.as_ref())
+                });
             }
         });
         Ok(listener)
@@ -148,14 +173,13 @@ impl Listener {
 
     /// Environment for the agent process. Its MCP child inherits it, which
     /// keeps the token off the command line.
-    pub fn env(&self) -> [(&'static str, String); 3] {
+    pub fn env(&self) -> [(&'static str, String); 4] {
+        let said = |yes: bool| if yes { "1" } else { "0" }.to_string();
         [
             (ADDRESS, self.address.to_string()),
             (TOKEN, self.token.clone()),
-            (
-                HELPERS,
-                if self.has_helpers { "1" } else { "0" }.to_string(),
-            ),
+            (HELPERS, said(self.offers.helpers)),
+            (PAGES, said(self.offers.pages)),
         ]
     }
 }
@@ -181,6 +205,7 @@ fn serve(
     token: &str,
     ask: &(dyn Fn(Question) -> Answer + Send + Sync),
     helpers: Option<&HelperHandler>,
+    pages: Option<&PageHandler>,
 ) {
     let Some(request) =
         read_message(&stream, Duration::from_secs(5)).filter(|v| v["token"] == token)
@@ -199,10 +224,16 @@ fn serve(
             Answer::Refuse(said) => json!({ "allow": false, "said": said }),
         }
     } else {
-        match help(kind, &request["input"], helpers) {
+        let input = &request["input"];
+        let reply = match pages {
+            _ if !pages::is_one(kind) => help(kind, input, helpers),
+            Some(pages) => pages(kind, input),
+            None => Err(NO_PAGES.into()),
+        };
+        match reply {
             Ok(reply) => {
                 delivered = reply.delivered;
-                json!({ "ok": true, "text": reply.text })
+                json!({ "ok": true, "text": reply.text, "picture": reply.picture })
             }
             Err(error) => json!({ "ok": false, "error": error }),
         }
@@ -279,14 +310,14 @@ fn relay(address: &str, token: &str, name: &str, input: &Value) -> Option<Answer
     })
 }
 
-/// Asks the app about helpers. A good answer comes with the connection, to say
+/// Asks the app about helpers or the agent's page. A good answer comes with the connection, to say
 /// on it that the agent has the answer.
 pub(super) fn relay_helper(
     address: &str,
     token: &str,
     kind: &str,
     input: &Value,
-) -> std::result::Result<(String, TcpStream), String> {
+) -> std::result::Result<(Reply, TcpStream), String> {
     let mut stream =
         TcpStream::connect(address).map_err(|_| "Could not reach Nagi.".to_string())?;
     writeln!(
@@ -303,13 +334,15 @@ pub(super) fn relay_helper(
         .map_err(|_| "Nagi returned an unreadable reply.".to_string())?;
     let said = |key: &str| reply[key].as_str().map(String::from);
     if reply["ok"] == true {
-        Ok((said("text").unwrap_or_default(), stream))
+        let mut told = Reply::from(said("text").unwrap_or_default());
+        told.picture = said("picture");
+        Ok((told, stream))
     } else {
         Err(said("error").unwrap_or_else(|| "The request was refused.".into()))
     }
 }
 
-fn tool_list(helpers: bool) -> Value {
+fn tool_list(offers: Offers) -> Value {
     let mut tools = vec![json!({
         "name": "approve",
         "description": "Asks the person using Nagi to allow or refuse an action.",
@@ -323,7 +356,10 @@ fn tool_list(helpers: bool) -> Value {
             "required": ["tool_name", "input"]
         }
     })];
-    if helpers {
+    if offers.pages {
+        tools.extend(pages::list());
+    }
+    if offers.helpers {
         tools.push(json!({
             "name": "delegate",
             "description": "Start a helper in its own copy of the project for an independent subtask. Returns a task_id right away.",
@@ -381,9 +417,9 @@ fn tool_list(helpers: bool) -> Value {
 /// Answers one MCP message, or None for notifications.
 fn answer(
     message: &Value,
-    helpers: bool,
+    offers: Offers,
     ask: &dyn Fn(&str, &Value) -> Answer,
-    helper: &dyn Fn(&str, &Value) -> std::result::Result<String, String>,
+    nagi: &dyn Fn(&str, &Value) -> std::result::Result<Reply, String>,
 ) -> Option<Value> {
     let id = message.get("id")?.clone();
     let result = match message["method"].as_str().unwrap_or("") {
@@ -393,7 +429,7 @@ fn answer(
             "serverInfo": { "name": "nagi", "version": env!("CARGO_PKG_VERSION") }
         }),
         "ping" => json!({}),
-        "tools/list" => tool_list(helpers),
+        "tools/list" => tool_list(offers),
         "tools/call" => {
             let tool = message["params"]["name"].as_str().unwrap_or("approve");
             let args = &message["params"]["arguments"];
@@ -412,15 +448,21 @@ fn answer(
                     };
                     json!({ "content": [{ "type": "text", "text": decision.to_string() }] })
                 }
-                tool if HELPER_TOOLS.contains(&tool) => {
-                    let reply = if helpers {
-                        helper(tool, args)
-                    } else {
-                        Err("Delegation is not allowed for this run.".into())
+                tool if HELPER_TOOLS.contains(&tool) || pages::is_one(tool) => {
+                    let reply = match pages::is_one(tool) {
+                        true if !offers.pages => Err(NO_PAGES.into()),
+                        false if !offers.helpers => {
+                            Err("Delegation is not allowed for this run.".into())
+                        }
+                        _ => nagi(tool, args),
                     };
                     let failed = reply.is_err();
-                    let text = reply.unwrap_or_else(|error| error);
-                    json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
+                    let reply = reply.unwrap_or_else(Reply::from);
+                    let mut content = vec![json!({ "type": "text", "text": reply.text })];
+                    content.extend(reply.picture.map(
+                        |data| json!({ "type": "image", "data": data, "mimeType": "image/jpeg" }),
+                    ));
+                    json!({ "content": content, "isError": failed })
                 }
                 _ => json!({
                     "content": [{ "type": "text", "text": "Unknown tool." }],
@@ -444,13 +486,17 @@ fn answer(
 pub fn run_bridge() {
     let address = std::env::var(ADDRESS).unwrap_or_default();
     let token = std::env::var(TOKEN).unwrap_or_default();
-    let helpers = std::env::var(HELPERS).ok().as_deref() == Some("1");
+    let offered = |name: &str| std::env::var(name).ok().as_deref() == Some("1");
+    let offers = Offers {
+        helpers: offered(HELPERS),
+        pages: offered(PAGES),
+    };
     run_bridge_io(
         std::io::stdin().lock(),
         std::io::stdout(),
         address,
         token,
-        helpers,
+        offers,
     );
 }
 
@@ -459,7 +505,7 @@ pub(crate) fn run_bridge_io<R: BufRead, W: Write + Send + 'static>(
     writer: W,
     address: String,
     token: String,
-    helpers: bool,
+    offers: Offers,
 ) {
     let address = Arc::new(address);
     let token = Arc::new(token);
@@ -479,11 +525,11 @@ pub(crate) fn run_bridge_io<R: BufRead, W: Write + Send + 'static>(
             };
             let nagi = RefCell::new(None);
             let helper = |kind: &str, input: &Value| {
-                let (text, stream) = relay_helper(&address, &token, kind, input)?;
+                let (reply, stream) = relay_helper(&address, &token, kind, input)?;
                 nagi.replace(Some(stream));
-                Ok(text)
+                Ok(reply)
             };
-            let Some(reply) = answer(&message, helpers, &ask, &helper) else {
+            let Some(reply) = answer(&message, offers, &ask, &helper) else {
                 return;
             };
             let passed_on = {
@@ -511,13 +557,13 @@ mod tests {
             "arguments": { "tool_name": "Bash", "input": { "command": "npm test" } }
         }});
         let no_helper = |_: &str, _: &Value| Err("no".into());
-        let reply = answer(&message, false, ask, &no_helper).unwrap();
+        let reply = answer(&message, Offers::default(), ask, &no_helper).unwrap();
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         serde_json::from_str(text).unwrap()
     }
 
     fn told(l: &Listener, kind: &str, input: Value) -> std::result::Result<String, String> {
-        relay_helper(&l.address.to_string(), &l.token, kind, &input).map(|(text, _)| text)
+        relay_helper(&l.address.to_string(), &l.token, kind, &input).map(|(reply, _)| reply.text)
     }
 
     #[derive(Clone, Default)]
@@ -549,7 +595,10 @@ mod tests {
             writer,
             l.address.to_string(),
             l.token.clone(),
-            true,
+            Offers {
+                helpers: true,
+                pages: true,
+            },
         );
     }
 
@@ -560,7 +609,7 @@ mod tests {
             "Bash" => Answer::Refuse(None),
             _ => Answer::Refuse(Some("Use the test script".into())),
         };
-        let l = Listener::start(ask, None).unwrap();
+        let l = Listener::start(ask, None, None).unwrap();
         let address = l.address.to_string();
         let yes = call(&|n, i| relay(&address, &l.token, n, i).unwrap());
         assert_eq!(yes["behavior"], "allow");
@@ -578,7 +627,7 @@ mod tests {
 
     #[test]
     fn a_wrong_token_or_missing_app_is_a_refusal() {
-        let l = Listener::start(|_| Answer::Allow, None).unwrap();
+        let l = Listener::start(|_| Answer::Allow, None, None).unwrap();
         let input = json!({});
         assert_eq!(relay(&l.address.to_string(), "guess", "Bash", &input), None);
         assert_eq!(relay("127.0.0.1:1", "x", "Bash", &input), None);
@@ -586,7 +635,7 @@ mod tests {
 
     #[test]
     fn a_silent_connection_does_not_hold_up_the_next_question() {
-        let l = Listener::start(|_| Answer::Allow, None).unwrap();
+        let l = Listener::start(|_| Answer::Allow, None, None).unwrap();
         let _silent = TcpStream::connect(l.address).unwrap();
         let start = std::time::Instant::now();
         let answer = relay(&l.address.to_string(), &l.token, "Bash", &json!({}));
@@ -596,7 +645,7 @@ mod tests {
 
     #[test]
     fn dropping_a_listener_stops_it() {
-        let l = Listener::start(|_| Answer::Allow, None).unwrap();
+        let l = Listener::start(|_| Answer::Allow, None, None).unwrap();
         let (address, token) = (l.address.to_string(), l.token.clone());
         drop(l);
         assert_eq!(relay(&address, &token, "Bash", &json!({})), None);
@@ -606,12 +655,12 @@ mod tests {
     fn notifications_get_no_reply() {
         let n = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
         let no_helper = |_: &str, _: &Value| Err("no".into());
-        assert!(answer(&n, false, &|_, _| Answer::Allow, &no_helper).is_none());
+        assert!(answer(&n, Offers::default(), &|_, _| Answer::Allow, &no_helper).is_none());
     }
 
     #[test]
     fn a_run_without_helpers_is_refused_every_helper_tool_even_with_its_token() {
-        let l = Listener::start(|_| Answer::Allow, None).unwrap();
+        let l = Listener::start(|_| Answer::Allow, None, None).unwrap();
         for tool in HELPER_TOOLS {
             assert!(told(&l, tool, json!({ "task_id": "x" })).is_err(), "{tool}");
         }
@@ -623,8 +672,12 @@ mod tests {
                 .map(|t| t["name"].as_str().unwrap().into())
                 .collect()
         };
-        assert_eq!(names(false), ["approve"]);
-        assert_eq!(names(true)[1..], HELPER_TOOLS);
+        assert_eq!(names(Offers::default()), ["approve"]);
+        let helpers = Offers {
+            helpers: true,
+            ..Offers::default()
+        };
+        assert_eq!(names(helpers)[1..], HELPER_TOOLS);
     }
 
     #[test]
@@ -647,6 +700,7 @@ mod tests {
                 Answer::Allow
             },
             Some(handler),
+            None,
         )
         .unwrap();
         // The first call only returns once the second has been answered.
@@ -670,6 +724,47 @@ mod tests {
     }
 
     #[test]
+    fn a_page_comes_back_with_its_picture_and_only_to_a_run_that_has_one() {
+        let pages: PageHandler = Arc::new(|tool, input| {
+            assert_eq!((tool, &input["offset"]), ("browser_read", &json!(3)));
+            Ok(Reply {
+                picture: Some("AAAA".into()),
+                ..Reply::from("read".to_string())
+            })
+        });
+        let l = Listener::start(|_| Answer::Allow, None, Some(pages)).unwrap();
+        let written = Written::default();
+        bridged(
+            &l,
+            written.clone(),
+            &[("browser_read", json!({ "offset": 3 }))],
+        );
+        let output = String::from_utf8(written.0.lock().unwrap().clone()).unwrap();
+        let reply: Value = serde_json::from_str(&output).unwrap();
+        let content = &reply["result"]["content"];
+        assert_eq!(
+            (&content[0]["text"], &content[1]["data"]),
+            (&json!("read"), &json!("AAAA"))
+        );
+        assert!(told(&l, "delegate", json!({})).is_err());
+
+        let without = Listener::start(|_| Answer::Allow, None, None).unwrap();
+        assert_eq!(
+            told(&without, "browser_read", json!({})),
+            Err(NO_PAGES.into())
+        );
+        let offered = |pages| {
+            tool_list(Offers {
+                helpers: false,
+                pages,
+            })["tools"]
+                .to_string()
+        };
+        assert!(!offered(false).contains("browser_"));
+        assert!(offered(true).contains("browser_open"));
+    }
+
+    #[test]
     fn a_report_counts_as_delivered_only_once_the_agent_has_it() {
         struct Closed;
         impl Write for Closed {
@@ -685,11 +780,12 @@ mod tests {
         let handler: HelperHandler = Arc::new(move |_| {
             let tell = tell.lock().unwrap().clone();
             Ok(Reply {
+                picture: None,
                 text: "report".into(),
                 delivered: Some(Box::new(move || tell.send(()).unwrap())),
             })
         });
-        let l = Listener::start(|_| Answer::Allow, Some(handler)).unwrap();
+        let l = Listener::start(|_| Answer::Allow, Some(handler), None).unwrap();
         bridged(&l, Closed, &[("wait_for_helpers", json!({}))]);
         assert!(delivered.recv_timeout(Duration::from_millis(300)).is_err());
         bridged(&l, Written::default(), &[("wait_for_helpers", json!({}))]);

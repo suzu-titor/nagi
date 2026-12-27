@@ -28,6 +28,7 @@ pub mod pulls;
 pub mod recover;
 pub mod research;
 pub mod scripts;
+pub mod servers;
 pub mod shield;
 pub mod site;
 pub mod store;
@@ -148,6 +149,7 @@ fn shut(app: &AppHandle) {
     site::shutdown(app);
     downloads::shutdown(app);
     browser::close_profile_host(app);
+    browser::driven::close_where(app, |_| true);
     app.state::<browser::Browser>().shutdown();
     if let Some(agents) = app.try_state::<agent::Agents>() {
         agents.close(&app.state::<Store>());
@@ -284,6 +286,8 @@ pub fn run() {
             browser::pick_start,
             browser::pick_end,
             browser::pick_step,
+            browser::driven::agent_page,
+            browser::driven::agent_page_state,
             browser::lookup_search,
             browser::lookup_read,
             research::handoff_save,
@@ -322,6 +326,8 @@ pub fn run() {
             scripts::script_save,
             preview::preview_start,
             preview::preview_stop,
+            servers::servers_list,
+            servers::servers_stop,
             agent::place::thread_set_place,
             agent::session::run_steer,
             agent::queue::queue_add,
@@ -561,6 +567,7 @@ pub fn run() {
             app.manage(newtab::NewTabData::new(&data));
             app.manage(calendar::Calendars::new(&data));
             windowing::incognito::discard_old(&data);
+            browser::driven::discard_old(&data);
             let store = Store::open(&data.join("nagi.db"))?;
             checkpoint::remember_data(data.clone());
             agent::recover(&store)?;

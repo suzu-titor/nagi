@@ -210,6 +210,13 @@ export function AgentSettings() {
           set={(builds) => save({ builds })}
         />
         <Toggle
+          label="Let builds use a page of their own"
+          note="To look at what they made and try it. It has none of your sign-ins, and you can take it over."
+          also="browser preview watch"
+          on={ai().ownPage}
+          set={(ownPage) => save({ ownPage })}
+        />
+        <Toggle
           label="Let builds hand work to helpers"
           note="You can change this for each message."
           also="delegation agents subagents"

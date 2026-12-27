@@ -206,6 +206,9 @@ pub(crate) fn window_of(app: &AppHandle, tab: &str) -> String {
     if let Some(window) = incognito::window_of_page(tab) {
         return window.to_owned();
     }
+    if let Some(window) = browser::driven::window_of_page(tab) {
+        return window;
+    }
     let Some(all) = app.try_state::<Windowing>() else {
         return MAIN_WINDOW.to_owned();
     };

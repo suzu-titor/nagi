@@ -28,6 +28,7 @@
 //   [simulate: session]           (build) say the id of the conversation it keeps
 //   [simulate: die]               (build) vanish in the middle
 //   [simulate: flood]             (build) write far more than Nagi keeps
+//   [simulate: page]              (build) make the calls that a test asks for, one by one
 //   [simulate: title]             give the conversation this title when asked: Simulated title
 //
 // Nagi also asks for titles and commit messages, with every tool off. Those are recorded
@@ -40,6 +41,7 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -50,6 +52,10 @@ const SAYS = "SIMULATED AGENT (not Claude):";
 const EDIT = '<p id="simulated-edit">SIMULATED AGENT EDIT, made by a Nagi desktop test.</p>';
 const BRIDGE_TOOLS = ["delegate", "wait_for_helpers", "read_helper", "take_changes"].map(
   (t) => `mcp__nagi__${t}`,
+);
+/** Only for a page of its own, and Nagi asks the person about its sites by itself. */
+const PAGE_TOOLS = ["open", "read", "click", "type", "press", "scroll", "wait", "picture"].map(
+  (t) => `mcp__nagi__browser_${t}`,
 );
 
 const log = process.env.SIMULATED_AGENT_LOG;
@@ -177,7 +183,9 @@ if (asking) {
     "--permission-prompt-tool": "mcp__nagi__approve",
     "--mcp-config": null,
   });
-  const extra = (seen.get("--allowedTools") ?? []).filter((t) => !BRIDGE_TOOLS.includes(t));
+  const extra = (seen.get("--allowedTools") ?? []).filter(
+    (t) => !BRIDGE_TOOLS.includes(t) && !PAGE_TOOLS.includes(t),
+  );
   if (extra.length) fail(`tools allowed without asking: ${extra.join(", ")}.`);
 }
 
@@ -391,7 +399,8 @@ async function turn() {
     const call = async (name, input) => {
       const reply = await rpc("tools/call", { name, arguments: input });
       const text = reply.result?.content?.map((c) => c.text).join("\n") ?? "";
-      return { text, refused: !!reply.error || !!reply.result?.isError };
+      const picture = reply.result?.content?.find((c) => c.type === "image") ?? null;
+      return { text, picture, refused: !!reply.error || !!reply.result?.isError };
     };
     return {
       names,
@@ -457,6 +466,36 @@ async function turn() {
     say(`${SAYS} helper ${name} wrote helper-${name}.txt.`);
     record({ event: "helper-end", name });
     finish(`helper ${name} done`);
+  }
+
+  /**
+   * Reads "call-<n>.json" beside the stop file, makes that call and leaves "reply-<n>.json".
+   * Several can be under way at once. A call without a tool ends the run.
+   */
+  async function usePage(bridge) {
+    record({ event: "page", names: bridge.names });
+    const under = [];
+    for (let n = 1; ; n += 1) {
+      if (!(await awaitFile(beside(`call-${n}.json`))) || existsSync(stopFile)) return;
+      const { tool, input } = JSON.parse(readFileSync(beside(`call-${n}.json`), "utf8"));
+      if (!tool) break;
+      const id = `page-${process.pid}-${n}`;
+      out({
+        type: "assistant",
+        message: { content: [{ type: "tool_use", id, name: `mcp__nagi__${tool}`, input }] },
+      });
+      const one = bridge.call(tool, input).then((reply) => {
+        const content = [{ type: "text", text: reply.text }];
+        const result = { type: "tool_result", tool_use_id: id, content, is_error: reply.refused };
+        out({ type: "user", message: { content: [result] } });
+        writeFileSync(beside(`reply-${n}.part`), JSON.stringify(reply));
+        renameSync(beside(`reply-${n}.part`), beside(`reply-${n}.json`));
+      });
+      under.push(one);
+    }
+    await Promise.all(under);
+    say(`${SAYS} done with the page.`);
+    finish("done");
   }
 
   function taskId(text) {
@@ -560,7 +599,8 @@ async function turn() {
       const allowed = await bridge.allowed("theme", "AskUserQuestion", { questions });
       say(allowed ? "Selected" : "Declined");
       finish("done");
-    } else if (helper) await help(bridge, helper);
+    } else if (wants("page")) await usePage(bridge);
+    else if (helper) await help(bridge, helper);
     else if (/\[simulate: delegate( asking| staying| in turn)?\]/.test(request)) await lead(bridge);
     else if (wants("wait") || wants("slow")) {
       await edit(bridge);

@@ -111,6 +111,8 @@ pub struct Choices {
     /// For builds that have no choice of their own.
     pub permission: Permission,
     pub place: UsualPlace,
+    /// Builds may use a page of their own.
+    pub pages: bool,
     /// Conversations without activity for this long are settled. 0 is never.
     pub settle_after_days: i64,
 }
@@ -137,6 +139,7 @@ impl Choices {
                 Some("copy") => UsualPlace::Copy,
                 _ => UsualPlace::Project,
             },
+            pages: ai["ownPage"].as_bool().unwrap_or(true),
             settle_after_days: ai["settleAfterDays"].as_i64().unwrap_or(0).clamp(0, 365),
         }
     }
@@ -638,6 +641,19 @@ impl Agents {
         }
     }
 
+    /// The agents' processes, at work and at rest, by project.
+    pub(crate) fn roots(&self) -> Vec<(String, crate::servers::Root)> {
+        let mut trees = self.pool().trees();
+        let s = self.lock();
+        let live = s.runs.values().filter_map(|l| {
+            let tree = l.process.clone()?;
+            Some((l.about.workspace_id.clone(), tree))
+        });
+        trees.extend(live);
+        let root = |(id, tree)| (id, crate::servers::Root::Tree(tree));
+        trees.into_iter().map(root).collect()
+    }
+
     /// Adds what the agent said or did. False if it has said too much.
     pub(super) fn event(&self, run: &str, event: Value) {
         self.lock().tell(run, event)
@@ -982,6 +998,11 @@ impl Agents {
             .get(run_id)
             .and_then(|l| l.about.permission)
             .unwrap_or(s.choices.permission)
+    }
+
+    /// Whether builds are offered a page of their own.
+    pub fn offers_pages(&self) -> bool {
+        self.lock().choices.pages
     }
 
     /// The settings may change while a build works, and it goes on as it began.

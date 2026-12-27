@@ -119,6 +119,18 @@ agent. This page says what keeps them apart, and what does not.
   copy of its own. A helper asks you for permission itself, and cannot hand work
   on. A single yes to the lead does not carry over. The choice of what waits does:
   it counts for a build and all of its helpers.
+- **An agent's page is not your browser.** A build by Claude Code or Codex can open, read and use
+  one page of its own. It has a private profile that is deleted with it, so none of your cookies,
+  history or passwords, and no permissions: camera, location, notices, downloads, reading the
+  clipboard and choosing files are refused. There is no tool for your tabs or for Nagi. Only
+  addresses on this computer whose port belongs to a program of this project open without a
+  question. Every other site is asked about, once per conversation while the page is open, through
+  the same requests as commands, also when a link or a redirect leads there. What the page says
+  goes to the agent inside a fence that the page cannot close, marked as data. **Take control**
+  stops the agent before its next action, and so does a click into the page.
+- **Only programs you started here can be stopped here.** Nagi finds the project's development
+  servers from the ports that programs listen on. It stops one only if it runs under a terminal,
+  a preview or a build of this Nagi.
 - **Nothing starts by itself.** Closing or restarting Nagi never sends a message or
   repeats a command.
 - **Agents and previews end with Nagi.** Windows stops them even if Nagi is
@@ -237,6 +249,8 @@ agent. This page says what keeps them apart, and what does not.
 - Text on a page can still mislead a reply, or an agent that you give it to.
   Attachments are marked as reference material, which lowers the risk without
   removing it. Check the sources, and read each command.
+- An agent's page reaches the network like any other page: once a site is open, its own parts and
+  requests load from wherever the site says. A copy button in it can still write to your clipboard.
 - Your notes, conversations and session are stored unencrypted in your Windows profile.
 - Users of Nagi are kept apart, not locked. Each has an own folder with an own database and own
   cookies and passwords, but all of it belongs to one Windows account. Whoever uses that account

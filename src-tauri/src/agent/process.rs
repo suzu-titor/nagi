@@ -53,6 +53,15 @@ impl Tree {
         self.gone.load(Ordering::Acquire)
     }
 
+    /// Whether a process is one of those it started.
+    pub fn holds(&self, pid: u32) -> bool {
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            return job.holds(pid);
+        }
+        pid == self.pid && !self.ended()
+    }
+
     pub fn kill(&self) {
         // Ends everything at once, also what outlived the process itself.
         #[cfg(windows)]
@@ -71,7 +80,12 @@ mod job {
     use std::{os::windows::io::AsRawHandle, process::Child};
     use windows::Win32::{
         Foundation::{CloseHandle, HANDLE},
-        System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject},
+        System::{
+            JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, TerminateJobObject,
+            },
+            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        },
     };
 
     /// Kept as a number because HANDLE is neither Send nor Sync.
@@ -87,6 +101,17 @@ mod job {
         }
         fn handle(&self) -> HANDLE {
             HANDLE(self.0 as *mut _)
+        }
+        pub fn holds(&self, pid: u32) -> bool {
+            let mut inside = windows_core::BOOL::default();
+            unsafe {
+                let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                    return false;
+                };
+                let asked = IsProcessInJob(process, Some(self.handle()), &mut inside);
+                let _ = CloseHandle(process);
+                asked.is_ok() && inside.as_bool()
+            }
         }
         pub fn end(&self) {
             let _ = unsafe { TerminateJobObject(self.handle(), 1) };

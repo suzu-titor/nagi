@@ -23,6 +23,8 @@ export interface Ai {
   buildModel: string | null;
   effort: string | null;
   helpers: boolean;
+  /** Builds may use a page of their own to look at what they made. */
+  ownPage: boolean;
   /** How many builds may work at once. 1 to 4. */
   builds: number;
   /** And how many helpers. 0 is as many as a build starts. */
@@ -57,6 +59,7 @@ export const AI: Ai = {
   buildModel: null,
   effort: null,
   helpers: true,
+  ownPage: true,
   builds: 2,
   helpersAtOnce: 0,
   approvals: "edits",

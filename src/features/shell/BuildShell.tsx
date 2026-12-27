@@ -13,6 +13,8 @@ import {
   showToast,
   useAppear,
 } from "../../ui";
+import { AgentPageView } from "../agentpage/AgentPageView";
+import { watching } from "../agentpage/state";
 import { panel as appPanel, apps, dockWidth } from "../apps";
 import { RAIL } from "../apps/model";
 import { createGitSummary } from "../build";
@@ -378,7 +380,9 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
   const renderSurface = (tool: BuildTool, width: number) => (
     <div class="bf-surface" data-tool={tool}>
       <Show when={tool === "browser"}>
-        <BrowserTool shell={props.shell} panes={props.panes} />
+        <Show when={watching()} fallback={<BrowserTool shell={props.shell} panes={props.panes} />}>
+          <AgentPageView />
+        </Show>
       </Show>
       <Show when={tool === "preview"}>
         <Guarded what="the preview" pane={props.panes.preview} onTrust={props.shell.askTrust} />

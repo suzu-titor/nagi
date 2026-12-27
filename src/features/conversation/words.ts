@@ -46,6 +46,7 @@ export function wants(tool: string): string {
   if (/^(bash|powershell|shell)$/i.test(tool)) return "wants to run a command";
   if (/^(write|edit|multiedit|notebookedit)$/i.test(tool)) return "wants to change a file";
   if (/^web/i.test(tool)) return "wants to use the internet";
+  if (tool === "Open a website") return "wants to open a website in its page";
   return `wants to use ${tool}`;
 }
 
@@ -54,5 +55,6 @@ export function approvalTitle(tool: string): string {
   if (/^(bash|powershell|shell)$/i.test(tool)) return "Command approval";
   if (/^(write|edit|multiedit|notebookedit)$/i.test(tool)) return "File change approval";
   if (/^web/i.test(tool)) return "Web request approval";
+  if (tool === "Open a website") return "Website approval";
   return "Permission request";
 }
