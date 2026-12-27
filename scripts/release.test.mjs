@@ -17,27 +17,36 @@ function fixture(t) {
   const target = "src-tauri/target/release";
   const bundle = `${target}/bundle/nsis`;
   mkdirSync(join(cwd, bundle), { recursive: true });
+  const own = "src-cef/target/release/bundle/nsis";
+  mkdirSync(join(cwd, own), { recursive: true });
   const write = (file, data) => writeFileSync(join(cwd, file), data);
   write("package.json", '{"version":"1.2.3"}');
   write("src-tauri/tauri.conf.json", '{"version":"1.2.3"}');
+  write("src-cef/tauri.conf.json", '{"version":"1.2.3"}');
   write("src-tauri/Cargo.toml", '[package]\r\nversion = "1.2.3"\r\n[dependencies]\r\n');
   write(`${target}/nagi.exe`, "app");
   write(`${bundle}/nagi-setup.exe`, "wrapper");
   write(`${bundle}/${installer}`, "installer");
-  const read = (file) => readFileSync(join(cwd, "release-files", file), "utf8");
-  const run = (version, trial) =>
-    spawnSync(process.execPath, [script, "collect"], {
+  const read = (file, folder = "release-files") => readFileSync(join(cwd, folder, file), "utf8");
+  const { CARGO_TARGET_DIR: _, ...env } = process.env;
+  const run = (version, trial, ...edition) =>
+    spawnSync(process.execPath, [script, "collect", ...edition], {
       cwd,
       encoding: "utf8",
-      env: { ...process.env, VERSION: version, NOTES: notes, TRIAL: String(trial) },
+      env: { ...env, VERSION: version, NOTES: notes, TRIAL: String(trial) },
     });
-  return { write, read, run, bundle };
+  return { write, read, run, bundle, own };
 }
 
 test("rejects a bad version or any mismatched manifest", (t) => {
   const { run, write } = fixture(t);
   assert.match(run("v1.2.3", true).stderr, /major.minor.patch/);
-  for (const file of ["src-tauri/tauri.conf.json", "src-tauri/Cargo.toml", "package.json"]) {
+  for (const file of [
+    "src-cef/tauri.conf.json",
+    "src-tauri/tauri.conf.json",
+    "src-tauri/Cargo.toml",
+    "package.json",
+  ]) {
     write(file, file.endsWith("toml") ? '[dependencies]\nversion = "1.2.3"' : "{}");
     assert.ok(run("1.2.3", true).stderr.includes(file));
   }
@@ -75,3 +84,16 @@ for (const trial of [true, false]) {
     });
   });
 }
+
+test("the Chromium edition has files and an update list of its own", (t) => {
+  const { run, read, write, own } = fixture(t);
+  const name = "nagi-chromium_1.2.3_x64-setup.exe";
+  write(`${own}/nagi-chromium-setup.exe`, "wrapper");
+  write(`${own}/${name}`, "installer");
+  write(`${own}/${name}.sig`, "signature");
+  const result = run("1.2.3", false, "nagi-chromium");
+  assert.equal(result.status, 0, result.stderr);
+  const { platforms } = JSON.parse(read("latest-chromium.json", "release-files-chromium"));
+  assert.ok(platforms["windows-x86_64"].url.endsWith(`/v1.2.3/${name}`));
+  assert.throws(() => read("latest.json", "release-files-chromium"), /ENOENT/);
+});

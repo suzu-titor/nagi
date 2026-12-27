@@ -410,8 +410,11 @@ impl PageClient for Page {
         note_zoom(&self.app, &self.id, self.instance, factor);
         zoom(browser, factor);
     }
-    fn load_failed(&self, code: i32, _url: &str) {
-        self.course.fails(code);
+    fn load_failed(&self, code: i32, url: &str) {
+        if let (true, Ok(url)) = (self.course.fails(code), web_url(url)) {
+            // Chromium tells of an address only where a page arrives.
+            self.update(|p| p.url = url.into());
+        }
     }
     fn loading(&self, browser: &cef::Browser, loading: bool, _back: bool, _forward: bool) {
         self.history(browser);

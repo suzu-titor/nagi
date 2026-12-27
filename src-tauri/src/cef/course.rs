@@ -37,12 +37,15 @@ impl Course {
     pub fn arrives(&self) {
         self.state().there = true;
     }
-    pub fn fails(&self, code: i32) {
+    /// Whether the page is now at the address that failed.
+    pub fn fails(&self, code: i32) -> bool {
         // -3 is a load that something else replaced or stopped, and -338 is the empty page
         // behind a server's password prompt.
-        if !matches!(code, -3 | -338) {
+        let failed = !matches!(code, -3 | -338);
+        if failed {
             self.state().failed = Some(code);
         }
+        failed
     }
     /// Nothing when no address was under way.
     pub fn ends(&self) -> Option<End> {

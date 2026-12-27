@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { powershell, sleep, until } from "./app.mjs";
+import { CHROMIUM } from "./engine.mjs";
 import { part } from "./part.mjs";
 
 /** Pages with a question about notifications and a file to download. */
@@ -79,6 +80,7 @@ part("settings", async ({ run, ui, step }) => {
     await run.app.invoke("browser_focus", { id: tab.id });
     const args = ["-File", join(import.meta.dirname, "key.ps1")];
     args.push("-ProcessId", String(run.app.child.pid), "-Key", String(key), "-Data", run.data);
+    if (CHROMIUM) args.push("-OwnChromium");
     assert.equal(await powershell(args), "1", "the page's window was not found");
   };
   const sentTo = (words) =>

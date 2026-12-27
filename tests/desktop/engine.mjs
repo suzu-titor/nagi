@@ -103,6 +103,14 @@ export const interfacesIn = (browser) =>
 export const pagesIn = (browser) =>
   all(browser).filter((page) => !CHROMIUM || !isInterface(page.url()));
 
+/** What is open in Nagi's own Chromium: which pages, and all there is to see of them. */
+async function open() {
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const seen = ({ id, type, url, title }) => [id, type, url, title].join(" ");
+  const pages = list.filter((target) => target.type === "page");
+  return { pages: pages.map((target) => target.id).join(), all: list.map(seen).join() };
+}
+
 /**
  * Connects again when that is the only way to hear of new pages: Chromium announces just those
  * that are open when a connection starts.
@@ -112,14 +120,17 @@ export function following(folder, keep) {
   let known;
   return async () => {
     if (CHROMIUM) {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      const pages = list.filter((target) => target.type === "page");
-      const now = pages.map((target) => target.id).join();
-      if (now !== known || !browser?.isConnected()) {
-        // A frame that is just being made when somebody connects can be left waiting for them.
-        await sleep(400);
+      let now = await open();
+      if (now.pages !== known || !browser?.isConnected()) {
+        // A frame that is just being made when somebody connects is left waiting for them.
+        for (let quiet = 0; quiet < 4; quiet += 1) {
+          await sleep(250);
+          const next = await open();
+          if (next.all !== now.all) quiet = -1;
+          now = next;
+        }
         browser = keep(await connect(folder));
-        known = now;
+        known = now.pages;
       }
       return browser;
     }

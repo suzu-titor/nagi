@@ -100,7 +100,7 @@ pub(crate) fn prepare(builder: WebviewBuilder, app: &AppHandle, label: &str) -> 
     builder
         .initialization_script("window.__NAGI_CHROMIUM__ = true")
         .page_client(Arc::new(Interface {
-        app: app.clone(),
-        label: label.to_owned(),
-    }))
+            app: app.clone(),
+            label: label.to_owned(),
+        }))
 }
