@@ -83,11 +83,13 @@ fn copy_folder(from: &Path, to: &Path) {
     }
 }
 
+/// What is waited for takes a second, and forty where many tests start programs at once. Only
+/// what never comes is a fault.
 fn eventually(what: &str, mut is_so: impl FnMut() -> bool) {
     let start = Instant::now();
     while !is_so() {
         let waited = start.elapsed();
-        assert!(waited < Duration::from_secs(30), "waited too long: {what}");
+        assert!(waited < Duration::from_secs(120), "waited too long: {what}");
         std::thread::sleep(Duration::from_millis(10));
     }
 }

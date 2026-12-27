@@ -93,9 +93,11 @@ part("permissions", async ({ run, ui, step }) => {
     });
 
     await step("in Browse a request comes to the corner, over a page that goes on", async () => {
+      // With Nagi behind another window, the request before this one was heard as well.
+      const heard = await page().evaluate(() => window.sounds);
       const web = await askedInBrowse();
       assert.ok(await corner().getByText(COMMAND).isVisible());
-      assert.equal(await page().evaluate(() => window.sounds), 1);
+      assert.equal(await page().evaluate(() => window.sounds), heard + 1);
       await sleep(600);
       await run.shot("in the corner");
       const drawn = () => web.evaluate(() => window.frames_);
