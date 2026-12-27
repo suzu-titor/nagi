@@ -33,15 +33,24 @@ export function SiteMark(props: {
         </span>
       }
     >
-      {(src) => (
-        <img
-          class="sh-site-icon"
-          src={src()}
-          alt=""
-          draggable={false}
-          onError={() => setBroken(src())}
-        />
-      )}
+      {(src) => {
+        const picture = (
+          <img
+            class="sh-site-icon"
+            src={src()}
+            alt=""
+            draggable={false}
+            onError={() => setBroken(src())}
+          />
+        );
+        return props.large ? (
+          <span class="sh-mark" data-large="">
+            {picture}
+          </span>
+        ) : (
+          picture
+        );
+      }}
     </Show>
   );
 }

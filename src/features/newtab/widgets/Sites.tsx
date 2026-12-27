@@ -4,6 +4,7 @@ import type { Shortcut } from "../../../lib/contracts";
 import { Icon, openMenu } from "../../../ui";
 import { removeSite } from "../../shell/data";
 import { SiteDialog, type SiteEdit, SiteMark } from "../../shell/SiteDialog";
+import { iconOf } from "../../shell/site-icons";
 import { usePage } from "../context";
 
 export function Sites() {
@@ -28,7 +29,7 @@ export function Sites() {
                 onClick={() => open(site.url)}
                 onContextMenu={(e) => menu(e, site)}
               >
-                <SiteMark url={site.url} title={site.title} large />
+                <SiteMark url={site.url} title={site.title} icon={iconOf(site.url)} large />
                 <span>{site.title}</span>
               </button>
               <button

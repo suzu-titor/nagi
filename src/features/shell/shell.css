@@ -548,6 +548,10 @@
   font-size: 18px;
   font-weight: 500;
 }
+.sh-mark[data-large] .sh-site-icon {
+  width: 24px;
+  height: 24px;
+}
 
 /* Sidebar ------------------------------------------------------------ */
 .sb {
@@ -612,6 +616,51 @@ button.sb-project:hover {
 }
 .sb-browsing .ui-button {
   height: 28px;
+}
+/* Sites that are always at hand: equal tiles, as many beside each other as there is room for. */
+.sb-tiles {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+  gap: 6px;
+  margin: 6px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+/* One or two keep the width they have in a row of three. */
+.sb-tiles:not(:has(> :nth-child(3))) {
+  grid-template-columns: repeat(3, 1fr);
+}
+.sb-tile {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--track);
+  transition:
+    background var(--t-hover) var(--ease),
+    scale var(--t-press) var(--ease);
+}
+.sb-tile:hover {
+  background: var(--lit);
+}
+.sb-tile:active {
+  scale: 0.96;
+}
+.sb-tile[aria-current] {
+  background: var(--current);
+  box-shadow: var(--lift-small);
+}
+.sb-tile .sh-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.sb-tile .sh-site-icon {
+  width: 18px;
+  height: 18px;
 }
 .sb-scroll {
   flex: 1;

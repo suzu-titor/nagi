@@ -158,6 +158,25 @@ export interface SessionState {
   panels: Record<Layout, PanelState>;
 }
 
+export type MediaAct = "play" | "pause" | "next" | "previous" | "seek" | "float";
+/** The words in it are the page's own. */
+export interface PlayingMedia {
+  playing: boolean;
+  /** In seconds. */
+  at: number;
+  /** Null for a broadcast. */
+  length: number | null;
+  title: string;
+  artist: string;
+  /** Whether the page can go to another one. */
+  next: boolean;
+  previous: boolean;
+  /** Whether it is a video that can leave its page, and whether it has. */
+  floats: boolean;
+  floating: boolean;
+  workspaceId: string;
+}
+
 export interface Tab {
   id: string;
   workspaceId: string;
@@ -872,6 +891,10 @@ export interface Commands
   tab_reorder: [{ workspaceId: string; ids: string[]; groups?: (string | null)[] }, null];
   /** False when the page made a sound that cannot be turned down until it is loaded again. */
   tab_set_sound: [{ id: string; volume: number; muted: boolean }, boolean];
+  /** What the tab plays or has paused, as its page says. */
+  tab_media: [{ id: string }, PlayingMedia | null];
+  /** Answers with what is so after it. `to` is for seeking, in seconds. */
+  tab_media_act: [{ id: string; act: MediaAct; to?: number }, PlayingMedia | null];
   tab_group_list: [{ workspaceId: string }, TabGroup[]];
   tab_group_create: [{ workspaceId: string; color: GroupColor }, TabGroup];
   tab_group_save: [{ id: string; name: string; color: GroupColor; collapsed: boolean }, null];

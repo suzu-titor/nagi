@@ -51,6 +51,7 @@ import { handoffHandlers } from "./mock-handoffs";
 import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
+import { song } from "./mock-player";
 import { researchHandlers } from "./mock-research";
 import { settingsHandlers } from "./mock-settings";
 import { systemHandlers } from "./mock-system";
@@ -374,6 +375,8 @@ const handlers: Handlers = {
     Object.assign(find(tabs, id), { volume, muted });
     return true;
   },
+  tab_media: () => song(),
+  tab_media_act: ({ act, to }) => song(act, to),
   tab_group_list: ({ workspaceId }) => tabGroups.filter((g) => g.workspaceId === workspaceId),
   tab_group_create: ({ workspaceId, color }) => {
     const made: TabGroup = { id: id("group"), workspaceId, name: "", color, collapsed: false };

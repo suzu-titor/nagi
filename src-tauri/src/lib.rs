@@ -249,6 +249,8 @@ pub fn run() {
             browser::tab_reorder,
             browser::tab_set_pinned,
             browser::tab_set_sound,
+            browser::tab_media,
+            browser::tab_media_act,
             browser::tab_group_list,
             browser::tab_group_create,
             browser::tab_group_save,

@@ -35,6 +35,7 @@ import {
   talkItem,
   threadId,
 } from "../conversation";
+import { Player } from "../player";
 import { TasksLine } from "../tasks/TaskLayers";
 import { ModeSwitch } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
@@ -1458,6 +1459,13 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
 
       {/* Footer: Settings + Mode switch */}
       <TasksLine />
+      <Player
+        actions={props.shell.actions}
+        onSelectTab={(id) => {
+          goToLayout("browse");
+          props.shell.selectTab(id);
+        }}
+      />
       <div class="sb-foot rl-foot">
         <IconButton
           icon="settings"

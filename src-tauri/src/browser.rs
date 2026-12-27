@@ -1,6 +1,7 @@
 pub mod incognito;
 pub(crate) mod links;
 mod lookup;
+mod media;
 mod native;
 pub mod outside;
 pub mod pdf;
@@ -18,6 +19,7 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 pub use lookup::*;
+pub use media::*;
 /// What the application rail and other `pages` webviews share with tabs.
 pub(crate) use native::{
     apply_reputation_check, disable_ui_reputation_check, read_stream_capped, scheme,

@@ -1,13 +1,13 @@
-import { type Component, createEffect, createSignal, For, type JSX, on, Show } from "solid-js";
+import { type Component, createEffect, createSignal, type JSX, on, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { session, settings } from "../../lib/app-state";
+import { session } from "../../lib/app-state";
 import type { Shortcut } from "../../lib/contracts";
-import { Button, Icon, IconButton, openMenu, play } from "../../ui";
+import { Button, Icon, IconButton, play } from "../../ui";
 import { newTabMenu } from "../incognito/open";
+import { Player } from "../player";
 import { ModeSwitch } from "../windows/ModeSwitch";
-import { removeSite } from "./data";
+import { PinnedTiles } from "./PinnedTiles";
 import { ProjectHead } from "./ProjectHead";
-import { SiteDialog, type SiteEdit, SiteMark } from "./SiteDialog";
 import { keysOf } from "./shortcuts";
 import { TabList } from "./TabList";
 import type { ShellActions } from "./types";
@@ -66,20 +66,10 @@ export function Sidebar(props: {
   /** Research's own list, above the tabs or in their place. */
   research?: Component;
 }) {
-  const [edit, setEdit] = createSignal<SiteEdit | null>(null);
   const readingList = () =>
     !!props.research && session.research.id !== null && session.research.list !== "tabs";
   /** The home of Research has lists of its own, so the tabs are one line there. */
   const folded = () => !!props.research && session.research.id === null;
-  const siteMenu = (at: MouseEvent, site: Shortcut) =>
-    openMenu(at, site.title, [
-      { label: "Edit", icon: "edit", onSelect: () => setEdit({ list: "pinnedSites", site }) },
-      {
-        label: "Remove from sidebar",
-        icon: "trash",
-        onSelect: () => removeSite("pinnedSites", site),
-      },
-    ]);
 
   return (
     <nav
@@ -94,6 +84,10 @@ export function Sidebar(props: {
         onTrust={props.onTrust}
         onOpenProject={props.onOpenProject}
       />
+
+      <Show when={!readingList()}>
+        <PinnedTiles onOpen={props.onOpenSite} />
+      </Show>
 
       <Show when={props.research}>{(list) => <Dynamic component={list()} />}</Show>
       <div class="sb-scroll" hidden={readingList()}>
@@ -115,50 +109,9 @@ export function Sidebar(props: {
             <TabList onSelect={props.onSelectTab} actions={props.actions} />
           </Section>
         </Show>
-        <Section
-          title="Pinned sites"
-          folded={folded()}
-          action={
-            <IconButton
-              icon="plus"
-              label="Pin a site"
-              onClick={() => setEdit({ list: "pinnedSites" })}
-            />
-          }
-        >
-          <ul class="sb-list" aria-label="Pinned sites">
-            <For
-              each={settings()?.pinnedSites}
-              fallback={<li class="sb-empty">Pin a site to keep it here in every project.</li>}
-            >
-              {(site) => (
-                <li class="sb-row">
-                  <button
-                    type="button"
-                    class="sb-row-main"
-                    title={site.url}
-                    onClick={() => props.onOpenSite(site)}
-                    onContextMenu={(e) => siteMenu(e, site)}
-                  >
-                    <SiteMark url={site.url} title={site.title} />
-                    <span class="sb-label" dir="auto">
-                      {site.title}
-                    </span>
-                  </button>
-                  <IconButton
-                    icon="more"
-                    size={14}
-                    label={`Change ${site.title}`}
-                    aria-haspopup="menu"
-                    onClick={(e) => siteMenu(e, site)}
-                  />
-                </li>
-              )}
-            </For>
-          </ul>
-        </Section>
       </div>
 
+      <Player actions={props.actions} onSelectTab={props.onSelectTab} />
       <div class="sb-foot">
         <Show
           when={!inYouTime()}
@@ -171,7 +124,6 @@ export function Sidebar(props: {
           <ModeSwitch />
         </Show>
       </div>
-      <SiteDialog edit={edit()} onClose={() => setEdit(null)} />
     </nav>
   );
 }

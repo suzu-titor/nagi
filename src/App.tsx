@@ -36,6 +36,7 @@ import { loadHandoffs } from "./features/handoff/state";
 import { News, tellNews } from "./features/news";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
 import { ManagerSheet } from "./features/passwords/ManagerSheet";
+import { attachPlayer } from "./features/player";
 import { showCitedInResearch } from "./features/research";
 import { freshStart, openSettings, SettingsLayers, startUp } from "./features/settings";
 import {
@@ -59,6 +60,7 @@ import {
   useRequests,
   useWindowFrame,
 } from "./features/shell";
+import { attachSiteIcons } from "./features/shell/site-icons";
 import { prepareSky } from "./features/sky";
 import { unkeptNotes } from "./features/sticky";
 import { useAppearance } from "./features/themes/appearance";
@@ -258,6 +260,8 @@ export default function App(props: {
       attachBrowserEvents(),
       attachConversationEvents(),
       attachFind(),
+      attachPlayer(),
+      attachSiteIcons(),
       on("browser:shortcut", ({ combo, tabId }) => void runCombo(combo, tabId)),
       on("browser:action", runPageAction),
       on(

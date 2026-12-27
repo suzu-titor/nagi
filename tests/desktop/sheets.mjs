@@ -36,7 +36,18 @@ const ask = press("Ask Nagi");
 const notebook = press("Notebook");
 const split = press("Split view");
 const addApp = press("Add an app");
-const tool = (name) => press(name);
+/** In Build's panel at the right. One that is open already offers it as a tab, or behind the plus. */
+const tool = (name) => ({
+  async do(ui) {
+    const panel = ui.getByRole("button", { name: /^Right panel/ });
+    if ((await panel.getAttribute("aria-pressed")) !== "true") await panel.click();
+    // An empty panel offers all of them, with their keys.
+    const first = ui.getByRole("region", { name: "Open a surface" });
+    if (await first.isVisible()) return first.getByRole("button", { name }).click();
+    await ui.getByRole("button", { name: "Open a surface" }).click();
+    await ui.getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
+  },
+});
 const newTab = { do: (ui) => ui.keyboard.press("Control+t") };
 const app = {
   async do(ui) {
@@ -169,7 +180,24 @@ function gapAt(side, sheet, seen) {
   return nearest;
 }
 
-function checkSheets(seen, dpr, radius) {
+function checkBench(seen, dpr) {
+  const wrong = [];
+  for (const { name, at, radii } of seen.sheets) {
+    for (const side of ["left", "right", "bottom"]) {
+      const { kind, gap } = gapAt(side, at, seen);
+      // A line, or nothing. Only the bar for panes of a small window floats.
+      const floats = kind === "panes" && Math.abs(gap - DESK * dpr) <= 1;
+      if (!floats && (gap < -1 || gap > Math.ceil(dpr) + 1))
+        wrong.push(`${name}: ${gap}px to the ${kind} at the ${side}`);
+    }
+    if (radii.some((r) => r !== 0)) wrong.push(`${name}: corners of ${radii.join(", ")}`);
+  }
+  assert.deepEqual(wrong, [], JSON.stringify(seen));
+}
+
+function checkSheets(seen, dpr, radius, building) {
+  // Build is a workbench from edge to edge, with lines between its parts and no desk around them.
+  if (building) return checkBench(seen, dpr);
   assert.ok(seen.sheets.length > 0, "there is a sheet");
   const wrong = [];
   for (const { name, at, radii } of seen.sheets) {
@@ -330,6 +358,7 @@ for (const scale of scales) {
         await arrange(layout.set);
         for (const step of layout.steps ?? []) await step.do(ui);
         const file = join(output, `${layout.name.replaceAll(" ", "-")}-${scale * 100}-${look}.png`);
+        const building = /build/.test(layout.name);
         let seen;
         try {
           // Until everything has come to rest, pages and their corners included.
@@ -343,8 +372,8 @@ for (const scale of scales) {
             "the window to come to rest",
             20_000,
           );
-          checkSheets(seen, scale, radius);
-          const wanted = expectedCorners(seen, scale, radius);
+          checkSheets(seen, scale, radius, building);
+          const wanted = building ? [] : expectedCorners(seen, scale, radius);
           await until(
             () => {
               const { corners } = window("info");
@@ -360,7 +389,7 @@ for (const scale of scales) {
         } finally {
           await started.screenshot(file);
         }
-        if (seen.pages.length) await checkPages(ui, file, seen, window("info"));
+        if (seen.pages.length && !building) await checkPages(ui, file, seen, window("info"));
         if (layout.window === "maximized") window("sys", { command: 0xf120 });
       });
     }

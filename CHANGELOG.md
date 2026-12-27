@@ -3,6 +3,22 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
+## 0.10.0, in the making
+
+### 🎵 Play and keep at hand
+
+- A player in the sidebar. It shows what plays in a tab you are not looking at: pause it, skip, move along, change the volume, or let the video float over everything.
+- Your sites as tiles. Right-click a tab, choose Add site as a tile, and it stays at the top of the sidebar.
+
+### 🛠️ More for Build
+
+- Builds on a schedule. Say what should be done and when, and Nagi does it while it is open.
+- Usage at a glance. See how much of each plan is used and when it starts anew.
+- Tools for your builds. Give them servers of your own, and type $ for skills.
+- Groups for conversations, and Ctrl with 1 to 9 to jump to one.
+- Your messages show their headings, lists and code while you type.
+- Go on by itself after a limit. Nagi offers to resume when the plan's window opens again.
+
 ## 0.9.0, 28 December 2026
 
 ### 🛠️ The new Build

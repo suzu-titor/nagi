@@ -13,7 +13,7 @@
 .sh[data-layout="build"] .sh-frame {
   padding: var(--bar) 0 0;
 }
-.sh[data-layout="build"] .bw .sheet {
+.sh[data-layout="build"] :is(.bw, .ap-panel) .sheet {
   border-radius: 0;
   corner-shape: initial;
   box-shadow: none;
@@ -40,37 +40,38 @@
 }
 
 /* Splitters inside Build become crisp 1px hairlines with a wide hit target. */
-.bf .ui-splitter {
+:is(.bf, .sh[data-layout="build"] .ap-splitter) .ui-splitter {
   position: relative;
   z-index: 4;
   background: var(--line);
 }
-.bf .ui-splitter[aria-orientation="vertical"] {
+:is(.bf, .sh[data-layout="build"] .ap-splitter) .ui-splitter[aria-orientation="vertical"] {
   width: 1px;
   min-width: 1px;
   margin: 0;
 }
-.bf .ui-splitter[aria-orientation="vertical"]::after {
+:is(.bf, .sh[data-layout="build"] .ap-splitter) .ui-splitter[aria-orientation="vertical"]::after {
   content: "";
   position: absolute;
   inset: 0 -3px;
 }
-.bf .ui-splitter[aria-orientation="horizontal"] {
+:is(.bf, .sh[data-layout="build"] .ap-splitter) .ui-splitter[aria-orientation="horizontal"] {
   height: 1px;
   min-height: 1px;
   margin: 0;
 }
-.bf .ui-splitter[aria-orientation="horizontal"]::after {
+:is(.bf, .sh[data-layout="build"] .ap-splitter) .ui-splitter[aria-orientation="horizontal"]::after {
   content: "";
   position: absolute;
   inset: -3px 0;
 }
-.bf .ui-splitter:hover,
-.bf .ui-splitter:focus-visible {
+:is(.bf, .sh[data-layout="build"] .ap-splitter) .ui-splitter:hover,
+:is(.bf, .sh[data-layout="build"] .ap-splitter) .ui-splitter:focus-visible {
   background: var(--control-line);
 }
-.bf .ui-splitter:hover::after,
-.bf .ui-splitter:is([data-active], :focus-visible)::after {
+:is(.bf, .sh[data-layout="build"] .ap-splitter) .ui-splitter:hover::after,
+:is(.bf, .sh[data-layout="build"] .ap-splitter)
+  .ui-splitter:is([data-active], :focus-visible)::after {
   background: transparent;
 }
 

@@ -470,7 +470,7 @@ export function useThreadActions(list: {
       ...(!t.parentThreadId
         ? [
             {
-              label: "Move to project…",
+              label: t.temporary ? "Move to a project…" : "Move to another project…",
               icon: "folder" as const,
               onSelect: () => askMove(t.id),
             },

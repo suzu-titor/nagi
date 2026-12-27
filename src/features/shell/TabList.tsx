@@ -19,6 +19,7 @@ import { newTabMenu } from "../incognito/open";
 import { type Carry, openAside } from "../windows/carry";
 import { arrivals, carryTab, tabOver } from "../windows/tab";
 import { attempt } from "./data";
+import { tileItem } from "./PinnedTiles";
 import { RenameField } from "./RenameField";
 import {
   type Arrangement,
@@ -295,6 +296,7 @@ export function TabList(props: {
             },
           ]
         : []),
+      ...(tabsOnly() ? [] : tileItem(runtime[tab.id]?.url ?? tab.url, runtime[tab.id]?.favicon)),
       ...(tabsOnly() ? [] : [duplicateItem(tab)]),
       ...groupItems(tab),
       {
