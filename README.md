@@ -75,9 +75,9 @@ answers in notebooks with their sources.
 
 ![A finished change waiting to be added to the project](docs/readme/build.webp)
 
-Hand a task to Claude Code or Grok. It works in a copy of your project, asks before it runs
-commands, and nothing reaches your files until you add it. Files, an editor, a terminal,
-changes and a live preview are in the same window. A build can hand work to as many helpers
+Hand a task to Claude Code or Grok. It works in the project folder, a worktree or a copy,
+asks before it runs commands, and a checkpoint lets you take a message back. Files, an
+editor, a terminal, changes and a live preview are in the same window. A build can hand work to as many helpers
 as it needs.
 
 You choose how much it may do by itself: ask for everything, ask before commands, or full

@@ -33,7 +33,7 @@ Each area has one owner at a time. Shared files change through integration.
 | Notebook             | `src/features/notebook`                                                    | `notes/`                                                       |
 | Research             | `src/features/research`                                                    | `research/`                                                    |
 | Dictation            | `src/features/dictation`                                                   | `dictation/`                                                   |
-| Build tools          | `src/features/build`                                                       | `files`, `git`, `terminal`, `preview`, `job.rs`                |
+| Build tools          | `src/features/build`                                                       | `files`, `git`, `checkpoint`, `worktree`, `commits`, `pulls`, `terminal`, `preview`, `job.rs` |
 | Integration          | `src/lib`, `src/App.tsx`, manifests, CI                                    | `lib.rs`, `error.rs`, `main.rs`                                |
 
 `src/lib/contracts.ts` lists every command and event that crosses the boundary.
@@ -163,7 +163,7 @@ and its reply, in one of two modes:
 - **Ask** (Claude Code and Grok) answers from what you attach. The provider gets
   no tools: it cannot read files, run commands or open pages, and Nagi stops it
   unless its first line confirms that.
-- **Build** changes a separate copy of the project.
+- **Build** works in the project folder, a worktree, or Nagi's copy.
 
 Every run starts a fresh provider process. The interface builds the whole
 message: your text, what you attached, and the earlier messages that go along.
@@ -326,9 +326,15 @@ passage, its address and the date are kept with the page.
 
 ## Building
 
-1. The core makes a Git worktree outside the project and starts your own
-   installed agent there. It holds the last commit, your uncommitted edits and
-   new files, except those that look like secrets.
+1. A trusted project can build in the project folder (the default), in a new
+   worktree on a branch beside the project, or in Nagi's copy. A build handed
+   over from Browse or Research starts in the copy unless you change it.
+   Untrusted projects build nowhere. Before every message the core keeps a
+   checkpoint of the folder as hidden Git refs (`refs/nagi/…`), without touching
+   the index, the stash, HEAD or hooks. A folder without Git uses a private
+   repository in Nagi's data. Restore is refused while another conversation
+   works in the same folder, and it first keeps what is there so undo can be
+   undone.
 2. When the agent wants to do something it has not been allowed to do, it asks
    and waits for your answer. No answer means no. Claude Code asks through a
    small local bridge, Grok over the Agent Client Protocol. What waits is a
@@ -339,8 +345,10 @@ passage, its address and the date are kept with the page.
    asked about, so `all` counts for them from the next message. A no can carry words,
    which reach the agent as the reason. Codex builds run under Codex's own
    workspace-write sandbox and cannot ask, so `all` turns them off.
-3. The result is a diff. You can preview the copy, add all or some of its files,
-   or discard it. Adding checks first whether each file still fits. It never
+3. Changes show as a diff: uncommitted work, one message, against the base, or
+   one commit. You can commit, push, pull and open a pull request with your own
+   Git and GitHub CLI, always on a press. A copy still waits for you to add or
+   discard its files. Adding checks first whether each file still fits. It never
    touches your index or stashes.
 
 A build can hand work to **helpers** through the same bridge (`delegate`,

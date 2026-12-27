@@ -66,9 +66,15 @@ agent. This page says what keeps them apart, and what does not.
   keeps the terminal, preview, Git and build agents off until you trust it. The
   built-in sample project starts trusted so its preview can run. Asking a
   question does not require trust.
-- **Agents edit a copy.** Each run gets its own Git worktree. Your files change
-  only when you add the result. New files that look like secrets, such as `.env`,
-  are left out of the copy. Files you have added to Git are not checked.
+- **Where a build works is your choice, in a trusted project.** The default is
+  the project folder, with a checkpoint before every message so the folder can
+  be put back. A worktree is a folder of its own on a branch. Nagi's copy is
+  still there: each such run gets its own Git worktree, and your files change
+  only when you add the result. A build handed over from Browse or Research
+  starts in the copy, because it can carry words of a web page. New files that
+  look like secrets, such as `.env`, and large files are left out of copies and
+  checkpoints, and Nagi says so. Checkpoints never move your index, stash or
+  HEAD. Restore is refused while another conversation works in the same folder.
 - **You see what is sent.** A provider receives your message, the items shown
   above it and the earlier messages named there. You can read the exact text and
   remove any part. Nagi never adds other tabs, cookies or notes. When you change
@@ -80,13 +86,15 @@ agent. This page says what keeps them apart, and what does not.
 - **Autopilot is your choice, each time or in Settings.** With **Full autopilot** a build's
   commands run without asking. The core decides what waits, never the agent, a page or
   a project. An answer in the corner of the window is locked for half a second, so a
-  click meant for the page is not taken for a yes. In every choice the work happens
-  in a copy, and changes wait for your review.
+  click meant for the page is not taken for a yes. In a copy, changes wait for
+  your review. In the project folder or a worktree, the checkpoint is what lets
+  you take a message back.
 - **Files that agents obey are asked about.** A change to `.claude`, `.grok`, `.vscode`,
   `.husky` or `.mcp.json` in the copy waits for you, except on autopilot.
 - **Rights belong to a message, not to a place.** A conversation from Browse or
   Research stays in Ask when you open it in Build. Only choosing Build for a
-  message lets it change files, in a trusted project, in a copy. The core checks
+  message lets it change files, in a trusted project. A handoff starts in a
+  copy. The core checks
   this for every run. A copied conversation takes its messages along and nothing
   else: no permission you gave, no undecided changes, no work that is under way.
 - **Helpers get no more than their lead.** Work that an agent hands over runs in a
