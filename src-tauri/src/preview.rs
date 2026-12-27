@@ -268,7 +268,7 @@ fn serve(root: &Path) -> Result<(Running, String)> {
 }
 
 /// The first loopback address a dev server prints, without colour codes.
-fn find_url(line: &str) -> Option<String> {
+pub(crate) fn find_url(line: &str) -> Option<String> {
     let mut clean = String::new();
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
@@ -386,6 +386,7 @@ fn wait_for_url(lines: &mpsc::Receiver<String>) -> Result<String> {
 }
 
 /// Starts the preview of a project, or of the files a run proposes for it.
+#[cfg(test)]
 pub(crate) fn start(
     store: &Store,
     agents: &Agents,
@@ -393,13 +394,32 @@ pub(crate) fn start(
     command: Option<&str>,
     run_id: Option<&str>,
 ) -> Result<String> {
+    start_in(store, agents, workspace_id, command, run_id, None)
+}
+
+/// Starts the preview of a project, a thread's worktree, or the files a run proposes for it.
+pub(crate) fn start_in(
+    store: &Store,
+    agents: &Agents,
+    workspace_id: &str,
+    command: Option<&str>,
+    run_id: Option<&str>,
+    thread_id: Option<&str>,
+) -> Result<String> {
     let previews = agents.previews();
     let project = project_root(store, workspace_id)?;
     require_trusted(store, workspace_id)?;
     let start = |root: PathBuf| previews.start(workspace_id, run_id, &root, command);
     let started = match run_id {
         Some(run) => review::with_copy(store, agents, workspace_id, run, start)?,
-        None => start(project)?,
+        None => {
+            let root = thread_id
+                .and_then(|tid| crate::commits::work_of(store, tid).ok())
+                .filter(|w| w.workspace_id == workspace_id)
+                .map(|w| w.folder)
+                .unwrap_or(project);
+            start(root)?
+        }
     };
     previews.address(started)
 }
@@ -411,13 +431,15 @@ pub fn preview_start(
     workspace_id: String,
     command: Option<String>,
     run_id: Option<String>,
+    thread_id: Option<String>,
 ) -> Result<String> {
-    start(
+    start_in(
         &store,
         &agents,
         &workspace_id,
         command.as_deref(),
         run_id.as_deref(),
+        thread_id.as_deref(),
     )
 }
 

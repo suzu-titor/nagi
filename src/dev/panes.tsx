@@ -10,34 +10,6 @@ import { call } from "../lib/ipc";
 import { marked, pageText } from "./mock-pages";
 import "./panes.css";
 
-const CODE = `import { constituents, type Station } from "./stations";
-
-const MINUTE = 60_000;
-
-/** Height above chart datum, in metres. */
-export function heightAt(station: Station, time: number): number {
-  let height = station.meanLevel;
-  for (const { speed, amplitude, phase } of constituents(station)) {
-    const angle = speed * hoursSince(station.epoch, time) - phase;
-    height += amplitude * Math.cos(angle);
-  }
-  return height;
-}
-
-/** Walks the curve a minute at a time and keeps the turning points. */
-export function turningPoints(station: Station, from: number, to: number) {
-  const points: { time: number; height: number }[] = [];
-  let before = heightAt(station, from - MINUTE);
-  let here = heightAt(station, from);
-  for (let time = from; time < to; time += MINUTE) {
-    const next = heightAt(station, time + MINUTE);
-    if ((here - before) * (next - here) < 0) points.push({ time, height: here });
-    before = here;
-    here = next;
-  }
-  return points;
-}`.split("\n");
-
 function curve(width: number, height: number): string {
   const points = Array.from({ length: 97 }, (_, i) => {
     const t = i / 4;
@@ -98,18 +70,6 @@ function Browser(props: { tabId: string }) {
   );
 }
 
-const FILES = [
-  "src",
-  "  chart.ts",
-  "  stations.ts",
-  "  tide.ts",
-  "test",
-  "  tide.test.ts",
-  "index.html",
-  "package.json",
-  "README.md",
-];
-
 export const mockPanes: Partial<ShellPanes> = {
   browser: Browser,
   preview: () => (
@@ -121,38 +81,5 @@ export const mockPanes: Partial<ShellPanes> = {
       </article>
       <small>Mock preview with made-up content</small>
     </div>
-  ),
-  files: () => (
-    <ul class="mk-files">
-      <For each={FILES}>
-        {(f) => (
-          <li
-            data-current={f.trim() === "tide.ts" ? "" : undefined}
-            style={{ "padding-left": f.startsWith(" ") ? "24px" : "8px" }}
-          >
-            {f.trim()}
-          </li>
-        )}
-      </For>
-    </ul>
-  ),
-  editor: () => (
-    <div class="mk-editor">
-      <For each={CODE}>
-        {(line, i) => (
-          <div>
-            <span>{i() + 1}</span>
-            <code>{line || " "}</code>
-          </div>
-        )}
-      </For>
-    </div>
-  ),
-  terminal: () => (
-    <pre class="mk-terminal">
-      {
-        "PS C:\\Projects\\tide-tables> pnpm test\n\n  tide.test.ts  12 passed\n\nPS C:\\Projects\\tide-tables> "
-      }
-    </pre>
   ),
 };
