@@ -316,6 +316,8 @@
 }
 .rs-first-book > span {
   min-width: 0;
+}
+.rs-first-book small {
   white-space: normal;
   text-wrap: pretty;
 }

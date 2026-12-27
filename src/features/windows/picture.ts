@@ -44,7 +44,7 @@ type Paper = CanvasRenderingContext2D;
 
 function drawn(
   size: { width: number; height: number; radius: number },
-  fill: string,
+  colour: string | ((paper: Paper) => string | CanvasGradient),
   grip: [number, number],
   inside: (paper: Paper) => void,
 ): CarryPicture | null {
@@ -56,6 +56,7 @@ function drawn(
   if (!paper) return null;
   paper.scale(scale, scale);
   paper.translate(MARGIN, MARGIN);
+  const fill = typeof colour === "string" ? colour : colour(paper);
   const outline = () => {
     paper.beginPath();
     paper.roundRect(0, 0, size.width, size.height, size.radius);
@@ -155,13 +156,33 @@ export function tabPicture({ title, icon, letter, page }: TabLook): CarryPicture
   });
 }
 
+/** What the switch between the three is made of: a gradient, or one colour in a plain theme. */
+function switchFill(paper: Paper, height: number): string | CanvasGradient {
+  const probe = document.createElement("i");
+  probe.style.background = "var(--float-fill)";
+  document.body.append(probe);
+  const { backgroundImage, backgroundColor } = getComputedStyle(probe);
+  probe.remove();
+  if (backgroundImage === "none") return backgroundColor;
+  const fill = paper.createLinearGradient(0, 0, 0, height);
+  fill.addColorStop(0, colourOf("--float-top"));
+  fill.addColorStop(1, colourOf("--float-bottom"));
+  return fill;
+}
+
 /** Browse, Research or Build as the button it is lifted from, a little larger. */
 export function modePicture(label: string, from: DOMRect): CarryPicture | null {
   const width = Math.round(from.width * 1.14 + 10);
   const height = Math.round(from.height * 1.14 + 4);
   const size = { width, height, radius: height / 2 };
-  return drawn(size, colourOf("--raised"), [width / 2, height / 2], (paper) => {
-    paper.fillStyle = colourOf("--ink");
+  const fill = (paper: Paper) => switchFill(paper, height);
+  return drawn(size, fill, [width / 2, height / 2], (paper) => {
+    paper.strokeStyle = colourOf("--float-line");
+    paper.lineWidth = 2;
+    paper.beginPath();
+    paper.roundRect(0, 0, width, height, size.radius);
+    paper.stroke();
+    paper.fillStyle = colourOf("--float-ink");
     paper.font = font(13.5);
     paper.textAlign = "center";
     paper.textBaseline = "middle";

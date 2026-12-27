@@ -31,7 +31,7 @@ use windows::{
 };
 
 /// How long the growing takes, and the last fading that uncovers the window.
-const GROW: Duration = Duration::from_millis(300);
+const GROW: Duration = Duration::from_millis(340);
 const FADE: Duration = Duration::from_millis(140);
 /// A window that has not drawn itself by then is seen as it is.
 const PATIENCE: Duration = Duration::from_secs(6);
@@ -114,7 +114,7 @@ impl Ghost {
 
 /// Quick at first and then coming to rest.
 fn ease(t: f64) -> f64 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4)
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
 fn between(from: Area, to: Area, t: f64) -> Area {
@@ -132,7 +132,19 @@ fn strength(t: f64) -> f64 {
     (1.0 - t / 0.45).clamp(0.0, 1.0)
 }
 
-/// Draws the growing card: paper with round corners, and the picture on it as it leaves.
+/// What the card is made of, read beside its left edge, where nothing is drawn on it.
+fn stuff(picture: &Picture) -> Option<[u8; 3]> {
+    let card = picture.card;
+    let (x, y) = (
+        card.left + (picture.radius / 2).max(1),
+        (card.top + card.bottom) / 2,
+    );
+    let [b, g, r, alpha] = *picture.pixels.get((y * picture.width + x) as usize)?;
+    (alpha > 0).then(|| [r, g, b].map(|c| (u32::from(c) * 255 / u32::from(alpha)).min(255) as u8))
+}
+
+/// Draws the growing card: it turns from what the picture is made of into the paper of the
+/// window, with round corners, and the picture on it leaves.
 /// `out` has `stride` pixels to a row and is written from its top left.
 fn draw(
     out: &mut [[u8; 4]],
@@ -144,7 +156,12 @@ fn draw(
     left: f64,
 ) {
     let (width, height) = (size.0 as usize, size.1 as usize);
-    let [r, g, b] = goal.color;
+    let made = stuff(picture).unwrap_or(goal.color);
+    let mix = |i: usize| {
+        let (from, to) = (f64::from(made[i]), f64::from(goal.color[i]));
+        (to + (from - to) * left).round() as u8
+    };
+    let (r, g, b) = (mix(0), mix(1), mix(2));
     for row in out.chunks_mut(stride).take(height) {
         row[..width].fill([b, g, r, 255]);
     }
@@ -479,7 +496,7 @@ mod tests {
         assert_eq!(between(from, to, ease(1.0)), to);
         let half = between(from, to, 0.5);
         assert_eq!(half, area(300, 200, 850, 570));
-        assert!(ease(0.5) > 0.9, "most of the way is quick");
+        assert!(ease(0.5) > 0.85, "most of the way is quick");
     }
 
     #[test]
@@ -502,10 +519,11 @@ mod tests {
         let mut out = vec![[9; 4]; 32 * 20];
         draw(&mut out, 32, (20, 20), 4, &goal, &picture, 1.0);
         assert_eq!(out[10 * 32 + 10], [0, 0, 255, 255], "red in the middle");
-        assert_eq!(out[10 * 32 + 2], [30, 20, 10, 255], "paper around it");
+        assert_eq!(out[10 * 32 + 2], [0, 0, 255, 255], "of the same stuff");
         assert_eq!(out[0], [0; 4], "nothing in the corner");
         assert_eq!(out[20], [9; 4], "nothing beside it");
         draw(&mut out, 32, (20, 20), 4, &goal, &picture, strength(0.5));
         assert_eq!(out[10 * 32 + 10], [30, 20, 10, 255], "gone half way");
+        assert_eq!(out[10 * 32 + 2], [30, 20, 10, 255], "and paper everywhere");
     }
 }
