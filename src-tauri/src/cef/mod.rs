@@ -18,7 +18,8 @@ pub(crate) mod view;
 pub(crate) use crate::{browser::sound, shield::webview as mist};
 pub(crate) use once::follow_me;
 
-use crate::{prefs::Prefs, store::Store, users::Users};
+use crate::{prefs::Prefs, users::Users};
+use rusqlite::{Connection, OpenFlags};
 use std::{
     ffi::c_void,
     path::{Path, PathBuf},
@@ -82,12 +83,18 @@ pub(crate) fn users() -> std::io::Result<(Users, PathBuf)> {
 }
 
 /// Whether pages may be drawn by the graphics card. Chromium is only told when it starts.
+/// Only looked at here: whoever opens the storage first also mends it, and says so.
 fn accelerated(data: &Path) -> bool {
-    let file = data.join("nagi.db");
-    !file.exists()
-        || Store::open(&file).map_or(true, |store| {
-            Prefs::load(&store).performance.hardware_acceleration
-        })
+    let saved = Connection::open_with_flags(data.join("nagi.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|storage| {
+            let ask = "SELECT value FROM settings WHERE key='preferences'";
+            storage.query_row(ask, [], |row| row.get::<_, String>(0))
+        });
+    let saved = saved
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    Prefs::from_json(&saved).performance.hardware_acceleration
 }
 
 /// Programs can register an extension for Chrome with Windows, and Chromium would fetch it for

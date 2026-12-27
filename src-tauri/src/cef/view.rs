@@ -16,7 +16,7 @@ use tauri_runtime_cef::{
         ImplBrowserHost, ImplFrame, ImplPreferenceManager, ImplView, JsonParserOptions,
         JsonWriterOptions,
     },
-    WebviewCefExt,
+    page_out, WebviewCefExt,
 };
 
 type Then = Box<dyn FnOnce(Option<&[u8]>)>;
@@ -171,7 +171,9 @@ pub(crate) fn freeze(browser: &Browser, frozen: bool, then: impl FnOnce(bool) + 
 
 /// Gives back what a page that nobody looks at does not need.
 pub(crate) fn use_less(browser: &Browser) {
-    tell(browser, "", "HeapProfiler.collectGarbage", json!({}));
+    let again = browser.clone();
+    let method = "HeapProfiler.collectGarbage";
+    ask(browser, "", method, json!({}), move |_| page_out(&again));
 }
 
 /// A picture of the page as it is now, as an address.

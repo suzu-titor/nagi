@@ -1,3 +1,13 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -223,6 +223,7 @@
+     "Win32_System_Com",
+     "Win32_Globalization",
+     "Win32_System_LibraryLoader",
++    "Win32_System_Threading",
+     "Win32_UI_Input_KeyboardAndMouse",
+     "Win32_UI_Shell",
+     "Win32_UI_WindowsAndMessaging",
 --- a/src/cef_impl/client/display.rs
 +++ b/src/cef_impl/client/display.rs
 @@ -27,6 +27,7 @@
@@ -400,6 +410,58 @@
      fn on_schedule_message_pump_work(&self, delay_ms: i64) {
        self.context.cef_pump.on_schedule_message_pump_work(delay_ms);
        self.context.wake_event_loop();
+--- a/src/cef_impl/ipc.rs
++++ b/src/cef_impl/ipc.rs
+@@ -12,6 +12,7 @@
+ };
+ 
+ const IPC_MESSAGE_NAME: &str = "tauri:ipc";
++const PAGE_OUT_MESSAGE_NAME: &str = "tauri:page-out";
+ const IPC_POST_MESSAGE_FUNCTION: &str = "postMessage";
+ 
+ pub(crate) type IpcHandler<T> =
+@@ -118,6 +119,41 @@
+     ) {
+       install_ipc_post_message(context);
+     }
++
++    fn on_process_message_received(
++      &self,
++      _browser: Option<&mut Browser>,
++      _frame: Option<&mut Frame>,
++      source_process: ProcessId,
++      message: Option<&mut ProcessMessage>,
++    ) -> std::os::raw::c_int {
++      let ours = message.is_some_and(|message| {
++        CefString::from(&message.name()).to_string() == PAGE_OUT_MESSAGE_NAME
++      });
++      if source_process != ProcessId::BROWSER || !ours {
++        return 0;
++      }
++      #[cfg(windows)]
++      unsafe {
++        use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
++        // Both at their maximum mean: as little as Windows can do with.
++        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
++      }
++      1
++    }
++  }
++}
++
++/// Lets Windows take the memory of the processes that draw a page. What the page needs again comes
++/// back by itself. Only a process can ask this for itself inside the sandbox.
++pub fn page_out(browser: &Browser) {
++  let mut frames = CefStringList::new();
++  browser.frame_identifiers(Some(&mut frames));
++  for id in frames {
++    let mut message = process_message_create(Some(&CefString::from(PAGE_OUT_MESSAGE_NAME)));
++    if let Some(frame) = browser.frame_by_identifier(Some(&CefString::from(id.as_str()))) {
++      frame.send_process_message(ProcessId::RENDERER, message.as_mut());
++    }
+   }
+ }
+ 
 --- a/src/cef_impl/request_context.rs
 +++ b/src/cef_impl/request_context.rs
 @@ -383,7 +383,25 @@
@@ -715,7 +777,7 @@
    wrap_resource_handler => WebResourceHandlerArgs;
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -41,6 +41,15 @@
+@@ -41,6 +41,16 @@
  mod window;
  mod window_builder;
  mod window_handle;
@@ -723,6 +785,7 @@
 +mod stray;
 +#[cfg(windows)]
 +mod windows_bootstrap;
++pub use cef_impl::ipc::page_out;
 +pub use cef_impl::request_context::forget_incognito;
 +pub use stray::on_stray_page;
 +pub use page_client::{PageAnswer, PageClient, PagePopup, PageRequest};

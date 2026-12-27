@@ -39,10 +39,10 @@ const keepCookie = (tab) =>
   });
 
 /** The pages and interface of this run only, told apart by their data folder. */
-async function webviews(data) {
-  const filter = `"Name='msedgewebview2.exe'"`;
+async function webviews({ data, app }) {
+  const filter = CHROMIUM ? `"ParentProcessId=${app.pid}"` : `"Name='msedgewebview2.exe'"`;
   const script = `ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter ${filter} |
-    Where-Object { $_.CommandLine -like '*${data}*' } |
+    Where-Object { $_.CommandLine -like '*${CHROMIUM ? "--type=" : data}*' } |
     ForEach-Object { @{ mb = [int]($_.WorkingSetSize / 1MB); line = $_.CommandLine } })`;
   return JSON.parse((await powershell(["-Command", script])) || "[]");
 }
@@ -333,7 +333,7 @@ part("settings", async ({ run, ui, step }) => {
   });
 
   await step("a hidden tab gives memory back when asked to", async () => {
-    const total = async () => (await webviews(run.data)).reduce((sum, p) => sum + p.mb, 0);
+    const total = async () => (await webviews(run)).reduce((sum, p) => sum + p.mb, 0);
     await ui.setSwitch("Performance", "Use less memory for hidden tabs", true);
     await newTab();
     const tab = await go("heavy");
@@ -378,7 +378,7 @@ part("settings", async ({ run, ui, step }) => {
     assert.deepEqual(await ui.choices(), choices);
     await ui.closeSettings();
     assert.ok((await tabs()).filter((t) => !t.pinned).length <= 1, "tabs were brought back");
-    const lines = (await webviews(run.data)).map((p) => p.line);
+    const lines = (await webviews(run)).map((p) => p.line);
     assert.ok(
       lines.some((line) => line.includes("--disable-gpu")),
       "GPU in use",

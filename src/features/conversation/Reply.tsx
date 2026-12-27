@@ -11,7 +11,7 @@ import { withoutCover } from "./cover-line";
 import { PlanCard } from "./PlanCard";
 import { RequestCard, useAnswers } from "./RequestCard";
 import { reveal, stopReveal } from "./reveal";
-import { isStep, type Row, rowsOf, sameRows } from "./rows";
+import { isStep, type Row, rowsOf, type Step as StepItem, sameRows } from "./rows";
 import { parts, stepWords, type Tool, workSummary } from "./steps";
 import { TasksRow } from "./TasksRow";
 import { TurnHead } from "./TurnHead";
@@ -238,16 +238,23 @@ function WorkItem(props: {
         />
       </Match>
       <Match when={props.row.kind === "step" && isStep(first()) ? first() : null}>
-        {(it) => (
-          <StepRow
-            step={it() as Extract<AgentItem, { kind: "step" | "tool" }>}
-            runId={props.runId}
-            live={props.live}
-            children={children()}
-            onOpenFile={props.onOpenFile}
-            onOpenDiff={props.onOpenDiff}
-          />
-        )}
+        {(it) => {
+          // When it joins a group it is read once more here before it goes.
+          const step = createMemo((last: StepItem) => {
+            const now = first();
+            return isStep(now) ? now : last;
+          }, it() as StepItem);
+          return (
+            <StepRow
+              step={step()}
+              runId={props.runId}
+              live={props.live}
+              children={children()}
+              onOpenFile={props.onOpenFile}
+              onOpenDiff={props.onOpenDiff}
+            />
+          );
+        }}
       </Match>
     </Switch>
   );
