@@ -57,8 +57,8 @@ cairo-rs = { version = "0.22", features = ["png"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSData", "NSError", "NSDictionary"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSImage", "NSBitmapImageRep"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSData", "NSError", "NSDictionary", "NSJSONSerialization"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSImage", "NSImageRep", "NSBitmapImageRep"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["WKContentWorld", "WKWebView", "WKFrameInfo", "WKNavigation", "WKSnapshotConfiguration", "block2", "objc2-app-kit"] }
 
 [target.'cfg(windows)'.dependencies]

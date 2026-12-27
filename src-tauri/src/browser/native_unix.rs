@@ -481,8 +481,13 @@ mod macos {
     ) {
         unsafe {
             let view = &*(view as *mut objc2_web_kit::WKWebView);
+            let Some(mtm) = objc2::MainThreadMarker::new() else {
+                let _ = tx.send(Err(failed_view()));
+                return;
+            };
             let world = objc2_web_kit::WKContentWorld::worldWithName(
                 &objc2_foundation::NSString::from_str("reader"),
+                mtm,
             );
             let js = objc2_foundation::NSString::from_str(&script);
             view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
@@ -503,13 +508,16 @@ mod macos {
         if value.is_null() {
             return Ok(Value::Null);
         }
+        let obj = &*value;
+        if let Some(text) = obj.downcast_ref::<objc2_foundation::NSString>() {
+            return Ok(Value::String(text.to_string()));
+        }
         let data = objc2_foundation::NSJSONSerialization::dataWithJSONObject_options_error(
-            &*value,
+            obj,
             objc2_foundation::NSJSONWritingOptions::empty(),
         )
         .map_err(|_| failed_view())?;
-        let bytes = data.as_bytes_unchecked();
-        serde_json::from_slice(bytes).map_err(|_| failed_view())
+        serde_json::from_slice(&data.to_vec()).map_err(|_| failed_view())
     }
 
     pub fn snapshot(view: *mut std::ffi::c_void, tx: mpsc::Sender<Option<Vec<u8>>>) {
@@ -536,9 +544,11 @@ mod macos {
         }
         let tiff = (*image).TIFFRepresentation()?;
         let rep = objc2_app_kit::NSBitmapImageRep::imageRepWithData(&tiff)?;
+        let empty =
+            objc2_foundation::NSDictionary::from_slices::<objc2_foundation::NSString>(&[], &[]);
         let png = rep.representationUsingType_properties(
             objc2_app_kit::NSBitmapImageFileType::PNG,
-            &objc2_foundation::NSDictionary::new(),
+            &empty,
         )?;
         Some(png.to_vec())
     }
