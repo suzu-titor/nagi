@@ -25,7 +25,7 @@ export function Popover(props: {
   if (!quiet) holdOverlay();
   let root!: HTMLDivElement;
   onCleanup(() => {
-    if (quiet) cutPages(null);
+    if (quiet) void cutPages(null);
     else leave(root, { opacity: 0, scale: "0.97" }, { overlay: true });
   });
   const [spot, setSpot] = createSignal<{ x: number; y: number; origin?: string }>({ x: 0, y: 0 });
@@ -42,7 +42,7 @@ export function Popover(props: {
     const y = box.bottom + 8;
     setSpot({ x, y });
     const radius = Number.parseFloat(getComputedStyle(root).borderTopLeftRadius) || 0;
-    if (quiet) cutPages({ x, y, width, height, radius, scale: devicePixelRatio });
+    if (quiet) void cutPages({ x, y, width, height, radius, scale: devicePixelRatio });
   };
 
   onMount(() => {
