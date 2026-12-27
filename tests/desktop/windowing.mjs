@@ -32,6 +32,18 @@ export function windowsOf(run) {
     await page.waitForSelector(".sh");
     return page;
   };
+  /** An interface is exactly as large as its window, also when that is not what was asked for. */
+  const fills = (page, name) =>
+    until(
+      async () => {
+        const [width, height] = await app().insideOf(name);
+        const seen = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
+        const off = [seen[0] * seen[2] - width, seen[1] * seen[2] - height];
+        if (off.some((by) => Math.abs(by) > 2)) throw new Error(`it is off by ${off}`);
+        return true;
+      },
+      `the interface to fill ${name ?? "the main window"}`,
+    );
   const middle = async (locator) => {
     const box = await locator.boundingBox();
     return { x: box.x + Math.min(50, box.width / 2), y: box.y + box.height / 2 };
@@ -63,5 +75,5 @@ export function windowsOf(run) {
   };
   /** Everything ui.mjs finds in the main window, for another one. */
   const inside = (page) => screen({ app: Object.create(run.app, { ui: { value: page } }) });
-  return { list, row, titles, mode, windows, other, middle, pull, across, goes, inside };
+  return { fills, list, row, titles, mode, windows, other, middle, pull, across, goes, inside };
 }

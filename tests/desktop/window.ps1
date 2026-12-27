@@ -4,10 +4,11 @@
 #   close  ask it to close, as the close button does
 #   place  move it, so that its inside begins at -X and -Y
 #   list   the name of each window
+#   size   how wide and high its inside is, in physical pixels
 # One beside the main window is named by -Name, as the taskbar shows it.
 param(
   [Parameter(Mandatory)][int]$ProcessId,
-  [Parameter(Mandatory)][ValidateSet('back', 'shot', 'close', 'place', 'list')][string]$Do,
+  [Parameter(Mandatory)][ValidateSet('back', 'shot', 'close', 'place', 'list', 'size')][string]$Do,
   [string]$Out,
   [string]$Name = 'nagi',
   [int]$X = 0,
@@ -36,6 +37,7 @@ public static class NagiTestWindow {
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
   [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr context, uint flags);
@@ -52,6 +54,12 @@ public static class NagiTestWindow {
       return true;
     }, IntPtr.Zero);
     return all.ToArray();
+  }
+
+  public static int[] Inside(IntPtr window) {
+    Rect inside;
+    GetClientRect(window, out inside);
+    return new[] { inside.Right, inside.Bottom };
   }
 
   public static void Place(IntPtr window, int x, int y) {
@@ -134,5 +142,6 @@ switch ($Do) {
   'shot' { [NagiTestWindow]::Save($window, $Out) }
   'place' { [NagiTestWindow]::Place($window, $X, $Y) }
   'list' { [NagiTestWindow]::Names($ProcessId) }
+  'size' { [NagiTestWindow]::Inside($window) }
   'close' { [NagiTestWindow]::Close($window) }
 }

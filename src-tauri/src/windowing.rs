@@ -28,7 +28,7 @@ use std::{
 use tauri::{
     webview::{ScrollBarStyle, WebviewBuilder},
     window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, Window, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, Manager, WebviewUrl, Window, WindowEvent,
 };
 
 /// More than anyone needs, and few enough that a mistake cannot fill the computer.
@@ -656,7 +656,8 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64) -> Result<()> {
     let ui = window.add_child(
         builder,
         LogicalPosition::new(0.0, 0.0),
-        LogicalSize::new(1024.0, 720.0),
+        // What was asked for may not fit the screen. See the main window.
+        window.inner_size()?,
     )?;
     crate::prepare_interface(app, &ui)?;
     let (tx, rx) = std::sync::mpsc::channel();

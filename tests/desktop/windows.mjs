@@ -9,7 +9,8 @@ import { named, windowsOf } from "./windowing.mjs";
 part("windows", async ({ run, docs, ui, step }) => {
   const app = () => run.app;
   const main = () => ui.page();
-  const { row, titles, mode, windows, other, middle, pull, across, goes, inside } = windowsOf(run);
+  const { fills, row, titles, mode, windows, other, middle, pull, across, goes, inside } =
+    windowsOf(run);
   let first;
   let second;
 
@@ -17,6 +18,7 @@ part("windows", async ({ run, docs, ui, step }) => {
     await run.start({ agent: true });
     await ui.openSample();
     await app().place(0, 0);
+    await fills(main());
     await ui.go(docs.guide);
     const web = await ui.newTab(docs.ferry);
     await web.evaluate(() => (window.kept = "the same page"));
@@ -29,6 +31,7 @@ part("windows", async ({ run, docs, ui, step }) => {
     assert.equal(await web.evaluate(() => window.kept), "the same page");
     await until(() => web.evaluate(() => innerWidth > 300 && innerHeight > 200), "its page");
     assert.equal(await page.locator("[data-modes]").count(), 0);
+    await fills(page, named(second));
     await app().screenshot(`${run.output}/tab.png`, named(second));
     await run.shot("main without the tab");
   });

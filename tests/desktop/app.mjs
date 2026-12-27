@@ -303,6 +303,9 @@ export async function launch({
       place: (x, y, name) => windowDo(child.pid, "place", null, null, name, [x, y]),
       /** Closes one window beside the main one, as its close button does. */
       closeWindow: (name) => windowDo(child.pid, "close", null, null, name),
+      /** How wide and high the inside of a window is, in physical pixels. */
+      insideOf: async (name) =>
+        (await windowDo(child.pid, "size", null, null, name)).trim().split(/\s+/).map(Number),
       /** What the taskbar calls each window. */
       windowNames: async () => (await windowDo(child.pid, "list")).split(/\r?\n/),
       /** The interfaces of the windows beside the main one. */

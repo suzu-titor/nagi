@@ -40,8 +40,8 @@ use tauri::{
     ipc::Invoke,
     webview::{ScrollBarStyle, WebviewBuilder},
     window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Webview, WebviewUrl, Window,
-    WindowEvent, Wry,
+    AppHandle, Emitter, LogicalPosition, Manager, State, Webview, WebviewUrl, Window, WindowEvent,
+    Wry,
 };
 
 pub const MAIN_WINDOW: &str = "main";
@@ -560,7 +560,9 @@ pub fn run() {
             let ui = window.add_child(
                 ui_builder,
                 LogicalPosition::new(0.0, 0.0),
-                LogicalSize::new(1280.0, 800.0),
+                // As large as the window came to be, which on a small screen is less than was
+                // asked for. It keeps this proportion, and its edges would be cut off for good.
+                window.inner_size()?,
             )?;
             app.manage(recover::Recovery::default());
             prepare_interface(app.handle(), &ui)?;
