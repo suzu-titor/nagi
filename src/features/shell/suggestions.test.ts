@@ -46,6 +46,19 @@ describe("completion", () => {
       url: "http://example.net:8080",
     });
   });
+  it("takes a known address as it stands and never guesses what a page was asked for", () => {
+    const known = rankSuggestions("shop.example", {
+      history: [
+        { url: "https://shop.example/cart?item=7", title: "Cart" },
+        { url: "https://shop.example/orders/12", title: "Order" },
+        { url: "https://shop.example/orders", title: "Orders" },
+      ],
+    });
+    expect(completion("shop.example/cart", known)).toBeNull();
+    expect(completion("shop.example/car", known)).toBeNull();
+    expect(completion("shop.example/cart?i", known)?.rest).toBe("tem=7");
+    expect(completion("shop.example/orders", known)).toBeNull();
+  });
   it("adds nothing to words, to a whole address or to one it does not know", () => {
     for (const typed of ["", "ex ample", "example.com", "guide", "https://"])
       expect(completion(typed, items)).toBeNull();

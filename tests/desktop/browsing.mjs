@@ -56,7 +56,11 @@ part("browsing", async ({ run, ui, step }) => {
       await lists("start* one two last");
       const wide = await start.evaluate(() => innerWidth);
       const two = await loaded("/two");
-      assert.equal(await two.evaluate(() => document.visibilityState), "hidden");
+      // It draws once at its own size, and rests after that.
+      await until(
+        async () => (await two.evaluate(() => document.visibilityState)) === "hidden",
+        "the page behind to rest",
+      );
       assert.equal(await two.evaluate(() => Number(wide.textContent)), wide, "its own width");
       await run.shot("links behind");
     });
