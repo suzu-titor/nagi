@@ -21,6 +21,7 @@ import {
 import { apps, panel, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { isUp } from "../browser/places";
+import { paperItems } from "../browser/trail";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { threadId } from "../conversation";
 import { incognitoItem } from "../incognito/open";
@@ -295,6 +296,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         hint: keysOf("find"),
         onSelect: () => openFind(id),
       },
+      ...paperItems(id),
       { heading: `Zoom, ${zoomOf(id)}` },
       { label: "Zoom in", hint: keysOf("zoomIn"), onSelect: () => zoomPage("in", id) },
       { label: "Zoom out", hint: keysOf("zoomOut"), onSelect: () => zoomPage("out", id) },

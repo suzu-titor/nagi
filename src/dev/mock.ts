@@ -413,6 +413,19 @@ const handlers: Handlers = {
     visit(find(tabs, id), url);
     return null;
   },
+  browser_trail: ({ id }) => ({
+    at: 1,
+    pages: [
+      { entry: 1, title: "Harbour office", url: "https://harbour.example.org/" },
+      { entry: 2, title: "", url: find(tabs, id).url },
+    ],
+  }),
+  browser_go_to: () => null,
+  browser_tool: () => null,
+  browser_open_outside: () => null,
+  browser_go_anyway: () => null,
+  browser_site: () => ({ cookies: 12 }),
+  browser_clear_site: () => null,
   browser_reload: ({ id }) => {
     const target = find(tabs, id);
     visit(target, target.url);

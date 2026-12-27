@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 import { sidebarSide, type ToolbarItem } from "../../lib/prefs/frame";
 import { tabsOnly } from "../../lib/windows";
 import { IconButton } from "../../ui";
+import { openTrail } from "../browser/trail";
 import { ManagerButton } from "../passwords/ManagerButton";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { AddressField } from "./AddressField";
@@ -39,6 +40,10 @@ export function Toolbar(props: {
       onClick={() => props.shell.toggleRail()}
     />
   );
+  const trail = (e: MouseEvent, way: "back" | "forward") => {
+    const id = props.shell.tab()?.id;
+    if (id) void openTrail(e, id, way);
+  };
   return (
     <header class="sh-toolbar" data-region="toolbar">
       <div class="sh-tools">
@@ -49,6 +54,7 @@ export function Toolbar(props: {
           keys={keysOf("back")}
           disabled={!props.shell.live()?.canGoBack}
           onClick={() => props.shell.onTab("back")}
+          onContextMenu={(e) => trail(e, "back")}
         />
         <IconButton
           icon="forward"
@@ -56,6 +62,7 @@ export function Toolbar(props: {
           keys={keysOf("forward")}
           disabled={!props.shell.live()?.canGoForward}
           onClick={() => props.shell.onTab("forward")}
+          onContextMenu={(e) => trail(e, "forward")}
         />
         <Show
           when={props.shell.live()?.loading}

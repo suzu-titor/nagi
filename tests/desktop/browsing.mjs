@@ -1,7 +1,12 @@
 // What a hand used to Chrome does without thinking: links opened behind their page, addresses
 // that finish themselves, and the keys that go with them, in the real window.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createSafeServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { until } from "./app.mjs";
 import { part } from "./part.mjs";
 
@@ -13,6 +18,7 @@ async function site() {
       <p>${pathname}</p><p id="wide"></p>
       <a id="one" href="/one">One</a> <a id="two" href="/two">Two</a>
       <a id="apart" href="/apart" target="_blank">Apart</a>
+      <a id="odd" href="nagi-test-nothing:hello">Odd</a>
       <script>wide.textContent = innerWidth</script>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -23,6 +29,48 @@ async function site() {
       server.close();
     },
   };
+}
+
+/** A site whose certificate nobody has signed. It is made here, with the program Git brings. */
+async function unsigned() {
+  const folder = mkdtempSync(join(tmpdir(), "nagi-certificate-"));
+  const git = execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim();
+  const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
+  try {
+    execFileSync(
+      join(git, "../../../usr/bin/openssl.exe"),
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "2",
+        "-subj",
+        "/CN=localhost",
+      ].concat("-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", cert),
+      { stdio: "ignore", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
+    );
+    const server = createSafeServer(
+      { key: readFileSync(key), cert: readFileSync(cert) },
+      (_, response) => {
+        response.setHeader("content-type", "text/html; charset=utf-8");
+        response.setHeader("set-cookie", ["boat=red", "berth=4"]);
+        response.end("<!doctype html><title>Unsigned</title><p>Behind a certificate</p>");
+      },
+    );
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    return {
+      url: `https://localhost:${server.address().port}/`,
+      close: () => {
+        server.closeAllConnections();
+        server.close();
+      },
+    };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 part("browsing", async ({ run, ui, step }) => {
@@ -56,11 +104,7 @@ part("browsing", async ({ run, ui, step }) => {
       await lists("start* one two last");
       const wide = await start.evaluate(() => innerWidth);
       const two = await loaded("/two");
-      // It draws once at its own size, and rests after that.
-      await until(
-        async () => (await two.evaluate(() => document.visibilityState)) === "hidden",
-        "the page behind to rest",
-      );
+      // The test driver makes every page say that it is visible, so the size is what is asked.
       assert.equal(await two.evaluate(() => Number(wide.textContent)), wide, "its own width");
       await run.shot("links behind");
     });
@@ -74,6 +118,69 @@ part("browsing", async ({ run, ui, step }) => {
       await page().keyboard.press("Control+w");
       await lists("start* last");
     });
+
+    await step(
+      "a right click on Back lists the pages before, and goes to the one chosen",
+      async () => {
+        await start.click("#one");
+        await loaded("/one");
+        await start.goto(`http://${web.host}/two`);
+        const back = page().getByRole("button", { name: "Back", exact: true });
+        await until(() => back.isEnabled(), "a way back");
+        await back.click({ button: "right" });
+        const items = page().getByRole("menuitem");
+        await items.first().waitFor();
+        assert.deepEqual(await items.allTextContents(), ["one", "start"]);
+        await run.shot("pages before");
+        await items.nth(1).click();
+        await until(() => start.url().endsWith("/start"), "the first page again");
+      },
+    );
+
+    await step(
+      "a certificate nobody signed holds the page back until the person goes on",
+      async () => {
+        const safe = await unsigned();
+        try {
+          await ui.address().click();
+          await ui.address().fill(safe.url);
+          await page().keyboard.press("Enter");
+          await page()
+            .getByText(/Nobody that this computer trusts/)
+            .waitFor();
+          await run.shot("certificate");
+          await page().getByRole("button", { name: "Open it anyway" }).click();
+          await until(async () => (await start.title()) === "Unsigned", "the page behind it");
+          const mark = page().getByRole("button", { name: /^Not secure/ });
+          await mark.click();
+          await page()
+            .getByText(/although its certificate/)
+            .waitFor();
+          await page().getByText("2 cookies on this computer").waitFor();
+          await run.shot("about the site");
+          await page().getByRole("button", { name: "Clear its data" }).click();
+          await page().getByText("Everything it kept here is gone.").waitFor();
+          await page().keyboard.press("Escape");
+        } finally {
+          safe.close();
+        }
+        await start.goto(`http://${web.host}/start`);
+      },
+    );
+
+    await step(
+      "a link for a program that is not there says so, and stays where it is",
+      async () => {
+        // Pressed where it is, as the driver would wait for a page to come.
+        const { x, y } = await start.locator("#odd").boundingBox();
+        await start.mouse.click(x + 4, y + 4);
+        await page()
+          .getByText("No program on this computer opens nagi-test-nothing links.")
+          .waitFor();
+        assert.ok(start.url().endsWith("/start"));
+        await run.shot("no program");
+      },
+    );
 
     await step("the address field finishes a known address", async () => {
       await ui.address().click();

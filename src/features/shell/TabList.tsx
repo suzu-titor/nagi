@@ -14,6 +14,7 @@ import type { Tab, TabGroup } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { tabsOnly } from "../../lib/windows";
 import { Icon, IconButton, type MenuItem, openMenu, useGlide, useListMotion } from "../../ui";
+import { closeItems, duplicateItem } from "../browser/trail";
 import { newTabMenu } from "../incognito/open";
 import { type Carry, openAside } from "../windows/carry";
 import { arrivals, carryTab, tabOver } from "../windows/tab";
@@ -79,8 +80,20 @@ export function TabList(props: {
   /** The keys that step through the list, and what a move is called. */
   const way = () =>
     props.across
-      ? { back: "ArrowLeft", on: "ArrowRight", less: "Move left", more: "Move right" }
-      : { back: "ArrowUp", on: "ArrowDown", less: "Move up", more: "Move down" };
+      ? {
+          back: "ArrowLeft",
+          on: "ArrowRight",
+          less: "Move left",
+          more: "Move right",
+          after: "Close tabs to the right",
+        }
+      : {
+          back: "ArrowUp",
+          on: "ArrowDown",
+          less: "Move up",
+          more: "Move down",
+          after: "Close tabs below",
+        };
   // Alt and an arrow sideways already mean back and forward.
   const moves = (e: KeyboardEvent) =>
     props.across ? e.ctrlKey && e.shiftKey : e.altKey && !e.ctrlKey;
@@ -282,6 +295,7 @@ export function TabList(props: {
             },
           ]
         : []),
+      ...(tabsOnly() ? [] : [duplicateItem(tab)]),
       ...groupItems(tab),
       {
         label: way().less,
@@ -316,6 +330,7 @@ export function TabList(props: {
           ]
         : []),
       { label: "Close tab", icon: "close", hint: keysOf("closeTab"), onSelect: () => close(tab) },
+      ...(tabs.length > 1 ? closeItems(tab, sorted(), way().after) : []),
     ];
     openMenu(at, tabTitle(tab), items);
   };

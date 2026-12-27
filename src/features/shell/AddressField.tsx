@@ -18,6 +18,7 @@ import { zoomed, zoomPage } from "../browser/zoom";
 import { searchFieldFor } from "../newtab/search-field";
 import { bookmarks } from "./data";
 import { ShieldButton } from "./ShieldButton";
+import { SiteButton } from "./SiteButton";
 import { keysOf } from "./shortcuts";
 import { isHttps, isInsecure, isLoopbackHttp, NEW_TAB, siteName } from "./sites";
 import {
@@ -142,6 +143,10 @@ export function AddressField(props: {
   const [sources, setSources] = createSignal<SuggestionPage[]>([]);
   const url = () => props.runtime?.url ?? props.tab?.url ?? "";
   const isPage = () => !props.coming && url() !== "" && url() !== NEW_TAB;
+  const unsafe = () => {
+    const code = props.runtime?.error?.code;
+    return isInsecure(url()) || code === "tls" || code === "revoked" || props.runtime?.unverified;
+  };
   const full = () => (isPage() ? url() : "");
 
   const search = () => settings()?.search ?? SEARCH;
@@ -318,27 +323,27 @@ export function AddressField(props: {
             when={props.runtime?.warning}
             fallback={
               <Show
-                when={isHttps(url()) && !props.runtime?.error}
+                when={isHttps(url()) && !props.runtime?.error && !unsafe()}
                 fallback={
                   <Show
                     when={isLoopbackHttp(url())}
                     fallback={
-                      <Show
-                        when={isInsecure(url()) || props.runtime?.error?.code === "tls"}
-                        fallback={<Icon name="search" size={14} />}
-                      >
-                        <span class="sh-insecure">Not secure</span>
+                      <Show when={unsafe()} fallback={<Icon name="search" size={14} />}>
+                        <SiteButton tab={props.tab} url={url()} connection="open">
+                          <span class="sh-insecure">Not secure</span>
+                        </SiteButton>
                       </Show>
                     }
                   >
-                    <span class="sh-local" title="On this computer">
+                    <SiteButton tab={props.tab} url={url()} connection="here">
                       <Icon name="computer" size={14} />
-                      <span class="ui-hidden">On this computer</span>
-                    </span>
+                    </SiteButton>
                   </Show>
                 }
               >
-                <Icon name="lock" size={14} />
+                <SiteButton tab={props.tab} url={url()} connection="safe">
+                  <Icon name="lock" size={14} />
+                </SiteButton>
               </Show>
             }
           >

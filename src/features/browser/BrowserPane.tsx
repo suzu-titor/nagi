@@ -82,7 +82,12 @@ function problem(code: string, url: string, message: string): [title: string, te
     case "tls":
       return [
         `The connection to ${site} isn't safe`,
-        "Its security certificate could not be verified, so someone else could be reading or changing the page.",
+        `${message} Someone else could be reading or changing the page.`,
+      ];
+    case "revoked":
+      return [
+        `The connection to ${site} isn't safe`,
+        `${message} Someone else may be pretending to be this site, so Nagi does not open it.`,
       ];
     case "crash":
       return [
@@ -376,6 +381,8 @@ export function BrowserPane(props: {
       setFailure(plain(e));
     }
   }
+  const goAnyway = () =>
+    void call("browser_go_anyway", { id: props.tabId }).catch((e) => setFailure(plain(e)));
   return (
     <>
       {/* An app searches with WebView2's own bar. */}
@@ -392,9 +399,16 @@ export function BrowserPane(props: {
             <div role="alert">
               <h2>{said()[0]}</h2>
               <p>{said()[1]}</p>
-              <Button kind="primary" onClick={retry}>
-                Try again
-              </Button>
+              <div class="browser-ways">
+                <Button kind="primary" onClick={retry}>
+                  Try again
+                </Button>
+                <Show when={!props.surface && runtime[props.tabId]?.error?.code === "tls"}>
+                  <Button kind="quiet" onClick={goAnyway}>
+                    Open it anyway
+                  </Button>
+                </Show>
+              </div>
             </div>
           )}
         </Show>
