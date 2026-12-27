@@ -2,7 +2,7 @@
 import { render, waitFor } from "@solidjs/testing-library";
 import { createSignal, Show } from "solid-js";
 import { expect, it, vi } from "vitest";
-import { setOverlays } from "../../lib/app-state";
+import { setOverlays, setRuntime } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { panelMotion } from "../../ui/motion";
 import { BrowserPane } from "./BrowserPane";
@@ -30,7 +30,15 @@ it("hides the native child for overlays and on unmount", async () => {
       expect(call).toHaveBeenCalledWith("browser_show", {
         id: "page",
         bounds: { x: 7, y: 12, width: 440, height: 332, scale: 1 },
+        under: true,
       }),
+    );
+    // It comes up once it can be pictured, so nobody sees it empty.
+    await waitFor(() =>
+      expect(vi.mocked(call).mock.calls.slice(-2)).toEqual([
+        ["browser_snapshot", { id: "page" }],
+        ["frame_under", { id: "page", under: false }],
+      ]),
     );
     setOverlays(1);
     await waitFor(() => expect(mounted.container.querySelector("img")?.src).toMatch(/^data:image/));
@@ -52,6 +60,49 @@ it("hides the native child for overlays and on unmount", async () => {
     setOverlays(0);
   }
   await waitFor(() => expect(call).toHaveBeenLastCalledWith("browser_hide", { id: "page" }));
+});
+
+it("keeps the page before until the next one has drawn", async () => {
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 400, 300));
+  const page = (id: string, drawn: boolean) =>
+    ({ id, url: "https://example.org/", loading: !drawn, drawn, error: null }) as never;
+  // The second page is new and has nothing to show for a while.
+  vi.mocked(call).mockImplementation((async (cmd: string, args: { id: string }) => {
+    if (cmd === "browser_show") return args.id !== "next";
+    return cmd === "browser_snapshot" || cmd === "browser_keepsake"
+      ? "data:image/png;base64,AA=="
+      : null;
+  }) as never);
+  setRuntime("first", page("first", true));
+  setRuntime("next", page("next", false));
+  const [id, setId] = createSignal("first");
+  vi.mocked(call).mockClear();
+  const said = () =>
+    vi.mocked(call).mock.calls.map(([c, a]) => {
+      const { id, under } = a as { id: string; under?: boolean };
+      return `${c} ${id}${c === "frame_under" ? (under ? " down" : " up") : ""}`;
+    });
+  const mounted = render(() => <BrowserPane tabId={id()} />);
+  try {
+    await waitFor(() => expect(said()).toContain("frame_under first up"));
+    vi.mocked(call).mockClear();
+    setId("next");
+    await waitFor(() => expect(said()).toContain("browser_show next"));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(said()).toEqual(["browser_show next"]);
+    setRuntime("next", page("next", true));
+    await waitFor(() => expect(said()).toContain("browser_hide first"));
+    expect(said()).toEqual([
+      "browser_show next",
+      ...["browser_show next", "browser_snapshot next", "frame_under next up"],
+      ...["frame_under first down", "browser_keepsake first", "browser_hide first"],
+    ]);
+  } finally {
+    mounted.unmount();
+    rect.mockRestore();
+  }
 });
 
 it("lets what floats wait until the page's picture has been painted", async () => {
@@ -86,7 +137,7 @@ it("hides a page that has been covered for a while, and draws it before it is ba
   const mounted = render(() => <BrowserPane tabId="rests" />);
   const said = () => vi.mocked(call).mock.calls.map(([c]) => c);
   try {
-    await waitFor(() => expect(said()).toContain("browser_show"));
+    await waitFor(() => expect(said()).toContain("frame_under"));
     setOverlays(1);
     await waitFor(() => expect(said()).toContain("browser_hide"), { timeout: 6000 });
     vi.mocked(call).mockClear();

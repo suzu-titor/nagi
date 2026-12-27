@@ -112,6 +112,18 @@ export function interfaceRows(asked: NativeMenu, target: Element | null, does: D
         ? { label: "Select all", hint: "Ctrl+A", onSelect: editor.selectAll }
         : native("Select all", "Ctrl+A", "selectAll"),
     );
+    const field = target?.closest<HTMLInputElement>(".sh-address input");
+    const paste = find("paste");
+    if (field && paste) {
+      const go = () => {
+        // The field sends on what arrives next, in place of all that is in it.
+        field.dataset.go = "";
+        field.select();
+        does.pick(paste.id);
+      };
+      const at = rows.findIndex((r) => r !== "separator" && "label" in r && r.label === "Paste");
+      rows.splice(at + 1, 0, { label: "Paste and go", disabled: !paste.enabled, onSelect: go });
+    }
     if (does.ask) rows.push("separator", { label: "Ask Nagi about this", onSelect: does.ask });
   } else {
     const link = target?.closest<HTMLAnchorElement>("a[href]");

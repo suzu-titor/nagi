@@ -101,8 +101,14 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (open) selectTab(open.id);
     else void newTab(site.url);
   };
-  const navigate = async (text: string, id?: string | null) => {
+  const navigate = async (text: string, id?: string | null, aside = false) => {
     revealBrowser();
+    if (aside) {
+      setFocusedSide("main");
+      return void attempt("Couldn't open that address", () =>
+        props.actions.navigateInput(text, null),
+      );
+    }
     sent = true;
     const tab = coming();
     if (!id && tab && !(await tab)) return;

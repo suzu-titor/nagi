@@ -40,7 +40,7 @@ export interface AppCommands {
   /** Takes the current list: closes what was removed and starts what runs in the background. */
   apps_sync: [{ apps: AppEntry[] }, AppState[]];
   /** Puts an app's page on screen, creating or waking it first. */
-  apps_open: [{ id: string; bounds: Bounds }, null];
+  apps_open: [{ id: string; bounds: Bounds; under?: boolean }, null];
   apps_bounds: [{ id: string; bounds: Bounds }, null];
   apps_hide: [{ id: string }, null];
   /** A still picture of the page, for while something covers it. */

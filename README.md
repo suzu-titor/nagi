@@ -44,7 +44,9 @@ You do not need an assistant or an account to browse with it.
 - **Dangerous sites can get a warning.** Microsoft SmartScreen checks each address for that,
   so it is off until you turn it on in **Settings**, **Privacy and security**.
 - **Your password manager has a button in the bar.** One press opens 1Password, Bitwarden or
-  Proton Pass, and another closes it.
+  Proton Pass in a sheet below it, and another closes it.
+- **Google Calendar on the new tab page.** Connect it once, and the month shows what is on each
+  day. Nagi reads the calendar and never changes it.
 - **Tabs in groups, each with its own volume.** Give a group a name and a colour, fold it away,
   and right-click any tab to turn it down or mute it.
 - **Pull anything into its own window.** Drag a tab out, or hold Browse, Research or Build and

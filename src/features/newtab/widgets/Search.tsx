@@ -24,7 +24,7 @@ function Field(props: { tabId: string | undefined }) {
         runtime={undefined}
         bookmarked={false}
         coming={false}
-        onSubmit={(text) => void page.shell.navigate(text, props.tabId)}
+        onSubmit={(text, aside) => void page.shell.navigate(text, props.tabId, aside)}
         onSelectTab={page.shell.selectTab}
         onToggleBookmark={() => {}}
       />

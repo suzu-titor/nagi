@@ -173,12 +173,10 @@ it("has the password manager one press away, unless it is taken off", async () =
   expect(button("1Password")).toBeNull();
   const privacy = { ...SETTINGS.privacy, passwords: "onepassword" as const };
   setSettings({ ...SETTINGS, privacy });
-  const mark = button("1Password") as HTMLElement;
-  mark.getBoundingClientRect = () => ({ right: 900.4, bottom: 38 }) as DOMRect;
-  fireEvent.click(mark);
-  expect(calls.find((c) => c.command === "passwords_open")?.args).toEqual({
-    button: { right: 900, bottom: 44 },
-  });
+  fireEvent.click(button("1Password") as HTMLElement);
+  expect(button("1Password")?.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(button("1Password") as HTMLElement);
+  await waitFor(() => expect(button("1Password")?.getAttribute("aria-expanded")).toBe("false"));
   setSettings({ ...SETTINGS, privacy, frame: { ...FRAME, manager: false } });
   expect(button("1Password")).toBeNull();
 });

@@ -3,6 +3,7 @@ pub mod agent;
 pub mod apps;
 pub mod bring;
 pub mod browser;
+pub mod calendar;
 pub mod checkpoint;
 pub mod commits;
 mod dictation;
@@ -257,6 +258,8 @@ pub fn run() {
             browser::browser_hide,
             browser::browser_hide_all,
             browser::browser_snapshot,
+            browser::browser_keepsake,
+            browser::browser_prepare,
             browser::browser_navigate,
             browser::browser_back,
             browser::browser_forward,
@@ -422,6 +425,13 @@ pub fn run() {
             newtab::newtab_picture_prune,
             newtab::newtab_places,
             newtab::newtab_weather,
+            calendar::calendar_list,
+            calendar::calendar_events,
+            calendar::calendar_refresh,
+            calendar::calendar_add,
+            calendar::calendar_look,
+            calendar::calendar_show,
+            calendar::calendar_remove,
             notes::covers::notebook_picture,
             notes::covers::notebook_set_picture,
             research::research_list,
@@ -489,6 +499,8 @@ pub fn run() {
             passwords::passwords_status,
             passwords::passwords_retry,
             passwords::passwords_open,
+            passwords::passwords_place,
+            passwords::passwords_close,
             passwords::passwords_forget,
             bring::bring_sources,
             bring::bring_take,
@@ -508,6 +520,7 @@ pub fn run() {
             let (users, data) = users::Users::open(data)?;
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));
+            app.manage(calendar::Calendars::new(&data));
             windowing::incognito::discard_old(&data);
             let store = Store::open(&data.join("nagi.db"))?;
             checkpoint::remember_data(data.clone());
