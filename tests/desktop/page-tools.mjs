@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { powershell, sleep, until } from "./app.mjs";
+import { CHROMIUM } from "./engine.mjs";
 import { part } from "./part.mjs";
 
 /** A one-page PDF that says "tide" three times. */
@@ -110,6 +111,7 @@ part("page-tools", async ({ run, ui, step }) => {
       await run.app.invoke("browser_focus", { id: (await tabs())[0].id });
       const args = ["-File", join(import.meta.dirname, "key.ps1"), "-Data", run.data];
       args.push("-ProcessId", String(run.app.pid), "-Key", String(F3));
+      if (CHROMIUM) args.push("-OwnChromium");
       assert.equal(await powershell(args), "1", "the page's window was not found");
       await field().waitFor();
       assert.equal(await field().inputValue(), "tide");

@@ -41,14 +41,17 @@ const NAME: &str = env!("NAGI_NAME");
 pub const VERSION: &str = env!("NAGI_VERSION");
 const NO_WINDOW: u32 = 0x0800_0000;
 
-/// How large the program is once it is all there.
-fn whole() -> u64 {
-    env!("NAGI_SIZE").parse().unwrap_or_default()
+/// The file that takes the longest to put in place, which is what shows how far it is. For the
+/// edition with its own Chromium that is not the program.
+const LARGEST: &str = env!("NAGI_LARGEST");
+
+fn number(text: &str) -> u64 {
+    text.parse().unwrap_or_default()
 }
 
 /// What it takes on the disk, for people.
 pub fn megabytes() -> u64 {
-    whole().div_ceil(1_000_000)
+    number(env!("NAGI_SIZE")).div_ceil(1_000_000)
 }
 
 fn setting(root: HKEY, path: &str, name: &str) -> Option<String> {
@@ -284,7 +287,7 @@ fn install(state: &Mutex<State>) -> Result<PathBuf, String> {
             "This copy of the installer has no Nagi in it. Get the one on the website.".into(),
         );
     }
-    state.lock().unwrap().fetching = !has_webview();
+    state.lock().unwrap().fetching = LARGEST != "libcef.dll" && !has_webview();
     if let Some(old) = here()
         && runs(&old.program)
     {
@@ -299,7 +302,8 @@ fn install(state: &Mutex<State>) -> Result<PathBuf, String> {
         .map_err(|e| format!("Windows did not let the installer start. It says: {e}"))?;
     let local = std::env::var_os("LOCALAPPDATA").unwrap_or_default();
     let usual = Path::new(&local).join(NAME).join(format!("{NAME}.exe"));
-    let place = here().map_or(usual, |h| h.program);
+    let place = here().map_or(usual, |h| h.program).with_file_name(LARGEST);
+    let whole = number(env!("NAGI_LARGEST_SIZE")).max(1);
     let ended = loop {
         if let Some(ended) = running.try_wait().map_err(|e| e.to_string())? {
             break ended;
@@ -308,7 +312,7 @@ fn install(state: &Mutex<State>) -> Result<PathBuf, String> {
         if let Ok(file) = fs::metadata(&place)
             && file.modified().is_ok_and(|at| at >= begun)
         {
-            let part = file.len() as f32 / whole().max(1) as f32;
+            let part = file.len() as f32 / whole as f32;
             let mut state = state.lock().unwrap();
             state.done = state.done.max(0.12 + 0.8 * part.min(1.0));
             state.fetching = false;

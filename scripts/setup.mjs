@@ -22,7 +22,10 @@ const env = {
   CARGO_ENCODED_RUSTFLAGS: flags ? `${flags}\x1f${alone}` : alone,
   CARGO_TARGET_DIR: join(target, "setup"),
   NAGI_SETUP: plain,
-  NAGI_SIZE: String(size),
+  // The Chromium edition is many files, and says itself which of them takes the longest.
+  NAGI_SIZE: process.env.NAGI_SIZE ?? String(size),
+  NAGI_LARGEST: process.env.NAGI_LARGEST ?? `${name}.exe`,
+  NAGI_LARGEST_SIZE: process.env.NAGI_LARGEST_SIZE ?? String(size),
   NAGI_NAME: name,
 };
 const { status } = spawnSync("cargo", ["build", "--release", "--locked"], {

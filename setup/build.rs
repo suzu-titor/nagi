@@ -1,6 +1,7 @@
 //! Compiles the shader, and takes in the plain installer this program carries.
 //!
-//! NAGI_SETUP is the path of that installer, and NAGI_SIZE the size of the nagi.exe in it.
+//! NAGI_SETUP is the path of that installer, NAGI_SIZE the size of all that it puts
+//! in place, NAGI_LARGEST the file of it that takes the longest and NAGI_LARGEST_SIZE its size.
 //! Without them the program builds and paints, and says that it has nothing to install.
 
 use std::{env, fs, path::Path};
@@ -53,7 +54,12 @@ fn main() {
         .and_then(|rest| rest.split('"').next())
         .expect("a version in tauri.conf.json");
     println!("cargo::rustc-env=NAGI_VERSION={version}");
-    for (name, usual) in [("NAGI_SIZE", "0"), ("NAGI_NAME", "nagi")] {
+    for (name, usual) in [
+        ("NAGI_SIZE", "0"),
+        ("NAGI_NAME", "nagi"),
+        ("NAGI_LARGEST", "nagi.exe"),
+        ("NAGI_LARGEST_SIZE", "0"),
+    ] {
         println!("cargo::rerun-if-env-changed={name}");
         println!(
             "cargo::rustc-env={name}={}",

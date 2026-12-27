@@ -1,5 +1,6 @@
 {
-  "productName": "nagi",
+  "productName": "nagi-chromium",
+  "mainBinaryName": "nagi-chromium",
   "version": "0.9.0",
   "identifier": "app.nagi.chromium",
   "build": {
@@ -12,8 +13,15 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["../src-tauri/icons/icon.ico"]
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["../src-tauri/icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "skip" },
+      "nsis": {
+        "installerHooks": "./hooks.nsh"
+      }
+    }
   },
   "plugins": {
     "updater": {

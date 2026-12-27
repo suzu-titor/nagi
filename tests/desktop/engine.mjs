@@ -5,7 +5,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { until } from "./app.mjs";
+import { sleep, until } from "./app.mjs";
 
 export const exe = resolve(
   process.env.NAGI_EXE ?? join(import.meta.dirname, "../../src-tauri/target/release/nagi.exe"),
@@ -113,8 +113,11 @@ export function following(folder, keep) {
   return async () => {
     if (CHROMIUM) {
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      const now = list.map((target) => target.id).join();
+      const pages = list.filter((target) => target.type === "page");
+      const now = pages.map((target) => target.id).join();
       if (now !== known || !browser?.isConnected()) {
+        // A frame that is just being made when somebody connects can be left waiting for them.
+        await sleep(400);
         browser = keep(await connect(folder));
         known = now;
       }

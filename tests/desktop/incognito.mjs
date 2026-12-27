@@ -92,11 +92,16 @@ part("incognito", async ({ run, ui, step }) => {
   const field = (page) => page.getByRole("textbox", { name: "Address" });
   const tabs = (page) => list(page).locator(".sb-row-main");
   let browser;
+  const held = [];
   /** A web page of the private profile. */
   const page = (path) =>
     until(async () => {
-      // Chromium announces no page that opens after the connection was made.
-      if (CHROMIUM) await browser?.close();
+      // Chromium announces no page that opens after the connection was made. Pages found with
+      // an earlier one go on being used.
+      if (CHROMIUM && browser) {
+        held.push(browser);
+        browser = undefined;
+      }
       if (!browser?.isConnected()) browser = await connect(join(root, sessions()[0] ?? ""));
       const all = pagesIn(browser);
       return all.find((p) => p.url() === web.at(path));
@@ -247,7 +252,7 @@ part("incognito", async ({ run, ui, step }) => {
       const link = shown.getByText("Get the file");
       // The test driver catches downloads itself, so it lets go and the page presses the link.
       await link.evaluate((a) => setTimeout(() => a.click(), 1_500));
-      await browser.close();
+      await Promise.all([browser, ...held.splice(0)].map((one) => one.close()));
       const file = join(run.root, "downloads", "tides.bin");
       await until(() => existsSync(file), "the file");
       assert.equal(readFileSync(file, "utf8"), "tides");
@@ -291,6 +296,7 @@ part("incognito", async ({ run, ui, step }) => {
       assert.deepEqual(await traces(SECRET), []);
     });
   } finally {
+    for (const one of held) await one.close();
     web.close();
   }
 });
