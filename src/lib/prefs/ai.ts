@@ -29,6 +29,14 @@ export interface Ai {
   helpersAtOnce: number;
   /** What builds start with. Each can have its own. */
   approvals: Permission;
+  /** Where builds work unless a message says otherwise. */
+  place: "project" | "worktree" | "copy";
+  /** What a message to Build does while another is being worked on. Ctrl+Enter does the other. */
+  followUp: "queue" | "steer";
+  /** The key that sends a message in Build. With "ctrl", Enter starts a new line. */
+  sendWith: "enter" | "ctrl";
+  /** Models that come first in Build, such as "claude/opus". */
+  favourites: string[];
   /** Conversations settle by themselves after this many days without activity. 0 is never. */
   settleAfterDays: number;
   /** Says so when a conversation that is not on screen finishes, fails or needs the person. */
@@ -52,6 +60,10 @@ export const AI: Ai = {
   builds: 2,
   helpersAtOnce: 0,
   approvals: "edits",
+  place: "project",
+  followUp: "queue",
+  sendWith: "enter",
+  favourites: [],
   settleAfterDays: 0,
   notices: true,
   requests: true,
@@ -85,6 +97,10 @@ export function normalizeAi(saved: unknown): Ai {
     builds: count(ai.builds, MOST_BUILDS),
     helpersAtOnce: Math.min(MOST_HELPERS, Math.max(0, Math.round(ai.helpersAtOnce))),
     approvals: oneOf(["all", "edits", "auto"], ai.approvals, AI.approvals),
+    place: oneOf(["project", "worktree", "copy"], ai.place, AI.place),
+    followUp: oneOf(["queue", "steer"], ai.followUp, AI.followUp),
+    sendWith: oneOf(["enter", "ctrl"], ai.sendWith, AI.sendWith),
+    favourites: ai.favourites.filter((f) => typeof f === "string").slice(0, 100),
     settleAfterDays: Math.min(365, Math.max(0, Math.round(ai.settleAfterDays))),
   };
 }

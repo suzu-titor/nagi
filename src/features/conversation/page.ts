@@ -55,6 +55,10 @@ interface Shell {
   showNote: (note: Note) => void;
   /** Goes to a research or a build that was started from a conversation. */
   openHandoff: (item: Handoff) => void;
+  /** Goes to another project and stays in this place. */
+  openProject: (project: Workspace) => Promise<unknown>;
+  /** Lets the person choose a folder and opens it. */
+  openFolder: () => void;
   /** Asks whether a project may run things, before anything is built in it. */
   trust: (project: Workspace) => void;
 }
@@ -62,6 +66,7 @@ const nothing = () => {};
 let links: Shell = {
   ...{ others: () => [], chooseTabs: nothing, continueInBuild: nothing, showNote: nothing },
   ...{ openConversation: nothing, openHandoff: nothing, trust: nothing },
+  ...{ openProject: async () => {}, openFolder: nothing },
 };
 /** What only the window around the conversation can do. */
 export const shell = () => links;

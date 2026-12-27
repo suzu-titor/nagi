@@ -1,0 +1,126 @@
+/**
+ * The rules for sending what stands in a message box. The box of Browse and Research and the
+ * one of Build look different, and what may go out, and why not, is the same for both.
+ */
+import { type Accessor, createSignal } from "solid-js";
+import { workspace } from "../../lib/app-state";
+import { AppError } from "../../lib/ipc";
+import { builder, buildsIn, handing, projects, usesPage, usesTalk } from "./handing";
+import { type createPage, shell } from "./page";
+import {
+  activeRun,
+  chosenProvider,
+  draft,
+  loadProviders,
+  newRecipient,
+  providers,
+  removeContext,
+  runs,
+  send,
+  sending,
+  turn,
+  unready,
+  whyNot,
+} from "./state";
+import { contextKey, isActive } from "./turn";
+
+export const inWords = (e: unknown) =>
+  e instanceof AppError ? e.message : "That didn't work. Try again.";
+
+export interface Blocked {
+  text: string;
+  action?: { label: string; run: () => void };
+}
+
+/** Everything from before, not only what fits now: the rest would move up. */
+export const leaveEarlier = () => {
+  const done = runs().filter((r) => !isActive(r.state));
+  removeContext(
+    ...done.flatMap((r) => [r.id, ...r.context.map(contextKey)]),
+    ...turn().reports.map(contextKey),
+  );
+};
+
+export function createMessage(at: {
+  page: ReturnType<typeof createPage>;
+  onTrust: () => void;
+}) {
+  const building = () => draft().mode === "build";
+  /** A build or a research is being started from what was just sent. */
+  const [starting, setStarting] = createSignal(false);
+  const lookAgain = { label: "Check again", run: () => void loadProviders().catch(() => {}) };
+
+  /** Why Send is off, when the reason is not simply an empty box. */
+  const blocked: Accessor<Blocked | null> = () => {
+    if (!providers()) return null;
+    const here = workspace();
+    const wish = handing();
+    if (wish && !wish.topic && !usesTalk() && !usesPage() && !draft().attachments.length) {
+      return { text: "There is nothing here to start from yet. Say what it should be about." };
+    }
+    if (wish?.kind === "build") {
+      const into = buildsIn();
+      if (!into) {
+        return projects().length
+          ? { text: "Choose the project to build in." }
+          : { text: "Building needs a project folder. Open one first, or just ask instead." };
+      }
+      if (!into.trusted) {
+        return {
+          text: `Building can run code from ${into.name}. Trust the project first.`,
+          action: { label: "Review and trust…", run: () => shell().trust(into) },
+        };
+      }
+      const who = builder();
+      if (who && whyNot(who, "build") === null) return null;
+      return {
+        text: who ? (whyNot(who, "build") as string) : unready("build"),
+        action: lookAgain,
+      };
+    }
+    if (building() && !here?.path) {
+      return { text: "Building needs a project folder. Open one, or ask a question instead." };
+    }
+    if (building() && !here?.trusted) {
+      return {
+        text: `Building can run code from ${here?.name}. Trust the project first.`,
+        action: { label: "Review and trust…", run: at.onTrust },
+      };
+    }
+    const p = chosenProvider();
+    if (!p) return { text: unready(draft().mode), action: lookAgain };
+    const why = whyNot(p, draft().mode);
+    if (why) return { text: why };
+    return turn().problem && !handing() ? { text: turn().problem as string } : null;
+  };
+  /** For a research it is about what goes along, and the line names who builds. */
+  const stranger = () => {
+    const wish = handing();
+    return !wish || (wish.kind === "research" && usesTalk()) ? newRecipient() : undefined;
+  };
+  const ready = () =>
+    (!!chosenProvider() || handing()?.kind === "build") &&
+    !blocked() &&
+    !stranger() &&
+    !starting() &&
+    draft().text.trim() !== "" &&
+    !sending() &&
+    !at.page.sending();
+
+  /** Sends what stands there, once the page beside it was read again. */
+  const go = async (): Promise<void> => {
+    if (!ready() || activeRun()) return;
+    // What the page says now goes along, or nothing is sent and its line says why.
+    const whole = await at.page.prepare();
+    if (!whole || !ready()) return;
+    if (!handing()) {
+      await send();
+      return;
+    }
+    setStarting(true);
+    const { handOver } = await import("../handoff/start");
+    await handOver().finally(() => setStarting(false));
+  };
+
+  return { blocked, stranger, ready, starting, go };
+}

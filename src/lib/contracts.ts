@@ -103,6 +103,14 @@ export interface TalkState {
   effort: string | null;
 }
 
+/** A message put aside before it was sent. */
+export interface AsideMessage {
+  id: string;
+  at: number;
+  text: string;
+  attachments: ContextAttachment[];
+}
+
 export interface SessionState {
   version: 1;
   layout: Layout;
@@ -121,6 +129,8 @@ export interface SessionState {
   previewUrl: string | null;
   /** Unsaved editor buffers keyed by project-relative path. */
   drafts: Record<string, { text: string; baseHash: string }>;
+  /** Messages for Build put aside for later, newest first. */
+  aside: AsideMessage[];
   /** Null leaves the whole width to the conversation. */
   buildTool: BuildTool | null;
   /** Set while browsing apart from any work. `from` is the project to go back to. */
