@@ -40,6 +40,12 @@ Select a passage on the page, then **Ctrl+K** and **Keep in notebook**. Under a 
 
 In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown from Obsidian or Notion.
 
+## Write a sticky note
+
+**Ctrl+Shift+J**, or the note button in the bar, puts a sticky note over the page or over your work in Build. What is under it goes on. Write, and it is kept as you type. Drag it by its top edge and stretch it by its corner. **Escape** puts it away, and the same keys bring it back. The note remembers the page or the project it was written on. To take words from a page, select them, right-click and choose **Add to note**.
+
+All your notes are in **Research** under **Notes**. There you can search them, pin them, change their paper, or make one a page of a notebook. No assistant sees a note unless you choose **Add to message**.
+
 ## Start from a question
 
 Switch to **Research**. Write what you want to know and choose **Start research**. Nagi searches the web, reads what it finds, weighs it and writes its own answer, with a mark behind every fact that opens the passage it is from. The assistant also names the research and chooses a colour and a symbol for its notebook. A name you gave yourself stays.

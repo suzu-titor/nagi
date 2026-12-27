@@ -162,3 +162,12 @@ it("lays a page's menu over the picture that came with it", async () => {
   expect(pageStill()).toBeNull();
   await waitFor(() => expect(done()).toHaveLength(1));
 });
+
+it("offers a note for selected words of a page, ahead of the page's own rows", () => {
+  const add = vi.fn();
+  const rows = pageRows([item("copy", { label: "Copy" })], () => {}, add);
+  expect(labels(rows)).toEqual(["Add to note", "Copy"]);
+  const [first] = rows;
+  if (first && first !== "separator" && "onSelect" in first) first.onSelect?.();
+  expect(add).toHaveBeenCalledOnce();
+});

@@ -43,6 +43,7 @@ import { refreshRail } from "../shell/rail";
 import { tabTitle } from "../shell/tab-title";
 import type { ShellActions } from "../shell/types";
 import { frameState } from "../shell/window-frame";
+import { refreshStickies } from "../sticky";
 import { reportBars } from "./bars";
 import { over, placed, setOver } from "./carry";
 import { awaitMode, wasWanted } from "./home";
@@ -59,6 +60,7 @@ const CHANGES: [RegExp, Area][] = [
   [/^project_/, "threads"],
   [/^(note|notebook)_(?!list|cards|daily|mentions|search|picture|previews|export)/, "notes"],
   [/^note_daily$/, "notes"],
+  [/^sticky_(?!list)/, "notes"],
   [
     /^research_(?!list|open|draft|save_draft|folder_list|highlight_list|source_(list|search|text))/,
     "research",
@@ -85,7 +87,7 @@ async function refresh(area: Area): Promise<void> {
   }
   if (area !== "notes") return;
   forgetSaved();
-  await loadNotebooks(id);
+  await Promise.all([loadNotebooks(id), refreshStickies()]);
   const book = loadedNotebook();
   if (book && !isAway("research")) await loadPages(id, book);
 }

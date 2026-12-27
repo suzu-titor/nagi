@@ -135,6 +135,12 @@ export function LayoutSettings() {
             />
           )}
         </For>
+        <Toggle
+          label="Sticky note button"
+          also="toolbar sticky notes customise hide show"
+          on={arrangement().note}
+          set={(note) => save({ note })}
+        />
         <Show when={managerName()}>
           {(name) => (
             <Toggle

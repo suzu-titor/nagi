@@ -5,6 +5,7 @@ import { call } from "../../lib/ipc";
 import { isAway, tabsOnly } from "../../lib/windows";
 import { endPreview } from "../build";
 import { unsavedPages } from "../notebook";
+import { unkeptNotes } from "../sticky";
 
 /** Closes the window as it is. */
 export const goNow = () => call("window_leave", { stay: false });
@@ -20,7 +21,7 @@ export async function goAway(keep: boolean): Promise<number> {
     }
   } else {
     await Promise.allSettled([flushAll(), flushSession(), isAway("build") ? null : endPreview()]);
-    const left = unsavedPages();
+    const left = unsavedPages() + unkeptNotes();
     if (left > 0) {
       await call("window_leave", { stay: true });
       return left;

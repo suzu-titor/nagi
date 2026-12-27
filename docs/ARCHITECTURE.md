@@ -31,6 +31,7 @@ Each area has one owner at a time. Shared files change through integration.
 | Browser and shield   | `src/features/browser`                                                     | `browser*`, `shield/`, `store/`, `workspace.rs`, `migrations/` |
 | Conversation         | `src/features/conversation`, `src/features/markdown`                       | `agent/`                                                       |
 | Notebook             | `src/features/notebook`                                                    | `notes/`                                                       |
+| Sticky notes         | `src/features/sticky`                                                      | `notes/sticky.rs`                                              |
 | Research             | `src/features/research`                                                    | `research/`                                                    |
 | Dictation            | `src/features/dictation`                                                   | `dictation/`                                                   |
 | Build tools          | `src/features/build`                                                       | `files`, `git`, `terminal`, `preview`, `job.rs`                |
@@ -292,7 +293,8 @@ While Nagi is behind other windows, Windows shows it too.
 A request for permission comes to the corner instead (`shell/requests.ts`), with a sound
 and its answers. It must not take the page away, as a menu does: someone may be typing
 there or watching something. So `frame_hole` cuts an opening of its size out of the native
-page (`frame/hole.rs`), and the interface under it is seen and clicked through that.
+page (`frame/hole.rs`), and the interface under it is seen and clicked through that. The
+sticky note has an opening of its own beside that one, so both can be open at once.
 
 ## Reading a page
 
@@ -398,6 +400,11 @@ and each notebook holds ordered Markdown pages. Every query is scoped to its
 project. Keeping a passage from a web page or choosing **Save to notebook** on a
 reply creates or appends to a page and stores its cited sources as `[^id]`
 records alongside the text.
+
+A sticky note (`src/features/sticky`, `notes/sticky.rs`) is a page too, in a notebook of its
+project that no list of notebooks shows, so search, links, backup and export hold for it.
+Its first line is the title. The floating note and the wall in Research write to the same
+store, and the first words make the page. A window has one floating note at a time.
 
 ## Research
 

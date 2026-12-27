@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,permissions}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -53,6 +53,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `windows.mjs`        | A tab pulled out with its page, put back, moved and closed; a mode held out of the switch; closing with windows open  | no runs           |
 | `windows-modes.mjs`  | A build, a terminal, an unsent message and the notebook in windows of their own; another project; the way back        | simulated         |
 | `groups.mjs`         | Tab groups made, dragged, folded, closed and brought back; the volume of a tab in the page, a frame, and a restart    | no runs           |
+| `sticky.mjs`         | A note over a page that goes on, dragged, kept through a crash and a restart, in Build, and on the wall in Research   | no runs           |
 | `permissions.mjs`    | What a build may do by itself, and its requests answered from Browse while the page there goes on                     | simulated         |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                       | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged    | no runs           |

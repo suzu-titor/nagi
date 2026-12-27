@@ -19,13 +19,15 @@ function tidy(rows: MenuItem[]): MenuItem[] {
 const isOwn = (item: NativeMenuItem | undefined) => /^\p{Lu}/u.test(item?.name ?? "");
 
 /** A web page's menu: the same rows, in the same order, with a line after Nagi's own. */
-export function pageRows(list: NativeMenuItem[], pick: Pick): MenuItem[] {
-  return tidy(
-    list.flatMap((item, i): MenuItem[] => {
+export function pageRows(list: NativeMenuItem[], pick: Pick, toNote?: () => void): MenuItem[] {
+  const note: MenuItem[] = toNote ? [{ label: "Add to note", onSelect: toNote }] : [];
+  return tidy([
+    ...note,
+    ...list.flatMap((item, i): MenuItem[] => {
       const row = rowOf(item, pick);
       return isOwn(item) && !isOwn(list[i + 1]) ? [row, "separator"] : [row];
     }),
-  );
+  ]);
 }
 
 function rowOf(item: NativeMenuItem, pick: Pick): MenuItem {

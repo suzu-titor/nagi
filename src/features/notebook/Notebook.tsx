@@ -2,6 +2,8 @@ import { createComputed, createEffect, createSignal, on, Show, untrack } from "s
 import { session } from "../../lib/app-state";
 import { AppError } from "../../lib/ipc";
 import { Button, IconButton, leave, play, useSwapIn } from "../../ui";
+import { NOTES, openNote, stickies, Wall } from "../sticky";
+import { loadStickies } from "../sticky/state";
 import { cardsProject, isTemplate, loadCards } from "./cards";
 import { editorLink } from "./editor-link";
 import { Library } from "./library";
@@ -65,6 +67,17 @@ export function Notebook(props: {
       else setError(cause instanceof AppError ? cause.message : "The pages could not be loaded.");
     }
   };
+
+  // Found by a search or a link, a sticky note is shown where it belongs, which is no notebook.
+  createEffect(() => {
+    const { openNotebookId: id, openNoteId: noteId } = session;
+    if (!id || loadedProject() !== props.workspaceId || book()) return;
+    void loadStickies().then(() => {
+      if (session.openNotebookId !== id || !stickies.some((s) => s.notebookId === id)) return;
+      openPage(null, NOTES);
+      if (noteId && stickies.some((s) => s.id === noteId)) void openNote({ id: noteId });
+    });
+  });
 
   /** The chosen book lifts off the shelf and swings open while its page comes up. */
   const openBook = (id: string) => {
@@ -186,12 +199,19 @@ export function Notebook(props: {
         <Show
           when={session.openNotebookId}
           fallback={
-            <Library
-              workspaceId={props.workspaceId}
-              compact={!props.full}
-              onClose={props.onClose}
-              onOpen={(notebookId, noteId) => openPage(notebookId, noteId ?? null)}
-            />
+            <Show
+              when={session.openNoteId === NOTES}
+              fallback={
+                <Library
+                  workspaceId={props.workspaceId}
+                  compact={!props.full}
+                  onClose={props.onClose}
+                  onOpen={(notebookId, noteId) => openPage(notebookId, noteId ?? null)}
+                />
+              }
+            >
+              <Wall onClose={props.onClose} onOpenUrl={props.onOpenUrl} />
+            </Show>
           }
         >
           <Show when={book()}>

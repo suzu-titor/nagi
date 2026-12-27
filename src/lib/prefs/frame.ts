@@ -26,6 +26,8 @@ export interface Frame {
   toolbar: ToolbarItem[];
   /** The password manager's button. Only there with a manager. */
   manager: boolean;
+  /** The button of the sticky note, in every mode. */
+  note: boolean;
   /** How a split view divides the page area. */
   split: "columns" | "rows";
 }
@@ -40,6 +42,7 @@ export const FRAME: Frame = {
   compactTabs: false,
   toolbar: [...TOOLBAR_ITEMS],
   manager: true,
+  note: true,
   split: "columns",
 };
 
