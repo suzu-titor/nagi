@@ -157,12 +157,15 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
         async () => (await (await shown(url)).evaluate(() => scrollY)) === y,
         `the page at ${y}`,
       );
-    const scrollTo = (url, y) =>
-      until(async () => {
+    const scrollTo = async (url, y) => {
+      await until(async () => {
         const page = await shown(url);
         await page.evaluate((to) => window.scrollTo(0, to), y);
         return page.evaluate((to) => document.readyState === "complete" && scrollY === to, y);
       }, "the page to scroll");
+      // The page says where it is a moment after it came to rest. Nobody closes it sooner.
+      await sleep(400);
+    };
     const reopen = async (url) => {
       await ui().locator("#nagi-address").focus();
       await ui().keyboard.press("Control+w");
