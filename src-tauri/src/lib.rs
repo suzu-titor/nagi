@@ -431,6 +431,7 @@ pub fn run() {
             frame::frame_seen,
             frame::frame_action,
             frame::frame_menu,
+            frame::frame_drag,
             frame::frame_fullscreen,
             frame::frame_end_page_fullscreen,
             frame::frame_corners,

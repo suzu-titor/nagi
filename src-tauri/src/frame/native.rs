@@ -19,7 +19,10 @@ use windows::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
-            Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT},
+            Input::KeyboardAndMouse::{
+                GetAsyncKeyState, ReleaseCapture, TrackMouseEvent, TME_LEAVE, TME_NONCLIENT,
+                TRACKMOUSEEVENT, VK_LBUTTON, VK_RBUTTON,
+            },
             Shell::{
                 DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
                 ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA,
@@ -232,6 +235,26 @@ pub fn act(hwnd: HWND, action: WindowAction) {
             LPARAM(0),
         )
     };
+}
+
+/// Hands a press the interface was given to Windows as one on the title bar.
+pub fn drag(hwnd: HWND) {
+    unsafe {
+        // The press may be over by now. Without it the window would hang on the pointer.
+        let main = if GetSystemMetrics(SM_SWAPBUTTON) == 0 {
+            VK_LBUTTON
+        } else {
+            VK_RBUTTON
+        };
+        let mut at = POINT::default();
+        if GetAsyncKeyState(i32::from(main.0)) >= 0 || GetCursorPos(&mut at).is_err() {
+            return;
+        }
+        let _ = ReleaseCapture();
+        let at = LPARAM(((at.y as i16 as u16 as isize) << 16) | (at.x as i16 as u16 as isize));
+        let caption = WPARAM(HTCAPTION as usize);
+        let _ = PostMessageW(Some(hwnd), WM_NCLBUTTONDOWN, caption, at);
+    }
 }
 
 pub fn system_menu(hwnd: HWND, at: Option<(i32, i32)>) {

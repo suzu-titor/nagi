@@ -277,6 +277,14 @@ pub fn frame_menu(window: Window, x: Option<i32>, y: Option<i32>) {
     on_window(&window, move |hwnd| native::system_menu(hwnd, x.zip(y)));
 }
 
+/// Moves the window with the pointer, as its title bar would, for as long as the main button stays
+/// down. For parts of the interface that drag the window and still have a menu of their own.
+#[tauri::command(async)]
+pub fn frame_drag(window: Window) {
+    #[cfg(windows)]
+    on_window(&window, native::drag);
+}
+
 #[tauri::command(async)]
 pub fn frame_fullscreen(window: Window, on: bool) {
     let _ = window.set_fullscreen(on);

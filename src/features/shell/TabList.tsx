@@ -49,6 +49,7 @@ import { silent, soundItems } from "./tab-sound";
 import { tabTitle } from "./tab-title";
 import type { ShellActions } from "./types";
 import { arrangement, focusedTabId } from "./view";
+import { movesWindow } from "./window-frame";
 
 /** Between two tabs along the top. */
 const GAP = 4;
@@ -523,6 +524,7 @@ export function TabStrip(props: {
     requestAnimationFrame(() => setOver(scroller.scrollWidth > scroller.clientWidth + 1));
   };
   onMount(() => {
+    movesWindow(strip);
     const watcher = new ResizeObserver(measure);
     watcher.observe(strip);
     watcher.observe(scroller);

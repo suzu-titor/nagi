@@ -68,6 +68,33 @@ export function windowCombo(combo: string): boolean {
   return true;
 }
 
+/** How far a press moves before it is a drag, in pixels. */
+const DRAG = 4;
+
+/**
+ * Lets the empty part of an element move the window and maximize it with a double click. A
+ * draggable region would do so too, but keeps the right click from the interface.
+ */
+export function movesWindow(element: HTMLElement): void {
+  element.addEventListener("pointerdown", (from) => {
+    if (from.target !== element || from.button !== 0 || from.pointerType === "touch") return;
+    const over = new AbortController();
+    const { signal } = over;
+    const move = (e: PointerEvent) => {
+      const held = (e.buttons & 1) === 1;
+      if (held && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) < DRAG) return;
+      over.abort();
+      if (held) quietly(call("frame_drag"));
+    };
+    window.addEventListener("pointermove", move, { signal });
+    window.addEventListener("pointerup", () => over.abort(), { signal });
+    window.addEventListener("pointercancel", () => over.abort(), { signal });
+  });
+  element.addEventListener("dblclick", (e) => {
+    if (e.target === element) quietly(call("frame_action", { action: "maximize" }));
+  });
+}
+
 /** Follows the window for as long as the app is on screen. */
 export function useWindowFrame(): void {
   onMount(() => {

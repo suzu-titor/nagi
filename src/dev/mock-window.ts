@@ -11,6 +11,7 @@ export function windowHandlers(): Handlers {
     frame_seen: () => true,
     frame_buttons: () => null,
     frame_menu: () => null,
+    frame_drag: () => null,
     frame_end_page_fullscreen: () => null,
     frame_corners: () => null,
     frame_hole: () => null,

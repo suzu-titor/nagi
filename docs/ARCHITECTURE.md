@@ -94,7 +94,8 @@ main one.
 
 Tabs (left, right or top), the app rail (left or right), Ask Nagi and Notebook
 can each be positioned independently (`src/lib/prefs/frame.ts`, `LayoutSettings`,
-and the right-click menu on the sidebar or tab strip in `layout-menu.ts`). Ask
+and the right-click menu on the sidebar or tab strip in `layout-menu.ts`). Because of that
+menu the strip isn't a drag region: `movesWindow` hands a press on its empty part to Windows. Ask
 and Notebook open together when placed on opposite sides; the page keeps its
 minimum width first.
 

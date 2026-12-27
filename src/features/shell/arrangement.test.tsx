@@ -113,6 +113,24 @@ describe("tabs along the top", () => {
     expect(within(rail() as HTMLElement).queryByRole("list", { name: "Tabs" })).toBeNull();
   });
 
+  it("move the window by their empty part, and only by that", async () => {
+    await open({ tabs: "top" });
+    const along = strip() as HTMLElement;
+    const drags = () => calls.filter((c) => c.command === "frame_drag").length;
+    const press = (on: Element, to: number) => {
+      fireEvent.pointerDown(on, { button: 0, buttons: 1, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(on, { buttons: 1, clientX: to, clientY: 10 });
+      fireEvent.pointerMove(on, { buttons: 1, clientX: to + 9, clientY: 10 });
+      fireEvent.pointerUp(on, { button: 0 });
+    };
+    press(within(along).getByRole("button", { name: "New tab" }), 40);
+    expect(drags()).toBe(0);
+    press(along, 40);
+    expect(drags()).toBe(1);
+    fireEvent.doubleClick(along);
+    expect(calls.find((c) => c.command === "frame_action")?.args.action).toBe("maximize");
+  });
+
   it("move with Ctrl+Shift and an arrow", async () => {
     await open({ tabs: "top" });
     const first = strip()?.querySelector('[data-tab="first"]') as HTMLElement;
