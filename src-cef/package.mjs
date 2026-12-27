@@ -1,4 +1,4 @@
-// Makes the installers of the Chromium edition from a release build of src-cef. Runs nothing of it.
+// Makes the installers of the Chromium edition from what build.mjs built. Runs nothing of it.
 //   node src-cef/package.mjs
 // CEF_PATH is the folder sdk.mjs made, CARGO_TARGET_DIR where the build is.
 import { execFileSync } from "node:child_process";
@@ -11,13 +11,13 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
+import { quiet, target } from "./build.mjs";
 
 const here = import.meta.dirname;
 const NAME = "nagi-chromium";
 const cef = process.env.CEF_PATH;
 if (!cef) throw new Error("CEF_PATH does not say where CEF is.");
-const target = resolve(process.env.CARGO_TARGET_DIR ?? join(here, "target"));
 const release = join(target, "release");
 const files = join(target, "chromium-files");
 
@@ -80,10 +80,21 @@ const largest = join(files, "libcef.dll");
 execFileSync("node", [join(here, "../scripts/setup.mjs"), NAME], {
   stdio: "inherit",
   env: {
-    ...process.env,
-    CARGO_TARGET_DIR: target,
+    ...quiet,
     NAGI_SIZE: String(size),
     NAGI_LARGEST: basename(largest),
     NAGI_LARGEST_SIZE: String(statSync(largest).size),
   },
 });
+
+const mine = basename(homedir());
+for (const file of [
+  join(files, `${NAME}.dll`),
+  program,
+  join(release, `bundle/nsis/${NAME}-setup.exe`),
+]) {
+  const text = readFileSync(file);
+  if (["latin1", "utf16le"].some((kind) => text.includes(Buffer.from(`\\${mine}\\`, kind)))) {
+    throw new Error(`${basename(file)} names a folder of this computer.`);
+  }
+}
