@@ -127,11 +127,14 @@ agent. This page says what keeps them apart, and what does not.
   - EasyList and EasyPrivacy from `easylist.to`
   - uBlock Origin's own filters from `ublockorigin.github.io`
   - Peter Lowe's list from `pgl.yoyo.org`
+  - Lists for the languages on your list in Windows, such as Liste AR for
+    Arabic, from `easylist-downloads.adblockplus.org`. Which lists are asked for
+    tells that host which languages you read
   - uBlock Origin's helper scripts from one fixed release on `github.com`, which
     sends on to `release-assets.githubusercontent.com`. They are fetched once
 
-  Those requests carry no cookies, no page address, and nothing about you or
-  the pages you open. Nagi asks only those hosts.
+  Those requests carry no cookies, no page address, and nothing else about you
+  or the pages you open. Nagi asks only those hosts.
 
   Many ads, YouTube's among them, are only stopped by a script that runs in the
   page before the page's own. Lists can name such a script but never bring one.
