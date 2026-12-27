@@ -240,6 +240,8 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     await ui.lastRun(project.id, "cancelled");
     await ui.layout("Build").click();
     await ui.railShow("All");
+    // What works is folded away until it needs somebody.
+    await ui.rail().getByRole("button", { name: /^Working/ }).click();
     await ui.railRow("[simulate: wait] First.").click();
     await ui.stop().click();
     await ui.button("Send", ui.composer()).waitFor();

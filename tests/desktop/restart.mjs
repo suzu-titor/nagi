@@ -144,10 +144,10 @@ part(
       await ui.railRow(title.pinned).waitFor();
       assert.equal(await ui.railRow(title.settled).count(), 0);
       await ui.railShow("All");
-      assert.match(await ui.railSays(title.pinned), /^From Browse, Has a question, /);
+      assert.match(await ui.railSays(title.pinned), /, From Browse, Has a question, /);
       await ui.railDo(title.settled, "Settle");
       await ui.railDo(title.archived, "Archive");
-      await ui.railDo(title.pinned, "Favorite");
+      await ui.railDo(title.pinned, "Pin");
       await ui.railDo(title.unread, "Mark as unread");
       await until(async () => /Not read yet/.test(await ui.railSays(title.unread)), "unread");
       await run.shot("rail before the restart");
@@ -156,7 +156,7 @@ part(
       await ui.openProject(project.name);
       if (!(await ui.rail().isVisible())) await ui.command("switch to build");
       await ui.railRow(title.pinned).waitFor();
-      assert.match(await ui.railSays(title.pinned), /^From Browse, Has a question, Favorite, /);
+      assert.match(await ui.railSays(title.pinned), /, From Browse, Has a question, Pinned, /);
       assert.match(await ui.railSays(title.unread), /Not read yet/);
       await ui.railRow(title.unread).click();
       await until(async () => !/Not read/.test(await ui.railSays(title.unread)), "it to be read");

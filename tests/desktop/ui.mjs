@@ -95,9 +95,15 @@ export function screen(run) {
     async railShow(what) {
       await self
         .rail()
-        .getByRole("button", { name: /^Show: / })
+        .getByRole("button", { name: /^Projects/ })
         .click();
-      await page().getByRole("menuitemradio", { name: what, exact: true }).click();
+      const sheet = page().getByRole("dialog", { name: "Filter projects and conversations" });
+      await sheet
+        .getByRole("group", { name: "Show" })
+        .getByRole("button", { name: what, exact: true })
+        .click();
+      await page().keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
     },
     /** Something from the menu of the conversation beside a page. */
     async talkDo(what, then) {
