@@ -41,10 +41,7 @@ export const leaveEarlier = () => {
   );
 };
 
-export function createMessage(at: {
-  page: ReturnType<typeof createPage>;
-  onTrust: () => void;
-}) {
+export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust: () => void }) {
   const building = () => draft().mode === "build";
   /** A build or a research is being started from what was just sent. */
   const [starting, setStarting] = createSignal(false);

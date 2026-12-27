@@ -50,9 +50,7 @@ const asPlace = (kind: Kind): WorkPlace =>
 
 /** What nobody chose: Nagi's copy for what came from outside, or else what the settings say. */
 const usualPlace = (): WorkPlace =>
-  asPlace(
-    draft().attachments.some(fromOutside) ? "copy" : (settings()?.ai?.place ?? AI.place),
-  );
+  asPlace(draft().attachments.some(fromOutside) ? "copy" : (settings()?.ai?.place ?? AI.place));
 
 /** Where the next build works. */
 export function placeNow(): WorkPlace {
@@ -85,6 +83,7 @@ export async function settlePlace(): Promise<void> {
 }
 
 const [branches, setBranches] = createSignal<Branch[]>([]);
+
 export { branches };
 export const branchNow = () => branches().find((b) => b.current)?.name ?? null;
 

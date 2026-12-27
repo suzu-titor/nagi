@@ -51,8 +51,11 @@ const read = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-/** Takes files in, one after the other. What can't be taken is named, and the rest goes on. */
-export async function addFiles(files: readonly File[]): Promise<void> {
+/**
+ * Takes files in, one after the other. What can't be taken is named, and the rest goes on.
+ * Says whether all of them were taken.
+ */
+export async function addFiles(files: readonly File[]): Promise<boolean> {
   const place = currentPlace();
   const refused: string[] = [];
   setComing((n) => n + files.length);
@@ -75,9 +78,9 @@ export async function addFiles(files: readonly File[]): Promise<void> {
       const data = src.slice(src.indexOf(",") + 1);
       const { id, bytes } = await call("upload_keep", { name: title, type, data });
       // Another conversation was opened meanwhile, and this was not meant for it.
-      if (currentPlace() !== place) return;
+      if (currentPlace() !== place) return true;
       if (picture) setShown((now) => new Map(now).set(id, src));
-      if (!addContext({ kind: picture ? "image" : "upload", id, title, type, bytes })) return;
+      if (!addContext({ kind: picture ? "image" : "upload", id, title, type, bytes })) return false;
     } catch (e) {
       refused.push(`${file.name || "The file"} was not added. ${inWords(e)}`);
     } finally {
@@ -85,8 +88,12 @@ export async function addFiles(files: readonly File[]): Promise<void> {
     }
   }
   if (refused.length && currentPlace() === place) setNotice(refused.join(" "));
+  return refused.length === 0;
 }
 
-/** Text too long for the box, as a file. */
-export const addLongText = (text: string) =>
-  addFiles([new File([text], "Pasted text.txt", { type: "text/plain" })]);
+/** Text too long for the box, as a file. It is never lost: at worst it goes along as words. */
+export async function addLongText(text: string): Promise<void> {
+  const title = "Pasted text";
+  if (await addFiles([new File([text], `${title}.txt`, { type: "text/plain" })])) return;
+  addContext({ kind: "note", id: crypto.randomUUID(), title, content: text, sources: [] });
+}

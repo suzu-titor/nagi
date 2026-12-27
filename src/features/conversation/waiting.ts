@@ -2,7 +2,7 @@
  * Messages written while a build works. They wait in the core, which sends them one after the
  * other and keeps them over a restart. Here is only what is shown of them.
  */
-import { createEffect, createSignal, on as when, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, on as when } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { settings } from "../../lib/app-state";
 import type { MessageQueue, WaitingMessage } from "../../lib/commands/build";
@@ -22,6 +22,7 @@ import {
 
 const NONE: MessageQueue = { held: false, messages: [] };
 const [queue, setQueue] = createStore<MessageQueue>(structuredClone(NONE));
+
 export { queue };
 
 /** The message being changed, by id. */

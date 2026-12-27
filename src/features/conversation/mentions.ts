@@ -51,10 +51,24 @@ export function namedIn(text: string, items: readonly Item[]): Span[] {
   return spans.sort((a, b) => a.from - b.from);
 }
 
-/** Without what was named and is not any more. */
-export function stillNamed(text: string, items: readonly Item[]): Item[] {
-  const named = new Set(namedIn(text, items).map((s) => s.key));
-  return items.filter((item) => nameOf(item) === null || named.has(`${item.kind}:${item.id}`));
+/** What is left once the words changed: what was named there and is not any more goes. */
+export function afterEdit(before: string, after: string, items: readonly Item[]): Item[] {
+  const keys = (text: string) => new Set(namedIn(text, items).map((s) => s.key));
+  const [had, has] = [keys(before), keys(after)];
+  return items.filter((i) => !had.has(`${i.kind}:${i.id}`) || has.has(`${i.kind}:${i.id}`));
+}
+
+/** The text in pieces, so that what it names can be shown as such. */
+export function pieces(text: string, items: readonly Item[]): { text: string; named: boolean }[] {
+  const out: { text: string; named: boolean }[] = [];
+  let at = 0;
+  for (const { from, to } of namedIn(text, items)) {
+    if (from > at) out.push({ text: text.slice(at, from), named: false });
+    out.push({ text: text.slice(from, to), named: true });
+    at = to;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), named: false });
+  return out;
 }
 
 /** The core marks a folder with a slash at its end. */

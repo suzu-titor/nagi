@@ -58,15 +58,15 @@ export interface ComposerProps {
   onTrust: () => void;
 }
 
+export interface BuildProps extends ComposerProps {
+  /** Stands on the box, above the text, for questions of the agent. */
+  drawer?: JSX.Element;
+  /** Asked first, for words that answer the question in the drawer. */
+  takesWords?: (text: string) => boolean | Promise<boolean>;
+}
+
 /** Build has a message box of its own. A box stays in the place it was made for. */
-export function Composer(
-  props: ComposerProps & {
-    /** Build only: stands on the box, above the text, for questions of the agent. */
-    drawer?: JSX.Element;
-    /** Build only: asked first, for words that answer the question in the drawer. */
-    takesWords?: (text: string) => boolean | Promise<boolean>;
-  },
-) {
+export function Composer(props: BuildProps) {
   return untrack(() => session.layout) === "build" ? (
     <BuildComposer {...props} />
   ) : (
@@ -189,11 +189,7 @@ function PlainComposer(props: ComposerProps) {
         if (dropped) addContext(dropped);
       }}
     >
-      <MessageNotices
-        blocked={blocked()}
-        stranger={stranger()}
-        onPaste={() => setPasting(true)}
-      />
+      <MessageNotices blocked={blocked()} stranger={stranger()} onPaste={() => setPasting(true)} />
       <Show when={pasting()}>
         <PasteBox
           onDone={() => {

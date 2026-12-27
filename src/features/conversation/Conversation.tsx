@@ -1,13 +1,16 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { session } from "../../lib/app-state";
 import type { Handoff } from "../../lib/commands/handoffs";
 import type { AgentRun, PageSource } from "../../lib/contracts";
 import { HandoffCard } from "../handoff/HandoffCard";
 import { from as handedFrom } from "../handoff/state";
 import { Activity } from "./Activity";
+import { BuildStart } from "./BuildStart";
 import { Composer } from "./Composer";
 import { HelperList } from "./Helpers";
 import { Permissions } from "./Permissions";
 import { shell } from "./page";
+import { Queue } from "./Queue";
 import { RunView } from "./RunView";
 import { useSeen } from "./seen";
 import { conversation, draft, runById, runs, threadId } from "./state";
@@ -43,6 +46,8 @@ const ABOVE_ANSWER = 16;
 /** The open conversation of the place the person is in. */
 export function Conversation(props: ConversationProps) {
   let scroller!: HTMLElement;
+  /** A conversation stays in the place it was drawn for. */
+  const inBuild = untrack(() => session.layout) === "build";
   const [behind, setBehind] = createSignal(false);
   const helpers = () => conversation.open?.helpers ?? [];
   const byHand = () => helpers().filter((h) => h.thread.parentRunId === null);
@@ -131,6 +136,7 @@ export function Conversation(props: ConversationProps) {
   return (
     <section
       class="cv"
+      data-build={inBuild ? "" : undefined}
       data-compact={props.compact ? "" : undefined}
       data-empty={empty() ? "" : undefined}
       aria-label="Conversation"
@@ -154,13 +160,15 @@ export function Conversation(props: ConversationProps) {
       >
         <div class="cv-column" ref={(el) => watcher.observe(el)}>
           <Show when={empty()}>
-            <h2 class="cv-empty">
-              {draft().mode === "build"
-                ? "What should change?"
-                : props.pageId
-                  ? "What do you want to know?"
-                  : "What are you working on?"}
-            </h2>
+            <Show when={!inBuild} fallback={<BuildStart />}>
+              <h2 class="cv-empty">
+                {draft().mode === "build"
+                  ? "What should change?"
+                  : props.pageId
+                    ? "What do you want to know?"
+                    : "What are you working on?"}
+              </h2>
+            </Show>
           </Show>
           <Show when={conversation.open?.broughtFrom}>
             {(from) => (
@@ -198,6 +206,9 @@ export function Conversation(props: ConversationProps) {
               nameOf={nameOf}
               surface={props}
             />
+          </Show>
+          <Show when={inBuild}>
+            <Queue />
           </Show>
         </div>
       </section>

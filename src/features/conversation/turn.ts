@@ -40,8 +40,7 @@ export const isSource = (
 
 /** Marks a note that is what was said in another conversation. */
 export const TALK = "thread:";
-export const isTalk = (item: ContextAttachment) =>
-  item.kind === "note" && item.id.startsWith(TALK);
+export const isTalk = (item: ContextAttachment) => item.kind === "note" && item.id.startsWith(TALK);
 
 export const replyText = (run: AgentRun) =>
   run.transcript
