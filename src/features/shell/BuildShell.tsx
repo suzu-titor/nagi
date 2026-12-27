@@ -22,6 +22,7 @@ import { ScriptsDialog } from "../build/Scripts";
 import { SearchFiles } from "../build/SearchFiles";
 import { EmptySurfacePicker, ToolTabs } from "../build/ToolTabs";
 import {
+  composerKey,
   conversation,
   focusComposer,
   newThread,
@@ -218,10 +219,6 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
 
   // Build-scoped keyboard shortcuts (only active while Build has focus and no web page does).
   onMount(() => {
-    const triggerComposerKey = (action: string) => {
-      window.dispatchEvent(new CustomEvent("nagi:build-key", { detail: { action } }));
-      return true;
-    };
     const visibleThreads = () => rail.threads.filter((t) => !t.settled && !t.archived);
 
     onCleanup(
@@ -309,12 +306,12 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
           queueMicrotask(() => setBranchTick((n) => n + 1));
           return true;
         },
-        buildModel: () => triggerComposerKey("model"),
-        buildEffort: () => triggerComposerKey("effort"),
-        buildEffortLess: () => triggerComposerKey("effort-less"),
-        buildEffortMore: () => triggerComposerKey("effort-more"),
-        buildPermissions: () => triggerComposerKey("permissions"),
-        buildWorkspace: () => triggerComposerKey("workspace"),
+        buildModel: () => composerKey("model"),
+        buildEffort: () => composerKey("effort"),
+        buildEffortLess: () => composerKey("effort-less"),
+        buildEffortMore: () => composerKey("effort-more"),
+        buildPermissions: () => composerKey("permissions"),
+        buildWorkspace: () => composerKey("workspace"),
         buildNextThread: () => {
           const list = visibleThreads();
           if (list.length < 2) return false;

@@ -571,3 +571,25 @@ it("only asks when it is told so, until that is taken off", () => {
   fireEvent.click(button(/^Only asks/));
   expect(state.draft().mode).toBe("build");
 });
+
+it("answers the keys for the model, the effort, the place and what a build may do", async () => {
+  const { composerKey } = await import("./composer-keys");
+  show();
+  state.choose({ provider: "claude", model: "big", effort: null });
+  expect(composerKey("effort-more")).toBe(true);
+  expect(state.chosenEffort()).toBe("high");
+  composerKey("effort-less");
+  expect(state.chosenEffort()).toBe("low");
+  for (const [key, name] of [
+    ["model", "Model"],
+    ["permissions", "Permissions"],
+    ["workspace", "Where it works"],
+  ] as const) {
+    expect(composerKey(key)).toBe(true);
+    const sheet = await screen.findByRole("dialog", { name });
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name })).toBeNull());
+  }
+  state.choose({ provider: "claude", model: "small" });
+  expect(composerKey("effort-more")).toBe(false);
+});
