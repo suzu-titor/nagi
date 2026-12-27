@@ -35,6 +35,7 @@ mod queueing;
 mod restarting;
 mod reviewing;
 mod saving;
+mod server;
 mod sessions;
 mod working;
 

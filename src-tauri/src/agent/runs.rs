@@ -374,13 +374,13 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
         None => req.permission,
     };
     let usual = || core.agents.choices().permission;
-    check_permission(req.provider, permission.unwrap_or_else(usual))?;
     settle_wording(&mut req.message, req.provider);
     let work = core.store.with(|s| {
         require_trusted(s, &req.place.workspace_id)?;
         place::resolve(s, &req)
     })?;
     let isolated = matches!(work, crate::commits::WorkPlace::Copy);
+    if isolated {check_permission(req.provider,permission.unwrap_or_else(usual))?;}
     // Held until the earlier run is marked, so nobody else decides meanwhile.
     let decision = match req.continue_run_id.as_deref() {
         Some(earlier) => Some(core.store.with(|s| {
@@ -536,7 +536,6 @@ fn ready_build<'a>(
     if core.agents.stopping(id) {
         return Err(AppError::Invalid("This was stopped.".into()));
     }
-    check_permission(req.provider, core.agents.permission_of(id))?;
     core.store.with(|s| {
         require_trusted(s, &req.place.workspace_id)?;
         if copy.is_none()
@@ -547,6 +546,7 @@ fn ready_build<'a>(
         {
             *copy = Some(make_copy(s, id, req)?);
         }
+        if copy.is_some(){check_permission(req.provider,core.agents.permission_of(id))?;}
         let (guard, work) = place::Working::begin(s, req, id, copy.as_ref())?;
         core.agents.set_sandbox(id, work.clone());
         let branch = git::branch_name(&req.project_root);
@@ -585,6 +585,7 @@ fn drive_build(
         Provider::Claude => {
             return super::session::claude(core, id, req, &copy.root, isolated, permission)
         }
+        Provider::Codex if !isolated=>return super::codex::run(core,id,req,&copy.root,permission),
         Provider::Codex => {
             command.args(super::CODEX_ARGS);
         }

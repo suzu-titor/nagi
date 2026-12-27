@@ -4,6 +4,7 @@
 //! execute with every tool turned off inside a fresh empty folder. Nagi holds
 //! no provider credentials and never re-runs anything after a restart.
 pub mod approval;
+mod codex;
 pub mod ask;
 pub mod delegate;
 pub mod grok;
@@ -301,7 +302,7 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
                 reason,
                 reading_reason,
                 helpers_reason: delegate::no_helpers(p),
-                asks_edits: p != Provider::Codex,
+                asks_edits: true,
                 efforts: ask::efforts(p, None),
                 models,
             }

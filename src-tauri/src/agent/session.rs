@@ -31,6 +31,7 @@ pub(super) struct Steering {
 }
 #[derive(Clone)]
 pub(super) enum Format {
+    Codex(String,String),
     Claude,
 }
 
@@ -75,6 +76,7 @@ pub(super) fn steer(
     let target = agents.steering(id).ok_or_else(refused)?;
     let frame = match target.format {
         Format::Claude => user(&message),
+        Format::Codex(thread,turn)=>json!({"id":new_id(),"method":"turn/steer","params":{"threadId":thread,"expectedTurnId":turn,"input":super::codex::input(&message)}}),
     };
     target
         .input
@@ -234,6 +236,11 @@ pub(super) struct Session {
     workspace: String,
     stamp: String,
 }
+impl Session{
+    pub fn new(pipe:Pipe,key:String,workspace:&str,native:&str)->Self{
+        Self{pipe,key,workspace:workspace.into(),native:native.into(),bridge:None,stamp:String::new()}
+    }
+}
 #[derive(Default)]
 pub(super) struct Pool(Arc<Mutex<HashMap<String, Session>>>);
 impl Pool {
@@ -246,7 +253,7 @@ impl Pool {
     pub fn forget(&self, id: &str) {
         self.0.lock().unwrap().remove(id);
     }
-    fn take(&self, id: &str, key: &str, native: &str) -> Option<Session> {
+    pub fn take(&self, id: &str, key: &str, native: &str) -> Option<Session> {
         self.0.lock().unwrap().remove(id).filter(|s| {
             s.native == native
                 && s.key == key
@@ -254,7 +261,7 @@ impl Pool {
                 && matches!(s.pipe.output.try_recv(), Err(mpsc::TryRecvError::Empty))
         })
     }
-    fn park(&self, id: String, mut session: Session) {
+    pub fn park(&self, id: String, mut session: Session) {
         let stamp = new_id();
         session.stamp = stamp.clone();
         let mut pool = self.0.lock().unwrap();
