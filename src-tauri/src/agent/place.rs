@@ -149,6 +149,7 @@ impl Drop for Working<'_> {
 impl<'a> Working<'a> {
     pub fn begin(
         store: &Store,
+        agents: &Agents,
         req: &BuildRequest,
         id: &'a str,
         copy: Option<&Sandbox>,
@@ -201,6 +202,11 @@ impl<'a> Working<'a> {
             copy.check_link()?;
         }
         checkpoint::mark_working(&root, id);
+        // Before the checkpoint, so that what it changes is not the agent's work.
+        if setup {
+            let hold = |script| agents.attach(id, script);
+            worktree::run_setup(store, &req.place.workspace_id, &root, hold)?;
+        }
         let kept = checkpoint::before_run(&root, id)?;
         let work = copy
             .cloned()
@@ -214,9 +220,6 @@ impl<'a> Working<'a> {
             "UPDATE agent_runs SET checkpoint=1,branch=?2 WHERE id=?1",
             params![id, branch],
         )?;
-        if setup {
-            worktree::run_setup(store, &req.place.workspace_id, &work.root)?;
-        }
         Ok((guard, work))
     }
 
