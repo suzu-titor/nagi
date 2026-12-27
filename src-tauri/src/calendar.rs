@@ -484,6 +484,7 @@ pub fn calendar_remove(calendars: State<'_, Calendars>, id: String) -> Result<()
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     const TEXT: &str = "BEGIN:VCALENDAR\nX-WR-CALNAME:Tides\nBEGIN:VEVENT\nUID:a\nSUMMARY:High water\nDTSTART;VALUE=DATE:20261227\nEND:VEVENT\nEND:VCALENDAR\n";
     const ADDRESS: &str =
         "https://calendar.google.com/calendar/ical/someone%40example.com/private-0123456789abcdef/basic.ics";
