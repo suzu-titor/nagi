@@ -230,3 +230,32 @@ export function commentsAsAttachments(comments: LineComment[]) {
     text: c.text,
   }));
 }
+
+export interface DiffFindHit {
+  path: string;
+  hunkIndex: number;
+  lineIndex: number;
+  text: string;
+}
+
+/** Case-insensitive search across all parsed diff lines (capped at 500 matches). */
+export function findInDiff(files: readonly DiffFile[], query: string): DiffFindHit[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const hits: DiffFindHit[] = [];
+  for (const file of files) {
+    for (let h = 0; h < file.hunks.length; h += 1) {
+      const hunk = file.hunks[h];
+      if (!hunk) continue;
+      for (let l = 0; l < hunk.lines.length; l += 1) {
+        const line = hunk.lines[l];
+        if (!line) continue;
+        if (line.text.toLowerCase().includes(q)) {
+          hits.push({ path: file.path, hunkIndex: h, lineIndex: l, text: line.text });
+          if (hits.length >= 500) return hits;
+        }
+      }
+    }
+  }
+  return hits;
+}

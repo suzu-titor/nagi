@@ -181,6 +181,14 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
 
   // Notice dev servers printed by terminals or scripts, and clear when a terminal exits.
   onMount(() => {
+    const onOpenLink = (e: Event) => {
+      const url = (e as CustomEvent<{ url?: string }>).detail?.url;
+      if (url && /^https?:\/\//i.test(url)) {
+        openToolTab("browser");
+        openUrl(url);
+      }
+    };
+    window.addEventListener("nagi:build-open-url", onOpenLink);
     const stops = [
       listen("terminal:server", (e) => {
         if (e.workspaceId === workspace()?.id) addDevServer(e.id, e.url);
@@ -190,6 +198,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
       }),
     ];
     onCleanup(() => {
+      window.removeEventListener("nagi:build-open-url", onOpenLink);
       for (const s of stops) void s.then((off) => off());
     });
   });

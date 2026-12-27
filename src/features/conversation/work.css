@@ -73,6 +73,28 @@
   color: var(--ink-2);
   font-size: 12px;
 }
+.wk-limit {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.wk-limit-body {
+  flex: 1;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.wk-limit-countdown {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.wk-limit-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
 .cv[data-build] .cv-mine[data-folded] .cv-mine-text {
   display: -webkit-box;
   overflow: hidden;

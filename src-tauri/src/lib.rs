@@ -287,6 +287,7 @@ pub fn run() {
             research::handoff_list,
             files::file_list,
             files::file_read,
+            files::file_read_image,
             files::file_write,
             files::file_create,
             files::file_rename,

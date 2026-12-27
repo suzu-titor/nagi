@@ -6,6 +6,7 @@ import { Button, Dialog, Icon, IconButton, type IconName, showToast } from "../.
 import type { ConversationProps } from "./Conversation";
 import { briefFrom, toNote } from "./citations";
 import { HandOver, type Helper, HelperList } from "./Helpers";
+import { LimitBanner, parseLimitReset } from "./LimitBanner";
 import { Offer, offered } from "./Offer";
 import { Proposal } from "./Proposal";
 import { Reply } from "./Reply";
@@ -315,18 +316,25 @@ export function RunView(props: {
             </p>
           }
         >
-          <div class="wk-error" role="status" data-state={props.run.state}>
-            <Icon name="alert" size={15} />
-            <span class="wk-error-text">
-              {STATE[props.run.state]}
-              <Show when={props.run.message}>. {props.run.message}</Show>
-            </span>
-            <Show when={!activeRun()}>
-              <Button kind="quiet" onClick={retry}>
-                Retry
-              </Button>
-            </Show>
-          </div>
+          <Show
+            when={parseLimitReset(props.run.message).isLimit}
+            fallback={
+              <div class="wk-error" role="status" data-state={props.run.state}>
+                <Icon name="alert" size={15} />
+                <span class="wk-error-text">
+                  {STATE[props.run.state]}
+                  <Show when={props.run.message}>. {props.run.message}</Show>
+                </span>
+                <Show when={!activeRun()}>
+                  <Button kind="quiet" onClick={retry}>
+                    Retry
+                  </Button>
+                </Show>
+              </div>
+            }
+          >
+            <LimitBanner run={props.run} onRetry={retry} />
+          </Show>
         </Show>
       </Show>
       <Show when={!active() && outcome()}>{(text) => <p class="cv-state">{text()}</p>}</Show>

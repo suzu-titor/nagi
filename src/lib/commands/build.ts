@@ -217,6 +217,8 @@ export interface ProjectScript {
   onWorktree: boolean;
   /** Opened in the Browser tool once it answers. */
   url: string | null;
+  /** True when loaded from the repository's shared `nagi.json`. */
+  shared?: boolean;
 }
 
 export interface BuildCommands {
