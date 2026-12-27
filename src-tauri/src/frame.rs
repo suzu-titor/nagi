@@ -550,6 +550,45 @@ fn cut(app: &AppHandle, id: &str) {
     let _ = (app, hole);
 }
 
+/// Slides a page under the interface, or back over it. Under it, the page goes on and keeps
+/// what it shows, so it is whole again at once. A page that was hidden comes back empty first.
+#[tauri::command(async)]
+pub fn frame_under(app: AppHandle, id: String, under: bool) {
+    #[cfg(windows)]
+    if let (Some(page), Some(window)) = (native_page(&app, &id), window_with(&app, &id)) {
+        // Answers once it is done, because the interface changes its own picture next.
+        let (done, wait) = std::sync::mpsc::channel();
+        let ui = windowing::ui_of(window.label());
+        let _ = page.with_webview(move |platform| {
+            use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
+            let mut host = HWND::default();
+            let mut typed = false;
+            if unsafe { platform.controller().ParentWindow(&mut host) }.is_ok() {
+                if under {
+                    corners::each(&id, |corner| corners::place(corner, HWND_BOTTOM));
+                    corners::place(host, HWND_BOTTOM);
+                    typed = native::has_keyboard(host);
+                } else {
+                    corners::place(host, HWND_TOP);
+                    corners::raise_of(&id);
+                    if let Ok(hwnd) = window.hwnd() {
+                        native::raise(HWND(hwnd.0));
+                    }
+                }
+            }
+            let _ = done.send(typed);
+        });
+        // Nobody types into a page that is out of sight.
+        if wait.recv_timeout(std::time::Duration::from_millis(500)) == Ok(true) {
+            if let Some(ui) = app.get_webview(&ui) {
+                let _ = ui.set_focus();
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (app, id, under);
+}
+
 /// Takes a page's corners away with the page.
 pub(crate) fn drop_corners(app: &AppHandle, id: &str) {
     if !sheets().shown.remove(id) {

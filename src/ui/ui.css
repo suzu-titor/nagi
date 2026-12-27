@@ -248,6 +248,16 @@
   background: var(--focus);
 }
 
+/* A page is changing places with its picture. What floats comes in when that is done. */
+[data-stepping]
+  :is(.ui-menu, .ui-pop, .ui-dialog, .ui-palette, .sh-suggest, .se-ask, .sh-peek, .ap-out):not(
+    [data-quiet]
+  ),
+[data-stepping] :is(.ui-dialog, .ui-palette)::backdrop {
+  opacity: 0 !important;
+  animation: none !important;
+}
+
 /* Everything that floats shares one material */
 .ui-menu,
 .ui-dialog[open],

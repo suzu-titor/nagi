@@ -34,10 +34,18 @@ it("hides the native child for overlays and on unmount", async () => {
     );
     setOverlays(1);
     await waitFor(() => expect(mounted.container.querySelector("img")?.src).toMatch(/^data:image/));
-    expect(call).toHaveBeenLastCalledWith("browser_hide", { id: "page" });
+    // Under the interface, where it goes on. Only a page nobody looks at for long is hidden.
+    await waitFor(() =>
+      expect(call).toHaveBeenLastCalledWith("frame_under", { id: "page", under: true }),
+    );
+    expect(call).not.toHaveBeenCalledWith("browser_hide", { id: "page" });
+    await waitFor(() => expect(document.documentElement.hasAttribute("data-stepping")).toBe(false));
     setOverlays(0);
     await waitFor(() => expect(mounted.container.querySelector("img")).toBeNull());
-    expect(vi.mocked(call).mock.calls.at(-1)?.[0]).toBe("browser_show");
+    expect(vi.mocked(call).mock.calls.slice(-2)).toEqual([
+      ["browser_show", expect.anything()],
+      ["frame_under", { id: "page", under: false }],
+    ]);
   } finally {
     mounted.unmount();
     rect.mockRestore();
@@ -45,6 +53,52 @@ it("hides the native child for overlays and on unmount", async () => {
   }
   await waitFor(() => expect(call).toHaveBeenLastCalledWith("browser_hide", { id: "page" }));
 });
+
+it("lets what floats wait until the page's picture has been painted", async () => {
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 400, 300));
+  const stepping = () => document.documentElement.hasAttribute("data-stepping");
+  vi.mocked(call).mockClear();
+  const mounted = render(() => <BrowserPane tabId="waits" />);
+  try {
+    await waitFor(() => expect(call).toHaveBeenCalledWith("browser_show", expect.anything()));
+    await new Promise((r) => setTimeout(r, 30));
+    setOverlays(1);
+    expect(stepping()).toBe(true);
+    await waitFor(() => expect(mounted.container.querySelector("img")).not.toBeNull());
+    expect(stepping()).toBe(true);
+    expect(call).not.toHaveBeenCalledWith("frame_under", { id: "waits", under: true });
+    await waitFor(() => expect(stepping()).toBe(false));
+    expect(call).toHaveBeenLastCalledWith("frame_under", { id: "waits", under: true });
+  } finally {
+    mounted.unmount();
+    rect.mockRestore();
+    setOverlays(0);
+  }
+});
+
+it("hides a page that has been covered for a while, and draws it before it is back", async () => {
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 400, 300));
+  vi.mocked(call).mockClear();
+  const mounted = render(() => <BrowserPane tabId="rests" />);
+  const said = () => vi.mocked(call).mock.calls.map(([c]) => c);
+  try {
+    await waitFor(() => expect(said()).toContain("browser_show"));
+    setOverlays(1);
+    await waitFor(() => expect(said()).toContain("browser_hide"), { timeout: 6000 });
+    vi.mocked(call).mockClear();
+    setOverlays(0);
+    await waitFor(() => expect(said().at(-1)).toBe("frame_under"));
+    expect(said()).toEqual(["browser_show", "browser_snapshot", "frame_under"]);
+  } finally {
+    mounted.unmount();
+    rect.mockRestore();
+    setOverlays(0);
+  }
+}, 10_000);
 
 it("keeps a page where it is until a closing panel has gone, then moves it once", async () => {
   const box = vi
