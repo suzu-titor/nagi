@@ -50,14 +50,19 @@
 .bc-frame {
   position: relative;
 }
-.bc-box {
+.cv-box.bc-box {
   position: relative;
   padding: 0;
   border-radius: 16px;
 }
-.bc-box:has(textarea:focus-visible) {
-  outline: 1px solid var(--typing);
-  outline-offset: -1px;
+/* The caret says where the keyboard is. The box itself only gets a soft edge. */
+.cv-box.bc-box:has(textarea:focus-visible) {
+  outline: 1px solid var(--line);
+  box-shadow: var(--halo), var(--lift);
+}
+.bc .cv-mark {
+  width: 16px;
+  height: 16px;
 }
 .bc-text {
   display: grid;
@@ -373,6 +378,7 @@
   color: var(--danger);
 }
 .ui-pop:has(> .bc-sheet) {
+  width: min(330px, calc(100vw - 16px));
   padding: 6px;
   border-radius: 14px;
 }
@@ -424,6 +430,7 @@
 .bc-find > input {
   flex: 1;
   min-width: 0;
+  padding: 0;
   border: 0;
   outline: 0;
   background: none;
@@ -431,6 +438,15 @@
 }
 .bc-branches {
   padding-top: 6px;
+}
+.bc-branches .bc-choice > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bc-branches small {
+  flex: none;
 }
 .bc-none {
   margin: 10px;
