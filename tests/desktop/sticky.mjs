@@ -227,7 +227,9 @@ part("sticky", async ({ run, ui, step }) => {
 
     await step("one is deleted and brought back, and one becomes a page", async () => {
       await card("Rename the takes").click({ button: "right" });
-      await ui.menu("Delete note").click();
+      await page()
+        .getByRole("menuitem", { name: /^Delete note/ })
+        .click();
       await until(async () => (await kept()).length === 2, "the note to be gone");
       await ui.button("Undo").click();
       await until(async () => (await kept()).length === 3, "the note to be back");
@@ -243,6 +245,21 @@ part("sticky", async ({ run, ui, step }) => {
         notebookId: null,
       });
       assert.ok(pages.some((p) => p.title === "Rename the takes"));
+    });
+
+    await step("selected words of a page go into a note from its menu", async () => {
+      await ui.layout("Browse").click();
+      tab = await ui.go(web.url);
+      const line = tab.locator("#words");
+      await line.click({ clickCount: 3 });
+      await line.click({ button: "right" });
+      await ui.menu("Add to note").click();
+      await hasCaret();
+      const expected = "Harbour camera\n> Two dozen waves are enough for most ports.";
+      await until(async () => (await paper().inputValue()) === expected, "the words in the note");
+      await until(async () => (await words()).includes(expected), "the note to be kept");
+      assert.match((await kept())[0].sources[0].excerpt, /^Two dozen waves/);
+      await run.shot("words of a page");
       noProblems(run);
     });
   } finally {
