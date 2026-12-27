@@ -9,12 +9,13 @@ import { aside, bringBack, putAside } from "./aside";
 import { takeIn, useGlideDown } from "./box-moves";
 import type { BuildProps } from "./Composer";
 import { ContextList } from "./ContextList";
+import { continueList, indentListLine, markdownPieces } from "./composer-markdown";
 import { HandLine } from "./HandLine";
 import { handing } from "./handing";
 import { MentionMenu } from "./MentionMenu";
 import { MessageNotices, PasteBox } from "./MessageNotices";
 import { ModelPicker } from "./ModelPicker";
-import { afterEdit, namedIn, nameOf, pieces } from "./mentions";
+import { afterEdit, namedIn, nameOf } from "./mentions";
 import { createMessage, inWords } from "./message";
 import { lineKey, PageLine } from "./PageLine";
 import { PermissionPicker } from "./PermissionPicker";
@@ -94,7 +95,8 @@ export function BuildComposer(props: BuildProps) {
     onTrust: () => props.onTrust(),
   });
   const building = () => draft().mode === "build";
-  const written = () => draft().text.trim() !== "";
+  const written = () =>
+    draft().text.trim() !== "" || (building() && draft().attachments.some(isUpload));
   const canSend = () => ready() && uploading() === 0 && !handingOver();
   /** Only what waits in this conversation itself, not what a helper asks. */
   const asked = () =>
@@ -242,11 +244,24 @@ export function BuildComposer(props: BuildProps) {
     const used = (): boolean => {
       if (key === "enter") {
         const withCtrl = settings()?.ai?.sendWith === "ctrl";
-        if (withCtrl ? !ctrl : e.shiftKey && !ctrl) return false;
+        if (withCtrl ? !ctrl : e.shiftKey && !ctrl) {
+          const next = continueList(box.value, box.selectionStart, box.selectionEnd);
+          if (!next) return false;
+          edit(next.text);
+          queueMicrotask(() => box.setSelectionRange(next.caret, next.caret));
+          return true;
+        }
         const [oldest] = queue.messages;
         if (!withCtrl && e.shiftKey) {
           if (oldest) void sendNow(oldest.id);
         } else void submit((withCtrl ? e.shiftKey : ctrl) ? "other" : "usual");
+        return true;
+      }
+      if (key === "tab" && !ctrl && !e.altKey) {
+        const next = indentListLine(box.value, box.selectionStart, box.selectionEnd, e.shiftKey);
+        if (!next) return false;
+        edit(next.text);
+        queueMicrotask(() => box.setSelectionRange(next.caret, next.caret));
         return true;
       }
       if (key === "arrowup" && e.altKey) {
@@ -294,6 +309,7 @@ export function BuildComposer(props: BuildProps) {
       }),
     );
   const hint = () => {
+    if (props.hasQuestion) return "Choose an option above";
     if (asked()) return "Say what to do instead, or answer above";
     if (activeRun()) {
       return following() === "queue" ? "Write what comes next" : "Say something while it works";
@@ -357,8 +373,17 @@ export function BuildComposer(props: BuildProps) {
           />
           <div class="bc-text">
             <div ref={mirror} class="bc-mirror" aria-hidden="true">
-              <For each={pieces(draft().text, draft().attachments)}>
-                {(piece) => <span data-named={piece.named ? "" : undefined}>{piece.text}</span>}
+              <For each={markdownPieces(draft().text, draft().attachments)}>
+                {(piece) => (
+                  <span
+                    data-named={piece.kind === "named" ? "" : undefined}
+                    data-md={
+                      piece.kind !== "plain" && piece.kind !== "named" ? piece.kind : undefined
+                    }
+                  >
+                    {piece.text}
+                  </span>
+                )}
               </For>
             </div>
             <textarea

@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, Show, Switch } from "solid-js";
-import { workspace } from "../../lib/app-state";
+import { settings, workspace } from "../../lib/app-state";
 import type { AgentApproval, AgentItem, AgentRun, ApprovalAnswer } from "../../lib/contracts";
 import { Icon, showToast } from "../../ui";
 import { MarkdownText } from "../markdown";
@@ -280,7 +280,29 @@ function BuildReply(props: {
     if (active()) setChoice(null);
   });
 
-  const hasWork = () => rows().work.length > 0 || active() || pending().length > 0;
+  const verbosity = () => settings()?.ai?.activityLog ?? "all";
+  const visibleWork = createMemo(() => {
+    const mode = verbosity();
+    const list = rows().work;
+    if (mode === "all") return list;
+    if (mode === "none") return [];
+    return list.filter((row) => {
+      if (
+        row.kind === "text" ||
+        row.kind === "tasks" ||
+        row.kind === "plan" ||
+        row.kind === "compacted"
+      ) {
+        return true;
+      }
+      return row.at.some((idx) => {
+        const it = props.run.transcript[idx];
+        return it?.kind === "step" && (it.state === "failed" || it.state === "running");
+      });
+    });
+  });
+
+  const hasWork = () => visibleWork().length > 0 || active() || pending().length > 0;
   const showHead = () =>
     props.run.mode === "build" && (hasWork() || (props.run.startedAt !== null && !active()));
 
@@ -290,7 +312,7 @@ function BuildReply(props: {
     const byRow = new Map<number, AgentApproval[]>();
     const trailing: AgentApproval[] = [];
     if (wait.length === 0) return { byRow, trailing };
-    const work = rows().work;
+    const work = visibleWork();
     for (const q of wait) {
       let match = -1;
       for (let i = work.length - 1; i >= 0; i -= 1) {
@@ -334,15 +356,15 @@ function BuildReply(props: {
         <TurnHead
           run={props.run}
           open={open()}
-          canFold={rows().work.length > 0 || answered().length > 0 || pending().length > 0}
+          canFold={visibleWork().length > 0 || answered().length > 0 || pending().length > 0}
           onToggle={() => setChoice(!open())}
         />
       </Show>
       <Show
-        when={open() && (rows().work.length > 0 || pending().length > 0 || answered().length > 0)}
+        when={open() && (visibleWork().length > 0 || pending().length > 0 || answered().length > 0)}
       >
         <div class="wk-body">
-          <Index each={rows().work}>
+          <Index each={visibleWork()}>
             {(row, idx) => (
               <>
                 <WorkItem
@@ -351,7 +373,7 @@ function BuildReply(props: {
                   under={rows().under}
                   runId={props.run.id}
                   inWork
-                  live={active() && idx === rows().work.length - 1}
+                  live={active() && idx === visibleWork().length - 1}
                   onOpenUrl={props.onOpenUrl}
                   onOpenFile={props.onOpenFile}
                   onOpenDiff={props.onOpenDiff}

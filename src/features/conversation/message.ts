@@ -23,6 +23,7 @@ import {
   whyNot,
 } from "./state";
 import { contextKey, isActive } from "./turn";
+import { isUpload } from "./uploads";
 
 export const inWords = (e: unknown) =>
   e instanceof AppError ? e.message : "That didn't work. Try again.";
@@ -95,12 +96,14 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
     const wish = handing();
     return !wish || (wish.kind === "research" && usesTalk()) ? newRecipient() : undefined;
   };
+  const hasContent = () =>
+    draft().text.trim() !== "" || (building() && draft().attachments.some(isUpload));
   const ready = () =>
     (!!chosenProvider() || handing()?.kind === "build") &&
     !blocked() &&
     !stranger() &&
     !starting() &&
-    draft().text.trim() !== "" &&
+    hasContent() &&
     !sending() &&
     !at.page.sending();
 

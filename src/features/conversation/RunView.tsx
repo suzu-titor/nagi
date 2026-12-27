@@ -20,6 +20,7 @@ import {
   runs,
 } from "./state";
 import { isActive, isSource, replyText } from "./turn";
+import { isUpload, pictureOf } from "./uploads";
 import { files, firstLine, REVIEW, STATE } from "./words";
 
 const FOLD_CHARS = 420;
@@ -87,6 +88,11 @@ export function RunView(props: {
   /** Set when it was still going as it came on screen, so what arrives is shown arriving. */
   const live = isActive(props.run.state);
   const reply = () => replyText(props.run);
+  const uploads = () => props.run.context.filter(isUpload);
+  const uploadNames = () =>
+    uploads()
+      .map((u) => u.title)
+      .join(", ");
   const longMine = () =>
     props.build &&
     (props.run.text.length > FOLD_CHARS || props.run.text.split("\n").length > FOLD_LINES);
@@ -204,9 +210,32 @@ export function RunView(props: {
       data-live={live ? "" : undefined}
     >
       <div class="cv-mine" data-folded={longMine() && !mineOpen() ? "" : undefined}>
-        <p>
-          <span class="cv-mine-text">{props.run.text}</span>
-        </p>
+        <Show when={props.build && uploads().length > 0}>
+          <div class="wk-mine-uploads">
+            <For each={uploads()}>
+              {(item) => (
+                <Show
+                  when={item.kind === "image" && pictureOf(item.id)}
+                  fallback={
+                    <span class="wk-mine-file">
+                      <Icon name="file" size={13} />
+                      <span>{item.title}</span>
+                    </span>
+                  }
+                >
+                  {(src) => (
+                    <img class="wk-mine-img" src={src()} alt={item.title} title={item.title} />
+                  )}
+                </Show>
+              )}
+            </For>
+          </div>
+        </Show>
+        <Show when={props.run.text.trim() || !uploads().length}>
+          <p>
+            <span class="cv-mine-text">{props.run.text || uploadNames()}</span>
+          </p>
+        </Show>
         <div class="cv-mine-acts">
           <Show when={longMine()}>
             <button

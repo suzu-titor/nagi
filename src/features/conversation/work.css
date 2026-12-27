@@ -47,6 +47,32 @@
   background: var(--said);
   font: 400 14px / 20px var(--font-ui);
 }
+.wk-mine-uploads {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 80%;
+  margin-bottom: 6px;
+}
+.wk-mine-img {
+  width: 72px;
+  height: 72px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
+.wk-mine-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--said);
+  color: var(--ink-2);
+  font-size: 12px;
+}
 .cv[data-build] .cv-mine[data-folded] .cv-mine-text {
   display: -webkit-box;
   overflow: hidden;

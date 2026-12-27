@@ -14,12 +14,16 @@ import { call } from "../../lib/ipc";
 import { sidebarSide } from "../../lib/prefs/frame";
 import { Icon, IconButton, showToast, useGlide, useListMotion } from "../../ui";
 import {
+  addContext,
+  addFiles,
   conversation,
   focusComposer,
   modelName,
+  nameOf,
   newThread,
   openThread,
   patchDraft,
+  talkItem,
   threadId,
 } from "../conversation";
 import { ModeSwitch } from "../windows/ModeSwitch";
@@ -90,7 +94,7 @@ interface DragState {
   sourceSection: "pinned" | "active";
   overId: string | null;
   overEdge: "before" | "after";
-  overSection: "pinned" | "active" | "settled" | null;
+  overSection: "pinned" | "active" | "settled" | "composer" | null;
 }
 
 /** Whether `target` is inside an editable field where Ctrl+Z belongs to text editing. */
@@ -543,11 +547,27 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
     const startY = down.clientY;
     let started = false;
 
+    let composerBox: HTMLElement | null = null;
+    const clearComposerDrop = () => {
+      composerBox?.removeAttribute("data-thread-drop");
+      composerBox = null;
+    };
+
     const hitTarget = (
       x: number,
       y: number,
     ): Pick<DragState, "overId" | "overEdge" | "overSection"> => {
       const el = document.elementFromPoint(x, y);
+      const box = el?.closest<HTMLElement>(".bc-box") ?? null;
+      if (box && t.id !== threadId()) {
+        if (composerBox !== box) {
+          clearComposerDrop();
+          composerBox = box;
+          composerBox.setAttribute("data-thread-drop", "");
+        }
+        return { overId: null, overEdge: "before", overSection: "composer" };
+      }
+      clearComposerDrop();
       const settledDrop = el?.closest<HTMLElement>("[data-drop-section='settled']");
       if (settledDrop) return { overId: null, overEdge: "before", overSection: "settled" };
       const pinnedDrop = el?.closest<HTMLElement>("[data-drop-section='pinned']");
@@ -576,6 +596,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
     };
 
     const cleanup = () => {
+      clearComposerDrop();
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", cancel, true);
@@ -598,6 +619,24 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
       // Swallow trailing click so a drag doesn't switch threads.
       const swallow = (ev: Event) => ev.stopPropagation();
       window.addEventListener("click", swallow, { capture: true, once: true });
+
+      if (current.overSection === "composer") {
+        void attempt("Couldn't mention that conversation", async () => {
+          const loaded = await call("thread_open", {
+            threadId: t.id,
+            workspaceId: t.workspaceId,
+          });
+          const item = talkItem(loaded.thread, loaded.runs);
+          const token = nameOf(item);
+          if (!token) return;
+          addContext(item);
+          const nowText = conversation.open?.draft.text ?? conversation.loose.build.text;
+          const sep = nowText && !/\s$/.test(nowText) ? " " : "";
+          patchDraft({ text: `${nowText}${sep}${token} ` });
+          focusComposer();
+        });
+        return;
+      }
 
       if (current.overSection === "settled") {
         void markThread(t, "settle");
@@ -633,9 +672,13 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
   };
 
   const handleFileDrop = (t: ThreadSummary, files: File[]) => {
-    open(t);
-    const noun = files.length === 1 ? (files[0]?.name ?? "1 file") : `${files.length} files`;
-    showToast(`Opened “${t.title}” for ${noun}`);
+    const target = projectById().get(t.workspaceId);
+    if (!target) return;
+    void inProject(target, async () => {
+      await openThread(t.id);
+      await addFiles(files);
+      focusComposer();
+    });
   };
 
   const discardDraftThread = (t: ThreadSummary) => {
@@ -668,7 +711,9 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
           ? "Pin"
           : d.overSection === "settled"
             ? "Settle"
-            : "Unpin";
+            : d.overSection === "composer"
+              ? "Mention"
+              : "Unpin";
       }
       return null;
     };

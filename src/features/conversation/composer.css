@@ -87,17 +87,54 @@
   display: block;
   outline: 0;
   background: none;
+  color: transparent;
+  caret-color: var(--ink);
   resize: none;
+}
+.bc-text > textarea::placeholder {
+  color: var(--ink-3);
+}
+.bc-text > textarea::selection {
+  background: var(--selection);
+  color: transparent;
 }
 .bc-mirror {
   overflow: hidden;
-  color: transparent;
+  color: var(--ink);
   pointer-events: none;
 }
 .bc-mirror > [data-named] {
   border-radius: 4px;
   background: var(--track);
   box-shadow: 0 0 0 2px var(--track);
+}
+/* Live Markdown emphasis without shifting horizontal character widths against the textarea. */
+.bc-mirror > [data-md="heading"],
+.bc-mirror > [data-md="bold"] {
+  text-shadow: 0.35px 0 0 currentcolor;
+}
+.bc-mirror > [data-md="italic"] {
+  font-style: italic;
+}
+.bc-mirror > [data-md="code"] {
+  border-radius: 3px;
+  background: var(--track);
+  box-shadow: 0 0 0 1px var(--track);
+}
+.bc-mirror > [data-md="codeblock"] {
+  background: color-mix(in srgb, var(--track) 55%, transparent);
+  color: var(--ink-2);
+}
+.bc-mirror > [data-md="fence"],
+.bc-mirror > [data-md="marker"] {
+  color: var(--ink-3);
+}
+.bc-mirror > [data-md="quote"] {
+  color: var(--ink-2);
+}
+.cv-box.bc-box[data-thread-drop] {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
 }
 .bc-bar {
   display: flex;

@@ -61,6 +61,8 @@ export interface ComposerProps {
 export interface BuildProps extends ComposerProps {
   /** Stands on the box, above the text, for questions of the agent. */
   drawer?: JSX.Element;
+  /** True while a question drawer is waiting above the box. */
+  hasQuestion?: boolean;
   /** Asked first, for words that answer the question in the drawer. */
   takesWords?: (text: string) => boolean | Promise<boolean>;
 }
