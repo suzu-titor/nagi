@@ -63,23 +63,6 @@ export function afterEdit(before: string, after: string, items: readonly Item[])
   return items.filter((i) => !had.has(`${i.kind}:${i.id}`) || has.has(`${i.kind}:${i.id}`));
 }
 
-/** The text in pieces, so that what it names can be shown as such. */
-export function pieces(
-  text: string,
-  items: readonly Item[],
-  words: readonly string[] = [],
-): { text: string; named: boolean }[] {
-  const out: { text: string; named: boolean }[] = [];
-  let at = 0;
-  for (const { from, to } of namedIn(text, items, words)) {
-    if (from > at) out.push({ text: text.slice(at, from), named: false });
-    out.push({ text: text.slice(from, to), named: true });
-    at = to;
-  }
-  if (at < text.length) out.push({ text: text.slice(at), named: false });
-  return out;
-}
-
 /** The core marks a folder with a slash at its end. */
 export function pathItem(found: string): Extract<Item, { kind: "path" }> {
   const folder = /[/\\]$/.test(found);

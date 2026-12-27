@@ -177,7 +177,20 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
     if let Some((id, version)) = &message.waiting {
         super::queue::claim(&tx, &thread.id, id, *version)?;
     }
-    threads::touch(&tx, &thread, &message.text)?;
+    let title_seed = if !message.text.trim().is_empty() {
+        message.text.as_str()
+    } else {
+        message
+            .context
+            .iter()
+            .find_map(|c| match c {
+                ContextAttachment::Image { title, .. }
+                | ContextAttachment::Upload { title, .. } => Some(title.as_str()),
+                _ => None,
+            })
+            .unwrap_or("")
+    };
+    threads::touch(&tx, &thread, title_seed)?;
     if let Some(decision) = row.continues {
         decision.settle(&tx, "continued", &[])?;
     }

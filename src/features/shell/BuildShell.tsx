@@ -181,6 +181,14 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
 
   // Notice dev servers printed by terminals or scripts, and clear when a terminal exits.
   onMount(() => {
+    const onOpenLink = (e: Event) => {
+      const url = (e as CustomEvent<{ url?: string }>).detail?.url;
+      if (url && /^https?:\/\//i.test(url)) {
+        openToolTab("browser");
+        openUrl(url);
+      }
+    };
+    window.addEventListener("nagi:build-open-url", onOpenLink);
     const stops = [
       listen("terminal:server", (e) => {
         if (e.workspaceId === workspace()?.id) addDevServer(e.id, e.url);
@@ -190,6 +198,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
       }),
     ];
     onCleanup(() => {
+      window.removeEventListener("nagi:build-open-url", onOpenLink);
       for (const s of stops) void s.then((off) => off());
     });
   });
@@ -219,7 +228,15 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
 
   // Build-scoped keyboard shortcuts (only active while Build has focus and no web page does).
   onMount(() => {
-    const visibleThreads = () => rail.threads.filter((t) => !t.settled && !t.archived);
+    const visibleThreads = () => {
+      const byId = new Map(rail.threads.map((t) => [t.id, t]));
+      const rendered = [...document.querySelectorAll<HTMLElement>("#nagi-rail [data-thread]")]
+        .map((el) => el.dataset.thread)
+        .filter((id): id is string => Boolean(id))
+        .map((id) => byId.get(id))
+        .filter((t): t is NonNullable<typeof t> => Boolean(t && !t.settled && !t.archived));
+      return rendered.length > 0 ? rendered : rail.threads.filter((t) => !t.settled && !t.archived);
+    };
 
     onCleanup(
       bindShortcuts({
@@ -454,7 +471,13 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
             value={railW()}
             min={LIMITS.rail[0]}
             max={largestColumn("rail", size().width - gap(), [])}
-            onInput={(v) => patchPanels({ rail: clampSize("rail", v) }, false)}
+            onInput={(v) => {
+              if (v < LIMITS.rail[0] - 56) {
+                patchPanels({ railOpen: false }, true);
+                return;
+              }
+              patchPanels({ rail: clampSize("rail", v) }, false);
+            }}
             onCommit={saveSession}
             onReset={() => patchPanels({ rail: DEFAULTS.rail })}
           />

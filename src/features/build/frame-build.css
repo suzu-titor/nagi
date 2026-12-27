@@ -97,7 +97,8 @@
   gap: 7px;
   min-width: 0;
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 500;
 }
 .bf-crumb-pname {

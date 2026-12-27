@@ -10,6 +10,7 @@ mod codex;
 pub mod delegate;
 pub mod found;
 pub mod grok;
+pub mod groups;
 mod handshake;
 pub mod history;
 pub mod limits;

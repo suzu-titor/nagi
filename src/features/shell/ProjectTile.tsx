@@ -1,6 +1,8 @@
 import { Show } from "solid-js";
 import type { Workspace } from "../../lib/contracts";
+import { Icon, type IconName } from "../../ui";
 import { lookOf } from "./rail";
+import { GROUP_ICON_SET } from "./ThreadGroupDialog";
 
 /** Cloth colours of the notebook covers, so a project looks at home among its things. */
 const DYES = ["sand", "rose", "green", "violet", "amber", "slate", "teal"] as const;
@@ -21,7 +23,20 @@ export function lettersOf(name: string): string {
 }
 
 export function ProjectTile(props: { project: Workspace; small?: boolean }) {
-  const logo = () => lookOf(props.project.id)?.logo;
+  const look = () => lookOf(props.project.id);
+  const logo = () => look()?.logo;
+  const iconSpec = () => look()?.icon ?? null;
+  const iconName = () => {
+    const spec = iconSpec();
+    if (!spec?.startsWith("icon:")) return null;
+    const raw = spec.slice(5);
+    return GROUP_ICON_SET.has(raw) ? (raw as IconName) : null;
+  };
+  const emoji = () => {
+    const spec = iconSpec();
+    if (!spec) return null;
+    return spec.startsWith("emoji:") ? spec.slice(6) : !spec.startsWith("icon:") ? spec : null;
+  };
   return (
     <span
       class="bw-tile"
@@ -29,7 +44,21 @@ export function ProjectTile(props: { project: Workspace; small?: boolean }) {
       style={{ "--dye": `var(--cover-${dyeOf(props.project.id)})` }}
       aria-hidden="true"
     >
-      <Show when={logo()} fallback={lettersOf(props.project.name)}>
+      <Show
+        when={logo()}
+        fallback={
+          <Show
+            when={iconName()}
+            fallback={
+              <Show when={emoji()} fallback={lettersOf(props.project.name)}>
+                {(ch) => <span class="bw-tile-emoji">{ch()}</span>}
+              </Show>
+            }
+          >
+            {(name) => <Icon name={name()} size={props.small ? 10 : 13} />}
+          </Show>
+        }
+      >
         {(src) => <img src={src()} alt="" draggable={false} />}
       </Show>
     </span>

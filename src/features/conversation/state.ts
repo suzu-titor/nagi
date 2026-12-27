@@ -870,7 +870,11 @@ async function sendNow(after: string): Promise<string | null> {
   const using = chosenProvider();
   const next = turn();
   const sent = structuredClone(unwrap(draft()));
-  if (!using || !canUse(using, sent.mode) || !sent.text.trim() || next.problem) {
+  const hasContent =
+    Boolean(sent.text.trim()) ||
+    (sent.mode === "build" &&
+      sent.attachments.some((a) => a.kind === "image" || a.kind === "upload"));
+  if (!using || !canUse(using, sent.mode) || !hasContent || next.problem) {
     return null;
   }
   if (activeRun() || newRecipient()) return null;

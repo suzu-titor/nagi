@@ -485,6 +485,7 @@ export function Conversation(props: ConversationProps) {
               {(w) => <QuestionDrawer runId={w().runId} asked={w().asked} />}
             </Show>
           }
+          hasQuestion={waitingChoices() !== null}
           takesWords={answerInWords}
           compact={props.compact}
           pageId={props.pageId}

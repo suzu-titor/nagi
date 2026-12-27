@@ -1,7 +1,8 @@
 import { open as openFolderPicker } from "@tauri-apps/plugin-dialog";
-import { createEffect, createSignal, For, Show } from "solid-js";
-import type { ProjectDefaults, ProjectPlaceDefault } from "../../lib/commands/threads";
+import { createEffect, createResource, createSignal, For, Show } from "solid-js";
+import type { GithubRepo, ProjectDefaults, ProjectPlaceDefault } from "../../lib/commands/threads";
 import type { Permission, Workspace } from "../../lib/contracts";
+import { call } from "../../lib/ipc";
 import { Button, Dialog, Icon, showToast } from "../../ui";
 import { providers } from "../conversation";
 import { setTrusted } from "./data";
@@ -12,12 +13,17 @@ import {
   lookOf,
   saveProjectDefaults,
   setLogo,
+  setProjectIcon,
   startClone,
 } from "./rail";
+import { GROUP_ICONS } from "./ThreadGroupDialog";
+import { setScriptsOpen } from "./tools";
 
-type AddTab = "choose" | "new" | "clone";
+type AddTab = "choose" | "new" | "clone" | "github";
 
-const CLONE_URL_RE = /^(https:\/\/[^/\s]+\/\S+|ssh:\/\/[^/\s]+\/\S+|[\w.-]+@[\w.-]+:[^/\s]\S*)$/;
+const CLONE_URL_RE =
+  /^(https:\/\/[^/\s]+\/\S+|ssh:\/\/[^/\s]+\/\S+|[\w.-]+@[\w.-]+:[^/\s]\S*|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(\.git)?)$/;
+const PROJECT_EMOJIS = ["🧭", "🌊", "🔧", "📦", "🚀", "⚡", "🌿", "🧪", "📐", "🎯"] as const;
 
 /**
  * Dialog for adding a project: open a local folder, create a brand-new Git
@@ -28,20 +34,55 @@ export function AddProjectDialog(props: {
   open: boolean;
   onClose: () => void;
   onOpenLocal: () => void;
-  onReady: (project: Workspace) => void;
+  onReady: (project: Workspace, firstMessage?: string) => void;
 }) {
   const [tab, setTab] = createSignal<AddTab>("choose");
   const [name, setName] = createSignal("");
   const [parentPath, setParentPath] = createSignal("");
   const [url, setUrl] = createSignal("");
+  const [firstMessage, setFirstMessage] = createSignal("");
+  const [ghFilter, setGhFilter] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+
+  const [ghRepos] = createResource(
+    () => props.open && tab() === "github",
+    async () => {
+      try {
+        return {
+          repos: await call("github_repos", { query: null }),
+          reason: null as string | null,
+        };
+      } catch (e) {
+        return {
+          repos: [] as GithubRepo[],
+          reason:
+            e instanceof Error
+              ? e.message
+              : "GitHub CLI is not signed in. You can still paste an owner/repo or Git URL.",
+        };
+      }
+    },
+  );
+
+  const filteredGh = () => {
+    const list = ghRepos()?.repos ?? [];
+    const q = ghFilter().trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (r) =>
+        r.nameWithOwner.toLowerCase().includes(q) ||
+        (r.description ?? "").toLowerCase().includes(q),
+    );
+  };
 
   createEffect(() => {
     if (!props.open) return;
     setTab("choose");
     setName("");
     setUrl("");
+    setFirstMessage("");
+    setGhFilter("");
     setError(null);
     setBusy(false);
   });
@@ -89,7 +130,7 @@ export function AddProjectDialog(props: {
     const cleanUrl = url().trim();
     const parent = parentPath().trim();
     if (!cleanUrl || !CLONE_URL_RE.test(cleanUrl)) {
-      setError("Enter an HTTPS or SSH Git address (for example https://host/owner/repo).");
+      setError("Enter an HTTPS, SSH, or GitHub owner/repo address.");
       return;
     }
     if (!parent) {
@@ -97,14 +138,20 @@ export function AddProjectDialog(props: {
       return;
     }
     props.onClose();
-    startClone(cleanUrl, parent, name().trim() || undefined, props.onReady);
+    startClone(cleanUrl, parent, name().trim() || undefined, props.onReady, firstMessage());
   };
 
   return (
     <Dialog
       open={props.open}
       title={
-        tab() === "choose" ? "Add project" : tab() === "new" ? "New project" : "Clone repository"
+        tab() === "choose"
+          ? "Add project"
+          : tab() === "new"
+            ? "New project"
+            : tab() === "github"
+              ? "Clone from GitHub"
+              : "Clone repository"
       }
       onClose={props.onClose}
       footer={
@@ -117,7 +164,7 @@ export function AddProjectDialog(props: {
               {busy() ? "Creating…" : "Create project"}
             </Button>
           </Show>
-          <Show when={tab() === "clone"}>
+          <Show when={tab() === "clone" || tab() === "github"}>
             <Button kind="primary" onClick={() => submitClone()}>
               Clone in background
             </Button>
@@ -166,7 +213,21 @@ export function AddProjectDialog(props: {
             <Icon name="link" size={16} />
             <span class="rl-add-copy">
               <strong>Clone from Git URL</strong>
-              <span>Clone an HTTPS or SSH repository in the background</span>
+              <span>Clone an HTTPS, SSH, or owner/repo address in the background</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            class="rl-add-choice"
+            onClick={() => {
+              setError(null);
+              setTab("github");
+            }}
+          >
+            <Icon name="branch" size={16} />
+            <span class="rl-add-copy">
+              <strong>Clone from GitHub</strong>
+              <span>Pick a repository from your signed-in GitHub CLI account</span>
             </span>
           </button>
         </div>
@@ -213,17 +274,64 @@ export function AddProjectDialog(props: {
         </form>
       </Show>
 
-      <Show when={tab() === "clone"}>
+      <Show when={tab() === "clone" || tab() === "github"}>
         <form class="rl-form" onSubmit={submitClone}>
           <p class="rl-form-note">
-            Only HTTPS and SSH addresses are accepted. Nothing from the repository runs until you
-            trust it.
+            Only HTTPS, SSH, and GitHub owner/repo addresses are accepted. Nothing from the
+            repository runs until you trust it.
           </p>
+          <Show when={tab() === "github"}>
+            <label class="rl-field">
+              <span>Your GitHub repositories</span>
+              <input
+                type="text"
+                placeholder="Filter repositories…"
+                value={ghFilter()}
+                onInput={(e) => setGhFilter(e.currentTarget.value)}
+              />
+            </label>
+            <Show
+              when={!ghRepos.loading}
+              fallback={<p class="rl-form-note">Loading repositories…</p>}
+            >
+              <Show
+                when={filteredGh().length > 0}
+                fallback={
+                  <p class="rl-form-note">
+                    {ghRepos()?.reason ?? "No matching repositories. Enter owner/repo below."}
+                  </p>
+                }
+              >
+                <ul class="rl-gh-list" aria-label="GitHub repositories">
+                  <For each={filteredGh()}>
+                    {(repo) => (
+                      <li>
+                        <button
+                          type="button"
+                          class="rl-gh-row"
+                          data-selected={url() === repo.url ? "" : undefined}
+                          onClick={() => {
+                            setUrl(repo.url);
+                            setError(null);
+                          }}
+                        >
+                          <strong>{repo.nameWithOwner}</strong>
+                          <Show when={repo.description}>
+                            {(d) => <span class="rl-gh-desc">{d()}</span>}
+                          </Show>
+                        </button>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </Show>
+            </Show>
+          </Show>
           <label class="rl-field">
             <span>Git address</span>
             <input
               type="text"
-              placeholder="https://github.com/owner/repo.git"
+              placeholder="owner/repo or https://github.com/owner/repo.git"
               value={url()}
               onInput={(e) => {
                 setUrl(e.currentTarget.value);
@@ -255,6 +363,15 @@ export function AddProjectDialog(props: {
               placeholder="Derived from the repository name"
               value={name()}
               onInput={(e) => setName(e.currentTarget.value)}
+            />
+          </label>
+          <label class="rl-field">
+            <span>First message while cloning (optional)</span>
+            <input
+              type="text"
+              placeholder="Start writing what you want to build once it finishes"
+              value={firstMessage()}
+              onInput={(e) => setFirstMessage(e.currentTarget.value)}
             />
           </label>
           <Show when={error()}>
@@ -342,11 +459,60 @@ export function ProjectSettingsDialog(props: { project: Workspace | null; onClos
                   <Button kind="quiet" onClick={() => chooseLogo(proj())}>
                     Choose picture…
                   </Button>
-                  <Show when={look()?.logo}>
-                    <Button kind="quiet" onClick={() => void setLogo(proj(), null)}>
+                  <Show when={look()?.logo || look()?.icon}>
+                    <Button
+                      kind="quiet"
+                      onClick={() => {
+                        if (look()?.logo) void setLogo(proj(), null);
+                        if (look()?.icon) void setProjectIcon(proj(), null);
+                      }}
+                    >
                       Use letters
                     </Button>
                   </Show>
+                </div>
+              </div>
+
+              <div class="rl-field">
+                <span>Icon or emoji</span>
+                <div class="rl-icon-grid">
+                  <For each={GROUP_ICONS.slice(0, 10)}>
+                    {(item) => {
+                      const spec = `icon:${item.id}`;
+                      return (
+                        <button
+                          type="button"
+                          class="rl-icon-pick"
+                          aria-label={item.label}
+                          aria-pressed={look()?.icon === spec && !look()?.logo}
+                          title={item.label}
+                          data-selected={look()?.icon === spec && !look()?.logo ? "" : undefined}
+                          onClick={() => void setProjectIcon(proj(), spec)}
+                        >
+                          <Icon name={item.id} size={14} />
+                        </button>
+                      );
+                    }}
+                  </For>
+                </div>
+                <div class="rl-emoji-row">
+                  <For each={PROJECT_EMOJIS}>
+                    {(emoji) => {
+                      const spec = `emoji:${emoji}`;
+                      return (
+                        <button
+                          type="button"
+                          class="rl-icon-pick"
+                          aria-label={`Emoji ${emoji}`}
+                          aria-pressed={look()?.icon === spec && !look()?.logo}
+                          data-selected={look()?.icon === spec && !look()?.logo ? "" : undefined}
+                          onClick={() => void setProjectIcon(proj(), spec)}
+                        >
+                          {emoji}
+                        </button>
+                      );
+                    }}
+                  </For>
                 </div>
               </div>
 
@@ -407,6 +573,24 @@ export function ProjectSettingsDialog(props: { project: Workspace | null; onClos
                   <option value="auto">Full autopilot</option>
                 </select>
               </label>
+
+              <div class="rl-trust-row">
+                <div>
+                  <strong>Project scripts</strong>
+                  <p class="rl-form-note">
+                    Run dev servers, tests, or worktree setup commands with one click.
+                  </p>
+                </div>
+                <Button
+                  kind="quiet"
+                  onClick={() => {
+                    props.onClose();
+                    setScriptsOpen(true);
+                  }}
+                >
+                  Manage scripts…
+                </Button>
+              </div>
 
               <div class="rl-trust-row">
                 <div>

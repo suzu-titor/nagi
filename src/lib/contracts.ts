@@ -772,6 +772,8 @@ export interface ThreadSummary extends Thread {
   workingStartedAt?: number | null;
   /** First non-empty line of an unsent draft, if any. */
   draftText?: string | null;
+  /** Optional named conversation group. */
+  groupId?: string | null;
   /** Worktree folder path when this conversation works in a dedicated worktree. */
   worktreePath?: string | null;
   /** Linked pull request summary, when known. */
@@ -1040,6 +1042,11 @@ export interface Commands
 
   file_list: [{ workspaceId: string; path: string }, FileEntry[]];
   file_read: [{ workspaceId: string; path: string }, FileContent];
+  /** Reads an allowlisted raster image inside the project as a data URL for preview. */
+  file_read_image: [
+    { workspaceId: string; path: string },
+    { path: string; dataUrl: string; bytes: number },
+  ];
   /** Fails with code "changed_on_disk" when baseHash is stale. */
   file_write: [
     { workspaceId: string; path: string; text: string; baseHash: string | null },

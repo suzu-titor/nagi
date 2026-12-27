@@ -51,7 +51,8 @@ export function ScriptsDialog() {
     setSaving(true);
     setError(null);
     try {
-      const saved = await call("script_save", { workspaceId: id, scripts: items() });
+      const local = items().filter((s) => !s.shared);
+      const saved = await call("script_save", { workspaceId: id, scripts: local });
       setItems(saved);
       setScriptsOpen(false);
       showToast("Saved project scripts.");
@@ -96,6 +97,7 @@ export function ScriptsDialog() {
       <div class="bf-scripts">
         <p class="bf-scripts-note">
           Commands stay ready in the details card and run in the conversation's working folder.
+          Shared scripts can also live in <code>nagi.json</code> at the project root.
         </p>
         <Show when={error()}>
           <p class="bf-inline-err" role="alert">
@@ -113,31 +115,38 @@ export function ScriptsDialog() {
               }
             >
               {(script, index) => (
-                <div class="bf-script-row">
+                <div class="bf-script-row" data-shared={script.shared ? "" : undefined}>
                   <div class="bf-script-top">
                     <input
                       class="ui-field bf-script-name"
                       aria-label="Script name"
                       placeholder="Name, such as Dev server"
+                      readOnly={Boolean(script.shared)}
                       value={script.name}
                       onInput={(e) => patch(index(), { name: e.currentTarget.value })}
                     />
+                    <Show when={script.shared}>
+                      <span class="bf-script-shared">nagi.json</span>
+                    </Show>
                     <IconButton
                       icon="play"
                       label={`Run ${script.name || "script"}`}
                       disabled={!workspace()?.trusted || !script.command.trim()}
                       onClick={() => runNow(script)}
                     />
-                    <IconButton
-                      icon="trash"
-                      label={`Remove ${script.name || "script"}`}
-                      onClick={() => remove(index())}
-                    />
+                    <Show when={!script.shared}>
+                      <IconButton
+                        icon="trash"
+                        label={`Remove ${script.name || "script"}`}
+                        onClick={() => remove(index())}
+                      />
+                    </Show>
                   </div>
                   <input
                     class="ui-field bf-script-cmd"
                     aria-label="Script command"
                     placeholder="Command, such as pnpm dev"
+                    readOnly={Boolean(script.shared)}
                     value={script.command}
                     onInput={(e) => patch(index(), { command: e.currentTarget.value })}
                   />
@@ -146,12 +155,14 @@ export function ScriptsDialog() {
                       class="ui-field bf-script-url"
                       aria-label="Address to open"
                       placeholder="Optional address, such as http://localhost:5173"
+                      readOnly={Boolean(script.shared)}
                       value={script.url ?? ""}
                       onInput={(e) => patch(index(), { url: e.currentTarget.value.trim() || null })}
                     />
                     <label class="bf-script-check">
                       <input
                         type="checkbox"
+                        disabled={Boolean(script.shared)}
                         checked={script.onWorktree}
                         onChange={(e) => patch(index(), { onWorktree: e.currentTarget.checked })}
                       />

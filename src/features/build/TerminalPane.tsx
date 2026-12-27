@@ -176,6 +176,33 @@ function ShellSlot(props: {
     colours();
     term.open(host);
     fit.fit();
+    const URL_RE = /https?:\/\/[^\s"'<>)\]]+/g;
+    term.registerLinkProvider({
+      provideLinks(lineNumber, callback) {
+        const line = term.buffer.active.getLine(lineNumber - 1)?.translateToString(true);
+        if (!line) return callback(undefined);
+        const links: {
+          range: { start: { x: number; y: number }; end: { x: number; y: number } };
+          text: string;
+          activate: (_ev: MouseEvent, text: string) => void;
+        }[] = [];
+        for (const match of line.matchAll(URL_RE)) {
+          const text = match[0].replace(/[.,;:]+$/, "");
+          const start = (match.index ?? 0) + 1;
+          links.push({
+            range: {
+              start: { x: start, y: lineNumber },
+              end: { x: start + text.length - 1, y: lineNumber },
+            },
+            text,
+            activate: (_ev, url) => {
+              window.dispatchEvent(new CustomEvent("nagi:build-open-url", { detail: { url } }));
+            },
+          });
+        }
+        callback(links.length > 0 ? links : undefined);
+      },
+    });
     term.onData((data) => {
       if (id && !again) void call("terminal_write", { id, data }).catch(() => {});
     });
