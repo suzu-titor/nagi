@@ -1,29 +1,52 @@
-import { call } from "../../lib/ipc";
+/** The ways into an incognito window, and what the other windows need to know of one. */
+import { AppError, call } from "../../lib/ipc";
 import { type MenuItem, openMenu, showToast } from "../../ui";
 import { keysOf } from "../shell/shortcuts";
 
-export function newIncognito(url: string | null = null) {
-  void call("incognito_open", { url }).catch(() =>
-    showToast("Couldn’t open an incognito window. Close another window and try again.", {
-      error: true,
-    }),
+/** Opens an incognito window, or a link in the one there is. */
+export function newIncognito(url: string | null = null): void {
+  call("incognito_open", { url }).catch((cause) =>
+    showToast(
+      cause instanceof AppError && cause.code !== "internal"
+        ? cause.message
+        : "Couldn't open an incognito window. Try again.",
+      { error: true },
+    ),
   );
 }
 
-export function incognitoItem(): MenuItem {
-  return {
-    label: "New incognito window",
-    icon: "lock",
-    hint: keysOf("incognito"),
-    onSelect: () => newIncognito(),
-  };
-}
+export const incognitoItem = (): MenuItem => ({
+  label: "New incognito window",
+  icon: "incognito",
+  hint: keysOf("incognito"),
+  onSelect: () => newIncognito(),
+});
 
-export function newTabMenu(e: MouseEvent & { currentTarget: HTMLElement }, open: () => unknown) {
+/** The menu of the button that opens a tab. */
+export function newTabMenu(
+  e: MouseEvent & { currentTarget: HTMLElement },
+  open: () => unknown,
+): void {
   e.preventDefault();
   e.stopPropagation();
   openMenu(e.currentTarget, "New tab", [
     { label: "New tab", icon: "plus", hint: keysOf("newTab"), onSelect: () => void open() },
     incognitoItem(),
   ]);
+}
+
+const BOOKMARKS = "nagi-bookmarks";
+
+/** Tells the other windows that a bookmark was made or removed in an incognito one. */
+export function tellBookmarks(): void {
+  const channel = new BroadcastChannel(BOOKMARKS);
+  channel.postMessage(null);
+  channel.close();
+}
+
+/** Hears of that. */
+export function onBookmarks(changed: () => void): () => void {
+  const channel = new BroadcastChannel(BOOKMARKS);
+  channel.onmessage = changed;
+  return () => channel.close();
 }

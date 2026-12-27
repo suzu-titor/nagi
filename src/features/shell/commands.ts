@@ -67,8 +67,8 @@ const tabCommands: Source = (shell) =>
   }));
 
 const pageCommands: Source = (shell) => [
-  action("incognito", "New incognito window", newIncognito, {
-    icon: "lock",
+  action("incognito", "New incognito window", () => newIncognito(), {
+    icon: "incognito",
     keys: keysOf("incognito"),
   }),
   action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: keysOf("newTab") }),

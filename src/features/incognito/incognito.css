@@ -1,172 +1,136 @@
-.private-window {
+/* An incognito window: the parts of the ordinary one, on a desk that is nearly black. */
+.in {
+  display: flex;
+  flex-direction: column;
   height: 100%;
-  display: grid;
-  grid-template-rows: var(--toolbar) auto auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  background: var(--surface);
-}
-.private-top {
-  grid-area: 1 / 1;
-  display: flex;
-  align-items: center;
-  padding-inline: 16px var(--caption-room);
-  background: var(--surface);
-}
-.private-top span,
-.private-welcome div {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  color: var(--ink-2);
-  font-size: var(--text-s);
-}
-.private-top span {
-  pointer-events: none;
-  font-weight: 550;
-}
-.private-strip {
-  grid-area: 1 / 1;
-  display: flex;
-  min-width: 0;
-  max-width: calc(100% - 144px - var(--caption-room) - 42px);
-  margin-left: 128px;
-  align-items: center;
-  gap: 4px;
-  justify-self: start;
-}
-.private-strip ul {
-  display: flex;
-  min-width: 0;
-  padding: 3px;
-  gap: 3px;
-  overflow: auto;
-  scrollbar-width: none;
-}
-.private-strip li {
-  display: flex;
-  align-items: center;
-  width: 180px;
-  min-width: 100px;
-  height: 32px;
-  padding-inline: 3px;
-  border-radius: var(--radius-s);
-  color: var(--ink-2);
-}
-.private-strip li:hover {
-  background: var(--hover);
-}
-.private-strip li[data-current] {
-  color: var(--ink);
-  background: var(--current);
-}
-.private-strip li button:first-child {
-  text-align: left;
-  padding: 5px 8px;
-  font-size: var(--text-s);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  flex: 1;
-}
-.private-strip li button:focus-visible {
-  outline-offset: -2px;
-}
-.private-tools {
-  grid-row: 2;
-  display: flex;
-  align-items: center;
-  padding: 4px 10px 9px;
-  gap: 2px;
+  padding: 0 var(--desk) var(--desk);
   background: var(--chrome);
 }
-.private-address {
+.in-top {
+  flex: none;
   display: flex;
   align-items: center;
+  gap: 18px;
+  height: var(--toolbar);
+  padding-right: var(--caption-room);
+}
+.in-mark {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-left: 7px;
+  color: var(--ink-2);
+  font-weight: 500;
+  /* The window moves by it, like the empty part of the bar. */
+  pointer-events: none;
+}
+.in .sh-strip {
+  position: static;
+  flex: 1;
+  height: 100%;
+  padding: 0;
+}
+.in .sb-row {
+  width: clamp(110px, calc((100vw - 330px) / var(--tabs, 6)), 200px);
+}
+.in-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-bottom: 6px;
+}
+.in-bar .sh-address {
   flex: 1;
   min-width: 0;
   margin-inline: 6px;
-  padding-inline: 14px 4px;
-  border-radius: var(--radius-field);
-  background: var(--current);
-  height: 34px;
 }
-.private-address:focus-within {
-  box-shadow:
-    inset 0 0 0 1px var(--typing),
-    var(--halo);
+/* Nothing to keep clear of on a new tab. */
+.in-bar .sh-address:has(> .sh-address-lead:last-child) .sh-address-lead {
+  min-width: 10px;
 }
-.private-address input {
-  background: none;
-  border: 0;
-  outline: 0;
-  min-width: 0;
-  flex: 1;
-}
-.private-status {
-  grid-row: 3;
-  color: var(--ink-2);
-  text-align: center;
-  background: var(--chrome);
-  padding: 4px 12px 10px;
-}
-.private-window main {
-  display: flex;
-  grid-row: 4;
-  overflow: auto;
-  padding: clamp(20px, 6vw, 64px);
-}
-.private-welcome {
-  max-width: 460px;
-  margin: auto;
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--ink-2);
-}
-.private-welcome > svg {
+.in-no-agent {
   color: var(--ink-3);
 }
-.private-welcome h1 {
-  margin: 12px 0 22px;
-  font: 450 clamp(30px, 5vw, 42px) / 1.08 var(--font-serif);
-  letter-spacing: -0.03em;
+.in-page {
+  flex: 1;
+  display: grid;
+  min-height: 0;
+}
+
+/* A new tab: what is forgotten and what is not, as a short list to be read once. */
+.in-start {
+  display: grid;
+  align-content: safe center;
+  justify-self: center;
+  width: min(620px, 100%);
+  padding: 32px 28px 9vh;
+  overflow-y: auto;
+}
+.in-start > .ui-icon {
+  color: var(--ink-3);
+}
+.in-start h1 {
+  margin: 14px 0 26px;
+  font: 400 var(--serif-xl) / 1.15 var(--font-serif);
+  letter-spacing: -0.015em;
+}
+.in-start dl {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  font: var(--read);
+}
+.in-start dl > div {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+}
+.in-start dt {
+  color: var(--ink-3);
+}
+.in-start dd {
+  margin: 0;
   color: var(--ink);
 }
-.private-welcome p + p {
-  margin-top: 13px;
+
+@media (max-width: 640px) {
+  .in-top {
+    flex-wrap: wrap;
+    height: auto;
+    padding-right: 0;
+  }
+  .in-mark {
+    height: var(--toolbar);
+  }
+  .in .sh-strip {
+    flex: 1 0 100%;
+    height: 34px;
+    padding-bottom: 4px;
+  }
+  .in .sb-row {
+    width: clamp(110px, calc((100vw - 60px) / var(--tabs, 6)), 200px);
+  }
+  .in-start dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+  }
 }
-.private-welcome div {
-  border-top: 1px solid var(--line);
-  margin-top: 24px;
-  padding-top: 18px;
-  color: var(--ink-3);
+
+/* A page's own fullscreen leaves only that page, up to the edges of the screen. */
+.in[data-page-fullscreen] {
+  padding: 0;
 }
-@media (max-width: 650px) {
-  .private-window {
-    grid-template-rows: var(--toolbar) auto auto auto minmax(0, 1fr);
-  }
-  .private-strip {
-    grid-row: 2;
-    max-width: 100%;
-    margin: 0;
-    padding: 0 6px 4px;
-  }
-  .private-tools {
-    grid-row: 3;
-    padding-inline: 4px;
-    gap: 0;
-  }
-  .private-address {
-    margin-inline: 2px;
-    padding-inline-start: 10px;
-  }
-  .private-status {
-    grid-row: 4;
-  }
-  .private-window main {
-    grid-row: 5;
-  }
-  .private-welcome {
-    font-size: 14px;
-  }
+.in[data-page-fullscreen] :is(.in-top, .in-bar) {
+  display: none;
+}
+:root[data-fullscreen] .in {
+  padding: 0;
+}
+:root[data-fullscreen] .in:not([data-page-fullscreen]) :is(.in-top, .in-bar) {
+  display: none;
+}
+:root[data-fullscreen] .in .sheet {
+  border-radius: 0;
+  box-shadow: none;
 }

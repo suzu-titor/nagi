@@ -18,11 +18,16 @@ function tidy(rows: MenuItem[]): MenuItem[] {
 /** Nagi's own rows come first, named as they are labelled. WebView2's begin in lower case. */
 const isOwn = (item: NativeMenuItem | undefined) => /^\p{Lu}/u.test(item?.name ?? "");
 
-/** A web page's menu: the same rows, in the same order, with a line after Nagi's own. */
-export function pageRows(list: NativeMenuItem[], pick: Pick): MenuItem[] {
+/**
+ * A web page's menu: the same rows, in the same order, with a line after Nagi's own. A link can
+ * also be opened in an incognito window, under the row that opens it in a tab.
+ */
+export function pageRows(list: NativeMenuItem[], pick: Pick, incognito?: () => void): MenuItem[] {
   return tidy(
     list.flatMap((item, i): MenuItem[] => {
       const row = rowOf(item, pick);
+      if (incognito && item.name === "openLinkInNewWindow")
+        return [row, { label: "Open link in incognito window", onSelect: incognito }];
       return isOwn(item) && !isOwn(list[i + 1]) ? [row, "separator"] : [row];
     }),
   );

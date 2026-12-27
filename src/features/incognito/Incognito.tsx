@@ -1,361 +1,229 @@
+/**
+ * The whole interface of an incognito window. It is not the ordinary one with parts left out: it
+ * has no project, no session and no conversation, so there is nothing in it that could be kept.
+ */
 import "./incognito.css";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { createStore } from "solid-js/store";
-import { overlays, setSettings, settings } from "../../lib/app-state";
-import type { PrivateAction, PrivatePage } from "../../lib/commands/windows";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { setSettings } from "../../lib/app-state";
+import type { PrivatePage } from "../../lib/commands/windows";
 import { onFirstPicture } from "../../lib/first-picture";
-import { call, on } from "../../lib/ipc";
-import { keywordSearch, SEARCH } from "../../lib/prefs/search";
+import { call, on as hear } from "../../lib/ipc";
 import { normalizeSettings } from "../../lib/settings";
-import { CommandPalette, Icon, IconButton, MenuHost, openMenu, ToastHost } from "../../ui";
-import { address } from "../browser/tab-actions";
+import {
+  type Command,
+  CommandPalette,
+  Icon,
+  IconButton,
+  MenuHost,
+  type MenuItem,
+  showToast,
+  ToastHost,
+} from "../../ui";
+import { BrowserPane } from "../browser/BrowserPane";
 import { attachContextMenu } from "../context-menu";
 import { CaptionButtons } from "../shell/CaptionButtons";
+import { SiteMark } from "../shell/SiteDialog";
 import { bindShortcuts, keysOf, runCombo } from "../shell/shortcuts";
 import { siteName } from "../shell/sites";
-import { movesWindow, useWindowFrame } from "../shell/window-frame";
+import { movesWindow, pageFullscreen, useWindowFrame } from "../shell/window-frame";
+import { Bar } from "./Bar";
 import { incognitoItem, newIncognito, newTabMenu } from "./open";
+import {
+  active,
+  changed,
+  choose,
+  close,
+  closed,
+  current,
+  doOn,
+  forget,
+  open,
+  pages,
+  reload,
+  reopen,
+  setWindow,
+  step,
+  surface,
+} from "./pages";
+import { NO_ASSISTANT, Start } from "./Start";
+import { useIncognitoTheme } from "./theme";
 
-const assistant = "The assistant is off because it keeps its own conversations.";
+const nameOf = (page: PrivatePage) =>
+  page.url ? (!page.error && page.title) || siteName(page.url) : "New tab";
+const closeWindow = () => void call("frame_action", { action: "close" }).catch(() => {});
 
-function Welcome() {
+function Tab(props: { page: PrivatePage }) {
+  let row!: HTMLLIElement;
+  const chosen = () => active() === props.page.id;
+  createEffect(() => {
+    if (chosen())
+      queueMicrotask(() => row.scrollIntoView?.({ block: "nearest", inline: "nearest" }));
+  });
   return (
-    <article class="private-welcome">
-      <Icon name="calm" size={42} />
-      <h1>Browsing in incognito</h1>
-      <p>
-        Nagi won’t save your history or restore these tabs. Incognito windows share cookies and site
-        data until you close the last one.
-      </p>
-      <p>Bookmarks you make and files you download stay on this computer.</p>
-      <p>Sites you visit, your employer and your network provider can still see your activity.</p>
-      <div>
-        <Icon name="agent" />
-        {assistant}
-      </div>
-    </article>
+    <li ref={row} class="sb-row" data-current={chosen() ? "" : undefined}>
+      <button
+        type="button"
+        class="sb-row-main"
+        aria-current={chosen() ? "page" : undefined}
+        title={nameOf(props.page)}
+        onClick={() => choose(props.page.id)}
+        onAuxClick={(e) => e.button === 1 && close(props.page.id)}
+      >
+        <Show when={!props.page.loading} fallback={<span class="sb-loading" aria-hidden="true" />}>
+          <Show when={props.page.url} fallback={<Icon name="browse" />}>
+            <SiteMark url={props.page.url} title={props.page.title} icon={props.page.icon} />
+          </Show>
+        </Show>
+        <span class="sb-label" dir="auto">
+          {nameOf(props.page)}
+        </span>
+      </button>
+      <IconButton
+        label={`Close ${nameOf(props.page)}`}
+        icon="close"
+        size={14}
+        onClick={() => close(props.page.id)}
+      />
+    </li>
   );
 }
 
 export function Incognito() {
-  document.documentElement.dataset.theme = "dark";
+  useIncognitoTheme();
   useWindowFrame();
   let field!: HTMLInputElement;
-  let pane!: HTMLDivElement;
-  let serial = 0;
-  const closed: string[] = [];
-  const [tabs, setTabs] = createStore<PrivatePage[]>([]);
-  const [active, setActive] = createSignal(0);
-  const current = () => tabs.find((t) => t.id === active());
-  const [editing, setEditing] = createSignal<string | null>(null);
-  const [notice, setNotice] = createSignal("");
   const [palette, setPalette] = createSignal(false);
-  const [saved, setSaved] = createSignal<string[]>([]);
-  let timer: ReturnType<typeof setTimeout>;
-  const say = (message: string) => {
-    clearTimeout(timer);
-    setNotice(message);
-    timer = setTimeout(() => setNotice(""), 4500);
-  };
-  // Keep create, navigate, visibility changes and close in order across native threads.
-  let pending = Promise.resolve();
-  const page = (id: number, action: PrivateAction) => {
-    pending = pending
-      .then(async () => {
-        await call("incognito_page", { id, action });
-      })
-      .catch(() => say("Couldn’t open this private page. Try again or update WebView2."));
-  };
-  const focus = () => {
+  const type = () => {
+    void call("browser_focus_ui").catch(() => {});
     field.focus();
     field.select();
   };
-  const choose = (id: number) => {
-    setEditing(null);
-    setActive(id);
-    if (!current()?.url) {
-      void call("browser_focus_ui").catch(() => {});
-      queueMicrotask(focus);
-    }
-  };
-  const add = (url = "") => {
-    const id = ++serial;
-    page(id, { kind: "create" });
-    setTabs(tabs.length, { id, url, title: "", back: false, forward: false, loading: !!url });
-    choose(id);
-    if (url) page(id, { kind: "navigate", url });
-  };
-  const close = (id: number) => {
-    const at = tabs.findIndex((t) => t.id === id);
-    const tab = tabs[at];
-    if (!tab) return;
-    if (tabs.length === 1) {
-      void call("frame_action", { action: "close" });
-      return;
-    }
-    if (tab.url) {
-      closed.push(tab.url);
-      if (closed.length > 30) closed.shift();
-    }
-    if (id === active()) choose((tabs[at + 1] ?? tabs[at - 1]).id);
-    setTabs(tabs.filter((t) => t.id !== id));
-    page(id, { kind: "close" });
-  };
-  const reopen = () => {
-    const url = closed.pop();
-    if (url) add(url);
-    else say("There are no closed tabs in this window.");
-  };
-  const cycle = (by: number) => {
-    const i = tabs.findIndex((t) => t.id === active());
-    const next = tabs[(i + by + tabs.length) % tabs.length];
-    if (next) choose(next.id);
-  };
-  const go = () => {
-    const text = field.value;
-    try {
-      const url =
-        keywordSearch(settings()?.search ?? SEARCH, text) ??
-        address(text, settings()?.searchUrl ?? "https://duckduckgo.com/?q=%s");
-      if (!url || !current()) return;
-      const id = active();
-      setEditing(null);
-      setTabs((t) => t.id === id, { url, title: "", loading: true });
-      page(id, { kind: "navigate", url });
-      page(id, { kind: "focus" });
-      field.blur();
-    } catch {
-      say("Enter a web address starting with http or https.");
-    }
-  };
-  const bookmark = async () => {
-    const tab = current();
-    if (!tab?.url || saved().includes(tab.url)) return;
-    const { url, title } = tab;
-    try {
-      await call("bookmark_add", { workspaceId: null, url, title: title || siteName(url) });
-      setSaved((old) => [...old, url]);
-      say("Bookmark saved.");
-    } catch {
-      say("Couldn’t save this bookmark. Try again.");
-    }
-  };
-  const visible = createMemo(() => (current()?.url && !overlays() ? active() : 0));
-  createEffect(() => {
-    const id = visible();
-    if (!id) return;
-    const resize = () => {
-      const { x, y, width, height } = pane.getBoundingClientRect();
-      if (width > 0 && height > 0)
-        page(id, { kind: "show", bounds: { x, y, width, height, scale: devicePixelRatio } });
-    };
-    const observer = new ResizeObserver(resize);
-    resize();
-    observer.observe(pane);
-    window.addEventListener("resize", resize);
-    onCleanup(() => {
-      window.removeEventListener("resize", resize);
-      observer.disconnect();
-      page(id, { kind: "hide" });
-    });
-  });
-  const commands = () => [
-    { id: "new", group: "Tabs", label: "New tab", keys: keysOf("newTab"), run: () => add() },
-    {
-      id: "incognito",
-      group: "Window",
-      label: "New incognito window",
-      keys: keysOf("incognito"),
-      run: () => newIncognito(),
-    },
-    {
-      id: "reopen",
-      group: "Tabs",
-      label: "Reopen closed tab",
-      keys: keysOf("reopenTab"),
-      run: reopen,
-    },
+  const onPage = () => !!current()?.url;
+  // An empty tab is there to be typed in.
+  createEffect(on(active, (id) => id && !onPage() && queueMicrotask(type), { defer: true }));
+
+  /** What the menu and the palette have in common. */
+  const tools = () => [
+    { label: "Find in page", keys: keysOf("find"), run: () => doOn(active(), { kind: "find" }) },
+    { label: "Zoom in", keys: keysOf("zoomIn"), run: () => zoom(1) },
+    { label: "Zoom out", keys: keysOf("zoomOut"), run: () => zoom(-1) },
+    { label: "Reset zoom", keys: keysOf("zoomReset"), run: () => zoom(0) },
   ];
-  const menu = (e: MouseEvent & { currentTarget: HTMLElement }) =>
-    openMenu(
-      e.currentTarget,
-      "Incognito",
-      [
-        incognitoItem(),
-        {
-          label: "Reopen closed tab",
-          disabled: !closed.length,
-          hint: keysOf("reopenTab"),
-          onSelect: reopen,
-        },
-        { label: "Search commands", hint: keysOf("palette"), onSelect: () => setPalette(true) },
-        "separator",
-        { label: "Close window", onSelect: () => void call("frame_action", { action: "close" }) },
-      ],
-      "end",
-    );
+  const zoom = (by: -1 | 0 | 1) => doOn(active(), { kind: "zoom", step: by });
+  const menu = (): MenuItem[] => [
+    incognitoItem(),
+    {
+      label: "Reopen closed tab",
+      hint: keysOf("reopenTab"),
+      disabled: !closed().length,
+      onSelect: reopen,
+    },
+    "separator",
+    ...tools().map(({ label, keys, run }) => ({
+      ...{ label, hint: keys, disabled: !onPage(), onSelect: run },
+    })),
+    "separator",
+    { label: "Find a command…", hint: keysOf("palette"), onSelect: () => setPalette(true) },
+    { label: "Close window", onSelect: closeWindow },
+  ];
+  const commands = (): Command[] => [
+    ...pages.map((p) => ({
+      ...{ id: p.id, group: "Tabs", label: nameOf(p), detail: siteName(p.url) },
+      run: () => choose(p.id),
+    })),
+    ...[
+      { label: "New tab", keys: keysOf("newTab"), run: () => open() },
+      { label: "New incognito window", keys: keysOf("incognito"), run: () => newIncognito() },
+      { label: "Reopen closed tab", keys: keysOf("reopenTab"), run: reopen },
+      ...(onPage() ? tools() : []),
+      { label: "Close window", run: closeWindow },
+    ].map((c) => ({ ...c, id: c.label, group: "Actions" })),
+  ];
+
   onMount(() => {
-    onCleanup(attachContextMenu());
+    onCleanup(attachContextMenu((id) => doOn(id, { kind: "focus" })));
+    const region = ({ fromPage }: { fromPage: boolean }) =>
+      fromPage || !onPage() ? type() : doOn(active(), { kind: "focus" });
     onCleanup(
       bindShortcuts({
-        newTab: () => add(),
-        incognito: () => newIncognito(),
-        address: focus,
-        closeTab: () => close(active()),
-        reopenTab: reopen,
-        nextTab: () => cycle(1),
-        previousTab: () => cycle(-1),
+        ...{ newTab: () => open(), incognito: () => newIncognito(), address: type },
+        ...{ closeTab: () => close(), reopenTab: reopen },
+        ...{ nextTab: () => step(1), previousTab: () => step(-1) },
         tabNumber: (n) => {
-          const tab = n === 9 ? tabs.at(-1) : tabs[n - 1];
-          if (tab) choose(tab.id);
+          const page = n === 9 ? pages.at(-1) : pages[n - 1];
+          if (page) choose(page.id);
         },
-        reload: () => {
-          if (current()?.url) page(active(), { kind: "reload" });
-        },
-        back: () => {
-          if (current()?.back) page(active(), { kind: "back" });
-        },
-        forward: () => {
-          if (current()?.forward) page(active(), { kind: "forward" });
-        },
-        ask: () => say(assistant),
-        palette: () => setPalette((v) => !v),
-        nextRegion: ({ fromPage }) => (fromPage ? focus() : page(active(), { kind: "focus" })),
-        previousRegion: ({ fromPage }) => (fromPage ? focus() : page(active(), { kind: "focus" })),
+        reload: () => reload(),
+        back: () => doOn(active(), { kind: "back" }),
+        forward: () => doOn(active(), { kind: "forward" }),
+        find: () => doOn(active(), { kind: "find" }),
+        ...{ zoomIn: () => zoom(1), zoomOut: () => zoom(-1), zoomReset: () => zoom(0) },
+        ask: () => void showToast(NO_ASSISTANT),
+        palette: () => setPalette((shown) => !shown),
+        ...{ nextRegion: region, previousRegion: region },
       }),
     );
-    const listen = on("incognito:page", ({ id, change }) => {
-      if (!tabs.some((t) => t.id === id)) return;
-      if (change.close) close(id);
-      else if (change.popup) {
-        if (id === active()) add(change.popup);
-      } else if (change.combo) {
-        if (id === active()) runCombo(change.combo);
-      } else setTabs((t) => t.id === id, change);
-    });
-    const readSettings = async () => setSettings(normalizeSettings(await call("settings_load")));
-    const prefs = on("settings:changed", () => void readSettings());
+    const read = async () => setSettings(normalizeSettings(await call("settings_load")));
+    const heard = [
+      hear("incognito:page", ({ id, change }) => {
+        const combo = changed(id, change);
+        if (combo) runCombo(combo);
+      }),
+      hear("incognito:open", open),
+      hear("settings:changed", () => void read().catch(() => {})),
+    ];
     onCleanup(() => {
-      clearTimeout(timer);
-      void listen.then((off) => off());
-      void prefs.then((off) => off());
+      for (const one of heard) void one.then((off) => off());
+      forget();
     });
-    void Promise.all([listen, call("incognito_start"), readSettings().catch(() => {})])
-      .then(([, url]) => add(url ?? ""))
-      .catch(() => say("Couldn’t start incognito. Close this window and try again."));
+    // The settings say which engine searches. What waits is asked for once it can be heard of.
+    void Promise.all([...heard, read().catch(() => {})])
+      .then(() => call("incognito_start"))
+      .then((start) => {
+        setWindow(start.window);
+        if (start.open.length) for (const url of start.open) open(url);
+        else open();
+      })
+      .catch(() =>
+        showToast("Incognito could not start. Close this window and open another.", {
+          error: true,
+        }),
+      );
     onFirstPicture(() => void call("app_ready"));
   });
+
   return (
-    <div class="private-window">
-      <header ref={movesWindow} class="private-top">
-        <span>
-          <Icon name="lock" />
+    <div class="in" data-page-fullscreen={pageFullscreen() ? "" : undefined}>
+      <header ref={movesWindow} class="in-top">
+        <span class="in-mark">
+          <Icon name="incognito" />
           Incognito
         </span>
+        <nav ref={movesWindow} aria-label="Tabs" class="sh-strip">
+          <div class="sh-strip-scroll">
+            <ul class="sb-list" aria-label="Tabs" style={{ "--tabs": pages.length }}>
+              <For each={pages}>{(page) => <Tab page={page} />}</For>
+            </ul>
+          </div>
+          <IconButton
+            icon="plus"
+            label="New tab"
+            keys={keysOf("newTab")}
+            onClick={() => open()}
+            onContextMenu={(e) => newTabMenu(e, open)}
+          />
+        </nav>
         <CaptionButtons />
       </header>
-      <nav aria-label="Tabs" class="private-strip">
-        <ul>
-          <For each={tabs}>
-            {(tab) => {
-              let item!: HTMLLIElement;
-              createEffect(() => {
-                if (active() === tab.id)
-                  queueMicrotask(() =>
-                    item.scrollIntoView?.({ block: "nearest", inline: "nearest" }),
-                  );
-              });
-              const title = () => (tab.url ? tab.title || siteName(tab.url) : "New tab");
-              return (
-                <li ref={item} data-current={active() === tab.id ? "" : undefined}>
-                  <button
-                    type="button"
-                    aria-current={active() === tab.id ? "page" : undefined}
-                    title={title()}
-                    onClick={() => choose(tab.id)}
-                    onAuxClick={(e) => {
-                      if (e.button === 1) close(tab.id);
-                    }}
-                  >
-                    {title()}
-                  </button>
-                  <IconButton
-                    label="Close tab"
-                    icon="close"
-                    size={14}
-                    onClick={() => close(tab.id)}
-                  />
-                </li>
-              );
-            }}
-          </For>
-        </ul>
-        <IconButton
-          icon="plus"
-          label="New tab"
-          keys={keysOf("newTab")}
-          onClick={() => add()}
-          onContextMenu={(e) => newTabMenu(e, () => add())}
-        />
-      </nav>
-      <div class="private-tools">
-        <IconButton
-          icon="back"
-          label="Back"
-          disabled={!current()?.back}
-          onClick={() => page(active(), { kind: "back" })}
-        />
-        <IconButton
-          icon="forward"
-          label="Forward"
-          disabled={!current()?.forward}
-          onClick={() => page(active(), { kind: "forward" })}
-        />
-        <IconButton
-          icon={current()?.loading ? "close" : "reload"}
-          label={current()?.loading ? "Stop loading" : "Reload"}
-          disabled={!current()?.url}
-          onClick={() => page(active(), { kind: current()?.loading ? "stop" : "reload" })}
-        />
-        <div class="private-address">
-          <input
-            ref={field}
-            aria-label="Address"
-            placeholder="Search or enter an address"
-            autocomplete="off"
-            spellcheck={false}
-            value={editing() ?? current()?.url ?? ""}
-            onFocus={(e) => e.currentTarget.select()}
-            onInput={(e) => setEditing(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.isComposing) return;
-              if (e.key === "Enter") go();
-              else if (e.key === "Escape") {
-                setEditing(null);
-                field.select();
-              }
-            }}
-          />
-          <Show when={current()?.url}>
-            <IconButton
-              label="Save bookmark"
-              icon="star"
-              filled={saved().includes(current()?.url ?? "")}
-              onClick={() => void bookmark()}
-            />
-          </Show>
-        </div>
-        <IconButton icon="agent" label={assistant} onClick={() => say(assistant)} />
-        <IconButton icon="more" label="More" aria-haspopup="menu" onClick={menu} />
-      </div>
-      <Show when={notice()}>
-        <div role="status" class="private-status">
-          {notice()}
-        </div>
-      </Show>
-      <main ref={pane}>
-        <Show when={!current()?.url}>
-          <Welcome />
+      <Bar
+        field={(el) => {
+          field = el;
+        }}
+        menu={menu}
+      />
+      <main class="sheet in-page">
+        <Show when={onPage()} fallback={<Start />}>
+          <BrowserPane tabId={active()} surface={surface} />
         </Show>
       </main>
       <MenuHost />
@@ -363,7 +231,7 @@ export function Incognito() {
       <CommandPalette
         open={palette()}
         commands={commands()}
-        label="Search commands"
+        label="Find a tab or a command"
         onClose={() => setPalette(false)}
       />
     </div>

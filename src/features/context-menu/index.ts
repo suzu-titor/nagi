@@ -63,18 +63,16 @@ async function inInterface(asked: NativeMenu, spot: Spot | null): Promise<void> 
   openMenu(spot ?? asked, label, rows, "start", closed);
 }
 
-async function onPage(asked: NativeMenu, id: string): Promise<void> {
+async function onPage(
+  asked: NativeMenu,
+  id: string,
+  focusPage?: (id: string) => void,
+): Promise<void> {
   const { pick, answer, closed } = answerer(asked.token);
   const pane = document.querySelector(`.browser-pane[data-page-id="${CSS.escape(id)}"]`);
-  const rows = pageRows(asked.items, pick);
-  const link = asked.link;
-  if (link && /^https?:\/\//i.test(link)) {
-    rows.unshift({
-      label: "Open link in incognito window",
-      icon: "lock",
-      onSelect: () => newIncognito(link),
-    });
-  }
+  // In an incognito window a link opens in it anyway.
+  const link = !focusPage && /^https?:/i.test(asked.link ?? "") ? asked.link : null;
+  const rows = pageRows(asked.items, pick, link ? () => newIncognito(link) : undefined);
   if (!pane || rows.length === 0) return answer();
   if (asked.still) setPageStill({ id, src: asked.still });
   // The keys go to Nagi while its menu is open.
@@ -94,13 +92,17 @@ async function onPage(asked: NativeMenu, id: string): Promise<void> {
     // Once the page is shown again.
     setTimeout(() => {
       if (away || !pane.isConnected || !document.hasFocus()) return;
-      void call(runtime[id] ? "browser_focus" : "apps_focus", { id }).catch(() => {});
+      if (focusPage) focusPage(id);
+      else void call(runtime[id] ? "browser_focus" : "apps_focus", { id }).catch(() => {});
     }, 80);
   });
 }
 
-/** Draws Nagi's menu for every right click that nothing else has taken. */
-export function attachContextMenu(): () => void {
+/**
+ * Draws Nagi's menu for every right click that nothing else has taken. An incognito window says
+ * how its pages get the keyboard back, because they are not among the others.
+ */
+export function attachContextMenu(focusPage?: (id: string) => void): () => void {
   let spot: Spot | null = null;
   // WebView2 reports the click after the document has seen it.
   const seen = (e: MouseEvent) => {
@@ -109,7 +111,7 @@ export function attachContextMenu(): () => void {
   };
   window.addEventListener("contextmenu", seen, true);
   const stop = on("menu:open", (asked) => {
-    void (asked.page ? onPage(asked, asked.page) : inInterface(asked, spot));
+    void (asked.page ? onPage(asked, asked.page, focusPage) : inInterface(asked, spot));
   });
   return () => {
     window.removeEventListener("contextmenu", seen, true);

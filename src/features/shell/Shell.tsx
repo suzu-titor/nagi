@@ -9,7 +9,7 @@ import { findStep, openFind } from "../browser/find";
 import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
-import { newIncognito } from "../incognito/open";
+import { newIncognito, onBookmarks } from "../incognito/open";
 import { preparePages } from "../notebook";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
@@ -117,6 +117,9 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       void attempt("Couldn't load bookmarks", refreshBookmarks);
     }),
   );
+
+  // An incognito window has no project, so it only says that they changed.
+  onCleanup(onBookmarks(() => void refreshBookmarks().catch(() => {})));
 
   // Pages of the notebook can be found from here, also when it was never open.
   createEffect(() => {
