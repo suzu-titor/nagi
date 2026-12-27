@@ -6,13 +6,13 @@ import { Icon, IconButton, type MenuItem, openMenu, showToast } from "../../ui";
 import { conversation, threadId } from "../conversation";
 import {
   branchTick,
-  devServers,
   openToolTab,
   runProjectScript,
   scriptsOpen,
   setScriptsOpen,
 } from "../shell/tools";
 import { BranchMenu } from "./BranchMenu";
+import { DevServers } from "./DevServers";
 import { projectChanged, reviewTick } from "./review-state";
 
 function placeLabel(state: WorkState | null | undefined): string {
@@ -126,7 +126,6 @@ export function DetailsCard(props: { onOpenUrl: (url: string) => void; onTrust: 
   };
 
   const helpers = () => conversation.open?.helpers ?? [];
-  const servers = () => devServers();
   const state = () => workState.latest;
 
   return (
@@ -281,23 +280,8 @@ export function DetailsCard(props: { onOpenUrl: (url: string) => void; onTrust: 
         </div>
       </Show>
 
-      <Show when={servers().length > 0}>
-        <div class="bf-details-group">
-          <div class="bf-details-label">Dev servers</div>
-          <For each={servers()}>
-            {(srv) => (
-              <button
-                type="button"
-                class="bf-details-row bf-details-action"
-                onClick={() => props.onOpenUrl(srv.url)}
-              >
-                <Icon name="globe" size={14} />
-                <span class="bf-details-text">{shortHost(srv.url)}</span>
-                <span class="bf-details-meta">Open</span>
-              </button>
-            )}
-          </For>
-        </div>
+      <Show when={trusted()}>
+        {(w) => <DevServers workspaceId={w().id} onOpenUrl={props.onOpenUrl} />}
       </Show>
 
       <Show when={helpers().length > 0}>

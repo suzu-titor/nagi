@@ -947,3 +947,12 @@
     transition: none;
   }
 }
+
+/* The port is what is looked for, so a long project name gives way. */
+.bf-details-project {
+  flex: 0 1 auto;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -1,7 +1,9 @@
 /** Made-up answers for pointing at a page. The mock page can be clicked. Development only. */
+
 import { emit } from "@tauri-apps/api/event";
 import type { AgentPage } from "../lib/commands/agentpage";
 import type { Picked } from "../lib/commands/pick";
+import type { DevServer } from "../lib/commands/servers";
 import type { Handlers } from "./mock-tools";
 
 let on: { id: string; region: boolean } | null = null;
@@ -69,7 +71,23 @@ function pageOf(threadId: string): AgentPage | null {
   return { ...shown, threadId };
 }
 
+let servers: DevServer[] = [
+  {
+    ...{ port: 5173, url: "http://localhost:5173/", workspaceId: "", project: "Tide tables" },
+    ...{ program: "node", ours: true },
+  },
+  {
+    ...{ port: 8000, url: "http://localhost:8000/", workspaceId: "", project: "Field recorder" },
+    ...{ program: "python", ours: false },
+  },
+];
+
 export const buildP8Handlers: Handlers = {
+  servers_list: () => servers,
+  servers_stop: ({ port }) => {
+    servers = servers.filter((s) => s.port !== port);
+    return null;
+  },
   agent_page_state: ({ threadId }) => pageOf(threadId),
   agent_page: ({ threadId, action }) => {
     const now = pageOf(threadId);

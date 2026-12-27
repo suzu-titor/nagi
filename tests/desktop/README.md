@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,annotate,agent-page,side-chat,siblings}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,annotate,agent-page,side-chat,siblings,dev-servers}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -62,6 +62,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `agent-page.mjs`     | A build's own page: no cookies of the person, sites asked about, its words as data, watched, taken over, given back   | simulated         |
 | `side-chat.mjs`      | A question beside a build at work: a passage, what it knows, a restart, into the next message, deleted                | simulated         |
 | `siblings.mjs`       | One task for two models in worktrees of their own, compared, one kept, the other put away and brought back            | simulated         |
+| `dev-servers.mjs`    | Servers found by port and project, opened in the Browser tool and stopped; one that Nagi did not start is left alone  | no runs           |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                       | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged    | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                | it is the subject |

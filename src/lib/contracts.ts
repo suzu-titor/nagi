@@ -22,6 +22,7 @@ import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
 import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
 import type { PickCommands, PickEvents } from "./commands/pick";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
+import type { ServerCommands } from "./commands/servers";
 import type { SettingsCommands } from "./commands/settings";
 import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
@@ -827,6 +828,7 @@ export interface Commands
     BuildCommands,
     AgentPageCommands,
     BesideCommands,
+    ServerCommands,
     PickCommands,
     DictationCommands,
     StickyCommands {
