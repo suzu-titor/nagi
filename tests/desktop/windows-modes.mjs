@@ -180,6 +180,9 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     const there = inside(page);
     const text = (screen) => screen.noteBody().innerText();
     await there.noteBody().fill("Low water at six.");
+    // In a narrow window the way back is in the sidebar that comes out over it.
+    await app().resize(1000, 700, named("Research"));
+    await page.getByRole("button", { name: "Show sidebar" }).click();
     await page.getByRole("button", { name: /^Bring Research back/ }).click();
     await windows();
     await goes(main(), "Research");
@@ -197,6 +200,8 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
       await windows("Research");
       const page = await other();
       const there = inside(page);
+      // A small screen gives it a narrow window.
+      await app().resize(1280, 800, named("Research"));
       await there.button("Notebook").click();
       await until(async () => (await text(there)) === "Low water at seven.", "the page there");
       await there.noteBody().fill("Low water at eight.");
@@ -217,6 +222,7 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     await pull(main(), mode(main(), "Browse"), free, { hold: 500 });
     await windows("Browse");
     const page = await other();
+    await app().resize(1280, 800, named("Browse"));
     await until(async () => (await titles(page)).length === before.length, "the tabs there");
     assert.deepEqual(await titles(page), before);
     assert.notEqual(await mode(main(), "Browse").getAttribute("aria-checked"), "true");

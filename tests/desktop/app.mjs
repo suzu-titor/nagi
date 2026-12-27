@@ -297,7 +297,7 @@ export async function launch({
       },
       pid: child.pid,
       /** The window's size, in the pixels of an ordinary screen. */
-      resize: (width, height) => windowDo(child.pid, "back", null, [width, height]),
+      resize: (width, height, name) => windowDo(child.pid, "back", null, [width, height], name),
       screenshot: (file, name) => windowDo(child.pid, "shot", file, null, name),
       /** Puts a window somewhere on the screen. Without a name it is the main one. */
       place: (x, y, name) => windowDo(child.pid, "place", null, null, name, [x, y]),
