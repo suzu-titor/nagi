@@ -113,6 +113,17 @@ describe("a request from elsewhere", () => {
     expect(screen.queryByRole("group", { name: "Task a asks" })).toBeNull();
   });
 
+  it("is only heard while the list beside a build shows it, and comes once that is left", async () => {
+    setSession({ layout: "build" });
+    setSession("panels", "build", "railOpen", true);
+    arrive(ask("a"));
+    await waitFor(() => expect(chimed).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    setSession({ layout: "browse" });
+    await card(/A build needs you/);
+  });
+
   it("makes no sound and shows nothing by itself when that is turned off", async () => {
     const now = settings();
     if (now) setSettings({ ...now, ai: { ...now.ai, requests: false, sound: false } });

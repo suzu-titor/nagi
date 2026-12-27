@@ -24,6 +24,19 @@
   box-shadow: none;
 }
 
+/* The apps stand on the same ground, right up to the edge that has no desk around it. */
+.sh[data-layout="build"] .ap-rail {
+  /* It begins exactly at the line under the top bar. */
+  margin: 0;
+  padding-top: 8px;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+.sh[data-layout="build"] .ap-rail[data-side="left"] {
+  border-left: 0;
+  border-right: 1px solid var(--line);
+}
+
 /* Splitters inside Build become crisp 1px hairlines with a wide hit target. */
 .bf .ui-splitter {
   position: relative;
