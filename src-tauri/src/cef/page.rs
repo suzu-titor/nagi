@@ -85,7 +85,15 @@ pub(crate) fn scheme(browser: &cef::Browser, dark: bool) {
 }
 
 pub(super) fn set_dark(w: &Webview, dark: bool) -> Result<()> {
-    view::run(w, move |browser| scheme(browser, dark))
+    view::run(w, move |browser| scheme(browser, dark))?;
+    for (label, page) in w.app_handle().webviews() {
+        if label.starts_with("tab-") || label.starts_with("app-") {
+            let _ = tauri_runtime_cef::WebviewCefExt::with_cef_webview(&page, |page| {
+                view::whiten(&page.browser())
+            });
+        }
+    }
+    Ok(())
 }
 
 fn zoom(browser: &cef::Browser, factor: f64) {
@@ -372,6 +380,7 @@ impl PageClient for Page {
         if web_url(url).is_err() || !self.is_current() {
             return;
         }
+        view::whiten(browser);
         self.course.arrives();
         self.drop_empty_page(browser);
         sound::arrived(browser);

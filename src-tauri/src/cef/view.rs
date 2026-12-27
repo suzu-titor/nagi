@@ -12,8 +12,9 @@ use tauri::Webview;
 use tauri_runtime_cef::{
     allocate_devtools_message_id,
     cef::{
-        parse_json, write_json, Browser, CefString, ImplBrowser, ImplBrowserHost, ImplFrame,
-        ImplPreferenceManager, JsonParserOptions, JsonWriterOptions,
+        browser_view_get_for_browser, parse_json, write_json, Browser, CefString, ImplBrowser,
+        ImplBrowserHost, ImplFrame, ImplPreferenceManager, ImplView, JsonParserOptions,
+        JsonWriterOptions,
     },
     WebviewCefExt,
 };
@@ -138,6 +139,18 @@ pub(crate) fn call(
 pub(crate) fn script(browser: &Browser, js: &str) {
     if let Some(frame) = browser.main_frame() {
         frame.execute_java_script(Some(&CefString::from(js)), None, 0);
+    }
+}
+
+/// Sites count on white where they paint nothing. Chromium leaves a page here see-through, and
+/// beneath it is the colour of Chrome's own dark theme, which each change of theme brings back.
+pub(crate) fn whiten(browser: &Browser) {
+    const WHITE: u32 = 0xffff_ffff;
+    if let Some(view) = browser_view_get_for_browser(Some(&mut browser.clone())) {
+        view.set_background_color(WHITE);
+        if let Some(window) = view.window() {
+            window.set_background_color(WHITE);
+        }
     }
 }
 

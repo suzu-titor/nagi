@@ -20,7 +20,7 @@ pub(crate) use crate::{browser::sound, shield::webview as mist};
 use crate::{prefs::Prefs, store::Store, users::Users};
 use std::{
     ffi::c_void,
-    path::PathBuf,
+    path::{Path, PathBuf},
     ptr::NonNull,
     sync::{Mutex, PoisonError},
 };
@@ -81,7 +81,7 @@ pub(crate) fn users() -> std::io::Result<(Users, PathBuf)> {
 }
 
 /// Whether pages may be drawn by the graphics card. Chromium is only told when it starts.
-fn accelerated(data: &std::path::Path) -> bool {
+fn accelerated(data: &Path) -> bool {
     let file = data.join("nagi.db");
     !file.exists()
         || Store::open(&file).map_or(true, |store| {
@@ -89,8 +89,24 @@ fn accelerated(data: &std::path::Path) -> bool {
         })
 }
 
+/// Programs can register an extension for Chrome with Windows, and Chromium would fetch it for
+/// Nagi too. It reads whether it may before anybody can tell it, so a profile begins with that.
+fn only_chosen_extensions(chromium: &Path) -> std::io::Result<()> {
+    const NONE: &str = r#"{"extensions":{"block_external_extensions":true}}"#;
+    for name in ["Default", "pages", "ui"] {
+        let profile = chromium.join(name);
+        let file = profile.join("Preferences");
+        if !file.exists() {
+            std::fs::create_dir_all(&profile)?;
+            std::fs::write(file, NONE)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn runtime() -> Cef {
     let (users, data) = Users::open(root()).expect("Nagi could not open its folder");
+    only_chosen_extensions(&data.join("chromium")).expect("Nagi could not open its folder");
     let mut cef = Cef::default()
         .root_cache_path(data.join("chromium"))
         // Nagi does not start rather than show a page without the sandbox.

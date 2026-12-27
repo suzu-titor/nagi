@@ -1,0 +1,7 @@
+# For every build of this edition: cargo --config src-cef/build-flags.toml ...
+# CEF's own part is made with the C runtime inside it, and a program can only have one.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[env]
+CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"

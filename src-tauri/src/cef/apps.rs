@@ -144,6 +144,7 @@ impl PageClient for Side {
         if web_url(url).is_err() {
             return;
         }
+        view::whiten(browser);
         self.course.arrives();
         sound::arrived(browser);
         if self.course.is_first() {
