@@ -1,14 +1,18 @@
 //! Compiled filter engine. Decisions stay in this process and take well under a
 //! millisecond once the lists are loaded.
+use super::helpers;
 use adblock::{
     lists::{FilterSet, ParseOptions},
     request::Request,
-    resources::Resource,
+    resources::{PermissionMask, Resource},
     Engine,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashSet;
 
 const BUILTIN: &str = include_str!("builtin.txt");
+const PAGE: &str = include_str!("page.js");
 const RESOURCES: &str = include_str!("resources.json");
 
 /// What to do with one request.
@@ -34,35 +38,85 @@ pub struct ListInfo {
 
 pub struct Compiled {
     engine: Engine,
+    /// What hides a box by its class or id on any site, such as `.ad-banner`.
+    generic: Vec<String>,
+}
+
+/// The rules of one list, and what they may do.
+pub struct List {
+    pub text: String,
+    /// uBlock's own lists may use the strongest helper scripts. Nobody else's may.
+    pub trusted: bool,
+}
+
+impl From<String> for List {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            trusted: false,
+        }
+    }
 }
 
 impl Compiled {
-    pub fn from_lists(lists: &[String]) -> Self {
+    pub fn from_lists(lists: &[List], helpers: Vec<Resource>) -> Self {
         let mut set = FilterSet::new(false);
         set.add_filter_list(BUILTIN.to_owned(), ParseOptions::default());
+        let mut names = Names::default();
+        names.learn(BUILTIN);
         for list in lists {
-            if looks_like_list(list) {
-                set.add_filter_list(list.clone(), ParseOptions::default());
+            if looks_like_list(&list.text) {
+                let text = for_this_browser(&list.text);
+                names.learn(&text);
+                let permissions = if list.trusted {
+                    helpers::TRUSTED
+                } else {
+                    PermissionMask::default()
+                };
+                set.add_filter_list(
+                    text,
+                    ParseOptions {
+                        permissions,
+                        ..ParseOptions::default()
+                    },
+                );
             }
         }
         let mut engine = Engine::new_with_filter_set(set);
-        engine.use_resources(builtin_resources());
-        Self { engine }
+        engine.use_resources(resources(helpers));
+        let mut generic =
+            engine.hidden_class_id_selectors(&names.classes, &names.ids, &HashSet::new());
+        generic.retain(|selector| !names.kept.contains(selector));
+        generic.sort_unstable();
+        generic.dedup();
+        Self { engine, generic }
     }
 
     pub fn builtin() -> Self {
-        Self::from_lists(&[])
+        Self::from_lists(&[], Vec::new())
     }
 
+    /// The general hiding rules, a line each, and then the engine.
     pub fn serialize(&self) -> Vec<u8> {
-        self.engine.serialize()
+        let generic = self.generic.join("\n");
+        let mut bytes = (generic.len() as u64).to_le_bytes().to_vec();
+        bytes.extend_from_slice(generic.as_bytes());
+        bytes.extend(self.engine.serialize());
+        bytes
     }
 
-    pub fn deserialize(bytes: &[u8]) -> Option<Self> {
+    pub fn deserialize(bytes: &[u8], helpers: Vec<Resource>) -> Option<Self> {
+        let (length, rest) = bytes.split_first_chunk::<8>()?;
+        let length = usize::try_from(u64::from_le_bytes(*length)).ok()?;
+        let (generic, rest) = rest.split_at_checked(length)?;
+        let generic = std::str::from_utf8(generic).ok()?;
         let mut engine = Engine::default();
-        engine.deserialize(bytes).ok()?;
-        engine.use_resources(builtin_resources());
-        Some(Self { engine })
+        engine.deserialize(rest).ok()?;
+        engine.use_resources(resources(helpers));
+        Some(Self {
+            engine,
+            generic: generic.lines().map(str::to_owned).collect(),
+        })
     }
 
     /// `main_document` is the page's own top-level document, which is never blocked.
@@ -102,60 +156,174 @@ impl Compiled {
         self.engine.url_cosmetic_resources(url)
     }
 
-    /// Script that runs before the page's own scripts. It talks to nobody.
-    pub fn page_script(&self, url: &str) -> String {
-        let cosmetic = self.cosmetic(url);
-        let selectors: Vec<&str> = cosmetic.hide_selectors.iter().map(String::as_str).collect();
-        // A rule each: one that this browser cannot read would silence all the others.
-        let css: String = selectors
-            .iter()
-            .map(|one| format!("{one}{{display:none!important}}\n"))
-            .collect();
-        let css_json = serde_json::to_string(&css).unwrap_or_else(|_| "\"\"".into());
-        let selectors_json =
-            serde_json::to_string(&cosmetic.hide_selectors).unwrap_or_else(|_| "[]".into());
-        let style_id = uuid::Uuid::new_v4().simple().to_string();
-        let scriptlets = safe_scriptlets(&cosmetic.injected_script);
-        format!(
-            r#"(function(){{
-  var css = {css_json};
-  var hide = {selectors_json};
-  var sid = "{style_id}";
-  var apply = function(){{
-    if (!css) return;
-    var root = document.documentElement;
-    if (!root) return;
-    var s = document.getElementById(sid);
-    if (!s) {{
-      s = document.createElement("style");
-      s.id = sid;
-      (document.head || root).appendChild(s);
-    }}
-    s.textContent = css;
-  }};
-  apply();
-  document.addEventListener("DOMContentLoaded", apply);
-  try {{ {scriptlets} }} catch (e) {{}}
-  var collapse = function(){{
-    if (!hide.length) return;
-    var frames = document.querySelectorAll("iframe");
-    for (var i = 0; i < frames.length; i++) {{
-      var f = frames[i];
-      var matched = false;
-      for (var j = 0; j < hide.length; j++) {{
-        try {{ if (f.matches(hide[j])) {{ matched = true; break; }} }} catch (e) {{}}
-      }}
-      if (matched) {{
-        f.style.setProperty("display", "none", "important");
-        f.style.setProperty("height", "0", "important");
-      }}
-    }}
-  }};
-  document.addEventListener("DOMContentLoaded", collapse);
-  setTimeout(collapse, 800);
-}})();"#
-        )
+    /// The scripts that run before the page's own. They talk to nobody. The helper scripts are
+    /// apart, so that one the browser cannot read takes nothing else with it.
+    pub fn page_scripts(&self, url: &str) -> Vec<String> {
+        self.scripts(url, false)
     }
+
+    /// The same for a frame of another site. The general hiding rules stay out of it.
+    pub fn frame_scripts(&self, url: &str) -> Vec<String> {
+        self.scripts(url, true)
+    }
+
+    fn scripts(&self, url: &str, frame: bool) -> Vec<String> {
+        let Some(host) = url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+        else {
+            return Vec::new();
+        };
+        let cosmetic = self.cosmetic(url);
+        // A rule each: one that this browser cannot read would silence all the others.
+        let mut css = String::new();
+        for one in &cosmetic.hide_selectors {
+            css.push_str(one);
+            css.push_str(HIDE);
+        }
+        let mut steps = Vec::new();
+        for rule in &cosmetic.procedural_actions {
+            let Ok(rule) = serde_json::from_str::<Value>(rule) else {
+                continue;
+            };
+            match as_css(&rule) {
+                Some(line) => css.push_str(&line),
+                None => steps.push(rule),
+            }
+        }
+        if !frame && !cosmetic.generichide {
+            self.hide_everywhere(&mut css, &cosmetic.exceptions);
+        }
+        let mut all = Vec::new();
+        if !css.is_empty() || !steps.is_empty() {
+            let part = json!({ "host": host, "frame": frame, "css": css, "steps": steps });
+            all.push(PAGE.trim_end().replace("__PART__", &part.to_string()));
+        }
+        if !cosmetic.injected_script.is_empty() {
+            let host = json!(host);
+            let here = if frame {
+                format!("self !== top && location.hostname === {host}")
+            } else {
+                format!("location.protocol === \"about:\" || location.hostname === {host}")
+            };
+            all.push(format!(
+                "(function () {{\nif (!({here})) return;\nconst scriptletGlobals = {{}};\n{}\n}})();",
+                cosmetic.injected_script
+            ));
+        }
+        all
+    }
+
+    /// Plain names go in long rules, which the browser reads in a fraction of the time.
+    fn hide_everywhere(&self, css: &mut String, kept: &HashSet<String>) {
+        let mut plain = Vec::with_capacity(self.generic.len());
+        for selector in self.generic.iter().filter(|s| !kept.contains(*s)) {
+            let name = &selector[1..];
+            let starts = |c: char| c.is_ascii_alphabetic() || c == '_';
+            let goes_on = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+            if name.starts_with(starts) && name.chars().all(goes_on) {
+                plain.push(selector.as_str());
+            } else {
+                css.push_str(selector);
+                css.push_str(HIDE);
+            }
+        }
+        for some in plain.chunks(500) {
+            css.push_str(&some.join(","));
+            css.push_str(HIDE);
+        }
+    }
+}
+
+const HIDE: &str = "{display:none!important}\n";
+
+/// A rule with an action that a style sheet can do.
+fn as_css(rule: &Value) -> Option<String> {
+    let [step] = rule["selector"].as_array()?.as_slice() else {
+        return None;
+    };
+    if step["type"] != "css-selector" {
+        return None;
+    }
+    let selector = step["arg"].as_str()?;
+    match rule.get("action") {
+        None | Some(Value::Null) => Some(format!("{selector}{HIDE}")),
+        Some(action) if action["type"] == "style" => {
+            Some(format!("{selector}{{{}}}\n", action["arg"].as_str()?))
+        }
+        Some(_) => None,
+    }
+}
+
+/// The classes and ids that general hiding rules begin with, and the rules that a list takes back.
+#[derive(Default)]
+struct Names {
+    classes: HashSet<String>,
+    ids: HashSet<String>,
+    kept: HashSet<String>,
+}
+
+impl Names {
+    fn learn(&mut self, list: &str) {
+        for line in list.lines() {
+            if let Some(kept) = line.strip_prefix("#@#") {
+                self.kept.insert(kept.trim().to_owned());
+            }
+            let Some(rule) = line.strip_prefix("##") else {
+                continue;
+            };
+            let end = |c: char| !(c.is_alphanumeric() || c == '_' || c == '-');
+            for (mark, names) in [('.', &mut self.classes), ('#', &mut self.ids)] {
+                if let Some(rest) = rule.strip_prefix(mark) {
+                    names.insert(rest.split(end).next().unwrap_or(rest).to_owned());
+                }
+            }
+        }
+    }
+}
+
+/// uBlock's lists have parts for some browsers only, between `!#if` and `!#endif`.
+fn for_this_browser(list: &str) -> String {
+    if !list.contains("!#if") {
+        return list.to_owned();
+    }
+    let holds = |condition: &str| {
+        condition.split("&&").all(|all| {
+            all.split("||").any(|one| {
+                let one = one.trim().trim_matches(['(', ')']).trim();
+                let (not, name) = match one.strip_prefix('!') {
+                    Some(name) => (true, name.trim()),
+                    None => (false, one),
+                };
+                let true_here = [
+                    "true",
+                    "ext_ublock",
+                    "env_chromium",
+                    "env_edge",
+                    "cap_user_stylesheet",
+                ]
+                .contains(&name);
+                true_here != not
+            })
+        })
+    };
+    let mut open: Vec<bool> = Vec::new();
+    let mut out = String::with_capacity(list.len());
+    for line in list.lines() {
+        if let Some(condition) = line.strip_prefix("!#if ") {
+            open.push(holds(condition));
+        } else if line.starts_with("!#else") {
+            if let Some(last) = open.last_mut() {
+                *last = !*last;
+            }
+        } else if line.starts_with("!#endif") {
+            open.pop();
+        } else if open.iter().all(|on| *on) {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 pub fn looks_like_list(text: &str) -> bool {
@@ -176,22 +344,11 @@ pub fn builtin_text() -> &'static str {
     BUILTIN
 }
 
-fn builtin_resources() -> Vec<Resource> {
-    serde_json::from_str(RESOURCES).unwrap_or_default()
-}
-
-fn safe_scriptlets(script: &str) -> String {
-    let lower = script.to_ascii_lowercase();
-    if script.is_empty()
-        || lower.contains("nagi")
-        || script.contains("postMessage")
-        || script.contains("chrome.webview")
-        || script.contains("</")
-    {
-        String::new()
-    } else {
-        script.to_owned()
-    }
+/// Nagi's own few come last: they stand in while the fuller set is not there yet.
+fn resources(helpers: Vec<Resource>) -> Vec<Resource> {
+    let mut all = helpers;
+    all.extend(serde_json::from_str::<Vec<Resource>>(RESOURCES).unwrap_or_default());
+    all
 }
 
 /// Sign-in and payment hosts stay reachable even if a list would block them.
@@ -202,6 +359,10 @@ pub fn stays_open(url: &str) -> bool {
     let Some(host) = parsed.host_str() else {
         return false;
     };
+    // Google's ads and their counting come from the same host as its sign-in checks.
+    if parsed.path().starts_with("/pagead/") {
+        return false;
+    }
     const HOSTS: &[&str] = &[
         "accounts.google.com",
         "accounts.youtube.com",
@@ -252,21 +413,20 @@ fn decode_redirect(redirect: &str) -> Option<(String, Vec<u8>)> {
     Some((mime, body))
 }
 
+/// The numbers are WebView2's COREWEBVIEW2_WEB_RESOURCE_CONTEXT. The page's own document never
+/// comes this far, so a document here is one in a frame.
 pub fn request_type_from_context(kind: u32) -> &'static str {
-    // COREWEBVIEW2_WEB_RESOURCE_CONTEXT values.
     match kind {
-        1 => "document",
+        1 => "subdocument",
         2 => "stylesheet",
         3 => "image",
         4 => "media",
         5 => "font",
         6 => "script",
-        7 => "xmlhttprequest",
-        8 => "xmlhttprequest",
-        9 => "websocket",
-        10 => "other",
-        11 => "ping",
-        14 => "csp",
+        7 | 8 => "xmlhttprequest",
+        11 => "websocket",
+        14 => "ping",
+        15 => "csp_report",
         _ => "other",
     }
 }

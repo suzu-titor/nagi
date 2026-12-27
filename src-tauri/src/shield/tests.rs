@@ -1,14 +1,15 @@
 use super::{
-    engine::{looks_like_list, Compiled, Decision},
+    engine::{looks_like_list, request_type_from_context, Compiled, Decision, List},
     http,
     lists::{self, accept_download},
     load_compiled, rebuild, set_site_off_store, Shield,
 };
 use crate::store::Store;
+use adblock::resources::{MimeType, PermissionMask, Resource, ResourceType};
 use std::{fs, path::PathBuf, time::Instant};
 
 fn engine_with(extra: &str) -> Compiled {
-    Compiled::from_lists(&[extra.to_owned()])
+    Compiled::from_lists(&[extra.to_owned().into()], Vec::new())
 }
 
 #[test]
@@ -193,8 +194,13 @@ fn damaged_lists_are_ignored() {
     assert!(accept_download(b"<html>cut").is_err());
     assert!(accept_download(b"! EasyList\n||ads.exam").is_err());
     assert!(accept_download(&[0xff, 0xfe, 0xfd]).is_err());
-    let engine =
-        Compiled::from_lists(&["<html>not a list</html>".into(), "||ads.example^\n".into()]);
+    let engine = Compiled::from_lists(
+        &[
+            String::from("<html>not a list</html>").into(),
+            String::from("||ads.example^\n").into(),
+        ],
+        Vec::new(),
+    );
     assert_eq!(
         engine.decide(
             "https://ads.example/x",
@@ -230,10 +236,16 @@ fn no_network_still_has_basic_protection() {
 #[test]
 fn a_cut_off_update_does_not_replace_a_good_list() {
     let dir = tempfile::tempdir().unwrap();
-    lists::store_list(dir.path(), "easylist", "! EasyList\n||ads.example^\n").unwrap();
+    lists::store_list(
+        dir.path(),
+        "easylist",
+        "https://easylist.to/x",
+        "! EasyList\n||ads.example^\n",
+    )
+    .unwrap();
     assert!(accept_download(b"! EasyList\n||ads.exam").is_err());
     let previous = "! EasyList\n".to_owned() + &"||ads.example^\n".repeat(80);
-    lists::store_list(dir.path(), "easylist", &previous).unwrap();
+    lists::store_list(dir.path(), "easylist", "https://easylist.to/x", &previous).unwrap();
     assert!(lists::accept_download_against(b"! EasyList\n||x^\n", Some(&previous)).is_err());
     // A body that is HTML, as a captive portal would give, is refused.
     assert!(lists::accept_download(b"<!doctype html><title>Sign in").is_err());
@@ -261,9 +273,10 @@ fn per_site_off_is_stored_by_origin() {
 
 #[test]
 fn serialize_round_trip_keeps_a_rule() {
-    let engine = Compiled::from_lists(&["||ads.example^\n".into()]);
+    let engine = engine_with("||ads.example^\n##.ad-box\n");
     let bytes = engine.serialize();
-    let again = Compiled::deserialize(&bytes).expect("cache loads");
+    let again = Compiled::deserialize(&bytes, Vec::new()).expect("cache loads");
+    assert!(again.page_scripts("https://a.example/")[0].contains(".ad-box"));
     assert_eq!(
         again.decide(
             "https://ads.example/x.js",
@@ -274,7 +287,7 @@ fn serialize_round_trip_keeps_a_rule() {
         ),
         Decision::Block
     );
-    assert!(Compiled::deserialize(b"not an engine").is_none());
+    assert!(Compiled::deserialize(b"not an engine", Vec::new()).is_none());
 }
 
 #[test]
@@ -286,13 +299,13 @@ fn only_official_list_hosts_are_asked() {
 
 #[test]
 fn cosmetic_script_hides_ad_frames_and_names_nobody() {
-    let script = Compiled::builtin().page_script("https://news.example/");
+    let script = Compiled::builtin()
+        .page_scripts("https://news.example/")
+        .concat();
     assert!(script.contains("iframe[src*=\"doubleclick.net\"]") || script.contains("doubleclick"));
     assert!(!script.to_lowercase().contains("nagi"));
     assert!(!script.contains("postMessage"));
     assert!(!script.contains("chrome.webview"));
-    assert!(!script.contains("css-hide"));
-    assert!(!script.contains("clientHeight < 320"));
 }
 
 #[test]
@@ -348,9 +361,111 @@ fn main_document_is_never_blocked_even_on_an_ad_host() {
 #[test]
 fn every_hiding_rule_stands_alone() {
     let script = engine_with("example.org##.promo\nexample.org##.sponsor\n")
-        .page_script("https://example.org/");
+        .page_scripts("https://example.org/")
+        .concat();
     assert!(script.contains(".promo{display:none!important}"));
     assert!(script.contains(".sponsor{display:none!important}"));
+}
+
+#[test]
+fn general_rules_hide_on_every_site_but_the_excepted() {
+    let engine = engine_with(
+        "##.ad-banner\n###sponsor\n##.shop > .promo\n#@#.kept\n##.kept\n\
+         shop.example#@#.ad-banner\n@@||quiet.example^$generichide\n",
+    );
+    let on = |url: &str| engine.page_scripts(url).concat();
+    let news = on("https://news.example/");
+    assert!(
+        news.contains("#sponsor,.ad-banner{display:none!important}"),
+        "{news}"
+    );
+    assert!(news.contains(".shop > .promo{display:none!important}"));
+    assert!(!news.contains(".kept"));
+    let shop = on("https://shop.example/");
+    assert!(shop.contains("#sponsor") && !shop.contains(".ad-banner"));
+    assert!(!on("https://quiet.example/").contains("#sponsor"));
+    // Frames of other sites do without them.
+    assert!(!engine
+        .frame_scripts("https://news.example/")
+        .concat()
+        .contains(".ad-banner"));
+}
+
+#[test]
+fn rules_with_steps_reach_the_page() {
+    let engine = engine_with(
+        "a.example##.row:has-text(Sponsored)\na.example##.gap:style(margin: 0 !important)\n",
+    );
+    let script = engine.page_scripts("https://a.example/").concat();
+    assert!(
+        script.contains(r#"{"arg":"Sponsored","type":"has-text"}"#),
+        "{script}"
+    );
+    assert!(script.contains(".gap{margin: 0 !important}"), "{script}");
+}
+
+#[test]
+fn a_frame_is_stopped_by_the_rules_for_frames() {
+    let engine = engine_with("||ads.example^\n||video.example^$subdocument\n");
+    let kind = request_type_from_context(1);
+    for url in ["https://ads.example/slot", "https://video.example/ad"] {
+        let said = engine.decide(url, "https://news.example/", kind, "GET", false);
+        assert_eq!(said, Decision::Block, "{url}");
+    }
+    let script = engine.decide(
+        "https://video.example/player.js",
+        "https://news.example/",
+        request_type_from_context(6),
+        "GET",
+        false,
+    );
+    assert_eq!(script, Decision::Allow);
+}
+
+#[test]
+fn parts_of_a_list_for_other_browsers_are_left_out() {
+    let engine = engine_with(
+        "!#if env_firefox\n||fox.example^\n!#else\n||chrome.example^\n!#endif\n\
+         !#if !cap_html_filtering && !env_mobile\n||both.example^\n!#endif\n",
+    );
+    let stops = |host: &str| {
+        let url = format!("https://{host}/a.js");
+        engine.decide(&url, "https://news.example/", "script", "GET", false) == Decision::Block
+    };
+    assert!(!stops("fox.example"));
+    assert!(stops("chrome.example"));
+    assert!(stops("both.example"));
+}
+
+#[test]
+fn only_trusted_lists_use_the_strongest_scripts() {
+    let helper = |name: &str, trust: bool| Resource {
+        name: name.into(),
+        aliases: Vec::new(),
+        kind: ResourceType::Mime(MimeType::ApplicationJavascript),
+        content: base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            format!(
+                "function {}(a) {{ return a; }}",
+                name.trim_end_matches(".js")
+            ),
+        ),
+        dependencies: Vec::new(),
+        permission: PermissionMask::from_bits(trust.into()),
+    };
+    let rules = "v.example##+js(plain, x)\nv.example##+js(strong, \"a</b\")\n";
+    let scripts = |trusted: bool| {
+        let list = List {
+            text: rules.into(),
+            trusted,
+        };
+        let helpers = vec![helper("plain.js", false), helper("strong.js", true)];
+        Compiled::from_lists(&[list], helpers)
+            .page_scripts("https://v.example/")
+            .concat()
+    };
+    assert!(scripts(false).contains("plain(\"x\")") && !scripts(false).contains("strong"));
+    assert!(scripts(true).contains("strong("));
 }
 
 /// Asks the real addresses, so it is run by hand:
@@ -378,7 +493,13 @@ fn real_lists_load_and_answer_in_time() {
     ] {
         let at = Instant::now();
         let found = engine.cosmetic(url);
-        let script = engine.page_script(url);
+        let scripts = engine.page_scripts(url);
+        for (i, script) in scripts.iter().enumerate() {
+            let host = url::Url::parse(url).ok();
+            let host = host.as_ref().and_then(|u| u.host_str()).unwrap_or("blank");
+            fs::write(data.join(format!("{host}-{i}.js")), script).unwrap();
+        }
+        let script = scripts.concat();
         println!(
             "{url}: {:?}, {} selectors, script {} bytes, scriptlets {}, generic {}",
             at.elapsed(),

@@ -1,9 +1,10 @@
 //! Filter lists: a small MIT list that ships with Nagi, and fuller lists fetched
-//! at run time from their official addresses. GPL lists are never stored in the
+//! at run time from their official addresses. uBlock's are its published copies, where the
+//! parts that its sources only point to are already in place. GPL lists are never stored in the
 //! repository or the program.
 use super::{
-    engine::{looks_like_list, ListInfo},
-    http,
+    engine::{looks_like_list, List, ListInfo},
+    helpers, http,
 };
 use crate::{
     error::{AppError, Result},
@@ -47,31 +48,31 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         id: "ublock-filters",
         title: "uBlock filters",
-        url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+        url: "https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
         licence: "GPL-3.0",
     },
     CatalogEntry {
         id: "ublock-privacy",
         title: "uBlock filters – Privacy",
-        url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt",
+        url: "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
         licence: "GPL-3.0",
     },
     CatalogEntry {
         id: "ublock-badware",
         title: "uBlock filters – Badware risks",
-        url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt",
+        url: "https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
         licence: "GPL-3.0",
     },
     CatalogEntry {
         id: "ublock-unbreak",
         title: "uBlock filters – Unbreak",
-        url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt",
+        url: "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt",
         licence: "GPL-3.0",
     },
     CatalogEntry {
         id: "ublock-quick-fixes",
         title: "uBlock filters – Quick fixes",
-        url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
+        url: "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt",
         licence: "GPL-3.0",
     },
     CatalogEntry {
@@ -86,6 +87,9 @@ pub const CATALOG: &[CatalogEntry] = &[
 struct SavedMeta {
     fetched_at: i64,
     bytes: usize,
+    /// Where it came from. A list that has moved is fetched again.
+    #[serde(default)]
+    url: String,
 }
 
 pub fn shield_dir(data: &Path) -> PathBuf {
@@ -97,7 +101,7 @@ pub fn lists_dir(data: &Path) -> PathBuf {
 }
 
 pub fn engine_path(data: &Path) -> PathBuf {
-    shield_dir(data).join("engine.bin")
+    shield_dir(data).join("engine-2.bin")
 }
 
 pub fn custom_path(data: &Path) -> PathBuf {
@@ -157,6 +161,7 @@ pub fn load_cached(data: &Path) -> Vec<(CatalogEntry, String, SavedMetaPublic)> 
             .unwrap_or(SavedMeta {
                 fetched_at: 0,
                 bytes: text.len(),
+                url: String::new(),
             });
         out.push((
             *entry,
@@ -211,17 +216,36 @@ pub fn info(data: &Path) -> Vec<ListInfo> {
             shipped: false,
         });
     }
+    let kept = fs::metadata(helpers::path(data)).ok();
+    rows.push(ListInfo {
+        id: "ublock-helpers".into(),
+        title: format!("uBlock Origin’s helper scripts {}", helpers::VERSION),
+        source: helpers::URL.into(),
+        licence: "GPL-3.0".into(),
+        fetched_at: kept
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|d| i64::try_from(d.as_millis()).ok()),
+        bytes: kept.map_or(0, |m| usize::try_from(m.len()).unwrap_or(0)),
+        shipped: false,
+    });
     rows
 }
 
-fn stale(data: &Path, id: &str) -> bool {
+fn saved_from(data: &Path, id: &str) -> Option<String> {
+    let raw = read_capped(&meta_path(data, id))?;
+    Some(serde_json::from_str::<SavedMeta>(&raw).ok()?.url)
+}
+
+fn stale(data: &Path, id: &str, url: &str) -> bool {
     let Some(raw) = read_capped(&meta_path(data, id)) else {
         return true;
     };
     let Ok(meta) = serde_json::from_str::<SavedMeta>(&raw) else {
         return true;
     };
-    now_ms().saturating_sub(meta.fetched_at) > UPDATE_AFTER_MS
+    meta.url != url || now_ms().saturating_sub(meta.fetched_at) > UPDATE_AFTER_MS
 }
 
 /// Writes a fetched list only if it looks whole. A cut-off or HTML page is refused.
@@ -252,12 +276,13 @@ pub fn accept_download_against(bytes: &[u8], previous: Option<&str>) -> Result<S
     Ok(text)
 }
 
-pub fn store_list(data: &Path, id: &str, text: &str) -> Result<()> {
+pub fn store_list(data: &Path, id: &str, url: &str, text: &str) -> Result<()> {
     fs::create_dir_all(lists_dir(data))?;
     write_atomic(&text_path(data, id), text.as_bytes())?;
     let meta = SavedMeta {
         fetched_at: now_ms(),
         bytes: text.len(),
+        url: url.to_owned(),
     };
     write_atomic(
         &meta_path(data, id),
@@ -278,10 +303,12 @@ pub fn update(data: &Path, force: bool, wanted: impl Fn() -> bool) -> Result<usi
         if !wanted() {
             break;
         }
-        if !force && !stale(data, entry.id) && text_path(data, entry.id).exists() {
+        if !force && !stale(data, entry.id, entry.url) && text_path(data, entry.id).exists() {
             continue;
         }
-        let previous = read_capped(&text_path(data, entry.id));
+        // A copy from somewhere else says nothing about how long this one should be.
+        let previous = read_capped(&text_path(data, entry.id))
+            .filter(|_| saved_from(data, entry.id).as_deref() == Some(entry.url));
         match http::get_url(entry.url).and_then(|bytes| {
             if previous.is_some() {
                 accept_download_against(&bytes, previous.as_deref())
@@ -290,9 +317,16 @@ pub fn update(data: &Path, force: bool, wanted: impl Fn() -> bool) -> Result<usi
             }
         }) {
             Ok(text) => {
-                store_list(data, entry.id, &text)?;
+                store_list(data, entry.id, entry.url, &text)?;
                 fetched += 1;
             }
+            Err(e) => last_error = Some(e),
+        }
+    }
+    if wanted() {
+        match helpers::fetch(data) {
+            Ok(true) => fetched += 1,
+            Ok(false) => {}
             Err(e) => last_error = Some(e),
         }
     }
@@ -304,11 +338,17 @@ pub fn update(data: &Path, force: bool, wanted: impl Fn() -> bool) -> Result<usi
     Ok(fetched)
 }
 
-pub fn texts_for_engine(data: &Path) -> Vec<String> {
-    let mut lists: Vec<String> = load_cached(data).into_iter().map(|(_, t, _)| t).collect();
+pub fn texts_for_engine(data: &Path) -> Vec<List> {
+    let mut lists: Vec<List> = load_cached(data)
+        .into_iter()
+        .map(|(entry, text, _)| List {
+            text,
+            trusted: entry.id.starts_with("ublock-"),
+        })
+        .collect();
     let custom = load_custom(data);
     if looks_like_list(&custom) {
-        lists.push(custom);
+        lists.push(custom.into());
     }
     lists
 }

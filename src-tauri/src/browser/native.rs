@@ -1151,12 +1151,17 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     };
                     let mut user = BOOL::default();
                     a.IsUserInitiated(&mut user)?;
-                    let page_origin = sender
-                        .and_then(|s| {
-                            let mut src = PWSTR::null();
-                            s.Source(&mut src).ok().map(|()| take_pwstr(src))
-                        })
-                        .and_then(|s| crate::site::normalize_origin(&s).ok());
+                    let page = sender.and_then(|s| {
+                        let mut src = PWSTR::null();
+                        s.Source(&mut src).ok().map(|()| take_pwstr(src))
+                    });
+                    if let Some(page) = &page {
+                        let shield = handle.state::<crate::shield::Shield>();
+                        if shield.stops_window(url.as_str(), page) {
+                            return Ok(());
+                        }
+                    }
+                    let page_origin = page.and_then(|s| crate::site::normalize_origin(&s).ok());
                     let rule = page_origin
                         .as_deref()
                         .and_then(|origin| {

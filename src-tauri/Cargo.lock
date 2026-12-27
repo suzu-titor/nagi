@@ -2406,6 +2406,7 @@ dependencies = [
  "pdf-extract",
  "png",
  "portable-pty",
+ "regex",
  "reqwest",
  "rusqlite",
  "serde",

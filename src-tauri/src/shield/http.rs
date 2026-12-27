@@ -3,7 +3,14 @@
 use crate::error::{AppError, Result};
 
 /// Hosts Nagi may ask when it updates lists. Nothing else.
-pub const HOSTS: &[&str] = &["easylist.to", "raw.githubusercontent.com", "pgl.yoyo.org"];
+pub const HOSTS: &[&str] = &[
+    "easylist.to",
+    "ublockorigin.github.io",
+    "pgl.yoyo.org",
+    // One release of uBlock Origin, for its helper scripts, and where GitHub keeps its files.
+    "github.com",
+    "release-assets.githubusercontent.com",
+];
 
 pub const LIMIT: usize = 8 * 1024 * 1024;
 
@@ -38,8 +45,14 @@ pub fn split_url(url: &str) -> Result<(String, String)> {
     Ok((host, path))
 }
 
+/// What a server said: the file, or where else it is.
+pub enum Answer {
+    File(Vec<u8>),
+    Elsewhere(String),
+}
+
 #[cfg(windows)]
-pub fn get(host: &str, path: &str) -> Result<Vec<u8>> {
+pub fn get(host: &str, path: &str) -> Result<Answer> {
     use std::{
         ffi::c_void,
         time::{Duration, Instant},
@@ -110,6 +123,21 @@ pub fn get(host: &str, path: &str) -> Result<Vec<u8>> {
             std::ptr::null_mut(),
         )
         .map_err(failed)?;
+        if status == 302 {
+            let mut wide = [0u16; 4096];
+            let mut size = size_of_val(&wide) as u32;
+            WinHttpQueryHeaders(
+                request.0,
+                WINHTTP_QUERY_LOCATION,
+                PCWSTR::null(),
+                Some(wide.as_mut_ptr().cast()),
+                &mut size,
+                std::ptr::null_mut(),
+            )
+            .map_err(failed)?;
+            let length = (size as usize / 2).min(wide.len());
+            return Ok(Answer::Elsewhere(String::from_utf16_lossy(&wide[..length])));
+        }
         if status != 200 {
             return Err(AppError::Unavailable(format!(
                 "The filter list answered with error {status}."
@@ -158,16 +186,25 @@ pub fn get(host: &str, path: &str) -> Result<Vec<u8>> {
                 ));
             }
         }
-        Ok(body)
+        Ok(Answer::File(body))
     }
 }
 
 #[cfg(not(windows))]
-pub fn get(_host: &str, _path: &str) -> Result<Vec<u8>> {
+pub fn get(_host: &str, _path: &str) -> Result<Answer> {
     Err(unreachable())
 }
 
 pub fn get_url(url: &str) -> Result<Vec<u8>> {
     let (host, path) = split_url(url)?;
-    get(&host, &path)
+    let next = match get(&host, &path)? {
+        Answer::File(body) => return Ok(body),
+        Answer::Elsewhere(next) => next,
+    };
+    // Once, and only to a host that may be asked anyway.
+    let (host, path) = split_url(&next)?;
+    match get(&host, &path)? {
+        Answer::File(body) => Ok(body),
+        Answer::Elsewhere(_) => Err(unreachable()),
+    }
 }
