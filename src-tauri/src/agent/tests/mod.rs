@@ -16,21 +16,25 @@ use crate::{
 };
 use rusqlite::params;
 use serde_json::Value;
-use std::{
-    fs,
-    sync::{LazyLock, Mutex},
-    thread::JoinHandle,
-};
+use std::{fs, sync::LazyLock, thread::JoinHandle};
 
+mod acp;
 mod asking;
+mod events;
 mod helping;
+mod history;
 mod limits;
 mod marking;
 mod origins;
+mod places;
 mod previewing;
+mod queueing;
 mod restarting;
 mod reviewing;
 mod saving;
+mod server;
+mod sessions;
+mod uploading;
 mod working;
 
 const LINES: &str = "1\n2\n3\n4\n5\n6\n7\n8\n";
@@ -360,6 +364,8 @@ impl World {
             text: text.into(),
             prompt: text.into(),
             context: vec![],
+            waiting: None,
+            current: None,
             earlier: vec![],
         }
     }
@@ -369,6 +375,14 @@ impl World {
     }
 
     fn build(&self, thread: &str, provider: Provider, program: PathBuf) -> BuildRequest {
+        // Existing review and helper fixtures exercise the disposable copy.
+        self.store
+            .conn()
+            .execute(
+                r#"UPDATE threads SET place='{"kind":"copy"}' WHERE id=?1 AND place IS NULL"#,
+                [thread],
+            )
+            .unwrap();
         BuildRequest {
             place: self.place(thread),
             message: self.message("Work"),

@@ -182,4 +182,6 @@ const HOW: Record<AgentProvider["id"], string> = {
   codex:
     "Works in a separate copy. Codex runs commands in a sandbox of its own, without asking you first.",
   grok: "Works in a separate copy. Commands you allow still run with your own rights, and what you always allow in Grok itself runs without asking.",
+  gemini:
+    "Works in the project folder or a worktree. What you always allow in Antigravity itself runs without asking.",
 };

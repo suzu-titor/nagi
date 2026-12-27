@@ -34,6 +34,7 @@ pub mod store;
 pub mod terminal;
 pub mod themes;
 pub mod update;
+pub mod uploads;
 mod users;
 mod windowing;
 pub mod workspace;
@@ -317,6 +318,20 @@ pub fn run() {
             scripts::script_save,
             preview::preview_start,
             preview::preview_stop,
+            agent::place::thread_set_place,
+            agent::session::run_steer,
+            agent::queue::queue_add,
+            agent::queue::queue_remove,
+            agent::queue::queue_list,
+            agent::queue::queue_hold,
+            agent::queue::queue_send_now,
+            agent::queue::queue_edit,
+            agent::schedule::choices::run_choose,
+            uploads::upload_keep,
+            uploads::upload_show,
+            agent::quick::thread_retitle,
+            agent::history::thread_fork,
+            agent::history::thread_rewind,
             agent::thread_list,
             agent::thread_find,
             agent::thread_create,
@@ -545,6 +560,7 @@ pub fn run() {
             let store = Store::open(&data.join("nagi.db"))?;
             checkpoint::remember_data(data.clone());
             agent::recover(&store)?;
+            let _ = uploads::tidy(&store);
             downloads::recover(&store)?;
             // Read preferences before any webview exists so hardware acceleration takes effect.
             let initial_prefs = prefs::Prefs::load(&store);

@@ -8,6 +8,12 @@ use std::ffi::OsString;
 pub const CODEX_READING_REASON: &str =
     "Nagi can't turn off Codex's tools yet, so it is only used to build.";
 
+pub const GEMINI_READING_REASON: &str =
+    "Nagi can't turn off Gemini's tools yet, so it is only used to build.";
+
+pub const GEMINI_COPY_REASON: &str =
+    "Gemini can't be kept apart enough for Nagi's copy. Choose another agent, or let it work in the project folder or a worktree.";
+
 pub const CODEX_ASKING_REASON: &str =
     "Codex can't ask before it changes a file. Choose another agent, or let edits through in Settings.";
 
@@ -22,11 +28,21 @@ pub const ASK_RULES: &str = "You answer questions about text the user attached, 
 /// How hard each agent can be told to think, without a model or with this one.
 pub fn efforts(provider: Provider, model: Option<&str>) -> &'static [&'static str] {
     match (provider, model) {
-        (Provider::Codex, _) | (Provider::Claude, Some("haiku")) => &[],
-        (Provider::Claude, _) => &["low", "medium", "high", "xhigh", "max"],
-        (Provider::Grok, Some("grok-4.5")) => &["low", "medium", "high"],
-        (Provider::Grok, _) => &["low", "medium", "high", "xhigh"],
+        (Provider::Claude, Some("haiku")) => &[],
+        // Not every model of Codex knows "max", which its own list says.
+        (Provider::Claude | Provider::Codex, _) => LEVELS,
+        (Provider::Grok, Some("grok-4.5")) => &LEVELS[..3],
+        (Provider::Grok | Provider::Gemini, _) => &LEVELS[..4],
     }
+}
+
+const LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
+/// The levels that a provider's own list names for a model.
+fn levels<'a>(named: impl Iterator<Item = &'a str>) -> &'static [&'static str] {
+    let named: Vec<&str> = named.collect();
+    let known = LEVELS.iter().take_while(|l| named.contains(l)).count();
+    &LEVELS[..known]
 }
 
 fn model_info(provider: Provider, id: &str, name: &str) -> ModelInfo {
@@ -44,8 +60,12 @@ pub fn claude_models() -> Vec<ModelInfo> {
 }
 
 fn is_grok_model(id: &str) -> bool {
-    id.starts_with("grok-")
-        && id.len() <= 64
+    id.starts_with("grok-") && is_model(id)
+}
+
+fn is_model(id: &str) -> bool {
+    id.len() <= 64
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c))
@@ -70,6 +90,60 @@ pub fn grok_models(said: &str) -> Vec<ModelInfo> {
         .collect()
 }
 
+/// What `codex debug models` lists for this account, best first.
+pub fn codex_models(said: &str) -> Vec<ModelInfo> {
+    let said: serde_json::Value = serde_json::from_str(said).unwrap_or_default();
+    let mut listed: Vec<_> = said["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["visibility"] == "list")
+        .filter_map(|m| {
+            let id = m["slug"].as_str().filter(|id| is_model(id))?;
+            let efforts = m["supported_reasoning_levels"].as_array();
+            let efforts = efforts.into_iter().flatten();
+            let info = ModelInfo {
+                id: id.into(),
+                name: m["display_name"].as_str().unwrap_or(id).into(),
+                efforts: levels(efforts.filter_map(|e| e["effort"].as_str())),
+            };
+            Some((m["priority"].as_i64().unwrap_or(i64::MAX), info))
+        })
+        .collect();
+    listed.sort_by_key(|(place, _)| *place);
+    listed.into_iter().map(|(_, info)| info).collect()
+}
+
+/// What `agy models` lists: a line for each model and level, such as
+/// "gemini-4-neon-high", a tab and "Gemini Neon (High)".
+pub fn gemini_models(said: &str) -> Vec<ModelInfo> {
+    let mut found: Vec<(&str, &str, Vec<&str>)> = Vec::new();
+    for (id, name) in said.lines().filter_map(|l| l.trim().split_once('\t')) {
+        let level = LEVELS
+            .iter()
+            .find_map(|l| Some((id.strip_suffix(l)?.strip_suffix('-')?, *l)));
+        let (id, level) = level.map_or((id, None), |(id, level)| (id, Some(level)));
+        if !is_model(id) {
+            continue;
+        }
+        let at = found.iter().position(|f| f.0 == id).unwrap_or_else(|| {
+            let name = match level {
+                Some(_) => name.rsplit_once(" (").map_or(name, |(name, _)| name),
+                None => name,
+            };
+            found.push((id, name, Vec::new()));
+            found.len() - 1
+        });
+        found[at].2.extend(level);
+    }
+    let info = |(id, name, named): (&str, &str, Vec<&str>)| ModelInfo {
+        id: id.into(),
+        name: name.trim().into(),
+        efforts: levels(named.into_iter()),
+    };
+    found.into_iter().map(info).collect()
+}
+
 pub fn validate_effort(
     provider: Provider,
     model: Option<&str>,
@@ -90,12 +164,8 @@ pub fn validate_model(provider: Provider, model: Option<&str>) -> Result<()> {
     match provider {
         Provider::Claude if matches!(m, "opus" | "sonnet" | "haiku") => Ok(()),
         Provider::Grok if is_grok_model(m) => Ok(()),
-        Provider::Claude | Provider::Grok => {
-            Err(AppError::Invalid("Choose one of the listed models.".into()))
-        }
-        Provider::Codex => Err(AppError::Invalid(
-            "Codex does not accept a model choice here.".into(),
-        )),
+        Provider::Codex | Provider::Gemini if is_model(m) => Ok(()),
+        _ => Err(AppError::Invalid("Choose one of the listed models.".into())),
     }
 }
 
@@ -158,11 +228,50 @@ mod tests {
     fn only_what_an_agent_understands_is_passed_on() {
         let effort = |p, m, e| validate_effort(p, m, Some(e)).is_ok();
         assert!(effort(Provider::Claude, None, "max") && effort(Provider::Grok, None, "low"));
-        assert!(!effort(Provider::Grok, None, "max") && !effort(Provider::Codex, None, "low"));
+        assert!(!effort(Provider::Grok, None, "max") && !effort(Provider::Codex, None, "ultra"));
         assert!(!effort(Provider::Claude, Some("haiku"), "low"));
         assert!(!effort(Provider::Claude, None, "low & format c:"));
         assert!(validate_model(Provider::Grok, Some("grok-4.7")).is_ok());
         assert!(validate_model(Provider::Grok, Some("grok-4 & x")).is_err());
         assert!(validate_model(Provider::Grok, Some("opus")).is_err());
+        assert!(validate_model(Provider::Codex, Some("gpt-6.3-astra")).is_ok());
+        for odd in ["--yolo", "gpt 6", "", "a\"b"] {
+            assert!(validate_model(Provider::Codex, Some(odd)).is_err(), "{odd}");
+        }
+    }
+
+    #[test]
+    fn codex_and_gemini_list_their_own_models() {
+        let said = r#"{"models":[
+            {"slug":"b","display_name":"B","visibility":"list","priority":2,"supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"}]},
+            {"slug":"hidden","visibility":"hide","priority":0},
+            {"slug":"--x","visibility":"list","priority":0},
+            {"slug":"a","display_name":"A","visibility":"list","priority":1,"supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"},{"effort":"ultra"}]}
+        ]}"#;
+        let models = codex_models(said);
+        let found: Vec<_> = models.iter().map(|m| (&*m.id, m.efforts.len())).collect();
+        assert_eq!(found, [("a", 5), ("b", 2)]);
+        assert!(codex_models("not signed in").is_empty());
+
+        let said = "Fetching available models…\ngemini-4-neon-high\tGemini Neon (High)\n\
+                    gemini-4-neon-low\tGemini Neon (Low)\ngemini-4-neon-medium\tGemini Neon (Medium)\n\
+                    gemini-pro-orchestrator\tOrchestrator (Carbon)\n";
+        let models = gemini_models(said);
+        let found: Vec<_> = models
+            .iter()
+            .map(|m| (&*m.id, &*m.name, m.efforts))
+            .collect();
+        let none: &[&str] = &[];
+        assert_eq!(
+            found,
+            [
+                (
+                    "gemini-4-neon",
+                    "Gemini Neon",
+                    &["low", "medium", "high"][..]
+                ),
+                ("gemini-pro-orchestrator", "Orchestrator (Carbon)", none)
+            ]
+        );
     }
 }

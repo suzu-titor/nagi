@@ -32,7 +32,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0022_sticky_notes.sql"),
     include_str!("../../migrations/0023_thread_rail.sql"),
     include_str!("../../migrations/0024_work.sql"),
-    // Note: migration 0025 belongs to the agent core (P5).
+    include_str!("../../migrations/0025_sessions.sql"),
     include_str!("../../migrations/0026_scripts.sql"),
 ];
 

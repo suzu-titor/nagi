@@ -227,7 +227,16 @@ export function screen(run) {
     },
 
     // ----- shell and notebook ---------------------------------------------
-    async openSample() {
+    /**
+     * Most tests are about changes that wait for a decision, so their builds work in
+     * Nagi's own copy. Without `copies` they work where the person's would: in the folder.
+     */
+    async openSample({ copies = true } = {}) {
+      if (copies) {
+        const settings = await run.app.invoke("settings_load");
+        const ai = { ...settings.ai, place: "copy" };
+        await run.app.invoke("settings_save", { settings: { ...settings, ai } });
+      }
       await button("Try a sample project").click();
       await page().waitForSelector(".sh");
       const [project] = await run.app.invoke("workspace_list");

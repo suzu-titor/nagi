@@ -244,8 +244,9 @@ the first start after a reboot will be slower.
 - Mist hides and blocks by public lists. A site that sends its ads from its
   own address can still show some.
 - Asking questions needs Claude Code or Grok, and leading helpers needs Claude
-  Code. Codex can only run builds. It runs commands in a sandbox of its own
-  without asking you first, and has not been tested against the real service.
+  Code. Codex and Gemini can only run builds. In a copy Codex runs commands in a
+  sandbox of its own without asking you first. Both have not been tested
+  against the real service yet.
   Kimi Code cannot be used yet.
 - Apps in the side rail are ordinary websites. One that needs something WebView2
   lacks, such as a sign-in that refuses embedded browsers, will not work.

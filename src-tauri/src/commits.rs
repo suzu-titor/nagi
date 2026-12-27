@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, State};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum WorkPlace {
     Project,
@@ -520,6 +520,11 @@ pub fn write_message(store: &Store, thread_id: &str, paths: Option<&[String]>) -
             "There are no changes to describe.".into(),
         ));
     }
+    let paths: Vec<_> = chosen.iter().map(|f| f.path.as_str()).collect();
+    if let Ok(said) = crate::agent::quick::commit_message(store, thread_id, &diff, &paths) {
+        return Ok(said);
+    }
+    // Without an agent to word it, what changed is said plainly.
     let names: Vec<_> = chosen.iter().map(|f| f.path.as_str()).take(4).collect();
     let more = chosen.len().saturating_sub(names.len());
     let mut message = if chosen.len() == 1 {
@@ -533,7 +538,6 @@ pub fn write_message(store: &Store, thread_id: &str, paths: Option<&[String]>) -
     let added: u32 = chosen.iter().map(|f| f.added).sum();
     let removed: u32 = chosen.iter().map(|f| f.removed).sum();
     message.push_str(&format!("\n\n{added} lines added, {removed} removed."));
-    let _ = diff;
     Ok(message)
 }
 

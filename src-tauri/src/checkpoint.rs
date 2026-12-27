@@ -213,15 +213,20 @@ fn snapshot_into(at: Checkout<'_>, index: &Path, dest: &str) -> Result<Kept> {
     } else {
         run(&["read-tree", "--empty"], b"")?;
     }
-    // One pass over the folder. The person's own index is not this file.
-    let _ = run(&["add", "-A", "--", "."], b"");
     let (_, left_out) = files_to_keep(at)?;
     let drop: Vec<String> = left_out
         .iter()
-        .filter_map(|s| s.split(" (").next().map(str::to_string))
+        .filter_map(|s| s.rsplit_once(" (").map(|(path, _)| path.to_owned()))
         .collect();
+    // Exclude before staging. Removing a secret afterwards leaves a blob on disk.
+    let mut specs = vec![".".to_owned()];
+    specs.extend(drop.iter().map(|path| format!(":(exclude,literal){path}")));
+    run(
+        &["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"],
+        specs.join("\0").as_bytes(),
+    )?;
     if !drop.is_empty() {
-        let _ = run(
+        run(
             &[
                 "--literal-pathspecs",
                 "rm",
@@ -231,7 +236,7 @@ fn snapshot_into(at: Checkout<'_>, index: &Path, dest: &str) -> Result<Kept> {
                 "--pathspec-file-nul",
             ],
             drop.join("\0").as_bytes(),
-        );
+        )?;
     }
     let tree = run(&["write-tree"], b"")?;
     let parent = git::git_line(at, &["rev-parse", "--verify", "-q", "HEAD"]).ok();
@@ -397,7 +402,11 @@ pub fn diff_against(at: Checkout<'_>, commit: &str) -> Result<Vec<FileChange>> {
         &["ls-files", "--others", "--exclude-standard", "-z"],
     )?);
     for path in extra {
-        if files.iter().any(|f| f.path == path) {
+        if !matches!(keep_file(at.root(), &path), Keep::Yes)
+            || !at.root().join(&path).is_file()
+            || at.root().join(&path).is_symlink()
+            || files.iter().any(|f| f.path == path)
+        {
             continue;
         }
         let added = std::fs::read_to_string(at.root().join(&path))

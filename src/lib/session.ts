@@ -98,7 +98,7 @@ const FILTERS: TalkFilter[] = [
   ...(["mode", "all", "browse", "research", "build"] as const),
   ...(["needs", "working", "unread", "favorites", "settled", "archived"] as const),
 ];
-const PROVIDERS: TalkState["provider"][] = ["claude", "codex", "grok", "kimi"];
+const PROVIDERS: TalkState["provider"][] = ["claude", "codex", "grok", "gemini", "kimi"];
 
 const textOf = (v: unknown) => (typeof v === "string" && v ? v : null);
 

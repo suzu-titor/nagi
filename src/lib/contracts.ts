@@ -526,7 +526,7 @@ export interface GitStatus {
 }
 
 export interface AgentProvider {
-  id: "claude" | "codex" | "grok" | "kimi";
+  id: "claude" | "codex" | "grok" | "gemini" | "kimi";
   name: string;
   /** Can be used to build. */
   available: boolean;
@@ -1095,6 +1095,7 @@ export interface Commands
       prompt: string;
       context: ContextAttachment[];
       earlier: string[];
+      current?: string;
       /** Carries on in the copy of a run whose changes were not decided yet. */
       continueRunId: string | null;
       helpers: boolean;

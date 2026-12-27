@@ -88,18 +88,20 @@ agent. This page says what keeps them apart, and what does not.
   above it and the earlier messages named there. You can read the exact text and
   remove any part. Nagi never adds other tabs, cookies or notes. When you change
   the provider, it gets the earlier part of the conversation only after you agree.
-- **Agents ask first.** Claude Code and Grok ask before they run a command, and
+- **Agents ask first.** Claude Code, Codex, Grok and Gemini ask before they run a command, and
   before each change to a file if you choose **Ask for everything**. The request shows
   everything the agent asks for, spells out invisible characters, and is refused when
-  it is too long to read. Codex cannot ask, so it is off while edits need permission.
+  it is too long to read. In a copy Codex cannot ask, so it is off there while edits need
+  permission. In the project folder and in worktrees, what you always allow in the
+  agent's own settings counts there too, as it does in your terminal.
 - **Autopilot is your choice, each time or in Settings.** With **Full autopilot** a build's
   commands run without asking. The core decides what waits, never the agent, a page or
   a project. An answer in the corner of the window is locked for half a second, so a
   click meant for the page is not taken for a yes. In a copy, changes wait for
   your review. In the project folder or a worktree, the checkpoint is what lets
   you take a message back.
-- **Files that agents obey are asked about.** A change to `.claude`, `.grok`, `.vscode`,
-  `.husky` or `.mcp.json` in the copy waits for you, except on autopilot.
+- **Files that agents obey are asked about.** A change to `.claude`, `.codex`, `.gemini`,
+  `.agents`, `.grok`, `.vscode`, `.husky` or `.mcp.json` waits for you, except on autopilot.
 - **Rights belong to a message, not to a place.** A conversation from Browse or
   Research stays in Ask when you open it in Build. Only choosing Build for a
   message lets it change files, in a trusted project. A handoff starts in a
@@ -218,11 +220,12 @@ agent. This page says what keeps them apart, and what does not.
   outside the copy, use the network and read what you can read. A page or a file with
   instructions in it could mislead such a build. Use it for work you trust.
 - If you allow a Claude Code command, it runs as you and can reach outside the
-  copy. Read each command before you allow it. Codex builds never ask:
-  Codex runs commands in a sandbox of its own, which Nagi does not control.
+  copy. Read each command before you allow it. In a copy Codex never asks: it runs
+  commands in a sandbox of its own, which Nagi does not control.
 - Grok follows your own Grok settings. A command you chose to always allow there
   runs without asking here. Nagi stops a build whose edits were not asked for,
-  but only after the first one, and in the copy. Grok also keeps its own record
+  but only after the first one, if it was outside the folder, in a copy, or if you
+  asked to approve edits. The same goes for Gemini in the project folder or a worktree. Grok also keeps its own record
   of each session in your Windows profile.
 - Text on a page can still mislead a reply, or an agent that you give it to.
   Attachments are marked as reference material, which lowers the risk without
