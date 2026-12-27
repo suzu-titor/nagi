@@ -33,7 +33,7 @@ import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { say } from "../../lib/windows";
 import { withAttachment } from "./attachments";
 import { withoutCover } from "./cover-line";
-import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
+import { buildPrompt, contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
 
 const DRAFT_DELAY = 400;
 const RELOAD_DELAY = 30;
@@ -862,6 +862,7 @@ async function sendNow(after: string): Promise<string | null> {
       const atOnce = helpers ? sent.helpersAtOnce : null;
       run = await call("agent_start", {
         ...{ threadId: id, ...common, continueRunId },
+        current: buildPrompt(sent.text + after, next.context),
         ...{ helpers, helpersAtOnce: atOnce, permission: sent.permission },
       });
     }

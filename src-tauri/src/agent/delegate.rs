@@ -156,6 +156,7 @@ pub(crate) fn helper_message(
         text: task.into(),
         prompt: parts.join("\n\n"),
         context,
+        current: None,
         earlier: Vec::new(),
     }
 }

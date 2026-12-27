@@ -173,6 +173,7 @@ pub struct LiveRun {
     /// Starts it. Set once its row is saved, and taken by whoever starts or ends it.
     starter: Option<Starter>,
     process: Option<Arc<Tree>>,
+    steer: Option<super::session::Steering>,
     /// The way to answer each open question. None while an answer is being saved.
     questions: HashMap<String, Option<mpsc::Sender<Answer>>>,
     transcript: Vec<Item>,
@@ -297,6 +298,7 @@ impl Scheduler {
 }
 
 struct Inner {
+    pool: super::session::Pool,
     sched: Mutex<Scheduler>,
     /// Signalled whenever a run leaves or is stopped.
     moved: Condvar,
@@ -400,11 +402,27 @@ fn save_end(
 }
 
 impl Agents {
+    pub(super) fn pool(&self) -> &super::session::Pool {
+        &self.0.pool
+    }
+    pub(super) fn listen(&self, id: &str, to: Option<super::session::Steering>) {
+        if let Some(live) = self.lock().runs.get_mut(id) {
+            live.steer = to;
+        }
+    }
+    pub(super) fn steering(&self, id: &str) -> Option<super::session::Steering> {
+        self.lock()
+            .runs
+            .get(id)
+            .filter(|l| l.open())
+            .and_then(|l| l.steer.clone())
+    }
     /// `sink` is called from one thread, with one thing at a time and in order.
     pub fn new(previews: Previews, sink: impl Fn(Out) + Send + 'static) -> Self {
         let (out, waiting) = mpsc::channel();
         std::thread::spawn(move || waiting.into_iter().for_each(sink));
         Self(Arc::new(Inner {
+            pool: Default::default(),
             sched: Mutex::new(Scheduler {
                 runs: HashMap::new(),
                 queues: Default::default(),
@@ -505,6 +523,7 @@ impl Agents {
                 ending: false,
                 starter: None,
                 process: None,
+                steer: None,
                 questions: HashMap::new(),
                 transcript: Vec::new(),
                 size: 0,
@@ -697,6 +716,7 @@ impl Agents {
 
     /// Stops everything that runs a project's code. Questions run none.
     pub fn stop_project(&self, store: &Store, workspace_id: &str) {
+        self.pool().clear(Some(workspace_id));
         self.stop(store, |_, about| {
             about.workspace_id == workspace_id && about.lane != Lane::Ask
         });
@@ -753,6 +773,7 @@ impl Agents {
     /// Nagi is closing: ends every process and starts nothing. The rows stay as
     /// they are, and the next start says what became of them.
     pub fn close(&self, store: &Store) {
+        self.pool().clear(None);
         let (runs, processes): (Vec<_>, Vec<_>) = {
             let mut s = self.lock();
             s.closing = true;

@@ -1,6 +1,6 @@
 //! Starts runs and sees each one through to its end.
 use super::{
-    approval, ask, delegate, grok, place,
+    ask, delegate, grok, place,
     process::{self, Next, Ran},
     protocol::{self, AskCheck, Item, Parsed, Provider},
     quiet,
@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     error::{AppError, Result},
-    files::{plain, require_trusted},
+    files::require_trusted,
     git::{self, Sandbox},
     store::{new_id, now_ms, Store},
 };
@@ -41,6 +41,7 @@ pub(crate) struct Message {
     pub text: String,
     pub prompt: String,
     pub context: Vec<ContextAttachment>,
+    pub current: Option<String>,
     pub earlier: Vec<String>,
 }
 
@@ -230,7 +231,7 @@ fn save_start(store: &Store, id: &str, copy: Option<&Sandbox>, branch: Option<&s
 }
 
 /// Follows a run's output and works out how it went.
-struct Reading<'a> {
+pub(super) struct Reading<'a> {
     core: &'a Core,
     id: &'a str,
     provider: Provider,
@@ -245,7 +246,7 @@ struct Reading<'a> {
 const SAVE_GAP: Duration = Duration::from_secs(2);
 
 impl<'a> Reading<'a> {
-    fn new(core: &'a Core, id: &'a str, provider: Provider) -> Self {
+    pub(super) fn new(core: &'a Core, id: &'a str, provider: Provider) -> Self {
         Self {
             core,
             id,
@@ -262,7 +263,7 @@ impl<'a> Reading<'a> {
         Next::Kill
     }
 
-    fn line(&mut self, line: &str) -> Next {
+    pub(super) fn line(&mut self, line: &str) -> Next {
         self.hear(self.provider.parse(line))
     }
 
@@ -292,7 +293,7 @@ impl<'a> Reading<'a> {
     }
 
     /// Why it failed, or None if it went well.
-    fn verdict(self, ran: Ran) -> Option<String> {
+    pub(super) fn verdict(self, ran: Ran) -> Option<String> {
         match (self.problem, self.finished) {
             (Some(problem), _) => Some(problem),
             (None, Some(outcome)) => outcome,
@@ -553,7 +554,6 @@ fn drive_build(
     isolated: bool,
 ) -> Result<Option<String>> {
     let mut command = quiet(&req.program);
-    let mut bridge = None;
     let permission = core.agents.settle_permission(id);
     core.store.with(|s| {
         s.conn().execute(
@@ -573,45 +573,7 @@ fn drive_build(
             return drive_grok(core, id, command, copy, req, rules);
         }
         Provider::Claude => {
-            // A helper never gets the helper tools, whatever was asked for.
-            let helpers = req.helpers && req.place.parent_thread_id.is_none();
-            let handler = helpers.then(|| {
-                delegate::handler(delegate::Lead {
-                    core: core.clone(),
-                    run_id: id.into(),
-                    request: req.clone(),
-                })
-            });
-            let (asking, run) = (core.clone(), id.to_string());
-            let listener = approval::Listener::start(
-                move |q| asking.store.with(|s| asking.agents.ask(s, &run, q)),
-                handler,
-            )?;
-            let file = core.store.with(|s| s.1.join(format!("{id}.mcp.json")));
-            std::fs::write(&file, approval::mcp_config(&req.own_exe.to_string_lossy()))?;
-            let mut args =
-                super::claude_build_args(&plain(&file), model, effort, helpers, permission);
-            if !isolated {
-                args.retain(|a| {
-                    !matches!(
-                        a.to_str(),
-                        Some(
-                            "--restricted"
-                                | "--strict-mcp-config"
-                                | "--tools"
-                                | "Read,Edit,Write,Glob,Grep,Bash"
-                        )
-                    )
-                });
-                *args.last_mut().unwrap() =
-                    delegate::direct_rules(req.provider, helpers, permission).into();
-            }
-            command
-                .args(args)
-                .envs(listener.env())
-                // A person may take a long time to answer, and so may helpers.
-                .env("MCP_TOOL_TIMEOUT", "86400000");
-            bridge = Some((listener, file));
+            return super::session::claude(core, id, req, &copy.root, isolated, permission)
         }
         Provider::Codex => {
             command.args(super::CODEX_ARGS);
@@ -622,10 +584,6 @@ fn drive_build(
     let ran = drive(core, id, command, &copy.root, input, |line| {
         reading.line(line)
     });
-    if let Some((listener, file)) = bridge {
-        listener.stop();
-        let _ = std::fs::remove_file(file);
-    }
     Ok(reading.verdict(ran?))
 }
 

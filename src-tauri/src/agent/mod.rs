@@ -15,6 +15,7 @@ mod recover;
 pub(crate) mod review;
 mod runs;
 pub mod schedule;
+pub mod session;
 pub mod threads;
 
 use crate::{
@@ -133,7 +134,8 @@ pub(crate) fn claude_build_args(
         // sandbox. Commands still go through the approval tool below.
         "--restricted",
         "--strict-mcp-config",
-        "--no-session-persistence",
+        "--input-format",
+        "stream-json",
         "--permission-mode",
         // In each case what is not let through here asks the bridge, and Nagi decides there
         // what waits for the person. So that can change while the build works.
@@ -480,6 +482,7 @@ pub fn thread_delete(
     thread_id: String,
 ) -> Result<()> {
     let was = threads::delete_thread(&store, &agents, &thread_id)?;
+    agents.pool().forget(&thread_id);
     tell_changed(
         &agents,
         &was.workspace_id,
@@ -498,6 +501,7 @@ pub fn thread_move(
 ) -> Result<Thread> {
     let (before, moved) = threads::move_thread(&store, &agents, &thread_id, &workspace_id)?;
     if before != moved.workspace_id {
+        agents.pool().forget(&thread_id);
         agents.changed(&before, &moved.id);
     }
     agents.changed(&moved.workspace_id, &moved.id);
@@ -555,6 +559,7 @@ pub fn ask_start(
                 text,
                 prompt,
                 context,
+                current: None,
                 earlier,
             },
             provider,
@@ -578,6 +583,7 @@ pub fn agent_start(
     prompt: String,
     context: Vec<ContextAttachment>,
     earlier: Vec<String>,
+    current: Option<String>,
     continue_run_id: Option<String>,
     helpers: bool,
     helpers_at_once: Option<usize>,
@@ -604,6 +610,7 @@ pub fn agent_start(
                 text,
                 prompt,
                 context,
+                current,
                 earlier,
             },
             provider,

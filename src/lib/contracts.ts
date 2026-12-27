@@ -1045,6 +1045,7 @@ export interface Commands
       prompt: string;
       context: ContextAttachment[];
       earlier: string[];
+      current?: string;
       /** Carries on in the copy of a run whose changes were not decided yet. */
       continueRunId: string | null;
       helpers: boolean;

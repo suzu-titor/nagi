@@ -32,6 +32,7 @@ mod previewing;
 mod restarting;
 mod reviewing;
 mod saving;
+mod sessions;
 mod working;
 
 const LINES: &str = "1\n2\n3\n4\n5\n6\n7\n8\n";
@@ -361,6 +362,7 @@ impl World {
             text: text.into(),
             prompt: text.into(),
             context: vec![],
+            current: None,
             earlier: vec![],
         }
     }
