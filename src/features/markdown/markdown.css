@@ -340,3 +340,167 @@
   text-decoration: underline dotted;
   text-underline-offset: 3px;
 }
+
+/* Code blocks with language, wrap, copy, and syntax colours (Build replies) */
+.md .md-code {
+  position: relative;
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--field);
+}
+.md-code-name {
+  display: inline-block;
+  margin: 6px 0 0 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--track);
+  color: var(--ink-3);
+  font: 500 11px / 16px var(--font-ui);
+  letter-spacing: 0.01em;
+}
+.md-code > pre {
+  margin: 0;
+  padding: 8px 12px 12px;
+  border-radius: 0;
+  background: none;
+  font: var(--text-s) / 1.6 var(--font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.md-code[data-long] > pre {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+.md-acts {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.md-act {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--ink-3);
+  transition:
+    background-color var(--t-press) var(--ease),
+    color var(--t-press) var(--ease);
+}
+.md-act::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+}
+.md-act[data-act="wrap"]::before {
+  mask:
+    url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M2.8 4h10.4M2.8 8h8a2.3 2.3 0 0 1 0 4.6H8.6M10 10.9l-1.7 1.7 1.7 1.7M2.8 12.6h2.7" fill="none" stroke="black" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    center / contain no-repeat;
+}
+.md-act[data-act="copy"]::before {
+  mask:
+    url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M6.4 5.5h5.7a1.2 1.2 0 0 1 1.2 1.2v5.6a1.2 1.2 0 0 1-1.2 1.2H6.4a1.2 1.2 0 0 1-1.2-1.2V6.7a1.2 1.2 0 0 1 1.2-1.2zM2.7 10V3.7a1.2 1.2 0 0 1 1.2-1.2h6" fill="none" stroke="black" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    center / contain no-repeat;
+}
+.md-act[data-done]::before {
+  background: var(--added);
+  mask:
+    url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="m3.4 8.5 3 2.9 6.2-6.7" fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    center / contain no-repeat;
+}
+.md-act:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.md-act:active {
+  background: var(--press);
+}
+.md-act[aria-pressed="true"] {
+  color: var(--ink);
+}
+.md-act:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+
+/* Tables with a copy button tucked at the bottom right */
+.md .md-sheet {
+  position: relative;
+  margin: 10px 0;
+}
+.md .md-sheet > .md-table {
+  margin: 0;
+}
+.md .md-sheet > .md-act {
+  position: absolute;
+  right: 2px;
+  bottom: -26px;
+  opacity: 0;
+}
+.md .md-sheet:is(:hover, :focus-within) > .md-act,
+.md .md-sheet > .md-act[data-done] {
+  opacity: 1;
+}
+
+/* File names in Build replies that open the file */
+.md-file {
+  cursor: pointer;
+  border-radius: 4px;
+}
+.md-file > code {
+  text-decoration: underline;
+  text-decoration-color: var(--control-line);
+  text-underline-offset: 2px;
+}
+.md-file:hover > code {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+.md-file:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* Syntax token colours shared with the editor */
+.code-keyword {
+  color: var(--code-keyword);
+}
+.code-string {
+  color: var(--code-string);
+}
+.code-number {
+  color: var(--code-number);
+}
+.code-comment {
+  color: var(--ink-3);
+  font-style: italic;
+}
+.code-type {
+  color: var(--code-type);
+}
+.code-name {
+  color: var(--code-name);
+}
+.code-heading {
+  font-weight: 600;
+}
+.code-added {
+  color: var(--added);
+}
+.code-removed {
+  color: var(--removed);
+}
+@media (forced-colors: active) {
+  .md-act::before {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+}

@@ -2,6 +2,8 @@
 import type { MarkdownIt, StateCore, Token } from "markdown-it";
 import { CALLOUT_HEAD, calloutName, kindOf } from "../notebook/callouts";
 import { tagsIn } from "../notebook/tags";
+import { languageName } from "./code-blocks";
+import { fileIn } from "./files";
 
 export interface Look {
   /** What a page is called now. A link to it says so, unless its words were chosen. */
@@ -10,6 +12,10 @@ export interface Look {
   tags?: boolean;
   /** Tasks can be ticked. Otherwise their boxes are only a picture. */
   ticks?: boolean;
+  /** Blocks of code say their language, and can be copied. */
+  code?: boolean;
+  /** File names can be chosen. */
+  files?: boolean;
 }
 /** What one rendering knows. */
 export type Env = Look & {
@@ -126,7 +132,43 @@ function titles(state: StateCore): void {
   }
 }
 
+/** Named languages, and file names that lead to the file, as a build's replies have them. */
+function builds(md: MarkdownIt): void {
+  const { escapeHtml } = md.utils;
+  const { fence, code_inline: inline } = md.renderer.rules;
+  const named = (path: string, words: string) =>
+    `<span class="md-file" role="link" title="${escapeHtml(path)}">${words}</span>`;
+  md.renderer.rules.fence = (tokens, at, options, env: Env | undefined, self) => {
+    const drawn = fence?.(tokens, at, options, env, self) ?? "";
+    if (!env?.code) return drawn;
+    const word = tokens[at]?.info.trim().split(/\s+/)[0] ?? "";
+    const name = escapeHtml(languageName(word) || "Text");
+    return `<div class="md-code"><span class="md-code-name">${name}</span>${drawn}</div>\n`;
+  };
+  md.renderer.rules.code_inline = (tokens, at, options, env: Env | undefined, self) => {
+    const drawn = inline?.(tokens, at, options, env, self) ?? "";
+    const text = tokens[at]?.content ?? "";
+    return env?.files && fileIn(text) ? named(text, drawn) : drawn;
+  };
+  // A link to a file on this computer is no address, so it would stay as it was typed.
+  md.inline.ruler.before("link", "file", (state, silent) => {
+    if (!(state.env as Env)?.files || state.src.charCodeAt(state.pos) !== 0x5b) return false;
+    const rest = state.src.slice(state.pos, state.pos + 1_000);
+    const [whole, words, to] = /^\[([^\]\n]+)\]\(<?([^)>\n]+)>?\)/.exec(rest) ?? [];
+    // Written as an address, a drive has a slash before it and spaces are "%20".
+    const path = to?.replace(/^(?:file:\/\/)?\/(?=[A-Za-z]:)/, "").replaceAll("%20", " ");
+    if (!whole || !words || !path || !fileIn(path)) return false;
+    if (!silent) {
+      const shown = escapeHtml(words.replace(/^`|`$/g, ""));
+      state.push("html_inline", "", 0).content = named(path, `<code>${shown}</code>`);
+    }
+    state.pos += whole.length;
+    return true;
+  });
+}
+
 export function blocks(md: MarkdownIt): void {
+  builds(md);
   // Before the text is read, so what is left of it is read as usual.
   md.core.ruler.after("block", "nagi_tasks", tasks);
   md.core.ruler.after("nagi_tasks", "nagi_callouts", callouts);
