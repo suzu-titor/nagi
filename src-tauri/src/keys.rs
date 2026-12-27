@@ -126,6 +126,20 @@ fn forwardable(combo: &str) -> bool {
     combo.len() <= LONGEST && (function || combo.starts_with("ctrl+") || combo.starts_with("alt+"))
 }
 
+/// Names a key that has just gone down in a page. Asks Windows what else is held down, so only
+/// on the thread that got the key.
+#[cfg(windows)]
+pub fn pressed(key: u32) -> Option<String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+    // Ctrl with the right Alt is AltGr, which types characters.
+    let altgr = down(VK_CONTROL) && down(VK_RMENU);
+    if down(VK_LWIN) || down(VK_RWIN) || altgr {
+        return None;
+    }
+    combo_name(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
+}
+
 /// Names a key press as the interface does, such as "ctrl+shift+t".
 pub fn combo_name(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String> {
     let name: String = match key {

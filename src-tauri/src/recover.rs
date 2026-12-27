@@ -6,7 +6,10 @@ use std::{
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager, Webview};
+#[cfg(not(feature = "cef"))]
+use tauri::Webview;
+use tauri::{AppHandle, Manager};
+#[cfg(not(feature = "cef"))]
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
 
 const TRIES: usize = 3;
@@ -39,6 +42,20 @@ impl Recovery {
     }
 }
 
+/// An interface has lost its process. Told on the thread that draws the window, which the locks
+/// below are not for.
+pub(crate) fn lost(app: &AppHandle, label: &str) {
+    let (app, ui) = (app.clone(), label.to_owned());
+    std::thread::spawn(move || {
+        if ui == UI_WEBVIEW {
+            bring_back(&app);
+        } else {
+            crate::windowing::lost(&app, &ui);
+        }
+    });
+}
+
+#[cfg(not(feature = "cef"))]
 pub fn watch(ui: &Webview) -> tauri::Result<()> {
     let (app, label) = (ui.app_handle().clone(), ui.label().to_owned());
     ui.with_webview(move |platform| {
@@ -48,16 +65,7 @@ pub fn watch(ui: &Webview) -> tauri::Result<()> {
             if let Some(args) = args {
                 unsafe { args.ProcessFailedKind(&mut kind)? };
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
-                    // The locks below are not for the thread that draws the window.
-                    let app = app.clone();
-                    let ui = label.clone();
-                    std::thread::spawn(move || {
-                        if ui == UI_WEBVIEW {
-                            bring_back(&app);
-                        } else {
-                            crate::windowing::lost(&app, &ui);
-                        }
-                    });
+                    lost(&app, &label);
                 }
             }
             Ok(())

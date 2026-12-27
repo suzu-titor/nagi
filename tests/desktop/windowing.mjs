@@ -21,13 +21,13 @@ export function windowsOf(run) {
         const now = (await app().windowNames()).filter((name) => name !== "nagi").sort();
         const same = JSON.stringify(now) === JSON.stringify(expected.map(named).sort());
         if (!same) throw new Error(`they are ${now.join(", ") || "none"}`);
-        return app().others().length === expected.length;
+        return (await app().others()).length === expected.length;
       },
       `the windows ${expected.join(", ") || "to go"}`,
     );
   /** The interface of the only other window, once it shows something. */
   const other = async () => {
-    const page = await until(() => app().others()[0], "another window");
+    const page = await until(async () => (await app().others())[0], "another window");
     page.setDefaultTimeout(15_000);
     await page.waitForSelector(".sh");
     return page;

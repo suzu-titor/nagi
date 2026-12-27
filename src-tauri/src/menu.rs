@@ -6,7 +6,11 @@
 use crate::error::Result;
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
-use tauri::{AppHandle, Emitter, Manager, Webview};
+#[cfg(any(windows, feature = "cef"))]
+use tauri::Manager;
+#[cfg(not(feature = "cef"))]
+use tauri::Webview;
+use tauri::{AppHandle, Emitter};
 
 /// Most rows one menu hands over. WebView2's own lists are a fraction of this.
 const MOST: u32 = 80;
@@ -65,6 +69,7 @@ fn words(label: &str) -> String {
     out.chars().take(LONGEST).collect()
 }
 
+#[cfg(any(test, not(feature = "cef")))]
 /// WebView2 lists its spelling suggestions without their words. This gives its rows the
 /// words and drops any left blank, and says which words Nagi must type itself when chosen.
 fn spell(items: &mut Vec<Item>, words: Vec<String>) -> Vec<(i32, String)> {
@@ -104,6 +109,7 @@ pub(crate) fn dismiss(app: &AppHandle) {
 }
 
 /// Takes the interface's right click. Its own menus are drawn by itself.
+#[cfg(not(feature = "cef"))]
 pub(crate) fn watch_interface(ui: &Webview) -> tauri::Result<()> {
     #[cfg(windows)]
     {
@@ -117,10 +123,17 @@ pub(crate) fn watch_interface(ui: &Webview) -> tauri::Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(feature = "cef")]
+pub(crate) use native::{Clicked, Own, Place, RightClick};
+
+#[cfg(feature = "cef")]
+#[path = "cef/menu.rs"]
+mod native;
+
+#[cfg(all(windows, not(feature = "cef")))]
 pub(crate) use native::ask;
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cef")))]
 mod native {
     use super::*;
     use crate::windowing::{ui_of, window_of};

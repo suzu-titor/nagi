@@ -4,7 +4,10 @@
 //! Nagi itself never sees a password.
 mod crx;
 #[cfg(windows)]
+#[cfg_attr(feature = "cef", path = "cef/passwords.rs")]
 mod native;
+#[cfg(windows)]
+mod window;
 
 use crate::{
     error::{AppError, Result},
@@ -281,6 +284,8 @@ fn join(app: &AppHandle) {
 
 #[cfg(windows)]
 pub use native::apply;
+#[cfg(feature = "cef")]
+pub(crate) use native::offer;
 
 #[tauri::command]
 pub fn passwords_status(passwords: State<'_, Passwords>) -> PasswordsStatus {
@@ -310,7 +315,7 @@ pub fn passwords_open(app: AppHandle, button: Option<Button>) -> Result<()> {
         AppError::Unavailable("Your password manager is not here yet. Try again shortly.".into())
     })?;
     #[cfg(windows)]
-    return native::open(&app, manager, button);
+    return window::open(&app, manager, button);
     #[cfg(not(windows))]
     Err(AppError::Unavailable(manager.name.into()))
 }

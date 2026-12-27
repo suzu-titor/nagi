@@ -120,7 +120,7 @@ jobs:
           $folder = "$env:LOCALAPPDATA\nagi"
           # This runner is an administrator, and there WebView2 takes test
           # settings from policy only. The machine is thrown away afterwards.
-          $settings = node -e "import('./tests/desktop/app.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
+          $settings = node -e "import('./tests/desktop/engine.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $policy -Force | Out-Null
           New-ItemProperty $policy -Name nagi.exe -Value $settings -Force | Out-Null

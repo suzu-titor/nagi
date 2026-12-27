@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { connect, powershell, until } from "./app.mjs";
+import { powershell, until } from "./app.mjs";
+import { connect, interfacesIn, pagesIn } from "./engine.mjs";
 import { part } from "./part.mjs";
 
 part("users", async ({ run, docs, step, ui }) => {
@@ -40,7 +41,7 @@ part("users", async ({ run, docs, step, ui }) => {
     await until(
       async () => {
         const browser = await connect(join(folder(id), "ui"));
-        page = browser.contexts()[0]?.pages()[0];
+        page = interfacesIn(browser)[0];
         return page?.locator(first).first().isVisible();
       },
       "the next Nagi",
@@ -64,11 +65,7 @@ part("users", async ({ run, docs, step, ui }) => {
     const browser = await connect(join(folder(id), "pages"));
     try {
       const site = await until(
-        () =>
-          browser
-            .contexts()
-            .flatMap((c) => c.pages())
-            .find((p) => p.url().startsWith(docs.guide)),
+        () => pagesIn(browser).find((p) => p.url().startsWith(docs.guide)),
         "the local website",
       );
       return await site.evaluate((v) => {

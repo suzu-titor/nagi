@@ -332,18 +332,28 @@ pub fn resolve_download_dir(configured: Option<&str>) -> Result<PathBuf> {
     Ok(fallback)
 }
 
+/// Leaves a file, or the folder it is in, to Windows.
 #[cfg(windows)]
+mod shell;
+
+#[cfg(feature = "cef")]
+#[path = "cef/downloads.rs"]
+mod platform;
+
+/// Who asks where a file goes and follows it until it is there.
+#[cfg(feature = "cef")]
+pub(crate) fn handler(app: &AppHandle) -> tauri_runtime_cef::cef::DownloadHandler {
+    platform::Downloads::new(app.clone())
+}
+
+#[cfg(all(windows, not(feature = "cef")))]
 mod platform {
     use super::*;
     use crate::error::Result;
     use std::{cell::RefCell, collections::HashMap};
     use tauri_plugin_dialog::{DialogExt, FilePath};
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-    use windows::Win32::UI::{
-        Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems, ShellExecuteW},
-        WindowsAndMessaging::SW_SHOWNORMAL,
-    };
-    use windows_core::{w, Interface, BOOL, HSTRING, PWSTR};
+    use windows_core::{Interface, BOOL, HSTRING, PWSTR};
 
     struct ActiveDownload {
         operation: ICoreWebView2DownloadOperation,
@@ -809,38 +819,9 @@ mod platform {
             }
         });
     }
-
-    pub fn open_file(path: &Path) -> Result<()> {
-        let path_w = HSTRING::from(path.as_os_str());
-        let rc = unsafe { ShellExecuteW(None, w!("open"), &path_w, None, None, SW_SHOWNORMAL) };
-        if (rc.0 as isize) <= 32 {
-            return Err(AppError::Io(std::io::Error::last_os_error()));
-        }
-        Ok(())
-    }
-
-    pub fn show_in_folder(path: &Path) -> Result<()> {
-        if path.exists() {
-            let path_w = HSTRING::from(path.as_os_str());
-            unsafe {
-                let pidl = ILCreateFromPathW(&path_w);
-                if !pidl.is_null() {
-                    let res = SHOpenFolderAndSelectItems(pidl, None, 0);
-                    ILFree(Some(pidl.cast_const()));
-                    if res.is_ok() {
-                        return Ok(());
-                    }
-                }
-            }
-        }
-        let parent = path.parent().filter(|p| p.is_dir()).ok_or_else(|| {
-            AppError::NotFound("That file and its folder no longer exist.".into())
-        })?;
-        open_file(parent)
-    }
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cef")))]
 pub(crate) unsafe fn attach_download_handler(
     core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
     app: AppHandle,
@@ -853,7 +834,7 @@ pub(crate) unsafe fn attach_download_handler(
     platform::attach(core, app)
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cef")))]
 pub fn apply_default_folder_if_live(app: &AppHandle, configured: Option<&str>) -> Result<()> {
     let configured = configured.map(str::to_owned);
     crate::browser::with_live_pages_core(app, move |core| {
@@ -862,7 +843,8 @@ pub fn apply_default_folder_if_live(app: &AppHandle, configured: Option<&str>) -
     })
 }
 
-#[cfg(not(windows))]
+/// Chromium is told where each file goes when it comes.
+#[cfg(any(not(windows), feature = "cef"))]
 pub fn apply_default_folder_if_live(_app: &AppHandle, _configured: Option<&str>) -> Result<()> {
     Ok(())
 }
@@ -941,7 +923,7 @@ pub fn download_open(store: State<'_, Store>, id: String) -> Result<()> {
     }
     #[cfg(windows)]
     {
-        platform::open_file(path)
+        shell::open_file(path)
     }
     #[cfg(not(windows))]
     {
@@ -956,7 +938,7 @@ pub fn download_show(store: State<'_, Store>, id: String) -> Result<()> {
     let dl = get_one(&store, &id)?;
     #[cfg(windows)]
     {
-        platform::show_in_folder(Path::new(&dl.path))
+        shell::show_in_folder(Path::new(&dl.path))
     }
     #[cfg(not(windows))]
     {

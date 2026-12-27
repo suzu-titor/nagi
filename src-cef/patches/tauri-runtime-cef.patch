@@ -1,0 +1,1064 @@
+--- a/src/cef_impl/client/display.rs
++++ b/src/cef_impl/client/display.rs
+@@ -27,6 +27,7 @@
+     console_message_handler: Option<Arc<crate::ConsoleMessageHandler>>,
+     frame_navigation_state: crate::FrameNavigationState,
+     cursor_handler: Option<Arc<crate::CursorHandler>>,
++    page_client: Option<Arc<dyn crate::PageClient>>,
+   }
+ 
+   impl DisplayHandler {
+@@ -48,6 +49,20 @@
+       0
+     }
+ 
++    fn on_favicon_urlchange(
++      &self,
++      browser: Option<&mut Browser>,
++      icon_urls: Option<&mut CefStringList>,
++    ) {
++      if let (Some(client), Some(browser)) = (&self.page_client, browser)
++        && self.frame_navigation_state.has_browser_id(browser.identifier())
++      {
++        // Taken, not cloned: a cloned list is empty (tauri-apps/cef-rs#517).
++        let urls = icon_urls.map(|urls| std::mem::take(urls).into_iter().collect()).unwrap_or_default();
++        client.favicon(browser, urls);
++      }
++    }
++
+     fn on_title_change(
+       &self,
+       _browser: Option<&mut Browser>,
+@@ -78,6 +93,12 @@
+         return;
+       }
+ 
++      if let (Some(client), Some(browser)) = (&self.page_client, browser.as_deref())
++        && frame.as_deref().is_some_and(|frame| frame.is_main() != 0)
++      {
++        client.address(browser, &url);
++      }
++
+       if let Ok(url) = url::Url::parse(&url) {
+         crate::frame::emit_frame_event(
+           &self.frame_event_handler,
+@@ -126,6 +147,11 @@
+       {
+         return;
+       }
++      // Whoever follows the page places it, and its window, for this.
++      if let Some(client) = &self.page_client {
++        client.fullscreen(fullscreen != 0);
++        return;
++      }
+ 
+       let _ = self.context.sender.send(Message::PageFullscreen {
+         webview_id: self.webview_id,
+--- a/src/cef_impl/client/focus.rs
++++ b/src/cef_impl/client/focus.rs
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: Apache-2.0
++// SPDX-License-Identifier: MIT
++
++use std::sync::Arc;
++
++use cef::*;
++
++wrap_focus_handler! {
++  pub struct TauriCefFocusHandler {
++    page_client: Arc<dyn crate::PageClient>,
++  }
++
++  impl FocusHandler {
++    fn on_got_focus(&self, _browser: Option<&mut Browser>) {
++      self.page_client.focused();
++    }
++  }
++}
+--- a/src/cef_impl/client/keyboard.rs
++++ b/src/cef_impl/client/keyboard.rs
+@@ -2,6 +2,8 @@
+ // SPDX-License-Identifier: Apache-2.0
+ // SPDX-License-Identifier: MIT
+ 
++use std::sync::Arc;
++
+ use cef::*;
+ 
+ #[cfg(target_os = "linux")]
+@@ -14,6 +16,7 @@
+ wrap_keyboard_handler! {
+   pub struct TauriCefKeyboardHandler {
+     devtools_enabled: bool,
++    page_client: Option<Arc<dyn crate::PageClient>>,
+   }
+ 
+   impl KeyboardHandler {
+@@ -24,6 +27,14 @@
+       _os_event: CefOsEvent<'_>,
+       _is_keyboard_shortcut: Option<&mut ::std::os::raw::c_int>,
+     ) -> ::std::os::raw::c_int {
++      if let (Some(client), Some(event)) = (&self.page_client, event)
++        && event.type_ == cef::sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN.into()
++      {
++        if client.key_down(event.windows_key_code as u32) {
++          return 1;
++        }
++      }
++
+       // If devtools is disabled, block devtools keyboard shortcuts.
+       if !self.devtools_enabled {
+         let Some(event) = event else {
+--- a/src/cef_impl/client/life_span.rs
++++ b/src/cef_impl/client/life_span.rs
+@@ -91,10 +91,14 @@
+     popup_family: Weak<crate::popup::PopupFamily>,
+     opener: Option<crate::popup::PopupRequest>,
+     create_popup: Arc<PopupClientFactory>,
++    page_client: Option<Arc<dyn crate::PageClient>>,
+   }
+ 
+   impl LifeSpanHandler {
+     fn on_after_created(&self, browser: Option<&mut Browser>) {
++      if let (Some(client), Some(browser)) = (&self.page_client, browser.as_deref()) {
++        client.created(browser);
++      }
+       if let (Some(browser), Some(opener)) = (browser.as_deref(), self.opener.as_ref()) {
+         if let Some(family) = self.popup_family.upgrade() {
+           let _ = self.sender.send(Message::PopupCreated(opener.clone(), browser.identifier(), family.clone()));
+@@ -107,6 +111,8 @@
+       }
+       if let Some(browser) = browser
+         && browser.is_popup() == 0
++        // A page that is only slow would be loaded again and again.
++        && crate::page_client::untrusted(&self.page_client).is_none()
+         && let Some(initial_url) = &self.initial_url
+       {
+         check_and_reload_if_blank(browser.clone(), initial_url.clone());
+@@ -121,7 +127,7 @@
+       target_url: Option<&CefString>,
+       _target_frame_name: Option<&CefString>,
+       _target_disposition: WindowOpenDisposition,
+-      _user_gesture: std::os::raw::c_int,
++      user_gesture: std::os::raw::c_int,
+       popup_features: Option<&PopupFeatures>,
+       window_info: Option<&mut WindowInfo>,
+       client: Option<&mut Option<Client>>,
+@@ -135,6 +141,16 @@
+         window_info.external_begin_frame_enabled = 0;
+       }
+       let url_str = target_url.map(ToString::to_string).unwrap_or_default();
++      if let Some(client) = &self.page_client {
++        let page = browser.as_deref()
++          .and_then(|browser| browser.main_frame())
++          .map(|frame| CefString::from(&frame.url()).to_string())
++          .unwrap_or_default();
++        let popup = crate::PagePopup { url: url_str.clone(), page, user_gesture: user_gesture != 0 };
++        if client.popup(&popup) {
++          return 1;
++        }
++      }
+       let response = if let Some(handler) = &self.new_window_handler {
+         let Ok(url) = url::Url::parse(&url_str) else { return 1; };
+         // window.open features are CSS pixels, which map to logical units.
+@@ -214,6 +230,14 @@
+     /// nothing to destroy and no top-level window the default could close: CEF
+     /// completes the close itself.
+     fn do_close(&self, browser: Option<&mut Browser>) -> std::os::raw::c_int {
++      // A page that closes itself does not take its webview away from the application.
++      if let (Some(client), Some(browser)) = (&self.page_client, browser.as_deref())
++        && browser.is_popup() == 0
++        && !crate::page_client::is_closing(browser.identifier())
++      {
++        client.wants_to_close();
++        return 1;
++      }
+       if browser.as_ref().is_none_or(|browser| browser.is_popup() != 0) {
+         return 0;
+       }
+@@ -238,6 +262,10 @@
+ 
+     fn on_before_close(&self, browser: Option<&mut Browser>) {
+       let Some(browser) = browser else { return; };
++      if let Some(client) = &self.page_client {
++        client.closed(browser);
++      }
++      crate::page_client::has_closed(browser.identifier());
+       if let Some(family) = self.popup_family.upgrade() {
+         family.closed(&self.frame_navigation_state, browser.identifier());
+       }
+--- a/src/cef_impl/client/load.rs
++++ b/src/cef_impl/client/load.rs
+@@ -10,6 +10,7 @@
+   pub struct TauriCefLoadHandler {
+     on_page_load_handler: Option<Arc<tauri_runtime::webview::OnPageLoadHandler>>,
+     frame_event_handler: Option<Arc<crate::FrameEventHandler>>,
++    page_client: Option<Arc<dyn crate::PageClient>>,
+   }
+ 
+   impl LoadHandler {
+@@ -17,9 +18,12 @@
+       &self,
+       browser: Option<&mut Browser>,
+       is_loading: ::std::os::raw::c_int,
+-      _can_go_back: ::std::os::raw::c_int,
+-      _can_go_forward: ::std::os::raw::c_int,
++      can_go_back: ::std::os::raw::c_int,
++      can_go_forward: ::std::os::raw::c_int,
+     ) {
++      if let (Some(client), Some(browser)) = (&self.page_client, browser.as_deref()) {
++        client.loading(browser, is_loading != 0, can_go_back != 0, can_go_forward != 0);
++      }
+       if let Some(browser) = browser {
+         let mut frame = browser.main_frame();
+         crate::frame::emit_frame_event(
+@@ -43,6 +47,9 @@
+       let url = cef::CefString::from(&frame.url()).to_string();
+       if let Ok(url) = url::Url::parse(&url) {
+         let is_main = frame.is_main() != 0;
++        if is_main && let (Some(client), Some(browser)) = (&self.page_client, browser.as_deref()) {
++          client.arrived(browser, url.as_str());
++        }
+         crate::frame::emit_frame_event(
+           &self.frame_event_handler,
+           browser,
+@@ -59,10 +66,16 @@
+       &self,
+       browser: Option<&mut Browser>,
+       frame: Option<&mut Frame>,
+-      _error_code: Errorcode,
++      error_code: Errorcode,
+       _error_text: Option<&CefString>,
+       failed_url: Option<&CefString>,
+     ) {
++      if let Some(client) = &self.page_client
++        && frame.as_deref().is_some_and(|frame| frame.is_main() != 0)
++      {
++        let url = failed_url.map(ToString::to_string).unwrap_or_default();
++        client.load_failed(error_code.get_raw() as i32, &url);
++      }
+       if let Some(failed_url) = failed_url
+         && let Ok(url) = url::Url::parse(&failed_url.to_string())
+       {
+--- a/src/cef_impl/client/mod.rs
++++ b/src/cef_impl/client/mod.rs
+@@ -18,6 +18,7 @@
+ mod display;
+ mod download;
+ mod drag;
++mod focus;
+ mod frame;
+ mod keyboard;
+ mod life_span;
+@@ -52,6 +53,7 @@
+     Option<Arc<tauri_runtime::webview::NewWindowHandler<T, CefRuntime<T>>>>,
+   pub(crate) download_handler: Option<Arc<tauri_runtime::webview::DownloadHandler>>,
+   pub(crate) console_message_handler: Option<Arc<crate::ConsoleMessageHandler>>,
++  pub(crate) page_client: Option<Arc<dyn crate::PageClient>>,
+   pub(crate) permission_request_handler: Option<Arc<PermissionRequestHandler>>,
+   pub(crate) web_content_process_terminate_handler:
+     Option<Arc<tauri_runtime::webview::OnWebContentProcessTerminateHandler>>,
+@@ -68,6 +70,7 @@
+       new_window_handler: self.new_window_handler.clone(),
+       download_handler: self.download_handler.clone(),
+       console_message_handler: self.console_message_handler.clone(),
++      page_client: self.page_client.clone(),
+       permission_request_handler: self.permission_request_handler.clone(),
+       web_content_process_terminate_handler: self.web_content_process_terminate_handler.clone(),
+     }
+@@ -129,6 +132,7 @@
+           web_content_process_terminate_handler:
+             self.handlers.web_content_process_terminate_handler.clone(),
+           certificate_errors: self.context.certificate_errors,
++          page_client: self.handlers.page_client.clone(),
+         },
+       ))
+     }
+@@ -148,6 +152,7 @@
+       let new_window_handler = self.handlers.new_window_handler.clone();
+       let download_handler = self.handlers.download_handler.clone();
+       let permission_request_handler = self.handlers.permission_request_handler.clone();
++      let page_client = self.handlers.page_client.clone();
+       let family = self.popup_family.clone();
+       let create_popup: Arc<life_span::PopupClientFactory> = Arc::new(move |opener, state| {
+         let events = state.clone();
+@@ -201,6 +206,8 @@
+             // SSO or OAuth window's URLs to an observer registered for the app's
+             // own content.
+             console_message_handler: None,
++            // An untrusted window is followed too, or it does not open.
++            page_client: page_client.as_ref().and_then(|client| client.popup_client()),
+             ipc_handler: None,
+             on_page_load_handler: None,
+             document_title_changed_handler: None,
+@@ -220,6 +227,7 @@
+         popup_family: self.popup_family.clone(),
+         opener: self.opener.clone(),
+         create_popup,
++        page_client: self.handlers.page_client.clone(),
+       }))
+     }
+ 
+@@ -227,6 +235,7 @@
+       Some(TauriCefLoadHandler::new(
+         self.handlers.on_page_load_handler.clone(),
+         self.handlers.frame_event_handler.clone(),
++        self.handlers.page_client.clone(),
+       ))
+     }
+ 
+@@ -239,10 +248,14 @@
+         console_message_handler: self.handlers.console_message_handler.clone(),
+         cursor_handler: self.cursor_handler.clone(),
+         frame_navigation_state: self.frame_navigation_state.clone(),
++        page_client: self.handlers.page_client.clone(),
+       }))
+     }
+ 
+     fn download_handler(&self) -> Option<DownloadHandler> {
++      if let Some(handler) = self.handlers.page_client.as_ref().and_then(|c| c.download_handler()) {
++        return Some(handler);
++      }
+       self
+         .handlers
+         .download_handler
+@@ -251,11 +264,37 @@
+     }
+ 
+     fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
++      if let Some(handler) = self.handlers.page_client.as_ref().and_then(|c| c.context_menu_handler()) {
++        return Some(handler);
++      }
+       Some(TauriCefContextMenuHandler::new(self.devtools_enabled))
+     }
+ 
++    fn dialog_handler(&self) -> Option<DialogHandler> {
++      self.handlers.page_client.as_ref()?.dialog_handler()
++    }
++
++    fn find_handler(&self) -> Option<FindHandler> {
++      self.handlers.page_client.as_ref()?.find_handler()
++    }
++
++    fn jsdialog_handler(&self) -> Option<JsdialogHandler> {
++      self.handlers.page_client.as_ref()?.jsdialog_handler()
++    }
++
++    fn focus_handler(&self) -> Option<FocusHandler> {
++      self
++        .handlers
++        .page_client
++        .clone()
++        .map(focus::TauriCefFocusHandler::new)
++    }
++
+     fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+-      Some(TauriCefKeyboardHandler::new(self.devtools_enabled))
++      Some(TauriCefKeyboardHandler::new(
++        self.devtools_enabled,
++        self.handlers.page_client.clone(),
++      ))
+     }
+ 
+     fn command_handler(&self) -> Option<CommandHandler> {
+@@ -270,6 +309,9 @@
+     }
+ 
+     fn permission_handler(&self) -> Option<PermissionHandler> {
++      if let Some(handler) = self.handlers.page_client.as_ref().and_then(|c| c.permission_handler()) {
++        return Some(handler);
++      }
+       Some(TauriCefPermissionHandler::new(
+         self.handlers.permission_request_handler.clone(),
+       ))
+@@ -282,6 +324,8 @@
+       source_process: ProcessId,
+       message: Option<&mut ProcessMessage>,
+     ) -> std::os::raw::c_int {
++      // An untrusted page has nobody to talk to.
++      if crate::page_client::untrusted(&self.handlers.page_client).is_some() { return 0; }
+       // A CEF popup (including DevTools) never inherits the root IPC identity.
+       if self.opener.is_some() || browser.as_ref().is_none_or(|browser| browser.is_popup() != 0 || !self.frame_navigation_state.has_browser_id(browser.identifier())) { return 0; }
+       ipc::on_process_message_received(self, frame, source_process, message)
+--- a/src/cef_impl/request_handler.rs
++++ b/src/cef_impl/request_handler.rs
+@@ -158,6 +158,7 @@
+     drag_drop_state: Arc<Mutex<DragDropState>>,
+     web_content_process_terminate_handler: Option<Arc<tauri_runtime::webview::OnWebContentProcessTerminateHandler>>,
+     certificate_errors: crate::CertificateErrorPolicy,
++    page_client: Option<Arc<dyn crate::PageClient>>,
+   }
+ 
+   impl RequestHandler {
+@@ -194,6 +195,33 @@
+         }
+       }
+     }
++    /// A click with Ctrl, Shift or the middle button. CEF would open a browser
++    /// window of its own, which nothing here controls.
++    fn on_open_urlfrom_tab(
++      &self,
++      browser: Option<&mut Browser>,
++      _frame: Option<&mut Frame>,
++      target_url: Option<&CefString>,
++      _target_disposition: WindowOpenDisposition,
++      user_gesture: ::std::os::raw::c_int,
++    ) -> ::std::os::raw::c_int {
++      let Some(client) = &self.page_client else {
++        return 0;
++      };
++      if let Some(url) = target_url {
++        let page = browser
++          .and_then(|browser| browser.main_frame())
++          .map(|frame| CefString::from(&frame.url()).to_string())
++          .unwrap_or_default();
++        client.popup(&crate::PagePopup {
++          url: url.to_string(),
++          page,
++          user_gesture: user_gesture != 0,
++        });
++      }
++      1
++    }
++
+     fn on_render_process_terminated(
+       &self,
+       browser: Option<&mut Browser>,
+@@ -201,6 +229,9 @@
+       error_code: ::std::os::raw::c_int,
+       error_string: Option<&CefString>,
+     ) {
++      if let Some(client) = &self.page_client {
++        client.crashed();
++      }
+       let mut frame = browser.as_ref().and_then(|browser| browser.main_frame());
+       crate::frame::emit_frame_event(&self.frame_event_handler, browser, frame.as_mut(), crate::FrameEventKind::RendererTerminated);
+       if let Some(handler) = &self.web_content_process_terminate_handler {
+@@ -239,6 +270,12 @@
+         return 0;
+       };
+ 
++      // An untrusted page may not hand an address to another program, from any frame.
++      let page_client = crate::page_client::untrusted(&self.page_client);
++      if page_client.is_some_and(|client| !client.may_open(&url)) {
++        return 1;
++      }
++
+       // Preserve the portable main-frame policy. Native observers receive only
+       // admitted navigations, so a denied navigation cannot strand their barrier.
+       if frame.is_main() != 0
+@@ -246,6 +283,13 @@
+       {
+         return 1;
+       }
++      if let (Some(client), Some(browser)) = (page_client, browser.as_deref()) {
++        if frame.is_main() != 0 {
++          client.before_page(browser, &url_str);
++        } else {
++          client.before_frame(browser, &url_str);
++        }
++      }
+       crate::frame::emit_frame_event(
+         &self.frame_event_handler,
+         browser,
+@@ -265,6 +309,12 @@
+       _request_initiator: Option<&CefString>,
+       _disable_default_handling: Option<&mut ::std::os::raw::c_int>,
+     ) -> Option<ResourceRequestHandler> {
++      if let Some(client) = crate::page_client::untrusted(&self.page_client) {
++        return Some(PageResourceRequestHandler::build(PageResourceRequestHandlerArgs {
++          client: client.clone(),
++          answer: Arc::new(Mutex::new(None)),
++        }));
++      }
+       // The handler only intercepts the drag-drop bridge requests; when the
+       // bridge is disabled it would pass every request straight through, so skip
+       // building (and cloning the context + state into) a handler that CEF calls
+@@ -286,6 +336,120 @@
+     }
+   }
+ }
++
++wrap_with_args! {
++  wrap_resource_request_handler => PageResourceRequestHandlerArgs;
++
++  pub struct PageResourceRequestHandler {
++    client: Arc<dyn crate::PageClient>,
++    answer: Arc<Mutex<Option<(String, Vec<u8>)>>>,
++  }
++
++  impl ResourceRequestHandler {
++    fn on_before_resource_load(
++      &self,
++      browser: Option<&mut Browser>,
++      _frame: Option<&mut Frame>,
++      request: Option<&mut Request>,
++      _callback: Option<&mut Callback>,
++    ) -> ReturnValue {
++      let load = || ReturnValue::from(sys::cef_return_value_t::RV_CONTINUE);
++      let Some(request) = request else { return load() };
++      let asked = crate::PageRequest {
++        url: CefString::from(&request.url()).to_string(),
++        page: browser
++          .and_then(|browser| browser.main_frame())
++          .map(|frame| CefString::from(&frame.url()).to_string())
++          .unwrap_or_default(),
++        method: CefString::from(&request.method()).to_string(),
++        kind: sys::cef_resource_type_t::from(request.resource_type()) as i32,
++      };
++      match self.client.request(&asked) {
++        crate::PageAnswer::Load => {}
++        crate::PageAnswer::Refuse => return sys::cef_return_value_t::RV_CANCEL.into(),
++        crate::PageAnswer::Instead(url) => request.set_url(Some(&url.as_str().into())),
++        crate::PageAnswer::Body { mime, bytes } => {
++          *self.answer.lock().unwrap_or_else(|e| e.into_inner()) = Some((mime, bytes));
++        }
++      }
++      load()
++    }
++
++    fn resource_handler(
++      &self,
++      _browser: Option<&mut Browser>,
++      _frame: Option<&mut Frame>,
++      _request: Option<&mut Request>,
++    ) -> Option<ResourceHandler> {
++      let (mime, bytes) = self.answer.lock().unwrap_or_else(|e| e.into_inner()).take()?;
++      Some(ReadyResourceHandler::build(ReadyResourceHandlerArgs {
++        mime,
++        bytes: Arc::new(Mutex::new(Cursor::new(bytes))),
++      }))
++    }
++  }
++}
++
++wrap_with_args! {
++  wrap_resource_handler => ReadyResourceHandlerArgs;
++
++  pub struct ReadyResourceHandler {
++    mime: String,
++    bytes: Arc<Mutex<Cursor<Vec<u8>>>>,
++  }
++
++  impl ResourceHandler {
++    fn open(
++      &self,
++      _request: Option<&mut Request>,
++      handle_request: Option<&mut ::std::os::raw::c_int>,
++      _callback: Option<&mut Callback>,
++    ) -> ::std::os::raw::c_int {
++      if let Some(now) = handle_request {
++        *now = 1;
++      }
++      1
++    }
++
++    fn response_headers(
++      &self,
++      response: Option<&mut Response>,
++      response_length: Option<&mut i64>,
++      _redirect_url: Option<&mut CefString>,
++    ) {
++      if let Some(response) = response {
++        response.set_status(200);
++        response.set_mime_type(Some(&self.mime.as_str().into()));
++        response.set_header_by_name(Some(&"Access-Control-Allow-Origin".into()), Some(&"*".into()), 1);
++      }
++      if let Some(length) = response_length {
++        *length = self.bytes.lock().unwrap_or_else(|e| e.into_inner()).get_ref().len() as i64;
++      }
++    }
++
++    fn read(
++      &self,
++      data_out: *mut u8,
++      bytes_to_read: ::std::os::raw::c_int,
++      bytes_read: Option<&mut ::std::os::raw::c_int>,
++      _callback: Option<&mut ResourceReadCallback>,
++    ) -> ::std::os::raw::c_int {
++      let Ok(room) = usize::try_from(bytes_to_read) else { return 0 };
++      // CEF hands over a buffer of this many bytes.
++      let out = unsafe { std::slice::from_raw_parts_mut(data_out, room) };
++      let count = self
++        .bytes
++        .lock()
++        .unwrap_or_else(|e| e.into_inner())
++        .read(out)
++        .unwrap_or(0);
++      if let Some(bytes_read) = bytes_read {
++        *bytes_read = count as ::std::os::raw::c_int;
++      }
++      (count > 0) as ::std::os::raw::c_int
++    }
++  }
++}
+ 
+ wrap_with_args! {
+   wrap_resource_handler => WebResourceHandlerArgs;
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -41,6 +41,12 @@
+ mod window;
+ mod window_builder;
+ mod window_handle;
++mod page_client;
++#[cfg(windows)]
++mod windows_bootstrap;
++pub use page_client::{PageAnswer, PageClient, PagePopup, PageRequest};
++#[cfg(windows)]
++pub use windows_bootstrap::with_windows_bootstrap;
+ 
+ pub use cef::sys::CEF_API_VERSION_LAST;
+ #[cfg(target_os = "macos")]
+--- a/src/page_client.rs
++++ b/src/page_client.rs
+@@ -0,0 +1,148 @@
++// SPDX-License-Identifier: Apache-2.0
++// SPDX-License-Identifier: MIT
++
++//! What a browser needs to know about a page and the portable runtime does not
++//! report. Every method runs on CEF's UI thread unless it says otherwise: hand
++//! the work off and return.
++
++use std::{
++  collections::HashSet,
++  sync::{Arc, LazyLock, Mutex, MutexGuard},
++};
++
++/// A webview with a page client shows untrusted content, unless the client says
++/// otherwise: it gets no IPC, no windows of its own and no way to start another
++/// program.
++pub trait PageClient: Send + Sync + 'static {
++  /// The application's own interface. It keeps its IPC and its files.
++  fn trusted(&self) -> bool {
++    false
++  }
++  /// Whether a page may go to this address at all. Anything that is not the web would be
++  /// handed to Windows, which may start another program.
++  fn may_open(&self, url: &url::Url) -> bool {
++    is_web_address(url)
++  }
++  /// The browser exists and has loaded nothing yet.
++  fn created(&self, _browser: &cef::Browser) {}
++  /// The browser has gone.
++  fn closed(&self, _browser: &cef::Browser) {}
++  fn loading(&self, _browser: &cef::Browser, _loading: bool, _back: bool, _forward: bool) {}
++  /// The main frame has a new document.
++  fn arrived(&self, _browser: &cef::Browser, _url: &str) {}
++  /// The main frame failed with this Chromium network error.
++  fn load_failed(&self, _code: i32, _url: &str) {}
++  fn address(&self, _browser: &cef::Browser, _url: &str) {}
++  fn favicon(&self, _browser: &cef::Browser, _urls: Vec<String>) {}
++  fn fullscreen(&self, _on: bool) {}
++  /// A page asked for a window or tab. Returns whether that was answered. If
++  /// not, the handler for new windows decides.
++  fn popup(&self, _popup: &PagePopup) -> bool {
++    true
++  }
++  /// Who follows a window that a page was given. Nobody means it is refused.
++  fn popup_client(&self) -> Option<Arc<dyn PageClient>> {
++    None
++  }
++  /// Returns whether the key was taken and must not reach the page.
++  fn key_down(&self, _key: u32) -> bool {
++    false
++  }
++  fn focused(&self) {}
++  fn crashed(&self) {}
++  /// The page closes itself. The webview stays until the application closes it.
++  fn wants_to_close(&self) {}
++  /// The main frame is about to load this address.
++  fn before_page(&self, _browser: &cef::Browser, _url: &str) {}
++  /// A frame inside the page is about to load this address.
++  fn before_frame(&self, _browser: &cef::Browser, _url: &str) {}
++  /// What to do with something a page asks for. Runs on CEF's IO thread and
++  /// every request waits for it, so it may not wait for anything itself.
++  fn request(&self, _asked: &PageRequest) -> PageAnswer {
++    PageAnswer::Load
++  }
++  // CEF's own handlers, each in place of the runtime's.
++  fn context_menu_handler(&self) -> Option<cef::ContextMenuHandler> {
++    None
++  }
++  fn download_handler(&self) -> Option<cef::DownloadHandler> {
++    None
++  }
++  fn dialog_handler(&self) -> Option<cef::DialogHandler> {
++    None
++  }
++  fn find_handler(&self) -> Option<cef::FindHandler> {
++    None
++  }
++  fn jsdialog_handler(&self) -> Option<cef::JsdialogHandler> {
++    None
++  }
++  fn permission_handler(&self) -> Option<cef::PermissionHandler> {
++    None
++  }
++}
++
++/// A window or tab that a page asks for.
++pub struct PagePopup {
++  pub url: String,
++  /// The address of the page that asks.
++  pub page: String,
++  pub user_gesture: bool,
++}
++
++/// Something a page wants to load.
++pub struct PageRequest {
++  pub url: String,
++  /// The address of the page itself, whichever frame asks.
++  pub page: String,
++  pub method: String,
++  /// `cef_resource_type_t`.
++  pub kind: i32,
++}
++
++pub enum PageAnswer {
++  Load,
++  Refuse,
++  /// Load this address instead.
++  Instead(String),
++  /// Do not ask the network. This is the answer.
++  Body { mime: String, bytes: Vec<u8> },
++}
++
++/// The client, if what it shows is not the application's own.
++pub(crate) fn untrusted(
++  client: &Option<Arc<dyn PageClient>>,
++) -> Option<&Arc<dyn PageClient>> {
++  client.as_ref().filter(|client| !client.trusted())
++}
++
++/// The addresses a frame of an untrusted page may load.
++fn is_web_address(url: &url::Url) -> bool {
++  matches!(
++    url.scheme(),
++    "http" | "https" | "about" | "blob" | "data" | "chrome-extension" | "chrome-error" | "view-source"
++  )
++}
++
++/// Browsers the application itself is closing, as opposed to a page that asks.
++static CLOSING: LazyLock<Mutex<HashSet<i32>>> = LazyLock::new(Default::default);
++
++fn closing() -> MutexGuard<'static, HashSet<i32>> {
++  CLOSING.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++pub(crate) fn close_now(host: &cef::BrowserHost) {
++  use cef::{ImplBrowser, ImplBrowserHost};
++  if let Some(browser) = host.browser() {
++    closing().insert(browser.identifier());
++  }
++  host.close_browser(1);
++}
++
++pub(crate) fn is_closing(id: i32) -> bool {
++  closing().contains(&id)
++}
++
++pub(crate) fn has_closed(id: i32) {
++  closing().remove(&id);
++}
+--- a/src/platform/windows/webview.rs
++++ b/src/platform/windows/webview.rs
+@@ -121,6 +121,10 @@
+   /// be reparented onto any window at any time, so which ones end up stacked
+   /// is not known when they are created.
+   pub(crate) fn unclip_siblings(&self) {
++    // Pages and the interface are opaque, and neither may paint over the other.
++    if self.followed {
++      return;
++    }
+     let hwnd = self.hwnd();
+     unsafe {
+       let style = WINDOW_STYLE(GetWindowLongPtrW(hwnd, GWL_STYLE) as u32);
+@@ -215,7 +219,8 @@
+       )
+     };
+ 
+-    self.set_z_order_pinned(true);
++    // The application itself slides a page under its interface and back.
++    self.set_z_order_pinned(!self.untrusted);
+   }
+ 
+   pub(crate) fn apply_physical_bounds(&self, _scale: f64, x: i32, y: i32, width: i32, height: i32) {
+--- a/src/runtime.rs
++++ b/src/runtime.rs
+@@ -2085,7 +2085,7 @@
+       // down first, so ask for it explicitly — exactly what a webview-level
+       // close does — instead of leaving CEF to discover its window is gone.
+       child.host.close_dev_tools();
+-      child.host.close_browser(1);
++      crate::page_client::close_now(&child.host);
+     }
+ 
+     if appwindow.children.is_empty() {
+@@ -2160,7 +2160,7 @@
+       for child in &appwindow.children {
+         child.popup_family.close_all();
+         child.host.close_dev_tools();
+-        child.host.close_browser(1);
++        crate::page_client::close_now(&child.host);
+       }
+     }
+   }
+@@ -2696,10 +2696,17 @@
+   let _ = cef::execute_process(
+     Some(args.as_main_args()),
+     Some(&mut app),
+-    std::ptr::null_mut(),
++    sandbox_info(),
+   );
+ }
+ 
++fn sandbox_info() -> *mut u8 {
++  #[cfg(windows)]
++  return crate::windows_bootstrap::broker();
++  #[cfg(not(windows))]
++  std::ptr::null_mut()
++}
++
+ wrap_app! {
+   struct TauriCefHelperApp;
+ 
+@@ -3049,7 +3056,7 @@
+       let ret = cef::execute_process(
+         Some(args.as_main_args()),
+         Some(&mut helper_app),
+-        std::ptr::null_mut(),
++        sandbox_info(),
+       );
+       // A subprocess finished its work; exit with its exit code instead of
+       // falling through to browser runtime initialization.
+@@ -3405,7 +3412,7 @@
+     let ret = cef::execute_process(
+       Some(args.as_main_args()),
+       Some(&mut app),
+-      std::ptr::null_mut(),
++      sandbox_info(),
+     );
+     assert_eq!(
+       ret, -1,
+@@ -3486,7 +3493,7 @@
+       Some(args.as_main_args()),
+       Some(&settings),
+       Some(&mut app),
+-      std::ptr::null_mut(),
++      sandbox_info(),
+     ) != 1
+     {
+       return Err(Error::WebviewRuntimeNotInstalled);
+@@ -3720,6 +3727,14 @@
+       self.scheme_registry,
+     );
+     let _ = self.event_loop.run_app(Box::new(app));
++    // The last browser reports its close before Chromium has finished with it,
++    // and nothing pumps its work any more. Shutting down at once crashes about
++    // every second time. CEF's own sample pumps "for a while" here too, because
++    // an external message pump cannot tell when it is idle.
++    for _ in 0..10 {
++      cef::do_message_loop_work();
++      std::thread::sleep(std::time::Duration::from_millis(50));
++    }
+     cef::shutdown();
+   }
+ }
+--- a/src/sandbox.rs
++++ b/src/sandbox.rs
+@@ -69,8 +69,11 @@
+ ///
+ /// Windows cannot yet: see the module docs. Kept as a function of a `cfg` rather than a
+ /// `cfg` at every use site so the decision table stays testable on one platform.
+-pub(crate) const fn windows_sandbox_unavailable() -> bool {
+-  cfg!(windows)
++pub(crate) fn windows_sandbox_unavailable() -> bool {
++  #[cfg(windows)]
++  return crate::windows_bootstrap::broker().is_null();
++  #[cfg(not(windows))]
++  false
+ }
+ 
+ /// Why the sandbox is being turned off.
+--- a/src/tauri_ext.rs
++++ b/src/tauri_ext.rs
+@@ -272,6 +272,10 @@
+   #[must_use]
+   fn browser_runtime_style(self, style: RuntimeStyle) -> Self;
+ 
++  /// Marks the content as an untrusted page and follows it, see [`crate::PageClient`].
++  #[must_use]
++  fn page_client(self, client: Arc<dyn crate::PageClient>) -> Self;
++
+   /// Observes native CEF lifecycle events for main and child frames.
+   ///
+   /// The callback runs synchronously on CEF's UI thread. It must return
+@@ -360,6 +364,13 @@
+ where
+   R::RuntimeWebviewAttributes: AsCefWebviewAttributes,
+ {
++  fn page_client(mut self, client: Arc<dyn crate::PageClient>) -> Self {
++    with_cef_webview_attributes(self.runtime_specific_attributes_mut(), |attributes| {
++      attributes.page_client = Some(client);
++    });
++    self
++  }
++
+   fn browser_runtime_style(mut self, style: RuntimeStyle) -> Self {
+     with_cef_webview_attributes(self.runtime_specific_attributes_mut(), |attributes| {
+       attributes.runtime_style = Some(style);
+@@ -418,6 +429,10 @@
+   #[must_use]
+   fn browser_runtime_style(self, style: RuntimeStyle) -> Self;
+ 
++  /// Marks the content as an untrusted page and follows it, see [`crate::PageClient`].
++  #[must_use]
++  fn page_client(self, client: Arc<dyn crate::PageClient>) -> Self;
++
+   /// Observes native CEF lifecycle events for main and child frames.
+   ///
+   /// The callback runs synchronously on CEF's UI thread. It must return
+@@ -480,6 +495,13 @@
+     });
+     self
+   }
++
++  fn page_client(mut self, client: Arc<dyn crate::PageClient>) -> Self {
++    with_cef_webview_attributes(self.runtime_specific_attributes_mut(), |attributes| {
++      attributes.page_client = Some(client);
++    });
++    self
++  }
+ 
+   fn on_frame_event<F: Fn(FrameEvent) + Send + Sync + 'static>(mut self, handler: F) -> Self {
+     let handler = Arc::new(handler);
+--- a/src/webview.rs
++++ b/src/webview.rs
+@@ -470,6 +470,10 @@
+   pub(crate) devtools_enabled: bool,
+   pub(crate) bounds_rate: Option<BoundsRate>,
+   pub(crate) offscreen: Option<crate::OffscreenView>,
++  /// It has a page client.
++  pub(crate) followed: bool,
++  /// Its page client says that its content is not the application's own.
++  pub(crate) untrusted: bool,
+   pub(crate) page_fullscreen: PageFullscreen,
+ }
+ 
+@@ -723,6 +727,9 @@
+       .runtime_specific_attributes
+       .frame_event_handler
+       .clone();
++    let untrusted =
++      crate::page_client::untrusted(&pending.runtime_specific_attributes.page_client).is_some();
++    let followed = pending.runtime_specific_attributes.page_client.is_some();
+     let handlers = browser_client::TauriCefBrowserClientHandlers {
+       // The internal navigation observer must see every notification this client
+       // receives; the app observer is bound to this exact native browser. CEF can
+@@ -743,6 +750,7 @@
+       navigation_handler: pending.navigation_handler.map(Arc::from),
+       new_window_handler: pending.new_window_handler.map(Arc::from),
+       download_handler: pending.download_handler.take(),
++      page_client: pending.runtime_specific_attributes.page_client.clone(),
+       console_message_handler: pending
+         .runtime_specific_attributes
+         .console_message_handler
+@@ -928,6 +936,8 @@
+             devtools_enabled,
+             bounds_rate,
+             offscreen,
++            followed,
++            untrusted,
+             page_fullscreen: Default::default(),
+           })
+           .expect("failed to send initialized CEF browser");
+@@ -944,7 +954,10 @@
+       &pending.webview_attributes,
+       context.profile_preferences.clone(),
+       context.content_settings.clone(),
+-      uri_scheme_protocols.keys(),
++      // An untrusted page has no use for the application's own files.
++      uri_scheme_protocols
++        .keys()
++        .filter(|_| !untrusted),
+       &custom_protocol_scheme,
+       scheme_registry.clone(),
+       main_thread,
+@@ -1261,6 +1274,8 @@
+   /// Scoped to this webview's own native browser, so neither a CEF-owned popup's
+   /// output nor that of a DevTools window opened on this webview is reported here.
+   pub console_message_handler: Option<Arc<ConsoleMessageHandler>>,
++  /// Marks the content as an untrusted page and follows it, see [`crate::PageClient`].
++  pub page_client: Option<Arc<dyn crate::PageClient>>,
+   /// Families of Chrome commands this webview keeps rather than swallows.
+   ///
+   /// Empty by default, which blocks every group in [`ChromeCommandGroup`].
+@@ -1282,6 +1297,10 @@
+       .field("offscreen", &self.offscreen.is_some())
+       .field("frame_event_handler", &self.frame_event_handler.is_some())
+       .field(
++        "page_client",
++        &self.page_client.is_some(),
++      )
++      .field(
+         "console_message_handler",
+         &self.console_message_handler.is_some(),
+       )
+@@ -1621,7 +1640,14 @@
+   }
+ 
+   fn close(&self) -> Result<()> {
+-    self.run_on_main_thread_with_webview(|child| child.host.close_browser(0))
++    self.run_on_main_thread_with_webview(|child| {
++      if child.followed {
++        // Not asked whether it agrees.
++        crate::page_client::close_now(&child.host);
++      } else {
++        child.host.close_browser(0);
++      }
++    })
+   }
+ 
+   fn set_bounds(&self, bounds: Rect) -> Result<()> {
+--- a/src/windows_bootstrap.rs
++++ b/src/windows_bootstrap.rs
+@@ -0,0 +1,38 @@
++// Copyright 2019-2024 Tauri Programme within The Commons Conservancy
++// SPDX-License-Identifier: Apache-2.0
++// SPDX-License-Identifier: MIT
++
++// From https://github.com/tauri-apps/tauri/pull/16860, not merged upstream yet.
++
++use std::cell::Cell;
++use std::ptr::NonNull;
++
++thread_local! {
++  static BROKER: Cell<Option<NonNull<u8>>> = const { Cell::new(None) };
++}
++
++/// Runs the application's entry point with the sandbox information supplied by
++/// the matching Chromium bootstrap executable.
++///
++/// # Safety
++///
++/// The pointer must be supplied by CEF's Windows bootstrap and remain valid
++/// until the callback returns. The callback must run CEF startup and shutdown
++/// on this thread before returning.
++pub unsafe fn with_windows_bootstrap<R>(broker: NonNull<u8>, run: impl FnOnce() -> R) -> R {
++  struct Clear;
++  impl Drop for Clear {
++    fn drop(&mut self) {
++      BROKER.set(None);
++    }
++  }
++
++  assert!(BROKER.get().is_none(), "CEF bootstrap entry cannot be nested");
++  BROKER.set(Some(broker));
++  let _clear = Clear;
++  run()
++}
++
++pub(crate) fn broker() -> *mut u8 {
++  BROKER.get().map_or_else(std::ptr::null_mut, NonNull::as_ptr)
++}

@@ -68,6 +68,10 @@ windows = { version = "0.62", features = [
 tempfile = "3"
 
 # Small debug info keeps link time and memory reasonable on laptops.
+# `cef` is set by src-cef, which builds this same program on Chromium.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cef"))'] }
+
 [profile.dev]
 debug = "line-tables-only"
 [profile.dev.package."*"]

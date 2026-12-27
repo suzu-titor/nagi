@@ -9,6 +9,7 @@ mod ghost;
 
 use crate::{
     browser::{self, Browser},
+    engine,
     error::{AppError, Result},
     frame::{self, Area},
     store::Store,
@@ -26,9 +27,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    webview::{ScrollBarStyle, WebviewBuilder},
-    window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, Manager, WebviewUrl, Window, WindowEvent,
+    webview::ScrollBarStyle, window::WindowBuilder, AppHandle, Emitter, LogicalPosition, Manager,
+    WebviewUrl, Window, WindowEvent,
 };
 
 /// More than anyone needs, and few enough that a mistake cannot fill the computer.
@@ -645,16 +645,18 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64) -> Result<()> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    let mut builder = WebviewBuilder::new(format!("ui-{n}"), WebviewUrl::App("index.html".into()))
-        .data_directory(app.state::<Store>().1.join("ui"))
-        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-        .disable_drag_drop_handler()
-        .auto_resize();
+    let mut builder =
+        engine::WebviewBuilder::new(format!("ui-{n}"), WebviewUrl::App("index.html".into()))
+            .data_directory(engine::profile(&app.state::<Store>().1, "ui"))
+            .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+            .disable_drag_drop_handler()
+            .auto_resize();
     if let Some(arguments) = &arguments {
         builder = builder.additional_browser_args(arguments);
     }
-    let ui = window.add_child(
-        builder,
+    let ui = engine::add_child(
+        &window,
+        engine::interface(builder, app, &format!("ui-{n}")),
         LogicalPosition::new(0.0, 0.0),
         // What was asked for may not fit the screen. See the main window.
         window.inner_size()?,
@@ -681,9 +683,7 @@ pub(crate) fn moved(app: &AppHandle, label: &str) {
         return;
     };
     for webview in window.webviews() {
-        let _ = webview.with_webview(|platform| unsafe {
-            let _ = platform.controller().NotifyParentWindowPositionChanged();
-        });
+        engine::has_moved(&webview);
     }
 }
 

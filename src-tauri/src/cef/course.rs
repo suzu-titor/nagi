@@ -1,0 +1,121 @@
+//! What becomes of the addresses a page goes to. Chromium reports it in pieces: that a page is
+//! about to go somewhere, that it is there, that something failed and that it is quiet again.
+//! The last also comes when only a frame was loading, which is nobody's news.
+use serde_json::{json, Value};
+use std::sync::{Mutex, MutexGuard};
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum End {
+    Loaded,
+    /// It became a download, had no content or was stopped. The page before it stays.
+    Stayed,
+    Failed(Value),
+}
+
+#[derive(Default)]
+struct State {
+    under_way: bool,
+    there: bool,
+    failed: Option<i32>,
+    /// Something has been there. Until then the view's own empty page is all there is.
+    begun: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Course(Mutex<State>);
+
+impl Course {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub fn begins(&self) {
+        let mut state = self.state();
+        state.under_way = true;
+        state.there = false;
+        state.failed = None;
+    }
+    pub fn arrives(&self) {
+        self.state().there = true;
+    }
+    pub fn fails(&self, code: i32) {
+        // -3 is a load that something else replaced or stopped, and -338 is the empty page
+        // behind a server's password prompt.
+        if !matches!(code, -3 | -338) {
+            self.state().failed = Some(code);
+        }
+    }
+    /// Nothing when no address was under way.
+    pub fn ends(&self) -> Option<End> {
+        let mut state = self.state();
+        if !std::mem::take(&mut state.under_way) {
+            return None;
+        }
+        Some(match state.failed.take() {
+            Some(code) => End::Failed(trouble(code)),
+            None if state.there => End::Loaded,
+            None => End::Stayed,
+        })
+    }
+    /// True once, when the first page is there. The empty one before it must then be dropped
+    /// from the history, or "back" would lead to it.
+    pub fn is_first(&self) -> bool {
+        !std::mem::replace(&mut self.state().begun, true)
+    }
+}
+
+/// Chromium's network error numbers, `net/base/net_error_list.h`.
+fn trouble(code: i32) -> Value {
+    let (code, message) = match code {
+        -105 | -137 => ("dns", "Check the address and your internet connection."),
+        -106 | -104..=-100 | -109 | -118 => (
+            "offline",
+            "Could not connect to this site. Check your internet connection.",
+        ),
+        -299..=-200 => (
+            "tls",
+            "The site's security certificate could not be verified.",
+        ),
+        _ => ("navigation", "This page could not load."),
+    };
+    json!({ "code": code, "message": message })
+}
+
+pub(crate) fn crashed() -> Value {
+    json!({ "code": "crash", "message": "The page stopped working." })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_address_that_was_under_way_ends() {
+        let course = Course::default();
+        assert_eq!(course.ends(), None, "a frame that loaded by itself");
+        course.begins();
+        assert_eq!(course.ends(), Some(End::Stayed), "a download");
+        course.begins();
+        course.fails(-3);
+        assert_eq!(course.ends(), Some(End::Stayed), "stopped");
+        course.begins();
+        course.arrives();
+        assert_eq!(course.ends(), Some(End::Loaded));
+        assert_eq!(course.ends(), None);
+        course.begins();
+        course.fails(-105);
+        let Some(End::Failed(why)) = course.ends() else {
+            panic!("a name nobody knows must fail");
+        };
+        assert_eq!(why["code"], "dns");
+        course.begins();
+        course.arrives();
+        assert_eq!(course.ends(), Some(End::Loaded), "old trouble is forgotten");
+    }
+
+    #[test]
+    fn only_the_first_page_is_first() {
+        let course = Course::default();
+        assert!(course.is_first());
+        assert!(!course.is_first());
+    }
+}

@@ -4,6 +4,8 @@
 use crate::error::{AppError, Result};
 use serde::Serialize;
 use std::sync::{mpsc, Mutex, MutexGuard};
+#[cfg(feature = "cef")]
+use tauri::Manager as _;
 use tauri::{AppHandle, State};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 

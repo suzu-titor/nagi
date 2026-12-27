@@ -3,8 +3,11 @@ pub mod agent;
 pub mod apps;
 pub mod bring;
 pub mod browser;
+#[cfg(feature = "cef")]
+mod cef;
 mod dictation;
 pub mod downloads;
+mod engine;
 pub mod error;
 pub mod files;
 pub mod frame;
@@ -31,17 +34,15 @@ mod users;
 mod windowing;
 pub mod workspace;
 
+use engine::Engine;
 use std::{
     sync::{LazyLock, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 use store::Store;
 use tauri::{
-    ipc::Invoke,
-    webview::{ScrollBarStyle, WebviewBuilder},
-    window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, Manager, State, Webview, WebviewUrl, Window, WindowEvent,
-    Wry,
+    ipc::Invoke, webview::ScrollBarStyle, window::WindowBuilder, AppHandle, Emitter,
+    LogicalPosition, Manager, State, WebviewUrl, Window, WindowEvent,
 };
 
 pub const MAIN_WINDOW: &str = "main";
@@ -52,8 +53,8 @@ pub const UI_WEBVIEW: &str = "ui";
 /// Second line of defence behind Tauri's capability check: commands from any
 /// webview except the trusted UI are refused before they are dispatched.
 fn guarded(
-    handler: impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static,
-) -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
+    handler: impl Fn(Invoke<Engine>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<Engine>) -> bool + Send + Sync + 'static {
     move |invoke| {
         if !windowing::is_ui(invoke.message.webview_ref().label()) {
             invoke.resolver.reject("forbidden");
@@ -173,8 +174,14 @@ fn app_stay(closing: State<'_, Closing>) {
     closing.stay();
 }
 
-/// What every one of Nagi's interfaces gets before it opens its page.
-fn prepare_interface(app: &AppHandle, ui: &Webview) -> tauri::Result<()> {
+/// What every one of Nagi's interfaces gets before it opens its page. Chromium's get it before
+/// they exist, in `cef/ui.rs`.
+#[cfg(feature = "cef")]
+fn prepare_interface(_: &AppHandle, _: &tauri::Webview) -> tauri::Result<()> {
+    Ok(())
+}
+#[cfg(not(feature = "cef"))]
+fn prepare_interface(app: &AppHandle, ui: &tauri::Webview) -> tauri::Result<()> {
     if browser::smart_screen_active(app) {
         browser::disable_ui_reputation_check(ui);
     }
@@ -185,7 +192,7 @@ fn prepare_interface(app: &AppHandle, ui: &Webview) -> tauri::Result<()> {
 
 pub fn run() {
     LazyLock::force(&STARTED);
-    let mut builder = tauri::Builder::default().manage(users::Links::new());
+    let mut builder = engine::builder().manage(users::Links::new());
     // A run with its own data folder is a separate copy, such as a test.
     if std::env::var_os("NAGI_DATA_DIR").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -476,7 +483,7 @@ pub fn run() {
             };
             // One speech model serves every user.
             app.manage(dictation::Speech::new(&data));
-            let (users, data) = users::Users::open(data)?;
+            let (users, data) = engine::users(data)?;
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));
             let store = Store::open(&data.join("nagi.db"))?;
@@ -550,8 +557,8 @@ pub fn run() {
             app.state::<windowing::Windowing>()
                 .remember_arguments(ui_browser_args.clone());
             let mut ui_builder =
-                WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
-                    .data_directory(data.join("ui"))
+                engine::WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
+                    .data_directory(engine::profile(&data, "ui"))
                     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
                     // Tauri's own file-drop handler swallows HTML drag and drop.
                     .disable_drag_drop_handler()
@@ -559,8 +566,9 @@ pub fn run() {
             if let Some(ref args) = ui_browser_args {
                 ui_builder = ui_builder.additional_browser_args(args);
             }
-            let ui = window.add_child(
-                ui_builder,
+            let ui = engine::add_child(
+                &window,
+                engine::interface(ui_builder, app.handle(), UI_WEBVIEW),
                 LogicalPosition::new(0.0, 0.0),
                 // As large as the window came to be, which on a small screen is less than was
                 // asked for. It keeps this proportion, and its edges would be cut off for good.

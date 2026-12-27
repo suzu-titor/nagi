@@ -8,7 +8,7 @@
 //! hit tests that window, so maximize offers Snap Layouts and all three work
 //! while a dialog is open.
 
-use crate::windowing;
+use crate::{engine, windowing};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -534,9 +534,8 @@ fn cut(app: &AppHandle, id: &str) {
     #[cfg(windows)]
     {
         if let Some(page) = native_page(app, id) {
-            let _ = page.with_webview(move |platform| {
-                let mut host = windows::Win32::Foundation::HWND::default();
-                if unsafe { platform.controller().ParentWindow(&mut host) }.is_ok() {
+            let _ = engine::with_host(&page, move |host| {
+                if let Some(host) = host {
                     hole::cut(host, hole);
                 }
             });
@@ -559,11 +558,10 @@ pub fn frame_under(app: AppHandle, id: String, under: bool) {
         // Answers once it is done, because the interface changes its own picture next.
         let (done, wait) = std::sync::mpsc::channel();
         let ui = windowing::ui_of(window.label());
-        let _ = page.with_webview(move |platform| {
+        let _ = engine::with_host(&page, move |host| {
             use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
-            let mut host = HWND::default();
             let mut typed = false;
-            if unsafe { platform.controller().ParentWindow(&mut host) }.is_ok() {
+            if let Some(host) = host {
                 if under {
                     corners::each(&id, |corner| corners::place(corner, HWND_BOTTOM));
                     corners::place(host, HWND_BOTTOM);
@@ -608,11 +606,18 @@ struct PageFullscreen {
     on: bool,
 }
 
-/// Tells the interface when a page's own video or element goes fullscreen, and
-/// keeps the page from moving the window: web pages have no drag regions.
-#[cfg(windows)]
+/// Tells the interface that a page's own video or element went fullscreen, or came back.
+pub(crate) fn page_fills(app: &AppHandle, tab: &str, on: bool) {
+    let tab_id = tab.to_owned();
+    let page = PageFullscreen { tab_id, on };
+    windowing::tell_about(app, tab, "frame:page-fullscreen", page);
+}
+
+/// Follows a page into fullscreen and back, and keeps it from moving the window: web pages
+/// have no drag regions.
+#[cfg(all(windows, not(feature = "cef")))]
 pub(crate) unsafe fn watch_page(
-    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    core: &engine::Core,
     app: AppHandle,
     tab: String,
 ) -> windows_core::Result<()> {
@@ -629,15 +634,7 @@ pub(crate) unsafe fn watch_page(
             if let Some(sender) = sender {
                 let mut on = BOOL::default();
                 sender.ContainsFullScreenElement(&mut on)?;
-                windowing::tell_about(
-                    &app,
-                    &tab,
-                    "frame:page-fullscreen",
-                    PageFullscreen {
-                        tab_id: tab.clone(),
-                        on: on.as_bool(),
-                    },
-                );
+                page_fills(&app, &tab, on.as_bool());
             }
             Ok(())
         })),

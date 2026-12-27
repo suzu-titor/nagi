@@ -352,7 +352,7 @@ pub async fn fetch(
         .read_timeout(Duration::from_secs(30))
         .build()
         .map_err(|_| unreachable())?;
-    let engine = tauri::webview_version().unwrap_or_else(|_| "140.0.0.0".into());
+    let engine = crate::engine::version();
     let engine = engine.split(' ').next().unwrap_or_default();
     let have = known.map(|v| format!("%26v%3D{v}")).unwrap_or_default();
     let ask = format!(

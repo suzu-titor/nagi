@@ -1,35 +1,27 @@
 // Launches the built app on a disposable data folder and drives it through
-// WebView2's debugging port. The app is not changed for testing: everything
+// its browser's debugging port. The app is not changed for testing: everything
 // here uses what it already reads from its environment.
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, existsSync, openSync } from "node:fs";
 import { constants, setPriority } from "node:os";
 import { delimiter, join, resolve } from "node:path";
-import { chromium } from "playwright-core";
+import {
+  answers,
+  CHROMIUM,
+  connect,
+  engineEnvironment,
+  exe,
+  following,
+  forgetPort,
+  interfacesIn,
+  pagesIn,
+  released,
+} from "./engine.mjs";
 
 export const repo = resolve(import.meta.dirname, "../..");
 const windowScript = join(import.meta.dirname, "window.ps1");
 
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-
-const LOCAL = ["127.0.0.1", "localhost", "tauri.localhost", "ipc.localhost"];
-/**
- * What WebView2 is started with. No address outside this computer resolves, so
- * the tests never depend on the internet or reach it.
- *
- * WebView2 ignores these from the environment when the app runs as
- * administrator. CI does, so it sets the same value as a policy.
- */
-export const BROWSER_ARGUMENTS = [
-  "--remote-debugging-port=0",
-  // Without these an off-screen window stops drawing and running.
-  "--disable-features=CalculateNativeWinOcclusion",
-  "--disable-backgrounding-occluded-windows",
-  `--host-resolver-rules="${["MAP * ~NOTFOUND", ...LOCAL.map((host) => `EXCLUDE ${host}`)].join(" , ")}"`,
-].join(" ");
-
-/** For checks against real websites, which are never part of the suite. */
-const ONLINE_ARGUMENTS = BROWSER_ARGUMENTS.replace(/ --host-resolver-rules=".*"/, "");
 
 /** Tries until `work` returns something truthy, and says what was awaited. */
 export async function until(work, what, ms = 15_000) {
@@ -109,44 +101,6 @@ async function windowDo(pid, action, out, size, name, at) {
   });
 }
 
-export async function connect(folder) {
-  const file = join(folder, "EBWebView", "DevToolsActivePort");
-  const port = () => existsSync(file) && readFileSync(file, "utf8").split("\n")[0];
-  await until(
-    port,
-    "the debugging port, which stays closed when the app runs as administrator",
-    30_000,
-  );
-  // Read again each time: a browser that restarts gets a new port.
-  return until(
-    () => chromium.connectOverCDP(`http://127.0.0.1:${port()}`, { timeout: 10_000 }),
-    "a debugging connection",
-    30_000,
-  );
-}
-
-/** Whether a browser is there to be connected to. */
-async function answers(folder) {
-  const file = join(folder, "EBWebView", "DevToolsActivePort");
-  if (!existsSync(file)) return false;
-  const [port] = readFileSync(file, "utf8").split("\n");
-  return fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2_000) })
-    .then((response) => response.ok)
-    .catch(() => false);
-}
-
-/** WebView2 holds a lock on its folder until its last process has gone. */
-function released(data) {
-  return ["ui", "pages"].every((profile) => {
-    try {
-      rmSync(join(data, profile, "EBWebView", "lockfile"), { force: true });
-      return true;
-    } catch {
-      return false;
-    }
-  });
-}
-
 /**
  * @param options.data    disposable data folder (NAGI_DATA_DIR)
  * @param options.output  folder for logs and screenshots
@@ -155,7 +109,7 @@ function released(data) {
  * @param options.env     further variables, inherited by the app's children
  * @param options.online  lets pages reach the internet
  * @param options.sound   lets sound out, for tests about how loud it is
- * @param options.browser further WebView2 switches, such as a forced scale
+ * @param options.browser further Chromium switches, such as a forced scale
  * @param options.welcome leaves the welcome of a first start on screen
  */
 export async function launch({
@@ -174,25 +128,19 @@ export async function launch({
   const hold = process.env.NAGI_TEST_HOLD;
   while (hold && existsSync(hold)) await sleep(5_000);
 
-  const exe = resolve(process.env.NAGI_EXE ?? join(repo, "src-tauri/target/release/nagi.exe"));
   if (!existsSync(exe)) {
     throw new Error("No app to test. Build it with `pnpm build`, or set NAGI_EXE to a built one.");
   }
-  await until(() => released(data), "the last run's WebView2 to exit", 90_000);
-  for (const profile of ["ui", "pages"]) {
-    rmSync(join(data, profile, "EBWebView", "DevToolsActivePort"), { force: true });
-  }
+  await until(() => released(data), "the last run's browser to exit", 90_000);
+  forgetPort(data);
 
+  const steer = await engineEnvironment({ online, sound, browser });
   const log = openSync(join(output, "app.log"), "a");
   const child = spawn(exe, args, {
     env: environment(path, {
       ...env,
       NAGI_DATA_DIR: data,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-        // Whoever sits at this computer hears nothing of a test.
-        [online ? ONLINE_ARGUMENTS : BROWSER_ARGUMENTS, sound ? "" : "--mute-audio", browser]
-          .filter(Boolean)
-          .join(" "),
+      ...steer,
     }),
     stdio: ["ignore", log, log],
   });
@@ -209,7 +157,7 @@ export async function launch({
   const browsers = [];
   const ended = async () => {
     for (const browser of browsers) await browser.close().catch(() => {});
-    await until(() => released(data), "WebView2 to exit", 90_000);
+    await until(() => released(data), "the browser to exit", 90_000);
   };
   const kill = async () => {
     child.kill();
@@ -220,7 +168,7 @@ export async function launch({
   try {
     await windowDo(child.pid, "back");
     browsers.push(await connect(join(data, "ui")));
-    let ui = await until(() => browsers[0].contexts()[0]?.pages()[0], "the interface");
+    let ui = await until(() => interfacesIn(browsers[0])[0], "the interface");
     ui.setDefaultTimeout(15_000);
     const errors = [];
     ui.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -231,16 +179,15 @@ export async function launch({
       await ui.waitForSelector(".gr:not(.wl)");
     }
 
-    let pageBrowser;
+    const keep = (browser) => {
+      browsers.push(browser);
+      return browser;
+    };
+    const pageBrowser = following(join(data, "pages"), keep);
+    const interfaces = following(join(data, "ui"), keep);
     const pages = async () => {
-      // Closing the last page ends its browser, and the next page starts another. Between
-      // the two there are none.
-      if (!pageBrowser?.isConnected()) {
-        if (pageBrowser && !(await answers(join(data, "pages")))) return [];
-        pageBrowser = await connect(join(data, "pages"));
-        browsers.push(pageBrowser);
-      }
-      return pageBrowser.contexts().flatMap((context) => context.pages());
+      const browser = await pageBrowser();
+      return browser ? pagesIn(browser) : [];
     };
 
     return {
@@ -259,7 +206,7 @@ export async function launch({
         // A connection made before it is loaded again never hears of it.
         ui = await until(async () => {
           const again = await connect(join(data, "ui"));
-          const page = again.contexts()[0]?.pages()[0];
+          const page = interfacesIn(again)[0];
           if (page && (await page.locator(".gr, .sh").count())) {
             browsers.push(again);
             return page;
@@ -309,11 +256,15 @@ export async function launch({
       /** What the taskbar calls each window. */
       windowNames: async () => (await windowDo(child.pid, "list")).split(/\r?\n/),
       /** The interfaces of the windows beside the main one. */
-      others: () =>
-        browsers[0]
-          .contexts()[0]
-          .pages()
-          .filter((page) => page !== ui),
+      async others() {
+        if (!CHROMIUM) return interfacesIn(browsers[0]).filter((page) => page !== ui);
+        const found = [];
+        for (const page of interfacesIn(await interfaces())) {
+          const label = () => window.__TAURI_INTERNALS__.metadata.currentWebview.label;
+          if ((await page.evaluate(label)) !== "ui") found.push(page);
+        }
+        return found;
+      },
       /** Closes the window as a person does, with WM_CLOSE. Returns the exit code. */
       async close() {
         await windowDo(child.pid, "close");

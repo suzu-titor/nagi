@@ -1,0 +1,112 @@
+# Nagi's Chromium edition. The same core as src-tauri, built against Tauri 3 and CEF.
+# See docs/CEF.md. Its dependencies follow src-tauri/Cargo.toml.
+[package]
+name = "nagi-cef"
+version = "0.9.0"
+description = "Nagi with its own Chromium"
+license = "MIT"
+edition = "2021"
+rust-version = "1.95"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "nagi"
+path = "../src-tauri/src/lib.rs"
+# CEF's own bootstrap.exe loads the app as a DLL. That is the only way to get
+# Chromium's sandbox on Windows.
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Without custom-protocol Tauri takes any build for a development one, and then
+# Chromium listens to the command line, --no-sandbox included.
+default = ["cef", "tauri/custom-protocol"]
+cef = []
+
+[build-dependencies]
+tauri-build = { version = "=3.0.0-alpha.5", features = [] }
+
+[dependencies]
+tauri = "=3.0.0-alpha.7"
+tauri-runtime-cef = { version = "=3.0.0-alpha.8", features = ["unstable", "devtools"] }
+tauri-plugin-dialog = "=3.0.0-alpha.4"
+tauri-plugin-single-instance = "=3.0.0-alpha.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
+portable-pty = "0.9"
+url = "2"
+thiserror = "2"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+regex = "1"
+whisper-rs = "0.16"
+pdf-extract = "0.12"
+# Default features include `single-thread`, which makes the engine unusable
+# from Tauri's worker threads. Keep the rest.
+adblock = { version = "0.14", default-features = false, features = ["css-validation", "embedded-domain-resolver", "full-regex-handling"] }
+# The same client the updater uses. It fetches a password manager when one is chosen.
+png = "0.18"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+tauri-plugin-updater = { version = "=3.0.0-alpha.3", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Networking_WinHttp",
+  "Win32_Security",
+  "Win32_Security_Cryptography",
+  "Win32_System_Com",
+  "Win32_System_DataExchange",
+  "Win32_System_JobObjects",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Registry",
+  "Win32_Storage_FileSystem",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[patch.crates-io]
+# Written by setup.mjs from the published crate and patches/.
+tauri-runtime-cef = { path = "vendor/tauri-runtime-cef" }
+
+# Small debug info keeps link time and memory reasonable on laptops.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+# Unpacking and parsing a paper takes a quarter of a minute without this.
+[profile.dev.package.pdf-extract]
+opt-level = 2
+[profile.dev.package.lopdf]
+opt-level = 2
+[profile.dev.package.adobe-cmap-parser]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+# Checking the speech model takes seconds without this.
+[profile.dev.package.sha2]
+opt-level = 2
+# Without its assertions whisper.cpp is built as in a release, see .cargo/config.toml.
+[profile.dev.package.whisper-rs-sys]
+opt-level = 2
+debug-assertions = false
+
+[profile.release]
+codegen-units = 4
+lto = "thin"
+strip = true

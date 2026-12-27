@@ -1,17 +1,19 @@
 //! What Nagi itself says through Windows while its window is not in front, such as that a
 //! conversation has finished. The interface shows it as any page would, through WebView2.
 use crate::error::Result;
-use tauri::{Manager, Url, Webview, Window};
-use webview2_com::{
-    take_pwstr, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler,
-};
-use windows_core::{Interface, PWSTR};
+use tauri::{AppHandle, Url, Window};
 
 /// Lets the interface show notifications and hear dictation, and nothing else that would need
 /// asking. Nothing is remembered. Web pages live in other webviews with their own rules.
-pub fn allow(ui: &Webview) -> tauri::Result<()> {
+#[cfg(not(feature = "cef"))]
+pub fn allow(ui: &tauri::Webview) -> tauri::Result<()> {
+    use tauri::Manager;
+    use webview2_com::{
+        take_pwstr, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler,
+    };
+    use windows_core::{Interface, PWSTR};
     // Not asked of the webview, which has not opened its page yet.
-    let own = own_address(ui).origin();
+    let own = own_address(ui.app_handle()).origin();
     ui.with_webview(move |platform| unsafe {
         let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
@@ -36,8 +38,8 @@ pub fn allow(ui: &Webview) -> tauri::Result<()> {
 }
 
 /// Where the interface is served from: Tauri's own host, or the development server.
-fn own_address(ui: &Webview) -> Url {
-    let development = tauri::is_dev().then(|| ui.config().build.dev_url.clone());
+pub(crate) fn own_address(app: &AppHandle) -> Url {
+    let development = tauri::is_dev().then(|| app.config().build.dev_url.clone());
     let built = || Url::parse("http://tauri.localhost").expect("a valid address");
     development.flatten().unwrap_or_else(built)
 }

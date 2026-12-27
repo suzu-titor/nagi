@@ -96,31 +96,28 @@ impl Drop for Visit {
 /// Opens an address and waits until it is there. The view goes when the result is dropped.
 fn visit(app: &AppHandle, url: Url, near: bool) -> Result<Visit> {
     let id = format!("lookup-{}", new_id());
-    let mut builder =
-        WebviewBuilder::new(&id, WebviewUrl::External("about:blank".parse().unwrap()))
-            .data_directory(app.state::<Store>().1.join("pages"))
-            // These are the same for every page, or the engine refuses to open one next to another.
-            .browser_extensions_enabled(true)
-            .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-            .incognito(true)
-            .focused(false)
-            .on_navigation(move |u| {
-                u.as_str() == "about:blank" || allowed(u.as_str(), near).is_ok()
-            })
-            .on_new_window(|_, _| NewWindowResponse::Deny);
+    let mut builder = WebviewBuilder::new(&id, engine::first(&url))
+        .data_directory(engine::profile(&app.state::<Store>().1, "pages"))
+        // These are the same for every page, or the engine refuses to open one next to another.
+        .browser_extensions_enabled(true)
+        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+        .incognito(true)
+        .focused(false)
+        .on_navigation(move |u| u.as_str() == "about:blank" || allowed(u.as_str(), near).is_ok())
+        .on_new_window(|_, _| NewWindowResponse::Deny);
     if let Some(args) = pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
     // Past the edge of the window, where it lays out and draws as if it were seen.
-    let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
-        builder,
+    let (tx, rx) = mpsc::channel();
+    let w = engine::add_child(
+        &app.get_window(MAIN_WINDOW).ok_or_else(missing)?,
+        native::prepare_lookup(builder, app, &id, &tx),
         LogicalPosition::new(-4000., 0.),
         LogicalSize::new(1280., 1600.),
     )?;
     let visit = Visit(app.clone(), w.clone(), id.clone());
-    let (tx, rx) = mpsc::channel();
-    native::install_lookup(&w, app, id, tx)?;
-    w.navigate(url)?;
+    native::begin_lookup(&w, app, id, tx, url)?;
     let end = Instant::now() + LOAD_WAIT;
     loop {
         let left = end.saturating_duration_since(Instant::now());
@@ -233,7 +230,7 @@ pub fn lookup_search(app: AppHandle, address: String) -> Result<Vec<Found>> {
     let end = Instant::now() + SEARCH_WAIT;
     let mut found = Vec::new();
     loop {
-        let reply = native::eval_isolated(
+        let reply = cdp::eval_isolated(
             &visit.1,
             LINKS_JS,
             Duration::from_secs(4),
@@ -276,7 +273,7 @@ pub fn lookup_read(app: AppHandle, address: String, engine: String) -> Result<Pa
     if !read::reading_allowed(&preferences, at.as_str()) {
         return Err(AppError::NotAllowed);
     }
-    let title = native::eval_isolated(
+    let title = cdp::eval_isolated(
         w,
         &with_dom("String(document.title || '')"),
         Duration::from_secs(3),

@@ -88,7 +88,7 @@ fn file_name(name: &str) -> String {
     format!("{stem}.{EXTENSION}")
 }
 
-fn dialog(app: &AppHandle, title: &str) -> FileDialogBuilder<tauri::Wry> {
+fn dialog(app: &AppHandle, title: &str) -> FileDialogBuilder<crate::engine::Engine> {
     let builder = app
         .dialog()
         .file()

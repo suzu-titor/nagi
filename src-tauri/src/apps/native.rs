@@ -1,11 +1,9 @@
 //! The WebView2 half of the application rail. COM objects stay on the window's thread.
 use super::*;
 use crate::error::Result;
+use tauri::{WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-use windows::Win32::UI::{
-    Input::KeyboardAndMouse::*,
-    WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
-};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows_core::{Interface, BOOL, PWSTR};
 
 thread_local! {
@@ -257,13 +255,31 @@ unsafe fn read_history(app: &AppHandle, id: &str, instance: u64, core: &ICoreWeb
     });
 }
 
-pub(super) fn install(
+/// Nothing can follow a page before it is there.
+pub(super) fn prepare(
+    builder: WebviewBuilder,
+    _: &AppHandle,
+    _: &str,
+    _: u64,
+    _: bool,
+) -> WebviewBuilder {
+    builder
+}
+
+/// Follows a new page and sends it to its address.
+pub(super) fn begin(
     w: &Webview,
     app: &AppHandle,
     id: &str,
     instance: u64,
     muted: bool,
+    url: Url,
 ) -> Result<()> {
+    install(w, app, id, instance, muted)?;
+    Ok(w.navigate(url)?)
+}
+
+fn install(w: &Webview, app: &AppHandle, id: &str, instance: u64, muted: bool) -> Result<()> {
     let dark = browser::is_dark(app);
     let first = app.state::<browser::Browser>().claim_profile_init();
     let tracking = app
@@ -513,20 +529,11 @@ pub(super) fn install(
                 }
                 let mut key = 0;
                 args.VirtualKey(&mut key)?;
-                let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
-                // Ctrl with the right Alt is AltGr, which types characters.
-                let altgr = down(VK_CONTROL) && down(VK_RMENU);
-                if down(VK_LWIN) || down(VK_RWIN) || altgr {
-                    return Ok(());
-                }
-                if let Some(combo) =
-                    crate::keys::combo_name(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
-                        .filter(|combo| {
-                            // An app searches and zooms with WebView2's own keys.
-                            let keys = a.state::<crate::keys::Forwarded>();
-                            keys.has(combo) && !keys.is_tool(combo)
-                        })
-                {
+                if let Some(combo) = crate::keys::pressed(key).filter(|combo| {
+                    // An app searches and zooms with WebView2's own keys.
+                    let keys = a.state::<crate::keys::Forwarded>();
+                    keys.has(combo) && !keys.is_tool(combo)
+                }) {
                     args.SetHandled(true)?;
                     let _ = a.emit_to(
                         UI_WEBVIEW,
@@ -542,9 +549,44 @@ pub(super) fn install(
     })
 }
 
+pub(super) fn sign_in(
+    app: &AppHandle,
+    url: &Url,
+    features: engine::NewWindow,
+) -> NewWindowResponse<engine::Engine> {
+    match sign_in_window(app, url, features) {
+        Some(window) => NewWindowResponse::Create { window },
+        None => NewWindowResponse::Deny,
+    }
+}
+
+/// A plain window that shows where it is, keeps its opener and has nothing of Nagi in it.
+fn sign_in_window(
+    app: &AppHandle,
+    url: &Url,
+    features: engine::NewWindow,
+) -> Option<WebviewWindow> {
+    let n = app.state::<SideApps>().next.fetch_add(1, Ordering::Relaxed);
+    let builder = WebviewWindowBuilder::new(
+        app,
+        format!("signin-{n}"),
+        WebviewUrl::External("about:blank".parse().expect("a fixed address")),
+    )
+    .inner_size(520.0, 700.0)
+    .min_inner_size(360.0, 400.0)
+    .window_features(features)
+    .title(url.host_str().unwrap_or("Sign in"))
+    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+    .on_navigation(|u| u.as_str() == "about:blank" || web_url(u.as_str()).is_ok())
+    .on_new_window(|_, _| NewWindowResponse::Deny);
+    let window = builder.build().ok()?;
+    install_popup(&window, app);
+    Some(window)
+}
+
 /// The window for signing in: pages in it reach nothing of Nagi's, and it closes when the
 /// page asks to. Its title follows the site, since it has no address bar.
-pub(super) fn install_popup(window: &WebviewWindow, app: &AppHandle) {
+fn install_popup(window: &WebviewWindow, app: &AppHandle) {
     let (handle, label) = (app.clone(), window.label().to_owned());
     let smart_screen = browser::smart_screen_active(app);
     // Not waited for: this runs on the thread that would have to answer.

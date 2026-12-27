@@ -2,12 +2,13 @@
 // added by hand, its sign-in kept and shared with tabs, sleep and closing, its own window, a
 // small window for signing in, and a page that cannot reach Nagi.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { launch, pathWithoutAgents, repo, sleep, until } from "./app.mjs";
+import { targets } from "./engine.mjs";
 
 const output = join(process.env.NAGI_TEST_OUTPUT ?? resolve(repo, ".local/desktop"), "apps");
 mkdirSync(output, { recursive: true });
@@ -57,17 +58,6 @@ async function serve(t) {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => server.close());
   return `http://127.0.0.1:${server.address().port}`;
-}
-
-/**
- * Every page WebView2 itself knows of. A window a page opens is not among the ones Playwright
- * lists, so it is looked for here.
- */
-async function targets(data) {
-  const file = join(data, "pages", "EBWebView", "DevToolsActivePort");
-  const [port] = readFileSync(file, "utf8").split("\n");
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  return list.filter((target) => target.type === "page");
 }
 
 async function start(data) {
@@ -183,7 +173,8 @@ test("an app has its own page, keeps its sign-in and reaches nothing of Nagi's",
   await t.test("signing in gets a small window that can answer the page", async () => {
     const page = await app.page(at("/app"), "the app's page");
     await page.getByRole("button", { name: "Sign in" }).click();
-    const signIn = () => targets(data).then((all) => all.find((p) => p.url.endsWith("/sign-in")));
+    const signIn = () =>
+      targets(join(data, "pages")).then((all) => all.find((p) => p.url.endsWith("/sign-in")));
     await until(signIn, "the sign-in window");
     await until(async () => (await page.title()) === "Signed in", "the answer from the window");
     await until(async () => !(await signIn()), "the window to close itself");

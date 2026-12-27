@@ -1752,7 +1752,7 @@ fn text_length(reply: &Value) -> usize {
 
 /// Runs the reader, and again while a page that just opened is filling in.
 fn read_settled(w: &Webview, js: &str) -> Result<Value> {
-    let read = || native::eval_isolated(w, js, READ_TIMEOUT, READ_EVAL_TIMEOUT_MS, READ_MAX_BYTES);
+    let read = || cdp::eval_isolated(w, js, READ_TIMEOUT, READ_EVAL_TIMEOUT_MS, READ_MAX_BYTES);
     let end = Instant::now() + SETTLE_WAIT;
     let mut reply = read()?;
     let mut same = 0;
@@ -1776,14 +1776,14 @@ fn read_settled(w: &Webview, js: &str) -> Result<Value> {
 
 /// Whether a view shows a PDF, and what its script or the PDF's own parser says is in it.
 fn read_reply(w: &Webview, scope: ReadScope) -> Result<(bool, Result<Value>)> {
-    let frame = native::main_frame(w, READ_TIMEOUT)?;
+    let frame = cdp::main_frame(w, READ_TIMEOUT)?;
     if web_url(&frame.url).is_err() {
         return Err(AppError::Unreadable);
     }
     let reply = match (frame.pdf, scope) {
         (true, ReadScope::Selection) => Err(AppError::CannotRead(Unread::PdfSelection)),
         (true, ReadScope::Page) => {
-            native::load_again(w, &frame, pdf::MAX_PDF_BYTES).and_then(pdf::parse)
+            cdp::load_again(w, &frame, pdf::MAX_PDF_BYTES).and_then(pdf::parse)
         }
         (false, _) => {
             let scope_json = serde_json::to_string(&scope)?;
@@ -2002,7 +2002,7 @@ pub fn browser_reveal(
         });
     }
 
-    if native::main_frame(&w, REVEAL_TIMEOUT).is_ok_and(|frame| frame.pdf) {
+    if cdp::main_frame(&w, REVEAL_TIMEOUT).is_ok_and(|frame| frame.pdf) {
         return Ok(RevealResult {
             status: RevealStatus::Unmarked,
             tab_id: Some(matched_id),
@@ -2021,7 +2021,7 @@ pub fn browser_reveal(
 
     let pieces = reveal_pieces(&text);
     if pieces.is_empty() {
-        let _ = native::eval_isolated(
+        let _ = cdp::eval_isolated(
             &w,
             &with_dom(CLEAR_HIGHLIGHT_FN),
             REVEAL_TIMEOUT,
@@ -2038,7 +2038,7 @@ pub fn browser_reveal(
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029");
     let js = with_dom(&format!("({REVEAL_FN})({payload})"));
-    let status = match native::eval_isolated(
+    let status = match cdp::eval_isolated(
         &w,
         &js,
         REVEAL_TIMEOUT,
@@ -2069,7 +2069,7 @@ pub fn browser_reveal(
                     return;
                 }
                 if let Ok(wv) = view(&clear_app, &clear_id) {
-                    let _ = native::eval_isolated(
+                    let _ = cdp::eval_isolated(
                         &wv,
                         &with_dom(CLEAR_HIGHLIGHT_FN),
                         REVEAL_TIMEOUT,

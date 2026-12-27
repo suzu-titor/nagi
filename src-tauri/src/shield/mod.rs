@@ -6,6 +6,7 @@ mod http;
 mod lists;
 pub mod tally;
 #[cfg(windows)]
+#[cfg_attr(feature = "cef", path = "../cef/mist.rs")]
 pub mod webview;
 
 pub use engine::{Compiled, Decision, ListInfo};

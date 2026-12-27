@@ -1,10 +1,12 @@
 //! The application rail: websites with a page of their own. Each page is a webview labelled
 //! `app-*` in the tabs' profile, so one sign-in serves both, and with no capability at all.
+#[cfg_attr(feature = "cef", path = "cef/apps.rs")]
 mod native;
 mod places;
 
 use crate::{
     browser::{self, web_url, Bounds},
+    engine::{self, WebviewBuilder},
     error::{AppError, Result},
     store::Store,
     MAIN_WINDOW, UI_WEBVIEW,
@@ -20,12 +22,13 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    webview::{NewWindowFeatures, NewWindowResponse, ScrollBarStyle, WebviewBuilder},
+    webview::{NewWindowResponse, ScrollBarStyle},
     window::WindowBuilder,
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
-    Rect, Theme, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    Rect, Theme, Url, Webview, WindowEvent,
 };
 
+#[cfg(not(feature = "cef"))]
 pub(crate) use native::watch_focus;
 pub(crate) use places::note_windows;
 
@@ -79,6 +82,7 @@ pub struct AppState {
     error: Option<Value>,
 }
 
+#[derive(Clone)]
 struct Page {
     state: AppState,
     instance: u64,
@@ -175,6 +179,8 @@ fn rest(
     }
 }
 
+/// What becomes of an app's notification. Chromium only asks whether it may show them.
+#[cfg_attr(feature = "cef", allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Notice {
     /// Notifications are off for this app.
@@ -187,6 +193,7 @@ enum Notice {
     Windows,
 }
 
+#[cfg_attr(feature = "cef", allow(dead_code))]
 fn notice(allowed: bool, nagi_in_front: bool, in_view: bool) -> Notice {
     match (allowed, nagi_in_front, in_view) {
         (false, _, _) => Notice::Drop,
@@ -293,52 +300,58 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
     let instance = apps.next.fetch_add(1, Ordering::Relaxed) + 1;
     let (title_app, title_id) = (app.clone(), id.to_owned());
     let (popup_app, popup_id) = (app.clone(), id.to_owned());
-    let mut builder = WebviewBuilder::new(
-        label(id),
-        WebviewUrl::External("about:blank".parse().expect("a fixed address")),
-    )
-    .data_directory(app.state::<Store>().1.join("pages"))
-    .browser_extensions_enabled(true)
-    .focused(false)
-    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-    .on_navigation(|u| web_url(u.as_str()).is_ok())
-    .on_new_window(move |url, features| new_window(&popup_app, &popup_id, instance, url, features))
-    .on_document_title_changed(move |_, title| {
-        let title: String = title.chars().take(512).collect();
-        if let Some(window) = title_app.get_window(&window_label(&title_id)) {
-            let _ = window.set_title(&title);
-        }
-        update(&title_app, &title_id, instance, |p| p.state.title = title);
-    });
+    let mut builder = WebviewBuilder::new(label(id), engine::first(&url))
+        .data_directory(engine::profile(&app.state::<Store>().1, "pages"))
+        .browser_extensions_enabled(true)
+        .focused(false)
+        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+        .on_navigation(|u| web_url(u.as_str()).is_ok())
+        .on_new_window(move |url, features| {
+            new_window(&popup_app, &popup_id, instance, url, features)
+        })
+        .on_document_title_changed(move |_, title| {
+            let title: String = title.chars().take(512).collect();
+            if let Some(window) = title_app.get_window(&window_label(&title_id)) {
+                let _ = window.set_title(&title);
+            }
+            update(&title_app, &title_id, instance, |p| p.state.title = title);
+        });
     if let Some(args) = browser::pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
-    let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
-        builder,
+    let page = Page {
+        state: AppState {
+            id: id.to_owned(),
+            url: url.to_string(),
+            live: true,
+            loading: true,
+            ..AppState::default()
+        },
+        instance,
+        hidden: Some(Instant::now()),
+        woken: 0,
+        by_person: false,
+    };
+    // Chromium's page is on its way before this has a view of it.
+    if engine::CHROMIUM {
+        lock(&apps.pages).insert(id.to_owned(), page.clone());
+    }
+    let w = engine::add_child(
+        &app.get_window(MAIN_WINDOW).ok_or_else(missing)?,
+        native::prepare(builder, app, id, instance, entry.muted),
         LogicalPosition::new(-100., -100.),
         LogicalSize::new(1., 1.),
-    )?;
-    lock(&apps.pages).insert(
-        id.to_owned(),
-        Page {
-            state: AppState {
-                id: id.to_owned(),
-                url: url.to_string(),
-                live: true,
-                loading: true,
-                ..AppState::default()
-            },
-            instance,
-            hidden: Some(Instant::now()),
-            woken: 0,
-            by_person: false,
-        },
-    );
+    )
+    .inspect_err(|_| {
+        lock(&apps.pages).remove(id);
+    })?;
+    if !engine::CHROMIUM {
+        lock(&apps.pages).insert(id.to_owned(), page);
+    }
     let ready = w
         .hide()
         .map_err(AppError::from)
-        .and_then(|()| native::install(&w, app, id, instance, entry.muted))
-        .and_then(|()| Ok(w.navigate(url)?));
+        .and_then(|()| native::begin(&w, app, id, instance, entry.muted, url));
     if let Err(e) = ready {
         lock(&apps.pages).remove(id);
         let _ = w.close();
@@ -420,8 +433,8 @@ fn new_window(
     id: &str,
     instance: u64,
     url: Url,
-    features: NewWindowFeatures,
-) -> NewWindowResponse<tauri::Wry> {
+    features: engine::NewWindow,
+) -> NewWindowResponse<engine::Engine> {
     let by_person = {
         let apps = app.state::<SideApps>();
         let pages = lock(&apps.pages);
@@ -452,34 +465,7 @@ fn new_window(
         );
         return NewWindowResponse::Deny;
     }
-    match sign_in_window(app, &url, features) {
-        Some(window) => NewWindowResponse::Create { window },
-        None => NewWindowResponse::Deny,
-    }
-}
-
-/// A plain window that shows where it is, keeps its opener and has nothing of Nagi in it.
-fn sign_in_window(
-    app: &AppHandle,
-    url: &Url,
-    features: NewWindowFeatures,
-) -> Option<WebviewWindow> {
-    let n = app.state::<SideApps>().next.fetch_add(1, Ordering::Relaxed);
-    let builder = WebviewWindowBuilder::new(
-        app,
-        format!("signin-{n}"),
-        WebviewUrl::External("about:blank".parse().expect("a fixed address")),
-    )
-    .inner_size(520.0, 700.0)
-    .min_inner_size(360.0, 400.0)
-    .window_features(features)
-    .title(url.host_str().unwrap_or("Sign in"))
-    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-    .on_navigation(|u| u.as_str() == "about:blank" || web_url(u.as_str()).is_ok())
-    .on_new_window(|_, _| NewWindowResponse::Deny);
-    let window = builder.build().ok()?;
-    native::install_popup(&window, app);
-    Some(window)
+    native::sign_in(app, &url, features)
 }
 
 /// Starts the one thread that puts closed panels to sleep and later ends their pages.

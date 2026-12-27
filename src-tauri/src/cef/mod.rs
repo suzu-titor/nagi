@@ -1,0 +1,178 @@
+//! Nagi on a Chromium of its own, through the Chromium Embedded Framework. See docs/CEF.md.
+//!
+//! CEF's `bootstrap.exe`, renamed to `nagi.exe`, loads this library and calls `RunWinMain` with
+//! the sandbox it made. Chromium starts the same program again for each page, the graphics card
+//! and the network.
+//!
+//! The files beside this one do for Chromium what others do for WebView2, and take their place
+//! in the tree: `page.rs` that of `browser/native.rs`, for one.
+pub(crate) mod chrome;
+pub(crate) mod course;
+pub(crate) mod frames;
+pub(crate) mod icon;
+mod once;
+pub(crate) mod refuse;
+pub(crate) mod ui;
+pub(crate) mod view;
+
+pub(crate) use crate::{browser::sound, shield::webview as mist};
+
+use crate::{prefs::Prefs, store::Store, users::Users};
+use std::{
+    ffi::c_void,
+    path::PathBuf,
+    ptr::NonNull,
+    sync::{Mutex, PoisonError},
+};
+use tauri_runtime_cef::{
+    run_cef_helper_process, with_windows_bootstrap, Cef, RemoteDebugging, SandboxPolicy,
+};
+
+/// Keep in step with `identifier` in src-cef/tauri.conf.json.
+const IDENTIFIER: &str = "app.nagi.chromium";
+
+/// Chromium talks to Google by itself: for components, experiments, usage and more. Nagi
+/// promises to contact nobody but the sites a person opens. docs/CEF.md lists what this gives
+/// up. The dashes matter: without them the runtime passes a name on as plain text, which
+/// Chromium ignores.
+const QUIET: &[&str] = &[
+    "--disable-background-networking",
+    "--disable-client-side-phishing-detection",
+    "--disable-crash-reporter",
+    "--disable-domain-reliability",
+    "--disable-field-trial-config",
+    "--disable-sync",
+    "--no-default-browser-check",
+    "--no-pings",
+];
+const QUIET_FEATURES: &[&str] = &[
+    "AimEligibilityComponentExtension",
+    "AimEnabled",
+    "AimServerEligibilityEnabled",
+    "AimServerRequestOnStartupEnabled",
+    "AutofillServerCommunication",
+    "CertificateTransparencyComponentUpdater",
+    "MediaRouter",
+    "NetworkTimeServiceQuerying",
+    "OptimizationHints",
+    "Reporting",
+    "TranslateRankerEnforcement",
+    "TranslateRankerQuery",
+];
+/// Some components are fetched even with updates turned off. This address answers nobody.
+const NO_UPDATES: &str = "url-source=https://127.0.0.1:1/";
+
+/// Whose Nagi this is. Chromium has to know their folder before anything else begins, and
+/// Nagi's own start asks for it later.
+static OPENED: Mutex<Option<(Users, PathBuf)>> = Mutex::new(None);
+
+fn root() -> PathBuf {
+    match std::env::var_os("NAGI_DATA_DIR") {
+        Some(dir) => dir.into(),
+        None => {
+            PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(IDENTIFIER)
+        }
+    }
+}
+
+pub(crate) fn users() -> std::io::Result<(Users, PathBuf)> {
+    let opened = OPENED.lock().unwrap_or_else(PoisonError::into_inner).take();
+    opened.map_or_else(|| Users::open(root()), Ok)
+}
+
+/// Whether pages may be drawn by the graphics card. Chromium is only told when it starts.
+fn accelerated(data: &std::path::Path) -> bool {
+    let file = data.join("nagi.db");
+    !file.exists()
+        || Store::open(&file).map_or(true, |store| {
+            Prefs::load(&store).performance.hardware_acceleration
+        })
+}
+
+pub(crate) fn runtime() -> Cef {
+    let (users, data) = Users::open(root()).expect("Nagi could not open its folder");
+    let mut cef = Cef::default()
+        .root_cache_path(data.join("chromium"))
+        // Nagi does not start rather than show a page without the sandbox.
+        .sandbox(SandboxPolicy::Required)
+        // It has no Google key to work with, so it would ask and protect nobody.
+        .safe_browsing(false)
+        .component_updates(false)
+        .disable_features(QUIET_FEATURES.iter().copied())
+        .command_line_args(QUIET.iter().map(|name| (*name, None::<String>)))
+        .command_line_arg("--component-updater", Some(NO_UPDATES))
+        .persist_session_cookies(true);
+    if !accelerated(&data) {
+        cef = cef.command_line_arg("--disable-gpu", None::<String>);
+    }
+    *OPENED.lock().unwrap_or_else(PoisonError::into_inner) = Some((users, data));
+    // Only a separate copy, such as a test, may change how Chromium runs.
+    let extra: Vec<String> = std::env::var("NAGI_CHROMIUM_ARGUMENTS")
+        .ok()
+        .filter(|_| std::env::var_os("NAGI_DATA_DIR").is_some())
+        .and_then(|list| serde_json::from_str(&list).ok())
+        .unwrap_or_default();
+    extra.into_iter().fold(cef, |cef, argument| {
+        let (name, value) = match argument.split_once('=') {
+            Some((name, value)) => (name.to_owned(), Some(value.to_owned())),
+            None => (argument, None),
+        };
+        match (name.as_str(), value.as_deref()) {
+            ("--remote-debugging-port", Some(port)) => match port.parse() {
+                Ok(port) => cef.remote_debugging(RemoteDebugging::Port {
+                    port,
+                    allowed_origins: vec!["*".into()],
+                }),
+                Err(_) => cef,
+            },
+            // Passed as a switch, it would replace CEF's own list, which CEF cannot start
+            // without.
+            ("--disable-features", Some(names)) => cef.disable_features(names.split(',')),
+            _ => cef.command_line_arg(name, value),
+        }
+    })
+}
+
+/// # Safety
+/// Called once by CEF's bootstrap, which owns `sandbox` until this returns.
+#[no_mangle]
+pub unsafe extern "C" fn RunWinMain(
+    _instance: *mut c_void,
+    _command_line: *const u16,
+    _show: i32,
+    sandbox: *mut u8,
+    _version: *mut c_void,
+) -> i32 {
+    // The last guard, for every process: whatever asked for it, no part of Chromium runs
+    // without its sandbox.
+    if std::env::args().any(|a| a == "--no-sandbox") {
+        eprintln!("Nagi does not run without its sandbox.");
+        return 1;
+    }
+    match std::env::args().nth(1).as_deref() {
+        Some(crate::agent::approval::FLAG) => {
+            crate::agent::approval::run_bridge();
+            return 0;
+        }
+        Some(crate::browser::pdf::FLAG) => {
+            crate::browser::pdf::run_reader();
+            return 0;
+        }
+        _ => {}
+    }
+    let Some(sandbox) = NonNull::new(sandbox) else {
+        return 1;
+    };
+    let helper = std::env::args().any(|a| a.starts_with("--type="));
+    if !helper && std::env::var_os("NAGI_DATA_DIR").is_none() && once::told_the_other() {
+        return 0;
+    }
+    with_windows_bootstrap(sandbox, || {
+        if helper {
+            run_cef_helper_process()
+        } else {
+            crate::run()
+        }
+    });
+    0
+}

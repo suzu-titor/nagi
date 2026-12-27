@@ -1,11 +1,16 @@
+mod cdp;
 mod lookup;
+#[cfg_attr(feature = "cef", path = "cef/page.rs")]
 mod native;
+mod page;
 pub mod pdf;
 mod read;
-mod sound;
+#[cfg_attr(feature = "cef", path = "cef/sound.rs")]
+pub(crate) mod sound;
 mod tabs;
 mod tools;
 use crate::{
+    engine::{self, WebviewBuilder},
     error::{AppError, Result},
     store::{now_ms, Store},
     windowing::{tell_about, window_of},
@@ -13,10 +18,14 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 pub use lookup::*;
+#[cfg(feature = "cef")]
+pub(crate) use native::settle_profile;
 /// What the application rail and other `pages` webviews share with tabs.
+pub(crate) use native::snapshot;
+#[cfg(not(feature = "cef"))]
 pub(crate) use native::{
     apply_reputation_check, disable_ui_reputation_check, read_stream_capped, scheme,
-    set_memory_low, snapshot, Course, Outcome,
+    set_memory_low, Course, Outcome,
 };
 pub use read::*;
 use serde::{Deserialize, Serialize};
@@ -31,7 +40,7 @@ use std::{
 };
 pub use tabs::*;
 use tauri::{
-    webview::{NewWindowResponse, ScrollBarStyle, WebviewBuilder},
+    webview::{NewWindowResponse, ScrollBarStyle},
     AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, State,
     Webview, WebviewUrl, Window,
 };
@@ -156,6 +165,7 @@ enum WriteOp {
         url: String,
         title: String,
     },
+    #[cfg(not(feature = "cef"))]
     HistoryUndo {
         url: String,
         visited_at: i64,
@@ -191,6 +201,7 @@ fn apply_write(store: &Store, op: WriteOp) {
         WriteOp::HistoryTitle { url, title } => {
             let _ = crate::history::update_title(store, &url, &title);
         }
+        #[cfg(not(feature = "cef"))]
         WriteOp::HistoryUndo { url, visited_at } => {
             let _ = crate::history::undo_visit(store, &url, visited_at);
         }
@@ -553,6 +564,7 @@ pub(crate) fn pages_browser_args(app: &AppHandle) -> Option<String> {
     None
 }
 
+#[cfg(not(feature = "cef"))]
 pub(crate) fn smart_screen_active(app: &AppHandle) -> bool {
     app.try_state::<crate::prefs::PrefsState>()
         .is_some_and(|p| p.smart_screen_active())
@@ -571,7 +583,7 @@ fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
         PROFILE_HOST,
         WebviewUrl::External("about:blank".parse().unwrap()),
     )
-    .data_directory(app.state::<Store>().1.join("pages"))
+    .data_directory(engine::profile(&app.state::<Store>().1, "pages"))
     .browser_extensions_enabled(true)
     .focused(false)
     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
@@ -580,8 +592,9 @@ fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
     if let Some(args) = pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
-    let w = app.get_window(MAIN_WINDOW).ok_or_else(missing)?.add_child(
-        builder,
+    let w = engine::add_child(
+        &app.get_window(MAIN_WINDOW).ok_or_else(missing)?,
+        native::prepare_profile_host(builder, app),
         LogicalPosition::new(-100., -100.),
         LogicalSize::new(1., 1.),
     )?;
@@ -600,11 +613,7 @@ pub fn close_profile_host(app: &AppHandle) {
 #[cfg(windows)]
 pub(crate) fn with_pages_profile(
     app: &AppHandle,
-    f: impl FnOnce(
-            &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
-        ) -> windows_core::Result<()>
-        + Send
-        + 'static,
+    f: impl FnOnce(&engine::Core) -> engine::Done + Send + 'static,
 ) -> Result<()> {
     let w = ensure_pages_webview(app)?;
     native::with_core(&w, f)
@@ -613,11 +622,7 @@ pub(crate) fn with_pages_profile(
 #[cfg(windows)]
 pub(crate) fn with_live_pages_core(
     app: &AppHandle,
-    f: impl FnOnce(
-            &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
-        ) -> windows_core::Result<()>
-        + Send
-        + 'static,
+    f: impl FnOnce(&engine::Core) -> engine::Done + Send + 'static,
 ) -> Result<()> {
     if let Some(w) = find_live_pages_webview(app) {
         native::with_core(&w, f)?;
@@ -679,6 +684,7 @@ pub(super) fn record_history_visit(app: &AppHandle, id: &str, instance: u64) {
     );
 }
 
+#[cfg(not(feature = "cef"))]
 pub(super) fn undo_recent_warning_history(app: &AppHandle, id: &str, instance: u64) {
     let state = app.state::<Browser>();
     let mut pages = state.pages();
@@ -1193,57 +1199,64 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     let handle = app.clone();
     let instance = app.state::<Browser>().next_instance();
 
-    let mut builder = WebviewBuilder::new(
-        format!("tab-{id}"),
-        WebviewUrl::External("about:blank".parse().unwrap()),
-    )
-    .data_directory(app.state::<Store>().1.join("pages"))
-    // The same for every page, or the engine refuses to share the profile.
-    .browser_extensions_enabled(true)
-    .focused(false)
-    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-    .on_navigation(|u| web_url(u.as_str()).is_ok())
-    .on_new_window(|_, _| NewWindowResponse::Deny)
-    .initialization_script(PAGE_INIT)
-    .on_document_title_changed(move |_, title| {
-        let clean: String = title.chars().take(512).collect();
-        let mut history_update = None;
-        update_instance(&handle, &id, instance, |p| {
-            p.title = clean.clone();
-            if !p.preview
-                && !p.warning
-                && !clean.is_empty()
-                && p.last_history_url.as_deref() == Some(p.url.as_str())
-            {
-                history_update = Some(p.url.clone());
+    let mut builder = WebviewBuilder::new(format!("tab-{id}"), engine::first(&url))
+        .data_directory(engine::profile(&app.state::<Store>().1, "pages"))
+        // The same for every page, or the engine refuses to share the profile.
+        .browser_extensions_enabled(true)
+        .focused(false)
+        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+        .on_navigation(|u| web_url(u.as_str()).is_ok())
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .initialization_script(PAGE_INIT)
+        .on_document_title_changed(move |_, title| {
+            let clean: String = title.chars().take(512).collect();
+            let mut history_update = None;
+            update_instance(&handle, &id, instance, |p| {
+                p.title = clean.clone();
+                if !p.preview
+                    && !p.warning
+                    && !clean.is_empty()
+                    && p.last_history_url.as_deref() == Some(p.url.as_str())
+                {
+                    history_update = Some(p.url.clone());
+                }
+            });
+            if let Some(url) = history_update {
+                if history_enabled(&handle) {
+                    handle
+                        .state::<Browser>()
+                        .enqueue_write(&handle, WriteOp::HistoryTitle { url, title: clean });
+                }
             }
         });
-        if let Some(url) = history_update {
-            if history_enabled(&handle) {
-                handle
-                    .state::<Browser>()
-                    .enqueue_write(&handle, WriteOp::HistoryTitle { url, title: clean });
-            }
-        }
-    });
     if let Some(args) = pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
     let home = app.get_window(&window_of(app, &t.id)).ok_or_else(missing)?;
-    let w = home.add_child(
-        builder,
-        LogicalPosition::new(-100., -100.),
-        LogicalSize::new(1., 1.),
-    )?;
-    let init = (|| -> Result<()> {
-        w.hide()?;
+    let list = || {
         app.state::<Browser>()
             .pages()
-            .insert(t.id.clone(), Runtime::new(t, instance));
-        native::install(&w, app.clone(), t.id.clone(), instance)?;
-        native::prepare_sound(&w, t, instance)?;
-        w.navigate(url)?;
-        Ok(())
+            .insert(t.id.clone(), Runtime::new(t, instance))
+    };
+    // Chromium's page is on its way before this has a view of it.
+    if engine::CHROMIUM {
+        list();
+    }
+    let w = engine::add_child(
+        &home,
+        native::prepare(builder, app, t, instance),
+        LogicalPosition::new(-100., -100.),
+        LogicalSize::new(1., 1.),
+    )
+    .inspect_err(|_| {
+        app.state::<Browser>().pages().remove(&t.id);
+    })?;
+    let init = (|| -> Result<()> {
+        w.hide()?;
+        if !engine::CHROMIUM {
+            list();
+        }
+        native::begin(&w, app, t, instance, url)
     })();
     if let Err(e) = init {
         app.state::<Browser>().pages().remove(&t.id);
