@@ -22,6 +22,7 @@ import type { ResearchCommands, ResearchEvents } from "./commands/research";
 import type { SettingsCommands } from "./commands/settings";
 import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
+import type { TaskCommands, TaskEvents } from "./commands/tasks";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
 import type { UpdateCommands, UpdateEvents } from "./commands/update";
@@ -790,6 +791,7 @@ export interface AppErrorShape {
 /** Command name -> [arguments, result]. */
 export interface Commands
   extends AppCommands,
+    TaskCommands,
     HandoffCommands,
     ResearchCommands,
     ThreadCommands,
@@ -1170,6 +1172,7 @@ export interface NativeMenu {
 /** Events emitted only to the trusted UI webview. */
 export interface Events
   extends AppEvents,
+    TaskEvents,
     ResearchEvents,
     ThreadEvents,
     BuildEvents,

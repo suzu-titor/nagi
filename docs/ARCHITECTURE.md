@@ -406,6 +406,20 @@ Agents and previews belong to a Windows job object, so they end with Nagi even
 if it crashes. Nothing is run again on restart: an interrupted run is marked and
 its copy kept for you to review.
 
+## Scheduled tasks
+
+`agent/timed.rs` keeps builds that start at a time: once, on days of the week, or every so
+often. A thread looks at the clock every ten seconds. A task that is due is first moved on to
+its next time, so that it can't start twice, and then goes into the queue of a conversation
+with everything chosen for it. From there on it is a build like any other, with the same
+limit of builds at once and the same requests. Times that passed while Nagi was closed or the
+computer slept become one offer. While the last build of a task is still at work, the next
+time is left out.
+
+Before one starts, `agent/limits.rs` asks the provider's own program how much of the plan is
+used. If a limit is used up, the task waits until it starts anew. What can't be found out
+holds nothing back.
+
 ## Tab groups and volume
 
 A group is a row in `tab_groups` with a name, a colour, and whether it is folded, and a tab

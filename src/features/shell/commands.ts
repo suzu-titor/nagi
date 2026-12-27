@@ -24,6 +24,7 @@ import { managerName, openManager } from "../passwords/manager";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
 import { newNote, openNote, openWall } from "../sticky";
+import { showTasks, write } from "../tasks/state";
 import { openAside } from "../windows/carry";
 import { modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
@@ -336,6 +337,8 @@ const appCommands: Source = (shell) => [
     icon: "settings",
     keys: keysOf("settings"),
   }),
+  action("tasks", "Scheduled tasks", showTasks, { icon: "clock" }),
+  action("task-new", "New scheduled task", () => write(), { icon: "clock" }),
   action("history", "Open history", () => openSettings("privacy", "history"), {
     icon: "history",
     keys: keysOf("history"),

@@ -12,6 +12,7 @@ import { DictationSettings } from "../dictation/DictationSettings";
 import { NewTabSettings } from "../newtab/NewTabSettings";
 import { WritingSettings } from "../notebook/WritingSettings";
 import { LayoutSettings } from "../shell/LayoutSettings";
+import { TaskSettings } from "../tasks/TaskSettings";
 import { LookSettings, ThemeSettings } from "../themes";
 import { PageSettings } from "../themes/PageSettings";
 import { UserSettings } from "../users/UserSettings";
@@ -53,6 +54,7 @@ const ALL: Category[] = [
     label: "AI and agents",
     sections: [AgentSettings, AiContextSettings, DictationSettings],
   },
+  { id: "tasks", label: "Scheduled tasks", sections: [TaskSettings] },
   { id: "research", label: "Research and notebooks", sections: [WritingSettings] },
   { id: "keyboard", label: "Keyboard", sections: [KeyboardSettings] },
 ];

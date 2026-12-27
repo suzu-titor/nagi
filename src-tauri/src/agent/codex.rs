@@ -221,6 +221,8 @@ struct Turn<'a> {
     children: HashMap<String, String>,
     speaking: String,
     limits: Value,
+    /// Read anew, written, and from its memory. It tells them for one step at a time.
+    spent: [u64; 3],
 }
 
 impl Turn<'_> {
@@ -348,7 +350,18 @@ impl Turn<'_> {
             "thread/tokenUsage/updated" if lead => {
                 let usage = &p["tokenUsage"];
                 let u = &usage["last"];
-                let used = json!({"input":u["inputTokens"],"output":u["outputTokens"],"cached":u["cachedInputTokens"],
+                let of = |name: &str| u[name].as_u64().unwrap_or(0);
+                let cached = of("cachedInputTokens");
+                let fresh = of("inputTokens").saturating_sub(cached);
+                for (sum, more) in self
+                    .spent
+                    .iter_mut()
+                    .zip([fresh, of("outputTokens"), cached])
+                {
+                    *sum = sum.saturating_add(more);
+                }
+                let [input, output, cached] = self.spent;
+                let used = json!({"input":input,"output":output,"cached":cached,
                     "context":u["totalTokens"],"contextLimit":usage["modelContextWindow"]});
                 timeline::tokens(core, id, used);
             }
@@ -539,6 +552,7 @@ fn turn(
         children: HashMap::new(),
         speaking: String::new(),
         limits: Value::Null,
+        spent: [0; 3],
     };
     let ended = follow(&mut turn, pipe, &waiting);
     // Whoever still waits for a yes learns that it is too late.

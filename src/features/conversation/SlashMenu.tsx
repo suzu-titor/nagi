@@ -3,6 +3,7 @@ import { Portal } from "solid-js/web";
 import { session } from "../../lib/app-state";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
+import { write } from "../tasks/state";
 import { OfferedRows, useOffered } from "./Offered";
 import { asks, PERMISSIONS } from "./permission";
 import { branches, choosePlace, PLACES, placeNow, placeSettled } from "./place";
@@ -137,6 +138,11 @@ function commandsNow(): SlashCommand[] {
             run: () => void setPermission(value),
           })),
       },
+    building && {
+      name: "schedule",
+      note: "Have this done at a time you choose",
+      run: () => write({ text: draft().text.trim() }),
+    },
     building &&
       session.layout === "build" &&
       !placeSettled() && {

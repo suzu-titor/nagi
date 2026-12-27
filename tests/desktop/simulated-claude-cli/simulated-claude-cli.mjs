@@ -30,6 +30,9 @@
 //   [simulate: flood]             (build) write far more than Nagi keeps
 //   [simulate: title]             give the conversation this title when asked: Simulated title
 //
+// Asked about itself, it says how much of a made-up plan is used. The file "usage.json" beside
+// the stop file replaces that.
+//
 // Nagi also asks for titles and commit messages, with every tool off. Those are recorded
 // as "title" and "commit". Without the word above a title is refused, so names stay put.
 //
@@ -133,6 +136,30 @@ const COMMON = {
   "--strict-mcp-config": true,
   "--no-session-persistence": true,
 };
+
+/** Questions about the program itself. No conversation starts, so no model would be called. */
+if (args.includes("--input-format") && !args.includes("--permission-prompt-tool")) {
+  await aboutItself();
+  process.exit(0);
+}
+async function aboutItself() {
+  const inHours = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const file = join(dirname(stopFile), "usage.json");
+  const limits = existsSync(file)
+    ? JSON.parse(readFileSync(file, "utf8"))
+    : [
+        { group: "session", percent: 12, resets_at: inHours(3), scope: null },
+        { group: "weekly", percent: 34, resets_at: inHours(80), scope: null },
+      ];
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { type, request_id, request } = JSON.parse(line);
+    if (type !== "control_request") fail("a message was sent where only questions belong.");
+    record({ event: "about", subject: request.subtype, args });
+    const response = { subscription_type: "simulated", rate_limits: { limits } };
+    const said = { subtype: "success", request_id, response };
+    process.stdout.write(`${JSON.stringify({ type: "control_response", response: said })}\n`);
+  }
+}
 
 // Any one of these marks a question, so a half-right call cannot pass as a build.
 const asking =

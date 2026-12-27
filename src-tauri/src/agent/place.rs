@@ -31,7 +31,7 @@ fn registered(store: &Store, workspace: &str, path: &str) -> Result<PathBuf> {
     ))
 }
 
-fn record(db: &rusqlite::Connection, id: &str, place: Option<&WorkPlace>) -> Result<()> {
+pub(super) fn record(db: &rusqlite::Connection, id: &str, place: Option<&WorkPlace>) -> Result<()> {
     let path = match place {
         Some(WorkPlace::Worktree { path, .. }) => path.as_ref(),
         _ => None,

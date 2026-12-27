@@ -10,6 +10,7 @@ mod codex;
 pub mod delegate;
 pub mod grok;
 pub mod history;
+pub mod limits;
 pub mod place;
 pub(crate) mod process;
 pub mod protocol;
@@ -23,7 +24,9 @@ pub mod schedule;
 mod sending;
 pub mod session;
 pub mod threads;
+pub mod timed;
 mod timeline;
+pub mod usage;
 
 use crate::{
     error::{AppError, Result},

@@ -34,6 +34,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0024_work.sql"),
     include_str!("../../migrations/0025_sessions.sql"),
     include_str!("../../migrations/0026_scripts.sql"),
+    include_str!("../../migrations/0027_tasks_and_tools.sql"),
 ];
 
 pub struct Store(

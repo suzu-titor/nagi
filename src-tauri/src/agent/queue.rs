@@ -105,6 +105,18 @@ pub(super) fn add(
             "Choose an agent for this message first.".into(),
         ));
     }
+    put(&db, thread, text, context, mode, options)
+}
+
+/// Adds a message with everything that was chosen for it.
+pub(super) fn put(
+    db: &Connection,
+    thread: &str,
+    text: &str,
+    context: &[ContextAttachment],
+    mode: &str,
+    mut options: ThreadDraft,
+) -> Result<()> {
     options.text.clear();
     options.attachments.clear();
     if db.execute("INSERT INTO waiting_messages(id,thread_id,text,context,mode,queued_at,options)
@@ -122,7 +134,7 @@ pub(super) fn claim(db: &Connection, thread: &str, id: &str, version: i64) -> Re
     Ok(())
 }
 
-fn tell(app: &AppHandle, thread: &str) {
+pub(super) fn tell(app: &AppHandle, thread: &str) {
     crate::windowing::tell(app, "queue:changed", json!({"threadId":thread}));
 }
 
@@ -204,7 +216,7 @@ fn send(core: &Core, store: &Store, thread: &str) -> Result<()> {
     Ok(())
 }
 
-fn pump(core: &Core, thread: &str) -> Result<()> {
+pub(super) fn pump(core: &Core, thread: &str) -> Result<()> {
     if core.agents.any(|_, r| r.thread_id == thread) {
         return Ok(());
     }

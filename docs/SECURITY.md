@@ -112,8 +112,10 @@ agent. This page says what keeps them apart, and what does not.
   copy of its own. A helper asks you for permission itself, and cannot hand work
   on. A single yes to the lead does not carry over. The choice of what waits does:
   it counts for a build and all of its helpers.
-- **Nothing starts by itself.** Closing or restarting Nagi never sends a message or
-  repeats a command.
+- **Nothing starts by itself that you did not schedule.** Closing or restarting Nagi never
+  sends a message or repeats a command. A scheduled task is written by you alone: no page,
+  answer or agent can make or change one. It starts only while Nagi is open, in a trusted
+  project, asks for permission as any build does, and a time that was missed is only offered.
 - **Agents and previews end with Nagi.** Windows stops them even if Nagi is
   killed. A terminal's programs are closed when Nagi exits normally.
 - **Notices name the conversation.** While Nagi is behind other windows, a notice
