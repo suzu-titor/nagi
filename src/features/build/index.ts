@@ -1,7 +1,7 @@
 import { lazy } from "solid-js";
 import "./build.css";
 
-export { refreshOpenFiles } from "./editor-state";
+export { letGoOfFiles, refreshOpenFiles } from "./editor-state";
 export { FilesPane } from "./FilesPane";
 export { createGitSummary } from "./git-summary";
 export { PreviewPane } from "./PreviewPane";

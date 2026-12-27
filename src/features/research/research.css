@@ -307,10 +307,17 @@
   align-items: center;
   gap: 28px;
   width: auto;
+  max-width: 100%;
   margin: 0 auto;
 }
 .rs-first-book .out {
+  flex: none;
   width: 176px;
+}
+.rs-first-book > span {
+  min-width: 0;
+  white-space: normal;
+  text-wrap: pretty;
 }
 @container research (max-width: 560px) {
   .rs-recent ul {

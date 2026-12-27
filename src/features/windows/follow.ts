@@ -32,8 +32,8 @@ import {
   type Task,
   tabsOnly,
 } from "../../lib/windows";
-import { endPreview } from "../build";
-import { conversationInSight, refreshList, threadId } from "../conversation";
+import { endPreview, letGoOfFiles } from "../build";
+import { conversationInSight, letGo, refreshList, threadId } from "../conversation";
 import { toldOf } from "../handoff/state";
 import { loadedNotebook, loadNotebooks, loadPages } from "../notebook/pages";
 import { refreshBookmarks } from "../shell/data";
@@ -117,8 +117,10 @@ async function work(asked: Extract<Said, { kind: "ask" }>): Promise<void> {
 
 async function returned(mode: Layout): Promise<void> {
   const show = wasWanted(mode);
+  letGo(mode);
   await takeBack(mode);
-  if (mode === "research" && workspace()) await loadNotebooks(workspace()?.id ?? "");
+  if (mode === "build") letGoOfFiles();
+  if (mode === "research") await Promise.all([refresh("notes"), refresh("research")]);
   if (show) goToLayout(mode);
 }
 

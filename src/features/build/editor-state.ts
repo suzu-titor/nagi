@@ -19,6 +19,12 @@ let owner: string | undefined;
 export { buffers, openError };
 export const openPath = () => session.activeFile;
 
+/** Another window has had Build meanwhile. The files are read again when they are shown. */
+export function letGoOfFiles(): void {
+  owner = undefined;
+  setBuffers(reconcile({}));
+}
+
 function requireProject(): string {
   const id = workspace()?.id;
   if (!id) throw new Error("Open a project first.");

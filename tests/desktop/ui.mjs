@@ -232,9 +232,8 @@ export function screen(run) {
       await self.address().fill(url);
       // In the field itself: a new conversation may take the keyboard a moment later.
       await self.address().press("Enter");
-      const web = await run.app.page((p) => p.url() === url, url);
-      const fresh = () => web.evaluate(() => !window.before).catch(() => false);
-      await until(fresh, `${url} to load again`);
+      const fresh = (p) => p.evaluate(() => !window.before).catch(() => false);
+      const web = await run.app.page(async (p) => p.url() === url && (await fresh(p)), url);
       await web.waitForLoadState();
       return web;
     },

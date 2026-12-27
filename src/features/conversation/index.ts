@@ -49,6 +49,7 @@ export {
   filed,
   focusComposer,
   focusSend,
+  letGo,
   loadProviders,
   modelName,
   newThread,

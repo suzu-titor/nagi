@@ -353,6 +353,9 @@ async function restore(): Promise<void> {
 /** What the other places had open, so that going back shows it at once. */
 const left = new Map<Layout, ThreadContent>();
 
+/** Another window has had a place meanwhile, so what is known of it here is out of date. */
+export const letGo = (mode: Layout): void => void left.delete(mode);
+
 /**
  * Goes to the conversation of another place. The one that was open is put down as it is
  * and nothing is written into the one that takes over.
