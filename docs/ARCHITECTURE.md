@@ -20,23 +20,23 @@ WebView2 surface, positioned beside the interface by the core.
 
 Each area has one owner at a time. Shared files change through integration.
 
-| Area                 | Interface                                                                  | Native core                                                    |
-| -------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Shell, greeting, sky | `src/features/shell`, `src/features/sky`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `menu.rs`, `recover.rs`                   |
-| Windows              | `src/features/windows`, `src/lib/windows.ts`                               | `windowing.rs`, `windowing/ghost.rs`                           |
-| Incognito windows    | `src/features/incognito`                                                   | `windowing/incognito.rs`, `browser/incognito.rs`               |
-| New tab              | `src/features/newtab`                                                      | `newtab/`                                                      |
-| Side rail of apps    | `src/features/apps`                                                        | `apps*`                                                        |
-| Themes               | `src/features/themes`, `src/lib/theme.ts`                                  | `themes.rs`                                                    |
-| Settings             | `src/features/settings`                                                    | `prefs.rs`, `site.rs`                                          |
-| Browser and shield   | `src/features/browser`                                                     | `browser*`, `shield/`, `store/`, `workspace.rs`, `migrations/` |
-| Conversation         | `src/features/conversation`, `src/features/markdown`                       | `agent/`                                                       |
-| Notebook             | `src/features/notebook`                                                    | `notes/`                                                       |
-| Sticky notes         | `src/features/sticky`                                                      | `notes/sticky.rs`                                              |
-| Research             | `src/features/research`                                                    | `research/`                                                    |
-| Dictation            | `src/features/dictation`                                                   | `dictation/`                                                   |
+| Area                 | Interface                                                                  | Native core                                                                                   |
+| -------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Shell, greeting, sky | `src/features/shell`, `src/features/sky`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `menu.rs`, `recover.rs`                                                  |
+| Windows              | `src/features/windows`, `src/lib/windows.ts`                               | `windowing.rs`, `windowing/ghost.rs`                                                          |
+| Incognito windows    | `src/features/incognito`                                                   | `windowing/incognito.rs`, `browser/incognito.rs`                                              |
+| New tab              | `src/features/newtab`                                                      | `newtab/`                                                                                     |
+| Side rail of apps    | `src/features/apps`                                                        | `apps*`                                                                                       |
+| Themes               | `src/features/themes`, `src/lib/theme.ts`                                  | `themes.rs`                                                                                   |
+| Settings             | `src/features/settings`                                                    | `prefs.rs`, `site.rs`                                                                         |
+| Browser and shield   | `src/features/browser`                                                     | `browser*`, `shield/`, `store/`, `workspace.rs`, `migrations/`                                |
+| Conversation         | `src/features/conversation`, `src/features/markdown`                       | `agent/`                                                                                      |
+| Notebook             | `src/features/notebook`                                                    | `notes/`                                                                                      |
+| Sticky notes         | `src/features/sticky`                                                      | `notes/sticky.rs`                                                                             |
+| Research             | `src/features/research`                                                    | `research/`                                                                                   |
+| Dictation            | `src/features/dictation`                                                   | `dictation/`                                                                                  |
 | Build tools          | `src/features/build`                                                       | `files`, `git`, `checkpoint`, `worktree`, `commits`, `pulls`, `terminal`, `preview`, `job.rs` |
-| Integration          | `src/lib`, `src/App.tsx`, manifests, CI                                    | `lib.rs`, `error.rs`, `main.rs`                                |
+| Integration          | `src/lib`, `src/App.tsx`, manifests, CI                                    | `lib.rs`, `error.rs`, `main.rs`                                                               |
 
 `src/lib/contracts.ts` lists every command and event that crosses the boundary.
 Interface colour, typography, corner radii and motion come from
