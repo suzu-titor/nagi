@@ -10,8 +10,8 @@ export function Popover(props: {
   label: string;
   /** "start" hangs it from the left edge, and above when there is no room below. */
   align?: "start";
-  /** "small" is for a single choice. */
-  size?: "small";
+  /** "small" is for a single choice, "page" for a page of something else's. */
+  size?: "small" | "page";
   /**
    * It came by itself. The keyboard stays where it is and the page goes on behind it, with an
    * opening cut out for this. It waits to be closed or answered.

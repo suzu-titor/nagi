@@ -1,19 +1,23 @@
 //! What the browser engine is told about passwords. Runs on the thread that owns the pages.
-use super::{Button, Keeper, PasswordManager, Passwords, MANAGERS};
+use super::{Keeper, PasswordManager, Passwords, Place, MANAGERS};
 use crate::{
     error::{AppError, Result},
     store::Store,
-    UI_WEBVIEW,
 };
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
+    time::Duration,
+};
 use tauri::{
-    webview::{NewWindowResponse, ScrollBarStyle},
-    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    webview::{NewWindowResponse, ScrollBarStyle, WebviewBuilder},
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, Window,
 };
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-use windows_core::{Interface, HSTRING, PWSTR};
-
-const WINDOW: &str = "passwords";
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+use windows_core::{Interface, BOOL, HSTRING, PWSTR};
 
 fn profile(core: &ICoreWebView2) -> windows_core::Result<ICoreWebView2Profile> {
     unsafe { core.cast::<ICoreWebView2_13>()?.Profile() }
@@ -93,109 +97,91 @@ fn ask_for_start(page: &str) -> String {
 }
 
 /// A link to the web, such as the one to sign in, is a page like any other.
-fn to_a_tab(app: &AppHandle, url: &str) {
+fn to_a_tab(app: &AppHandle, ui: &str, url: &str) {
     if let Ok(url) = crate::browser::web_url(url) {
-        if let Some(window) = app.get_window(crate::MAIN_WINDOW) {
-            let _ = window.set_focus();
-        }
+        let _ = app.emit_to(ui, "passwords:close", ());
         let url = serde_json::json!({ "url": url.as_str() });
-        let _ = app.emit_to(UI_WEBVIEW, "app:open-url", url);
+        let _ = app.emit_to(ui, "app:open-url", url);
     }
 }
 
-/// The corner of a window that hangs from a button: right edge on right edge, and all of it on
-/// the screen. `screen` is its left, top, right and bottom.
-fn corner(button: (i32, i32), size: (i32, i32), screen: (i32, i32, i32, i32)) -> (i32, i32) {
-    let (left, top, right, bottom) = screen;
-    (
-        (button.0 - size.0).min(right - size.0).max(left),
-        button.1.min(bottom - size.1).max(top),
-    )
+/// How often a manager that is not ready is asked again, and how long each time is waited.
+const TRIES: u32 = 40;
+const PAUSE: Duration = Duration::from_millis(400);
+
+fn ask_again(page: tauri::Webview, target: HSTRING) {
+    std::thread::spawn(move || {
+        std::thread::sleep(PAUSE);
+        let _ = page.with_webview(move |platform| unsafe {
+            if let Ok(core) = platform.controller().CoreWebView2() {
+                let _ = core.Navigate(&target);
+            }
+        });
+    });
 }
 
-/// Puts the manager's window below its button in Nagi's bar.
-fn hang(window: &WebviewWindow, main: &tauri::Window, button: Button) -> Result<()> {
-    let start = main.inner_position()?;
-    let at = (start.x + button.right, start.y + button.bottom);
-    let Some(monitor) = main.current_monitor()? else {
-        return Ok(());
-    };
-    let area = monitor.work_area();
-    let (left, top) = (area.position.x, area.position.y);
-    let screen = (
-        left,
-        top,
-        left + area.size.width as i32,
-        top + area.size.height as i32,
-    );
-    // Its size changes when it comes to a screen with another scale, so it is put there twice.
-    for _ in 0..2 {
-        let size = window.outer_size()?;
-        let (x, y) = corner(at, (size.width as i32, size.height as i32), screen);
-        window.set_position(PhysicalPosition::new(x, y))?;
-    }
-    Ok(())
+/// The number of the manager's page that is open, which is part of its name. A page that was closed
+/// a moment ago may still have the last one.
+static TURN: AtomicU32 = AtomicU32::new(0);
+
+fn name(turn: u32) -> String {
+    format!("passwords-{turn}")
 }
 
-/// The manager's own page in a small window. It reaches nothing of Nagi's, and links in it to
-/// the web open in Nagi's tabs, never here.
-pub fn open(app: &AppHandle, manager: &PasswordManager, button: Option<Button>) -> Result<()> {
-    if let Some(window) = app.get_webview_window(WINDOW) {
-        if button.is_some() {
-            window.close()?;
-            return Ok(());
-        }
-        window.unminimize()?;
-        window.set_focus()?;
-        return Ok(());
+fn rectangle(place: Place) -> tauri::Rect {
+    tauri::Rect {
+        position: PhysicalPosition::new(place.x, place.y).into(),
+        size: PhysicalSize::new(place.width.max(1), place.height.max(1)).into(),
     }
+}
+
+/// The manager's own page inside a sheet of the interface, as a menu of the browser. It reaches
+/// nothing of Nagi's, and links in it to the web open in Nagi's tabs, never here. It is not seen
+/// before it has something to show.
+pub fn open(window: &Window, manager: &PasswordManager, place: Place) -> Result<String> {
+    let app = window.app_handle().clone();
+    close(&app);
     // It has to be in the profile before its page can open.
-    crate::browser::with_pages_profile(app, |_| Ok(()))?;
+    crate::browser::with_pages_profile(&app, |_| Ok(()))?;
+    let turn = TURN.fetch_add(1, Ordering::Relaxed) + 1;
+    let label = name(turn);
     let own = format!("chrome-extension://{}/", manager.id);
     let address = format!("{own}{}", manager.popup);
     let start = manager
         .start
         .map(|page| ask_for_start(&format!("{own}{page}")));
-    let (from_link, from_window) = (app.clone(), app.clone());
-    let smart_screen = crate::browser::smart_screen_active(app);
-    let mut builder = WebviewWindowBuilder::new(
-        app,
-        WINDOW,
+    let ui = crate::windowing::ui_of(window.label());
+    let (from_link, from_window) = ((app.clone(), ui.clone()), (app.clone(), ui.clone()));
+    let smart_screen = crate::browser::smart_screen_active(&app);
+    let mut builder = WebviewBuilder::new(
+        &label,
         WebviewUrl::External("about:blank".parse().expect("a fixed address")),
     )
     .data_directory(app.state::<Store>().1.join("pages"))
     .browser_extensions_enabled(true)
-    .title(manager.name)
-    .inner_size(400.0, 640.0)
-    .min_inner_size(360.0, 420.0)
+    .focused(false)
     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .on_navigation(move |u| {
         let stays = u.as_str() == "about:blank" || u.as_str().starts_with(&own);
         if !stays {
-            to_a_tab(&from_link, u.as_str());
+            to_a_tab(&from_link.0, &from_link.1, u.as_str());
         }
         stays
     })
     .on_new_window(move |u, _| {
-        to_a_tab(&from_window, u.as_str());
+        to_a_tab(&from_window.0, &from_window.1, u.as_str());
         NewWindowResponse::Deny
     });
-    if let Some(args) = crate::browser::pages_browser_args(app) {
+    if let Some(args) = crate::browser::pages_browser_args(&app) {
         builder = builder.additional_browser_args(&args);
     }
-    // It stays in front of Nagi, and goes away with it.
-    let main = app.get_window(crate::MAIN_WINDOW);
-    if let Some(main) = &main {
-        builder = builder.owner_raw(main.hwnd()?);
-    }
-    let window = builder.visible(false).build()?;
-    if let (Some(main), Some(button)) = (&main, button) {
-        hang(&window, main, button)?;
-    }
-    window.show()?;
-    window.set_focus()?;
-    window.with_webview(move |platform| unsafe {
-        let Ok(core) = platform.controller().CoreWebView2() else {
+    let bounds = rectangle(place);
+    let page = window.add_child(builder, bounds.position, bounds.size)?;
+    page.hide()?;
+    let ready = page.clone();
+    page.with_webview(move |platform| unsafe {
+        let controller = platform.controller();
+        let Ok(core) = controller.CoreWebView2() else {
             return;
         };
         if let Ok(settings) = core.Settings() {
@@ -203,19 +189,72 @@ pub fn open(app: &AppHandle, manager: &PasswordManager, button: Option<Button>) 
             let _ = settings.SetAreHostObjectsAllowed(false);
         }
         crate::browser::apply_reputation_check(&core, smart_screen);
-        if let Some(start) = start {
-            let done = NavigationCompletedEventHandler::create(Box::new(move |core, _| {
-                if let Some(core) = core {
-                    let nothing = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
-                    core.ExecuteScript(&HSTRING::from(&start), &nothing)?;
-                }
-                Ok(())
-            }));
-            let _ = core.add_NavigationCompleted(&done, &mut 0);
-        }
+        let mut tries = TRIES;
+        let (again, target) = (ready.clone(), HSTRING::from(&address));
+        let done = NavigationCompletedEventHandler::create(Box::new(move |core, args| {
+            let (Some(core), Some(args)) = (core, args) else {
+                return Ok(());
+            };
+            let (mut at, mut arrived) = (PWSTR::null(), BOOL::default());
+            core.Source(&mut at)?;
+            args.IsSuccess(&mut arrived)?;
+            if !take_pwstr(at).starts_with("chrome-extension:") {
+                return Ok(());
+            }
+            // The browser may still be putting the manager in, and blocks its pages until then.
+            if !arrived.as_bool() && tries > 0 {
+                tries -= 1;
+                ask_again(again.clone(), target.clone());
+                return Ok(());
+            }
+            if let Some(start) = &start {
+                let nothing = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+                core.ExecuteScript(&HSTRING::from(start), &nothing)?;
+            }
+            // Not when it was closed while it loaded.
+            if TURN.load(Ordering::Relaxed) == turn {
+                let _ = ready.show();
+                crate::frame::fit_corners(ready.app_handle(), ready.label());
+                let _ = ready.set_focus();
+            }
+            Ok(())
+        }));
+        let _ = core.add_NavigationCompleted(&done, &mut 0);
+        // Escape closes it, as it closes every menu.
+        let keys = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let (mut kind, mut key) = (COREWEBVIEW2_KEY_EVENT_KIND::default(), 0);
+            args.KeyEventKind(&mut kind)?;
+            args.VirtualKey(&mut key)?;
+            if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && key == u32::from(VK_ESCAPE.0) {
+                args.SetHandled(true)?;
+                let _ = app.emit_to(ui.as_str(), "passwords:close", ());
+            }
+            Ok(())
+        }));
+        let _ = controller.add_AcceleratorKeyPressed(&keys, &mut 0);
         let _ = core.Navigate(&HSTRING::from(address));
     })?;
+    Ok(label)
+}
+
+/// Follows the sheet it is in.
+pub fn place(app: &AppHandle, at: Place) -> Result<()> {
+    let label = name(TURN.load(Ordering::Relaxed));
+    if let Some(page) = app.get_webview(&label) {
+        page.set_bounds(rectangle(at))?;
+        crate::frame::fit_corners(app, &label);
+    }
     Ok(())
+}
+
+pub fn close(app: &AppHandle) {
+    let label = name(TURN.fetch_add(1, Ordering::Relaxed));
+    crate::frame::drop_corners(app, &label);
+    if let Some(page) = app.get_webview(&label) {
+        let _ = page.hide();
+        let _ = page.close();
+    }
 }
 
 pub fn forget(app: &AppHandle) -> Result<()> {
@@ -236,22 +275,5 @@ pub fn forget(app: &AppHandle) -> Result<()> {
         _ => Err(AppError::Unavailable(
             "The saved passwords could not be forgotten. Try again.".into(),
         )),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::corner;
-
-    #[test]
-    fn hangs_from_its_button_and_stays_on_the_screen() {
-        let screen = (0, 0, 1920, 1040);
-        assert_eq!(corner((1500, 44), (400, 680), screen), (1100, 44));
-        // Nagi in the lower left corner of a second screen to the left of the first.
-        let left = (-1920, 0, 0, 1040);
-        assert_eq!(corner((-1700, 700), (400, 680), left), (-1920, 360));
-        // Past the right edge, and on a screen that is smaller than the window.
-        assert_eq!(corner((2000, 44), (400, 680), screen), (1520, 44));
-        assert_eq!(corner((300, 44), (400, 680), (0, 0, 320, 480)), (0, 0));
     }
 }

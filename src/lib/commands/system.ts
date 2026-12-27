@@ -335,12 +335,21 @@ export interface SystemCommands {
   /** Tries the download of the chosen manager again. */
   passwords_retry: [undefined, PasswordsStatus];
   /**
-   * Opens the chosen manager's own window. With the place of its button in the bar, in pixels
-   * of the screen, it opens below that, and closes when it was open.
+   * Opens the chosen manager's page in the room its sheet has made, in pixels of the screen from
+   * the corner of the window. Answers with the page's name, for its corners.
    */
-  passwords_open: [{ button?: { right: number; bottom: number } }, null];
+  passwords_open: [{ place: PagePlace }, string];
+  passwords_place: [{ place: PagePlace }, null];
+  passwords_close: [undefined, null];
   /** Deletes every password saved in Nagi's own store. */
   passwords_forget: [undefined, null];
+}
+
+export interface PagePlace {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface SystemEvents {
@@ -363,4 +372,6 @@ export interface SystemEvents {
   "shield:ready": null;
   "shield:changed": ShieldStatus;
   "passwords:changed": PasswordsStatus;
+  /** Escape was pressed in the manager's page, or a link in it has gone to a tab. */
+  "passwords:close": null;
 }

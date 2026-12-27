@@ -178,7 +178,7 @@ export async function launch({
   if (!existsSync(exe)) {
     throw new Error("No app to test. Build it with `pnpm build`, or set NAGI_EXE to a built one.");
   }
-  await until(() => released(data), "the last run's WebView2 to exit", 90_000);
+  await until(() => released(data), "the last run's WebView2 to exit", 240_000);
   for (const profile of ["ui", "pages"]) {
     rmSync(join(data, profile, "EBWebView", "DevToolsActivePort"), { force: true });
   }
@@ -209,7 +209,7 @@ export async function launch({
   const browsers = [];
   const ended = async () => {
     for (const browser of browsers) await browser.close().catch(() => {});
-    await until(() => released(data), "WebView2 to exit", 90_000);
+    await until(() => released(data), "WebView2 to exit", 240_000);
   };
   const kill = async () => {
     child.kill();

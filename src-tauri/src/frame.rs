@@ -207,6 +207,9 @@ pub fn reveal(window: &Window) {
 
 /// The window that a tab's page or an app's page is in.
 fn window_with(app: &AppHandle, page: &str) -> Option<Window> {
+    if let Some(sheet) = keeper_page(app, page) {
+        return Some(sheet.window());
+    }
     app.get_window(&windowing::window_of(app, page))
 }
 
@@ -302,7 +305,15 @@ pub fn frame_end_page_fullscreen(app: AppHandle, id: String) {
 fn native_page(app: &AppHandle, id: &str) -> Option<tauri::Webview> {
     app.get_webview(&format!("tab-{id}"))
         .or_else(|| app.get_webview(&format!("app-{id}")))
+        .or_else(|| keeper_page(app, id))
         .or_else(|| windowing::incognito::window_of_page(id).and_then(|_| app.get_webview(id)))
+}
+
+/// The password manager's page, in its sheet in whichever window asked for it.
+fn keeper_page(app: &AppHandle, id: &str) -> Option<tauri::Webview> {
+    id.starts_with("passwords-")
+        .then(|| app.get_webview(id))
+        .flatten()
 }
 
 /// One corner window: where it goes in the window, in physical pixels, and what it paints.

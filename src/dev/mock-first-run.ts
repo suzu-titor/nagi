@@ -128,7 +128,9 @@ export function firstRunHandlers(
       followKeeper(passwords);
       return status;
     },
-    passwords_open: () => null,
+    passwords_open: () => "passwords-1",
+    passwords_place: () => null,
+    passwords_close: () => null,
     passwords_forget: () => null,
   };
 }
