@@ -255,7 +255,7 @@ say. In You Time it always is.
 ## You Time
 
 You Time is browsing apart from any project. It opens the workspace that
-"Browse without a project" uses, so its tabs, history of pages and conversations are
+the Internet space uses, so its tabs, history of pages and conversations are
 that workspace's and never a project's. The session remembers that it is on and
 which project it was started from (`youTime` in the session, `you-time.ts`).
 

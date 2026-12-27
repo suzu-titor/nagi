@@ -1051,7 +1051,7 @@ button.sb-project:hover {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 40px 56px;
-  padding: 88px 0 56px;
+  padding: 56px 0;
 }
 .gr-lists[data-one] {
   grid-template-columns: minmax(0, 1fr);
@@ -1115,7 +1115,14 @@ button.sb-project:hover {
   text-align: right;
 }
 .gr-project .gr-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   font-weight: 500;
+}
+.gr-space {
+  flex: none;
+  display: flex;
 }
 .gr-path {
   direction: rtl;

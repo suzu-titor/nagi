@@ -5,6 +5,11 @@ sentence that stands for the rest.
 
 ## 0.10.0, in the making
 
+### 🚪 Spaces
+
+- Begin with what you are here for. The start screen has Internet for just browsing, Study, Work, and any space you make, with its own name, icon and colour.
+- Each space keeps its own tabs, notes and conversations, and holds projects. Those you have now are in Work.
+
 ### 🎵 Play and keep at hand
 
 - A player in the sidebar. It shows what plays in a tab you are not looking at: pause it, skip, move along, change the volume, or let the video float over everything.

@@ -30,6 +30,7 @@ pub mod research;
 pub mod scripts;
 pub mod shield;
 pub mod site;
+mod spaces;
 pub mod store;
 pub mod terminal;
 pub mod themes;
@@ -238,6 +239,11 @@ pub fn run() {
             workspace::workspace_set_trusted,
             workspace::workspace_forget,
             workspace::workspace_browsing,
+            spaces::space_list,
+            spaces::space_open,
+            spaces::space_save,
+            spaces::space_put,
+            spaces::space_remove,
             workspace::session_load,
             workspace::session_save,
             workspace::settings_load,

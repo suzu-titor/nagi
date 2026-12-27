@@ -54,6 +54,7 @@ import { mockAi, pageHandlers } from "./mock-pages";
 import { song } from "./mock-player";
 import { researchHandlers } from "./mock-research";
 import { settingsHandlers } from "./mock-settings";
+import { spaceHandlers } from "./mock-spaces";
 import { systemHandlers } from "./mock-system";
 import { themeHandlers } from "./mock-themes";
 import { threadHandlers } from "./mock-threads";
@@ -257,7 +258,7 @@ for (const t of tabs) titles.set(t.url, t.title);
 
 const browsing: Workspace = {
   id: "browsing",
-  name: "Browsing",
+  name: "Internet",
   path: null,
   trusted: false,
   createdAt: now,
@@ -299,6 +300,13 @@ const handlers: Handlers = {
   ...newtabHandlers(closed),
   ...windowHandlers(),
   ...appHandlers(),
+  ...spaceHandlers(
+    browsing,
+    () => projects,
+    (home) => {
+      projects = [...projects, home];
+    },
+  ),
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {

@@ -29,6 +29,12 @@
 [say where you got stuck](https://github.com/suzu-titor/nagi/issues/new?template=1-first-impression.yml).
 You do not need an assistant or an account to browse with it.
 
+## Begin with what you are here for
+
+The start screen opens on **spaces**. **Internet** is for just browsing, **Study** and **Work** are
+there from the first day, and you make the others, each with a name, an icon and a colour. A space
+keeps its own tabs, notes and conversations, and holds the projects you put in it.
+
 ## Browse
 
 ![An article with a question about it beside the page, answered with numbered sources](docs/readme/browse.webp)

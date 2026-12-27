@@ -7,6 +7,7 @@ import { AppError, call, on } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { conversation, refreshList, threadId } from "../conversation";
 import { setProjectDefaults } from "../conversation/project-defaults";
+import { takeIn } from "../spaces/state";
 import { attempt } from "./data";
 import { needsYou, threadState } from "./threads";
 import { isBrowsing } from "./workspaces";
@@ -282,6 +283,7 @@ export function startClone(
   setCloneJobs((all) => [job, ...all]);
   void (async () => {
     try {
+      const before = workspaces();
       const opened = await call("project_clone", {
         url,
         parentPath,
@@ -289,6 +291,7 @@ export function startClone(
       });
       const draftMsg = cloneJobs().find((c) => c.id === jobId)?.firstMessage;
       setCloneJobs((all) => all.filter((c) => c.id !== jobId));
+      await takeIn(opened, before);
       setWorkspaces(await call("workspace_list"));
       await refreshRail();
       showToast(`Cloned “${opened.name}”`);
@@ -398,7 +401,9 @@ export async function createProjectFolder(
   name: string,
 ): Promise<Workspace | undefined> {
   return attempt("Couldn't create the project", async () => {
+    const before = workspaces();
     const created = await call("project_create", { parentPath, name });
+    await takeIn(created, before);
     setWorkspaces(await call("workspace_list"));
     await refreshRail();
     return created;

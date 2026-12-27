@@ -8,27 +8,27 @@ import type { AgentEvent, Origin, ThreadSummary, Workspace } from "../../lib/con
 import { call, on } from "../../lib/ipc";
 import { shell } from "../conversation/page";
 import { stepWords } from "../conversation/steps";
+import { isInternet } from "../spaces/state";
 import { continueIn } from "./between";
 import { attempt } from "./data";
 import { lookupIn, workState } from "./lookups";
 import { isWorking, STATE_WORD, type ThreadState, threadState } from "./threads";
 import type { ShellActions } from "./types";
-import { isBrowsing } from "./workspaces";
 
 type Opens = Pick<ShellActions, "openWorkspace">;
 
 export const inYouTime = () => session.youTime !== null;
 /** The project You Time was started from, as long as it is still there. */
 export const cameFrom = (): Workspace | null =>
-  workspaces().find((w) => w.id === session.youTime?.from && !isBrowsing(w)) ?? null;
+  workspaces().find((w) => w.id === session.youTime?.from && !isInternet(w)) ?? null;
 
 export const startYouTime = (actions: Opens) =>
   attempt("Couldn't start You Time", async () => {
     const here = workspace();
     if (!here || inYouTime()) return;
-    const from = isBrowsing(here) ? null : here.id;
+    const from = isInternet(here) ? null : here.id;
     if (from) await actions.openWorkspace(await call("workspace_browsing"));
-    if (!isBrowsing(workspace())) return;
+    if (!isInternet(workspace())) return;
     batch(() => setSession({ layout: "browse", youTime: { from } }));
     saveSession();
   });

@@ -60,6 +60,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `sessions.mjs`       | Build conversations in one process: resumed after a restart, steered, in line, stopped, choices, crash, flood, files  | simulated         |
 | `tools.mjs`          | Tool servers for builds: added, tested and handed over, and the skills and commands an agent brings along             | simulated         |
 | `player.mjs`         | The player for what plays out of sight, in a page, a frame and a floating video, and sites as tiles over the tabs     | no runs           |
+| `spaces.mjs`         | Spaces on the start screen: opening, making, changing, filling and removing one, and what each keeps                  | no runs           |
 | `tasks.mjs`          | Scheduled builds: by hand, at their time, missed while closed, waiting for a yes and for the plan's limit             | simulated         |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                       | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged    | no runs           |

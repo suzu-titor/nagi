@@ -60,7 +60,7 @@ part("you-time", async ({ run, docs, ui, step }) => {
     await theme("dark");
     await run.close();
     await run.start();
-    await ui.button("Browse without a project").click();
+    await ui.button("Internet").click();
     await heading().waitFor();
     await run.app.page((p) => p.url() === docs.ferry, "the page of before");
   });

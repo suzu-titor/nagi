@@ -62,6 +62,7 @@ import {
 } from "./features/shell";
 import { attachSiteIcons } from "./features/shell/site-icons";
 import { prepareSky } from "./features/sky";
+import { isInternet, loadSpaces, SpaceDialogs } from "./features/spaces";
 import { unkeptNotes } from "./features/sticky";
 import { useAppearance } from "./features/themes/appearance";
 import { askedAgain, Welcome, welcoming } from "./features/welcome";
@@ -152,7 +153,7 @@ const actions: ShellActions = {
   keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
   openWorkspace: async (target) => {
     // Going to a project any other way ends You Time as well.
-    if (target.path !== null) endYouTime();
+    if (!isInternet(target)) endYouTime();
     await Promise.all([flushAll(), endPreview()]);
     await openWorkspace(target);
     await freshStart(actions);
@@ -162,7 +163,8 @@ const actions: ShellActions = {
     await comeHome();
     await Promise.all([flushAll(), endPreview()]);
     await closeWorkspace();
-    setWorkspaces(await call("workspace_list"));
+    const [all] = await Promise.all([call("workspace_list"), loadSpaces()]);
+    setWorkspaces(all);
   },
 };
 
@@ -288,6 +290,7 @@ export default function App(props: {
         call("settings_load"),
         call("workspace_list"),
         call("storage_recovery"),
+        loadSpaces(),
       ]);
       setSettings(normalizeSettings(loaded));
       setWorkspaces(projects);
@@ -335,6 +338,7 @@ export default function App(props: {
         </Show>
         <SettingsLayers actions={actions} />
         <News />
+        <SpaceDialogs onLeave={async () => void (await actions.closeWorkspace())} />
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
           <ResearchDialogs />

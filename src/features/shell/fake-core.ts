@@ -198,6 +198,8 @@ class Core {
         };
       case "workspace_list":
         return [harbour, lights];
+      case "space_list":
+        return [];
       case "workspace_browsing":
         return browsing;
       case "workspace_touch":

@@ -20,7 +20,7 @@ pub struct Workspace {
     pub created_at: i64,
     pub last_opened_at: i64,
 }
-fn row(r: &Row) -> rusqlite::Result<Workspace> {
+pub(crate) fn row(r: &Row) -> rusqlite::Result<Workspace> {
     Ok(Workspace {
         id: r.get("id")?,
         name: r.get("name")?,
@@ -123,8 +123,8 @@ pub fn browsing(store: &Store) -> Result<Workspace> {
     let conn = store.conn();
     if let Some(existing) = conn
         .query_row(
-            "SELECT * FROM workspaces WHERE path IS NULL LIMIT 1",
-            [],
+            "SELECT * FROM workspaces WHERE id = ?1",
+            [crate::spaces::usual_home(&conn)?],
             row,
         )
         .optional()?
@@ -133,7 +133,8 @@ pub fn browsing(store: &Store) -> Result<Workspace> {
     }
     let now = now_ms();
     Ok(conn.query_row(
-        "INSERT INTO workspaces VALUES(?1,'Browsing',NULL,0,?2,?2) RETURNING *",
+        "INSERT INTO workspaces 
+         SELECT ?1,name,NULL,0,?2,?2 FROM spaces WHERE id='internet' RETURNING *",
         params![new_id(), now],
         row,
     )?)
@@ -474,7 +475,7 @@ mod tests {
     fn accepts_old_and_new_session_shapes_and_browsing_workspace() {
         let s = Store::in_memory().unwrap();
         let b = browsing(&s).unwrap();
-        assert_eq!(b.name, "Browsing");
+        assert_eq!(b.name, "Internet");
         assert!(b.path.is_none() && !b.trusted);
         assert_eq!(browsing(&s).unwrap().id, b.id);
         let panels = json!({
