@@ -71,11 +71,12 @@ part("windows", async ({ run, docs, ui, step }) => {
       await windows(second);
       const page = await other();
       const at = () => page.evaluate(() => [screenX, screenY]);
-      await app().place(40, 20, named(second));
-      await until(async () => (await at())[0] < 60, "the window at its place");
+      // Partly off the screen. Wherever it is let go, it comes to be on it, however small that is.
+      await app().place(-200, 20, named(second));
+      await until(async () => (await at())[0] < -100, "the window at its place");
       const from = await middle(row(page, second));
       await pull(page, row(page, second), { x: from.x + 160, y: from.y + 200 });
-      await until(async () => (await at())[0] > 100, "the window to have moved");
+      await until(async () => (await at())[0] >= 0, "the window to have moved");
       await windows(second);
       // A link that opens a tab does so in this window, and so does Ctrl+T.
       const web = await app().page(

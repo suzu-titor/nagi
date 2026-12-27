@@ -53,8 +53,10 @@ pub struct Picture {
 }
 
 /// What it grows into.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Goal {
+    /// The window that will be there.
+    pub window: String,
     pub area: Area,
     /// The paper of the window to come.
     pub color: [u8; 3],
@@ -72,8 +74,8 @@ enum Say {
     Again(Box<Picture>),
     Move((i32, i32)),
     Grow(Box<Goal>),
-    /// The window is there: uncover it.
-    Uncover,
+    /// This window is there: uncover it.
+    Uncover(String),
     Gone,
 }
 
@@ -104,8 +106,8 @@ impl Ghost {
     pub fn grow(&self, goal: Goal) {
         self.say(Say::Grow(Box::new(goal)));
     }
-    pub fn uncover(&self) {
-        self.say(Say::Uncover);
+    pub fn uncover(&self, window: &str) {
+        self.say(Say::Uncover(window.to_owned()));
     }
     pub fn gone(&self) {
         self.say(Say::Gone);
@@ -406,7 +408,7 @@ fn carry(window: HWND, rx: &Receiver<Say>) {
                 return;
             }
             Say::Gone => return,
-            Say::Again(_) | Say::Uncover => {}
+            Say::Again(_) | Say::Uncover(_) => {}
         }
         if let Some((picture, canvas)) = &held {
             let at = (pointer.0 - picture.grip.0, pointer.1 - picture.grip.1);
@@ -460,7 +462,7 @@ fn grow(window: HWND, rx: &Receiver<Say>, picture: &Picture, pointer: (i32, i32)
     loop {
         pump();
         match rx.recv_timeout(Duration::from_millis(30)) {
-            Ok(Say::Uncover) => break,
+            Ok(Say::Uncover(window)) if window == goal.window => break,
             Ok(Say::Gone) | Err(RecvTimeoutError::Disconnected) => return,
             _ if Instant::now() >= until => break,
             _ => {}
@@ -510,6 +512,7 @@ mod tests {
             radius: 0,
         };
         let goal = Goal {
+            window: String::new(),
             area: area(0, 0, 20, 20),
             color: [10, 20, 30],
             scale: 1.0,

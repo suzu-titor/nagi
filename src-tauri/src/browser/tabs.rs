@@ -97,7 +97,9 @@ pub fn tab_close(app: AppHandle, store: State<'_, Store>, id: String) -> Result<
     store
         .conn()
         .execute("DELETE FROM tabs WHERE id=? AND preview=1", [&id])?;
-    destroy(&app, &id)
+    let gone = destroy(&app, &id);
+    crate::windowing::tab_closed(&app, &id);
+    gone
 }
 /// Preview pages from an earlier session point at a server that is gone.
 pub(super) fn forget_previews(store: &Store) {

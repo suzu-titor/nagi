@@ -42,6 +42,8 @@ export interface NoteAutosave {
   unsaved(): NoteDraft[];
   /** Saves one page now, or all of them. Failures are retried, never thrown. */
   flush(id?: string): Promise<void>;
+  /** Forgets the text of pages that is saved, because it may have changed somewhere else since. */
+  forget(): void;
   hold(id: string): void;
   release(id: string): void;
   /** Leaves out a source that was removed before it was saved. */
@@ -151,6 +153,9 @@ export function createNoteAutosave(options: {
     async flush(id) {
       const ids = id ? [id] : [...buffers.values()].filter(waiting).map((b) => b.id);
       await Promise.all(ids.map(persist));
+    },
+    forget() {
+      for (const [id, buffer] of buffers) if (!buffer.dirty && !buffer.held) buffers.delete(id);
     },
     hold(id) {
       const buffer = buffers.get(id);

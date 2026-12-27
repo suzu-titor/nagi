@@ -73,7 +73,7 @@ function hold(): () => void {
 }
 
 async function saveAll(): Promise<void> {
-  await comeHome();
+  if (!(await comeHome())) throw new Error("Another window has something that is not saved.");
   await flushAll(true);
   await flushSession();
   const { unsavedPages } = await import("../notebook");

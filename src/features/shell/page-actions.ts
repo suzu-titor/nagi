@@ -140,8 +140,8 @@ export function createPageActions(shell: {
     continueInBuild: buildFromAnswer,
     openConversation: (thread) => void openTalk(thread, shell.actions()),
     showNote: (note) => {
-      if (note.workspaceId === workspace()?.id) openPage(note.notebookId, note.id);
-      showNotebook();
+      const here = note.workspaceId === workspace()?.id;
+      showNotebook(here ? { notebookId: note.notebookId, noteId: note.id } : null);
     },
   });
 

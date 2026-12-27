@@ -33,13 +33,7 @@ import {
 import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
 import { loadHandoffs } from "./features/handoff/state";
-import {
-  keepSelection,
-  openPage,
-  SaveToNotebook,
-  saveToNotebook,
-  unsavedPages,
-} from "./features/notebook";
+import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
 import { showCitedInResearch } from "./features/research";
 import { freshStart, openSettings, SettingsLayers, startUp } from "./features/settings";
 import {
@@ -116,8 +110,8 @@ const keep = async (capture: SelectionCapture | null) => {
   if (capture.tabId !== previewTabId() && !tabs.some((t) => t.id === capture.tabId)) return;
   const note = await keepSelection(capture);
   const show = () => {
-    if (note.workspaceId === workspace()?.id) openPage(note.notebookId, note.id);
-    showNotebook();
+    const here = note.workspaceId === workspace()?.id;
+    showNotebook(here ? { notebookId: note.notebookId, noteId: note.id } : null);
   };
   showToast(
     capture.truncated ? "Kept the first 20,000 characters in Notebook" : "Kept in Notebook",
@@ -217,10 +211,10 @@ export default function App(props: {
   const [unsaved, setUnsaved] = createSignal(0);
   const quit = () => void (isMain() ? call("app_quit") : goNow());
   const saveAndQuit = async () => {
-    await comeHome().catch(() => {});
+    const home = await comeHome().catch(() => false);
     await Promise.allSettled([flushAll(), flushSession()]);
     // A window that is still there has something that it could not save.
-    const left = unsavedPages() + extraWindows().length;
+    const left = unsavedPages() + (home ? 0 : Math.max(1, extraWindows().length));
     if (left === 0) return quit();
     setUnsaved(left);
     await call("app_stay");

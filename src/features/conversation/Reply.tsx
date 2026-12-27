@@ -1,5 +1,4 @@
 import { createEffect, createMemo, createSignal, For, Index, Show } from "solid-js";
-import { saveSession, setSession } from "../../lib/app-state";
 import type { AgentApproval, AgentRun, ApprovalAnswer } from "../../lib/contracts";
 import { Icon, showToast } from "../../ui";
 import { MarkdownText } from "../markdown";
@@ -159,9 +158,7 @@ function Sources(props: {
 const openNote = (id: string) => {
   const page = cardOf(id);
   if (!page) return showToast("That page is not in this project any more.");
-  setSession({ openNotebookId: page.notebookId, openNoteId: id });
-  saveSession();
-  showNotebook();
+  showNotebook({ notebookId: page.notebookId, noteId: id });
 };
 const openTag = (name: string) => {
   showTag(name);

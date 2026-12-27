@@ -16,6 +16,21 @@ describe("createNoteAutosave", () => {
   afterEach(() => void vi.useRealTimers());
   const settle = () => vi.advanceTimersByTimeAsync(0);
 
+  it("forgets only text that is saved, for when another window has changed the page", async () => {
+    const save = vi.fn(async ({ id }: NoteDraft) => {
+      if (id === "b") throw new Error("disk full");
+    });
+    const autosave = createNoteAutosave({ delayMs: 10, save });
+    autosave.change(draft("a", "saved"));
+    autosave.change(draft("b", "not saved"));
+    await autosave.flush();
+    autosave.change(draft("c", "being typed"));
+    autosave.forget();
+    expect(autosave.latest("a")).toBeNull();
+    expect(autosave.latest("b")?.body).toBe("not saved");
+    expect(autosave.latest("c")?.body).toBe("being typed");
+  });
+
   it("does not let a late save overwrite newer typing", async () => {
     const releases: (() => void)[] = [];
     const save = vi.fn((_: NoteDraft) => new Promise<void>((done) => releases.push(done)));

@@ -15,6 +15,13 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
   const { titles, mode, windows, other, middle, pull, across, goes, inside } = windowsOf(run);
   const free = { x: 700, y: 400 };
   let project;
+  const command = async (name) => {
+    await main().keyboard.press("Control+K");
+    await main()
+      .getByRole("combobox", { name: /^Search commands/ })
+      .fill(name);
+    await main().getByRole("option", { name }).first().click();
+  };
 
   await step("a build that waits for an answer goes along, and is answered there", async () => {
     await run.start();
@@ -98,8 +105,9 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     "Build goes back when it is dropped on the switch, and Escape changes nothing",
     async () => {
       const page = await other();
-      // High enough for the switch to be on the smallest screen.
-      await app().place(0, -200);
+      // Small enough for the switch to be on the smallest screen.
+      await app().resize(1280, 700);
+      await app().place(0, 0);
       await app().place(640, 200, named("Build"));
       const near = () => page.evaluate(() => Math.abs(screenX * devicePixelRatio - 640) < 12);
       await until(near, "the window to know that it has moved");
@@ -113,6 +121,8 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
         async () => (await mode(main(), "Build").getAttribute("aria-checked")) === "true",
         "Build in the main window",
       );
+      await app().resize(1280, 800);
+      await app().place(0, 0);
       await pull(main(), mode(main(), "Research"), free, {
         hold: 500,
         before: () => main().keyboard.press("Escape"),
@@ -165,9 +175,40 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
       console.log("Research has no focus"),
     );
     await app().screenshot(`${run.output}/research-notebook.png`, named("Research"));
+    // Made from the main window, but written there.
+    await command("New page");
+    const there = inside(page);
+    const text = (screen) => screen.noteBody().innerText();
+    await there.noteBody().fill("Low water at six.");
     await page.getByRole("button", { name: /^Bring Research back/ }).click();
     await windows();
+    await goes(main(), "Research");
+    await ui.button("Notebook").click();
+    await until(async () => (await text(ui)) === "Low water at six.", "the page here");
+    await ui.noteBody().fill("Low water at seven.");
+    await main().getByText("Saved", { exact: true }).waitFor();
   });
+
+  await step(
+    "what is written while Research is away is what is there when it is back",
+    async () => {
+      const text = (screen) => screen.noteBody().innerText();
+      await pull(main(), mode(main(), "Research"), free, { hold: 500 });
+      await windows("Research");
+      const page = await other();
+      const there = inside(page);
+      await there.button("Notebook").click();
+      await until(async () => (await text(there)) === "Low water at seven.", "the page there");
+      await there.noteBody().fill("Low water at eight.");
+      // The window is closed at once, before the page would have been saved by itself.
+      await page.getByRole("button", { name: /^Bring Research back/ }).click();
+      await windows();
+      await goes(main(), "Research");
+      if (!(await ui.noteBody().isVisible())) await ui.button("Notebook").click();
+      await until(async () => (await text(ui)) === "Low water at eight.", "the newest text here");
+      await run.shot("the page is back");
+    },
+  );
 
   await step("Browse goes with its tabs, and comes back with them", async () => {
     await goes(main(), "Browse");

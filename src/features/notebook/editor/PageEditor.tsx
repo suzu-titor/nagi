@@ -1,5 +1,6 @@
 import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import {
+  Annotation,
   EditorSelection,
   EditorState,
   type Extension,
@@ -52,6 +53,9 @@ const theme = EditorView.theme({
   ".cm-placeholder": { color: "var(--ink-3)" },
 });
 
+/** Text that was saved somewhere else and only has to be shown. */
+const fromOutside = Annotation.define<boolean>();
+
 /** Whether the person has put the cursor in the page. It opens with one before the first word. */
 const placed = StateField.define<boolean>({
   create: () => false,
@@ -102,7 +106,8 @@ const extensions: Extension = [
   }),
   theme,
   EditorView.updateListener.of((u) => {
-    if (u.docChanged) {
+    // What came from outside is on the page already, and must not be saved once more.
+    if (u.docChanged && !u.transactions.some((tr) => tr.annotation(fromOutside))) {
       const added = u.transactions.flatMap((tr) => tr.annotation(withSources) ?? []);
       hostOf(u.view)?.change(u.state.doc.toString(), added);
     }
@@ -321,7 +326,10 @@ export function PageEditor(props: {
   createEffect(() => {
     const { body } = props.note;
     if (!view || same(view.state, body)) return;
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: body },
+      annotations: fromOutside.of(true),
+    });
   });
   createEffect(() => {
     props.note.id;

@@ -4,7 +4,7 @@
  */
 import { createEffect, onCleanup } from "solid-js";
 import { session, settings, workspace, workspaces } from "../../lib/app-state";
-import type { AgentEvent, ThreadSummary } from "../../lib/contracts";
+import type { AgentEvent, Layout, ThreadSummary } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { elsewhere } from "../../lib/windows";
 import { showToast } from "../../ui";
@@ -33,6 +33,10 @@ const PRESSING: ThreadState[] = ["approval", "question", "failed", "cut", "revie
 
 export const byPressing = (all: readonly Notice[]): Notice[] =>
   [...all].sort((a, b) => PRESSING.indexOf(a.state) - PRESSING.indexOf(b.state));
+
+/** Where a conversation is opened when that is in another window. */
+export const homeOf = ({ mode, origin }: Pick<ThreadSummary, "mode" | "origin">): Layout =>
+  mode === "build" ? "build" : (origin ?? "browse");
 
 /** One line for one conversation, and one line for any number of them. */
 export function wording(all: readonly Notice[]): string {
@@ -109,8 +113,8 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
       const lookup = lookupIn(thread.id);
       if (lookup) return shell().openHandoff(lookup);
       const { id: threadId, workspaceId } = thread;
-      const task = { kind: "conversation", mode: "build", threadId, workspaceId } as const;
-      if (thread.mode === "build" && elsewhere("build", task)) return;
+      const mode = homeOf(thread);
+      if (elsewhere(mode, { kind: "conversation", mode, threadId, workspaceId })) return;
       if (workspace()?.id !== thread.workspaceId) {
         const target =
           workspaces().find((w) => w.id === thread.workspaceId) ??

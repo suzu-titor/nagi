@@ -30,6 +30,7 @@ import type {
 import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
+import { say } from "../../lib/windows";
 import { withAttachment } from "./attachments";
 import { withoutCover } from "./cover-line";
 import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
@@ -356,6 +357,15 @@ const left = new Map<Layout, ThreadContent>();
 /** Another window has had a place meanwhile, so what is known of it here is out of date. */
 export const letGo = (mode: Layout): void => void left.delete(mode);
 
+/** The message of a conversation as another window has it now, unless a newer one is here. */
+export function draftElsewhere(id: string, now: ThreadDraft): void {
+  if (unsaved.has(id)) return;
+  if (threadId() === id) setConversation("open", "draft", reconcile(now));
+  for (const [mode, content] of left) {
+    if (content.thread.id === id) left.set(mode, { ...content, draft: now });
+  }
+}
+
 /**
  * Goes to the conversation of another place. The one that was open is put down as it is
  * and nothing is written into the one that takes over.
@@ -480,6 +490,7 @@ export function flushDraft(): Promise<unknown> {
         try {
           await call("thread_save_draft", { threadId: id, draft: value });
           if (unsaved.get(id) === value) unsaved.delete(id);
+          say({ kind: "draft", threadId: id, draft: value });
         } catch (e) {
           // A deleted conversation has nothing left to save.
           if (e instanceof AppError && e.code === "not_found") unsaved.delete(id);
@@ -490,7 +501,11 @@ export function flushDraft(): Promise<unknown> {
     });
   return writing;
 }
-onFlush(flushDraft);
+onFlush(async () => {
+  // A first message may still be making its conversation.
+  await Promise.allSettled(creating.values());
+  await flushDraft();
+});
 
 /** Changes the unsent message. The first change makes the conversation. */
 export function patchDraft(patch: Partial<ThreadDraft>): void {

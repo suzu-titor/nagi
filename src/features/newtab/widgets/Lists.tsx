@@ -7,7 +7,6 @@ import { call } from "../../../lib/ipc";
 import { elsewhere } from "../../../lib/windows";
 import { Button } from "../../../ui";
 import { conversation, focusComposer, openThread } from "../../conversation";
-import { openPage } from "../../notebook";
 import { MiniCover } from "../../notebook/library";
 import { attempt, bookmarks } from "../../shell/data";
 import { goToBuild } from "../../shell/navigate";
@@ -90,10 +89,7 @@ export function Notebooks() {
       },
     ),
   );
-  const open = (book: Notebook) => {
-    openPage(book.id, null);
-    showNotebook();
-  };
+  const open = (book: Notebook) => showNotebook({ notebookId: book.id, noteId: null });
   return (
     <List
       title="Recent notebooks"
@@ -101,7 +97,7 @@ export function Notebooks() {
       empty={
         <>
           <p>No notebooks yet.</p>
-          <Button kind="quiet" onClick={showNotebook}>
+          <Button kind="quiet" onClick={() => showNotebook()}>
             Open Notebook
           </Button>
         </>

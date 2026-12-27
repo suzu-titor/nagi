@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import type { ThreadSummary } from "../../lib/contracts";
-import { byPressing, newsOf, wording } from "./notices";
+import { byPressing, homeOf, newsOf, wording } from "./notices";
 
 const thread = (id: string, over: Partial<ThreadSummary> = {}) =>
   ({
@@ -9,6 +9,18 @@ const thread = (id: string, over: Partial<ThreadSummary> = {}) =>
     ...{ helpersActive: 0, reviewOpen: false, asks: false, mode: "ask" },
     ...over,
   }) as ThreadSummary;
+
+describe("where a conversation is opened", () => {
+  it.each([
+    ["build", "build", "build"],
+    ["ask", "research", "research"],
+    ["ask", "browse", "browse"],
+    ["build", "browse", "build"],
+    [null, null, "browse"],
+  ] as const)("a %s of %s is in %s", (mode, origin, home) => {
+    expect(homeOf({ mode, origin })).toBe(home);
+  });
+});
 
 describe("what is said about conversations", () => {
   it("names one that finished, and only once", () => {

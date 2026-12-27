@@ -46,9 +46,9 @@ export async function installUpdate(): Promise<void> {
   if (!isMain()) return askMain("installUpdate");
   setPercent(0);
   if (!update()?.found?.ready && !(await step("fetching", () => call("update_fetch")))) return;
-  await comeHome().catch(() => {});
+  const home = await comeHome().catch(() => false);
   await Promise.allSettled([flushAll(), flushSession()]);
-  if (unsavedPages() > 0) {
+  if (!home || unsavedPages() > 0) {
     showToast("A page has text that could not be saved. Update Nagi once it is.", { error: true });
     return;
   }

@@ -17,6 +17,7 @@ await Promise.all([
   import("../notebook/Notebook"),
   import("../notebook/editor/PageEditor"),
 ]);
+const { setExtraWindows } = await import("../../lib/windows");
 const { closeWorkspace, openWorkspace, session, setSession } = await import("../../lib/app-state");
 
 // The whole window is drawn here, which takes a while on a busy computer.
@@ -117,5 +118,34 @@ describe("making a page from the palette", () => {
     const { value } = await title();
     expect(value).toContain(String(new Date().getFullYear()));
     expect(session.openNoteId).toBe("today");
+  });
+});
+
+describe("with Research in a window of its own", () => {
+  afterEach(() => setExtraWindows([]));
+
+  it("has that window make pages and open them", async () => {
+    await open();
+    setSession({ openNotebookId: "old", openNoteId: "older" });
+    setExtraWindows([{ label: "win-1", mode: "research" }]);
+    const choose = async (words: string, label: string) => {
+      const field = await look(words);
+      await waitFor(() => expect(labels()[0]).toBe(label));
+      fireEvent.keyDown(field, { key: "Enter" });
+    };
+    await choose("new page", "New page");
+    await choose("today", "Today's page");
+    await choose("harbour dep", "Harbour depths");
+    await choose("show notebook", "Show notebook");
+    const workspaceId = harbour.id;
+    expect(core.named("window_hand")).toMatchObject([
+      { mode: "research", task: { kind: "new-page", workspaceId } },
+      { task: { kind: "today", workspaceId } },
+      { task: { kind: "notebook", notebookId: "b1", noteId: "p1", workspaceId } },
+      // What is open there is not known here.
+      { task: { kind: "notebook", notebookId: null, noteId: null } },
+    ]);
+    expect(core.named("note_create")).toHaveLength(0);
+    expect(session.openNoteId).toBe("older");
   });
 });

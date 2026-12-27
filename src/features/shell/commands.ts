@@ -4,7 +4,7 @@
  */
 import { runtime, session, workspace, workspaces } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
-import { isMain, MODES, tabsOnly } from "../../lib/windows";
+import { elsewhere, isMain, MODES, tabsOnly } from "../../lib/windows";
 import type { Command } from "../../ui";
 import { addAnApp, apps, openApp, setShown } from "../apps";
 import { openFind } from "../browser/find";
@@ -17,7 +17,6 @@ import {
   loadedProject,
   nameOf,
   notebooks,
-  openPage,
   openToday,
 } from "../notebook";
 import { managerName, openManager } from "../passwords/manager";
@@ -168,20 +167,27 @@ const surfaceCommands: Source = (shell) => {
 };
 
 /** Shows the notebook once what was asked for is on its way there. */
-const inNotebook = (work: Promise<boolean>) =>
-  void work.then((opened) => {
+const inNotebook = (kind: "today" | "new-page", work: () => Promise<boolean>) => {
+  if (elsewhere("research", { kind, workspaceId: workspace()?.id })) return;
+  void work().then((opened) => {
     if (opened) showNotebook();
   });
+};
 
 const notebookCommands: Source = () => [
-  action("today", "Today's page", () => inNotebook(openToday()), {
+  action("today", "Today's page", () => inNotebook("today", openToday), {
     icon: "notebook",
     detail: "Notebook",
   }),
-  action("new-page", "New page", () => inNotebook(addPage(session.openNotebookId)), {
-    icon: "plus",
-    detail: "Notebook",
-  }),
+  action(
+    "new-page",
+    "New page",
+    () => inNotebook("new-page", () => addPage(session.openNotebookId)),
+    {
+      icon: "plus",
+      detail: "Notebook",
+    },
+  ),
 ];
 
 /** The pages of the project by title. Last in the list, so a command with the same name wins. */
@@ -201,8 +207,7 @@ const notePageCommands: Source = () => {
           detail: books.get(card.notebookId),
           icon: "notebook" as const,
           run: () => {
-            openPage(card.notebookId, card.id);
-            showNotebook();
+            showNotebook({ notebookId: card.notebookId, noteId: card.id });
           },
         },
   );

@@ -79,6 +79,8 @@ struct Inner {
     /// Where each window takes what is dropped: its tabs, and its modes.
     bars: HashMap<String, Bars>,
     carried: Option<Carried>,
+    /// Modes that are back in the main window, which has not read yet what they were left with.
+    returning: Vec<Mode>,
 }
 
 /// In physical pixels of the window.
@@ -131,6 +133,21 @@ impl Inner {
         self.place_of(mode) == MAIN_WINDOW
             && self.open.values().filter(|w| w.mode.is_some()).count() < 2
     }
+    /// The modes a window may save. What the main window has of one that has just come back is
+    /// from before it left.
+    fn saves(&self, window: &str) -> Vec<Mode> {
+        let mut modes = self.modes(window);
+        modes.retain(|mode| window != MAIN_WINDOW || !self.returning.contains(mode));
+        modes
+    }
+    /// Whether a window is there and going to stay.
+    fn stays(&self, window: &str) -> bool {
+        window == MAIN_WINDOW || self.open.get(window).is_some_and(|w| w.leaving.is_none())
+    }
+    /// Stops carrying what `gone` says, and returns the window that was about to take it.
+    fn put_down(&mut self, gone: impl Fn(&Carried) -> bool) -> Option<Option<String>> {
+        self.carried.take_if(|c| gone(c)).map(|c| c.over)
+    }
     /// The modes a window has. One of tabs only has none.
     fn modes(&self, window: &str) -> Vec<Mode> {
         [Mode::Browse, Mode::Research, Mode::Build]
@@ -147,6 +164,8 @@ pub struct Windowing {
     next: AtomicU64,
     /// The same for every interface, or the engine refuses to share their data.
     arguments: Mutex<Option<String>>,
+    /// Held while one window's part goes into the saved session. Never taken with `inner` held.
+    saving: Mutex<()>,
 }
 
 impl Windowing {
@@ -330,7 +349,11 @@ pub(crate) fn save_session(window: &Window, workspace: &str, state: Value) -> Re
     let app = window.app_handle();
     let store = app.state::<Store>();
     let label = window.label();
-    let modes = app.state::<Windowing>().lock().modes(label);
+    let all = app.state::<Windowing>();
+    // From reading what is saved to writing it again, so that two windows that save at once
+    // both keep their part.
+    let _saving = all.saving.lock().unwrap_or_else(|e| e.into_inner());
+    let modes = all.lock().saves(label);
     if modes.is_empty() {
         return Ok(());
     }
@@ -340,6 +363,18 @@ pub(crate) fn save_session(window: &Window, workspace: &str, state: Value) -> Re
     }
     let saved = crate::workspace::load_session(&store, workspace)?;
     crate::workspace::keep_session(&store, workspace, &merged(&modes, main, saved, state))
+}
+
+/// Reads a session. From then on the main window knows what came back to it.
+pub(crate) fn load_session(window: &Window, workspace: &str) -> Result<Option<Value>> {
+    let app = window.app_handle();
+    let all = app.state::<Windowing>();
+    let _saving = all.saving.lock().unwrap_or_else(|e| e.into_inner());
+    let saved = crate::workspace::load_session(&app.state::<Store>(), workspace)?;
+    if window.label() == MAIN_WINDOW {
+        all.lock().returning.clear();
+    }
+    Ok(saved)
 }
 
 #[derive(Serialize, Clone)]
@@ -515,6 +550,12 @@ fn open(
     let browser = app.state::<Browser>();
     {
         let mut gate = browser.gate();
+        if let What::Tab { id } = &what {
+            // Closed while it was carried, there is nothing to show.
+            if browser::project_of_tab(app, id).as_ref() != Some(&begin.workspace_id) {
+                return Err(AppError::NotFound("That tab was closed.".into()));
+            }
+        }
         {
             let mut inner = all.lock();
             if inner.open.len() >= MOST {
@@ -556,17 +597,25 @@ fn open(
         }
         gate.set(&label, Some(begin.workspace_id.clone()));
     }
-    if let Err(e) = build(app, &label, area, n) {
-        finish(app, &label);
-        return Err(e);
-    }
+    // Before the window is made, which takes a moment.
     all.ghost.grow(ghost::Goal {
+        window: label.clone(),
         area,
         color: paper(&begin.paper),
         scale,
         middle: matches!(what, What::Mode { .. }),
         moves: begin.moves,
     });
+    let built = build(app, &label, area, n);
+    // Its project may have been deleted meanwhile, and then nothing would ever close it.
+    let wanted = all.lock().open.contains_key(&label);
+    if built.is_err() || !wanted {
+        finish(app, &label);
+        if let Some(window) = app.get_window(&label) {
+            let _ = window.destroy();
+        }
+        return Err(built.err().unwrap_or_else(gone));
+    }
     settle_pages(app);
     announce(app);
     Ok(label)
@@ -659,7 +708,8 @@ pub(crate) fn drawn(window: &Window) {
         return;
     }
     let _ = window.set_focus();
-    window.app_handle().state::<Windowing>().ghost.uncover();
+    let all = window.app_handle().state::<Windowing>();
+    all.ghost.uncover(window.label());
 }
 
 /// Puts every page into the window that its tab is in now.
@@ -671,18 +721,26 @@ fn settle_pages(app: &AppHandle) {
 
 /// Asks the interface of a window to save and leave. `keep` leaves its tabs open.
 fn ask_to_leave(app: &AppHandle, label: &str, keep: bool) {
+    if let Some(attempt) = begin_leaving(app, label) {
+        see_off(app, label, attempt, keep);
+    }
+}
+
+/// Notes that a window is on its way out. None when it is already, or is not there.
+fn begin_leaving(app: &AppHandle, label: &str) -> Option<u64> {
     let all = app.state::<Windowing>();
     let attempt = all.count();
-    {
-        let mut inner = all.lock();
-        let Some(extra) = inner.open.get_mut(label) else {
-            return;
-        };
-        if extra.leaving.is_some() {
-            return;
-        }
-        extra.leaving = Some(attempt);
+    let mut inner = all.lock();
+    let extra = inner.open.get_mut(label)?;
+    if extra.leaving.is_some() {
+        return None;
     }
+    extra.leaving = Some(attempt);
+    Some(attempt)
+}
+
+fn see_off(app: &AppHandle, label: &str, attempt: u64, keep: bool) {
+    let all = app.state::<Windowing>();
     tell_window(app, label, "window:leave", json!({ "keep": keep }));
     std::thread::sleep(LEAVE_LIMIT);
     let late = all
@@ -711,6 +769,8 @@ pub fn window_leave(app: AppHandle, window: Window, stay: bool) {
 fn finish(app: &AppHandle, label: &str) {
     let all = app.state::<Windowing>();
     let browser = app.state::<Browser>();
+    crate::menu::dismiss(app);
+    put_down(app, |c| c.source == label);
     let mode = {
         let mut gate = browser.gate();
         let _ = browser::hide_in(app, label);
@@ -725,6 +785,10 @@ fn finish(app: &AppHandle, label: &str) {
             inner.homes.retain(|_, home| home != MAIN_WINDOW);
         }
         inner.bars.remove(label);
+        if let Some(carried) = &mut inner.carried {
+            carried.over.take_if(|over| over == label);
+        }
+        inner.returning.extend(extra.mode);
         extra.mode
     };
     settle_pages(app);
@@ -738,8 +802,9 @@ fn finish(app: &AppHandle, label: &str) {
 }
 
 /// Closes every window beside the main one, each after it has saved. Their tabs stay open.
+/// False when one of them stays, because it has something that it could not save.
 #[tauri::command(async)]
-pub fn windows_home(app: AppHandle) {
+pub fn windows_home(app: AppHandle) -> bool {
     let labels: Vec<_> = app
         .state::<Windowing>()
         .lock()
@@ -748,12 +813,27 @@ pub fn windows_home(app: AppHandle) {
         .cloned()
         .collect();
     for label in labels {
+        let Some(attempt) = begin_leaving(&app, &label) else {
+            continue;
+        };
         let app = app.clone();
-        std::thread::spawn(move || ask_to_leave(&app, &label, true));
+        std::thread::spawn(move || see_off(&app, &label, attempt, true));
     }
     let end = Instant::now() + HOME_LIMIT;
-    while Instant::now() < end && !app.state::<Windowing>().lock().open.is_empty() {
+    let all = app.state::<Windowing>();
+    loop {
         std::thread::sleep(Duration::from_millis(15));
+        let mut inner = all.lock();
+        if !inner.open.values().any(|w| w.leaving.is_some()) {
+            return inner.open.is_empty();
+        }
+        if Instant::now() >= end {
+            // Nagi may stay open after this, and then these are not to be ended half saved.
+            for window in inner.open.values_mut() {
+                window.leaving = None;
+            }
+            return false;
+        }
     }
 }
 
@@ -919,6 +999,9 @@ fn taker(app: &AppHandle, source: &str, what: &What, at: (i32, i32)) -> Option<(
     }
     let all = app.state::<Windowing>();
     let bars = all.lock().bars.get(&label).copied()?;
+    if !all.lock().stays(&label) {
+        return None;
+    }
     let spot = match what {
         What::Tab { .. } => bars.tabs,
         // Only its own way home: the main window has the switch between the three.
@@ -989,11 +1072,29 @@ pub fn carry_move(app: AppHandle, window: Window, x: f64, y: f64) -> Result<()> 
 /// Puts it back where it was.
 #[tauri::command(async)]
 pub fn carry_cancel(app: AppHandle) {
+    put_down(&app, |_| true);
+}
+
+/// Stops the carrying when `gone` is true of it, and takes its picture away.
+fn put_down(app: &AppHandle, gone: impl Fn(&Carried) -> bool) {
     let all = app.state::<Windowing>();
+    let Some(over) = all.lock().put_down(gone) else {
+        return;
+    };
     all.ghost.gone();
-    let carried = all.lock().carried.take();
-    if let Some(over) = carried.and_then(|c| c.over) {
-        tell_window(&app, &over, "carry:off", ());
+    if let Some(over) = over {
+        tell_window(app, &over, "carry:off", ());
+    }
+}
+
+/// A tab was closed. It is in no window now, and nobody can carry it.
+pub(crate) fn tab_closed(app: &AppHandle, id: &str) {
+    if let Some(all) = app.try_state::<Windowing>() {
+        all.lock().homes.remove(id);
+        put_down(
+            app,
+            |c| matches!(&c.what, What::Tab { id: carried } if carried == id),
+        );
     }
 }
 
@@ -1012,7 +1113,14 @@ pub fn carry_drop(app: AppHandle, window: Window, begin: Begin, x: f64, y: f64) 
         all.ghost.gone();
         match carried.what {
             What::Tab { ref id } => {
-                all.lock().settle(id, &label);
+                {
+                    let mut inner = all.lock();
+                    // It may have begun to close just now. Then the tab stays where it was.
+                    if !inner.stays(&label) {
+                        return Ok(());
+                    }
+                    inner.settle(id, &label);
+                }
                 settle_pages(&app);
                 announce(&app);
                 let over = Over {
@@ -1086,6 +1194,46 @@ mod tests {
         assert_eq!(title("  Build "), "Build - nagi");
         assert_eq!(title("two\nlines\there"), "two lines here - nagi");
         assert_eq!(title(&"x".repeat(500)).len(), 87);
+    }
+
+    #[test]
+    fn a_mode_that_is_back_is_not_saved_by_the_main_window_until_it_has_read_it() {
+        let mut all = Inner::default();
+        all.returning.push(Mode::Build);
+        assert_eq!(all.modes("main").len(), 3);
+        assert_eq!(all.saves("main"), [Mode::Browse, Mode::Research]);
+        all.returning.clear();
+        assert_eq!(all.saves("main").len(), 3);
+        all.open.insert("win-1".into(), extra(Some(Mode::Build)));
+        all.returning.push(Mode::Build);
+        assert_eq!(all.saves("win-1"), [Mode::Build], "it may have left again");
+    }
+
+    #[test]
+    fn a_window_that_is_leaving_takes_nothing_more() {
+        let mut all = Inner::default();
+        all.open.insert("win-1".into(), extra(None));
+        assert!(all.stays("main") && all.stays("win-1"));
+        all.open.get_mut("win-1").unwrap().leaving = Some(1);
+        assert!(!all.stays("win-1") && !all.stays("win-2"));
+    }
+
+    #[test]
+    fn only_what_is_gone_is_put_down() {
+        let mut all = Inner {
+            carried: Some(Carried {
+                source: "win-1".into(),
+                what: What::Tab { id: "t".into() },
+                over: Some("main".into()),
+            }),
+            ..Inner::default()
+        };
+        assert_eq!(all.put_down(|c| c.source == "win-2"), None);
+        assert_eq!(
+            all.put_down(|c| c.source == "win-1"),
+            Some(Some("main".into()))
+        );
+        assert_eq!(all.put_down(|_| true), None);
     }
 
     #[test]

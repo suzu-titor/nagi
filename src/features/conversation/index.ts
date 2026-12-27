@@ -45,6 +45,7 @@ export {
   chosenModel,
   chosenProvider,
   conversation,
+  draftElsewhere,
   emptyDraft,
   filed,
   focusComposer,

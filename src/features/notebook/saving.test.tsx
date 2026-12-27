@@ -14,7 +14,7 @@ import { session, setSession } from "../../lib/app-state";
 import type { Note } from "../../lib/contracts";
 import { flushAll } from "../../lib/flush";
 import { AppError } from "../../lib/ipc";
-import { createPage, editPage, loadPages, pages, unsavedPages } from "./pages";
+import { createPage, editPage, forgetSaved, loadPages, pages, unsavedPages } from "./pages";
 import { doc, editor, ids, pageMenu, pause, showPane, type, undoKey } from "./test-pane";
 
 prepareDom();
@@ -144,4 +144,20 @@ it("forgets what could be undone when the project changes", async () => {
   await waitFor(() => expect(doc()).toBe("one kept"));
   await undoKey();
   expect(doc()).toBe("one kept");
+});
+
+it("shows what another window has written, and does not save it once more", async () => {
+  const { native, b, p } = start();
+  await type(3, " here");
+  await waitFor(() => expect(native.note(p).body).toBe("one here"));
+  await screen.findByText("Saved");
+  native.note(p).body = "one there";
+  const saved = native.called("note_update").length;
+  forgetSaved();
+  await loadPages("w1", b);
+  await waitFor(() => expect(doc()).toBe("one there"));
+  await pause(1_000);
+  expect(native.called("note_update")).toHaveLength(saved);
+  await type(9, ", and here");
+  await waitFor(() => expect(native.note(p).body).toBe("one there, and here"));
 });

@@ -3,6 +3,7 @@ import { session, workspace, workspaces } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import type { Task } from "../../lib/windows";
 import { focusComposer, newThread, openThread, prepareBuild, threadId } from "../conversation";
+import { addPage, openToday } from "../notebook/linked";
 import { openPage } from "../notebook/pages";
 import { attempt, patchPanels } from "../shell/data";
 import { goToBuild, goToLayout, previewProposal } from "../shell/navigate";
@@ -38,6 +39,10 @@ export const runTask = (task: Task, actions: Pick<ShellActions, "openWorkspace">
       if (task.notebookId) openPage(task.notebookId, task.noteId);
       goToLayout("research");
       showNotebook();
+    } else if (task.kind === "today" || task.kind === "new-page") {
+      goToLayout("research");
+      const made = task.kind === "today" ? openToday() : addPage(session.openNotebookId);
+      if (await made) showNotebook();
     } else if (task.kind === "research") {
       const place = await import("../research/place");
       if (!task.researchId) return place.goHome();

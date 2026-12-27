@@ -62,7 +62,7 @@ export interface WindowCommands {
   /** Answers `window:leave`: everything is saved, or `stay` when something needs an answer. */
   window_leave: [{ stay: boolean }, null];
   /** Closes every other window after it has saved. Their tabs stay open. */
-  windows_home: [undefined, null];
+  windows_home: [undefined, boolean];
   window_bring_back: [{ mode: Layout }, null];
   /** Brings the window with a mode to the front, with something to do for its interface. */
   window_hand: [{ mode: Layout | null; task: unknown }, null];

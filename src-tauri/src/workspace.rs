@@ -2,12 +2,13 @@ use crate::{
     agent::Agents,
     error::{AppError, Result},
     store::{new_id, now_ms, Store},
+    terminal::Terminals,
 };
 use rusqlite::{params, OptionalExtension, Row};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{fs, path::Path, process::Command};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,6 +62,7 @@ pub fn workspace_touch(
     app: AppHandle,
     window: tauri::Window,
     store: State<'_, Store>,
+    terminals: State<'_, Terminals>,
     id: String,
     // Set by a window that goes along with another one, which must not lead the others back.
     follows: Option<bool>,
@@ -72,16 +74,25 @@ pub fn workspace_touch(
     )?;
     crate::browser::activate(&app, window.label(), Some(id.clone()))?;
     crate::windowing::project_changed(&window, &id, follows == Some(true));
+    // A window that had a terminal may have closed before it could end it.
+    let shown = app.state::<crate::browser::Browser>().gate().shown();
+    let terminals = terminals.inner().clone();
+    std::thread::spawn(move || terminals.close_where(|project| !shown.contains(project)));
     Ok(w)
 }
 #[tauri::command(async)]
 pub fn workspace_set_trusted(
     store: State<'_, Store>,
     agents: State<'_, Agents>,
+    terminals: State<'_, Terminals>,
     id: String,
     trusted: bool,
 ) -> Result<Workspace> {
-    set_trusted(&store, &agents, &id, trusted)
+    let changed = set_trusted(&store, &agents, &id, trusted)?;
+    if !trusted {
+        terminals.close_where(|project| project == id);
+    }
+    Ok(changed)
 }
 pub fn set_trusted(store: &Store, agents: &Agents, id: &str, trusted: bool) -> Result<Workspace> {
     let workspace = {
@@ -136,9 +147,11 @@ pub fn workspace_forget(
     app: AppHandle,
     store: State<'_, Store>,
     agents: State<'_, Agents>,
+    terminals: State<'_, Terminals>,
     id: String,
 ) -> Result<()> {
     crate::agent::forget(&store, &agents, &id)?;
+    terminals.close_where(|project| project == id);
     crate::browser::forget(&app, &id)?;
     let conn = store.conn();
     // Asked again with the database held, so that no run slips in.
@@ -354,8 +367,8 @@ pub fn load_session(store: &Store, workspace_id: &str) -> Result<Option<Value>> 
     load(store, Some(workspace_id))
 }
 #[tauri::command(async)]
-pub fn session_load(store: State<'_, Store>, workspace_id: String) -> Result<Option<Value>> {
-    load(&store, Some(&workspace_id))
+pub fn session_load(window: tauri::Window, workspace_id: String) -> Result<Option<Value>> {
+    crate::windowing::load_session(&window, &workspace_id)
 }
 #[tauri::command(async)]
 pub fn session_save(window: tauri::Window, workspace_id: String, state: Value) -> Result<()> {

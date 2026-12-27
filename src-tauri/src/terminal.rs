@@ -219,11 +219,20 @@ impl Terminals {
         }
     }
 
-    pub fn close_all(&self) {
-        let ids: Vec<_> = self.lock().keys().cloned().collect();
+    /// Ends the terminals of every project that `gone` is true of.
+    pub fn close_where(&self, gone: impl Fn(&str) -> bool) {
+        let ids: Vec<_> = {
+            let all = self.lock();
+            let gone = all.iter().filter(|(_, s)| gone(&s.project));
+            gone.map(|(id, _)| id.clone()).collect()
+        };
         for id in ids {
             self.close(&id);
         }
+    }
+
+    pub fn close_all(&self) {
+        self.close_where(|_| true);
     }
 }
 
@@ -259,6 +268,9 @@ pub fn terminal_open(
 ) -> Result<Opened> {
     let root = project_root(&store, &workspace_id)?;
     require_trusted(&store, &workspace_id)?;
+    // One after the other, or two windows that ask at once would each start one.
+    static OPENING: Mutex<()> = Mutex::new(());
+    let _opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(running) = terminals.running(&workspace_id) {
         let gone = json!({ "id": running.id });
         crate::windowing::tell_others(&window, "terminal:taken", gone);

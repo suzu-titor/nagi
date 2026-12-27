@@ -1,7 +1,7 @@
 //! Offline WebView2 end-to-end check for browser_read, browser_reveal, isolated
 //! world execution, and resize scroll anchoring. Keeps its window off-screen
 //! without taking focus and uses a disposable data directory.
-use nagi_lib::{browser::*, store::Store, workspace::*};
+use nagi_lib::{browser::*, store::Store, terminal::Terminals, workspace::*};
 use serde_json::{json, Value};
 use std::{
     io::{Read, Write},
@@ -286,6 +286,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         app.clone(),
         window.clone(),
         store.clone(),
+        app.state::<Terminals>(),
         workspace.id.clone(),
         None,
     )?;
@@ -520,7 +521,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         height: 460.,
         scale: None,
     };
-    browser_set_bounds(app.clone(), t1.id.clone(), left_bounds)?;
+    browser_set_bounds(app.clone(), window.clone(), t1.id.clone(), left_bounds)?;
     browser_show(app.clone(), window.clone(), t2.id.clone(), right_bounds)?;
     let w2 = app.get_webview(&format!("tab-{}", t2.id)).unwrap();
     wait(
@@ -548,7 +549,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
         "tab_not_on_screen_is_read_and_rests_again",
         rested && cap_hidden.blocks == cap_a.blocks && cap_hidden.source.title == "Harbour notes",
     );
-    browser_set_bounds(app.clone(), t2.id.clone(), bounds)?;
+    browser_set_bounds(app.clone(), window.clone(), t2.id.clone(), bounds)?;
     put(
         "two_tabs_not_mixed",
         cap_a.tab_id == t1.id
@@ -850,6 +851,7 @@ fn run(app: AppHandle, port: u16) -> nagi_lib::error::Result<bool> {
 
     browser_set_bounds(
         app.clone(),
+        window.clone(),
         t1.id.clone(),
         Bounds {
             width: 340.,
@@ -912,6 +914,8 @@ fn main() {
     tauri::Builder::default()
         .manage(store)
         .manage(Browser::default())
+        .manage(Terminals::default())
+        .manage(nagi_lib::passwords::Passwords::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             WindowBuilder::new(app, "main")

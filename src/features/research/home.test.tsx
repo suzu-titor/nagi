@@ -68,7 +68,7 @@ async function open(sample: boolean) {
   for (const tab of core.tabs.filter((t) => t.workspaceId === harbour.id)) core.load(tab.id);
   setSession("layout", "research");
 }
-const { clearQuestion, flushQuestion, question } = await import("./question");
+const { clearQuestion, flushQuestion, question, questionAgain } = await import("./question");
 const { goHome } = await import("./place");
 const { buildPrompt } = await import("../conversation/turn");
 const { NAME_IT } = await import("../conversation/cover-line");
@@ -357,5 +357,20 @@ describe("the sidebar", () => {
       expect(document.querySelector<HTMLInputElement>(".nb-library input")?.value).toBe("estuary"),
     );
     await screen.findByText("1 page found");
+  });
+});
+
+describe("a question that was written in another window", () => {
+  it("is here when Research comes back", async () => {
+    await open(false);
+    type(await field(), "First words");
+    await flushQuestion();
+    const draft = { ...ask<object>("research_draft", inHarbour), text: "Newer words" };
+    ask("research_save_draft", { ...inHarbour, draft });
+    await questionAgain();
+    await waitFor(async () =>
+      expect(((await field()) as HTMLTextAreaElement).value).toBe("Newer words"),
+    );
+    clearQuestion();
   });
 });

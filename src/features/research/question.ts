@@ -74,32 +74,50 @@ function keep(): void {
   timer = setTimeout(() => void flushQuestion().catch(() => {}), SAVE_DELAY);
 }
 
+let brings = 0;
+async function bring(id: string): Promise<void> {
+  brings += 1;
+  const mine = brings;
+  batch(() => {
+    setOwner(null);
+    setQuestion(reconcile(blank()));
+    setTrouble(null);
+    setReading([]);
+  });
+  const saved = await call("research_draft", { workspaceId: id }).catch(() => null);
+  if (mine !== brings || workspace()?.id !== id) return;
+  // What was typed while this was on its way comes after what was there.
+  const typed = question.text;
+  const text = [saved?.text, typed].filter(Boolean).join("\n");
+  const chosen = [...(saved?.chosen ?? []), ...unwrap(question).chosen];
+  setQuestion({ ...blank(), ...saved, text, chosen });
+  setOwner(id);
+  if (typed || (saved?.chosen.length ?? 0) < chosen.length) keep();
+}
+
 /** Brings back what was being written in this project. */
 export function useQuestion(): void {
   createEffect(
     on(
       () => workspace()?.id,
-      async (id) => {
+      (id) => {
         if (!id || id === owner()) return;
         void flushQuestion().catch(() => {});
-        batch(() => {
-          setOwner(null);
-          setQuestion(reconcile(blank()));
-          setTrouble(null);
-          setReading([]);
-        });
-        const saved = await call("research_draft", { workspaceId: id }).catch(() => null);
-        if (workspace()?.id !== id) return;
-        // What was typed while this was on its way comes after what was there.
-        const typed = question.text;
-        const text = [saved?.text, typed].filter(Boolean).join("\n");
-        const chosen = [...(saved?.chosen ?? []), ...unwrap(question).chosen];
-        setQuestion({ ...blank(), ...saved, text, chosen });
-        setOwner(id);
-        if (typed || (saved?.chosen.length ?? 0) < chosen.length) keep();
+        void bring(id);
       },
     ),
   );
+}
+
+/** Another window has had Research meanwhile, so the question is read again. */
+export async function questionAgain(): Promise<void> {
+  const id = owner();
+  // One that was never read here is read when it is shown.
+  if (!id || id !== workspace()?.id) return;
+  clearTimeout(timer);
+  waiting = null;
+  await writing.catch(() => {});
+  await bring(id);
 }
 
 /**

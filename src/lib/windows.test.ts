@@ -76,6 +76,7 @@ describe("what other windows read again", () => {
     ["note_save", "notes"],
     ["research_create", "research"],
     ["tab_group_save", "groups"],
+    ["tab_reorder", "groups"],
     ["workspace_forget", "projects"],
   ] as const)("after %s it is the %s", (command, area) => {
     expect(areaOf(command)).toBe(area);

@@ -41,6 +41,7 @@ vi.mock("../../lib/ipc", async (original) => ({
 const { setSession, setWorkspace } = await import("../../lib/app-state");
 const state = await import("./state");
 const { readPage } = await import("./read");
+const { flushAll } = await import("../../lib/flush");
 
 const thread = (id: string) => ({
   id,
@@ -278,6 +279,28 @@ describe("what is being written", () => {
   beforeEach(() => {
     core.threads.set("a", content("a"));
     core.threads.set("b", content("b"));
+  });
+
+  it("follows what another window writes in it, unless something newer is here", async () => {
+    await state.openThread("a");
+    state.draftElsewhere("a", emptyDraft({ text: "From there" }));
+    expect(state.draft().text).toBe("From there");
+    state.patchDraft({ text: "From here" });
+    state.draftElsewhere("a", emptyDraft({ text: "Late" }));
+    expect(state.draft().text).toBe("From here");
+    await state.flushDraft();
+    state.draftElsewhere("b", emptyDraft({ text: "Another one" }));
+    expect(state.draft().text).toBe("From here");
+  });
+
+  it("saves a first message that is still making its conversation", async () => {
+    const open = hold("thread_create");
+    state.patchDraft({ text: "Just begun" });
+    const saved = flushAll();
+    await tick();
+    open();
+    await saved;
+    expect(called("thread_save_draft")).toMatchObject([{ draft: { text: "Just begun" } }]);
   });
 
   it("keeps what is typed while a message is being sent", async () => {

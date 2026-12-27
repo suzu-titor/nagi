@@ -1,6 +1,6 @@
 //! Offline WebView2 integration check. The synthetic hostname is mapped to
 //! the loopback server only in this process's disposable WebView2 environment.
-use nagi_lib::{browser::*, store::Store, workspace::*};
+use nagi_lib::{browser::*, store::Store, terminal::Terminals, workspace::*};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -128,6 +128,7 @@ fn run(
         app.clone(),
         window.clone(),
         store.clone(),
+        app.state::<Terminals>(),
         workspace.id.clone(),
         None,
     )?;
@@ -194,6 +195,7 @@ fn run(
         for width in 400..420 {
             browser_set_bounds(
                 app.clone(),
+                window.clone(),
                 id.clone(),
                 Bounds {
                     width: width as f64,
@@ -215,22 +217,15 @@ fn run(
             sel["text"] == "Sample passage"
                 && sel["source"]["url"] == format!("http://{host}:{port}/"),
         );
+        // What a page makes of its own functions is nothing to the reader.
         eval(
             &w,
             "window.getSelection=()=>({toString:()=> 'a'.repeat(50000)});true",
         );
         let sel = browser_capture_selection(app.clone(), id.clone())?.unwrap_or(Value::Null);
         put(
-            &format!("{origin}_cap"),
-            sel["text"].as_str().is_some_and(|s| s.len() == 20000) && sel["truncated"] == true,
-        );
-        eval(
-            &w,
-            "window.getSelection=()=>({toString:()=>({text:'odd'})});true",
-        );
-        put(
-            &format!("{origin}_odd"),
-            browser_capture_selection(app.clone(), id.clone())?.is_none(),
+            &format!("{origin}_selection_not_faked"),
+            sel["text"] == "Sample passage",
         );
         put(
             &format!("{origin}_png"),
@@ -247,6 +242,7 @@ fn run(
             app.clone(),
             window.clone(),
             store.clone(),
+            app.state::<Terminals>(),
             workspace.id.clone(),
             None,
         )?;
@@ -377,6 +373,8 @@ fn main() {
     tauri::Builder::default()
         .manage(store)
         .manage(Browser::default())
+        .manage(Terminals::default())
+        .manage(nagi_lib::passwords::Passwords::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             if invoke.message.webview_ref().label() != nagi_lib::UI_WEBVIEW {

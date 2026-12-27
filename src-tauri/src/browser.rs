@@ -469,6 +469,10 @@ impl Projects {
     fn shows(&self, project: &str) -> bool {
         self.0.values().any(|p| p == project)
     }
+    /// Every project that a window shows.
+    pub(crate) fn shown(&self) -> std::collections::HashSet<String> {
+        self.0.values().cloned().collect()
+    }
     /// Takes a project out of every window that shows it, and says which they were.
     fn forget(&mut self, project: &str) -> Vec<String> {
         let gone = self.0.extract_if(|_, p| p == project);
@@ -943,7 +947,11 @@ pub(crate) fn live_in(app: &AppHandle, window: &str) -> Vec<Runtime> {
 pub(crate) fn settle_pages(app: &AppHandle) {
     let ids: Vec<_> = app.state::<Browser>().pages().keys().cloned().collect();
     for id in ids {
-        let (Ok(w), Some(home)) = (view(app, &id), app.get_window(&window_of(app, &id))) else {
+        // A window that is still being made gets its pages once it is there. Until then they
+        // must not stay in one that is about to go.
+        let home = app.get_window(&window_of(app, &id));
+        let home = home.or_else(|| app.get_window(MAIN_WINDOW));
+        let (Ok(w), Some(home)) = (view(app, &id), home) else {
             continue;
         };
         if w.window().label() == home.label() {
@@ -1005,11 +1013,16 @@ pub fn browser_hide(app: AppHandle, window: Window, id: String) -> Result<()> {
     Ok(())
 }
 #[tauri::command(async)]
-pub fn browser_set_bounds(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
+pub fn browser_set_bounds(
+    app: AppHandle,
+    window: Window,
+    id: String,
+    bounds: Bounds,
+) -> Result<()> {
     let b = app.state::<Browser>();
     let _gate = b.gate();
     let visible = b.pages().get(&id).is_some_and(|p| p.hidden.is_none());
-    if visible {
+    if visible && window_of(&app, &id) == window.label() {
         view(&app, &id)?.set_bounds(bounds.rect()?)?;
         crate::frame::fit_corners(&app, &id);
     }
@@ -1240,6 +1253,12 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     }
     Ok(w)
 }
+/// Has a page in the window that shows it, also when that asks before the page was moved over.
+/// False when it cannot be moved, and then it is made again.
+fn arrives(app: &AppHandle, id: &str, page: &Webview, window: &Window) -> bool {
+    page.window().label() == window.label()
+        || (hide(app, id).is_ok() && crate::apps::move_to(app, page, window).is_ok())
+}
 #[tauri::command(async)]
 pub fn browser_show(app: AppHandle, window: Window, id: String, bounds: Bounds) -> Result<()> {
     let rect = bounds.rect()?;
@@ -1256,7 +1275,7 @@ pub fn browser_show(app: AppHandle, window: Window, id: String, bounds: Bounds) 
     }
     let has_page = b.pages().contains_key(&id);
     let (w, created) = match (has_page, view(&app, &id)) {
-        (true, Ok(w)) => (w, false),
+        (true, Ok(w)) if arrives(&app, &id, &w, &window) => (w, false),
         (_, stale) => {
             if let Ok(stale) = stale {
                 let _ = stale.hide();

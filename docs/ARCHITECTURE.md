@@ -65,7 +65,8 @@ while a panel is dragged.
 
 A tab that is dragged out, or Browse, Research or Build, can have a window of its own.
 `windowing.rs` knows which there are. Each tab is in exactly one window, and so is each mode,
-so nothing is ever edited in two places. A tab that was not taken anywhere is where Browse is,
+so a file or a notebook page is never edited in two places. A conversation can be open in two
+of them, and then its unsent message is the same in both. A tab that was not taken anywhere is where Browse is,
 and the main window always keeps one mode. A page changes windows as the live surface it is,
 without loading again.
 
@@ -75,15 +76,18 @@ of its window. Let go of, the picture grows into the window to come and stands i
 that has drawn itself.
 
 The saved session of a project is one, and each window writes only the part of the modes it
-has (`merged`). The windows tell each other what changed over a `BroadcastChannel` that exists
+has (`merged`), one after the other. The main window writes nothing of a mode that has just
+come back before it has read what that was left with. The windows tell each other what changed over a `BroadcastChannel` that exists
 only while there are several: which lists are out of date, which conversation is on screen, and
 that something is on its way. Work that must outlive a window, such as a research or a build
 started from a message, always runs in the main one (`askMain`). When a project is opened in
 one, the others that have a mode follow. A terminal keeps the end of what it has written, so
 the window that has Build goes on with it.
 
-Before a window closes it saves, and then its mode and pages go back. When Nagi closes, all of
-them do. If the interface of such a window crashes, its window goes and what it had is in the
+Before a window closes it saves, and then its mode and pages go back. A window that has only
+tabs closes them with it, as in other browsers, and Ctrl+Shift+T opens them again. When Nagi
+closes, all windows go back with everything they have. One that cannot save something stays,
+and then so does Nagi. If the interface of such a window crashes, its window goes and what it had is in the
 main one.
 
 ## Layout and menus

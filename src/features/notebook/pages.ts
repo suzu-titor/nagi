@@ -52,6 +52,8 @@ const autosave = createNoteAutosave({
 onFlush(() => autosave.flush());
 
 export const flushPages = (id?: string) => autosave.flush(id);
+/** Another window writes in the pages too. What it saved is newer than what was saved here. */
+export const forgetSaved = () => autosave.forget();
 export const isSaved = (id: string) => autosave.isSaved(id);
 /** How many pages have text that is not saved, in any project. Ask after a flush. */
 export const unsavedPages = (): number => autosave.unsaved().length;

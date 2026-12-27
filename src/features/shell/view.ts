@@ -99,11 +99,20 @@ export function showPanel(panel: PanelName): void {
   setNarrowPane(panel);
 }
 
-/** Build has no side panel, so showing the notebook from there moves to Research. */
-export function showNotebook(): void {
-  const { openNotebookId: notebookId, openNoteId: noteId } = session;
+/**
+ * Build has no side panel, so showing the notebook from there moves to Research. Without a page
+ * it shows what is open in it, which only the window that has it knows.
+ */
+export function showNotebook(
+  at: { notebookId: string; noteId: string | null } | null = null,
+): void {
+  const { notebookId = null, noteId = null } = at ?? {};
   const workspaceId = workspace()?.id;
   if (elsewhere("research", { kind: "notebook", notebookId, noteId, workspaceId })) return;
+  if (at) {
+    setSession({ openNotebookId: notebookId, openNoteId: noteId });
+    saveSession();
+  }
   if (session.layout === "build") setSession("layout", "research");
   showPanel("notebook");
 }

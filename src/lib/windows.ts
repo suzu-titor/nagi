@@ -5,7 +5,7 @@
 import { batch, createSignal } from "solid-js";
 import type { Handoff } from "./commands/handoffs";
 import type { ExtraWindow } from "./commands/windows";
-import type { ContextAttachment, Layout } from "./contracts";
+import type { ContextAttachment, Layout, ThreadDraft } from "./contracts";
 import { AppError, call } from "./ipc";
 
 export const MODES: Layout[] = ["browse", "research", "build"];
@@ -37,7 +37,10 @@ export type Task = { workspaceId?: string } & (
   | { kind: "all-conversations" }
   | { kind: "conversation"; mode: Layout; threadId: string | null }
   | { kind: "preview"; threadId: string | null; runId: string }
+  /** The page that was chosen. Without one, whatever is open in the notebook there. */
   | { kind: "notebook"; notebookId: string | null; noteId: string | null }
+  | { kind: "new-page" }
+  | { kind: "today" }
   | { kind: "research"; researchId: string | null; noteId: string | null }
   | { kind: "page"; url: string }
 );
@@ -70,6 +73,8 @@ export type Said =
   | { kind: "carrying" }
   /** Asked back into the main window, which shows it when it comes. */
   | { kind: "coming-home"; mode: Layout }
+  /** The message being written in a conversation, which may be open in two windows. */
+  | { kind: "draft"; threadId: string; draft: ThreadDraft }
   | { kind: "ask"; id: string; work: string; given: unknown[] }
   | { kind: "answer"; id: string; result?: unknown; code?: string; message?: string };
 
@@ -127,7 +132,9 @@ export function askMain<T>(work: string, ...given: unknown[]): Promise<T> {
   });
 }
 
-/** Saves and closes every other window, so that everything is here again. */
-export async function comeHome(): Promise<void> {
-  if (isMain() && !alone()) await call("windows_home");
-}
+/**
+ * Saves and closes every other window, so that everything is here again. False when one stays,
+ * because it has something that it could not save.
+ */
+export const comeHome = async (): Promise<boolean> =>
+  !isMain() || alone() || (await call("windows_home"));

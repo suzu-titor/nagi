@@ -33,9 +33,9 @@ import {
   tabsOnly,
 } from "../../lib/windows";
 import { endPreview, letGoOfFiles } from "../build";
-import { conversationInSight, letGo, refreshList, threadId } from "../conversation";
+import { conversationInSight, draftElsewhere, letGo, refreshList, threadId } from "../conversation";
 import { toldOf } from "../handoff/state";
-import { loadedNotebook, loadNotebooks, loadPages } from "../notebook/pages";
+import { forgetSaved, loadedNotebook, loadNotebooks, loadPages } from "../notebook/pages";
 import { refreshBookmarks } from "../shell/data";
 import { layoutOf } from "../shell/layouts";
 import { goToLayout } from "../shell/navigate";
@@ -64,7 +64,7 @@ const CHANGES: [RegExp, Area][] = [
     "research",
   ],
   [/^workspace_(create_sample|forget|open_folder|set_trusted)$/, "projects"],
-  [/^tab_group_(?!list)/, "groups"],
+  [/^(tab_group_(?!list)|tab_reorder$)/, "groups"],
 ];
 export const areaOf = (command: string): Area | undefined =>
   CHANGES.find(([names]) => names.test(command))?.[1];
@@ -84,6 +84,7 @@ async function refresh(area: Area): Promise<void> {
     return loadAll();
   }
   if (area !== "notes") return;
+  forgetSaved();
   await loadNotebooks(id);
   const book = loadedNotebook();
   if (book && !isAway("research")) await loadPages(id, book);
@@ -118,9 +119,13 @@ async function work(asked: Extract<Said, { kind: "ask" }>): Promise<void> {
 async function returned(mode: Layout): Promise<void> {
   const show = wasWanted(mode);
   letGo(mode);
+  if (mode === "research") forgetSaved();
   await takeBack(mode);
   if (mode === "build") letGoOfFiles();
-  if (mode === "research") await Promise.all([refresh("notes"), refresh("research")]);
+  if (mode === "research") {
+    const { questionAgain } = await import("../research/question");
+    await Promise.all([refresh("notes"), refresh("research"), questionAgain()]);
+  }
   if (show) goToLayout(mode);
 }
 
@@ -136,7 +141,10 @@ export function useWindows(
     const had = !isAway("build");
     setExtraWindows(list);
     forgetWindows(list);
-    if (had && isAway("build")) void endPreview();
+    if (had && isAway("build")) {
+      void endPreview();
+      letGoOfFiles();
+    }
     const [first] = modesHere();
     if (isAway(session.layout) && first) goToLayout(first);
     if (workspace()) void syncTabs().catch(() => {});
@@ -203,6 +211,7 @@ export function useWindows(
     else if (said.kind === "carrying") reportBars();
     else if (said.kind === "coming-home") awaitMode(said.mode);
     else if (said.kind === "sees") noted(said);
+    else if (said.kind === "draft") draftElsewhere(said.threadId, said.draft);
     else if (said.kind === "where") tellSight();
     else if (said.kind === "show-tab" && tabs.some((t) => t.id === said.id)) {
       actions.selectTab(said.id);

@@ -27,7 +27,7 @@ export function windowHandlers(): Handlers {
     window_pages: () => [],
     window_bars: () => null,
     window_hand: () => null,
-    windows_home: () => null,
+    windows_home: () => true,
     frame_fullscreen: ({ on }) => {
       state.fullscreen = on === true;
       say();
