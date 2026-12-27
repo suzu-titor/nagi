@@ -59,9 +59,12 @@ pub fn clear_browsing_data_profile(
         BrowsingDataSpan::All => 4,
     };
     let names = serde_json::to_string(&names).unwrap_or_default();
+    // The part of the page that clears ends all of Chromium when it answers without having been
+    // started, as its own dialog does when it opens.
     let js = format!(
         "import('chrome://resources/js/cr.js')\
-         .then(cr => cr.sendWithPromise('clearBrowsingData', {names}, {period}))\
+         .then(cr => cr.sendWithPromise('initializeClearBrowsingData')\
+         .then(() => cr.sendWithPromise('clearBrowsingData', {names}, {period})))\
          .then(() => true)"
     );
     chrome::ask(app, Room::Settings, None, &js, timeout).map(|_| ())

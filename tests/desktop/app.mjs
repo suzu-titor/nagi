@@ -167,12 +167,17 @@ export async function launch({
 
   try {
     await windowDo(child.pid, "back");
-    browsers.push(await connect(join(data, "ui")));
-    let ui = await until(() => interfacesIn(browsers[0])[0], "the interface");
-    ui.setDefaultTimeout(15_000);
     const errors = [];
-    ui.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-    ui.on("pageerror", (e) => errors.push(String(e)));
+    const watch = async () => {
+      const browser = await connect(join(data, "ui"));
+      browsers.push(browser);
+      const page = await until(() => interfacesIn(browser)[0], "the interface");
+      page.setDefaultTimeout(15_000);
+      page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+      page.on("pageerror", (e) => errors.push(String(e)));
+      return page;
+    };
+    let ui = await watch();
     await ui.waitForSelector(".gr, .sh, .user-chooser", { timeout: 45_000 });
     if (!welcome && (await ui.locator(".wl").count())) {
       await ui.getByRole("button", { name: "Skip setup", exact: true }).click();
@@ -218,6 +223,17 @@ export async function launch({
         ui.setDefaultTimeout(15_000);
         this.ui = ui;
         return ui;
+      },
+      /**
+       * Waits for something with nobody connected. Nagi's own Chromium holds back a window that a
+       * page opens, and the page with it, for as long as a test driver looks on.
+       */
+      async unwatched(wait) {
+        if (!CHROMIUM) return wait();
+        await Promise.all(browsers.splice(0).map((browser) => browser.close()));
+        await wait();
+        ui = await watch();
+        this.ui = ui;
       },
       /** The first web page for which `match` is true. */
       page: (match, what) =>

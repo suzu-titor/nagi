@@ -174,12 +174,17 @@ test("an app has its own page, keeps its sign-in and reaches nothing of Nagi's",
 
   await t.test("signing in gets a small window that can answer the page", async () => {
     const page = await app.page(at("/app"), "the app's page");
-    await page.getByRole("button", { name: "Sign in" }).click();
-    const signIn = () =>
-      targets(join(data, "pages")).then((all) => all.find((p) => p.url.endsWith("/sign-in")));
-    await until(signIn, "the sign-in window");
-    await until(async () => (await page.title()) === "Signed in", "the answer from the window");
-    await until(async () => !(await signIn()), "the window to close itself");
+    const all = () => targets(join(data, "pages"));
+    const signIn = async () => (await all()).find((p) => p.url.endsWith("/sign-in"));
+    const button = page.getByRole("button", { name: "Sign in" });
+    await button.evaluate((it) => void setTimeout(() => it.click(), 1_500));
+    await app.unwatched(async () => {
+      await until(signIn, "the sign-in window");
+      const answered = async () => (await all()).some((p) => p.title === "Signed in");
+      await until(answered, "the answer from the window");
+      await until(async () => !(await signIn()), "the window to close itself");
+    });
+    ui = app.ui;
   });
 
   await t.test("a link to another page opens a tab, which shares the sign-in", async () => {
