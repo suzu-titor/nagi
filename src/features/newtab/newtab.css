@@ -698,7 +698,7 @@
 .nt-calendar td {
   height: min(40px, calc((100cqh - 60px) / 6));
 }
-.nt-calendar td span {
+.nt-calendar td :is(span, button) {
   display: inline-grid;
   place-items: center;
   width: 26px;
@@ -711,10 +711,148 @@
   color: var(--outside, var(--ink-3));
   font-weight: 300;
 }
-.nt-calendar td[aria-current] span {
+.nt-calendar td[aria-current] :is(span, button) {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
+}
+.nt-calendar td button {
+  position: relative;
+  color: inherit;
+  font-weight: inherit;
+}
+.nt-calendar td button:hover {
+  background: var(--hover);
+}
+.nt-calendar td[aria-current] button:hover {
+  background: var(--accent-hover);
+}
+.nt-calendar td[data-chosen] button {
+  box-shadow: 0 0 0 1.5px var(--control-line);
+}
+.nt-calendar td[aria-current][data-chosen] button {
+  box-shadow:
+    0 0 0 2px var(--sheet),
+    0 0 0 3.5px var(--accent);
+}
+/* A day that has something. */
+.nt-calendar td[data-busy] button::after {
+  position: absolute;
+  bottom: 1px;
+  left: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+.nt-calendar[data-connected] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.nt-month {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.nt-month .nt-head .ui-button {
+  height: 26px;
+  padding: 0 8px;
+  font-size: var(--text-s);
+}
+/* Beside the month, where there is room. Elsewhere a day opens its own small sheet. */
+.nt-coming {
+  display: none;
+}
+@container (min-width: 520px) {
+  .nt-calendar[data-connected] {
+    grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+    gap: 28px;
+  }
+  .nt-coming {
+    display: block;
+    min-height: 0;
+    padding-right: 6px;
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+}
+.nt-coming h4 {
+  margin: 14px 0 4px;
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.nt-coming h4:first-child {
+  margin-top: 5px;
+}
+.nt-coming > p,
+.nt-day > p {
+  color: var(--ink-3);
+}
+.nt-coming > .ui-button {
+  margin: 10px 0 0 -8px;
+}
+.nt-events {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.nt-events li {
+  display: grid;
+  gap: 1px;
+}
+.nt-events strong {
+  overflow: hidden;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.nt-events span {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.nt-event-place {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-day {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 2px 8px 6px;
+  overflow: auto;
+}
+.ui-pop .nt-day h2 {
+  margin: 0;
+}
+.nt-day .ui-button {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.nt-kept li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.nt-kept label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 30px;
+}
+.nt-kept label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-kept p {
+  flex-basis: 100%;
 }
 
 /* Weather ------------------------------------------------------------- */
@@ -808,11 +946,13 @@
   gap: 6px;
   width: 100%;
 }
-.nt-places form {
+.nt-places form,
+.nt-address {
   display: flex;
   gap: 6px;
 }
-.nt-places input {
+.nt-places input,
+.nt-address input {
   flex: 1;
 }
 .nt-places ul {
@@ -1311,7 +1451,7 @@
   .nt-nine label:has(:checked) {
     background: Highlight;
   }
-  .nt-calendar td[aria-current] span {
+  .nt-calendar td[aria-current] :is(span, button) {
     outline: 2px solid Highlight;
   }
   .nt-swatch,

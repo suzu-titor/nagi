@@ -825,6 +825,21 @@ fn complete_suspend(
 fn view(app: &AppHandle, id: &str) -> Result<Webview> {
     app.get_webview(&format!("tab-{id}")).ok_or_else(missing)
 }
+/// What a script finds in a tab's page, when that page is really this site's. It runs in a world
+/// of its own that the page cannot reach. Nothing while the page loads or another is open.
+pub(crate) fn look(app: &AppHandle, id: &str, host: &str, script: &str) -> Result<Vec<String>> {
+    let w = view(app, id)?;
+    let here = w.url()?;
+    if here.scheme() != "https" || here.host_str() != Some(host) {
+        return Ok(Vec::new());
+    }
+    let wait = Duration::from_secs(2);
+    let found = native::eval_isolated(&w, script, wait, 1_000, 64 * 1024);
+    Ok(found
+        .ok()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
 fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     crate::site::cancel_prompts_for_tab(app, id);
     crate::shield::forget_in(app, id);

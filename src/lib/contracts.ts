@@ -13,6 +13,7 @@ import type {
   BuildRun,
   WorkPlace,
 } from "./commands/build";
+import type { CalendarCommands } from "./commands/calendar";
 import type { DictationCommands, DictationEvents } from "./commands/dictation";
 import type { HandoffCommands } from "./commands/handoffs";
 import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
@@ -779,6 +780,7 @@ export interface Commands
     ResearchCommands,
     ThreadCommands,
     NewTabCommands,
+    CalendarCommands,
     SystemCommands,
     UpdateCommands,
     ThemeCommands,
