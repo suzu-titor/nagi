@@ -355,6 +355,7 @@ fn http_url(url: &str) -> bool {
 /// Counts a stopped request and lets the interface know, a few times a second at most. The last
 /// number always arrives.
 fn stopped(app: &AppHandle, shield: &Shield, id: &str, url: &str, page_url: &str) {
+    // Nothing about an incognito page is counted or told.
     if id.starts_with("private-") {
         return;
     }

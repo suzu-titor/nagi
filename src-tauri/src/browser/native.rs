@@ -178,6 +178,22 @@ pub(super) fn find(
     })
 }
 
+/// WebView2's own bar for finding words on a page, for pages that have no field of Nagi's.
+pub(super) fn open_find(w: &Webview) -> Result<()> {
+    w.set_focus()?;
+    with_finder(w, |core, find| unsafe {
+        let options = core
+            .cast::<ICoreWebView2_2>()?
+            .Environment()?
+            .cast::<ICoreWebView2Environment15>()?
+            .CreateFindOptions()?;
+        find.Start(
+            &options,
+            &FindStartCompletedHandler::create(Box::new(|_| Ok(()))),
+        )
+    })
+}
+
 pub(super) fn find_next(w: &Webview, back: bool) -> Result<()> {
     with_finder(w, move |_, find| unsafe {
         if back {

@@ -298,10 +298,11 @@ pub fn frame_end_page_fullscreen(app: AppHandle, id: String) {
     }
 }
 
-/// A tab's page or an app's, by the tab or app it belongs to.
+/// A tab's page or an app's, by the tab or app it belongs to, or an incognito one by its name.
 fn native_page(app: &AppHandle, id: &str) -> Option<tauri::Webview> {
     app.get_webview(&format!("tab-{id}"))
         .or_else(|| app.get_webview(&format!("app-{id}")))
+        .or_else(|| windowing::incognito::window_of_page(id).and_then(|_| app.get_webview(id)))
 }
 
 /// One corner window: where it goes in the window, in physical pixels, and what it paints.

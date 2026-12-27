@@ -203,6 +203,9 @@ fn gone() -> AppError {
 
 /// The window a tab is in. Everything else that has a page, such as an app, is in the main one.
 pub(crate) fn window_of(app: &AppHandle, tab: &str) -> String {
+    if let Some(window) = incognito::window_of_page(tab) {
+        return window.to_owned();
+    }
     let Some(all) = app.try_state::<Windowing>() else {
         return MAIN_WINDOW.to_owned();
     };
