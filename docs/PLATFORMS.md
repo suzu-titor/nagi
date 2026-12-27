@@ -9,22 +9,22 @@ Windows behaviour is unchanged.
 
 ## What works
 
-| | Windows | Linux | macOS |
-| --- | --- | --- | --- |
-| Interface, welcome, greeting, settings | yes | yes | yes |
-| Browse, Research, Build | yes | yes | first preview |
-| Pages in their own web view | WebView2 | WebKitGTK | WKWebView |
-| Reading a page in an isolated world | yes | yes | yes |
-| Terminal, git, project files | yes | yes | yes |
-| Assistants' CLIs, found on PATH | yes | yes | yes |
-| Process children ending together | job objects | process groups | process groups |
-| Downloads | yes | yes | yes |
-| Open a download, show it in its folder | yes | yes | yes |
-| Move a user folder to the trash | Recycle Bin | trash | Finder |
-| Title bar | Nagi's buttons | Nagi's buttons | traffic lights |
-| Shortcuts | Ctrl | Ctrl | Cmd |
-| Bring bookmarks from other browsers | yes | yes | yes |
-| Weather and the new-tab clock | yes | yes | yes |
+|                                        | Windows        | Linux          | macOS          |
+| -------------------------------------- | -------------- | -------------- | -------------- |
+| Interface, welcome, greeting, settings | yes            | yes            | yes            |
+| Browse, Research, Build                | yes            | yes            | first preview  |
+| Pages in their own web view            | WebView2       | WebKitGTK      | WKWebView      |
+| Reading a page in an isolated world    | yes            | yes            | yes            |
+| Terminal, git, project files           | yes            | yes            | yes            |
+| Assistants' CLIs, found on PATH        | yes            | yes            | yes            |
+| Process children ending together       | job objects    | process groups | process groups |
+| Downloads                              | yes            | yes            | yes            |
+| Open a download, show it in its folder | yes            | yes            | yes            |
+| Move a user folder to the trash        | Recycle Bin    | trash          | Finder         |
+| Title bar                              | Nagi's buttons | Nagi's buttons | traffic lights |
+| Shortcuts                              | Ctrl           | Ctrl           | Cmd            |
+| Bring bookmarks from other browsers    | yes            | yes            | yes            |
+| Weather and the new-tab clock          | yes            | yes            | yes            |
 
 A desktop start often has a shorter PATH than a login shell. On Linux and
 macOS Nagi asks the login shell, and also looks in `~/.local/bin`,
