@@ -55,7 +55,9 @@ part("permissions", async ({ run, ui, step }) => {
     await page().keyboard.press("Control+k");
     await page().keyboard.type("new conversation");
     await page().keyboard.press("Enter");
-    await page().getByText("What should change?").waitFor();
+    await page()
+      .getByRole("heading", { name: /^What should we build in/ })
+      .waitFor();
   };
   /** Starts a build and goes to Browse before it asks. */
   const askedInBrowse = async () => {
@@ -145,7 +147,7 @@ part("permissions", async ({ run, ui, step }) => {
     await step("on autopilot nothing is asked, and the changes still wait", async () => {
       await ui.layout("Build").click();
       await fresh();
-      await ui.modeChoice("Build").click();
+      await ui.mode("Build");
       await allowed("Ask before commands", "Full autopilot");
       await ui.say(TASK, "Build");
       const done = await ui.lastRun(project.id);
@@ -153,7 +155,7 @@ part("permissions", async ({ run, ui, step }) => {
       assert.equal(decisions().at(-1).behavior, "allow");
       // Only this conversation has it.
       await fresh();
-      await ui.modeChoice("Build").click();
+      await ui.mode("Build");
       await picker("Ask before commands").waitFor();
     });
 

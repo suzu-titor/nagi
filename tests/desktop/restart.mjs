@@ -95,7 +95,7 @@ part(
       );
       const pids = await busyRun();
       // It was made beside a page, so building is chosen for each message.
-      await ui.modeChoice("Build").click();
+      await ui.mode("Build");
       await ui.box("Build").fill("Unsent when it crashed");
       await until(
         async () => (await ui.thread(project.id)).draft.text === "Unsent when it crashed",

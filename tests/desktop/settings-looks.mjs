@@ -203,7 +203,7 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     await ui.setSwitch("AI and agents", "Let builds hand work to helpers", false);
     await conversation();
     await ui.newConversation();
-    await ui.modeChoice("Build").click();
+    await ui.mode("Build");
     assert.equal(await most.count(), 0);
     await ui.say("[simulate: question] Which one?", "Build");
     await ui.lastRun(project.id);
@@ -213,7 +213,7 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     await ui.choose("AI and agents", "Helpers at once", "3");
     await conversation();
     await ui.newConversation();
-    await ui.modeChoice("Build").click();
+    await ui.mode("Build");
     await ui.button("up to 3 at once").waitFor();
   });
 
@@ -253,7 +253,7 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     await ui.go(docs.guide);
     const web = await run.app.page((p) => p.url() === docs.guide, "the guide");
     await ui.showConversation();
-    await ui.modeChoice("Ask").click();
+    await ui.mode("Ask");
     const line = ui.pageLine();
     await line.getByText("Added when you ask about it").waitFor();
     await ui.choose("AI and agents", "Pages you have open", "Add to every question");

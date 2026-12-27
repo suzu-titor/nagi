@@ -55,9 +55,23 @@ export function screen(run) {
     add: () => button("Add to this message", composer()),
     menu: (name) => page().getByRole("menuitem", { name, exact: true }),
 
+    /** Chooses Ask or Build. The box of Build builds unless it is told to only ask. */
+    async mode(name) {
+      await composer().waitFor();
+      if (await composer().locator(".bc-box").count()) {
+        if (await box(name).count()) return;
+        if (name === "Build")
+          return composer()
+            .getByRole("button", { name: /^Only asks/ })
+            .click();
+        await self.add().click();
+        return page().getByRole("menuitemradio", { name: "Only ask, change nothing" }).click();
+      }
+      await modeChoice(name).click();
+    },
     /** Chooses Ask or Build, writes and sends. */
     async say(text, mode = "Ask") {
-      await modeChoice(mode).click();
+      await self.mode(mode);
       await box(mode).fill(text);
       sent = text.trim();
       await self.send().click();

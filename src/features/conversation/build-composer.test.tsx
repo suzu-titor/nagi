@@ -46,12 +46,14 @@ globalThis.ResizeObserver = class {
 
 Element.prototype.scrollTo = () => {};
 
-const { setSession, setWorkspace, setWorkspaces, setSettings, session } = await import(
+const { setSession, setWorkspace, setWorkspaces, workspaces, setSettings, session } = await import(
   "../../lib/app-state"
 );
 const state = await import("./state");
 const { Conversation } = await import("./Conversation");
+const { Composer } = await import("./Composer");
 const { placeNow } = await import("./place");
+const { onPages, shell } = await import("./page");
 
 const thread = { id: "a", workspaceId: "w1", title: "A", temporary: false, origin: "build" };
 const branch = (name: string, patch = {}) => ({
@@ -457,6 +459,44 @@ describe("the keys of the box", () => {
     fireEvent.keyDown(document.body, { key: "a" });
     expect(document.activeElement).toBe(box());
   });
+});
+
+it("offers its words to the question that stands on it", async () => {
+  await open({ runs: [works] });
+  const takes = vi.fn(async (text: string) => text === "Both");
+  render(() => (
+    <Composer
+      {...{ compact: false, pageId: null, onOpenUrl: () => {}, onTrust: () => {} }}
+      drawer={<p>Which one?</p>}
+      takesWords={takes}
+    />
+  ));
+  expect(screen.getByText("Which one?")).toBeTruthy();
+  type("Both");
+  press("Enter");
+  await waitFor(() => expect(box().value).toBe(""));
+  expect(sent("queue_add")).toEqual([]);
+  type("Then test it");
+  press("Enter");
+  await waitFor(() => expect(sent("queue_add")).toHaveLength(1));
+});
+
+it("takes the words along to another project", async () => {
+  const other = { id: "w2", name: "Lamps", path: "C:/l", trusted: true } as Workspace;
+  setWorkspaces([...workspaces(), other]);
+  onPages({
+    ...shell(),
+    openProject: async (project) => {
+      setWorkspace(project);
+      await state.showWorkspace();
+    },
+  });
+  show();
+  type("Fade them in");
+  fireEvent.click(button("Tides"));
+  fireEvent.click(screen.getByText("Lamps"));
+  await screen.findByRole("button", { name: "Lamps" });
+  await waitFor(() => expect(box().value).toBe("Fade them in"));
 });
 
 describe("who builds", () => {
