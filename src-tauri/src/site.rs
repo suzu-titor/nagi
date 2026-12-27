@@ -1,15 +1,20 @@
 //! Privacy & site services: clearing browsing data, tracking prevention, site permissions
 //! (including live prompts and per-origin pop-ups), and Windows HKCU default-browser registration.
+#[cfg(windows)]
+use crate::store::new_id;
 use crate::{
     error::{AppError, Result},
     prefs::TrackingLevel,
-    store::{new_id, now_ms, Store},
+    store::{now_ms, Store},
 };
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::{path::Path, sync::mpsc, time::Duration};
+use std::time::Duration;
+#[cfg(windows)]
+use std::{path::Path, sync::mpsc};
 use tauri::{AppHandle, Manager, State};
 
+#[cfg_attr(not(windows), allow(dead_code))]
 const PERMISSION_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

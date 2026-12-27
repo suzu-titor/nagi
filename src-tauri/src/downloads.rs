@@ -8,12 +8,15 @@ use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
-    sync::mpsc,
-    time::{Duration, Instant},
+    time::Duration,
 };
-use tauri::{AppHandle, Manager, State};
+#[cfg(windows)]
+use std::{sync::mpsc, time::Instant};
+use tauri::Manager;
+use tauri::{AppHandle, State};
 
 const MAX_FILENAME: usize = 180;
+#[cfg_attr(not(windows), allow(dead_code))]
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 const RESERVED_STEMS: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
@@ -238,12 +241,10 @@ pub fn clear_list(store: &Store, since: Option<i64>) -> Result<usize> {
     Ok(deleted)
 }
 
-/// Sanitizes an untrusted filename from a server or WebView2 into a safe Windows filename.
+/// Sanitizes an untrusted filename from a server or the engine into a safe file name.
+/// Both `/` and `\` count as separators, so a Windows path cannot keep its folders.
 pub fn sanitize_filename(raw: &str) -> String {
-    let base = Path::new(raw)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("");
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = base
         .chars()
         .map(|c| {
@@ -317,7 +318,7 @@ pub fn default_download_dir() -> Result<PathBuf> {
 
 #[cfg(not(windows))]
 pub fn default_download_dir() -> Result<PathBuf> {
-    Ok(std::env::temp_dir())
+    crate::host::downloads_dir()
 }
 
 pub fn resolve_download_dir(configured: Option<&str>) -> Result<PathBuf> {
@@ -867,9 +868,103 @@ pub fn apply_default_folder_if_live(_app: &AppHandle, _configured: Option<&str>)
     Ok(())
 }
 
+/// Records a download the system web view is saving, and puts it in the chosen folder.
+#[cfg(not(windows))]
+pub fn watch(
+    app: AppHandle,
+) -> impl Fn(tauri::Webview, tauri::webview::DownloadEvent<'_>) -> bool + Send + Sync + 'static {
+    use std::{
+        collections::HashMap,
+        sync::{Mutex, OnceLock},
+    };
+    static OPEN: OnceLock<Mutex<HashMap<PathBuf, String>>> = OnceLock::new();
+    move |_, event| {
+        let open = OPEN.get_or_init(|| Mutex::new(HashMap::new()));
+        match event {
+            tauri::webview::DownloadEvent::Requested { url, destination } => {
+                let configured = app
+                    .try_state::<crate::prefs::PrefsState>()
+                    .and_then(|p| p.get().general.downloads);
+                let Ok(dir) = resolve_download_dir(configured.as_deref()) else {
+                    return false;
+                };
+                let suggested = destination
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or("download");
+                let path = unique_target_path(&dir, suggested);
+                *destination = path.clone();
+                let file_name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("download")
+                    .to_owned();
+                let id = new_id();
+                let record = Download {
+                    id: id.clone(),
+                    url: url.to_string(),
+                    file_name,
+                    path: path.to_string_lossy().into_owned(),
+                    mime_type: String::new(),
+                    bytes_received: 0,
+                    total_bytes: None,
+                    state: DownloadState::InProgress,
+                    can_resume: false,
+                    error: None,
+                    started_at: now_ms(),
+                    ended_at: None,
+                    file_exists: false,
+                };
+                let _ = insert(&app.state::<Store>(), &record);
+                crate::windowing::tell(&app, "download:updated", &record);
+                open.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(path, id);
+                true
+            }
+            tauri::webview::DownloadEvent::Finished { path, success, .. } => {
+                let Some(path) = path else {
+                    return true;
+                };
+                let Some(id) = open.lock().unwrap_or_else(|e| e.into_inner()).remove(&path) else {
+                    return true;
+                };
+                let bytes = std::fs::metadata(&path)
+                    .map(|m| m.len() as i64)
+                    .unwrap_or(0);
+                let (state, error) = if success {
+                    (DownloadState::Completed, None)
+                } else {
+                    (
+                        DownloadState::Failed,
+                        Some("This download could not finish."),
+                    )
+                };
+                if let Ok(Some(dl)) = update_record(
+                    &app.state::<Store>(),
+                    &id,
+                    bytes,
+                    Some(bytes),
+                    state,
+                    false,
+                    error,
+                    Some(now_ms()),
+                ) {
+                    crate::windowing::tell(&app, "download:updated", &dl);
+                }
+                true
+            }
+            _ => true,
+        }
+    }
+}
+
 pub fn shutdown(app: &AppHandle) {
     #[cfg(windows)]
     platform::cancel_all_pending(app);
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 #[tauri::command(async)]
@@ -945,9 +1040,7 @@ pub fn download_open(store: State<'_, Store>, id: String) -> Result<()> {
     }
     #[cfg(not(windows))]
     {
-        Err(AppError::Unavailable(
-            "Opening downloads is only supported on Windows.".into(),
-        ))
+        crate::host::open_path(path)
     }
 }
 
@@ -960,10 +1053,7 @@ pub fn download_show(store: State<'_, Store>, id: String) -> Result<()> {
     }
     #[cfg(not(windows))]
     {
-        let _ = dl;
-        Err(AppError::Unavailable(
-            "Showing downloads is only supported on Windows.".into(),
-        ))
+        crate::host::show_in_folder(Path::new(&dl.path))
     }
 }
 

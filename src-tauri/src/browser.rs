@@ -1,7 +1,15 @@
 mod lookup;
+#[cfg(windows)]
+mod native;
+#[cfg(not(windows))]
+#[path = "browser/native_unix.rs"]
 mod native;
 pub mod pdf;
 mod read;
+#[cfg(windows)]
+mod sound;
+#[cfg(not(windows))]
+#[path = "browser/sound_unix.rs"]
 mod sound;
 mod tabs;
 mod tools;
@@ -14,10 +22,13 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 pub use lookup::*;
 /// What the application rail and other `pages` webviews share with tabs.
+#[cfg(windows)]
 pub(crate) use native::{
     apply_reputation_check, disable_ui_reputation_check, read_stream_capped, scheme,
     set_memory_low, snapshot, Course, Outcome,
 };
+#[cfg(not(windows))]
+pub(crate) use native::{disable_ui_reputation_check, snapshot};
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -31,7 +42,7 @@ use std::{
 };
 pub use tabs::*;
 use tauri::{
-    webview::{NewWindowResponse, ScrollBarStyle, WebviewBuilder},
+    webview::{NewWindowResponse, WebviewBuilder},
     AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, State,
     Webview, WebviewUrl, Window,
 };
@@ -116,9 +127,11 @@ impl Bounds {
         })
     }
 }
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const MAX_FAVICON_BYTES: usize = 32 * 1024;
 /// Checks untrusted PNG bytes (signature, IHDR dimensions <= 256x256, <= 32 KiB)
 /// before encoding as a data URL for `<img src>`.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn encode_favicon(bytes: &[u8]) -> Option<String> {
     if bytes.len() < 33
         || bytes.len() > MAX_FAVICON_BYTES
@@ -156,6 +169,7 @@ enum WriteOp {
         url: String,
         title: String,
     },
+    #[cfg_attr(not(windows), allow(dead_code))]
     HistoryUndo {
         url: String,
         visited_at: i64,
@@ -305,6 +319,7 @@ pub struct Runtime {
     zoom: f64,
     /// WebView2 shows these itself, and answers the keys for finding and zooming in them.
     #[serde(skip)]
+    #[cfg_attr(not(windows), allow(dead_code))]
     pdf: bool,
     /// True when WebView2 is showing a safety warning (such as SmartScreen) instead of the site.
     warning: bool,
@@ -486,7 +501,9 @@ pub struct Browser {
     active: Mutex<Projects>,
     pages: Mutex<HashMap<String, Runtime>>,
     closing: Mutex<HashMap<String, usize>>,
+    #[cfg_attr(not(windows), allow(dead_code))]
     profile_host: Mutex<()>,
+    #[cfg_attr(not(windows), allow(dead_code))]
     profile_initialized: AtomicBool,
     next_instance: AtomicU64,
     writer: TabWriter,
@@ -522,6 +539,7 @@ impl Browser {
             Box::new(move |item| apply_write(&app.state::<Store>(), item))
         });
     }
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn claim_profile_init(&self) -> bool {
         !self.profile_initialized.swap(true, Ordering::AcqRel)
     }
@@ -558,6 +576,7 @@ pub(crate) fn smart_screen_active(app: &AppHandle) -> bool {
         .is_some_and(|p| p.smart_screen_active())
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
     if let Some(w) = find_live_pages_webview(app) {
         return Ok(w);
@@ -574,7 +593,7 @@ fn ensure_pages_webview(app: &AppHandle) -> Result<Webview> {
     .data_directory(app.state::<Store>().1.join("pages"))
     .browser_extensions_enabled(true)
     .focused(false)
-    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+    .scroll_bar_style(crate::overlay_scrollbars())
     .on_navigation(|u| u.as_str() == "about:blank")
     .on_new_window(|_, _| NewWindowResponse::Deny);
     if let Some(args) = pages_browser_args(app) {
@@ -679,6 +698,7 @@ pub(super) fn record_history_visit(app: &AppHandle, id: &str, instance: u64) {
     );
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn undo_recent_warning_history(app: &AppHandle, id: &str, instance: u64) {
     let state = app.state::<Browser>();
     let mut pages = state.pages();
@@ -694,6 +714,7 @@ pub(super) fn undo_recent_warning_history(app: &AppHandle, id: &str, instance: u
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn record_scroll_push(
     app: &AppHandle,
     id: &str,
@@ -734,6 +755,7 @@ pub fn set_dark(app: &AppHandle, dark: bool) {
         let _ = native::set_dark(&w, dark);
     }
 }
+#[cfg_attr(not(windows), allow(dead_code))]
 fn is_current(app: &AppHandle, id: &str, instance: u64) -> bool {
     app.state::<Browser>()
         .pages()
@@ -763,6 +785,7 @@ fn update_instance(app: &AppHandle, id: &str, instance: u64, f: impl FnOnce(&mut
     };
     tell_about(app, id, "browser:tab", snapshot);
 }
+#[cfg_attr(not(windows), allow(dead_code))]
 fn begin_favicon(app: &AppHandle, id: &str, instance: u64) -> Option<u64> {
     let state = app.state::<Browser>();
     let mut pages = state.pages();
@@ -770,6 +793,7 @@ fn begin_favicon(app: &AppHandle, id: &str, instance: u64) -> Option<u64> {
     page.favicon_gen = page.favicon_gen.wrapping_add(1);
     Some(page.favicon_gen)
 }
+#[cfg_attr(not(windows), allow(dead_code))]
 fn update_favicon(
     app: &AppHandle,
     id: &str,
@@ -1193,7 +1217,7 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     let handle = app.clone();
     let instance = app.state::<Browser>().next_instance();
 
-    let mut builder = WebviewBuilder::new(
+    let builder = WebviewBuilder::new(
         format!("tab-{id}"),
         WebviewUrl::External("about:blank".parse().unwrap()),
     )
@@ -1201,11 +1225,13 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     // The same for every page, or the engine refuses to share the profile.
     .browser_extensions_enabled(true)
     .focused(false)
-    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+    .scroll_bar_style(crate::overlay_scrollbars())
     .on_navigation(|u| web_url(u.as_str()).is_ok())
     .on_new_window(|_, _| NewWindowResponse::Deny)
-    .initialization_script(PAGE_INIT)
-    .on_document_title_changed(move |_, title| {
+    .initialization_script(PAGE_INIT);
+    #[cfg(not(windows))]
+    let builder = builder.on_download(crate::downloads::watch(handle.clone()));
+    let mut builder = builder.on_document_title_changed(move |_, title| {
         let clean: String = title.chars().take(512).collect();
         let mut history_update = None;
         update_instance(&handle, &id, instance, |p| {

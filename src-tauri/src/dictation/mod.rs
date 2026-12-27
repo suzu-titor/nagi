@@ -309,6 +309,7 @@ mod tests {
     }
 
     /// The samples of a 16 kHz mono WAV file.
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn wav(path: &Path) -> Vec<i16> {
         let bytes = fs::read(path).unwrap();
         let start = bytes.windows(4).position(|s| s == b"data").unwrap() + 8;

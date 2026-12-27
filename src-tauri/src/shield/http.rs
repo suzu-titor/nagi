@@ -191,8 +191,27 @@ pub fn get(host: &str, path: &str) -> Result<Answer> {
 }
 
 #[cfg(not(windows))]
-pub fn get(_host: &str, _path: &str) -> Result<Answer> {
-    Err(unreachable())
+pub fn get(host: &str, path: &str) -> Result<Answer> {
+    if !allowed(host) {
+        return Err(AppError::Forbidden("Nagi does not ask that server.".into()));
+    }
+    let url = format!("https://{host}{path}");
+    let (status, location, body) = crate::http_unix::get(
+        &url,
+        std::time::Duration::from_secs(25),
+        LIMIT,
+        false,
+        unreachable,
+    )?;
+    if status == 302 {
+        return Ok(Answer::Elsewhere(location.unwrap_or_default()));
+    }
+    if status != 200 {
+        return Err(AppError::Unavailable(format!(
+            "The filter list answered with error {status}."
+        )));
+    }
+    Ok(Answer::File(body))
 }
 
 pub fn get_url(url: &str) -> Result<Vec<u8>> {

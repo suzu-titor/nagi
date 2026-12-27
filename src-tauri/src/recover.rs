@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, Webview};
+#[cfg(windows)]
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
 
 const TRIES: usize = 3;
@@ -40,36 +41,45 @@ impl Recovery {
 }
 
 pub fn watch(ui: &Webview) -> tauri::Result<()> {
-    let (app, label) = (ui.app_handle().clone(), ui.label().to_owned());
-    ui.with_webview(move |platform| {
-        let mut token = Default::default();
-        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
-            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-            if let Some(args) = args {
-                unsafe { args.ProcessFailedKind(&mut kind)? };
-                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
-                    // The locks below are not for the thread that draws the window.
-                    let app = app.clone();
-                    let ui = label.clone();
-                    std::thread::spawn(move || {
-                        if ui == UI_WEBVIEW {
-                            bring_back(&app);
-                        } else {
-                            crate::windowing::lost(&app, &ui);
-                        }
-                    });
+    #[cfg(not(windows))]
+    {
+        let _ = ui;
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        let (app, label) = (ui.app_handle().clone(), ui.label().to_owned());
+        ui.with_webview(move |platform| {
+            let mut token = Default::default();
+            let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                if let Some(args) = args {
+                    unsafe { args.ProcessFailedKind(&mut kind)? };
+                    if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                        // The locks below are not for the thread that draws the window.
+                        let app = app.clone();
+                        let ui = label.clone();
+                        std::thread::spawn(move || {
+                            if ui == UI_WEBVIEW {
+                                bring_back(&app);
+                            } else {
+                                crate::windowing::lost(&app, &ui);
+                            }
+                        });
+                    }
+                }
+                Ok(())
+            }));
+            unsafe {
+                if let Ok(core) = platform.controller().CoreWebView2() {
+                    let _ = core.add_ProcessFailed(&handler, &mut token);
                 }
             }
-            Ok(())
-        }));
-        unsafe {
-            if let Ok(core) = platform.controller().CoreWebView2() {
-                let _ = core.add_ProcessFailed(&handler, &mut token);
-            }
-        }
-    })
+        })
+    }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn bring_back(app: &AppHandle) {
     let open = browser::open_workspace(app);
     let again = app.state::<Recovery>().lost(open, Instant::now());

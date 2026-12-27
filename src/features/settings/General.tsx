@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { createSignal, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
+import { isWindows } from "../../lib/platform";
 import { GENERAL } from "../../lib/prefs/use";
 import { Button, Dialog } from "../../ui";
 import { attempt, saveSection } from "../shell/data";
@@ -160,7 +161,9 @@ export function GeneralSettings() {
           on={general().restoreTabs}
           set={(restoreTabs) => void saveSection("general", { restoreTabs })}
         />
-        <DefaultBrowser />
+        <Show when={isWindows()}>
+          <DefaultBrowser />
+        </Show>
         <Row
           label="The welcome"
           note="The questions Nagi asked when you first opened it."

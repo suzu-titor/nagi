@@ -12,6 +12,7 @@ import { Portal } from "solid-js/web";
 import { runtime, settings, tabs, workspace } from "../../lib/app-state";
 import type { Tab, TabRuntime } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
+import { isWindows } from "../../lib/platform";
 import { engineByKeyword, SEARCH, type SearchEngine, searchWith } from "../../lib/prefs/search";
 import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
 import { zoomed, zoomPage } from "../browser/zoom";
@@ -451,7 +452,7 @@ export function AddressField(props: {
           </button>
         )}
       </Show>
-      <Show when={isPage() && !props.page && !props.runtime?.warning}>
+      <Show when={isWindows() && isPage() && !props.page && !props.runtime?.warning}>
         <ShieldButton
           tabId={props.tab?.id}
           url={url()}

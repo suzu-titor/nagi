@@ -5,7 +5,42 @@
 //! window, and so is each of the three modes, so that nothing is ever edited in two places.
 //! Tabs that were not taken anywhere are where Browse is.
 
+#[cfg(windows)]
 mod ghost;
+#[cfg(not(windows))]
+mod ghost {
+    pub use crate::frame::Area;
+    #[derive(Clone)]
+    #[allow(dead_code)]
+    pub struct Picture {
+        pub width: i32,
+        pub height: i32,
+        pub pixels: Vec<[u8; 4]>,
+        pub grip: (i32, i32),
+        pub card: Area,
+        pub radius: i32,
+    }
+    #[derive(Clone)]
+    #[allow(dead_code)]
+    pub struct Goal {
+        pub window: String,
+        pub area: Area,
+        pub color: [u8; 3],
+        pub scale: f64,
+        pub middle: bool,
+        pub moves: bool,
+    }
+    #[derive(Default)]
+    pub struct Ghost;
+    impl Ghost {
+        pub fn show(&self, _picture: Picture, _at: (i32, i32)) {}
+        pub fn again(&self, _picture: Picture) {}
+        pub fn to(&self, _at: (i32, i32)) {}
+        pub fn grow(&self, _goal: Goal) {}
+        pub fn uncover(&self, _window: &str) {}
+        pub fn gone(&self) {}
+    }
+}
 
 use crate::{
     browser::{self, Browser},
@@ -26,9 +61,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    webview::{ScrollBarStyle, WebviewBuilder},
-    window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, Manager, WebviewUrl, Window, WindowEvent,
+    webview::WebviewBuilder, window::WindowBuilder, AppHandle, Emitter, LogicalPosition, Manager,
+    WebviewUrl, Window, WindowEvent,
 };
 
 /// More than anyone needs, and few enough that a mistake cannot fill the computer.
@@ -464,11 +498,25 @@ pub fn window_open(app: AppHandle, window: Window, what: What, begin: Begin) -> 
 
 /// The inside of a window on the screen, in physical pixels.
 fn inside(window: &Window) -> Result<Area> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    frame::on_window(window, move |hwnd| {
-        let _ = tx.send(frame::native::inside(hwnd));
-    });
-    rx.recv_timeout(LEAVE_LIMIT).map_err(|_| gone())
+    #[cfg(windows)]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        frame::on_window(window, move |hwnd| {
+            let _ = tx.send(frame::native::inside(hwnd));
+        });
+        rx.recv_timeout(LEAVE_LIMIT).map_err(|_| gone())
+    }
+    #[cfg(not(windows))]
+    {
+        let corner = window.inner_position()?;
+        let size = window.inner_size()?;
+        Ok(Area {
+            left: corner.x,
+            top: corner.y,
+            right: corner.x + size.width as i32,
+            bottom: corner.y + size.height as i32,
+        })
+    }
 }
 
 /// Where a new window goes on a screen, whose usable part is `room`. A tab stays under the
@@ -623,12 +671,18 @@ fn open(
 
 /// Makes the window and its interface, unseen until that has drawn itself.
 fn build(app: &AppHandle, label: &str, area: Area, n: u64) -> Result<()> {
-    let window = WindowBuilder::new(app, label)
+    let extra = WindowBuilder::new(app, label)
         .title(title("New window"))
         .inner_size(1024.0, 720.0)
         .min_inner_size(420.0, 360.0)
-        .visible(false)
-        .build()?;
+        .visible(false);
+    #[cfg(target_os = "linux")]
+    let extra = extra.decorations(false);
+    #[cfg(target_os = "macos")]
+    let extra = extra
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    let window = extra.build()?;
     let (own, name) = (app.clone(), label.to_owned());
     window.on_window_event(move |event| match event {
         WindowEvent::CloseRequested { api, .. } => {
@@ -647,7 +701,7 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64) -> Result<()> {
         .clone();
     let mut builder = WebviewBuilder::new(format!("ui-{n}"), WebviewUrl::App("index.html".into()))
         .data_directory(app.state::<Store>().1.join("ui"))
-        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+        .scroll_bar_style(crate::overlay_scrollbars())
         .disable_drag_drop_handler()
         .auto_resize();
     if let Some(arguments) = &arguments {
@@ -664,8 +718,17 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64) -> Result<()> {
     let framed = window.clone();
     window.run_on_main_thread(move || {
         let done = frame::install(&framed);
+        #[cfg(windows)]
         if let Ok(hwnd) = framed.hwnd() {
             frame::native::put(windows::Win32::Foundation::HWND(hwnd.0), area);
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = framed.set_position(tauri::PhysicalPosition::new(area.left, area.top));
+            let _ = framed.set_size(tauri::PhysicalSize::new(
+                (area.right - area.left).max(1) as u32,
+                (area.bottom - area.top).max(1) as u32,
+            ));
         }
         let _ = tx.send(done);
     })?;
@@ -680,11 +743,14 @@ pub(crate) fn moved(app: &AppHandle, label: &str) {
     let Some(window) = app.get_window(label) else {
         return;
     };
+    #[cfg(windows)]
     for webview in window.webviews() {
         let _ = webview.with_webview(|platform| unsafe {
             let _ = platform.controller().NotifyParentWindowPositionChanged();
         });
     }
+    #[cfg(not(windows))]
+    let _ = window;
 }
 
 /// What the taskbar and Alt+Tab call a window beside the main one.
@@ -889,6 +955,7 @@ pub(crate) fn forget_workspace(app: &AppHandle, showing: Vec<String>) {
 }
 
 /// The interface of a window has crashed. The main one is loaded again, and any other goes.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn lost(app: &AppHandle, ui: &str) {
     if let Some(n) = ui.strip_prefix("ui-") {
         finish(app, &format!("win-{n}"));
@@ -1024,23 +1091,44 @@ fn same_project(app: &AppHandle, window: &str, what: &What) -> bool {
 
 /// Which of Nagi's windows is the topmost at a point, and the point in its own pixels.
 fn window_under(app: &AppHandle, at: (i32, i32)) -> Option<(String, f64, f64)> {
-    use windows::Win32::{
-        Foundation::{HWND, POINT},
-        UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT},
-    };
-    let root = unsafe { GetAncestor(WindowFromPoint(POINT { x: at.0, y: at.1 }), GA_ROOT) };
-    let label = app.windows().into_iter().find_map(|(label, window)| {
-        let known = label == MAIN_WINDOW || label.starts_with("win-");
-        let same = window.hwnd().is_ok_and(|h| HWND(h.0) == root);
-        (known && same).then_some((label, window))
-    });
-    let (label, window) = label?;
-    let corner = window.inner_position().ok()?;
-    Some((
-        label,
-        f64::from(at.0 - corner.x),
-        f64::from(at.1 - corner.y),
-    ))
+    #[cfg(windows)]
+    {
+        use windows::Win32::{
+            Foundation::{HWND, POINT},
+            UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT},
+        };
+        let root = unsafe { GetAncestor(WindowFromPoint(POINT { x: at.0, y: at.1 }), GA_ROOT) };
+        let label = app.windows().into_iter().find_map(|(label, window)| {
+            let known = label == MAIN_WINDOW || label.starts_with("win-");
+            let same = window.hwnd().is_ok_and(|h| HWND(h.0) == root);
+            (known && same).then_some((label, window))
+        });
+        let (label, window) = label?;
+        let corner = window.inner_position().ok()?;
+        Some((
+            label,
+            f64::from(at.0 - corner.x),
+            f64::from(at.1 - corner.y),
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        let mut hit = None;
+        for (label, window) in app.windows() {
+            if label != MAIN_WINDOW && !label.starts_with("win-") {
+                continue;
+            }
+            let Ok(area) = inside(&window) else { continue };
+            if at.0 >= area.left && at.0 < area.right && at.1 >= area.top && at.1 < area.bottom {
+                hit = Some((
+                    label,
+                    f64::from(at.0 - area.left),
+                    f64::from(at.1 - area.top),
+                ));
+            }
+        }
+        hit
+    }
 }
 
 /// The pointer has moved, in the pixels of the window it began in.
@@ -1156,7 +1244,16 @@ pub fn carry_drop(app: AppHandle, window: Window, begin: Begin, x: f64, y: f64) 
         let size = (now.right - now.left, now.bottom - now.top);
         let area = landing(&carried.what, at, size, scale, room);
         all.ghost.gone();
+        #[cfg(windows)]
         frame::on_window(&window, move |hwnd| frame::native::put(hwnd, area));
+        #[cfg(not(windows))]
+        {
+            let _ = window.set_position(tauri::PhysicalPosition::new(area.left, area.top));
+            let _ = window.set_size(tauri::PhysicalSize::new(
+                (area.right - area.left).max(1) as u32,
+                (area.bottom - area.top).max(1) as u32,
+            ));
+        }
         return Ok(());
     }
     open(&app, &window, carried.what, &begin, at).inspect_err(|_| all.ghost.gone())?;

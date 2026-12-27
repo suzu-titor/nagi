@@ -101,7 +101,7 @@ fn visit(app: &AppHandle, url: Url, near: bool) -> Result<Visit> {
             .data_directory(app.state::<Store>().1.join("pages"))
             // These are the same for every page, or the engine refuses to open one next to another.
             .browser_extensions_enabled(true)
-            .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+            .scroll_bar_style(crate::overlay_scrollbars())
             .incognito(true)
             .focused(false)
             .on_navigation(move |u| {

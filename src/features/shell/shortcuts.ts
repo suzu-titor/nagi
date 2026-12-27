@@ -5,6 +5,7 @@
  */
 import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
+import { isMac } from "../../lib/platform";
 import { modalOpen } from "../../ui/overlay";
 import { settingsOpen } from "../settings/state";
 import { windowCombo } from "./window-frame";
@@ -48,12 +49,15 @@ export interface KeyAction {
   keys: readonly string[];
 }
 
+const forPlatform = (keys: string[]) =>
+  isMac() ? keys.map((combo) => combo.replace(/(^|\+)ctrl(\+|$)/g, "$1meta$2")) : keys;
+
 const action = (
   id: ShortcutId,
   label: string,
   group: ShortcutGroup,
   ...keys: string[]
-): KeyAction => ({ id, label, group, keys });
+): KeyAction => ({ id, label, group, keys: forPlatform(keys) });
 
 export const KEY_ACTIONS: readonly KeyAction[] = [
   action("address", "Go to the address field", "Pages", "ctrl+l"),
@@ -200,7 +204,7 @@ export function reservedReason(combo: string): string | null {
   const key = parts.at(-1) ?? "";
   const joined = parts.join("+");
   const has = (m: string) => parts.slice(0, -1).includes(m);
-  if (has("meta")) return "The Windows key belongs to Windows.";
+  if (has("meta") && !isMac()) return "The Windows key belongs to Windows.";
   if (!USABLE.test(key)) return "That key can't be used.";
   if (
     /^(alt\+f4|alt\+(shift\+)?tab|alt\+escape|ctrl\+(shift\+)?escape|alt\+space|ctrl\+alt\+(delete|tab))$/.test(
@@ -210,8 +214,10 @@ export function reservedReason(combo: string): string | null {
     return "Windows keeps these keys.";
   if (key === "f11") return "F11 is kept for full screen.";
   if (joined === "shift+f10") return "Shift+F10 opens menus.";
-  if (!has("ctrl") && !has("alt") && !/^f\d+$/.test(key))
-    return "Add Ctrl or Alt, so typing still works.";
+  if (!has("ctrl") && !has("alt") && !has("meta") && !/^f\d+$/.test(key))
+    return isMac()
+      ? "Add Command, Ctrl or Alt, so typing still works."
+      : "Add Ctrl or Alt, so typing still works.";
   if (has("ctrl") && has("alt") && key.length === 1)
     return "Ctrl+Alt types characters on many keyboards.";
   if (/^(ctrl\+[acvxyz]|ctrl\+shift\+[vz]|ctrl\+insert|shift\+(insert|delete))$/.test(joined))
@@ -256,7 +262,7 @@ const NAMES: Record<string, string> = {
   ctrl: "Ctrl",
   alt: "Alt",
   shift: "Shift",
-  meta: "Win",
+  meta: isMac() ? "Cmd" : "Win",
   left: "Left",
   right: "Right",
   up: "Up",

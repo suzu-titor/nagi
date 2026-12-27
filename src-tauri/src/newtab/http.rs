@@ -116,8 +116,24 @@ pub fn get(host: &str, path: &str) -> Result<String> {
 }
 
 #[cfg(not(windows))]
-pub fn get(_host: &str, _path: &str) -> Result<String> {
-    Err(unreachable_service())
+pub fn get(host: &str, path: &str) -> Result<String> {
+    if host != PLACES_HOST && host != FORECAST_HOST {
+        return Err(AppError::Forbidden("Nagi does not ask that server.".into()));
+    }
+    let url = format!("https://{host}{path}");
+    let (status, _, body) = crate::http_unix::get(
+        &url,
+        std::time::Duration::from_secs(12),
+        LIMIT,
+        false,
+        unreachable_service,
+    )?;
+    if status != 200 {
+        return Err(AppError::Unavailable(format!(
+            "Open-Meteo answered with error {status}. Try again later."
+        )));
+    }
+    String::from_utf8(body).map_err(|_| unreachable_service())
 }
 
 /// A value that can sit in a query string, whatever was typed.

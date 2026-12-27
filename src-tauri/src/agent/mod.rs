@@ -100,7 +100,18 @@ fn find_program(name: &str, path: Option<OsString>) -> Option<PathBuf> {
 }
 
 fn locate(provider: Provider) -> Option<PathBuf> {
-    find_program(provider.id(), std::env::var_os("PATH"))
+    find_program(provider.id(), Some(cli_path()))
+}
+
+fn cli_path() -> OsString {
+    #[cfg(unix)]
+    {
+        crate::host::search_path()
+    }
+    #[cfg(windows)]
+    {
+        std::env::var_os("PATH").unwrap_or_default()
+    }
 }
 
 /// A quiet child process that does not believe it is nested in another agent
@@ -108,7 +119,10 @@ fn locate(provider: Provider) -> Option<PathBuf> {
 pub(crate) fn quiet(program: &Path) -> Command {
     let mut c = Command::new(program);
     #[cfg(unix)]
-    crate::job::group(&mut c);
+    {
+        crate::job::group(&mut c);
+        c.env("PATH", crate::host::search_path());
+    }
     if std::env::var_os("CLAUDECODE").is_some() {
         for (key, _) in std::env::vars_os() {
             let name = key.to_string_lossy();
@@ -331,9 +345,7 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
             .filter_map(|t| t.join().ok())
             .collect()
     });
-    found.push(kimi(
-        find_program("kimi", std::env::var_os("PATH")).is_some(),
-    ));
+    found.push(kimi(find_program("kimi", Some(cli_path())).is_some()));
     found
 }
 

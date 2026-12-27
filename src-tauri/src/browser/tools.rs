@@ -180,6 +180,7 @@ fn choose_zoom(app: &AppHandle, url: &str, factor: f64) {
 
 /// The person turned the wheel with Ctrl held, or used a key that WebView2 answers itself.
 /// Returns the size when that is news. Called on the window's thread, so it only takes notes.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn heard_zoom(app: &AppHandle, id: &str, instance: u64, factor: f64) -> Option<f64> {
     let factor = whole(factor);
     let (url, was) = app

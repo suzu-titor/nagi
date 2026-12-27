@@ -2,6 +2,7 @@
 import { createSignal, createUniqueId, For, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
+import { isWindows } from "../../lib/platform";
 import { ENGINES } from "../../lib/prefs/search";
 import { GENERAL, PRIVACY } from "../../lib/prefs/use";
 import { Button, Segmented } from "../../ui";
@@ -134,7 +135,7 @@ export function PasswordsSheet() {
 }
 
 const MODES = [
-  { value: "system", label: "Match Windows" },
+  { value: "system", label: "Match the system" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] as const;
@@ -187,28 +188,32 @@ export function RestSheet() {
   };
   return (
     <div class="wl-rows">
-      <DefaultBrowser />
+      <Show when={isWindows()}>
+        <DefaultBrowser />
+      </Show>
       <Choice
         label="Search with"
         value={engine()}
         options={engines()}
         set={(searchUrl) => void saveSettings({ searchUrl })}
       />
-      <Toggle
-        label="Stop ads and trackers with Mist"
-        on={blocks()}
-        set={(on) => {
-          setBlocks(on);
-          void attempt("Couldn't change that", async () => {
-            try {
-              setBlocks((await call("shield_set_on", { on })).on);
-            } catch (cause) {
-              setBlocks(!on);
-              throw cause;
-            }
-          });
-        }}
-      />
+      <Show when={isWindows()}>
+        <Toggle
+          label="Stop ads and trackers with Mist"
+          on={blocks()}
+          set={(on) => {
+            setBlocks(on);
+            void attempt("Couldn't change that", async () => {
+              try {
+                setBlocks((await call("shield_set_on", { on })).on);
+              } catch (cause) {
+                setBlocks(!on);
+                throw cause;
+              }
+            });
+          }}
+        />
+      </Show>
       <Toggle
         label="Look for new versions"
         note="Asks GitHub once a day. You choose when to update."

@@ -10,6 +10,10 @@ pub mod files;
 pub mod frame;
 pub mod git;
 pub mod history;
+#[cfg(unix)]
+pub mod host;
+#[cfg(unix)]
+mod http_unix;
 pub mod job;
 pub mod keys;
 pub mod menu;
@@ -48,6 +52,18 @@ pub const MAIN_WINDOW: &str = "main";
 /// The main window's interface. Only interfaces may call native commands: pages have other
 /// labels, as `windowing::is_ui` says.
 pub const UI_WEBVIEW: &str = "ui";
+
+/// Fluent overlay scrollbars exist only on Windows. Other systems keep their own.
+pub(crate) fn overlay_scrollbars() -> ScrollBarStyle {
+    #[cfg(windows)]
+    {
+        ScrollBarStyle::FluentOverlay
+    }
+    #[cfg(not(windows))]
+    {
+        ScrollBarStyle::Default
+    }
+}
 
 /// Second line of defence behind Tauri's capability check: commands from any
 /// webview except the trusted UI are refused before they are dispatched.
@@ -113,6 +129,8 @@ fn app_ready(app: AppHandle, window: Window) {
 fn app_appearance(app: AppHandle, window: Window, dark: bool, bar: u32, ink: u32) {
     browser::set_dark(&app, dark);
     apps::follow_theme(&app);
+    #[cfg(not(windows))]
+    let _ = (window, bar, ink);
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         use windows::Win32::{Foundation::HWND, Graphics::Dwm::*};
@@ -516,12 +534,18 @@ pub fn run() {
             passwords::follow(app.handle(), keeper);
 
             browser::start(app.handle().clone());
-            let window = WindowBuilder::new(app, MAIN_WINDOW)
+            let main = WindowBuilder::new(app, MAIN_WINDOW)
                 .title("nagi")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(520.0, 420.0)
-                .visible(false)
-                .build()?;
+                .visible(false);
+            #[cfg(target_os = "linux")]
+            let main = main.decorations(false);
+            #[cfg(target_os = "macos")]
+            let main = main
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true);
+            let window = main.build()?;
             frame::open_unseen(&window)?;
             app.manage(Closing::default());
             app.manage(update::Updates::default());
@@ -552,7 +576,7 @@ pub fn run() {
             let mut ui_builder =
                 WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
                     .data_directory(data.join("ui"))
-                    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+                    .scroll_bar_style(overlay_scrollbars())
                     // Tauri's own file-drop handler swallows HTML drag and drop.
                     .disable_drag_drop_handler()
                     .auto_resize();

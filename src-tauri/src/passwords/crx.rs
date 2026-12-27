@@ -415,6 +415,7 @@ mod tests {
 
     /// A tiny extension signed with a key made for this test. `testdata/make.py` makes it.
     const SMALL: &[u8] = include_bytes!("testdata/small.crx");
+    #[cfg(windows)]
     const ID: &str = include_str!("testdata/small.id");
 
     #[test]
@@ -495,6 +496,7 @@ mod tests {
         asked.join().unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_the_right_signature_opens_it() {
         let id = ID.trim();
@@ -511,6 +513,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn it_is_put_on_the_shelf_whole_and_keeps_its_name() {
         let dir = tempfile::tempdir().unwrap();

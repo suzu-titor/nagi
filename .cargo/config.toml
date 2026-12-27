@@ -4,8 +4,19 @@ jobs = 3
 [env]
 # whisper.cpp must run on other processors than the one that builds it.
 GGML_NATIVE = "OFF"
+
+[target.x86_64-pc-windows-msvc.env]
 GGML_AVX2 = "ON"
 # For MSVC the cmake crate replaces these flags and loses /O2, and speech then takes six times
 # as long. A build for another system needs its own.
 CMAKE_C_FLAGS_RELEASE = "/O2 /Ob2 /DNDEBUG"
 CMAKE_CXX_FLAGS_RELEASE = "/O2 /Ob2 /DNDEBUG"
+
+[target.x86_64-unknown-linux-gnu.env]
+GGML_AVX2 = "ON"
+CMAKE_C_FLAGS_RELEASE = "-O2 -DNDEBUG"
+CMAKE_CXX_FLAGS_RELEASE = "-O2 -DNDEBUG"
+
+[target.aarch64-apple-darwin.env]
+CMAKE_C_FLAGS_RELEASE = "-O2 -DNDEBUG"
+CMAKE_CXX_FLAGS_RELEASE = "-O2 -DNDEBUG"

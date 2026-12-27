@@ -383,8 +383,8 @@ fn recycle_here(path: &str) -> bool {
     }
 }
 #[cfg(not(windows))]
-fn recycle(_path: &Path) -> bool {
-    false
+fn recycle(path: &Path) -> bool {
+    crate::host::recycle(path)
 }
 
 #[tauri::command(async)]

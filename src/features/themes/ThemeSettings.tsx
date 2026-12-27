@@ -24,7 +24,7 @@ import { WindowPreview } from "./WindowPreview";
 import "./themes.css";
 
 const MODES = [
-  { value: "system", label: "Match Windows" },
+  { value: "system", label: "Match the system" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] as const;

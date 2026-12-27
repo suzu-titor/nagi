@@ -120,8 +120,10 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf> {
     if relative.contains([':', '\0']) {
         return Err(outside());
     }
+    // Treat `\` as a separator on every system, so a Windows path cannot sneak in.
+    let relative = relative.replace('\\', "/");
     let mut joined = root.to_path_buf();
-    for part in Path::new(relative).components() {
+    for part in Path::new(&relative).components() {
         match part {
             Component::Normal(name) => {
                 // Git's own data can run code through hooks and config.

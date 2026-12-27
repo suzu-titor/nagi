@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { CaptionPart } from "../../lib/commands/system";
 import { call } from "../../lib/ipc";
+import { isMac } from "../../lib/platform";
 import { caption, frameState, pageFullscreen } from "./window-frame";
 
 /** Lines on the device's own pixels, so the glyphs stay hairlines at every scale. */
@@ -80,6 +81,7 @@ export function CaptionButtons() {
     });
   });
 
+  if (isMac()) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: the window's buttons, not fields of a form
     <div

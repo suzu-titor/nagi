@@ -6,6 +6,10 @@
 :root[data-fullscreen] {
   --caption-room: 0px;
 }
+:root[data-platform="macos"] {
+  --caption-room: 0px;
+  --traffic-room: 72px;
+}
 
 .ui-caption {
   position: fixed;

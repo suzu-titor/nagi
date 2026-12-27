@@ -88,6 +88,7 @@ const fn known(
     }
 }
 
+#[cfg(windows)]
 const BROWSERS: &[Known] = {
     use {Family::*, Root::*};
     &[
@@ -143,16 +144,77 @@ const BROWSERS: &[Known] = {
     ]
 };
 
+#[cfg(target_os = "linux")]
+const BROWSERS: &[Known] = {
+    use {Family::*, Root::*};
+    &[
+        known("chrome", "Chrome", Chromium, Local, "google-chrome"),
+        known("edge", "Edge", Chromium, Local, "microsoft-edge"),
+        known("firefox", "Firefox", Firefox, Roaming, ".mozilla/firefox"),
+        known(
+            "brave",
+            "Brave",
+            Chromium,
+            Local,
+            "BraveSoftware/Brave-Browser",
+        ),
+        known("opera", "Opera", Opera, Local, "opera"),
+        known("vivaldi", "Vivaldi", Chromium, Local, "vivaldi"),
+        known("zen", "Zen", Firefox, Roaming, ".zen"),
+        known("librewolf", "LibreWolf", Firefox, Roaming, ".librewolf"),
+        known("chromium", "Chromium", Chromium, Local, "chromium"),
+    ]
+};
+
+#[cfg(target_os = "macos")]
+const BROWSERS: &[Known] = {
+    use {Family::*, Root::*};
+    &[
+        known("chrome", "Chrome", Chromium, Local, "Google/Chrome"),
+        known("edge", "Edge", Chromium, Local, "Microsoft Edge"),
+        known("firefox", "Firefox", Firefox, Local, "Firefox"),
+        known(
+            "brave",
+            "Brave",
+            Chromium,
+            Local,
+            "BraveSoftware/Brave-Browser",
+        ),
+        known("opera", "Opera", Opera, Local, "com.operasoftware.Opera"),
+        known("vivaldi", "Vivaldi", Chromium, Local, "Vivaldi"),
+        known("zen", "Zen", Firefox, Local, "zen"),
+        known("chromium", "Chromium", Chromium, Local, "Chromium"),
+    ]
+};
+
 struct Homes {
     local: PathBuf,
     roaming: PathBuf,
 }
 impl Homes {
     fn here() -> Option<Self> {
-        Some(Self {
-            local: std::env::var_os("LOCALAPPDATA")?.into(),
-            roaming: std::env::var_os("APPDATA")?.into(),
-        })
+        #[cfg(windows)]
+        {
+            Some(Self {
+                local: std::env::var_os("LOCALAPPDATA")?.into(),
+                roaming: std::env::var_os("APPDATA")?.into(),
+            })
+        }
+        #[cfg(target_os = "linux")]
+        {
+            Some(Self {
+                local: dirs::config_dir()?,
+                roaming: dirs::home_dir()?,
+            })
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let support = dirs::config_dir()?;
+            Some(Self {
+                local: support.clone(),
+                roaming: support,
+            })
+        }
     }
 }
 

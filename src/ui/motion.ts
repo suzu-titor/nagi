@@ -528,7 +528,9 @@ export function useAppear(parts: () => Iterable<Element | null | undefined>, key
 
 /** Applies a change of theme as a short crossfade of the interface. */
 export function crossfade(update: () => void): void {
-  if (typeof document.startViewTransition !== "function" || document.hidden) {
+  // WebKitGTK can crash in a view transition, so the change is applied at once.
+  const linux = typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent);
+  if (linux || typeof document.startViewTransition !== "function" || document.hidden) {
     update();
     return;
   }

@@ -109,6 +109,19 @@ pub fn fetch(mut progress: impl FnMut(usize) -> Result<()>) -> Result<Vec<u8>> {
 }
 
 #[cfg(not(windows))]
-pub fn fetch(_: impl FnMut(usize) -> Result<()>) -> Result<Vec<u8>> {
-    Err(unreachable())
+pub fn fetch(mut progress: impl FnMut(usize) -> Result<()>) -> Result<Vec<u8>> {
+    progress(0)?;
+    let url = format!("https://{HOST}{PATH}");
+    let (status, _, body) = crate::http_unix::get(
+        &url,
+        std::time::Duration::from_secs(3600),
+        SIZE,
+        true,
+        unreachable,
+    )?;
+    if status != 200 {
+        return Err(unreachable());
+    }
+    progress(body.len())?;
+    Ok(body)
 }

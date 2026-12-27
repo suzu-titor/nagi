@@ -21,6 +21,9 @@
   /* The icons sit on the same line as the marks in the sidebar below. */
   padding: 0 9px;
 }
+:root[data-platform="macos"] .sh-toolbar {
+  padding-left: var(--traffic-room);
+}
 /* The downloads button joins the end only while there is something to show. */
 .sh-toolbar:has(.dl-button) {
   --more: 34px;

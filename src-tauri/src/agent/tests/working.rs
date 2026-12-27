@@ -511,6 +511,14 @@ fn programs_are_not_taken_from_relative_path_entries() {
         "claude"
     };
     fs::write(dir.path().join(file), "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.path().join(file);
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&path, perms).unwrap();
+    }
     assert!(find_program("claude", Some(dir.path().into())).is_some());
     assert!(find_program("claude", Some(".".into())).is_none());
     assert!(find_program("claude", None).is_none());

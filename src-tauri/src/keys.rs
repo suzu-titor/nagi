@@ -84,7 +84,17 @@ pub struct Forwarded(RwLock<Keys>);
 
 impl Default for Forwarded {
     fn default() -> Self {
-        let named = |list: &[&str]| list.iter().map(|&c| c.to_owned()).collect();
+        let named = |list: &[&str]| {
+            list.iter()
+                .map(|&c| {
+                    if cfg!(target_os = "macos") {
+                        c.replace("ctrl+", "meta+")
+                    } else {
+                        c.to_owned()
+                    }
+                })
+                .collect()
+        };
         Self(RwLock::new(Keys {
             all: named(DEFAULTS),
             tools: named(TOOLS),
@@ -123,7 +133,11 @@ fn forwardable(combo: &str) -> bool {
         .next()
         .and_then(|key| key.strip_prefix('f'))
         .is_some_and(|n| n.parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)));
-    combo.len() <= LONGEST && (function || combo.starts_with("ctrl+") || combo.starts_with("alt+"))
+    combo.len() <= LONGEST
+        && (function
+            || combo.starts_with("ctrl+")
+            || combo.starts_with("alt+")
+            || combo.starts_with("meta+"))
 }
 
 /// Names a key press as the interface does, such as "ctrl+shift+t".
@@ -224,7 +238,17 @@ mod tests {
     #[test]
     fn a_page_keeps_everything_that_was_not_asked_for() {
         let forwarded = Forwarded::default();
-        assert!(forwarded.has("ctrl+t") && !forwarded.has("ctrl+c"));
+        let open = if cfg!(target_os = "macos") {
+            "meta+t"
+        } else {
+            "ctrl+t"
+        };
+        let copy = if cfg!(target_os = "macos") {
+            "meta+c"
+        } else {
+            "ctrl+c"
+        };
+        assert!(forwarded.has(open) && !forwarded.has(copy));
         forwarded
             .set(vec!["ctrl+shift+y".into(), "f8".into()], vec!["f8".into()])
             .unwrap();
@@ -245,6 +269,11 @@ mod tests {
         assert!(forwarded
             .set(vec!["ctrl+a".into(); MOST + 1], vec![])
             .is_err());
-        assert!(forwarded.has("ctrl+t"), "a refused list changes nothing");
+        let open = if cfg!(target_os = "macos") {
+            "meta+t"
+        } else {
+            "ctrl+t"
+        };
+        assert!(forwarded.has(open), "a refused list changes nothing");
     }
 }

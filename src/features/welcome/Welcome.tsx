@@ -5,6 +5,7 @@
 import { createSignal, type JSX, Match, onMount, Show, Switch } from "solid-js";
 import type { Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
+import { isWindows } from "../../lib/platform";
 import { after, Button, play, reducedMotion } from "../../ui";
 import { managerName } from "../passwords/manager";
 import { Wordmark } from "../shell/Brand";
@@ -92,8 +93,17 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace"> })
       for (const animation of gone) animation?.cancel();
     });
   };
-  const next = () => go(STEPS[STEPS.indexOf(step()) + 1] ?? "done");
-  const back = () => go(STEPS[STEPS.indexOf(step()) - 1] ?? "hello");
+  const skipPasswords = (step: Step) => step === "passwords" && !isWindows();
+  const next = () => {
+    let i = STEPS.indexOf(step()) + 1;
+    while (skipPasswords(STEPS[i] ?? "done")) i += 1;
+    go(STEPS[i] ?? "done");
+  };
+  const back = () => {
+    let i = STEPS.indexOf(step()) - 1;
+    while (i >= 0 && skipPasswords(STEPS[i] ?? "hello")) i -= 1;
+    go(STEPS[i] ?? "hello");
+  };
 
   const enter = async (get: () => Promise<Workspace | undefined>) => {
     if (busy()) return;

@@ -1,6 +1,7 @@
 //! Where the apps in windows of their own are, so that they are there again after a start.
 use super::*;
 use rusqlite::params;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 /// In the screens' own pixels: the frame's corner, and the size inside the frame.
@@ -206,12 +207,17 @@ pub(super) fn put(window: &tauri::Window, place: Place) -> Result<()> {
     window.set_position(PhysicalPosition::new(place.x, place.y))?;
     window.set_size(PhysicalSize::new(place.width as u32, place.height as u32))?;
     if place.maximized {
-        // Windows gives a window the keyboard when it is maximised.
-        let front = unsafe { GetForegroundWindow() };
-        window.maximize()?;
-        if !front.is_invalid() {
-            let _ = unsafe { SetForegroundWindow(front) };
+        #[cfg(windows)]
+        {
+            // Windows gives a window the keyboard when it is maximised.
+            let front = unsafe { GetForegroundWindow() };
+            window.maximize()?;
+            if !front.is_invalid() {
+                let _ = unsafe { SetForegroundWindow(front) };
+            }
         }
+        #[cfg(not(windows))]
+        window.maximize()?;
     }
     Ok(())
 }

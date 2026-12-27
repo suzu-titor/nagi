@@ -109,6 +109,8 @@ fn command<'a>(at: impl Into<Checkout<'a>>) -> Command {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C");
+    #[cfg(unix)]
+    c.env("PATH", crate::host::search_path());
     for inherited in [
         "GIT_DIR",
         "GIT_COMMON_DIR",

@@ -26,7 +26,7 @@ const DENSITY_NAMES: Record<Look["density"], string> = {
   roomy: "Roomy",
 };
 const MOTION_NAMES: Record<Look["motion"], string> = {
-  system: "Match Windows",
+  system: "Match the system",
   full: "Full",
   less: "Less",
 };
@@ -160,7 +160,7 @@ export function LookSettings() {
               also="blur translucent"
               note={
                 systemSolid()
-                  ? "Windows has transparency effects turned off, so menus are solid."
+                  ? "The system has transparency effects turned off, so menus are solid."
                   : "Off while Reduce transparency is on."
               }
             >

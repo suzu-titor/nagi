@@ -5,19 +5,27 @@
 
 use crate::error::Result;
 use serde::Serialize;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicU64, Ordering};
-use tauri::{AppHandle, Emitter, Manager, Webview};
+use tauri::{AppHandle, Webview};
+#[cfg(windows)]
+use tauri::{Emitter, Manager};
 
 /// Most rows one menu hands over. WebView2's own lists are a fraction of this.
+#[cfg_attr(not(windows), allow(dead_code))]
 const MOST: u32 = 80;
+#[cfg_attr(not(windows), allow(dead_code))]
 const LONGEST: usize = 120;
 /// Enough to search for or to quote. The page's own Copy takes all of it.
+#[cfg_attr(not(windows), allow(dead_code))]
 const SELECTION: usize = 20_000;
 /// As many spelling suggestions as WebView2 has rows for.
+#[cfg_attr(not(windows), allow(dead_code))]
 const SUGGESTIONS: usize = 3;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(windows), allow(dead_code))]
 struct Item {
     id: i32,
     /// WebView2's own name for it, the same in every language.
@@ -32,6 +40,7 @@ struct Item {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(windows), allow(dead_code))]
 struct Asked {
     /// The interface that draws the menu, where it is not the one that has the page.
     #[serde(skip)]
@@ -51,6 +60,7 @@ struct Asked {
 }
 
 /// A label as words: WebView2 marks the letter that picks a row with `&`.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn words(label: &str) -> String {
     let mut out = String::with_capacity(label.len());
     let mut chars = label.chars().peekable();
@@ -67,6 +77,7 @@ fn words(label: &str) -> String {
 
 /// WebView2 lists its spelling suggestions without their words. This gives its rows the
 /// words and drops any left blank, and says which words Nagi must type itself when chosen.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn spell(items: &mut Vec<Item>, words: Vec<String>) -> Vec<(i32, String)> {
     let mut words = words.into_iter();
     let mut typed = Vec::new();
@@ -105,6 +116,8 @@ pub(crate) fn dismiss(app: &AppHandle) {
 
 /// Takes the interface's right click. Its own menus are drawn by itself.
 pub(crate) fn watch_interface(ui: &Webview) -> tauri::Result<()> {
+    #[cfg(not(windows))]
+    let _ = ui;
     #[cfg(windows)]
     {
         let (app, label) = (ui.app_handle().clone(), ui.label().to_owned());

@@ -320,22 +320,27 @@ fn drain_lines(pipe: impl Read, limit: usize, tx: mpsc::Sender<String>) {
 }
 
 fn run_command(root: &Path, line: &str) -> Result<(Arc<Tree>, mpsc::Receiver<String>)> {
-    let mut c = if cfg!(windows) {
-        let mut c = Command::new("cmd.exe");
+    let mut c = {
         #[cfg(windows)]
         {
+            let mut c = Command::new("cmd.exe");
             use std::os::windows::process::CommandExt;
             c.raw_arg(format!("/D /S /C \"{line}\""));
             c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+            c
         }
-        c
-    } else {
-        let mut c = Command::new("sh");
-        c.args(["-c", line]);
-        c
+        #[cfg(not(windows))]
+        {
+            let mut c = Command::new("sh");
+            c.args(["-c", line]);
+            c
+        }
     };
     #[cfg(unix)]
-    crate::job::group(&mut c);
+    {
+        crate::job::group(&mut c);
+        c.env("PATH", crate::host::search_path());
+    }
     let mut child = c
         .current_dir(plain(root))
         .env("BROWSER", "none")

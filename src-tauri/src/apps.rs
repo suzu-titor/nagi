@@ -1,5 +1,9 @@
 //! The application rail: websites with a page of their own. Each page is a webview labelled
 //! `app-*` in the tabs' profile, so one sign-in serves both, and with no capability at all.
+#[cfg(windows)]
+mod native;
+#[cfg(not(windows))]
+#[path = "apps/native_unix.rs"]
 mod native;
 mod places;
 
@@ -20,12 +24,13 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    webview::{NewWindowFeatures, NewWindowResponse, ScrollBarStyle, WebviewBuilder},
+    webview::{NewWindowFeatures, NewWindowResponse, WebviewBuilder},
     window::WindowBuilder,
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
     Rect, Theme, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
+#[cfg(windows)]
 pub(crate) use native::watch_focus;
 pub(crate) use places::note_windows;
 
@@ -47,6 +52,7 @@ pub struct AppEntry {
     title: String,
     url: String,
     background: bool,
+    #[cfg_attr(not(windows), allow(dead_code))]
     notify: bool,
     muted: bool,
 }
@@ -56,6 +62,7 @@ struct Entry {
     title: String,
     url: Url,
     background: bool,
+    #[cfg_attr(not(windows), allow(dead_code))]
     notify: bool,
     muted: bool,
 }
@@ -93,6 +100,7 @@ struct Page {
 impl Page {
     /// A page that falls silent is idle from that moment, not from when its panel closed, so
     /// that the gap between two songs does not end it.
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn sounds(&mut self, audible: bool) {
         if self.state.audible && !audible && self.hidden.is_some() {
             self.hidden = Some(Instant::now());
@@ -101,7 +109,6 @@ impl Page {
     }
 }
 
-#[derive(Default)]
 pub struct SideApps {
     /// Held by everything that makes, moves or ends a page. Page callbacks never take it.
     gate: Mutex<()>,
@@ -114,6 +121,21 @@ pub struct SideApps {
     next: AtomicU64,
     watching: Once,
     restoring: Once,
+}
+
+impl Default for SideApps {
+    fn default() -> Self {
+        Self {
+            gate: Mutex::new(()),
+            entries: Mutex::new(HashMap::new()),
+            pages: Mutex::new(HashMap::new()),
+            left_at: Mutex::new(HashMap::new()),
+            places: Mutex::new(HashMap::new()),
+            next: AtomicU64::new(0),
+            watching: Once::new(),
+            restoring: Once::new(),
+        }
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -176,6 +198,7 @@ fn rest(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 enum Notice {
     /// Notifications are off for this app.
     Drop,
@@ -187,6 +210,7 @@ enum Notice {
     Windows,
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn notice(allowed: bool, nagi_in_front: bool, in_view: bool) -> Notice {
     match (allowed, nagi_in_front, in_view) {
         (false, _, _) => Notice::Drop,
@@ -300,7 +324,7 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
     .data_directory(app.state::<Store>().1.join("pages"))
     .browser_extensions_enabled(true)
     .focused(false)
-    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+    .scroll_bar_style(crate::overlay_scrollbars())
     .on_navigation(|u| web_url(u.as_str()).is_ok())
     .on_new_window(move |url, features| new_window(&popup_app, &popup_id, instance, url, features))
     .on_document_title_changed(move |_, title| {
@@ -310,6 +334,10 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
         }
         update(&title_app, &title_id, instance, |p| p.state.title = title);
     });
+    #[cfg(not(windows))]
+    {
+        builder = builder.on_download(crate::downloads::watch(app.clone()));
+    }
     if let Some(args) = browser::pages_browser_args(app) {
         builder = builder.additional_browser_args(&args);
     }
@@ -474,7 +502,7 @@ fn sign_in_window(
     .min_inner_size(360.0, 400.0)
     .window_features(features)
     .title(url.host_str().unwrap_or("Sign in"))
-    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+    .scroll_bar_style(crate::overlay_scrollbars())
     .on_navigation(|u| u.as_str() == "about:blank" || web_url(u.as_str()).is_ok())
     .on_new_window(|_, _| NewWindowResponse::Deny);
     let window = builder.build().ok()?;

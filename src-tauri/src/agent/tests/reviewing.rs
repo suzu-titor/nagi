@@ -9,6 +9,7 @@ fn accept(w: &World, id: &str, paths: &[&str]) -> Result<()> {
     review::accept(&w.store, &w.agents, id, &paths).map(|_| ())
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn reject(w: &World, id: &str) -> Result<()> {
     review::reject(&w.store, &w.agents, id).map(|_| ())
 }

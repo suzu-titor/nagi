@@ -24,7 +24,7 @@ pub fn profiles(base: &Path) -> Vec<(String, String, PathBuf)> {
         let Some(path) = get("Path") else { continue };
         let folder = match get("IsRelative").as_deref() {
             Some("0") => PathBuf::from(&path),
-            _ => base.join(path.replace('/', "\\")),
+            _ => base.join(&path),
         };
         if folder.join(FILE).is_file() {
             all.push((path.clone(), get("Name").unwrap_or(path), folder));

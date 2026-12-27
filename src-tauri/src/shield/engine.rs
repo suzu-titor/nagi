@@ -415,6 +415,7 @@ fn decode_redirect(redirect: &str) -> Option<(String, Vec<u8>)> {
 
 /// The numbers are WebView2's COREWEBVIEW2_WEB_RESOURCE_CONTEXT. The page's own document never
 /// comes this far, so a document here is one in a frame.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn request_type_from_context(kind: u32) -> &'static str {
     match kind {
         1 => "subdocument",

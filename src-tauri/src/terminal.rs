@@ -141,6 +141,8 @@ impl Terminals {
         };
         shell.cwd(plain(cwd));
         shell.env("TERM", "xterm-256color");
+        #[cfg(unix)]
+        shell.env("PATH", crate::host::search_path());
         let mut child = pair.slave.spawn_command(shell).map_err(failed)?;
         drop(pair.slave);
         let pipes = (pair.master.try_clone_reader())
@@ -325,6 +327,7 @@ pub fn terminal_close(terminals: State<'_, Terminals>, id: String) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use std::{
         sync::mpsc,
         time::{Duration, Instant},

@@ -2,6 +2,7 @@ import { createSignal, For, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { ShieldStatus, TrackingLevel } from "../../lib/commands/system";
 import { call } from "../../lib/ipc";
+import { isWindows } from "../../lib/platform";
 import { PRIVACY } from "../../lib/prefs/use";
 import { Button } from "../../ui";
 import { saveSection } from "../shell/data";
@@ -105,78 +106,84 @@ export function PrivacySettings() {
           set={(clearOnClose) => void saveSection("privacy", { clearOnClose })}
         />
       </Group>
-      <PasswordSettings />
-      <Group title="Mist">
-        <Toggle
-          label="Stop ads and trackers"
-          note="Pages still load; ads and known trackers do not. The shield in the address field shows what was stopped."
-          also="adblocker ad blocker block shield privacy report"
-          on={shield()?.on ?? true}
-          set={(on) => keep(call("shield_set_on", { on }))}
-        />
-        <Row
-          label="Sites where it is off"
-          note="These sites load their ads until you turn Mist back on."
-          also="allowlist exceptions per site"
-        >
-          <Show when={shield()?.sitesOff.length === 0}>
-            <span class="se-state">None</span>
+      <Show when={isWindows()}>
+        <PasswordSettings />
+      </Show>
+      <Show when={isWindows()}>
+        <Group title="Mist">
+          <Toggle
+            label="Stop ads and trackers"
+            note="Pages still load; ads and known trackers do not. The shield in the address field shows what was stopped."
+            also="adblocker ad blocker block shield privacy report"
+            on={shield()?.on ?? true}
+            set={(on) => keep(call("shield_set_on", { on }))}
+          />
+          <Row
+            label="Sites where it is off"
+            note="These sites load their ads until you turn Mist back on."
+            also="allowlist exceptions per site"
+          >
+            <Show when={shield()?.sitesOff.length === 0}>
+              <span class="se-state">None</span>
+            </Show>
+          </Row>
+          <Show when={(shield()?.sitesOff.length ?? 0) > 0}>
+            <ul class="se-sites">
+              <For each={shield()?.sitesOff}>
+                {(origin) => (
+                  <li>
+                    <span>{origin.replace(/^https?:\/\//, "")}</span>
+                    <Button onClick={() => keep(call("shield_set_site", { origin, on: true }))}>
+                      Turn on
+                    </Button>
+                  </li>
+                )}
+              </For>
+            </ul>
           </Show>
-        </Row>
-        <Show when={(shield()?.sitesOff.length ?? 0) > 0}>
+          <Row
+            label="Lists"
+            note="Fetched from their official addresses. Nothing about you goes along."
+          >
+            <Button
+              disabled={shield()?.on === false}
+              title={shield()?.on === false ? "Turn Mist on to fetch lists" : undefined}
+              onClick={() => keep(call("shield_update"))}
+            >
+              Update now
+            </Button>
+          </Row>
           <ul class="se-sites">
-            <For each={shield()?.sitesOff}>
-              {(origin) => (
+            <For each={shield()?.lists ?? []}>
+              {(list) => (
                 <li>
-                  <span>{origin.replace(/^https?:\/\//, "")}</span>
-                  <Button onClick={() => keep(call("shield_set_site", { origin, on: true }))}>
-                    Turn on
-                  </Button>
+                  <span>{list.title}</span>
+                  <small class="se-when">
+                    {list.shipped ? "Ships with Nagi" : when(list.fetchedAt)}
+                  </small>
                 </li>
               )}
             </For>
           </ul>
-        </Show>
-        <Row
-          label="Lists"
-          note="Fetched from their official addresses. Nothing about you goes along."
-        >
-          <Button
-            disabled={shield()?.on === false}
-            title={shield()?.on === false ? "Turn Mist on to fetch lists" : undefined}
-            onClick={() => keep(call("shield_update"))}
-          >
-            Update now
-          </Button>
-        </Row>
-        <ul class="se-sites">
-          <For each={shield()?.lists ?? []}>
-            {(list) => (
-              <li>
-                <span>{list.title}</span>
-                <small class="se-when">
-                  {list.shipped ? "Ships with Nagi" : when(list.fetchedAt)}
-                </small>
-              </li>
-            )}
-          </For>
-        </ul>
-        <Row label="Own rules" note="One filter per line, in the same form as the lists." wide>
-          <textarea
-            class="st-rules"
-            rows={5}
-            value={rules()}
-            onInput={(e) => setRules(e.currentTarget.value)}
-            onBlur={() => keep(call("shield_set_custom", { text: rules() }))}
-          />
-        </Row>
-        <Show when={problem()}>
-          <p class="se-problem" role="alert">
-            {problem()}
-          </p>
-        </Show>
-      </Group>
-      <DangerousSitesSettings />
+          <Row label="Own rules" note="One filter per line, in the same form as the lists." wide>
+            <textarea
+              class="st-rules"
+              rows={5}
+              value={rules()}
+              onInput={(e) => setRules(e.currentTarget.value)}
+              onBlur={() => keep(call("shield_set_custom", { text: rules() }))}
+            />
+          </Row>
+          <Show when={problem()}>
+            <p class="se-problem" role="alert">
+              {problem()}
+            </p>
+          </Show>
+        </Group>
+      </Show>
+      <Show when={isWindows()}>
+        <DangerousSitesSettings />
+      </Show>
       <Group title="Sites">
         <Choice
           label="Tracking prevention"

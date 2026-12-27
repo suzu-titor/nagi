@@ -5,20 +5,29 @@ fn write(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+fn browser_home(homes: &Homes, id: &str) -> PathBuf {
+    let known = BROWSERS.iter().find(|b| b.id == id).unwrap();
+    let root = match known.root {
+        Root::Local => &homes.local,
+        Root::Roaming => &homes.roaming,
+    };
+    root.join(known.path)
+}
+
 /// A computer with Chrome and Firefox on it, both of them made up.
 fn homes(dir: &Path) -> Homes {
     let homes = Homes {
         local: dir.join("Local"),
         roaming: dir.join("Roaming"),
     };
-    let chrome = homes.local.join(r"Google\Chrome\User Data");
+    let chrome = browser_home(&homes, "chrome");
     write(
         &chrome.join("Local State"),
         r#"{"profile":{"info_cache":{"Default":{"name":"Mina"},"Profile 1":{"name":"Work"}}}}"#,
     );
     // 2026-01-01 in Chrome's count.
     write(
-        &chrome.join(r"Default\Bookmarks"),
+        &chrome.join("Default").join("Bookmarks"),
         r#"{"roots":{"bookmark_bar":{"type":"folder","name":"Bookmarks bar","children":[
             {"type":"url","name":"Tide tables","url":"https://tides.example/","date_added":"13411699200000000"},
             {"type":"folder","name":"Kitchen","children":[
@@ -28,7 +37,7 @@ fn homes(dir: &Path) -> Homes {
           "other":{"type":"folder","name":"Other","children":[
             {"type":"url","name":"Again","url":"https://tides.example/","date_added":"0"}]}}}"#,
     );
-    let history = Connection::open(chrome.join(r"Default\History")).unwrap();
+    let history = Connection::open(chrome.join("Default").join("History")).unwrap();
     history
         .execute_batch(
             "CREATE TABLE urls(id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER, hidden INTEGER);
@@ -39,13 +48,19 @@ fn homes(dir: &Path) -> Homes {
               (4,'chrome://newtab','New tab',9,13411699200000000,0);",
         )
         .unwrap();
-    let firefox = homes.roaming.join(r"Mozilla\Firefox");
+    let firefox = browser_home(&homes, "firefox");
     write(
         &firefox.join("profiles.ini"),
         "[Install1]\nDefault=Profiles/ab.default\n\n[Profile0]\nName=default\nIsRelative=1\nPath=Profiles/ab.default\n\n[Profile1]\nName=gone\nIsRelative=1\nPath=Profiles/zz\n",
     );
-    fs::create_dir_all(firefox.join(r"Profiles\ab.default")).unwrap();
-    let places = Connection::open(firefox.join(r"Profiles\ab.default\places.sqlite")).unwrap();
+    fs::create_dir_all(firefox.join("Profiles").join("ab.default")).unwrap();
+    let places = Connection::open(
+        firefox
+            .join("Profiles")
+            .join("ab.default")
+            .join("places.sqlite"),
+    )
+    .unwrap();
     places
         .execute_batch(
             "CREATE TABLE moz_places(id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, hidden INTEGER, last_visit_date INTEGER);
@@ -145,9 +160,10 @@ fn brings_the_history_that_is_young_enough_without_what_is_secret_in_it() {
 fn a_browser_that_is_open_can_still_be_read() {
     let dir = tempfile::tempdir().unwrap();
     let homes = homes(dir.path());
-    let places = homes
-        .roaming
-        .join(r"Mozilla\Firefox\Profiles\ab.default\places.sqlite");
+    let places = browser_home(&homes, "firefox")
+        .join("Profiles")
+        .join("ab.default")
+        .join("places.sqlite");
     let open = Connection::open(&places).unwrap();
     open.execute_batch("PRAGMA journal_mode=WAL; PRAGMA locking_mode=EXCLUSIVE; BEGIN IMMEDIATE; UPDATE moz_places SET title='Moss garden' WHERE id=1; COMMIT; BEGIN EXCLUSIVE;")
         .unwrap();

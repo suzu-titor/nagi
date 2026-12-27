@@ -39,6 +39,7 @@ pub struct LocaleInfo {
 }
 
 /// Windows counts the first day from Monday, and calls a 24 hour clock "1".
+#[cfg(windows)]
 fn locale_from(first_day: Option<u8>, time: Option<u8>) -> LocaleInfo {
     LocaleInfo {
         first_day: first_day.filter(|d| *d < 7).map_or(1, |d| (d + 1) % 7),
@@ -67,7 +68,34 @@ pub fn newtab_locale() -> LocaleInfo {
         )
     }
     #[cfg(not(windows))]
-    locale_from(None, None)
+    {
+        unix_locale()
+    }
+}
+
+/// Reads the first day of the week and the clock from `locale`, when that program is there.
+#[cfg(not(windows))]
+fn unix_locale() -> LocaleInfo {
+    let said = std::process::Command::new("locale")
+        .args(["-k", "LC_TIME"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let value = |key: &str| {
+        said.lines().find_map(|line| {
+            line.strip_prefix(key)
+                .map(|rest| rest.trim_start_matches('=').trim_matches('"'))
+        })
+    };
+    // locale counts Sunday as 1. Nagi counts Sunday as 0.
+    let first = value("first_weekday").and_then(|s| s.parse::<u8>().ok());
+    let hour12 = value("t_fmt").is_some_and(|fmt| fmt.contains("%I") || fmt.contains("%r"));
+    LocaleInfo {
+        first_day: first.filter(|d| (1..=7).contains(d)).map_or(1, |d| d - 1),
+        hour12,
+    }
 }
 
 #[derive(Serialize)]
@@ -108,6 +136,7 @@ pub fn newtab_closed(store: State<'_, Store>, workspace_id: String) -> Result<Ve
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn reads_the_week_and_clock_as_windows_writes_them() {
         assert_eq!(

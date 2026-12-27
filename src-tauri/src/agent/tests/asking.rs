@@ -1,4 +1,5 @@
 //! Questions, which never get a tool.
+#[cfg(windows)]
 use super::*;
 #[cfg(windows)]
 use script::*;

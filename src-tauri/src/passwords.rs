@@ -38,9 +38,11 @@ pub struct PasswordManager {
     /// Its name in the store, which is made from the key it must be signed with.
     pub id: &'static str,
     /// The page a browser shows when its button is pressed.
+    #[cfg_attr(not(windows), allow(dead_code))]
     popup: &'static str,
     /// The page it wants instead while it has set itself no popup, which is until someone has
     /// signed in. Not every manager does that.
+    #[cfg_attr(not(windows), allow(dead_code))]
     start: Option<&'static str>,
 }
 const MANAGERS: &[PasswordManager] = &[
@@ -298,7 +300,9 @@ pub fn passwords_retry(app: AppHandle) -> PasswordsStatus {
 /// Where the button is that was pressed, in pixels from the corner of Nagi's window.
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct Button {
+    #[cfg_attr(not(windows), allow(dead_code))]
     right: i32,
+    #[cfg_attr(not(windows), allow(dead_code))]
     bottom: i32,
 }
 
@@ -312,7 +316,10 @@ pub fn passwords_open(app: AppHandle, button: Option<Button>) -> Result<()> {
     #[cfg(windows)]
     return native::open(&app, manager, button);
     #[cfg(not(windows))]
-    Err(AppError::Unavailable(manager.name.into()))
+    {
+        let _ = button;
+        Err(AppError::Unavailable(manager.name.into()))
+    }
 }
 
 /// Forgets every password Nagi saved. Those of a manager are not Nagi's to forget.

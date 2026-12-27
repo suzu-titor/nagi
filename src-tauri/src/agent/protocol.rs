@@ -407,20 +407,38 @@ mod tests {
 
     #[test]
     fn a_file_in_the_copy_is_named_from_there_and_no_other_is() {
-        let copy = Path::new(r"\\?\C:\runs\one");
+        #[cfg(windows)]
+        let (copy, inside, slash, outside) = (
+            Path::new(r"\\?\C:\runs\one"),
+            r"C:\runs\one\src\a.ts",
+            "C:/runs/one/a.ts",
+            [
+                r"C:\runs\two\a.ts",
+                r"C:\runs\one\..\two\a.ts",
+                r"C:\runs\one-more\a.ts",
+                "a.ts",
+            ],
+        );
+        #[cfg(not(windows))]
+        let (copy, inside, slash, outside) = (
+            Path::new("/runs/one"),
+            "/runs/one/src/a.ts",
+            "/runs/one/a.ts",
+            [
+                "/runs/two/a.ts",
+                "/runs/one/../two/a.ts",
+                "/runs/one-more/a.ts",
+                "a.ts",
+            ],
+        );
         let named = |path: &str| {
             let mut input = json!({ "file_path": path });
             from_copy(&mut input, copy);
             input["file_path"].as_str().unwrap().to_string()
         };
-        assert_eq!(named(r"C:\runs\one\src\a.ts"), "src/a.ts");
-        assert_eq!(named("C:/runs/one/a.ts"), "a.ts");
-        for other in [
-            r"C:\runs\two\a.ts",
-            r"C:\runs\one\..\two\a.ts",
-            r"C:\runs\one-more\a.ts",
-            "a.ts",
-        ] {
+        assert_eq!(named(inside), "src/a.ts");
+        assert_eq!(named(slash), "a.ts");
+        for other in outside {
             assert_eq!(named(other), other);
         }
     }

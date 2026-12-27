@@ -14,8 +14,11 @@ import { setUsers, users } from "./features/users/state";
 import { Chooser } from "./features/users/Users";
 import { onFirstPicture } from "./lib/first-picture";
 import { call, on } from "./lib/ipc";
+import { platform } from "./lib/platform";
 import { setExtraWindows, setOwnWindow } from "./lib/windows";
 import { showToast, ToastHost } from "./ui";
+
+document.documentElement.dataset.platform = platform();
 
 // Undefined means the real panes. The mock replaces those that need the native app.
 let panes: Partial<ShellPanes> | undefined;

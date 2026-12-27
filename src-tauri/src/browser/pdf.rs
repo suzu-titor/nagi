@@ -286,13 +286,22 @@ pub(super) fn parse(bytes: Vec<u8>) -> Result<Value> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    #[cfg(unix)]
+    for key in ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR"] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     #[cfg(unix)]
-    crate::job::limit_memory(&mut command, MAX_MEMORY);
+    {
+        crate::job::group(&mut command);
+        crate::job::limit_memory(&mut command, MAX_MEMORY);
+    }
     let mut child = command.spawn()?;
     #[cfg(windows)]
     {

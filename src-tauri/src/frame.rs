@@ -27,6 +27,7 @@ pub(crate) mod native;
 mod seen;
 
 /// Caption buttons at 100% scale, in pixels. The interface says what they are on screen.
+#[cfg_attr(not(windows), allow(dead_code))]
 const BUTTON: (i32, i32) = (46, 44);
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -144,16 +145,19 @@ pub struct Caption {
 }
 
 /// One of Nagi's windows as its frame knows it, by its handle.
+#[cfg_attr(not(windows), allow(dead_code))]
 struct Known {
     window: String,
     shown: FrameState,
 }
 
 thread_local! {
+    #[cfg_attr(not(windows), allow(dead_code))]
     static KNOWN: RefCell<HashMap<isize, Known>> = RefCell::default();
 }
 
 /// Tells the interface in one window, which is not the one in another.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn emit<T: Serialize + Clone>(hwnd: isize, event: &str, payload: T) {
     let window = KNOWN.with_borrow(|known| known.get(&hwnd).map(|k| k.window.clone()));
     if let Some((app, window)) = APP.get().zip(window) {
@@ -203,6 +207,8 @@ pub fn reveal(window: &Window) {
     if let Ok(hwnd) = window.hwnd() {
         native::cloak(windows::Win32::Foundation::HWND(hwnd.0), false);
     }
+    #[cfg(not(windows))]
+    let _ = window;
 }
 
 /// The window that a tab's page or an app's page is in.
@@ -230,6 +236,8 @@ pub fn frame_buttons(window: Window, width: u32, height: u32) {
     let size = (width.clamp(16, 400) as i32, height.clamp(16, 400) as i32);
     #[cfg(windows)]
     on_window(&window, move |hwnd| native::set_buttons(hwnd, size));
+    #[cfg(not(windows))]
+    let _ = (window, size);
 }
 
 #[tauri::command(async)]
@@ -268,6 +276,24 @@ pub enum WindowAction {
 pub fn frame_action(window: Window, action: WindowAction) {
     #[cfg(windows)]
     on_window(&window, move |hwnd| native::act(hwnd, action));
+    #[cfg(not(windows))]
+    {
+        match action {
+            WindowAction::Minimize => {
+                let _ = window.minimize();
+            }
+            WindowAction::Maximize => {
+                if window.is_maximized().unwrap_or(false) {
+                    let _ = window.unmaximize();
+                } else {
+                    let _ = window.maximize();
+                }
+            }
+            WindowAction::Close => {
+                let _ = window.close();
+            }
+        }
+    }
 }
 
 /// The window's system menu, at a point of the interface in physical pixels.
@@ -275,6 +301,8 @@ pub fn frame_action(window: Window, action: WindowAction) {
 pub fn frame_menu(window: Window, x: Option<i32>, y: Option<i32>) {
     #[cfg(windows)]
     on_window(&window, move |hwnd| native::system_menu(hwnd, x.zip(y)));
+    #[cfg(not(windows))]
+    let _ = (window, x, y);
 }
 
 /// Moves the window with the pointer, as its title bar would, for as long as the main button stays
@@ -283,6 +311,10 @@ pub fn frame_menu(window: Window, x: Option<i32>, y: Option<i32>) {
 pub fn frame_drag(window: Window) {
     #[cfg(windows)]
     on_window(&window, native::drag);
+    #[cfg(not(windows))]
+    {
+        let _ = window.start_dragging();
+    }
 }
 
 #[tauri::command(async)]
@@ -450,6 +482,8 @@ pub(crate) fn fit_corners(app: &AppHandle, id: &str) {
     if !lock_hole().open.is_empty() {
         cut(app, id);
     }
+    #[cfg(not(windows))]
+    let _ = places;
 }
 
 /// An opening in the pages for something small of the interface's, in its own pixels.
@@ -599,10 +633,13 @@ pub(crate) fn drop_corners(app: &AppHandle, id: &str) {
         let id = id.to_owned();
         let _ = app.run_on_main_thread(move || corners::set(Default::default(), id, &[]));
     }
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(windows), allow(dead_code))]
 struct PageFullscreen {
     tab_id: String,
     on: bool,
