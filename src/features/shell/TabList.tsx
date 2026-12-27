@@ -14,6 +14,7 @@ import type { Tab, TabGroup } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { tabsOnly } from "../../lib/windows";
 import { Icon, IconButton, type MenuItem, openMenu, useGlide, useListMotion } from "../../ui";
+import { newTabMenu } from "../incognito/open";
 import { type Carry, openAside } from "../windows/carry";
 import { arrivals, carryTab, tabOver } from "../windows/tab";
 import { attempt } from "./data";
@@ -580,6 +581,7 @@ export function TabStrip(props: {
       <IconButton
         icon="plus"
         label="New tab"
+        onContextMenu={(e) => newTabMenu(e, props.onNewTab)}
         keys={keysOf("newTab")}
         onClick={() => props.onNewTab()}
       />

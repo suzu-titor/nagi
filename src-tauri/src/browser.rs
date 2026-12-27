@@ -1,3 +1,4 @@
+pub mod incognito;
 mod lookup;
 mod native;
 pub mod pdf;

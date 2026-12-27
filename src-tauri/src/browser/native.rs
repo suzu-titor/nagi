@@ -13,7 +13,7 @@ use windows::Win32::{
 };
 use windows_core::{w, Interface, BOOL, PWSTR};
 type Com = windows_core::Result<()>;
-fn dispatch(
+pub(super) fn dispatch(
     w: &Webview,
     f: impl FnOnce(ICoreWebView2Controller, ICoreWebView2) -> Com + Send + 'static,
 ) -> Result<()> {

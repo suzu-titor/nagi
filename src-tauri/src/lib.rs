@@ -365,6 +365,9 @@ pub fn run() {
             // Settings.
             app_restart,
             // Nagi's other windows, and what is carried between them.
+            windowing::incognito::incognito_open,
+            windowing::incognito::incognito_start,
+            browser::incognito::incognito_page,
             windowing::window_about,
             windowing::window_list,
             windowing::window_name,
@@ -479,6 +482,7 @@ pub fn run() {
             let (users, data) = users::Users::open(data)?;
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));
+            windowing::incognito::discard_old(&data);
             let store = Store::open(&data.join("nagi.db"))?;
             agent::recover(&store)?;
             downloads::recover(&store)?;

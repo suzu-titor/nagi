@@ -3,6 +3,7 @@ import { Dynamic } from "solid-js/web";
 import { session, settings } from "../../lib/app-state";
 import type { Shortcut } from "../../lib/contracts";
 import { Button, Icon, IconButton, openMenu, play } from "../../ui";
+import { newTabMenu } from "../incognito/open";
 import { ModeSwitch } from "../windows/ModeSwitch";
 import { removeSite } from "./data";
 import { ProjectHead } from "./ProjectHead";
@@ -105,6 +106,7 @@ export function Sidebar(props: {
               <IconButton
                 icon="plus"
                 label="New tab"
+                onContextMenu={(e) => newTabMenu(e, props.onNewTab)}
                 keys={keysOf("newTab")}
                 onClick={() => props.onNewTab()}
               />

@@ -8,6 +8,7 @@ import { call, on } from "../../lib/ipc";
 import { openMenu } from "../../ui";
 import { setPageStill } from "../../ui/overlay";
 import { addContext, focusComposer } from "../conversation";
+import { newIncognito } from "../incognito/open";
 import { editorLink } from "../notebook/editor-link";
 import { interfaceRows, pageRows } from "./rows";
 
@@ -66,6 +67,14 @@ async function onPage(asked: NativeMenu, id: string): Promise<void> {
   const { pick, answer, closed } = answerer(asked.token);
   const pane = document.querySelector(`.browser-pane[data-page-id="${CSS.escape(id)}"]`);
   const rows = pageRows(asked.items, pick);
+  const link = asked.link;
+  if (link && /^https?:\/\//i.test(link)) {
+    rows.unshift({
+      label: "Open link in incognito window",
+      icon: "lock",
+      onSelect: () => newIncognito(link),
+    });
+  }
   if (!pane || rows.length === 0) return answer();
   if (asked.still) setPageStill({ id, src: asked.still });
   // The keys go to Nagi while its menu is open.

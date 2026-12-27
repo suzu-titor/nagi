@@ -23,6 +23,8 @@ export function windowHandlers(): Handlers {
       }
       return null;
     },
+    incognito_start: () => null,
+    incognito_page: () => null,
     window_about: () => null,
     window_list: () => [],
     window_name: () => null,

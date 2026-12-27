@@ -10,6 +10,7 @@ import { addAnApp, apps, openApp, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { conversation, openThread } from "../conversation";
+import { newIncognito } from "../incognito/open";
 import {
   addPage,
   cards,
@@ -66,6 +67,10 @@ const tabCommands: Source = (shell) =>
   }));
 
 const pageCommands: Source = (shell) => [
+  action("incognito", "New incognito window", newIncognito, {
+    icon: "lock",
+    keys: keysOf("incognito"),
+  }),
   action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: keysOf("newTab") }),
   action("reopen", "Reopen closed tab", shell.reopenTab, {
     icon: "reload",

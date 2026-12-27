@@ -47,29 +47,36 @@ function Opening() {
   );
 }
 
-// A window of its own for a tab or a mode knows what it is there for before it draws anything.
-const about = await call("window_about").catch(() => null);
-if (about) {
-  setOwnWindow({ label: about.label, mode: about.mode });
-  setExtraWindows(await call("window_list").catch(() => []));
+if ("__NAGI_INCOGNITO__" in window) {
+  const { Incognito } = await import("./features/incognito/Incognito");
+  render(() => <Incognito />, document.getElementById("root") as HTMLElement);
+} else await openWorkspace();
+
+async function openWorkspace() {
+  // A window of its own for a tab or a mode knows what it is there for before it draws anything.
+  const about = await call("window_about").catch(() => null);
+  if (about) {
+    setOwnWindow({ label: about.label, mode: about.mode });
+    setExtraWindows(await call("window_list").catch(() => []));
+  }
+  // Without the list there is still the app, for the user whose folder is open.
+  const list = await call("user_change", { action: { kind: "list" } }).catch(() => undefined);
+  setUsers(list);
+  render(
+    () => (
+      <>
+        <Show when={about || !users()?.choose} fallback={<Opening />}>
+          <App panes={panes} begin={about ?? undefined} />
+        </Show>
+        <UserDialogs />
+      </>
+    ),
+    document.getElementById("root") as HTMLElement,
+  );
+  if (list?.repaired)
+    showToast("The list of users was damaged and is repaired. Check the names.", {
+      error: true,
+      // Settings are not there while Nagi asks who is here.
+      action: list.choose ? undefined : { label: "Show", run: () => openSettings("users") },
+    });
 }
-// Without the list there is still the app, for the user whose folder is open.
-const list = await call("user_change", { action: { kind: "list" } }).catch(() => undefined);
-setUsers(list);
-render(
-  () => (
-    <>
-      <Show when={about || !users()?.choose} fallback={<Opening />}>
-        <App panes={panes} begin={about ?? undefined} />
-      </Show>
-      <UserDialogs />
-    </>
-  ),
-  document.getElementById("root") as HTMLElement,
-);
-if (list?.repaired)
-  showToast("The list of users was damaged and is repaired. Check the names.", {
-    error: true,
-    // Settings are not there while Nagi asks who is here.
-    action: list.choose ? undefined : { label: "Show", run: () => openSettings("users") },
-  });

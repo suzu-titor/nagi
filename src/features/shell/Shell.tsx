@@ -9,6 +9,7 @@ import { findStep, openFind } from "../browser/find";
 import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
+import { newIncognito } from "../incognito/open";
 import { preparePages } from "../notebook";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
@@ -203,6 +204,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           shell.focusAddress();
         },
         newTab: () => void shell.newTab(),
+        incognito: () => newIncognito(),
         closeTab: () => shell.closeTab(),
         reopenTab: shell.reopenTab,
         palette: ({ fromPage }) => {

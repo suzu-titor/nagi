@@ -46,7 +46,27 @@ export interface CarryAt {
   y: number;
 }
 
+export type PrivateAction =
+  | { kind: "create" | "close" | "hide" | "focus" | "back" | "forward" | "stop" | "reload" }
+  | { kind: "navigate"; url: string }
+  | {
+      kind: "show";
+      bounds: { x: number; y: number; width: number; height: number; scale: number };
+    };
+
+export interface PrivatePage {
+  id: number;
+  url: string;
+  title: string;
+  loading: boolean;
+  back: boolean;
+  forward: boolean;
+}
+
 export interface WindowCommands {
+  incognito_open: [{ url: string | null }, null];
+  incognito_start: [undefined, string | null];
+  incognito_page: [{ id: number; action: PrivateAction }, null];
   /** What the window that asks is there for. Null in the main one. */
   window_about: [
     undefined,
@@ -80,6 +100,10 @@ export interface WindowCommands {
 }
 
 export interface WindowEvents {
+  "incognito:page": {
+    id: number;
+    change: Partial<Omit<PrivatePage, "id">> & { close?: boolean; popup?: string; combo?: string };
+  };
   /** Windows have come or gone, or tabs have changed windows. */
   "windows:changed": ExtraWindow[];
   /** The window with another mode has gone to another project. */
