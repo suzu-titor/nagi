@@ -240,7 +240,7 @@ pub fn frame_state(window: Window) -> FrameState {
     FrameState {
         maximized: window.is_maximized().unwrap_or(false),
         fullscreen: window.is_fullscreen().unwrap_or(false),
-        focused: window.is_focused().unwrap_or(true),
+        focused: crate::engine::in_front(&window),
     }
 }
 

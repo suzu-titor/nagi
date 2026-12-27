@@ -82,7 +82,10 @@ pub(crate) fn scheme(browser: &cef::Browser, dark: bool) {
         } else {
             ColorVariant::LIGHT
         };
-        context.set_chrome_color_scheme(variant, 0);
+        // Each time it is set, all pages that are open lose their white.
+        if context.chrome_color_scheme_mode() != variant {
+            context.set_chrome_color_scheme(variant, 0);
+        }
     }
 }
 

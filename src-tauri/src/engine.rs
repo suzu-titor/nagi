@@ -81,6 +81,10 @@ mod chosen {
     }
 
     /// What an interface needs from the engine before it exists. Here that comes after.
+    pub(crate) fn in_front(window: &Window) -> bool {
+        window.is_focused().unwrap_or(true)
+    }
+
     pub(crate) fn interface(builder: WebviewBuilder, _: &AppHandle, _: &str) -> WebviewBuilder {
         builder
     }
@@ -95,7 +99,10 @@ mod chosen {
         cef::{ImplBrowser, ImplBrowserHost},
         WebviewCefExt,
     };
-    use windows::Win32::Foundation::HWND;
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO},
+    };
 
     pub type Engine = tauri::DynRuntime;
     /// One page, as the engine's own thread sees it.
@@ -169,6 +176,19 @@ mod chosen {
                 host.notify_move_or_resize_started();
             }
         });
+    }
+
+    /// The runtime calls a window left as soon as the keys go to the page inside it.
+    pub(crate) fn in_front(window: &Window) -> bool {
+        let Ok(hwnd) = window.hwnd() else {
+            return true;
+        };
+        let mut now = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        let thread = unsafe { GetWindowThreadProcessId(hwnd, None) };
+        unsafe { GetGUIThreadInfo(thread, &mut now) }.is_ok() && now.hwndActive == hwnd
     }
 
     pub(crate) fn interface(

@@ -61,6 +61,22 @@ const portOf = (folder) => {
   return existsSync(portFile(folder)) && readFileSync(portFile(folder), "utf8").split("\n")[0];
 };
 
+/**
+ * Where a browser is spoken to. A Nagi that follows another one can find its port still taken, and
+ * Chromium then takes the same one on the other address of this computer.
+ */
+async function address(folder) {
+  const first = `http://127.0.0.1:${portOf(folder)}`;
+  if (!CHROMIUM) return first;
+  const second = `http://[::1]:${port}`;
+  const shows = async (at) => {
+    const answer = await fetch(`${at}/json/list`, { signal: AbortSignal.timeout(2_000) });
+    if (!(await answer.json()).some(({ url }) => isInterface(url))) throw new Error("nobody");
+    return at;
+  };
+  return Promise.any([first, second].map(shows)).catch(() => first);
+}
+
 /** Connects to the browser of one profile, the folder "ui" or "pages". */
 export async function connect(folder) {
   await until(
@@ -72,7 +88,7 @@ export async function connect(folder) {
   const options = { timeout: 10_000, ...(CHROMIUM ? { noDefaults: true } : {}) };
   // Read again each time: a browser that restarts gets a new port.
   return until(
-    () => chromium.connectOverCDP(`http://127.0.0.1:${portOf(folder)}`, options),
+    async () => chromium.connectOverCDP(await address(folder), options),
     "a debugging connection",
     30_000,
   );
@@ -81,7 +97,7 @@ export async function connect(folder) {
 /** Whether a browser is there to be connected to. */
 export async function answers(folder) {
   if (!portOf(folder)) return false;
-  return fetch(`http://127.0.0.1:${portOf(folder)}/json/version`, {
+  return fetch(`${await address(folder)}/json/version`, {
     signal: AbortSignal.timeout(2_000),
   })
     .then((response) => response.ok)
@@ -90,7 +106,7 @@ export async function answers(folder) {
 
 /** Every page the engine itself knows of in one profile. Playwright misses some new windows. */
 export async function targets(folder) {
-  const list = await (await fetch(`http://127.0.0.1:${portOf(folder)}/json/list`)).json();
+  const list = await (await fetch(`${await address(folder)}/json/list`)).json();
   return list.filter((target) => target.type === "page" && !(CHROMIUM && isInterface(target.url)));
 }
 
@@ -105,7 +121,7 @@ export const pagesIn = (browser) =>
 
 /** What is open in Nagi's own Chromium: which pages, and all there is to see of them. */
 async function open() {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const list = await (await fetch(`${await address()}/json/list`)).json();
   const seen = ({ id, type, url, title }) => [id, type, url, title].join(" ");
   const pages = list.filter((target) => target.type === "page");
   return { pages: pages.map((target) => target.id).join(), all: list.map(seen).join() };
