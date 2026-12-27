@@ -105,6 +105,15 @@ wrap_download_handler! {
     }
 
     impl DownloadHandler {
+        fn can_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            _url: Option<&CefString>,
+            _request_method: Option<&CefString>,
+        ) -> std::os::raw::c_int {
+            1
+        }
+
         fn on_before_download(
             &self,
             _browser: Option<&mut Browser>,
@@ -112,13 +121,11 @@ wrap_download_handler! {
             suggested_name: Option<&CefString>,
             callback: Option<&mut BeforeDownloadCallback>,
         ) -> std::os::raw::c_int {
-            eprintln!("DBG before {:?}", _item.as_ref().map(|i| text(&i.url())));
             let prefs = self.app.state::<crate::prefs::PrefsState>().get();
             let dir = resolve_download_dir(prefs.general.downloads.as_deref());
             if let (Ok(dir), Some(callback)) = (dir, callback) {
                 let name = suggested_name.map(ToString::to_string).unwrap_or_default();
                 let target = unique_target_path(&dir, &sanitize_filename(&name));
-                eprintln!("DBG target {target:?} ask {}", prefs.general.ask_where_to_save);
                 let path = CefString::from(target.to_string_lossy().as_ref());
                 callback.cont(Some(&path), prefs.general.ask_where_to_save.into());
             }
@@ -131,7 +138,6 @@ wrap_download_handler! {
             item: Option<&mut DownloadItem>,
             _callback: Option<&mut DownloadItemCallback>,
         ) {
-            if let Some(i) = item.as_ref() { eprintln!("DBG upd {} {} {:?} {}", i.is_complete(), i.is_canceled(), i.interrupt_reason().get_raw() as i32, text(&i.full_path())); }
             if let Some(item) = item.filter(|item| item.is_complete() != 0) {
                 mark(Path::new(&text(&item.full_path())), "");
             }
