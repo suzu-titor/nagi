@@ -42,6 +42,7 @@ import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
 import { buildP1Handlers } from "./mock-build-p1";
 import { buildP3Handlers } from "./mock-build-p3";
+import { buildP4Handlers } from "./mock-build-p4";
 import { buildP6Handlers } from "./mock-build-p6";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
 import { handoffHandlers } from "./mock-handoffs";
@@ -286,6 +287,7 @@ const handlers: Handlers = {
   ...p3.handlers,
   ...buildP6Handlers,
   ...pages.handlers,
+  ...buildP4Handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
   ...settingsHandlers,

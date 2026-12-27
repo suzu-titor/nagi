@@ -178,9 +178,9 @@ export function Conversation(props: ConversationProps) {
     onCleanup(stop);
   });
 
-  const openBuildFile = (path: string, _line: number | null) => {
+  const openBuildFile = (path: string, line: number | null) => {
     const rel = relativeToProject(path);
-    openFile(rel);
+    openFile(rel, line);
     openTool("editor");
   };
   const openBuildDiff = (runId: string) => {

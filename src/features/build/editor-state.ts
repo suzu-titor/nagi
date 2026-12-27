@@ -14,9 +14,15 @@ import { projectChanged } from "./review-state";
 
 const [buffers, setBuffers] = createStore<Record<string, Buffer>>({});
 const [openError, setOpenError] = createSignal<string | null>(null);
+/** Pending jump-to-line request for the editor, cleared once applied. */
+const [jumpTarget, setJumpTarget] = createSignal<{
+  path: string;
+  line: number;
+  nonce: number;
+} | null>(null);
 let owner: string | undefined;
 
-export { buffers, openError };
+export { buffers, jumpTarget, openError, setJumpTarget };
 export const openPath = () => session.activeFile;
 
 /** Another window has had Build meanwhile. The files are read again when they are shown. */
@@ -68,13 +74,16 @@ export async function loadFile(path: string): Promise<void> {
   }
 }
 
-export function openFile(path: string): void {
+export function openFile(path: string, line?: number | null): void {
   setSession(
     produce((s) => {
       if (!s.openFiles.includes(path)) s.openFiles.push(path);
       s.activeFile = path;
     }),
   );
+  if (typeof line === "number" && Number.isFinite(line) && line >= 1) {
+    setJumpTarget({ path, line: Math.floor(line), nonce: Date.now() + Math.random() });
+  }
   saveSession();
 }
 
