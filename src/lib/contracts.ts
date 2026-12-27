@@ -5,6 +5,14 @@
  */
 
 import type { AppCommands, AppEvents } from "./commands/apps";
+import type {
+  BuildCommands,
+  BuildEvent,
+  BuildEvents,
+  BuildItem,
+  BuildRun,
+  WorkPlace,
+} from "./commands/build";
 import type { DictationCommands, DictationEvents } from "./commands/dictation";
 import type { HandoffCommands } from "./commands/handoffs";
 import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
@@ -393,6 +401,37 @@ export type ContextAttachment =
       part?: boolean;
     }
   | { kind: "file"; id: string; title: string; path: string; content: string }
+  /** A file or folder of the project the agent is pointed to. It reads it itself. */
+  | { kind: "path"; id: string; title: string; path: string; folder: boolean }
+  /** Pasted, dropped or chosen. The core keeps the bytes under `id`. */
+  | { kind: "image" | "upload"; id: string; title: string; type: string; bytes: number }
+  /** What the person said about lines of a change. */
+  | {
+      kind: "comment";
+      id: string;
+      title: string;
+      path: string;
+      side: "old" | "new";
+      from: number;
+      to: number;
+      quote: string;
+      text: string;
+    }
+  /** Lines marked in a terminal. */
+  | { kind: "terminal"; id: string; title: string; content: string }
+  /** A part of a page the person pointed at. */
+  | {
+      kind: "element";
+      id: string;
+      title: string;
+      url: string;
+      selector: string;
+      html: string;
+      styles: string;
+      text: string;
+      /** An "image" attachment that shows it. */
+      image: string | null;
+    }
   /** What a helper reported back. `id` is its run. */
   | { kind: "result"; id: string; title: string; content: string };
 
@@ -522,6 +561,7 @@ export type AgentEvent = {
   | { kind: "answered"; requestId: string; answer: ApprovalAnswer; said?: string | null }
   /** The person changed what this build may do without asking. */
   | { kind: "permission"; permission: Permission }
+  | BuildEvent
 );
 
 /**
@@ -531,7 +571,7 @@ export type AgentEvent = {
 export type Permission = "all" | "edits" | "auto";
 
 export type AgentItem =
-  { kind: "text"; text: string } | { kind: "tool"; name: string; detail: string };
+  { kind: "text"; text: string } | { kind: "tool"; name: string; detail: string } | BuildItem;
 
 export interface AgentQuestion {
   requestId: string;
@@ -602,6 +642,8 @@ export interface AgentRun {
   /** Null when it never got to run. */
   startedAt: number | null;
   endedAt: number | null;
+  /** Null for questions, and for builds from before Nagi 0.9. */
+  build?: BuildRun | null;
 }
 
 /** An unsent message. Never sent automatically. */
@@ -623,6 +665,8 @@ export interface ThreadDraft {
   left: string[];
   /** Sends earlier reading along with a build request. Off unless chosen. */
   withReading: boolean;
+  /** Null follows the settings. Settled with the first build. */
+  place?: WorkPlace | null;
 }
 
 export interface Thread {
@@ -637,6 +681,8 @@ export interface Thread {
   parentRunId: string | null;
   /** Null is a conversation from before origins that nobody has filed. */
   origin: Origin | null;
+  /** Where its builds work. Null until the first one, and then it follows the settings. */
+  place?: WorkPlace | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -716,6 +762,7 @@ export interface Commands
     SettingsCommands,
     PageToolCommands,
     WindowCommands,
+    BuildCommands,
     DictationCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
@@ -1050,6 +1097,7 @@ export interface Events
   extends AppEvents,
     ResearchEvents,
     ThreadEvents,
+    BuildEvents,
     NewTabEvents,
     SystemEvents,
     UpdateEvents,
