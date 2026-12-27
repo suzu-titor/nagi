@@ -97,7 +97,9 @@ wrap_permission_handler! {
 }
 
 pub(crate) fn prepare(builder: WebviewBuilder, app: &AppHandle, label: &str) -> WebviewBuilder {
-    builder.page_client(Arc::new(Interface {
+    builder
+        .initialization_script("window.__NAGI_CHROMIUM__ = true")
+        .page_client(Arc::new(Interface {
         app: app.clone(),
         label: label.to_owned(),
     }))

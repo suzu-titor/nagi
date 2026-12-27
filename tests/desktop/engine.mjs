@@ -130,6 +130,10 @@ export function following(folder, keep) {
   };
 }
 
+/** Asked of the page itself: a connection made while it loads can miss the moment. */
+export const loaded = (page) =>
+  page.waitForFunction(() => document.readyState === "complete", null, { polling: 100 });
+
 /** The engine holds a lock on its folder until its last process has gone. */
 export function released(data) {
   const folders = CHROMIUM ? ["chromium"] : ["ui/EBWebView", "pages/EBWebView"];

@@ -185,11 +185,12 @@ fn sought() -> MutexGuard<'static, HashMap<i32, (String, bool)>> {
     SOUGHT.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn seek(browser: &cef::Browser, text: &str, match_case: bool, back: bool, next: bool) {
+fn seek(browser: &cef::Browser, text: &str, match_case: bool, back: bool) {
     if let Some(host) = browser.host() {
         let text = CefString::from(text);
         let flag = c_int::from;
-        host.find(Some(&text), flag(!back), flag(match_case), flag(next));
+        // Without the last, it would count the matches and go to none of them.
+        host.find(Some(&text), flag(!back), flag(match_case), 1);
     }
 }
 
@@ -205,7 +206,7 @@ pub(super) fn find(
         if let Some(host) = browser.host() {
             host.stop_finding(1);
         }
-        seek(browser, &text, match_case, false, false);
+        seek(browser, &text, match_case, false);
         sought().insert(browser.identifier(), (text, match_case));
     })
 }
@@ -214,7 +215,7 @@ pub(super) fn find_next(w: &Webview, back: bool) -> Result<()> {
     view::run(w, move |browser| {
         let last = sought().get(&browser.identifier()).cloned();
         if let Some((text, match_case)) = last {
-            seek(browser, &text, match_case, back, true);
+            seek(browser, &text, match_case, back);
         }
     })
 }

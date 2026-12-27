@@ -184,6 +184,7 @@ export async function launch({
       return browser;
     };
     const pageBrowser = following(join(data, "pages"), keep);
+    let windows = new Map();
     const interfaces = following(join(data, "ui"), keep);
     const pages = async () => {
       const browser = await pageBrowser();
@@ -258,12 +259,17 @@ export async function launch({
       /** The interfaces of the windows beside the main one. */
       async others() {
         if (!CHROMIUM) return interfacesIn(browsers[0]).filter((page) => page !== ui);
-        const found = [];
+        const now = new Map();
         for (const page of interfacesIn(await interfaces())) {
-          const label = () => window.__TAURI_INTERNALS__.metadata.currentWebview.label;
-          if ((await page.evaluate(label)) !== "ui") found.push(page);
+          const label = await page.evaluate(
+            () => window.__TAURI_INTERNALS__.metadata.currentWebview.label,
+          );
+          // The same window stays the same page, whichever connection it was found with.
+          const before = windows.get(label);
+          if (label !== "ui") now.set(label, before && !before.isClosed() ? before : page);
         }
-        return found;
+        windows = now;
+        return [...now.values()];
       },
       /** Closes the window as a person does, with WM_CLOSE. Returns the exit code. */
       async close() {

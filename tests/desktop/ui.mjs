@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { powershell, until } from "./app.mjs";
+import { loaded } from "./engine.mjs";
 
 /** Everything here takes a running suite, so it keeps working across restarts. */
 export function screen(run) {
@@ -234,7 +235,7 @@ export function screen(run) {
       await self.address().press("Enter");
       const fresh = (p) => p.evaluate(() => !window.before).catch(() => false);
       const web = await run.app.page(async (p) => p.url() === url && (await fresh(p)), url);
-      await web.waitForLoadState();
+      await loaded(web);
       return web;
     },
     async newTab(url) {

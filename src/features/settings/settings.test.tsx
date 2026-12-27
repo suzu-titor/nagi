@@ -290,6 +290,23 @@ describe("privacy", () => {
     );
   });
 
+  it("offers only what its own Chromium can do about dangerous sites and trackers", async () => {
+    vi.stubGlobal("__NAGI_CHROMIUM__", true);
+    try {
+      start();
+      openSettings("privacy");
+      const cookies = await screen.findByRole("switch", { name: "Block cookies from other sites" });
+      expect(screen.queryByText("Warn about dangerous sites and downloads")).toBeNull();
+      expect(screen.queryByText("Tracking prevention")).toBeNull();
+      fireEvent.click(cookies);
+      await waitFor(() => expect(saved()?.privacy.tracking).toBe("strict"));
+      fireEvent.click(cookies);
+      await waitFor(() => expect(saved()?.privacy.tracking).toBe("balanced"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("toggles dangerous site warnings and offers to restart when changed", async () => {
     start();
     openSettings("privacy");

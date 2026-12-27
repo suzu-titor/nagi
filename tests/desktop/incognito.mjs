@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { connect, until } from "./app.mjs";
+import { until } from "./app.mjs";
+import { CHROMIUM, connect, loaded, pagesIn } from "./engine.mjs";
 import { part } from "./part.mjs";
 import { noProblems } from "./ui.mjs";
 import { windowsOf } from "./windowing.mjs";
@@ -73,11 +74,13 @@ part("incognito", async ({ run, ui, step }) => {
   const main = () => ui.page();
   const { windows, list, titles } = windowsOf(run);
   const root = join(run.data, "incognito");
+  /** WebView2 needs a folder for a private profile. Chromium has it in memory only. */
   const sessions = () => (existsSync(root) ? readdirSync(root) : []);
   /** The interfaces of the incognito windows. */
   const interfaces = async () => {
     const all = [];
-    for (const page of run.app.others()) if (await page.locator(".in").count()) all.push(page);
+    for (const page of await run.app.others())
+      if (await page.locator(".in").count()) all.push(page);
     return all;
   };
   const opened = (count = 1) =>
@@ -92,15 +95,17 @@ part("incognito", async ({ run, ui, step }) => {
   /** A web page of the private profile. */
   const page = (path) =>
     until(async () => {
-      if (!browser?.isConnected()) browser = await connect(join(root, sessions()[0]));
-      const all = browser.contexts().flatMap((context) => context.pages());
+      // Chromium announces no page that opens after the connection was made.
+      if (CHROMIUM) await browser?.close();
+      if (!browser?.isConnected()) browser = await connect(join(root, sessions()[0] ?? ""));
+      const all = pagesIn(browser);
       return all.find((p) => p.url() === web.at(path));
     }, `the private page ${path}`);
   const go = async (from, path) => {
     await field(from).fill(web.at(path));
     await field(from).press("Enter");
     const shown = await page(path);
-    await shown.waitForLoadState();
+    await loaded(shown);
     return shown;
   };
   const kept = (shown) => shown.evaluate(() => [document.cookie, Object.keys(localStorage).join()]);
@@ -115,7 +120,7 @@ part("incognito", async ({ run, ui, step }) => {
 
   /** Searches Nagi's folder once the browsers that wrote in it have let go of their files. */
   const traces = (words) =>
-    until(() => ({ found: filesWith(run.data, words) }), "WebView2 to end", 90_000).then(
+    until(() => ({ found: filesWith(run.data, words) }), "the browser to end", 90_000).then(
       ({ found }) => found,
     );
 
@@ -143,7 +148,7 @@ part("incognito", async ({ run, ui, step }) => {
       await until(async () => (await tabs(own).first().innerText()).includes(SECRET), "its title");
       await until(() => secret.evaluate(() => innerWidth > 500 && innerHeight > 300), "its place");
       await run.app.screenshot(`${run.output}/page.png`, "Incognito - nagi");
-      assert.equal(sessions().length, 1);
+      assert.equal(sessions().length, CHROMIUM ? 0 : 1);
     });
 
     await step("the ordinary window sees nothing of it either", async () => {
@@ -154,19 +159,24 @@ part("incognito", async ({ run, ui, step }) => {
     });
 
     await step("no window can reach into another's private pages, and no page can", async () => {
-      const id = `private-${await run.app.others()[0].evaluate(() => window.__TAURI_INTERNALS__.metadata.currentWindow.label)}-1`;
+      const [beside] = await run.app.others();
+      const id = `private-${await beside.evaluate(() => window.__TAURI_INTERNALS__.metadata.currentWindow.label)}-1`;
       const from = (page) =>
         page.evaluate(
           (id) =>
-            window.__TAURI_INTERNALS__
-              ?.invoke("incognito_page", { id, action: { kind: "snapshot" } })
-              .then(
-                () => "answered",
-                () => "refused",
-              ) ?? "refused",
+            Promise.race([
+              window.__TAURI_INTERNALS__
+                ?.invoke("incognito_page", { id, action: { kind: "snapshot" } })
+                .then(
+                  () => "answered",
+                  () => "refused",
+                ) ?? "refused",
+              // On Chromium nothing of Nagi hears a page, so nothing refuses it either.
+              new Promise((done) => setTimeout(done, 5_000, "refused")),
+            ]),
           id,
         );
-      assert.equal(await from(run.app.others()[0]), "answered");
+      assert.equal(await from(beside), "answered");
       assert.equal(await from(main()), "refused");
       assert.equal(await from(await page(`${SECRET}?keep=${SECRET}`)), "refused");
     });
@@ -175,7 +185,7 @@ part("incognito", async ({ run, ui, step }) => {
       const [own] = await opened();
       const shown = await page(`${SECRET}?keep=${SECRET}`);
       await shown.getByText("Open beside").click();
-      await (await page(`${SECRET}/beside`)).waitForLoadState();
+      await loaded(await page(`${SECRET}/beside`));
       assert.equal(await tabs(own).count(), 2);
       await tabs(own).first().click();
       await until(() => shown.evaluate(() => document.visibilityState === "visible"), "it again");
@@ -203,7 +213,7 @@ part("incognito", async ({ run, ui, step }) => {
 
     await step("a menu lies over a picture of the page", async () => {
       const [own] = await opened();
-      await (await page(`${SECRET}/beside`)).waitForLoadState();
+      await loaded(await page(`${SECRET}/beside`));
       await own.getByRole("button", { name: "More", exact: true }).click();
       await own.getByRole("menuitem", { name: /^Zoom in/ }).waitFor();
       await own.locator(".browser-pane img").waitFor();
@@ -220,7 +230,7 @@ part("incognito", async ({ run, ui, step }) => {
       assert.equal(cookieAt(`${SECRET}/second`), `${SECRET}=${SECRET}`);
       await second.getByRole("button", { name: "Close", exact: true }).click();
       const [left] = await opened(1);
-      assert.equal(sessions().length, 1);
+      assert.equal(sessions().length, CHROMIUM ? 0 : 1);
       // A closed tab can be had back here, and only here.
       await tabs(left).nth(1).click({ button: "middle" });
       await until(async () => (await tabs(left).count()) === 3, "the tab to close");

@@ -125,6 +125,19 @@ fn begin(browser: &Browser, session: &str) {
     }
 }
 
+wrap_task! {
+    struct Begin {
+        browser: Browser,
+        session: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            begin(&self.browser, &self.session);
+        }
+    }
+}
+
 fn put(browser: &Browser, session: &str, number: u64, source: &str) {
     let (again, name) = (browser.clone(), session.to_owned());
     let method = "Page.addScriptToEvaluateOnNewDocument";
@@ -267,7 +280,9 @@ fn event(browser: &Browser, message: &[u8]) {
         "Runtime.executionContextsCleared" => in_session(&|s| s.worlds.clear()),
         "Target.attachedToTarget" => {
             if let Some(new) = params["sessionId"].as_str() {
-                begin(browser, new);
+                // It can only be spoken to once Chromium is through with telling of it.
+                let mut later = Begin::new(browser.clone(), new.to_owned());
+                post_task(ThreadId::UI, Some(&mut later));
             }
         }
         "Target.detachedFromTarget" => {

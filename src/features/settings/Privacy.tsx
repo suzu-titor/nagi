@@ -1,6 +1,7 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { ShieldStatus, TrackingLevel } from "../../lib/commands/system";
+import { ownChromium } from "../../lib/edition";
 import { call } from "../../lib/ipc";
 import { PRIVACY } from "../../lib/prefs/use";
 import { Button } from "../../ui";
@@ -176,16 +177,31 @@ export function PrivacySettings() {
           </p>
         </Show>
       </Group>
-      <DangerousSitesSettings />
+      <Show when={!ownChromium()}>
+        <DangerousSitesSettings />
+      </Show>
       <Group title="Sites">
-        <Choice
-          label="Tracking prevention"
-          note={level()?.note}
-          also="trackers ads third party cookies"
-          value={privacy().tracking}
-          options={LEVELS}
-          set={(tracking) => void saveSection("privacy", { tracking })}
-        />
+        <Show
+          when={ownChromium()}
+          fallback={
+            <Choice
+              label="Tracking prevention"
+              note={level()?.note}
+              also="trackers ads third party cookies"
+              value={privacy().tracking}
+              options={LEVELS}
+              set={(tracking) => void saveSection("privacy", { tracking })}
+            />
+          }
+        >
+          <Toggle
+            label="Block cookies from other sites"
+            note="Keeps sites from following you to others with cookies. Signing in with another account may stop working."
+            also="tracking prevention trackers third party cookies"
+            on={privacy().tracking === "strict"}
+            set={(on) => void saveSection("privacy", { tracking: on ? "strict" : "balanced" })}
+          />
+        </Show>
         <Row
           label="Site permissions"
           note="What sites may do, such as use the camera or show notifications."
