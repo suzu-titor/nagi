@@ -1099,6 +1099,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             let _ = core.CallDevToolsProtocolMethod(w!("Page.enable"), w!("{}"), None);
             watch_paint(&core, &app, &id, instance)?;
             let _ = core.CallDevToolsProtocolMethod(w!("Runtime.enable"), w!("{}"), None);
+            links::watch(&core, id.clone())?;
             let binding_params = windows_core::HSTRING::from(
                 json!({
                     "name": SCROLL_BINDING,
@@ -1187,7 +1188,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                                 &handle,
                                 &tab,
                                 "browser:popup",
-                                json!({"tabId":tab,"url":url.as_str()}),
+                                json!({"tabId":tab,"url":url.as_str(),"behind":links::behind(&tab)}),
                             );
                         }
                         (crate::site::PermissionState::Default, false) => {

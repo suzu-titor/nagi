@@ -76,7 +76,7 @@ export function Toolbar(props: {
         runtime={props.shell.live()}
         bookmarked={props.shell.bookmarked()}
         coming={props.shell.coming()}
-        onSubmit={(text) => void props.shell.navigate(text)}
+        onSubmit={(text, aside) => void props.shell.navigate(text, undefined, aside)}
         onSelectTab={props.shell.selectTab}
         onToggleBookmark={() => void props.shell.toggleBookmark()}
       />

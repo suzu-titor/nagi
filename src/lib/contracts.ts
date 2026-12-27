@@ -775,6 +775,8 @@ export interface Commands
   browser_hide: [{ id: string }, null];
   /** Hides every native surface, for example when switching workspace. */
   browser_hide_all: [undefined, null];
+  /** Loads a page without showing it, laid out for the place of the page `beside`. */
+  browser_prepare: [{ id: string; beside: string }, null];
   /** PNG data URL shown in place of a surface while an overlay covers it. */
   browser_snapshot: [{ id: string }, string | null];
   /** A smaller picture, for when the page has been away. */
@@ -1073,7 +1075,8 @@ export interface Events
   "browser:action": { tabId: string; action: "ask" | "explain" | "summarize" };
   /** An app shortcut pressed while a page had keyboard focus, e.g. "ctrl+l". */
   "browser:shortcut": { tabId: string; combo: string };
-  "browser:popup": { tabId: string; url: string };
+  /** A page opens a tab, `behind` when the click asked for one that stays in the background. */
+  "browser:popup": { tabId: string; url: string; behind?: boolean };
   /** The page asked to close its own tab, such as SmartScreen's "Close page" button. */
   "browser:close": { tabId: string };
   /** `at` counts everything the terminal has written, up to the end of this. */

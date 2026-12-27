@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchScore, rankSuggestions, SUGGESTION_LIMIT } from "./suggestions";
+import { completion, matchScore, rankSuggestions, SUGGESTION_LIMIT } from "./suggestions";
 
 const sources = {
   tabs: [
@@ -24,6 +24,31 @@ describe("matchScore", () => {
     // The scheme is in every address, so it is not a match by itself.
     expect(matchScore("h", "https://ocean.example.org/", "Tide")).toBeNull();
     expect(matchScore("https://oce", "https://ocean.example.org/", "Tide")).toBe(2);
+  });
+});
+
+describe("completion", () => {
+  const items = rankSuggestions("e", {
+    history: [
+      { url: "https://www.example.com/Guide/one", title: "Guide" },
+      { url: "http://example.net:8080/", title: "Local" },
+    ],
+  });
+  it("adds the rest of the site, then of the page once its path is begun", () => {
+    expect(completion("ex", items)).toEqual({ rest: "ample.com", url: "https://www.example.com" });
+    expect(completion("https://ex", items)?.rest).toBe("ample.com");
+    expect(completion("example.com/G", items)).toEqual({
+      rest: "uide/one",
+      url: "https://www.example.com/Guide/one",
+    });
+    expect(completion("example.n", items)).toEqual({
+      rest: "et:8080",
+      url: "http://example.net:8080",
+    });
+  });
+  it("adds nothing to words, to a whole address or to one it does not know", () => {
+    for (const typed of ["", "ex ample", "example.com", "guide", "https://"])
+      expect(completion(typed, items)).toBeNull();
   });
 });
 

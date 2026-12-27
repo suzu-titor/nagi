@@ -138,3 +138,26 @@ export function rankSuggestions(
     .slice(0, limit)
     .map((row) => row.item);
 }
+
+const bare = (url: string) => url.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+
+/**
+ * The rest of an address that begins with what was typed, and where it leads. The site by itself
+ * comes first, and a page on it only once its path is being typed.
+ */
+export function completion(
+  typed: string,
+  items: readonly Suggestion[],
+): { rest: string; url: string } | null {
+  const begun = bare(typed).toLowerCase();
+  if (!begun || /\s/.test(typed)) return null;
+  for (const { url } of items) {
+    const host = bare(url).split(/[/?#]/)[0] ?? "";
+    if (host.length > begun.length && host.toLowerCase().startsWith(begun))
+      return { rest: host.slice(begun.length), url: new URL(url).origin };
+    const whole = bare(url);
+    if (begun.length > host.length && whole.length > begun.length && whole.startsWith(bare(typed)))
+      return { rest: whole.slice(begun.length), url };
+  }
+  return null;
+}

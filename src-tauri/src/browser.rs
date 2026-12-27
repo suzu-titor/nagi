@@ -1,3 +1,4 @@
+pub(crate) mod links;
 mod lookup;
 mod native;
 pub mod pdf;
@@ -1350,6 +1351,25 @@ pub fn browser_show(
         rusqlite::params![now_ms(), id],
     )?;
     Ok(drawn)
+}
+/// Loads a tab's page without showing it, laid out for the place the page `beside` has.
+#[tauri::command(async)]
+pub fn browser_prepare(app: AppHandle, window: Window, id: String, beside: String) -> Result<()> {
+    let b = app.state::<Browser>();
+    let gate = b.gate();
+    if b.is_closing(&id) || b.pages().contains_key(&id) {
+        return Ok(());
+    }
+    let t = tab(&app.state::<Store>(), &id)?;
+    if gate.of(window.label()) != Some(&t.workspace_id) {
+        return Err(missing());
+    }
+    let w = create(&app, &t)?;
+    if let Ok(place) = view(&app, &beside).and_then(|page| Ok(page.bounds()?)) {
+        let _ = w.set_bounds(place);
+    }
+    tools::fit_zoom(&app, &id);
+    Ok(())
 }
 #[tauri::command(async)]
 pub fn browser_navigate(app: AppHandle, id: String, url: String) -> Result<()> {
