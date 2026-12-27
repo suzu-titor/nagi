@@ -267,6 +267,11 @@ export default function App(props: {
         projectChanged();
         void refreshOpenFiles();
       }),
+      on("work:changed", ({ workspaceId }) => {
+        if (workspaceId !== workspace()?.id) return;
+        projectChanged();
+        void refreshOpenFiles();
+      }),
       on("app:closing", () => void saveAndQuit()),
     ];
     onCleanup(() => {

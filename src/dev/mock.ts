@@ -41,6 +41,7 @@ import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
 import { buildP1Handlers } from "./mock-build-p1";
+import { buildP6Handlers } from "./mock-build-p6";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
 import { handoffHandlers } from "./mock-handoffs";
 import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
@@ -273,6 +274,7 @@ const handlers: Handlers = {
       projects = [w, ...projects];
     },
   }),
+  ...buildP6Handlers,
   ...pages.handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,

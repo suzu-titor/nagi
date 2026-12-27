@@ -101,3 +101,132 @@ export function parseDiff(diff: string): DiffFile[] {
   }
   return files;
 }
+
+export interface Word {
+  text: string;
+  changed: boolean;
+}
+
+/** Pairs a removed line with the added line that follows, for word colouring. */
+export function wordsOf(before: string, after: string): { old: Word[]; next: Word[] } {
+  const a = tokens(before);
+  const b = tokens(after);
+  const keep = lcs(a, b);
+  return { old: mark(a, keep, true), next: mark(b, keep, false) };
+}
+
+function tokens(text: string): string[] {
+  return text.split(/(\s+|[^\s\w]+)/).filter((t) => t.length > 0);
+}
+
+function cell(table: number[][], i: number, j: number): number {
+  return table[i]?.[j] ?? 0;
+}
+
+function lcs(a: string[], b: string[]): Set<string> {
+  const rows = a.length;
+  const cols = b.length;
+  const table = Array.from({ length: rows + 1 }, () => Array<number>(cols + 1).fill(0));
+  for (let i = rows - 1; i >= 0; i--) {
+    for (let j = cols - 1; j >= 0; j--) {
+      const row = table[i];
+      if (!row) continue;
+      row[j] =
+        a[i] === b[j]
+          ? cell(table, i + 1, j + 1) + 1
+          : Math.max(cell(table, i + 1, j), cell(table, i, j + 1));
+    }
+  }
+  const kept = new Set<string>();
+  let i = 0;
+  let j = 0;
+  while (i < rows && j < cols) {
+    if (a[i] === b[j]) {
+      kept.add(`${i}:${j}`);
+      i++;
+      j++;
+    } else if (cell(table, i + 1, j) >= cell(table, i, j + 1)) i++;
+    else j++;
+  }
+  return kept;
+}
+
+function mark(parts: string[], kept: Set<string>, left: boolean): Word[] {
+  return parts.map((text, n) => {
+    const hit = [...kept].some((k) => (left ? k.startsWith(`${n}:`) : k.endsWith(`:${n}`)));
+    return { text, changed: !hit && text.trim().length > 0 };
+  });
+}
+
+export interface TreeNode {
+  name: string;
+  path: string;
+  folder: boolean;
+  children: TreeNode[];
+}
+
+/** Files as a tree of folders. */
+export function fileTree(paths: string[]): TreeNode[] {
+  const root: TreeNode = { name: "", path: "", folder: true, children: [] };
+  for (const path of paths) {
+    const parts = path.split("/").filter(Boolean);
+    let node = root;
+    parts.forEach((name, i) => {
+      const here = parts.slice(0, i + 1).join("/");
+      let child = node.children.find((c) => c.name === name);
+      if (!child) {
+        child = { name, path: here, folder: i < parts.length - 1, children: [] };
+        node.children.push(child);
+      }
+      node = child;
+    });
+  }
+  const sort = (nodes: TreeNode[]) => {
+    nodes.sort((a, b) => Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name));
+    for (const n of nodes) sort(n.children);
+  };
+  sort(root.children);
+  return root.children;
+}
+
+/** A light colouring of one line. It is not a full parser. */
+export function paint(text: string): { text: string; kind: string }[] {
+  const out: { text: string; kind: string }[] = [];
+  const re =
+    /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b\d+(?:\.\d+)?\b)|(\/\/.*$)|(\b(?:as|async|await|break|case|catch|class|const|continue|else|enum|export|extends|false|fn|for|from|function|if|impl|import|in|let|match|mut|new|null|pub|return|self|static|struct|super|switch|this|true|try|type|typeof|use|var|void|while)\b)/g;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push({ text: text.slice(last, at), kind: "" });
+    const kind = m[1] ? "string" : m[2] ? "number" : m[3] ? "comment" : "keyword";
+    out.push({ text: m[0], kind });
+    last = at + m[0].length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last), kind: "" });
+  return out.length ? out : [{ text, kind: "" }];
+}
+
+export interface LineComment {
+  id: string;
+  path: string;
+  side: "old" | "new";
+  from: number;
+  to: number;
+  quote: string;
+  text: string;
+}
+
+/** Turns comments into chips for the message box. */
+export function commentsAsAttachments(comments: LineComment[]) {
+  return comments.map((c) => ({
+    kind: "comment" as const,
+    id: c.id,
+    title: `${c.path}:${c.from}${c.to !== c.from ? `-${c.to}` : ""}`,
+    path: c.path,
+    side: c.side,
+    from: c.from,
+    to: c.to,
+    quote: c.quote,
+    text: c.text,
+  }));
+}
