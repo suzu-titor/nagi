@@ -210,9 +210,9 @@ export function TabList(props: {
       setDrag({ key, drop: dropAt(sorted(), lines(), extents, foldedGroups(), at, by) });
     };
     const end = (m: PointerEvent | null) => {
-      row.removeEventListener("pointermove", onMove);
-      row.removeEventListener("pointerup", end);
-      row.removeEventListener("pointercancel", end);
+      removeEventListener("pointermove", onMove);
+      removeEventListener("pointerup", end);
+      removeEventListener("pointercancel", end);
       removeEventListener("keydown", giveUp, true);
       const drop = drag()?.drop;
       setDrag(null);
@@ -230,9 +230,10 @@ export function TabList(props: {
       k.stopPropagation();
       end(null);
     };
-    row.addEventListener("pointermove", onMove);
-    row.addEventListener("pointerup", end);
-    row.addEventListener("pointercancel", end);
+    // Pulled straight out, the pointer leaves the row before the row has hold of it.
+    addEventListener("pointermove", onMove);
+    addEventListener("pointerup", end);
+    addEventListener("pointercancel", end);
     addEventListener("keydown", giveUp, true);
   };
 

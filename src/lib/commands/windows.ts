@@ -53,6 +53,8 @@ export interface WindowCommands {
     (ExtraWindow & { workspaceId: string; session: SessionState | null }) | null,
   ];
   window_list: [undefined, ExtraWindow[]];
+  /** What the taskbar calls this window. The main one keeps its name. */
+  window_name: [{ name: string }, null];
   /** Where this window takes tabs and modes that are carried to it, in physical pixels. */
   window_bars: [{ bars: { tabs: Spot | null; modes: Spot | null } }, null];
   /** Moves something into a window of its own, beside where it was. */

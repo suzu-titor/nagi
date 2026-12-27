@@ -37,8 +37,10 @@ import { conversationInSight, refreshList, threadId } from "../conversation";
 import { toldOf } from "../handoff/state";
 import { loadedNotebook, loadNotebooks, loadPages } from "../notebook/pages";
 import { refreshBookmarks } from "../shell/data";
+import { layoutOf } from "../shell/layouts";
 import { goToLayout } from "../shell/navigate";
 import { refreshRail } from "../shell/rail";
+import { tabTitle } from "../shell/tab-title";
 import type { ShellActions } from "../shell/types";
 import { frameState } from "../shell/window-frame";
 import { reportBars } from "./bars";
@@ -197,6 +199,7 @@ export function useWindows(
     else if (said.kind === "handoff") toldOf(said.item);
     else if (said.kind === "ask" && isMain()) void work(said);
     else if (said.kind === "carrying") reportBars();
+    else if (said.kind === "coming-home") awaitMode(said.mode);
     else if (said.kind === "sees") noted(said);
     else if (said.kind === "where") tellSight();
     else if (said.kind === "show-tab" && tabs.some((t) => t.id === said.id)) {
@@ -232,6 +235,18 @@ export function useWindows(
       if (several()) tellSight();
     }),
   );
+
+  const name = createMemo(() => {
+    const own = ownWindow();
+    if (!own) return null;
+    if (own.mode) return layoutOf(own.mode).label;
+    const shown = tabs.find((t) => t.id === session.activeTabId);
+    return shown ? tabTitle(shown) : null;
+  });
+  createEffect(() => {
+    const now = name();
+    if (now) void call("window_name", { name: now }).catch(() => {});
+  });
 
   // A window of tabs ends with its last one.
   let had = false;

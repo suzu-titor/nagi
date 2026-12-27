@@ -575,18 +575,20 @@ fn open(
 /// Makes the window and its interface, unseen until that has drawn itself.
 fn build(app: &AppHandle, label: &str, area: Area, n: u64) -> Result<()> {
     let window = WindowBuilder::new(app, label)
-        .title("nagi")
+        .title(title("New window"))
         .inner_size(1024.0, 720.0)
         .min_inner_size(420.0, 360.0)
         .visible(false)
         .build()?;
-    let (closing, name) = (app.clone(), label.to_owned());
-    window.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event {
+    let (own, name) = (app.clone(), label.to_owned());
+    window.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
-            let (app, name) = (closing.clone(), name.clone());
+            let (app, name) = (own.clone(), name.clone());
             std::thread::spawn(move || ask_to_leave(&app, &name, false));
         }
+        WindowEvent::Moved(_) => moved(&own, &name),
+        _ => {}
     });
     let all = app.state::<Windowing>();
     let arguments = all
@@ -619,6 +621,35 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64) -> Result<()> {
     })?;
     rx.recv_timeout(LEAVE_LIMIT).map_err(|_| gone())??;
     frame::open_unseen(&window)?;
+    Ok(())
+}
+
+/// Tells what is in a window that it has moved. The engine asks for this: a page would go on
+/// believing that it is where it was, and open its lists and boxes there.
+pub(crate) fn moved(app: &AppHandle, label: &str) {
+    let Some(window) = app.get_window(label) else {
+        return;
+    };
+    for webview in window.webviews() {
+        let _ = webview.with_webview(|platform| unsafe {
+            let _ = platform.controller().NotifyParentWindowPositionChanged();
+        });
+    }
+}
+
+/// What the taskbar and Alt+Tab call a window beside the main one.
+fn title(inside: &str) -> String {
+    let words: Vec<_> = inside.split_whitespace().collect();
+    let line: String = words.join(" ").chars().take(80).collect();
+    format!("{line} - nagi")
+}
+
+/// Names a window after what it shows. The main one keeps its name.
+#[tauri::command(async)]
+pub fn window_name(window: Window, name: String) -> Result<()> {
+    if window.label() != MAIN_WINDOW {
+        window.set_title(&title(&name))?;
+    }
     Ok(())
 }
 
@@ -1048,6 +1079,13 @@ mod tests {
         }
         assert_eq!(ui_of("win-7"), "ui-7");
         assert_eq!(ui_of(MAIN_WINDOW), "ui");
+    }
+
+    #[test]
+    fn a_window_is_named_in_one_short_line() {
+        assert_eq!(title("  Build "), "Build - nagi");
+        assert_eq!(title("two\nlines\there"), "two lines here - nagi");
+        assert_eq!(title(&"x".repeat(500)).len(), 87);
     }
 
     #[test]

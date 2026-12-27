@@ -23,6 +23,7 @@ export function windowHandlers(): Handlers {
     },
     window_about: () => null,
     window_list: () => [],
+    window_name: () => null,
     window_pages: () => [],
     window_bars: () => null,
     window_hand: () => null,

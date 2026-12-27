@@ -1,6 +1,7 @@
 /** Bringing Browse, Research or Build back into the main window. */
 import type { Layout } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
+import { say } from "../../lib/windows";
 
 /** The mode the person has just asked back, which is then shown. */
 let wanted: { mode: Layout; at: number } | null = null;
@@ -18,5 +19,6 @@ export function wasWanted(mode: Layout): boolean {
 }
 export function bringBack(mode: Layout): void {
   awaitMode(mode);
+  say({ kind: "coming-home", mode });
   void call("window_bring_back", { mode }).catch(() => {});
 }

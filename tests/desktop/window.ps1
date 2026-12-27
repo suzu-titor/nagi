@@ -2,10 +2,16 @@
 #   back   size it and move it off-screen without activating it
 #   shot   save a picture of the window, including its web pages
 #   close  ask it to close, as the close button does
+#   place  move it, so that its inside begins at -X and -Y
+#   list   the name of each window
+# One beside the main window is named by -Name, as the taskbar shows it.
 param(
   [Parameter(Mandatory)][int]$ProcessId,
-  [Parameter(Mandatory)][ValidateSet('back', 'shot', 'close')][string]$Do,
+  [Parameter(Mandatory)][ValidateSet('back', 'shot', 'close', 'place', 'list')][string]$Do,
   [string]$Out,
+  [string]$Name = 'nagi',
+  [int]$X = 0,
+  [int]$Y = 0,
   [int]$Width = 1280,
   [int]$Height = 800
 )
@@ -34,16 +40,34 @@ public static class NagiTestWindow {
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr context, uint flags);
 
-  public static IntPtr Find(uint process) {
+  public static string[] Names(uint process) {
+    var all = new System.Collections.Generic.List<string>();
+    EnumWindows((window, data) => {
+      uint owner;
+      GetWindowThreadProcessId(window, out owner);
+      var title = new StringBuilder(128);
+      if (owner != process || !IsWindowVisible(window)) return true;
+      GetWindowTextW(window, title, title.Capacity);
+      if (title.Length > 0) all.Add(title.ToString());
+      return true;
+    }, IntPtr.Zero);
+    return all.ToArray();
+  }
+
+  public static void Place(IntPtr window, int x, int y) {
+    SetWindowPos(window, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0010 | 0x0400);
+  }
+
+  public static IntPtr Find(uint process, string name) {
     SetProcessDpiAwarenessContext(new IntPtr(-4));
     IntPtr found = IntPtr.Zero;
     EnumWindows((window, data) => {
       uint owner;
       GetWindowThreadProcessId(window, out owner);
-      var title = new StringBuilder(64);
+      var title = new StringBuilder(128);
       if (owner != process || !IsWindowVisible(window)) return true;
       GetWindowTextW(window, title, title.Capacity);
-      if (title.ToString() != "nagi") return true;
+      if (title.ToString() != name) return true;
       found = window;
       return false;
     }, IntPtr.Zero);
@@ -96,17 +120,19 @@ Add-Type -Path (Resolve-Path $library).Path
 # The window appears a moment after the process starts.
 $deadline = (Get-Date).AddSeconds(30)
 do {
-  $window = [NagiTestWindow]::Find($ProcessId)
+  $window = [NagiTestWindow]::Find($ProcessId, $Name)
   if ($window -ne [IntPtr]::Zero) { break }
   Start-Sleep -Milliseconds 15
 } while ((Get-Date) -lt $deadline)
 if ($window -eq [IntPtr]::Zero) {
-  [Console]::Error.WriteLine("No Nagi window belongs to process $ProcessId.")
+  [Console]::Error.WriteLine("No window named $Name belongs to process $ProcessId.")
   exit 1
 }
 
 switch ($Do) {
   'back' { [NagiTestWindow]::Back($window, $Width, $Height) }
   'shot' { [NagiTestWindow]::Save($window, $Out) }
+  'place' { [NagiTestWindow]::Place($window, $X, $Y) }
+  'list' { [NagiTestWindow]::Names($ProcessId) }
   'close' { [NagiTestWindow]::Close($window) }
 }

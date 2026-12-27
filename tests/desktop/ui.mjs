@@ -226,7 +226,7 @@ export function screen(run) {
     address: () => page().locator("#nagi-address"),
     async go(url) {
       // A page that is there already loads again, and what was there before is not it.
-      for (const p of run.app.pages?.() ?? []) {
+      for (const p of await run.app.pagesNow()) {
         if (p.url() === url) await p.evaluate(() => (window.before = true)).catch(() => {});
       }
       await self.address().fill(url);

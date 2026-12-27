@@ -68,6 +68,8 @@ export type Said =
   | { kind: "show-tab"; id: string }
   /** Something is on its way from window to window, so where it can go has to be known. */
   | { kind: "carrying" }
+  /** Asked back into the main window, which shows it when it comes. */
+  | { kind: "coming-home"; mode: Layout }
   | { kind: "ask"; id: string; work: string; given: unknown[] }
   | { kind: "answer"; id: string; result?: unknown; code?: string; message?: string };
 

@@ -367,6 +367,7 @@ pub fn run() {
             // Nagi's other windows, and what is carried between them.
             windowing::window_about,
             windowing::window_list,
+            windowing::window_name,
             windowing::window_bars,
             windowing::window_open,
             windowing::window_leave,
@@ -524,6 +525,9 @@ pub fn run() {
             app.manage(update::Updates::default());
             let app_handle = app.handle().clone();
             window.on_window_event(move |event| {
+                if let WindowEvent::Moved(_) = event {
+                    windowing::moved(&app_handle, MAIN_WINDOW);
+                }
                 let WindowEvent::CloseRequested { api, .. } = event else {
                     return;
                 };
