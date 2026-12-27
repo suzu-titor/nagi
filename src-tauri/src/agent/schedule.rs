@@ -385,6 +385,16 @@ fn save_end(
             [run_id],
         )?;
     }
+    if end.state == "failed" || asks {
+        tx.execute(
+            "UPDATE threads SET snoozed_until = NULL, woke_at = ?2, updated_at = max(updated_at, ?2)
+             WHERE snoozed_until IS NOT NULL
+               AND (id = (SELECT thread_id FROM agent_runs WHERE id = ?1)
+                 OR id = (SELECT parent_thread_id FROM threads
+                          WHERE id = (SELECT thread_id FROM agent_runs WHERE id = ?1)))",
+            params![run_id, now],
+        )?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -852,13 +862,23 @@ impl Agents {
         let Some(detail) = protocol::in_full(&question.name, &question.input) else {
             return NO;
         };
+        let now = now_ms();
         let saved = store.conn().execute(
             "INSERT INTO approvals (id, run_id, name, detail, asked_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![request, run_id, name, detail, now_ms()],
+            params![request, run_id, name, detail, now],
         );
         if saved.is_err() {
             return NO;
         }
+        // A waiting approval wakes a snoozed conversation immediately.
+        let _ = store.conn().execute(
+            "UPDATE threads SET snoozed_until = NULL, woke_at = ?2, updated_at = max(updated_at, ?2)
+             WHERE snoozed_until IS NOT NULL
+               AND (id = (SELECT thread_id FROM agent_runs WHERE id = ?1)
+                 OR id = (SELECT parent_thread_id FROM threads
+                          WHERE id = (SELECT thread_id FROM agent_runs WHERE id = ?1)))",
+            params![run_id, now],
+        );
         let (tell, answer) = mpsc::channel();
         if !self.open_question(run_id, &request, tell, &name, &detail) {
             expire(store, &request);

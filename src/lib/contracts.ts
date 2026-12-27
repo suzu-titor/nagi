@@ -716,6 +716,26 @@ export interface ThreadSummary extends Thread {
   branch: string | null;
   /** How many helpers it ever had. */
   helpers: number;
+  /** When a snoozed conversation wakes (-1 means indefinitely). */
+  snoozedUntil?: number | null;
+  /** When a snoozed conversation woke up, until seen. */
+  wokeAt?: number | null;
+  /** Manual order within Pinned or Active. */
+  sortOrder?: number | null;
+  /** Whether automatic settling applies to this conversation. Defaults to true. */
+  autoSettle?: boolean;
+  /** When the active run began (or queued), for live elapsed seconds. */
+  workingStartedAt?: number | null;
+  /** First non-empty line of an unsent draft, if any. */
+  draftText?: string | null;
+  /** Worktree folder path when this conversation works in a dedicated worktree. */
+  worktreePath?: string | null;
+  /** Linked pull request summary, when known. */
+  pullRequest?: {
+    number: number;
+    state: "open" | "draft" | "merged" | "closed";
+    url: string;
+  } | null;
 }
 
 export interface ThreadContent {

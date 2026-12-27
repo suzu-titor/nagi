@@ -403,7 +403,10 @@ describe("changing project from Build", () => {
     });
     await open(1440, "build", actions);
     calls.length = 0;
-    fireEvent.click(screen.getByRole("button", { name: "New conversation in w2" }));
+    // Switch to grouped view to use the per-project new conversation button.
+    fireEvent.click(screen.getByRole("button", { name: /Projects and filters/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Group by project" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New conversation in w2" }));
     await waitFor(() => {
       const saved = named("session_save");
       expect(saved.map((s) => [s.workspaceId, (s.state as SessionState).layout])).toContainEqual([
