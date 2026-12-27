@@ -29,6 +29,8 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0019_tab_groups.sql"),
     include_str!("../../migrations/0020_permissions.sql"),
     include_str!("../../migrations/0021_mist.sql"),
+    // Migration 0022 belongs to another Build package and sits before 0023 on merge.
+    include_str!("../../migrations/0023_thread_rail.sql"),
 ];
 
 pub struct Store(

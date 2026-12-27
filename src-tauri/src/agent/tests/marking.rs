@@ -262,3 +262,172 @@ fn a_conversation_is_found_by_what_was_written_in_it() {
     assert!(find("gauge").is_empty(), "not what a tool printed");
     assert!(find(" a ").is_empty());
 }
+
+#[test]
+fn snoozed_conversations_wake_on_time_after_restart_and_on_early_events() {
+    let w = World::new();
+    let timed = w.thread();
+    let indef = w.thread();
+    let early_msg = w.thread();
+    let early_fail = w.thread();
+    let busy = w.thread();
+    for id in [&timed, &indef, &early_msg, &early_fail] {
+        w.past(id, id);
+    }
+    w.running("busy-run", &busy);
+
+    let future = now_ms() + DAY;
+    // Active runs and past times cannot be snoozed.
+    assert!(rail::snooze(&w.store, &w.agents, &busy, Some(future)).is_err());
+    assert!(rail::snooze(&w.store, &w.agents, &timed, Some(now_ms() - 1000)).is_err());
+
+    rail::snooze(&w.store, &w.agents, &timed, Some(future)).unwrap();
+    rail::snooze(&w.store, &w.agents, &indef, Some(-1)).unwrap();
+    rail::snooze(&w.store, &w.agents, &early_msg, Some(future)).unwrap();
+    rail::snooze(&w.store, &w.agents, &early_fail, Some(future)).unwrap();
+
+    assert_eq!(w.in_rail(&timed).snoozed_until, Some(future));
+    assert_eq!(w.in_rail(&indef).snoozed_until, Some(-1));
+
+    // Waking manually clears snooze.
+    rail::snooze(&w.store, &w.agents, &indef, None).unwrap();
+    assert_eq!(w.in_rail(&indef).snoozed_until, None);
+
+    // New message wakes early.
+    let t_msg = threads::get_thread(&w.store, &early_msg).unwrap();
+    threads::touch(&w.store.conn(), &t_msg, "Follow up").unwrap();
+    assert_eq!(w.in_rail(&early_msg).snoozed_until, None);
+
+    // Failed run wakes early and sets woke_at.
+    w.running("fail-run", &early_fail);
+    w.sql(&format!(
+        "UPDATE threads SET snoozed_until = {future}, seen_at = 0 WHERE id = '{early_fail}'"
+    ));
+    w.end("fail-run", "failed", "none");
+    let failed_row = w.in_rail(&early_fail);
+    assert_eq!(failed_row.snoozed_until, None);
+    assert!(failed_row.woke_at.is_some());
+
+    // Simulate restart after snooze deadline passes.
+    let past_wake = now_ms() - 5_000;
+    w.sql(&format!(
+        "UPDATE threads SET snoozed_until = {past_wake}, seen_at = 0 WHERE id = '{timed}'"
+    ));
+    recover(&w.store).unwrap();
+    let reopened = Store::open(&w.at("data/nagi.db")).unwrap();
+    let agents = Agents::new(Default::default(), |_| {});
+    let loaded = rail::load(&reopened, &agents).unwrap();
+    let woke_row = loaded
+        .threads
+        .iter()
+        .find(|t| t.thread.id == timed)
+        .unwrap();
+    assert_eq!(woke_row.snoozed_until, None);
+    assert_eq!(woke_row.woke_at, Some(past_wake));
+    // Marking as seen clears the Woke badge.
+    rail::mark(&reopened, &agents, &timed, Mark::Seen).unwrap();
+    let seen_row = rail::load(&reopened, &agents)
+        .unwrap()
+        .threads
+        .into_iter()
+        .find(|t| t.thread.id == timed)
+        .unwrap();
+    assert_eq!(seen_row.woke_at, None);
+}
+
+#[test]
+fn auto_settle_opt_out_and_snooze_prevent_automatic_settling() {
+    let w = World::new();
+    let normal = w.thread();
+    let opted_out = w.thread();
+    let snoozed = w.thread();
+    for id in [&normal, &opted_out, &snoozed] {
+        w.past(id, id);
+        w.quiet_for(id, 10);
+    }
+    rail::set_auto_settle(&w.store, &opted_out, false).unwrap();
+    rail::snooze(&w.store, &w.agents, &snoozed, Some(now_ms() + DAY)).unwrap();
+
+    w.agents.follow(&json!({ "ai": { "settleAfterDays": 7 } }));
+    assert!(w.in_rail(&normal).settled);
+    assert!(!w.in_rail(&opted_out).settled);
+    assert!(!w.in_rail(&opted_out).auto_settle);
+    assert!(!w.in_rail(&snoozed).settled);
+}
+
+#[test]
+fn reorder_saves_manual_order_and_pins_across_sections() {
+    let w = World::new();
+    let a = w.thread();
+    let b = w.thread();
+    rail::reorder(
+        &w.store,
+        &[b.clone(), a.clone()],
+        Some(&rail::PinMove {
+            thread_id: b.clone(),
+            pinned: true,
+        }),
+    )
+    .unwrap();
+    assert!(w.in_rail(&b).pinned);
+    assert_eq!(w.in_rail(&b).sort_order, Some(0.0));
+    assert_eq!(w.in_rail(&a).sort_order, Some(100.0));
+}
+
+#[test]
+fn project_defaults_create_and_clone_url_validation() {
+    let w = World::new();
+    let defaults = rail::ProjectDefaults {
+        default_place: Some("worktree".into()),
+        default_provider: Some("claude".into()),
+        default_model: Some("opus".into()),
+        default_permission: Some("edits".into()),
+    };
+    rail::set_project_settings(&w.store, &w.project, &defaults).unwrap();
+    let look = w.rail().projects.into_iter().next().unwrap();
+    assert_eq!(look.default_place.as_deref(), Some("worktree"));
+    assert_eq!(look.default_provider.as_deref(), Some("claude"));
+    assert_eq!(look.default_model.as_deref(), Some("opus"));
+    assert_eq!(look.default_permission.as_deref(), Some("edits"));
+
+    let bad = rail::ProjectDefaults {
+        default_place: Some("invalid".into()),
+        default_provider: None,
+        default_model: None,
+        default_permission: None,
+    };
+    assert!(rail::set_project_settings(&w.store, &w.project, &bad).is_err());
+
+    // Create a new project folder with git init, README.md, and initial commit.
+    let parent = tempfile::tempdir().unwrap();
+    let created =
+        rail::create_project(&w.store, &parent.path().to_string_lossy(), "fresh-app").unwrap();
+    assert_eq!(created.name, "fresh-app");
+    assert!(!created.trusted);
+    let created_path = PathBuf::from(created.path.unwrap());
+    assert!(created_path.join("README.md").is_file());
+    assert_eq!(git::branch_name(&created_path).as_deref(), Some("main"));
+    // Duplicate name fails.
+    assert!(rail::create_project(&w.store, &parent.path().to_string_lossy(), "fresh-app").is_err());
+    // Invalid names fail.
+    assert!(rail::create_project(&w.store, &parent.path().to_string_lossy(), "../escape").is_err());
+
+    // Clone URL validation: only https and ssh allowed.
+    assert!(rail::validate_clone_url("https://github.com/owner/repo.git").is_ok());
+    assert!(rail::validate_clone_url("ssh://git@github.com/owner/repo.git").is_ok());
+    assert!(rail::validate_clone_url("git@github.com:owner/repo.git").is_ok());
+    for rejected in [
+        "http://github.com/owner/repo.git",
+        "file:///C:/repo",
+        "ext::sh -c evil",
+        "--upload-pack=evil",
+        "C:\\local\\repo",
+        "https://github.com/owner/repo with spaces",
+        "",
+    ] {
+        assert!(
+            rail::validate_clone_url(rejected).is_err(),
+            "should reject {rejected}"
+        );
+    }
+}
