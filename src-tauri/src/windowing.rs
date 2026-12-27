@@ -305,6 +305,7 @@ fn parts(mode: Mode) -> (&'static [&'static str], &'static str) {
                 "drafts",
                 "aside",
                 "buildTool",
+                "buildFrames",
             ],
             "build",
         ),

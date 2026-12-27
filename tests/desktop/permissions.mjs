@@ -128,6 +128,9 @@ part("permissions", async ({ run, ui, step }) => {
       assert.match(message, /Use the ferry times instead\./);
       await ui.layout("Build").click();
       await ui.lastRun(project.id);
+      await page()
+        .getByRole("button", { name: /^Worked for/ })
+        .click();
       await page().getByText("You didn't allow 1 request").click();
       await page().getByText("You said: Use the ferry times instead.").waitFor();
     });

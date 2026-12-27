@@ -175,7 +175,7 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
   // Remember right panel, tabs, drawer and details per conversation.
   createEffect(
     on(threadId, (id) => {
-      selectFrameForThread(id);
+      selectFrameForThread(id, !conversation.open?.runs.length);
     }),
   );
 

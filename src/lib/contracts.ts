@@ -113,6 +113,17 @@ export interface AsideMessage {
   attachments: ContextAttachment[];
 }
 
+/** Build's panels beside one conversation. Numbers count into `tools`. */
+export interface KeptFrame {
+  tools: BuildTool[];
+  active: number | null;
+  split: number | null;
+  panel: boolean;
+  maximized: boolean;
+  terminal: boolean;
+  details: boolean;
+}
+
 export interface SessionState {
   version: 1;
   layout: Layout;
@@ -135,6 +146,8 @@ export interface SessionState {
   aside: AsideMessage[];
   /** Null leaves the whole width to the conversation. */
   buildTool: BuildTool | null;
+  /** What stood open in Build beside each conversation. The empty key is a new one's. */
+  buildFrames: Record<string, KeptFrame>;
   /** Set while browsing apart from any work. `from` is the project to go back to. */
   youTime: { from: string | null } | null;
   panels: Record<Layout, PanelState>;

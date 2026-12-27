@@ -2,9 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { reconcile } from "solid-js/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setSession, setWorkspace } from "../../lib/app-state";
+import { session, setSession, setWorkspace } from "../../lib/app-state";
 import type { Workspace } from "../../lib/contracts";
-import { defaultSession } from "../../lib/session";
+import { defaultSession, normalizeSession } from "../../lib/session";
 import { MenuHost } from "../../ui";
 import {
   bindShortcuts,
@@ -18,6 +18,8 @@ import {
   activeToolTab,
   addDevServer,
   closeToolTab,
+  frameOf,
+  openTerminalDrawer,
   openToolTab,
   reopenToolTab,
   resetBuildFrames,
@@ -187,6 +189,29 @@ describe("per-thread panel tabs and two tools at once", () => {
     closeToolTab(id);
     expect(reopenToolTab()).toBe(true);
     expect(activeToolTab()?.tool).toBe("changes");
+  });
+
+  it("keeps what stood open for the next start, and for a conversation that was only begun", () => {
+    const tools = () => frameOf().tabs.map((t) => t.tool);
+    selectFrameForThread(null);
+    openToolTab("files");
+    openToolTab("changes");
+    openTerminalDrawer();
+    selectFrameForThread("begun", true);
+    expect([tools(), frameOf().terminalOpen]).toEqual([["files", "changes"], true]);
+    selectFrameForThread(null);
+    expect(frameOf()).toMatchObject({ tabs: [], terminalOpen: false });
+
+    // As a restart does: only the session is left.
+    const saved = normalizeSession(JSON.parse(JSON.stringify(session)));
+    resetBuildFrames();
+    setSession("buildFrames", reconcile(saved.buildFrames));
+    selectFrameForThread("begun");
+    expect(tools()).toEqual(["files", "changes"]);
+    expect(activeToolTab()?.tool).toBe("changes");
+    expect(frameOf()).toMatchObject({ panelOpen: true, terminalOpen: true });
+    selectFrameForThread("another");
+    expect(tools()).toEqual([]);
   });
 
   it("opens a surface from the empty picker by pressing its single letter", () => {
