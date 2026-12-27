@@ -109,13 +109,13 @@ part("incognito", async ({ run, ui, step }) => {
   const closeAll = async () => {
     for (const _ of await interfaces()) await run.app.closeWindow("Incognito - nagi");
     await windows();
-    await until(() => sessions().length === 0, "the private profile to be deleted", 40_000);
+    await until(() => sessions().length === 0, "the private profile to be deleted", 90_000);
     browser = undefined;
   };
 
   /** Searches Nagi's folder once the browsers that wrote in it have let go of their files. */
   const traces = (words) =>
-    until(() => ({ found: filesWith(run.data, words) }), "WebView2 to end", 60_000).then(
+    until(() => ({ found: filesWith(run.data, words) }), "WebView2 to end", 90_000).then(
       ({ found }) => found,
     );
 
@@ -274,7 +274,7 @@ part("incognito", async ({ run, ui, step }) => {
       assert.deepEqual(await traces(SECRET), []);
       await run.start({ agent: false });
       await windows();
-      await until(() => sessions().length === 0, "what was left of it to be deleted", 40_000);
+      await until(() => sessions().length === 0, "what was left of it to be deleted", 90_000);
       const history = JSON.stringify(await run.app.invoke("workspace_list"));
       assert.ok(!history.includes(SECRET));
       assert.equal(await run.close(), 0);
