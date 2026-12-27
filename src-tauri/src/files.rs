@@ -300,7 +300,10 @@ pub fn file_list(
 }
 
 fn image_mime(relative: &str) -> Option<&'static str> {
-    let ext = Path::new(relative).extension()?.to_str()?.to_ascii_lowercase();
+    let ext = Path::new(relative)
+        .extension()?
+        .to_str()?
+        .to_ascii_lowercase();
     match ext.as_str() {
         "png" => Some("image/png"),
         "jpg" | "jpeg" => Some("image/jpeg"),
@@ -324,9 +327,7 @@ pub fn read_image(root: &Path, relative: &str) -> Result<FileImage> {
         return Err(AppError::Invalid("That is not a file.".into()));
     }
     if meta.len() > MAX_IMAGE {
-        return Err(AppError::Invalid(
-            "This image is larger than 10 MB.".into(),
-        ));
+        return Err(AppError::Invalid("This image is larger than 10 MB.".into()));
     }
     let bytes = fs::read(&path)?;
     let len = bytes.len() as u64;

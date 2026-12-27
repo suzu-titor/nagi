@@ -228,7 +228,15 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
 
   // Build-scoped keyboard shortcuts (only active while Build has focus and no web page does).
   onMount(() => {
-    const visibleThreads = () => rail.threads.filter((t) => !t.settled && !t.archived);
+    const visibleThreads = () => {
+      const byId = new Map(rail.threads.map((t) => [t.id, t]));
+      const rendered = [...document.querySelectorAll<HTMLElement>("#nagi-rail [data-thread]")]
+        .map((el) => el.dataset.thread)
+        .filter((id): id is string => Boolean(id))
+        .map((id) => byId.get(id))
+        .filter((t): t is NonNullable<typeof t> => Boolean(t && !t.settled && !t.archived));
+      return rendered.length > 0 ? rendered : rail.threads.filter((t) => !t.settled && !t.archived);
+    };
 
     onCleanup(
       bindShortcuts({

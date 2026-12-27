@@ -71,7 +71,7 @@ export function ModelPicker(props: { onDone: () => void }) {
         <Show when={chosenEffort()}>{(effort) => <span>{EFFORT(effort())}</span>}</Show>
       </button>
       <Show when={open()}>
-        <Popover anchor={button} align="end" label="Model" onClose={close}>
+        <Popover anchor={button} align="end" prefer="above" label="Model" onClose={close}>
           <Sheet onDone={close} />
         </Popover>
       </Show>

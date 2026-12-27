@@ -10,6 +10,8 @@ export function Popover(props: {
   label: string;
   /** Hangs it from that edge of the button, and above it when there is no room below. */
   align?: "start" | "end";
+  /** Prefer opening above or below the anchor when `align` is set. */
+  prefer?: "above" | "below";
   /** "small" is for a single choice, "page" for a page of something else's. */
   size?: "small" | "page";
   /**
@@ -34,7 +36,9 @@ export function Popover(props: {
     if (props.align) {
       const size = { width: root.offsetWidth, height: root.offsetHeight };
       const view = { width: innerWidth, height: innerHeight };
-      setSpot(placeUnder({ kind: "under", box, align: props.align }, size, view));
+      setSpot(
+        placeUnder({ kind: "under", box, align: props.align, prefer: props.prefer }, size, view),
+      );
       return;
     }
     const [width, height] = [root.offsetWidth, root.offsetHeight];

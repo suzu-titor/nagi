@@ -151,7 +151,11 @@ pub fn load(store: &Store, agents: &Agents) -> Result<Rail> {
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        (rows, threads::summaries(&conn, agents, None)?, groups::list(&conn)?)
+        (
+            rows,
+            threads::summaries(&conn, agents, None)?,
+            groups::list(&conn)?,
+        )
     };
     let projects = rows
         .into_iter()

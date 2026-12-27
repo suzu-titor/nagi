@@ -299,7 +299,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
 
   const jumpMap = createMemo(() => {
     const map = new Map<string, number>();
-    const list = rail.threads.filter((t) => !t.settled && !t.archived);
+    const list = visibleRows().filter((t) => !t.settled && !t.archived);
     for (let i = 0; i < Math.min(9, list.length); i += 1) {
       const item = list[i];
       if (item) map.set(item.id, i + 1);

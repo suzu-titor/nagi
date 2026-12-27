@@ -190,7 +190,7 @@
 .rl-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -262,7 +262,7 @@
 
 .sb-row.rl-card {
   height: auto;
-  min-height: 76px;
+  min-height: 78px;
 }
 
 .sb-row.rl-slim {
@@ -334,11 +334,11 @@
   outline-offset: -2px;
 }
 
-/* 3-line card anatomy: ~76-78px, 8px 10px padding */
+/* 3-line card anatomy: 78px, 8px 10px padding */
 .rl-card-main {
   flex-direction: column;
   gap: 3px;
-  min-height: 76px;
+  min-height: 78px;
   padding: 8px 10px;
 }
 

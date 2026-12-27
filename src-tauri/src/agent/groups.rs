@@ -139,7 +139,10 @@ pub fn delete(store: &Store, group_id: &str) -> Result<Vec<(String, String)>> {
         .prepare("SELECT workspace_id, id FROM threads WHERE group_id = ?1")?
         .query_map([group_id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    tx.execute("UPDATE threads SET group_id = NULL WHERE group_id = ?1", [group_id])?;
+    tx.execute(
+        "UPDATE threads SET group_id = NULL WHERE group_id = ?1",
+        [group_id],
+    )?;
     let removed = tx.execute("DELETE FROM thread_groups WHERE id = ?1", [group_id])?;
     if removed == 0 {
         return Err(AppError::NotFound("That group no longer exists.".into()));
@@ -190,7 +193,13 @@ pub fn thread_group_update(
     icon: Option<String>,
     collapsed: Option<bool>,
 ) -> Result<ThreadGroup> {
-    update(&store, &group_id, name.as_deref(), icon.as_deref(), collapsed)
+    update(
+        &store,
+        &group_id,
+        name.as_deref(),
+        icon.as_deref(),
+        collapsed,
+    )
 }
 
 #[tauri::command(async)]
@@ -247,7 +256,14 @@ mod tests {
         assert!(!group.collapsed);
 
         assign(&store, "t1", Some(&group.id)).unwrap();
-        let updated = update(&store, &group.id, Some("Release"), Some("layers"), Some(true)).unwrap();
+        let updated = update(
+            &store,
+            &group.id,
+            Some("Release"),
+            Some("layers"),
+            Some(true),
+        )
+        .unwrap();
         assert_eq!(updated.name, "Release");
         assert_eq!(updated.icon, "layers");
         assert!(updated.collapsed);
@@ -262,7 +278,9 @@ mod tests {
         // Thread remains intact with group_id cleared.
         let gid: Option<String> = store
             .conn()
-            .query_row("SELECT group_id FROM threads WHERE id = 't1'", [], |r| r.get(0))
+            .query_row("SELECT group_id FROM threads WHERE id = 't1'", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert!(gid.is_none());
 

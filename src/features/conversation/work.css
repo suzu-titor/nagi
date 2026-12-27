@@ -37,7 +37,7 @@
 
 /* Own message bubble: right-aligned, radius 16, 14/20, folds when long */
 .cv[data-build] .cv-mine {
-  margin-bottom: 20px;
+  margin-bottom: 28px;
 }
 .cv[data-build] .cv-mine > p {
   max-width: 80%;
@@ -180,7 +180,7 @@
   padding: 0 6px;
   border-radius: 6px;
   color: var(--ink-3);
-  font: 500 13px / 20px var(--font-ui);
+  font: 500 14px / 20px var(--font-ui);
   font-variant-numeric: tabular-nums;
   transition:
     background-color var(--t-press) var(--ease),

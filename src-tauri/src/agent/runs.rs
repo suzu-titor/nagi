@@ -182,9 +182,8 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
             .context
             .iter()
             .find_map(|c| match c {
-                ContextAttachment::Image { title, .. } | ContextAttachment::Upload { title, .. } => {
-                    Some(title.as_str())
-                }
+                ContextAttachment::Image { title, .. }
+                | ContextAttachment::Upload { title, .. } => Some(title.as_str()),
                 _ => None,
             })
             .unwrap_or("")
