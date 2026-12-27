@@ -80,6 +80,8 @@ class Core {
   threads: Entry[] = [];
   /** Commands that fail, with what the core says. */
   refuse: Record<string, string> = {};
+  /** What a command says, for those that need no more than that here. */
+  answers: Record<string, unknown> = {};
   /** Holds readings back until it settles. */
   wait: Promise<void> | null = null;
   private handlers = new Map<string, Set<(payload: never) => void>>();
@@ -97,6 +99,7 @@ class Core {
     this.notes = [];
     this.threads = [];
     this.refuse = {};
+    this.answers = {};
     this.wait = null;
     this.handlers.clear();
     this.pages = {
@@ -118,7 +121,11 @@ class Core {
     return { id, workspaceId, url, title, position, pinned: false, scrollY: 0, lastActiveAt: 1 };
   }
   /** Loads a tab, as showing it does. */
-  load(id: string, url = this.tabs.find((t) => t.id === id)?.url ?? "") {
+  load(
+    id: string,
+    url = this.tabs.find((t) => t.id === id)?.url ?? "",
+    more: Partial<TabRuntime> = {},
+  ) {
     const page: TabRuntime = {
       ...{ id, url, title: this.pages[url]?.title ?? "", favicon: null, loading: false },
       ...{
@@ -129,6 +136,7 @@ class Core {
         zoom: 1,
         error: null,
       },
+      ...more,
     };
     const tab = this.tabs.find((t) => t.id === id);
     if (tab) tab.url = url;
@@ -181,6 +189,7 @@ class Core {
     this.calls.push({ command, args });
     const refused = this.refuse[command];
     if (refused) throw { code: "invalid", message: refused };
+    if (command in this.answers) return this.answers[command];
     switch (command) {
       case "settings_load":
         return {

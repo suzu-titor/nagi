@@ -1,4 +1,5 @@
-import { produce, reconcile } from "solid-js/store";
+import { batch } from "solid-js";
+import { reconcile } from "solid-js/store";
 import {
   previewTabId,
   saveSession,
@@ -13,10 +14,19 @@ import {
 import type { Tab } from "../../lib/contracts";
 import { AppError, call, on } from "../../lib/ipc";
 import { keywordSearch, SEARCH } from "../../lib/prefs/search";
-import { arrange, sortTabs } from "../shell/reorder";
+import { showToast } from "../../ui";
+import { attempt } from "../shell/data";
+import { type Arrangement, arrange, sortTabs } from "../shell/reorder";
+import { siteName } from "../shell/sites";
+import { forgetLook, outOfSight } from "./places";
 
+/** The page each tab was opened from, for as long as the person stays among those tabs. */
+const openers = new Map<string, string>();
 export function selectTab(id: string) {
   if (!tabs.some((t) => t.id === id)) return;
+  const [now, from] = [session.activeTabId ?? "", openers.get(id)];
+  const family = from === now || openers.get(now) === id || (from && from === openers.get(now));
+  if (id !== now && !family) openers.clear();
   if (session.splitTabId === id) setSession({ activeTabId: id, splitTabId: session.activeTabId });
   else setSession("activeTabId", id);
   saveSession();
@@ -32,47 +42,96 @@ export async function newTab(url = "nagi:newtab") {
   const workspaceId = workspace()?.id;
   if (workspaceId) return add(await call("tab_create", { workspaceId, url }));
 }
-/** Opens an address from a page. A page in a group has what it opens next to it. */
-async function openFrom(id: string, url: string) {
-  const added = await newTab(url);
+/** The place after a page's tab and the ones it has already opened. */
+function placeAfter(id: string, rest: readonly Tab[]): number {
+  let at = rest.findIndex((t) => t.id === id) + 1;
+  while (openers.get(rest[at]?.id ?? "") === id) at += 1;
+  return Math.max(at, rest.filter((t) => t.pinned).length);
+}
+/** Opens an address from a page, in a tab next to that page's and, if asked, behind it. */
+export async function openFrom(id: string, url: string, behind = false) {
+  const workspaceId = workspace()?.id;
+  if (!workspaceId) return;
+  const added = await call("tab_create", { workspaceId, url });
   const from = tabs.find((t) => t.id === id);
-  if (!added || !from?.groupId) return;
-  const sorted = sortTabs(tabs);
-  const at = sorted.filter((t) => t.id !== added.id).findIndex((t) => t.id === id) + 1;
-  const next = arrange(sorted, [added.id], at, from.groupId);
-  if (!next) return;
-  await call("tab_reorder", { workspaceId: added.workspaceId, ...next });
-  setTabs(
-    (t) => next.ids.includes(t.id),
-    produce((t) => {
-      const place = next.ids.indexOf(t.id);
-      t.position = place;
-      t.groupId = next.groups[place] ?? null;
-    }),
-  );
+  if (added.workspaceId !== workspace()?.id) return;
+  const sorted = sortTabs([...tabs, added]);
+  const next = from
+    ? arrange(
+        sorted,
+        [added.id],
+        placeAfter(
+          id,
+          sorted.filter((t) => t.id !== added.id),
+        ),
+        from.pinned ? null : (from.groupId ?? null),
+      )
+    : null;
+  batch(() => {
+    if (from) openers.set(added.id, id);
+    setTabs(reconcile(next ? placed([...tabs, added], next) : [...tabs, added]));
+    if (!behind) selectTab(added.id);
+  });
+  if (next) await call("tab_reorder", { workspaceId, ...next });
+  if (behind) await call("browser_prepare", { id: added.id, beside: id });
+}
+/** The tabs in the places and groups they are given. */
+const placed = (all: readonly Tab[], next: Arrangement): Tab[] =>
+  all
+    .map((t) => {
+      const position = next.ids.indexOf(t.id);
+      return { ...t, position, groupId: next.groups[position] ?? null };
+    })
+    .sort((a, b) => a.position - b.position);
+/** Which tab comes when this one closes: what it opened, what was opened with it, its page. */
+function heir(id: string): string | undefined {
+  const [sorted, from] = [sortTabs(tabs), openers.get(id)];
+  const at = sorted.findIndex((t) => t.id === id);
+  const kin = (t: Tab) => openers.get(t.id) === id || (from && openers.get(t.id) === from);
+  const next = sorted.slice(at + 1).find(kin) ?? sorted.slice(0, at).findLast(kin);
+  return (next ?? sorted.find((t) => t.id === from))?.id;
 }
 export async function reopenTab(id?: string) {
   const workspaceId = workspace()?.id;
+  // One that is still being closed is the one meant.
+  await closing;
   if (workspaceId) return add(await call("tab_reopen", { workspaceId, id }));
 }
+let closing: Promise<unknown> = Promise.resolve();
 export async function closeTab(id: string | null = session.activeTabId) {
   if (!id) return;
-  await call("tab_close", { id });
   const index = tabs.findIndex((t) => t.id === id);
-  if (index < 0) return;
-  setTabs(reconcile(tabs.filter((t) => t.id !== id)));
+  const gone = tabs[index] && { ...tabs[index] };
+  // The next tab first, and the page only once that one covers it, so there is never a gap.
+  if (gone) {
+    const next = heir(id);
+    batch(() => {
+      setTabs(reconcile(tabs.filter((t) => t.id !== id)));
+      if (session.activeTabId === id) {
+        setSession({
+          activeTabId:
+            session.splitTabId ?? next ?? tabs[Math.min(index, tabs.length - 1)]?.id ?? null,
+          splitTabId: null,
+        });
+      } else if (session.splitTabId === id) setSession("splitTabId", null);
+    });
+    saveSession();
+  }
+  const closed = outOfSight(id).then(() => call("tab_close", { id }));
+  closing = Promise.allSettled([closing, closed]);
+  try {
+    await closed;
+  } catch (e) {
+    if (gone) add(gone);
+    throw e;
+  }
+  forgetLook(id);
+  openers.delete(id);
   setRuntime((state) => {
     const next = { ...state };
     Reflect.deleteProperty(next, id);
     return reconcile(next)(state);
   });
-  if (session.activeTabId === id) {
-    setSession({
-      activeTabId: session.splitTabId ?? tabs[Math.min(index, tabs.length - 1)]?.id ?? null,
-      splitTabId: null,
-    });
-  } else if (session.splitTabId === id) setSession("splitTabId", null);
-  saveSession();
 }
 export function address(text: string, template: string) {
   const input = text.trim();
@@ -112,8 +171,36 @@ export async function attachBrowserEvents() {
     setRuntime(page.id, reconcile(page));
     setTabs((t) => t.id === page.id, { url: page.url, title: page.title });
   });
-  const offPopup = await on("browser:popup", ({ tabId, url }) => {
-    if (session.activeTabId === tabId || session.splitTabId === tabId) void openFrom(tabId, url);
+  const offPopup = await on("browser:popup", ({ tabId, url, behind }) => {
+    if (session.activeTabId === tabId || session.splitTabId === tabId)
+      void attempt("Couldn't open that link", () => openFrom(tabId, url, behind));
+  });
+  const offOutside = await on("browser:outside", ({ tabId, from, scheme, program }) => {
+    if (session.activeTabId !== tabId && session.splitTabId !== tabId) return;
+    if (!program)
+      return showToast(`No program on this computer opens ${scheme} links.`, { error: true });
+    showToast(`${siteName(from) || "This page"} wants to open ${program}`, {
+      key: "outside",
+      action: {
+        label: "Open",
+        run: () =>
+          void attempt(`Couldn't open ${program}`, () =>
+            call("browser_open_outside", { id: tabId, scheme }),
+          ),
+      },
+    });
+  });
+  const offHangs = await on("browser:hangs", ({ tabId }) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    if (!tab || (session.activeTabId !== tabId && session.splitTabId !== tabId)) return;
+    showToast(`${siteName(tab.url) || "This page"} has stopped responding.`, {
+      key: `hangs-${tabId}`,
+      action: {
+        label: "Reload",
+        run: () =>
+          void attempt("Couldn't reload that page", () => call("browser_reload", { id: tabId })),
+      },
+    });
   });
   const offClose = await on("browser:close", ({ tabId }) => {
     if (tabs.some((t) => t.id === tabId)) void closeTab(tabId);
@@ -121,6 +208,8 @@ export async function attachBrowserEvents() {
   return () => {
     offTab();
     offPopup();
+    offOutside();
+    offHangs();
     offClose();
   };
 }

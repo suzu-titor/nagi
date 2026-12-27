@@ -1,13 +1,17 @@
 //! What the browser engine is told about passwords. Runs on the thread that owns the pages.
-use super::{Keeper, Passwords, MANAGERS};
+use super::{sheet::Sheet, Keeper, Passwords, MANAGERS};
 use crate::{
     engine,
     error::{AppError, Result},
 };
-use std::{sync::mpsc, time::Duration};
-use tauri::{AppHandle, Manager, Url, WebviewWindow};
+use std::{
+    sync::{mpsc, Arc},
+    time::Duration,
+};
+use tauri::{AppHandle, Manager, Webview};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-use windows_core::{Interface, HSTRING, PWSTR};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+use windows_core::{Interface, BOOL, HSTRING, PWSTR};
 
 fn profile(core: &ICoreWebView2) -> windows_core::Result<ICoreWebView2Profile> {
     unsafe { core.cast::<ICoreWebView2_13>()?.Profile() }
@@ -70,24 +74,33 @@ unsafe fn settle(
     Ok(())
 }
 
-/// Nothing can follow the window's page before it is there.
-pub(super) fn prepare<'a>(
-    builder: engine::WindowBuilder<'a>,
-    _: Option<String>,
-) -> engine::WindowBuilder<'a> {
+/// How often a manager that is not ready is asked again, and how long each time is waited.
+const TRIES: u32 = 40;
+const PAUSE: Duration = Duration::from_millis(400);
+
+fn ask_again(page: Webview, target: HSTRING) {
+    std::thread::spawn(move || {
+        std::thread::sleep(PAUSE);
+        let _ = page.with_webview(move |platform| unsafe {
+            if let Ok(core) = platform.controller().CoreWebView2() {
+                let _ = core.Navigate(&target);
+            }
+        });
+    });
+}
+
+/// Nothing can follow the page before it is there.
+pub(super) fn prepare(builder: engine::WebviewBuilder, _: &Arc<Sheet>) -> engine::WebviewBuilder {
     builder
 }
 
-/// Sends the window to the manager's own page. `start` runs in it each time it has loaded.
-pub(super) fn begin(
-    window: &WebviewWindow,
-    app: &AppHandle,
-    address: Url,
-    start: Option<String>,
-) -> Result<()> {
-    let smart_screen = crate::browser::smart_screen_active(app);
-    window.with_webview(move |platform| unsafe {
-        let Ok(core) = platform.controller().CoreWebView2() else {
+/// Sends the page to the manager's own.
+pub(super) fn begin(page: &Webview, sheet: &Arc<Sheet>) -> Result<()> {
+    let smart_screen = crate::browser::smart_screen_active(&sheet.app);
+    let (ready, sheet) = (page.clone(), sheet.clone());
+    page.with_webview(move |platform| unsafe {
+        let controller = platform.controller();
+        let Ok(core) = controller.CoreWebView2() else {
             return;
         };
         if let Ok(settings) = core.Settings() {
@@ -95,17 +108,46 @@ pub(super) fn begin(
             let _ = settings.SetAreHostObjectsAllowed(false);
         }
         crate::browser::apply_reputation_check(&core, smart_screen);
-        if let Some(start) = start {
-            let done = NavigationCompletedEventHandler::create(Box::new(move |core, _| {
-                if let Some(core) = core {
-                    let nothing = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
-                    core.ExecuteScript(&HSTRING::from(&start), &nothing)?;
-                }
-                Ok(())
-            }));
-            let _ = core.add_NavigationCompleted(&done, &mut 0);
-        }
-        let _ = core.Navigate(&HSTRING::from(address.as_str()));
+        let mut tries = TRIES;
+        let target = HSTRING::from(sheet.address.as_str());
+        let (again, following) = (target.clone(), sheet.clone());
+        let done = NavigationCompletedEventHandler::create(Box::new(move |core, args| {
+            let (Some(core), Some(args)) = (core, args) else {
+                return Ok(());
+            };
+            let (mut at, mut arrived) = (PWSTR::null(), BOOL::default());
+            core.Source(&mut at)?;
+            args.IsSuccess(&mut arrived)?;
+            if !take_pwstr(at).starts_with("chrome-extension:") {
+                return Ok(());
+            }
+            // The browser may still be putting the manager in, and blocks its pages until then.
+            if !arrived.as_bool() && tries > 0 {
+                tries -= 1;
+                ask_again(ready.clone(), again.clone());
+                return Ok(());
+            }
+            if let Some(start) = &following.start {
+                let nothing = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+                core.ExecuteScript(&HSTRING::from(start), &nothing)?;
+            }
+            following.arrived();
+            Ok(())
+        }));
+        let _ = core.add_NavigationCompleted(&done, &mut 0);
+        let keys = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let (mut kind, mut key) = (COREWEBVIEW2_KEY_EVENT_KIND::default(), 0);
+            args.KeyEventKind(&mut kind)?;
+            args.VirtualKey(&mut key)?;
+            if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && key == u32::from(VK_ESCAPE.0) {
+                args.SetHandled(true)?;
+                sheet.escape();
+            }
+            Ok(())
+        }));
+        let _ = controller.add_AcceleratorKeyPressed(&keys, &mut 0);
+        let _ = core.Navigate(&target);
     })?;
     Ok(())
 }

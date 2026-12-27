@@ -23,6 +23,7 @@ pub(super) fn asks_for_window(
     url: Url,
     page: Option<String>,
     user: bool,
+    behind: bool,
 ) {
     use crate::site::PermissionState::{Allow, Default, Deny};
     if let Some(page) = &page {
@@ -39,7 +40,7 @@ pub(super) fn asks_for_window(
     match (rule, user) {
         (Deny, _) => {}
         (Allow, _) | (Default, true) => {
-            let popup = json!({"tabId":tab,"url":url.as_str()});
+            let popup = json!({"tabId":tab,"url":url.as_str(),"behind":behind});
             tell_about(app, tab, "browser:popup", popup);
         }
         (Default, false) => {

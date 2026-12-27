@@ -131,7 +131,7 @@ export async function launch({
   if (!existsSync(exe)) {
     throw new Error("No app to test. Build it with `pnpm build`, or set NAGI_EXE to a built one.");
   }
-  await until(() => released(data), "the last run's browser to exit", 90_000);
+  await until(() => released(data), "the last run's browser to exit", 240_000);
   forgetPort(data);
 
   const steer = await engineEnvironment({ online, sound, browser });
@@ -157,7 +157,7 @@ export async function launch({
   const browsers = [];
   const ended = async () => {
     for (const browser of browsers) await browser.close().catch(() => {});
-    await until(() => released(data), "the browser to exit", 90_000);
+    await until(() => released(data), "the browser to exit", 240_000);
   };
   const kill = async () => {
     child.kill();

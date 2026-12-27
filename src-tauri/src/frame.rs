@@ -207,6 +207,9 @@ pub fn reveal(window: &Window) {
 
 /// The window that a tab's page or an app's page is in.
 fn window_with(app: &AppHandle, page: &str) -> Option<Window> {
+    if let Some(sheet) = keeper_page(app, page) {
+        return Some(sheet.window());
+    }
     app.get_window(&windowing::window_of(app, page))
 }
 
@@ -302,7 +305,15 @@ pub fn frame_end_page_fullscreen(app: AppHandle, id: String) {
 fn native_page(app: &AppHandle, id: &str) -> Option<tauri::Webview> {
     app.get_webview(&format!("tab-{id}"))
         .or_else(|| app.get_webview(&format!("app-{id}")))
+        .or_else(|| keeper_page(app, id))
         .or_else(|| windowing::incognito::window_of_page(id).and_then(|_| app.get_webview(id)))
+}
+
+/// The password manager's page, in its sheet in whichever window asked for it.
+fn keeper_page(app: &AppHandle, id: &str) -> Option<tauri::Webview> {
+    id.starts_with("passwords-")
+        .then(|| app.get_webview(id))
+        .flatten()
 }
 
 /// One corner window: where it goes in the window, in physical pixels, and what it paints.
@@ -573,9 +584,13 @@ fn cut(app: &AppHandle, id: &str) {
 /// Slides a page under the interface, or back over it. Under it, the page goes on and keeps
 /// what it shows, so it is whole again at once. A page that was hidden comes back empty first.
 #[tauri::command(async)]
-pub fn frame_under(app: AppHandle, id: String, under: bool) {
+pub fn frame_under(app: AppHandle, id: String, under: bool) -> bool {
     #[cfg(windows)]
     if let (Some(page), Some(window)) = (native_page(&app, &id), window_with(&app, &id)) {
+        // One that was placed under the interface has no corners yet.
+        if !under && !sheets().shown.contains(&id) {
+            fit_corners(&app, &id);
+        }
         // Answers once it is done, because the interface changes its own picture next.
         let (done, wait) = std::sync::mpsc::channel();
         let ui = windowing::ui_of(window.label());
@@ -588,8 +603,13 @@ pub fn frame_under(app: AppHandle, id: String, under: bool) {
                     corners::place(host, HWND_BOTTOM);
                     typed = native::has_keyboard(host);
                 } else {
-                    corners::place(host, HWND_TOP);
-                    corners::raise_of(&id);
+                    // The corners first and the page right beneath them, never square in between.
+                    let mut above = HWND_TOP;
+                    corners::each(&id, |corner| {
+                        corners::place(corner, above);
+                        above = corner;
+                    });
+                    corners::place(host, above);
                     if let Ok(hwnd) = window.hwnd() {
                         native::raise(HWND(hwnd.0));
                     }
@@ -602,10 +622,12 @@ pub fn frame_under(app: AppHandle, id: String, under: bool) {
             if let Some(ui) = app.get_webview(&ui) {
                 let _ = ui.set_focus();
             }
+            return true;
         }
     }
     #[cfg(not(windows))]
     let _ = (app, id, under);
+    false
 }
 
 /// Takes a page's corners away with the page.

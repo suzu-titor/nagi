@@ -41,6 +41,9 @@ base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+chrono-tz = "0.10"
+rrule = "0.14"
 whisper-rs = "0.16"
 pdf-extract = "0.12"
 # Default features include `single-thread`, which makes the engine unusable
@@ -67,6 +70,8 @@ windows = { version = "0.62", features = [
   "Win32_System_JobObjects",
   "Win32_System_LibraryLoader",
   "Win32_System_Threading",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
   "Win32_System_ProcessStatus",
   "Win32_System_Registry",
   "Win32_Storage_FileSystem",

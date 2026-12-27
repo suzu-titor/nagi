@@ -74,9 +74,16 @@ fn trouble(code: i32) -> Value {
             "offline",
             "Could not connect to this site. Check your internet connection.",
         ),
+        -200 => ("tls", "Its certificate was made for another address."),
+        -201 => (
+            "tls",
+            "Its certificate has expired, or this computer's clock is wrong.",
+        ),
+        // Taken back by whoever gave it out, so there is no going on.
+        -206 => ("revoked", "Its certificate was withdrawn."),
         -299..=-200 => (
             "tls",
-            "The site's security certificate could not be verified.",
+            "Nobody that this computer trusts has signed its certificate.",
         ),
         _ => ("navigation", "This page could not load."),
     };

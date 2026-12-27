@@ -13,6 +13,7 @@ import type {
   BuildRun,
   WorkPlace,
 } from "./commands/build";
+import type { CalendarCommands } from "./commands/calendar";
 import type { DictationCommands, DictationEvents } from "./commands/dictation";
 import type { HandoffCommands } from "./commands/handoffs";
 import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
@@ -170,10 +171,14 @@ export interface TabRuntime {
   /** False until first shown after launch, and after idle suspension. */
   live: boolean;
   audible: boolean;
+  /** Whether the page has put anything on the screen yet. */
+  drawn?: boolean;
   /** 1 is the size the site made it. */
   zoom: number;
   /** True when WebView2 is showing a safety warning instead of the site. */
   warning?: boolean;
+  /** The person went on to it although its certificate could not be verified. */
+  unverified?: boolean;
   error: { code: string; message: string } | null;
 }
 
@@ -777,6 +782,7 @@ export interface Commands
     ResearchCommands,
     ThreadCommands,
     NewTabCommands,
+    CalendarCommands,
     SystemCommands,
     UpdateCommands,
     ThemeCommands,
@@ -833,18 +839,40 @@ export interface Commands
   /** All of them or none. */
   bookmark_remove_many: [{ ids: string[] }, null];
 
-  /** Creates the native surface if needed, positions and shows it. */
-  browser_show: [{ id: string; bounds: Bounds }, null];
+  /**
+   * Creates the native surface if needed, positions and shows it, with `under` beneath the
+   * interface. False when the page has not drawn anything yet.
+   */
+  browser_show: [{ id: string; bounds: Bounds; under?: boolean }, boolean];
   browser_set_bounds: [{ id: string; bounds: Bounds }, null];
   browser_hide: [{ id: string }, null];
   /** Hides every native surface, for example when switching workspace. */
   browser_hide_all: [undefined, null];
+  /** Loads a page without showing it, laid out for the place of the page `beside`. */
+  browser_prepare: [{ id: string; beside: string }, null];
   /** PNG data URL shown in place of a surface while an overlay covers it. */
   browser_snapshot: [{ id: string }, string | null];
+  /** A smaller picture, for when the page has been away. */
+  browser_keepsake: [{ id: string }, string | null];
   browser_navigate: [{ id: string; url: string }, null];
   browser_back: [{ id: string }, null];
   browser_forward: [{ id: string }, null];
   browser_reload: [{ id: string }, null];
+  /** Where a tab has been. `at` is the page it is on now. */
+  browser_trail: [
+    { id: string },
+    { at: number; pages: { entry: number; title: string; url: string }[] },
+  ];
+  browser_go_to: [{ id: string; entry: number }, null];
+  /** The browser's own windows for a page. */
+  browser_tool: [{ id: string; tool: "print" | "save" | "inspect" }, null];
+  /** Yes to the program that this tab's page asked for last. */
+  browser_open_outside: [{ id: string; scheme: string }, null];
+  /** Loads a page held back by its certificate, for as long as Nagi runs. */
+  browser_go_anyway: [{ id: string }, null];
+  browser_site: [{ id: string }, { cookies: number }];
+  /** Forgets all the site keeps on this computer, and loads its page again. */
+  browser_clear_site: [{ id: string }, null];
   browser_stop: [{ id: string }, null];
   browser_focus: [{ id: string }, null];
   /** Returns keyboard focus to the trusted UI. */
@@ -1136,7 +1164,12 @@ export interface Events
   "browser:action": { tabId: string; action: "ask" | "explain" | "summarize" };
   /** An app shortcut pressed while a page had keyboard focus, e.g. "ctrl+l". */
   "browser:shortcut": { tabId: string; combo: string };
-  "browser:popup": { tabId: string; url: string };
+  /** A page opens a tab, `behind` when the click asked for one that stays in the background. */
+  "browser:popup": { tabId: string; url: string; behind?: boolean };
+  /** A page wants to open another program. Null when none on this computer opens such links. */
+  /** Said again every few seconds for as long as the page does not answer. */
+  "browser:hangs": { tabId: string };
+  "browser:outside": { tabId: string; from: string; scheme: string; program: string | null };
   /** The page asked to close its own tab, such as SmartScreen's "Close page" button. */
   "browser:close": { tabId: string };
   /** `at` counts everything the terminal has written, up to the end of this. */

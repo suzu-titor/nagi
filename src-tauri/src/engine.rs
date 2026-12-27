@@ -24,7 +24,6 @@ mod chosen {
     pub(crate) type Core = webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
     pub(crate) type NewWindow = tauri::webview::NewWindowFeatures;
     pub(crate) type WebviewBuilder = tauri::webview::WebviewBuilder<Wry>;
-    pub(crate) type WindowBuilder<'a> = tauri::WebviewWindowBuilder<'a, Wry, AppHandle>;
 
     pub(crate) fn builder() -> tauri::Builder<Wry> {
         tauri::Builder::default()
@@ -103,7 +102,6 @@ mod chosen {
     pub(crate) type Core = tauri_runtime_cef::cef::Browser;
     pub(crate) type NewWindow = tauri::webview::NewWindowFeatures<tauri::EventLoopMessage, Engine>;
     pub(crate) type WebviewBuilder = tauri::webview::WebviewBuilder<Engine>;
-    pub(crate) type WindowBuilder<'a> = tauri::WebviewWindowBuilder<'a, Engine, AppHandle>;
 
     pub(crate) fn builder() -> tauri::Builder<Engine> {
         tauri::Builder::default().runtime(crate::cef::runtime())

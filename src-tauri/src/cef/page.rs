@@ -23,6 +23,8 @@ use tauri_runtime_cef::{
     WebviewBuilderCefExt,
 };
 
+/// Chromium's number for a certificate that whoever gave it out has taken back.
+const REVOKED: i32 = -206;
 /// The step between Chromium's zoom levels.
 const STEP: f64 = 1.2;
 
@@ -110,12 +112,21 @@ pub(super) fn usual_zoom(browser: &cef::Browser, usual: f64) {
 /// Chromium's own bar for finding words on a page, for pages that have no field of Nagi's.
 pub(super) fn open_find(w: &Webview) -> Result<()> {
     w.set_focus()?;
-    view::run(w, |browser| {
-        if let Some(host) = browser.host() {
-            let find = unsafe { sys::cef_id_for_command_id_name(c"IDC_FIND".as_ptr()) };
-            host.execute_chrome_command(find, WindowOpenDisposition::CURRENT_TAB);
-        }
-    })
+    view::run(w, |browser| chrome_does(browser, c"IDC_FIND"))
+}
+
+/// Something Chrome itself offers for a page, by its own name for it.
+fn chrome_does(browser: &cef::Browser, command: &std::ffi::CStr) {
+    if let Some(host) = browser.host() {
+        let command = unsafe { sys::cef_id_for_command_id_name(command.as_ptr()) };
+        host.execute_chrome_command(command, WindowOpenDisposition::CURRENT_TAB);
+    }
+}
+
+/// Whether Chromium says when the page loads and paints.
+fn lifecycle(browser: &cef::Browser, on: bool) {
+    let what = json!({ "enabled": on });
+    view::tell(browser, "", "Page.setLifecycleEventsEnabled", what);
 }
 
 pub(super) fn zoom(browser: &cef::Browser, factor: f64) {
@@ -136,10 +147,26 @@ pub(super) fn set_memory_low_view(w: &Webview, low: bool) -> Result<()> {
     })
 }
 
+/// Opens one of the browser's own windows about a page.
+pub(super) fn tool(w: &Webview, tool: trail::Tool) -> Result<()> {
+    let command = match tool {
+        trail::Tool::Print => c"IDC_PRINT",
+        trail::Tool::Save => c"IDC_SAVE_PAGE",
+        trail::Tool::Inspect => c"IDC_DEV_TOOLS",
+    };
+    view::run(w, |browser| chrome_does(browser, command))
+}
+
 pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
+    picture(w, "png")
+}
+pub(super) fn keepsake(w: &Webview) -> Result<Option<String>> {
+    picture(w, "jpeg")
+}
+fn picture(w: &Webview, kind: &'static str) -> Result<Option<String>> {
     let (tx, rx) = mpsc::channel();
     view::run(w, move |browser| {
-        view::picture(browser, "png", move |picture| {
+        view::picture(browser, kind, move |picture| {
             let _ = tx.send(picture);
         });
     })?;
@@ -332,6 +359,8 @@ impl Page {
         self.update(|p| {
             p.loading = false;
             p.error = None;
+            // One without anything to see, or a PDF, never says that it has painted.
+            p.drawn = true;
             scroll = std::mem::take(&mut p.restore);
             p.returning = (scroll > 0.).then(|| Instant::now() + RETURNING);
         });
@@ -347,6 +376,14 @@ impl PageClient for Page {
     fn created(&self, browser: &cef::Browser) {
         let (app, id, instance) = (self.app.clone(), self.id.clone(), self.instance);
         frames::follow(browser, move |browser, session, event, params| {
+            if event == "Page.lifecycleEvent" {
+                // Said once. The empty page that every view opens with has nothing to paint.
+                if session.is_empty() && params["name"] == "firstPaint" {
+                    update_instance(&app, &id, instance, |p| p.drawn = true);
+                    lifecycle(browser, false);
+                }
+                return;
+            }
             if event != "Runtime.bindingCalled" {
                 return sound::heard(browser, session, event, params);
             }
@@ -356,6 +393,7 @@ impl PageClient for Page {
                 heard_scroll(&app, &id, instance, params);
             }
         });
+        lifecycle(browser, true);
         settle_profile(browser, &self.app);
         let (app, id) = (self.app.clone(), self.id.clone());
         sound::watch(&self.app, browser, move |audible| {
@@ -465,7 +503,10 @@ impl PageClient for Page {
         if self.is_current() {
             if let Ok(url) = web_url(&asked.url) {
                 let page = Some(asked.page.clone());
-                asks_for_window(&self.app, &self.id, url, page, asked.user_gesture);
+                let (user, behind) = (asked.user_gesture, asked.behind);
+                asks_for_window(&self.app, &self.id, url, page, user, behind);
+            } else {
+                self.outside(asked);
             }
         }
         true
@@ -482,6 +523,21 @@ impl PageClient for Page {
             p.loading = false;
             p.error = Some(crashed());
         });
+    }
+    fn hangs(&self) {
+        if self.is_current() {
+            let tab = json!({ "tabId": self.id });
+            tell_about(&self.app, &self.id, "browser:hangs", tab);
+        }
+    }
+    fn outside(&self, asked: &PagePopup) {
+        if self.is_current() {
+            let (link, from) = (asked.url.clone(), &asked.page);
+            outside::asked(&self.app, &self.id, link, from, asked.user_gesture);
+        }
+    }
+    fn trusts(&self, code: i32, url: &str) -> bool {
+        code != REVOKED && trust::went_on(url)
     }
     fn wants_to_close(&self) {
         if self.is_current() {
@@ -548,7 +604,7 @@ impl Clicked for Page {
     }
     fn open(&self, url: String) {
         if let Ok(url) = web_url(&url) {
-            asks_for_window(&self.app, &self.id, url, None, true);
+            asks_for_window(&self.app, &self.id, url, None, true, true);
         }
     }
 }

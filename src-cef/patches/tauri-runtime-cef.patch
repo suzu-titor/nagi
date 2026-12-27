@@ -135,16 +135,18 @@
          && let Some(initial_url) = &self.initial_url
        {
          check_and_reload_if_blank(browser.clone(), initial_url.clone());
-@@ -121,7 +127,7 @@
+@@ -120,8 +126,8 @@
+       popup_id: std::os::raw::c_int,
        target_url: Option<&CefString>,
        _target_frame_name: Option<&CefString>,
-       _target_disposition: WindowOpenDisposition,
+-      _target_disposition: WindowOpenDisposition,
 -      _user_gesture: std::os::raw::c_int,
++      target_disposition: WindowOpenDisposition,
 +      user_gesture: std::os::raw::c_int,
        popup_features: Option<&PopupFeatures>,
        window_info: Option<&mut WindowInfo>,
        client: Option<&mut Option<Client>>,
-@@ -135,6 +141,16 @@
+@@ -135,6 +141,21 @@
          window_info.external_begin_frame_enabled = 0;
        }
        let url_str = target_url.map(ToString::to_string).unwrap_or_default();
@@ -153,7 +155,12 @@
 +          .and_then(|browser| browser.main_frame())
 +          .map(|frame| CefString::from(&frame.url()).to_string())
 +          .unwrap_or_default();
-+        let popup = crate::PagePopup { url: url_str.clone(), page, user_gesture: user_gesture != 0 };
++        let popup = crate::PagePopup {
++          url: url_str.clone(),
++          page,
++          user_gesture: user_gesture != 0,
++          behind: target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB,
++        };
 +        if client.popup(&popup) {
 +          return 1;
 +        }
@@ -161,7 +168,7 @@
        let response = if let Some(handler) = &self.new_window_handler {
          let Ok(url) = url::Url::parse(&url_str) else { return 1; };
          // window.open features are CSS pixels, which map to logical units.
-@@ -214,6 +230,14 @@
+@@ -214,6 +235,14 @@
      /// nothing to destroy and no top-level window the default could close: CEF
      /// completes the close itself.
      fn do_close(&self, browser: Option<&mut Browser>) -> std::os::raw::c_int {
@@ -176,7 +183,7 @@
        if browser.as_ref().is_none_or(|browser| browser.is_popup() != 0) {
          return 0;
        }
-@@ -238,6 +262,10 @@
+@@ -238,6 +267,10 @@
  
      fn on_before_close(&self, browser: Option<&mut Browser>) {
        let Some(browser) = browser else { return; };
@@ -437,7 +444,24 @@
    }
  
    impl RequestHandler {
-@@ -194,6 +195,33 @@
+@@ -174,8 +175,15 @@
+       cert_error: Errorcode,
+       request_url: Option<&CefString>,
+       _ssl_info: Option<&mut Sslinfo>,
+-      _callback: Option<&mut Callback>,
++      callback: Option<&mut Callback>,
+     ) -> ::std::os::raw::c_int {
++      if let (Some(client), Some(callback)) = (&self.page_client, callback) {
++        let url = request_url.map(ToString::to_string).unwrap_or_default();
++        if client.trusts(cert_error.get_raw() as i32, &url) {
++          callback.cont();
++          return 1;
++        }
++      }
+       match self.certificate_errors {
+         crate::CertificateErrorPolicy::ChromeInterstitial => 0,
+         crate::CertificateErrorPolicy::Cancel => {
+@@ -194,6 +202,34 @@
          }
        }
      }
@@ -448,7 +472,7 @@
 +      browser: Option<&mut Browser>,
 +      _frame: Option<&mut Frame>,
 +      target_url: Option<&CefString>,
-+      _target_disposition: WindowOpenDisposition,
++      target_disposition: WindowOpenDisposition,
 +      user_gesture: ::std::os::raw::c_int,
 +    ) -> ::std::os::raw::c_int {
 +      let Some(client) = &self.page_client else {
@@ -463,6 +487,7 @@
 +          url: url.to_string(),
 +          page,
 +          user_gesture: user_gesture != 0,
++          behind: target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB,
 +        });
 +      }
 +      1
@@ -471,7 +496,7 @@
      fn on_render_process_terminated(
        &self,
        browser: Option<&mut Browser>,
-@@ -201,6 +229,9 @@
+@@ -201,6 +237,9 @@
        error_code: ::std::os::raw::c_int,
        error_string: Option<&CefString>,
      ) {
@@ -481,20 +506,53 @@
        let mut frame = browser.as_ref().and_then(|browser| browser.main_frame());
        crate::frame::emit_frame_event(&self.frame_event_handler, browser, frame.as_mut(), crate::FrameEventKind::RendererTerminated);
        if let Some(handler) = &self.web_content_process_terminate_handler {
-@@ -239,6 +270,12 @@
+@@ -212,12 +251,24 @@
+       }
+     }
+ 
++    fn on_render_process_unresponsive(
++      &self,
++      _browser: Option<&mut Browser>,
++      _callback: Option<&mut UnresponsiveProcessCallback>,
++    ) -> ::std::os::raw::c_int {
++      let Some(client) = &self.page_client else {
++        return 0;
++      };
++      client.hangs();
++      1
++    }
++
+     fn on_before_browse(
+       &self,
+       browser: Option<&mut Browser>,
+       frame: Option<&mut Frame>,
+       request: Option<&mut Request>,
+-      _user_gesture: ::std::os::raw::c_int,
++      user_gesture: ::std::os::raw::c_int,
+       _is_redirect: ::std::os::raw::c_int,
+     ) -> ::std::os::raw::c_int {
+       let _ = (&self.context, self.window_id, self.webview_id);
+@@ -239,6 +290,19 @@
          return 0;
        };
  
 +      // An untrusted page may not hand an address to another program, from any frame.
 +      let page_client = crate::page_client::untrusted(&self.page_client);
-+      if page_client.is_some_and(|client| !client.may_open(&url)) {
++      if let Some(client) = page_client.filter(|client| !client.may_open(&url)) {
++        let page = browser.and_then(|browser| browser.main_frame());
++        client.outside(&crate::PagePopup {
++          url: url_str,
++          page: page.map(|frame| CefString::from(&frame.url()).to_string()).unwrap_or_default(),
++          user_gesture: user_gesture != 0,
++          behind: false,
++        });
 +        return 1;
 +      }
 +
        // Preserve the portable main-frame policy. Native observers receive only
        // admitted navigations, so a denied navigation cannot strand their barrier.
        if frame.is_main() != 0
-@@ -246,6 +283,13 @@
+@@ -246,6 +310,13 @@
        {
          return 1;
        }
@@ -508,7 +566,7 @@
        crate::frame::emit_frame_event(
          &self.frame_event_handler,
          browser,
-@@ -265,6 +309,12 @@
+@@ -265,6 +336,12 @@
        _request_initiator: Option<&CefString>,
        _disable_default_handling: Option<&mut ::std::os::raw::c_int>,
      ) -> Option<ResourceRequestHandler> {
@@ -521,7 +579,7 @@
        // The handler only intercepts the drag-drop bridge requests; when the
        // bridge is disabled it would pass every request straight through, so skip
        // building (and cloning the context + state into) a handler that CEF calls
-@@ -286,6 +336,120 @@
+@@ -286,6 +363,120 @@
      }
    }
  }
@@ -660,7 +718,7 @@
  #[cfg(target_os = "macos")]
 --- a/src/page_client.rs
 +++ b/src/page_client.rs
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,158 @@
 +// SPDX-License-Identifier: Apache-2.0
 +// SPDX-License-Identifier: MIT
 +
@@ -713,6 +771,14 @@
 +  }
 +  fn focused(&self) {}
 +  fn crashed(&self) {}
++  /// The page answers nothing any more, though it may again.
++  fn hangs(&self) {}
++  /// A page wants an address that `may_open` refuses. It gets nowhere, whatever is done here.
++  fn outside(&self, _asked: &PagePopup) {}
++  /// Whether to go on to an address whose certificate failed with this error.
++  fn trusts(&self, _code: i32, _url: &str) -> bool {
++    false
++  }
 +  /// The page closes itself. The webview stays until the application closes it.
 +  fn wants_to_close(&self) {}
 +  /// The main frame is about to load this address.
@@ -751,6 +817,8 @@
 +  /// The address of the page that asks.
 +  pub page: String,
 +  pub user_gesture: bool,
++  /// It is to open behind the page, as after a click with Ctrl or the middle button.
++  pub behind: bool,
 +}
 +
 +/// Something a page wants to load.

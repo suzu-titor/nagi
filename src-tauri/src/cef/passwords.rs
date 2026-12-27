@@ -1,6 +1,6 @@
 //! What Chromium is told about passwords. Its own store keeps them, and a password manager is
 //! taken from its folder by Chrome's page for extensions, which is the only way that lasts.
-use super::{Keeper, Passwords, MANAGERS};
+use super::{sheet::Sheet, Keeper, Passwords, MANAGERS};
 use crate::{
     cef::{
         chrome::{self, Room},
@@ -12,11 +12,15 @@ use crate::{
 use serde_json::Value;
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        Arc, Mutex, PoisonError,
+    },
     time::Duration,
 };
-use tauri::{AppHandle, Manager, Url, WebviewWindow};
-use tauri_runtime_cef::{cef::Browser, PageClient, WebviewWindowBuilderCefExt};
+use tauri::{AppHandle, Manager, Webview};
+use tauri_runtime_cef::{cef::*, PageClient, RuntimeStyle, WebviewBuilderCefExt};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -81,9 +85,15 @@ fn is_on(here: &Value, id: &str) -> Option<bool> {
     Some(on)
 }
 
+/// How often a manager that is not ready is asked again, and how long each time is waited.
+const TRIES: u32 = 40;
+const PAUSE: i64 = 400;
+
 /// Follows the manager's own page, which Chromium trusts with the extension's rights.
 struct Popup {
-    start: Option<String>,
+    sheet: Arc<Sheet>,
+    tries: AtomicU32,
+    failed: AtomicBool,
 }
 
 impl PageClient for Popup {
@@ -94,25 +104,70 @@ impl PageClient for Popup {
         frames::forget(browser);
     }
     fn popup(&self, _: &tauri_runtime_cef::PagePopup) -> bool {
-        // The window's own handler makes it a tab.
+        // The view's own handler makes it a tab.
         false
     }
+    fn key_down(&self, key: u32) -> bool {
+        let escape = key == u32::from(VK_ESCAPE.0);
+        if escape {
+            self.sheet.escape();
+        }
+        escape
+    }
+    fn load_failed(&self, code: i32, _: &str) {
+        // -3 is a load that something else replaced.
+        self.failed.fetch_or(code != -3, Ordering::Relaxed);
+    }
     fn loading(&self, browser: &Browser, loading: bool, _: bool, _: bool) {
-        if let Some(start) = self.start.as_deref().filter(|_| !loading) {
+        if loading {
+            return;
+        }
+        // Chromium may still be putting the manager in, and blocks its pages until then.
+        let failed = self.failed.swap(false, Ordering::Relaxed);
+        if failed && self.tries.fetch_add(1, Ordering::Relaxed) < TRIES {
+            let mut again = Again::new(browser.clone(), self.sheet.address.to_string());
+            post_delayed_task(ThreadId::UI, Some(&mut again), PAUSE);
+            return;
+        }
+        if let Some(start) = &self.sheet.start {
             view::script(browser, start);
+        }
+        let sheet = self.sheet.clone();
+        // Not from here: showing it waits for this very thread.
+        std::thread::spawn(move || sheet.arrived());
+    }
+}
+
+wrap_task! {
+    struct Again {
+        browser: Browser,
+        address: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if let Some(frame) = self.browser.main_frame() {
+                frame.load_url(Some(&CefString::from(self.address.as_str())));
+            }
         }
     }
 }
 
 pub(super) fn prepare(
-    builder: engine::WindowBuilder<'_>,
-    start: Option<String>,
-) -> engine::WindowBuilder<'_> {
-    builder.page_client(Arc::new(Popup { start }))
+    builder: engine::WebviewBuilder,
+    sheet: &Arc<Sheet>,
+) -> engine::WebviewBuilder {
+    builder
+        .browser_runtime_style(RuntimeStyle::Chrome)
+        .page_client(Arc::new(Popup {
+            sheet: sheet.clone(),
+            tries: AtomicU32::new(0),
+            failed: AtomicBool::new(false),
+        }))
 }
 
 /// Nothing is left to do: it went to its page by itself.
-pub(super) fn begin(_: &WebviewWindow, _: &AppHandle, _: Url, _: Option<String>) -> Result<()> {
+pub(super) fn begin(_: &Webview, _: &Arc<Sheet>) -> Result<()> {
     Ok(())
 }
 

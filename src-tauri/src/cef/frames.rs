@@ -242,6 +242,7 @@ fn wanted(message: &[u8]) -> Option<&str> {
             | "Runtime.executionContextsCleared"
             | "Runtime.bindingCalled"
             | "Target.attachedToTarget"
+            | "Page.lifecycleEvent"
             | "Target.detachedFromTarget"
             | "Media.playerEventsAdded"
             | "WebAudio.contextCreated"

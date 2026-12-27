@@ -130,7 +130,7 @@ part("users", async ({ run, docs, step, ui }) => {
     const add = tray.getByRole("button", { name: "Add Quick note" });
     if (await add.count()) await add.click();
     await tray.getByRole("button", { name: "Done" }).click();
-    await page.getByRole("textbox", { name: "Quick note" }).fill("Bring the ladder");
+    await page.getByRole("textbox", { name: "Note", exact: true }).fill("Bring the ladder");
     await page.getByRole("button", { name: "More", exact: true }).first().click();
     await page.getByRole("menuitem", { name: "Me", exact: true }).click();
     await follow(avery, () => page.getByRole("menuitemradio", { name: "Avery" }).click());
@@ -140,7 +140,7 @@ part("users", async ({ run, docs, step, ui }) => {
       () => change({ kind: "switch", id: "first", stop: false }).catch(() => {}),
       ".gr, .sh",
     );
-    const kept = JSON.stringify(await invoke("newtab_list_read", { kind: "notes" }));
+    const kept = JSON.stringify(await invoke("sticky_list"));
     assert.match(kept, /Bring the ladder/);
   });
 

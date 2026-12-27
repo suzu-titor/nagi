@@ -7,7 +7,7 @@ mod crx;
 #[cfg_attr(feature = "cef", path = "cef/passwords.rs")]
 mod native;
 #[cfg(windows)]
-mod window;
+mod sheet;
 
 use crate::{
     error::{AppError, Result},
@@ -20,7 +20,7 @@ use std::{
     sync::{Mutex, MutexGuard},
     time::Duration,
 };
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, Window};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -300,24 +300,48 @@ pub fn passwords_retry(app: AppHandle) -> PasswordsStatus {
     app.state::<Passwords>().status()
 }
 
-/// Where the button is that was pressed, in pixels from the corner of Nagi's window.
+/// Where the manager's page stands in its sheet, in pixels from the corner of the window.
 #[derive(Debug, Clone, Copy, Deserialize)]
-pub struct Button {
-    right: i32,
-    bottom: i32,
+pub struct Place {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
 }
 
-/// Opens the chosen manager in a small window of its own, as its button would elsewhere. Its
-/// button in the bar also closes it.
+/// Opens the chosen manager's page where the interface has made room for it. Answers with its
+/// name, for its corners.
 #[tauri::command(async)]
-pub fn passwords_open(app: AppHandle, button: Option<Button>) -> Result<()> {
-    let (manager, _) = folder(&app).ok_or_else(|| {
+pub fn passwords_open(window: Window, place: Place) -> Result<String> {
+    let (manager, _) = folder(window.app_handle()).ok_or_else(|| {
         AppError::Unavailable("Your password manager is not here yet. Try again shortly.".into())
     })?;
     #[cfg(windows)]
-    return window::open(&app, manager, button);
+    return sheet::open(&window, manager, place);
     #[cfg(not(windows))]
-    Err(AppError::Unavailable(manager.name.into()))
+    {
+        let _ = place;
+        Err(AppError::Unavailable(manager.name.into()))
+    }
+}
+
+#[tauri::command(async)]
+pub fn passwords_place(app: AppHandle, place: Place) -> Result<()> {
+    #[cfg(windows)]
+    return sheet::place(&app, place);
+    #[cfg(not(windows))]
+    {
+        let _ = (app, place);
+        Ok(())
+    }
+}
+
+#[tauri::command(async)]
+pub fn passwords_close(app: AppHandle) {
+    #[cfg(windows)]
+    sheet::close(&app);
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 /// Forgets every password Nagi saved. Those of a manager are not Nagi's to forget.

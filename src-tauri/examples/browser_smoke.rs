@@ -157,7 +157,7 @@ fn run(
         let id = t.id;
         let label = format!("tab-{id}");
         put(&format!("{origin}_lazy"), app.get_webview(&label).is_none());
-        browser_show(app.clone(), window.clone(), id.clone(), bounds)?;
+        browser_show(app.clone(), window.clone(), id.clone(), bounds, None)?;
         let w = app.get_webview(&label).unwrap();
         let loaded = wait(
             &w,
@@ -236,7 +236,7 @@ fn run(
         put(
             &format!("{origin}_hidden"),
             wait(&w, "document.hidden")
-                && browser_show(app.clone(), window.clone(), id.clone(), bounds).is_err(),
+                && browser_show(app.clone(), window.clone(), id.clone(), bounds, None).is_err(),
         );
         workspace_touch(
             app.clone(),
@@ -246,7 +246,7 @@ fn run(
             workspace.id.clone(),
             None,
         )?;
-        browser_show(app.clone(), window.clone(), id.clone(), bounds)?;
+        browser_show(app.clone(), window.clone(), id.clone(), bounds, None)?;
         put(&format!("{origin}_restored"), wait(&w, "!document.hidden"));
         let has_favicon = (0..50).any(|_| {
             if events
@@ -279,7 +279,7 @@ fn run(
         tab_close(app.clone(), store.clone(), id.clone())?;
         put(
             &format!("{origin}_closed"),
-            browser_show(app.clone(), window.clone(), id.clone(), bounds).is_err(),
+            browser_show(app.clone(), window.clone(), id.clone(), bounds, None).is_err(),
         );
         put(
             &format!("{origin}_reopened"),
@@ -307,7 +307,7 @@ fn run(
     )?;
     let did = discard_tab.id;
     let dlabel = format!("tab-{did}");
-    browser_show(app.clone(), window.clone(), did.clone(), bounds)?;
+    browser_show(app.clone(), window.clone(), did.clone(), bounds, None)?;
     let dw = app.get_webview(&dlabel).unwrap();
     let tall_loaded = wait(
         &dw,
@@ -330,7 +330,7 @@ fn run(
             false
         });
     put("discarded", discarded);
-    browser_show(app.clone(), window.clone(), did.clone(), bounds)?;
+    browser_show(app.clone(), window.clone(), did.clone(), bounds, None)?;
     let dw2 = app.get_webview(&dlabel).unwrap();
     let restored = wait(
         &dw2,
