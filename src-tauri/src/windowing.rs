@@ -303,6 +303,7 @@ fn parts(mode: Mode) -> (&'static [&'static str], &'static str) {
                 "activeFile",
                 "previewUrl",
                 "drafts",
+                "aside",
                 "buildTool",
             ],
             "build",

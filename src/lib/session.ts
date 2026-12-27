@@ -1,4 +1,5 @@
 import type {
+  AsideMessage,
   BuildTool,
   Layout,
   PanelState,
@@ -70,6 +71,7 @@ export function defaultSession(): SessionState {
     activeFile: null,
     previewUrl: null,
     drafts: {},
+    aside: [],
     buildTool: null,
     youTime: null,
     panels: structuredClone(panels),
@@ -129,6 +131,18 @@ function normalizeResearch(saved: Partial<ResearchPlace> | null | undefined): Re
   return { id, view, sourceId, beside, list };
 }
 
+/** As many messages can be put aside. */
+export const MAX_ASIDE = 100;
+
+const normalizeAside = (saved: unknown): AsideMessage[] =>
+  (Array.isArray(saved) ? (saved as Partial<AsideMessage>[]) : [])
+    .filter(
+      (m): m is AsideMessage =>
+        typeof m?.id === "string" && typeof m.text === "string" && Array.isArray(m.attachments),
+    )
+    .slice(0, MAX_ASIDE)
+    .map((m) => ({ ...m, at: typeof m.at === "number" ? m.at : 0 }));
+
 /** Restores saved state, repairing anything missing or out of range. */
 export function normalizeSession(saved: Partial<SessionState> | null): SessionState {
   const base = defaultSession();
@@ -139,6 +153,7 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
     // Fields from earlier versions are dropped here.
     ...Object.fromEntries(known.filter((k) => k in saved).map((k) => [k, saved[k]])),
     drafts: saved.drafts ?? {},
+    aside: normalizeAside(saved.aside),
     openFiles: saved.openFiles ?? [],
     panels: base.panels,
     research: normalizeResearch(saved.research),
@@ -175,7 +190,7 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
 const OWN: Record<Layout, (keyof SessionState)[]> = {
   browse: ["activeTabId", "splitTabId"],
   research: ["research", "openNotebookId", "openNoteId", "notebookFull"],
-  build: ["openFiles", "activeFile", "previewUrl", "drafts", "buildTool"],
+  build: ["openFiles", "activeFile", "previewUrl", "drafts", "aside", "buildTool"],
 };
 /** What a session keeps for one mode, over what another says about the rest. */
 export function partOf(

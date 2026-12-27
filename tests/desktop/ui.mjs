@@ -55,9 +55,23 @@ export function screen(run) {
     add: () => button("Add to this message", composer()),
     menu: (name) => page().getByRole("menuitem", { name, exact: true }),
 
+    /** Chooses Ask or Build. The box of Build builds unless it is told to only ask. */
+    async mode(name) {
+      await composer().waitFor();
+      if (await composer().locator(".bc-box").count()) {
+        if (await box(name).count()) return;
+        if (name === "Build")
+          return composer()
+            .getByRole("button", { name: /^Only asks/ })
+            .click();
+        await self.add().click();
+        return page().getByRole("menuitemradio", { name: "Only ask, change nothing" }).click();
+      }
+      await modeChoice(name).click();
+    },
     /** Chooses Ask or Build, writes and sends. */
     async say(text, mode = "Ask") {
-      await modeChoice(mode).click();
+      await self.mode(mode);
       await box(mode).fill(text);
       sent = text.trim();
       await self.send().click();
@@ -81,9 +95,15 @@ export function screen(run) {
     async railShow(what) {
       await self
         .rail()
-        .getByRole("button", { name: /^Show: / })
+        .getByRole("button", { name: /^Projects/ })
         .click();
-      await page().getByRole("menuitemradio", { name: what, exact: true }).click();
+      const sheet = page().getByRole("dialog", { name: "Filter projects and conversations" });
+      await sheet
+        .getByRole("group", { name: "Show" })
+        .getByRole("button", { name: what, exact: true })
+        .click();
+      await page().keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
     },
     /** Something from the menu of the conversation beside a page. */
     async talkDo(what, then) {

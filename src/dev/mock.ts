@@ -41,6 +41,7 @@ import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
 import { buildP1Handlers } from "./mock-build-p1";
+import { buildP2Handlers } from "./mock-build-p2";
 import { buildP3Handlers } from "./mock-build-p3";
 import { buildP6Handlers } from "./mock-build-p6";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
@@ -283,6 +284,7 @@ const handlers: Handlers = {
   ...handoffHandlers(),
   ...researchHandlers(known, books),
   ...p1Threads,
+  ...buildP2Handlers(p1Threads),
   ...p3.handlers,
   ...buildP6Handlers,
   ...pages.handlers,

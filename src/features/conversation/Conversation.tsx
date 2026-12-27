@@ -1,10 +1,17 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
-import { workspace } from "../../lib/app-state";
-import type { AskedChoices, MessageQueue } from "../../lib/commands/build";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js";
+import { session, workspace } from "../../lib/app-state";
+import type { AskedChoices } from "../../lib/commands/build";
 import type { Handoff } from "../../lib/commands/handoffs";
 import type { AgentRun, PageSource } from "../../lib/contracts";
-import { call, on as listen } from "../../lib/ipc";
-import { Button, showToast } from "../../ui";
 import { openFile } from "../build/editor-state";
 import { showRunDiff } from "../build/review-state";
 import { HandoffCard } from "../handoff/HandoffCard";
@@ -12,15 +19,25 @@ import { from as handedFrom } from "../handoff/state";
 import { bindShortcuts } from "../shell/shortcuts";
 import { openTool } from "../shell/view";
 import { Activity } from "./Activity";
+import { BuildStart } from "./BuildStart";
 import { Composer } from "./Composer";
 import { FindInThread } from "./FindInThread";
 import { HelperList } from "./Helpers";
 import { Permissions } from "./Permissions";
 import { shell } from "./page";
 import { QuestionDrawer } from "./QuestionDrawer";
+import { Queue } from "./Queue";
 import { RunView } from "./RunView";
 import { useSeen } from "./seen";
-import { conversation, draft, focusComposer, runById, runs, threadId } from "./state";
+import {
+  answerChoices,
+  conversation,
+  draft,
+  focusComposer,
+  runById,
+  runs,
+  threadId,
+} from "./state";
 import { TurnMarks } from "./TurnMarks";
 import { isActive } from "./turn";
 import { STATE } from "./words";
@@ -73,7 +90,8 @@ function relativeToProject(raw: string): string {
 export function Conversation(props: ConversationProps) {
   let root!: HTMLElement;
   let scroller!: HTMLElement;
-  const isBuild = () => props.build ?? conversation.mode === "build";
+  /** A conversation stays in the place it was drawn for. */
+  const inBuild = untrack(() => session.layout) === "build";
   const [behind, setBehind] = createSignal(false);
   const [finding, setFinding] = createSignal(false);
   const [currentIndex, setCurrentIndex] = createSignal(0);
@@ -81,7 +99,7 @@ export function Conversation(props: ConversationProps) {
   // Sliding window for long Build conversations (300+ turns / 5,000+ steps).
   const heights = new Map<string, number>();
   const [windowStart, setWindowStart] = createSignal(0);
-  const windowed = () => isBuild() && runs().length > WINDOW_THRESHOLD;
+  const windowed = () => inBuild && runs().length > WINDOW_THRESHOLD;
   const startIdx = () =>
     windowed() ? Math.max(0, Math.min(windowStart(), runs().length - WINDOW_SIZE)) : 0;
   const endIdx = () =>
@@ -114,7 +132,7 @@ export function Conversation(props: ConversationProps) {
     on(
       () => [threadId(), runs().length] as const,
       ([, len]) => {
-        if (len > WINDOW_THRESHOLD && isBuild()) {
+        if (len > WINDOW_THRESHOLD && inBuild) {
           if (following || startIdx() + WINDOW_SIZE > len) {
             setWindowStart(Math.max(0, len - WINDOW_SIZE));
           }
@@ -133,41 +151,9 @@ export function Conversation(props: ConversationProps) {
     }),
   );
 
-  // Queued messages waiting at the end of the thread (P2's Queue.tsx can replace this slot).
-  const [queue, setQueue] = createSignal<MessageQueue>({ held: false, messages: [] });
-  const loadQueue = (id: string | null) => {
-    if (!id || !isBuild()) {
-      setQueue({ held: false, messages: [] });
-      return;
-    }
-    void call("queue_list", { threadId: id })
-      .then((res) => {
-        if (threadId() === id && res) setQueue(res);
-      })
-      .catch(() => {
-        if (threadId() === id) setQueue({ held: false, messages: [] });
-      });
-  };
-  createEffect(() => loadQueue(threadId()));
-  createEffect(() => {
-    if (!isBuild()) return;
-    let alive = true;
-    let stop: (() => void) | undefined;
-    void listen("queue:changed", (e) => {
-      if (alive && e.threadId === threadId()) loadQueue(e.threadId);
-    }).then((unsub) => {
-      if (alive) stop = unsub;
-      else unsub();
-    });
-    onCleanup(() => {
-      alive = false;
-      stop?.();
-    });
-  });
-
   // Ctrl+F opens Find in thread inside Build when no web page owns the shortcut.
   createEffect(() => {
-    if (!isBuild() || props.pageId) return;
+    if (!inBuild || props.pageId) return;
     const stop = bindShortcuts({
       find: () => {
         if (!root?.isConnected || root.closest("[hidden]")) return false;
@@ -195,6 +181,15 @@ export function Conversation(props: ConversationProps) {
     }
     return null;
   });
+
+  /** Words typed while one question waits are the answer to it. */
+  const answerInWords = async (text: string) => {
+    const waiting = waitingChoices();
+    const [question, ...more] = waiting?.asked.questions ?? [];
+    if (!waiting || !question || more.length > 0) return false;
+    await answerChoices(waiting.runId, waiting.asked.requestId, { [question.id]: [text] });
+    return true;
+  };
 
   const helpers = () => conversation.open?.helpers ?? [];
   const byHand = () => helpers().filter((h) => h.thread.parentRunId === null);
@@ -343,40 +338,23 @@ export function Conversation(props: ConversationProps) {
   });
   const empty = () => runs().length === 0 && helpers().length === 0 && handed().length === 0;
 
-  const sendQueuedNow = async (id: string) => {
-    try {
-      setQueue(await call("queue_send_now", { id }));
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Couldn't send that message now.", {
-        error: true,
-      });
-    }
-  };
-  const removeQueued = async (id: string) => {
-    try {
-      setQueue(await call("queue_remove", { id }));
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Couldn't remove that message.", { error: true });
-    }
-  };
-
   return (
     <section
       ref={root}
       class="cv"
-      data-build={isBuild() ? "" : undefined}
+      data-build={inBuild ? "" : undefined}
       data-compact={props.compact ? "" : undefined}
       data-empty={empty() ? "" : undefined}
       aria-label="Conversation"
       onKeyDown={(e) => {
-        if (isBuild() && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f") {
+        if (inBuild && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f") {
           e.preventDefault();
           e.stopPropagation();
           setFinding(true);
         }
       }}
     >
-      <Show when={isBuild() && finding()}>
+      <Show when={inBuild && finding()}>
         <FindInThread
           runs={runs}
           scroller={() => scroller}
@@ -387,7 +365,7 @@ export function Conversation(props: ConversationProps) {
           }}
         />
       </Show>
-      <Show when={isBuild() && runs().length >= 2}>
+      <Show when={inBuild && runs().length >= 2}>
         <TurnMarks runs={runs} currentIndex={currentIndex} onJump={jumpToRun} />
       </Show>
       <section
@@ -405,18 +383,20 @@ export function Conversation(props: ConversationProps) {
           const left = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
           following = Math.abs(scroller.scrollTop - placed) < 2 || (!answer() && left < NEAR_END);
           if (following || left < NEAR_END) setBehind(false);
-          if (isBuild()) syncWindowOnScroll();
+          if (inBuild) syncWindowOnScroll();
         }}
       >
         <div class="cv-column" ref={(el) => watcher.observe(el)}>
           <Show when={empty()}>
-            <h2 class="cv-empty">
-              {draft().mode === "build"
-                ? "What should change?"
-                : props.pageId
-                  ? "What do you want to know?"
-                  : "What are you working on?"}
-            </h2>
+            <Show when={!inBuild} fallback={<BuildStart />}>
+              <h2 class="cv-empty">
+                {draft().mode === "build"
+                  ? "What should change?"
+                  : props.pageId
+                    ? "What do you want to know?"
+                    : "What are you working on?"}
+              </h2>
+            </Show>
           </Show>
           <Show when={startIdx() === 0 && conversation.open?.broughtFrom}>
             {(from) => (
@@ -446,9 +426,9 @@ export function Conversation(props: ConversationProps) {
                     nameOf={nameOf}
                     surface={props}
                     last={runs().at(-1)?.id === run.id}
-                    build={isBuild()}
-                    onOpenFile={isBuild() ? openBuildFile : undefined}
-                    onOpenDiff={isBuild() ? openBuildDiff : undefined}
+                    build={inBuild}
+                    onOpenFile={inBuild ? openBuildFile : undefined}
+                    onOpenDiff={inBuild ? openBuildDiff : undefined}
                   />
                   <Show when={lastCopied() === run.id}>
                     <CopiedFrom />
@@ -461,41 +441,19 @@ export function Conversation(props: ConversationProps) {
           <Show when={bottomPad() > 0}>
             <div class="wk-spacer" style={{ height: `${bottomPad()}px` }} aria-hidden="true" />
           </Show>
-          {/* Slot after the last turn for queued messages (P2's Queue.tsx mounts here). */}
-          <Show when={isBuild() && queue().messages.length > 0}>
-            <section class="wk-queue" data-queue-slot aria-label="Queued messages">
-              <div class="wk-queue-head">
-                <span>
-                  Queued ({queue().messages.length})<Show when={queue().held}> · Paused</Show>
-                </span>
-              </div>
-              <ul class="wk-queue-list">
-                <For each={queue().messages}>
-                  {(m) => (
-                    <li class="wk-queue-item">
-                      <span class="wk-queue-text">{m.text}</span>
-                      <Button kind="quiet" onClick={() => void sendQueuedNow(m.id)}>
-                        Send now
-                      </Button>
-                      <Button kind="quiet" onClick={() => void removeQueued(m.id)}>
-                        Remove
-                      </Button>
-                    </li>
-                  )}
-                </For>
-              </ul>
-            </section>
-          </Show>
           <Show when={byHand().length > 0}>
             <HelperList
               title="Helpers you started"
               helpers={byHand()}
               nameOf={nameOf}
               surface={props}
-              build={isBuild()}
-              onOpenFile={isBuild() ? openBuildFile : undefined}
-              onOpenDiff={isBuild() ? openBuildDiff : undefined}
+              build={inBuild}
+              onOpenFile={inBuild ? openBuildFile : undefined}
+              onOpenDiff={inBuild ? openBuildDiff : undefined}
             />
+          </Show>
+          <Show when={inBuild}>
+            <Queue />
           </Show>
         </div>
       </section>
@@ -520,11 +478,14 @@ export function Conversation(props: ConversationProps) {
       </div>
       <div class="cv-foot">
         <Activity />
-        <Permissions helpersOnly={isBuild()} />
-        <Show when={isBuild() ? waitingChoices() : null}>
-          {(w) => <QuestionDrawer runId={w().runId} asked={w().asked} />}
-        </Show>
+        <Permissions helpersOnly={inBuild} />
         <Composer
+          drawer={
+            <Show when={waitingChoices()}>
+              {(w) => <QuestionDrawer runId={w().runId} asked={w().asked} />}
+            </Show>
+          }
+          takesWords={answerInWords}
           compact={props.compact}
           pageId={props.pageId}
           onOpenUrl={props.onOpenUrl}
