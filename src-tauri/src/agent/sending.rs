@@ -22,8 +22,15 @@ const MAX_REPLY: usize = 6_000;
 
 /// Everything the person added to these attachments. Fails if one of them is gone.
 pub(super) fn added(store: &Store, context: &[ContextAttachment]) -> Result<Vec<Kept>> {
-    let ids = context.iter().filter_map(ContextAttachment::upload);
-    ids.map(|id| uploads::find(store, id)).collect()
+    let mut all = Vec::new();
+    for item in context {
+        if let Some(id) = item.upload() {
+            all.push(uploads::find(store, id)?);
+        }
+        // Without its picture, a part of a page is still described in words.
+        all.extend(item.cutting().and_then(|id| uploads::find(store, id).ok()));
+    }
+    Ok(all)
 }
 
 fn context_of(store: &Store, run: &str) -> Vec<ContextAttachment> {
@@ -42,7 +49,10 @@ pub(super) fn added_before(store: &Store, earlier: &[String]) -> Vec<Kept> {
     let mut found: Vec<Kept> = Vec::new();
     for run in earlier {
         for item in context_of(store, run) {
-            let kept = item.upload().and_then(|id| uploads::find(store, id).ok());
+            let kept = item
+                .upload()
+                .or(item.cutting())
+                .and_then(|id| uploads::find(store, id).ok());
             found.extend(kept.filter(|k| found.iter().all(|f| f.id != k.id)));
         }
     }

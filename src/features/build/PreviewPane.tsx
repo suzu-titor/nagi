@@ -1,6 +1,7 @@
 import { type Component, createEffect, on, Show } from "solid-js";
 import { previewTabId, session } from "../../lib/app-state";
 import { Button } from "../../ui";
+import { PickBar, PickButton } from "../annotate";
 import {
   command,
   error,
@@ -44,6 +45,7 @@ export function PreviewPane(props: { browser: Component<{ tabId: string }> }) {
           }
         >
           <span class="build-branch">{session.previewUrl}</span>
+          <PickButton tabId={previewTabId()} />
           <Button kind="quiet" data-size="small" onClick={reloadPreview}>
             Reload
           </Button>
@@ -61,6 +63,9 @@ export function PreviewPane(props: { browser: Component<{ tabId: string }> }) {
             Show the project instead
           </button>
         </p>
+      </Show>
+      <Show when={previewTabId()} keyed>
+        {(id) => <PickBar tabId={id} />}
       </Show>
       <Show when={error()}>
         <p role="alert" class="build-notice">

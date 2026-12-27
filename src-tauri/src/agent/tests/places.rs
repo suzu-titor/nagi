@@ -23,6 +23,7 @@ fn handoffs_and_helpers_default_to_a_copy() {
         styles: String::new(),
         text: String::new(),
         image: None,
+        note: None,
     };
     // What comes from outside the project starts in a copy. The person's own server does not.
     for (url, copy) in [

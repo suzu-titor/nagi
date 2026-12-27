@@ -41,9 +41,10 @@ export function stepAside(): () => void {
 
 /**
  * Cuts an opening out of every native page, so that something small can lie over them while
- * they go on. Null closes it again. The sticky note has an opening of its own beside this one.
+ * they go on. Null closes it again. The sticky note and the note on a part of a page have openings of
+ * their own beside this one.
  */
-export async function cutPages(hole: Hole | null, of?: "note"): Promise<void> {
+export async function cutPages(hole: Hole | null, of?: "note" | "pick"): Promise<void> {
   await call("frame_hole", of ? { hole, of } : { hole }).catch(() => {});
 }
 

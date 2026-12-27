@@ -507,6 +507,8 @@ pub enum HoleFor {
     #[default]
     Sheet,
     Note,
+    /// The note about a part of the page, beside that part.
+    Pick,
 }
 
 impl Holes {

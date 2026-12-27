@@ -45,7 +45,7 @@ function Browser(props: { tabId: string }) {
   return (
     <>
       <FindBar tabId={props.tabId} />
-      <div class="mk-page">
+      <div class="mk-page" data-page-id={props.tabId}>
         <article>
           <h1>{title()}</h1>
           <For each={lines()}>

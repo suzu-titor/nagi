@@ -61,7 +61,11 @@ const frame = () =>
  * Moves the opening in the pages and the note in it together: first the page makes room, then the
  * note goes there. Of several places asked for meanwhile only the last one counts.
  */
-export function createFollower(show: (box: Box) => void, radius: () => number) {
+export function createFollower(
+  show: (box: Box) => void,
+  radius: () => number,
+  of: "note" | "pick" = "note",
+) {
   let next: Box | null = null;
   let busy = false;
   let gone = false;
@@ -71,7 +75,7 @@ export function createFollower(show: (box: Box) => void, radius: () => number) {
     while (next && !gone) {
       const box = next;
       next = null;
-      await cutPages({ ...box, radius: radius(), scale: devicePixelRatio }, "note");
+      await cutPages({ ...box, radius: radius(), scale: devicePixelRatio }, of);
       if (gone) break;
       show(box);
       if (next) await frame();
@@ -87,7 +91,7 @@ export function createFollower(show: (box: Box) => void, radius: () => number) {
     end() {
       gone = true;
       next = null;
-      void cutPages(null, "note");
+      void cutPages(null, of);
     },
   };
 }

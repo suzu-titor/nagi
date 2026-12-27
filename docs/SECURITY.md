@@ -45,6 +45,13 @@ agent. This page says what keeps them apart, and what does not.
   will be sent when it matters. It removes credentials and known secret parameters from the address,
   and wraps attached text in `NAGI_UNTRUSTED_REFERENCE` fences. Reading a page
   does not send it anywhere.
+- **A page cannot write your notes on it.** When you point at parts of a page in Build, the
+  engine's own inspect mode does the pointing: the page gets none of those clicks, and what was
+  chosen is told by the engine, not by a script. What the part is gets read in an isolated
+  world, without what is typed in fields, and is checked and shortened by the core. The note is
+  written in Nagi's interface, over an opening in the page. In the message your notes stand
+  outside the fence, and everything the page says about itself stands inside. A build that was
+  given a part of a page from outside your PC starts in Nagi's copy unless you choose otherwise.
 - **Looking things up is done by Nagi, without your sign-ins.** When you start a research
   that searches the web, an assistant without tools suggests the searches, and Nagi sends
   those words to the search engine you chose in Settings, or to DuckDuckGo when that one

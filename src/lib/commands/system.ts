@@ -256,7 +256,7 @@ export interface SystemCommands {
   /** Says how a page's sheet is rounded, before or while it is on screen. None is square. */
   frame_corners: [{ id: string; sheet: Sheet | null }, null];
   /** An opening in every page on screen, one for sheets and one for the note. Null closes it. */
-  frame_hole: [{ hole: Hole | null; of?: "sheet" | "note" }, null];
+  frame_hole: [{ hole: Hole | null; of?: "sheet" | "note" | "pick" }, null];
   /** Slides a page under the interface, where it goes on, or back over it. */
   /** True when the page had the keyboard, which is Nagi's then. */
   frame_under: [{ id: string; under: boolean }, boolean];

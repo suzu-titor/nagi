@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { createStore, produce } from "solid-js/store";
+import { createStore, produce, unwrap } from "solid-js/store";
 import { saveSession, session, setSession } from "../../lib/app-state";
 import type { BuildTool } from "../../lib/contracts";
 import type { IconName } from "../../ui";
@@ -122,12 +122,17 @@ function syncSessionTool(): void {
 }
 
 /** Switches per-conversation panel state when another conversation opens. */
-export function selectFrameForThread(threadId: string | null): void {
+export function selectFrameForThread(threadId: string | null, became = false): void {
   const key = threadId ?? DRAFT_KEY;
   const first = Object.keys(frames).length === 0;
   setCurrentKey(key);
   if (!frames[key]) {
-    setFrames(key, blankFrame(first ? session.buildTool : null));
+    // A message that was just begun gets its conversation. What was open beside it stays open.
+    const begun = became ? frames[DRAFT_KEY] : undefined;
+    setFrames(
+      key,
+      begun ? structuredClone(unwrap(begun)) : blankFrame(first ? session.buildTool : null),
+    );
   }
   syncSessionTool();
 }

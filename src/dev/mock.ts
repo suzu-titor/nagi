@@ -45,6 +45,7 @@ import { buildP2Handlers } from "./mock-build-p2";
 import { buildP3Handlers } from "./mock-build-p3";
 import { buildP4Handlers } from "./mock-build-p4";
 import { buildP6Handlers } from "./mock-build-p6";
+import { buildP8Handlers } from "./mock-build-p8";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
 import { handoffHandlers } from "./mock-handoffs";
 import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
@@ -290,6 +291,7 @@ const handlers: Handlers = {
   ...buildP6Handlers,
   ...pages.handlers,
   ...buildP4Handlers,
+  ...buildP8Handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
   ...settingsHandlers,

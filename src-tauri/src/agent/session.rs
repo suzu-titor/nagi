@@ -63,6 +63,17 @@ fn user(id: &str, text: &str, pictures: &[&Kept]) -> Result<Value> {
 }
 pub(super) fn prompt(text: &str, context: &[ContextAttachment]) -> Result<String> {
     let mut message = text.to_string();
+    // The page wrote what is inside the fence. What the person wrote about it stands outside.
+    let remarks = context.iter().enumerate().filter_map(|(i, item)| {
+        let said = item.remark()?;
+        Some(format!("\n- Item {}: {said}", i + 1))
+    });
+    let remarks: String = remarks.collect();
+    if !remarks.is_empty() {
+        message.push_str(&format!(
+            "\n\nMy notes on parts of a page, by their place in the list below:{remarks}"
+        ));
+    }
     if !context.is_empty() {
         let body = serde_json::to_string(context)?;
         let mut fence = "NAGI_UNTRUSTED_REFERENCE".to_string();

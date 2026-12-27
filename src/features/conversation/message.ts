@@ -13,6 +13,7 @@ import {
   draft,
   loadProviders,
   newRecipient,
+  patchDraft,
   providers,
   removeContext,
   runs,
@@ -22,10 +23,18 @@ import {
   unready,
   whyNot,
 } from "./state";
-import { contextKey, isActive } from "./turn";
+import { contextKey, isActive, isRemark } from "./turn";
 
 export const inWords = (e: unknown) =>
   e instanceof AppError ? e.message : "That didn't work. Try again.";
+
+/** What a message says that has only notes on parts of a page. */
+const FROM_NOTES = { build: "Do what my notes say.", ask: "Answer my notes." };
+const onlyNotes = () => draft().text.trim() === "" && draft().attachments.some(isRemark);
+/** Notes alone are a message too, and it gets words of its own for the list of conversations. */
+export const fillWords = () => {
+  if (onlyNotes()) patchDraft({ text: FROM_NOTES[draft().mode] });
+};
 
 export interface Blocked {
   text: string;
@@ -100,7 +109,7 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
     !blocked() &&
     !stranger() &&
     !starting() &&
-    draft().text.trim() !== "" &&
+    (draft().text.trim() !== "" || onlyNotes()) &&
     !sending() &&
     !at.page.sending();
 
@@ -110,6 +119,7 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
     // What the page says now goes along, or nothing is sent and its line says why.
     const whole = await at.page.prepare();
     if (!whole || !ready()) return;
+    fillWords();
     if (!handing()) {
       await send();
       return;

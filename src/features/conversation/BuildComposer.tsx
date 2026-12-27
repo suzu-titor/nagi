@@ -15,7 +15,7 @@ import { MentionMenu } from "./MentionMenu";
 import { MessageNotices, PasteBox } from "./MessageNotices";
 import { ModelPicker } from "./ModelPicker";
 import { afterEdit, namedIn, nameOf, pieces } from "./mentions";
-import { createMessage, inWords } from "./message";
+import { createMessage, fillWords, inWords } from "./message";
 import { lineKey, PageLine } from "./PageLine";
 import { PermissionPicker } from "./PermissionPicker";
 import { PlaceStrip } from "./PlaceStrip";
@@ -181,6 +181,7 @@ export function BuildComposer(props: BuildProps) {
       recalled = null;
       if (activeRun() && (await answers())) return patchDraft({ text: "" });
       if (activeRun() || othersFirst()) {
+        fillWords();
         if (await page.prepare()) await followUp(following(way === "other"));
         return;
       }
@@ -419,7 +420,7 @@ export function BuildComposer(props: BuildProps) {
                 <Icon name="stop" size={14} />
               </button>
             </Show>
-            <Show when={!activeRun() || written()}>
+            <Show when={!activeRun() || written() || canSend()}>
               <button
                 ref={sendButton}
                 type="button"

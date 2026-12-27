@@ -415,7 +415,7 @@ fn return_to(scroll: f64) -> String {
 pub(super) fn set_dark(w: &Webview, dark: bool) -> Result<()> {
     dispatch(w, move |_, core| scheme(&core, dark))
 }
-fn call_cdp(
+pub(super) fn call_cdp(
     w: &Webview,
     method: &str,
     params: &Value,
@@ -530,7 +530,56 @@ pub(super) fn load_again(w: &Webview, frame: &MainFrame, max_bytes: usize) -> Re
     );
     read
 }
-/// Runs an expression in a freshly created isolated world for the main frame
+/// A world of Nagi's own in the main frame, which the page's scripts cannot reach.
+pub(super) fn isolated_world(w: &Webview, name: &str, deadline: Instant) -> Result<i64> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    let params = json!({"frameId": main_frame(w, left)?.id, "worldName": name});
+    let world = call_cdp(w, "Page.createIsolatedWorld", &params, deadline, 16 * 1024)?;
+    let id = world.get("executionContextId").and_then(Value::as_i64);
+    id.ok_or_else(failed)
+}
+/// What the person did while pointing at a part of a page.
+pub(super) enum Pointed {
+    Node(i64),
+    Area(Value),
+    /// Escape, with the keyboard in the page.
+    Left,
+}
+/// Hears about it from the engine itself. No script of a page can send these.
+pub(super) fn listen_pointed(w: &Webview, app: AppHandle, id: String, instance: u64) -> Result<()> {
+    dispatch(w, move |_, core| unsafe {
+        for name in [
+            w!("Overlay.inspectNodeRequested"),
+            w!("Overlay.screenshotRequested"),
+            w!("Overlay.inspectModeCanceled"),
+        ] {
+            let (app, id) = (app.clone(), id.clone());
+            core.GetDevToolsProtocolEventReceiver(name)?
+                .add_DevToolsProtocolEventReceived(
+                    &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+                        let mut raw = PWSTR::null();
+                        if let Some(args) = args {
+                            args.ParameterObjectAsJson(&mut raw)?;
+                        }
+                        let said: Value =
+                            serde_json::from_str(&take_pwstr(raw)).unwrap_or_default();
+                        let event = match said["backendNodeId"].as_i64() {
+                            Some(node) => Pointed::Node(node),
+                            None if said["viewport"].is_object() => {
+                                Pointed::Area(said["viewport"].clone())
+                            }
+                            None => Pointed::Left,
+                        };
+                        pick::heard(&app, &id, instance, event);
+                        Ok(())
+                    })),
+                    &mut 0,
+                )?;
+        }
+        Ok(())
+    })
+}
+/// Runs an expression in an isolated world for the main frame
 /// without enabling any DevTools domain or remote debugging port.
 pub(super) fn eval_isolated(
     w: &Webview,
@@ -540,21 +589,7 @@ pub(super) fn eval_isolated(
     max_bytes: usize,
 ) -> Result<Value> {
     let deadline = Instant::now() + timeout;
-    let frame_id = main_frame(w, timeout)?.id;
-    let world = call_cdp(
-        w,
-        "Page.createIsolatedWorld",
-        &json!({
-            "frameId": frame_id,
-            "worldName": "reader",
-        }),
-        deadline,
-        16 * 1024,
-    )?;
-    let context_id = world
-        .get("executionContextId")
-        .and_then(Value::as_i64)
-        .ok_or_else(failed)?;
+    let context_id = isolated_world(w, "reader", deadline)?;
     let evaluated = call_cdp(
         w,
         "Runtime.evaluate",

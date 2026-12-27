@@ -339,6 +339,15 @@ Following a marker finds the text in the open page, or shows the saved passage
 when the page has changed. In a notebook the marker becomes `[^id]`, and the
 passage, its address and the date are kept with the page.
 
+## Pointing at a page
+
+`browser/pick.rs` turns on the engine's inspect mode (`Overlay.setInspectMode`), for one part or a
+drawn rectangle, and hears the choice as DevTools events. It then reads the part in an isolated
+world, takes its picture, marks it with a rectangle and follows it while its note is open: the
+engine drops the mark of a node as soon as the pointer moves. `features/annotate` holds the notes
+and lays the field over the page through an opening of its own (`frame_hole` with `pick`). On the
+message each note is an `element` attachment, whose `note` is the only part the person wrote.
+
 ## Building
 
 1. A trusted project can build in the project folder (the default), in a new

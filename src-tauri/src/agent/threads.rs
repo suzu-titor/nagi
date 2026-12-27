@@ -158,6 +158,9 @@ pub enum ContextAttachment {
         styles: String,
         text: String,
         image: Option<String>,
+        /// What the person wrote about it. Only these words are theirs.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
     },
 }
 
@@ -166,6 +169,22 @@ impl ContextAttachment {
     pub fn upload(&self) -> Option<&str> {
         match self {
             Self::Image { id, .. } | Self::Upload { id, .. } => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The picture of a part of a page.
+    pub fn cutting(&self) -> Option<&str> {
+        match self {
+            Self::Element { image, .. } => image.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The person's own words about a part of a page.
+    pub fn remark(&self) -> Option<&str> {
+        match self {
+            Self::Element { note, .. } => note.as_deref().map(str::trim).filter(|n| !n.is_empty()),
             _ => None,
         }
     }

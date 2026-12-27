@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,annotate}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -58,6 +58,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `sticky.mjs`         | A note over a page that goes on, dragged, kept through a crash and a restart, in Build, and on the wall in Research   | no runs           |
 | `permissions.mjs`    | What a build may do by itself, and its requests answered from Browse while the page there goes on                     | simulated         |
 | `sessions.mjs`       | Build conversations in one process: resumed after a restart, steered, in line, stopped, choices, crash, flood, files  | simulated         |
+| `annotate.mjs`       | Parts of a page and drawn areas pointed at: what the page notices, the mark at two sizes, keys, notes on a message    | simulated         |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                       | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged    | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                | it is the subject |

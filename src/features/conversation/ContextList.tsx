@@ -11,6 +11,7 @@ import { IconButton } from "../../ui";
 import { siteName } from "../shell/sites";
 import { chosenProvider, draft, permission, removeContext, turn } from "./state";
 import { contextHead, contextKey, contextText, isKept, isSource, isTalk } from "./turn";
+import { pictureOf } from "./uploads";
 
 const size = (n: number) => `${n.toLocaleString()} characters`;
 
@@ -33,6 +34,7 @@ function missing(item: ContextAttachment): string | null {
 
 /** How much of a page goes along, short enough to stand beside its name. */
 function extent(item: ContextAttachment): string {
+  if (item.kind === "element") return item.note ?? "";
   if (!isSource(item)) return "";
   if (item.omitted.truncated) return "first part only";
   if (item.kind === "selection") return "selected text";
@@ -61,6 +63,7 @@ const kind = (item: ContextAttachment) => {
 /** One thing that goes along. Its name shows the exact text. */
 export function Chip(props: {
   mark?: string;
+  picture?: string;
   title: string;
   detail: string;
   open: boolean;
@@ -78,6 +81,7 @@ export function Chip(props: {
         <Show when={props.mark}>
           <b>{props.mark}</b>
         </Show>
+        <Show when={props.picture}>{(src) => <img src={src()} alt="" />}</Show>
         <span>{props.title}</span>
         <small>{props.detail}</small>
       </button>
@@ -173,6 +177,7 @@ export function ContextList(props: {
             {(item) => (
               <Chip
                 mark={isSource(item) ? item.label : undefined}
+                picture={item.kind === "element" && item.image ? pictureOf(item.image) : undefined}
                 title={item.title}
                 detail={
                   turn().carried.includes(item)

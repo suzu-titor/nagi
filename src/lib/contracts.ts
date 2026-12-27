@@ -18,6 +18,7 @@ import type { DictationCommands, DictationEvents } from "./commands/dictation";
 import type { HandoffCommands } from "./commands/handoffs";
 import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
 import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
+import type { PickCommands, PickEvents } from "./commands/pick";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
 import type { SettingsCommands } from "./commands/settings";
 import type { StickyCommands } from "./commands/sticky";
@@ -445,8 +446,10 @@ export type ContextAttachment =
       html: string;
       styles: string;
       text: string;
-      /** An "image" attachment that shows it. */
+      /** A kept picture that shows it. */
       image: string | null;
+      /** What the person wrote about it. */
+      note?: string;
     }
   /** What a helper reported back. `id` is its run. */
   | { kind: "result"; id: string; title: string; content: string };
@@ -802,6 +805,7 @@ export interface Commands
     PageToolCommands,
     WindowCommands,
     BuildCommands,
+    PickCommands,
     DictationCommands,
     StickyCommands {
   app_ready: [undefined, null];
@@ -1173,6 +1177,7 @@ export interface Events
     ResearchEvents,
     ThreadEvents,
     BuildEvents,
+    PickEvents,
     NewTabEvents,
     SystemEvents,
     UpdateEvents,

@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import { runtime, session, tabs } from "../../lib/app-state";
 import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { PickBar, PickButton } from "../annotate";
 import { incognitoItem } from "../incognito/open";
 import { NewTab } from "../newtab";
 import { AddressField } from "./AddressField";
@@ -86,11 +87,15 @@ export function BrowserTool(props: { shell: ShellController; panes: ShellPanes }
           onSelectTab={props.shell.selectTab}
           onToggleBookmark={() => void props.shell.toggleBookmark()}
         />
+        <PickButton tabId={shownPage()} />
         <button type="button" class="bw-menu" aria-haspopup="menu" onClick={listTabs}>
           {count() === 1 ? "1 tab" : `${count()} tabs`}
           <Icon name="down" size={12} />
         </button>
       </header>
+      <Show when={shownPage()} keyed>
+        {(id) => <PickBar tabId={id} />}
+      </Show>
       <div class="sh-half-body">
         <Show
           when={shownPage()}

@@ -90,6 +90,15 @@ export function contextText(item: ContextAttachment): string {
     .join("\n\n");
 }
 
+/** What the person wrote about parts of a page. The parts are the page's, and these words are not. */
+const remarks = (context: ContextAttachment[], from: number) =>
+  context.flatMap((item, i) =>
+    item.kind === "element" && item.note?.trim()
+      ? [`- Block ${from + i}: ${item.note.trim()}`]
+      : [],
+  );
+export const isRemark = (item: ContextAttachment) => item.kind === "element" && !!item.note?.trim();
+
 /** What goes above that text, one line each. */
 export function contextHead(item: ContextAttachment): string[] {
   switch (item.kind) {
@@ -199,7 +208,9 @@ export function buildPrompt(
     ...context.map((item) => [contextHead(item), contextText(item)]),
   ] as [string[], string][];
   if (parts.length === 0) return text;
-  const fence = fenceFor([text, ...parts.flatMap(([head, body]) => [...head, body])].join("\n"));
+  const fence = fenceFor(
+    [text, ...remarks(context, 1), ...parts.flatMap(([head, body]) => [...head, body])].join("\n"),
+  );
   const blocks = parts.map(([head, body], i) =>
     [
       `-----BEGIN ${fence} ${i + 1}-----`,
@@ -210,13 +221,20 @@ export function buildPrompt(
       `-----END ${fence} ${i + 1}-----`,
     ].join("\n"),
   );
-  return [...(text.trim() ? [text, ""] : []), INTRO, "", ...blocks].join("\n");
+  const said = remarks(context, earlier.length + 1);
+  const own = said.length
+    ? ["My notes on parts of a page, by the number of their block:", ...said, ""]
+    : [];
+  return [...(text.trim() ? [text, ""] : []), ...own, INTRO, "", ...blocks].join("\n");
 }
 
 /** Characters one block adds, with its fences and labels. */
 const FENCES = 180;
 const weight = (item: ContextAttachment) =>
-  contextText(item).length + contextHead(item).join("\n").length + FENCES;
+  (item.kind === "element" ? (item.note?.length ?? 0) : 0) +
+  contextText(item).length +
+  contextHead(item).join("\n").length +
+  FENCES;
 
 export interface NextTurn {
   /** Earlier messages that go along, oldest first. */

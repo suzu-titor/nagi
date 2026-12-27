@@ -4,6 +4,7 @@ mod lookup;
 mod native;
 pub mod outside;
 pub mod pdf;
+mod pick;
 mod read;
 mod sound;
 mod tabs;
@@ -23,6 +24,7 @@ pub(crate) use native::{
     apply_reputation_check, disable_ui_reputation_check, read_stream_capped, scheme,
     set_memory_low, snapshot, Course, Outcome,
 };
+pub use pick::*;
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
