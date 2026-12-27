@@ -151,13 +151,12 @@ afterEach(() => {
 });
 
 describe("the Build rail", () => {
-  it("lists the conversations of every project under its own name", async () => {
+  it("lists the conversations of every project in one flat list", async () => {
     await open(1440);
-    const list = screen.getByRole("list", { name: "Conversations in Harbour tides" });
+    const list = screen.getByRole("list", { name: "Active conversations" });
     expect(await within(list).findByRole("button", { name: "Show sill times" })).toBeTruthy();
     expect(within(list).getByRole("button", { name: "Print the week" })).toBeTruthy();
-    const other = screen.getByRole("list", { name: "Conversations in Pier lights" });
-    expect(within(other).getByRole("button", { name: "Dim the lamps" })).toBeTruthy();
+    expect(within(list).getByRole("button", { name: "Dim the lamps" })).toBeTruthy();
     expect(screen.queryByText("Browsing")).toBeNull();
   });
 
