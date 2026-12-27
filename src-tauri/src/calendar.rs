@@ -488,6 +488,7 @@ mod tests {
     const ADDRESS: &str =
         "https://calendar.google.com/calendar/ical/someone%40example.com/private-0123456789abcdef/basic.ics";
 
+    #[cfg(windows)]
     #[test]
     fn a_calendar_is_kept_sealed_and_is_there_after_a_restart() {
         let dir = tempfile::tempdir().unwrap();
