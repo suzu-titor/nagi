@@ -180,18 +180,12 @@ impl Terminals {
         Some(Self::snapshot(id, session))
     }
 
-    /// The first terminal running for a project (and optional thread).
+    /// The first terminal of a conversation, or of a new one that is not begun yet.
     pub fn running(&self, project: &str, thread_id: Option<&str>) -> Option<Opened> {
         let sessions = self.lock();
         let mut matching: Vec<_> = sessions
             .iter()
-            .filter(|(_, s)| {
-                s.project == project
-                    && match thread_id {
-                        Some(tid) => s.thread_id.as_deref() == Some(tid) || s.thread_id.is_none(),
-                        None => true,
-                    }
-            })
+            .filter(|(_, s)| s.project == project && s.thread_id.as_deref() == thread_id)
             .collect();
         matching.sort_by_key(|(_, s)| s.order);
         let (id, session) = matching.first()?;
@@ -202,13 +196,7 @@ impl Terminals {
         let sessions = self.lock();
         let mut items: Vec<_> = sessions
             .iter()
-            .filter(|(_, s)| {
-                s.project == project
-                    && match thread_id {
-                        Some(tid) => s.thread_id.as_deref() == Some(tid) || s.thread_id.is_none(),
-                        None => true,
-                    }
-            })
+            .filter(|(_, s)| s.project == project && s.thread_id.as_deref() == thread_id)
             .collect();
         items.sort_by_key(|(_, s)| s.order);
         items
@@ -229,6 +217,15 @@ impl Terminals {
                 }
             })
             .collect()
+    }
+
+    /// What was opened before a conversation was begun belongs to it from now on.
+    pub fn adopt(&self, project: &str, thread_id: &str) {
+        for session in self.lock().values_mut() {
+            if session.project == project && session.thread_id.is_none() {
+                session.thread_id = Some(thread_id.to_owned());
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -516,6 +513,11 @@ pub fn terminal_open(
 }
 
 #[tauri::command(async)]
+pub fn terminal_adopt(terminals: State<'_, Terminals>, workspace_id: String, thread_id: String) {
+    terminals.adopt(&workspace_id, &thread_id);
+}
+
+#[tauri::command(async)]
 pub fn terminal_list(
     store: State<'_, Store>,
     terminals: State<'_, Terminals>,
@@ -641,7 +643,7 @@ mod tests {
         let second = all
             .open_for(
                 "harbour",
-                Some("t1".into()),
+                None,
                 Some("Tests".into()),
                 dir.path(),
                 80,
@@ -652,6 +654,11 @@ mod tests {
             )
             .unwrap();
         assert_ne!(first.id, second.id);
+        // Each conversation has its own, and a new one keeps its own when it is begun.
+        assert_eq!(all.list("harbour", Some("t1")).len(), 1);
+        assert_eq!(all.list("harbour", None)[0].id, second.id);
+        all.adopt("harbour", "t1");
+        assert!(all.list("harbour", None).is_empty());
         let listed = all.list("harbour", Some("t1"));
         assert_eq!(listed.len(), 2);
         assert_eq!(listed[0].title, "Server");

@@ -133,7 +133,9 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
   );
 
   await step("a terminal goes on in Build's window, and comes back with it", async () => {
-    const shell = (page) => page.getByRole("region", { name: "Terminal" });
+    // Those of other conversations are there as well, out of sight.
+    const shell = (page) =>
+      page.getByRole("region", { name: "Terminal" }).locator("div.build-fill:not([hidden])");
     const written = (page) => shell(page).locator(".xterm-rows").textContent();
     const says = (page, text) =>
       until(async () => (await written(page)).includes(text), `"${text}" in the terminal`, 30_000);
@@ -161,7 +163,23 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     await type(main(), "'back from the ' + $place");
     await says(main(), "back from the pier");
     await run.shot("the terminal is back");
-    await main().getByRole("button", { name: "Terminal", exact: true }).click();
+
+    // Every conversation has its own, also one that is only being begun.
+    const drawer = main().getByRole("button", { name: "Terminal", exact: true });
+    await ui.rail().getByRole("button", { name: "New conversation", exact: true }).click();
+    await shell(main()).waitFor({ state: "hidden" });
+    await drawer.click();
+    await until(ready, "a prompt of its own", 30_000);
+    assert.ok(!(await written(main())).includes("pier"));
+    await type(main(), "'a new ' + 'berth'");
+    await says(main(), "a new berth");
+    await ui.box("Build").fill("Paint the berth.");
+    await until(async () => (await ui.thread(project.id, "build")) !== null, "a conversation");
+    await sleep(500);
+    await says(main(), "a new berth");
+    await ui.railRow("Crossing the harbour sill").first().click();
+    await says(main(), "back from the pier");
+    await drawer.click();
   });
 
   await step("the notebook is written in Research's window and read everywhere", async () => {

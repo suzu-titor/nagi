@@ -2,13 +2,14 @@ import "@xterm/xterm/css/xterm.css";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { createEffect, createSignal, For, onCleanup, onMount, Show, on as track } from "solid-js";
-import { workspace } from "../../lib/app-state";
+import { createStore } from "solid-js/store";
+import { session, workspace } from "../../lib/app-state";
 import { call, on } from "../../lib/ipc";
 import { isAway } from "../../lib/windows";
 import { Icon, IconButton, showToast } from "../../ui";
 import { reducedMotion } from "../../ui/motion";
-import { addContext, focusComposer, threadId } from "../conversation";
-import { addDevServer, pendingScript, setPendingScript } from "../shell/tools";
+import { addContext, conversation, focusComposer } from "../conversation";
+import { addDevServer, frameOf, pendingScript, setPendingScript } from "../shell/tools";
 import { painted } from "../themes/appearance";
 
 const stopAll = (stops: (() => void)[]) => {
@@ -56,6 +57,7 @@ function searchBuffer(term: Terminal, needle: string): SearchHit[] {
 /** One interactive xterm instance bound to one backend PTY session. */
 function ShellSlot(props: {
   workspaceId: string;
+  thread: string;
   tab: TermTab;
   active: boolean;
   onBound: (id: string, title: string) => void;
@@ -107,7 +109,7 @@ function ShellSlot(props: {
     try {
       const opened = await call("terminal_open", {
         workspaceId: props.workspaceId,
-        threadId: threadId(),
+        threadId: props.thread || null,
         id: forceFresh ? null : (id ?? props.tab.id),
         fresh: forceFresh || props.tab.fresh,
         title: props.tab.title,
@@ -188,16 +190,6 @@ function ShellSlot(props: {
     await start();
   });
 
-  // Back from a window of its own, Build takes back its terminal.
-  createEffect(
-    track(
-      () => isAway("build"),
-      (away) => {
-        if (!away && !id && !closing) void start();
-      },
-      { defer: true },
-    ),
-  );
   let release = () => {};
   let onGone = () => {};
   createEffect(
@@ -235,12 +227,13 @@ function ShellSlot(props: {
   );
 }
 
-/** Multi-terminal pane with splits, scrollback find, project script launches, and add-to-chat. */
-function TerminalHost(props: { workspaceId: string }) {
-  const [tabs, setTabs] = createSignal<TermTab[]>([
-    { key: makeKey(), id: null, title: "Terminal 1", fresh: false, command: null },
-  ]);
-  const [activeKey, setActiveKey] = createSignal(tabs()[0]?.key ?? "");
+/**
+ * The terminals of one conversation, with splits, scrollback find, project script launches, and
+ * add-to-chat. It stays as it is while another conversation is in front.
+ */
+function TerminalHost(props: { workspaceId: string; thread: string; shown: boolean }) {
+  const [tabs, setTabs] = createSignal<TermTab[]>([]);
+  const [activeKey, setActiveKey] = createSignal("");
   const [splitKey, setSplitKey] = createSignal<string | null>(null);
   const [splitDir, setSplitDir] = createSignal<"horizontal" | "vertical">("horizontal");
   const [finding, setFinding] = createSignal(false);
@@ -260,22 +253,21 @@ function TerminalHost(props: { workspaceId: string }) {
     }
   >();
 
-  // Pick up any already running terminals for this conversation on mount.
-  onMount(() => {
-    void call("terminal_list", { workspaceId: props.workspaceId, threadId: threadId() })
-      .then((list) => {
-        if (!list?.length) return;
-        const mapped: TermTab[] = list.map((info) => ({
-          key: makeKey(),
-          id: info.id,
-          title: info.title,
-          fresh: false,
-          command: null,
-        }));
-        setTabs(mapped);
-        setActiveKey(mapped[0]?.key ?? "");
-      })
-      .catch(() => {});
+  // Pick up what already runs for this conversation, or start the first one.
+  onMount(async () => {
+    const thread = props.thread || null;
+    const running = await call("terminal_list", {
+      ...{ workspaceId: props.workspaceId, threadId: thread },
+    }).catch(() => null);
+    const known: TermTab[] = (running ?? []).map(({ id, title }) => ({
+      ...{ key: makeKey(), id, title, fresh: false, command: null },
+    }));
+    // A script may have been started meanwhile, and then nothing else is needed.
+    if (!known.length && !tabs().length) {
+      known.push({ key: makeKey(), id: null, title: "Terminal 1", fresh: false, command: null });
+    }
+    setTabs((now) => [...known, ...now]);
+    if (!activeKey()) setActiveKey(tabs()[0]?.key ?? "");
   });
 
   const addTab = (opts?: {
@@ -336,8 +328,8 @@ function TerminalHost(props: { workspaceId: string }) {
 
   // Launch a project script requested from DetailsCard or ScriptsDialog.
   createEffect(
-    track(pendingScript, (script) => {
-      if (!script) return;
+    track([() => props.shown, pendingScript], ([shown, script]) => {
+      if (!shown || !script) return;
       setPendingScript(null);
       addTab({ title: script.name, command: script.command });
       if (script.url) addDevServer(`script-${script.nonce}`, script.url);
@@ -554,6 +546,7 @@ function TerminalHost(props: { workspaceId: string }) {
             return (
               <ShellSlot
                 workspaceId={props.workspaceId}
+                thread={props.thread}
                 tab={initial}
                 active={key === activeKey()}
                 onBound={(boundId, title) => {
@@ -576,12 +569,58 @@ function TerminalHost(props: { workspaceId: string }) {
   );
 }
 
+/** So many conversations keep their terminals drawn. The others are drawn anew from the core. */
+const MAX_DRAWN = 8;
+
+/** The conversation Build is on, "" for a new one, and null while that is not known. */
+function buildThread(): string | null {
+  const open = conversation.open?.thread;
+  if (isAway("build") || conversation.mode !== "build") return null;
+  if (open) return open.workspaceId === workspace()?.id ? open.id : null;
+  return session.talks.build.threadId ? null : "";
+}
+
 export function TerminalPane() {
+  // Each conversation has terminals of its own, which start in the folder it works in.
+  const [hosts, setHosts] = createStore<{ workspaceId: string; thread: string }[]>([]);
+  const [front, setFront] = createSignal<string | null>(null);
+  const wanted = () => {
+    const frame = frameOf();
+    return frame.terminalOpen || (frame.panelOpen && frame.tabs.some((t) => t.tool === "terminal"));
+  };
+  createEffect(
+    track(
+      [() => workspace()?.path && workspace()?.id, () => isAway("build"), buildThread, wanted],
+      ([id, away, thread, show]) => {
+        if (!id || away) return void setHosts([]);
+        if (hosts.some((h) => h.workspaceId !== id)) setHosts([]);
+        if (thread === null) return;
+        const begun = thread && front() === "" && !conversation.open?.runs.length;
+        const loose = hosts.findIndex((h) => h.thread === "");
+        if (begun && loose >= 0 && !hosts.some((h) => h.thread === thread)) {
+          // The first words made a conversation of it, and its terminals go along.
+          void call("terminal_adopt", { workspaceId: id, threadId: thread }).catch(() => {});
+          setHosts(loose, "thread", thread);
+        }
+        setFront(thread);
+        if (!show || hosts.some((h) => h.thread === thread)) return;
+        setHosts((all) => [...all.slice(-(MAX_DRAWN - 1)), { workspaceId: id, thread }]);
+      },
+    ),
+  );
   return (
     <section class="build-fill" aria-label="Terminal">
-      <Show when={workspace()?.path && workspace()?.id} keyed>
-        {(id) => <TerminalHost workspaceId={id} />}
-      </Show>
+      <For each={hosts}>
+        {(host) => (
+          <div class="build-fill" hidden={host.thread !== front()}>
+            <TerminalHost
+              workspaceId={host.workspaceId}
+              thread={host.thread}
+              shown={host.thread === front()}
+            />
+          </div>
+        )}
+      </For>
     </section>
   );
 }
