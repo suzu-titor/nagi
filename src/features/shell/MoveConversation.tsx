@@ -5,13 +5,14 @@ import { AppError } from "../../lib/ipc";
 import { Button, Dialog } from "../../ui";
 import { pickFolder } from "./data";
 import { type Move, moveTo, moving, setMoving, threadOf } from "./move";
+import { rail } from "./rail";
 import type { ShellActions } from "./types";
 import { isBrowsing } from "./workspaces";
 import "./page-actions.css";
 
-const projects = () =>
+const projects = (excludeId?: string | null) =>
   workspaces()
-    .filter((w) => !isBrowsing(w))
+    .filter((w) => !isBrowsing(w) && w.id !== excludeId)
     .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt);
 
 function Choose(props: { move: Move; actions: ShellActions }) {
@@ -19,7 +20,13 @@ function Choose(props: { move: Move; actions: ShellActions }) {
   const [chosen, setChosen] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const target = () => projects().find((p) => p.id === chosen());
+  const fromProjectId = () => {
+    const id = threadOf(props.move);
+    if (!id || props.move.copy) return null;
+    return rail.threads.find((t) => t.id === id)?.workspaceId ?? null;
+  };
+  const choices = () => projects(fromProjectId());
+  const target = () => choices().find((p) => p.id === chosen());
   const close = () => setMoving(null);
 
   const go = async (to: Workspace | undefined) => {
@@ -88,10 +95,10 @@ function Choose(props: { move: Move; actions: ShellActions }) {
         }}
       >
         <p>{said()}</p>
-        <Show when={projects().length > 0} fallback={<p>There are no projects yet.</p>}>
+        <Show when={choices().length > 0} fallback={<p>There are no other projects yet.</p>}>
           <fieldset class="pa-rows">
             <legend class="ui-hidden">Project</legend>
-            <For each={projects()}>
+            <For each={choices()}>
               {(p, i) => (
                 <label class="pa-row">
                   <input

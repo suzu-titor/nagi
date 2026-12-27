@@ -758,6 +758,8 @@ export interface ThreadSummary extends Thread {
   workingStartedAt?: number | null;
   /** First non-empty line of an unsent draft, if any. */
   draftText?: string | null;
+  /** Optional named conversation group. */
+  groupId?: string | null;
   /** Worktree folder path when this conversation works in a dedicated worktree. */
   worktreePath?: string | null;
   /** Linked pull request summary, when known. */

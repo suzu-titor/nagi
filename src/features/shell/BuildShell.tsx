@@ -454,7 +454,13 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
             value={railW()}
             min={LIMITS.rail[0]}
             max={largestColumn("rail", size().width - gap(), [])}
-            onInput={(v) => patchPanels({ rail: clampSize("rail", v) }, false)}
+            onInput={(v) => {
+              if (v < LIMITS.rail[0] - 56) {
+                patchPanels({ railOpen: false }, true);
+                return;
+              }
+              patchPanels({ rail: clampSize("rail", v) }, false);
+            }}
             onCommit={saveSession}
             onReset={() => patchPanels({ rail: DEFAULTS.rail })}
           />

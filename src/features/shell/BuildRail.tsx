@@ -9,10 +9,19 @@ import {
   Show,
 } from "solid-js";
 import { workspace } from "../../lib/app-state";
+import type { ThreadGroup } from "../../lib/commands/threads";
 import type { TalkFilter, ThreadSummary, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { sidebarSide } from "../../lib/prefs/frame";
-import { Icon, IconButton, showToast, useGlide, useListMotion } from "../../ui";
+import {
+  Icon,
+  IconButton,
+  type IconName,
+  openMenu,
+  showToast,
+  useGlide,
+  useListMotion,
+} from "../../ui";
 import {
   addContext,
   addFiles,
@@ -29,6 +38,7 @@ import {
 import { ModeSwitch } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
 import { attempt } from "./data";
+import { useJumpHints } from "./jump-hints";
 import { goToLayout } from "./navigate";
 import { FIRST, ProjectGroup } from "./ProjectGroup";
 import { ProjectTile } from "./ProjectTile";
@@ -37,6 +47,7 @@ import { RailFilterMenu } from "./RailFilterMenu";
 import {
   chooseFilter,
   clones,
+  deleteGroup,
   dismissClone,
   endPassing,
   lookOf,
@@ -48,12 +59,15 @@ import {
   refreshAll,
   retryClone,
   runUndo,
+  setCloneMessage,
   setProjectScope,
+  updateGroup,
   useRail,
   useSecondTick,
   useSnoozeWake,
   useWritten,
 } from "./rail";
+import { GROUP_ICON_SET, ThreadGroupDialog } from "./ThreadGroupDialog";
 import { hideHoverCard, ThreadHoverCardHost } from "./ThreadHoverCard";
 import { ThreadRow } from "./ThreadRow";
 import { bulkMark, markThread, snoozeThread, useThreadActions, wakeThread } from "./thread-actions";
@@ -130,6 +144,9 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
   // Dialogs
   const [addProjectOpen, setAddProjectOpen] = createSignal(false);
   const [settingsProject, setSettingsProject] = createSignal<Workspace | null>(null);
+  const [editingGroup, setEditingGroup] = createSignal<ThreadGroup | null>(null);
+
+  useJumpHints();
 
   // Drag-to-reorder & press-and-drag Settle sweep
   const [drag, setDrag] = createSignal<DragState | null>(null);
@@ -256,6 +273,49 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
       ...f.archived,
     ];
   });
+
+  const groupedActive = createMemo(() => {
+    const groups = rail.groups;
+    if (groups.length === 0)
+      return {
+        sections: [] as { group: ThreadGroup; threads: ThreadSummary[] }[],
+        rest: flat().active,
+      };
+    const byGroup = new Map<string, ThreadSummary[]>();
+    const known = new Set(groups.map((g) => g.id));
+    const rest: ThreadSummary[] = [];
+    for (const t of flat().active) {
+      if (t.groupId && known.has(t.groupId)) {
+        byGroup.set(t.groupId, [...(byGroup.get(t.groupId) ?? []), t]);
+      } else {
+        rest.push(t);
+      }
+    }
+    const sections = groups
+      .map((group) => ({ group, threads: byGroup.get(group.id) ?? [] }))
+      .filter((s) => s.threads.length > 0 || !narrowed());
+    return { sections, rest };
+  });
+
+  const jumpMap = createMemo(() => {
+    const map = new Map<string, number>();
+    const list = rail.threads.filter((t) => !t.settled && !t.archived);
+    for (let i = 0; i < Math.min(9, list.length); i += 1) {
+      const item = list[i];
+      if (item) map.set(item.id, i + 1);
+    }
+    return map;
+  });
+
+  const onCloneReady = (opened: Workspace, firstMessage?: string) => {
+    void inProject(opened, async () => {
+      await newThread();
+      if (firstMessage) {
+        patchDraft({ text: firstMessage });
+        focusComposer();
+      }
+    });
+  };
 
   const totalCount = createMemo(() => {
     if (railGrouped()) {
@@ -767,6 +827,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
           }
         }}
         onFileDrop={(files) => handleFileDrop(t, files)}
+        jumpHint={jumpMap().get(t.id) ?? null}
         hoverSide={hoverSide()}
       />
     );
@@ -905,15 +966,23 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
                       {job.status === "cloning" ? "Cloning…" : "Failed"}
                     </span>
                   </span>
+                  <Show when={job.status === "cloning"}>
+                    <input
+                      type="text"
+                      class="rl-clone-draft"
+                      aria-label={`First message for ${job.name}`}
+                      placeholder="Write first message while cloning…"
+                      value={job.firstMessage ?? ""}
+                      onInput={(e) => setCloneMessage(job.id, e.currentTarget.value)}
+                    />
+                  </Show>
                   <Show when={job.error}>{(err) => <span class="rl-clone-err">{err()}</span>}</Show>
                   <Show when={job.status === "failed"}>
                     <span class="rl-clone-actions">
                       <button
                         type="button"
                         class="rl-link-btn"
-                        onClick={() =>
-                          retryClone(job.id, (opened) => void inProject(opened, newThread))
-                        }
+                        onClick={() => retryClone(job.id, onCloneReady)}
                       >
                         Retry
                       </button>
@@ -1095,12 +1164,72 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
               </section>
             </Show>
 
-            {/* Active flat list */}
-            <Show when={flat().active.length > 0}>
+            {/* Named thread groups with icon */}
+            <For each={groupedActive().sections}>
+              {({ group, threads: members }) => {
+                const iconName = () =>
+                  GROUP_ICON_SET.has(group.icon) ? (group.icon as IconName) : "folder";
+                return (
+                  <section class="rl-section rl-group-section">
+                    <div class="rl-group-head">
+                      <button
+                        type="button"
+                        class="rl-group-main"
+                        aria-expanded={!group.collapsed}
+                        onClick={() => void updateGroup(group.id, { collapsed: !group.collapsed })}
+                      >
+                        <Icon name={iconName()} size={13} />
+                        <span class="rl-group-name" dir="auto">
+                          {group.name}
+                        </span>
+                        <span class="rl-shelf-count">{members.length}</span>
+                        <Icon name={group.collapsed ? "right" : "down"} size={11} />
+                      </button>
+                      <IconButton
+                        icon="more"
+                        size={13}
+                        label={`Group ${group.name} actions`}
+                        onClick={(e) =>
+                          openMenu(
+                            e.currentTarget,
+                            group.name,
+                            [
+                              {
+                                label: "Edit group…",
+                                icon: "edit",
+                                onSelect: () => setEditingGroup(group),
+                              },
+                              {
+                                label: "Delete group",
+                                icon: "trash",
+                                danger: true,
+                                onSelect: () => void deleteGroup(group.id),
+                              },
+                            ],
+                            "end",
+                          )
+                        }
+                      />
+                    </div>
+                    <Show when={!group.collapsed && members.length > 0}>
+                      <FlatList
+                        label={group.name}
+                        threads={members}
+                        variant="card"
+                        section="active"
+                      />
+                    </Show>
+                  </section>
+                );
+              }}
+            </For>
+
+            {/* Active flat list (ungrouped) */}
+            <Show when={groupedActive().rest.length > 0}>
               <section class="rl-section" data-drop-section="active">
                 <FlatList
                   label="Active conversations"
-                  threads={flat().active}
+                  threads={groupedActive().rest}
                   variant="card"
                   section="active"
                 />
@@ -1312,9 +1441,18 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
         open={addProjectOpen()}
         onClose={() => setAddProjectOpen(false)}
         onOpenLocal={() => void props.shell.openFolder()}
-        onReady={(project) => void inProject(project, newThread)}
+        onReady={onCloneReady}
       />
       <ProjectSettingsDialog project={settingsProject()} onClose={() => setSettingsProject(null)} />
+      <ThreadGroupDialog
+        open={editingGroup() !== null}
+        editing={editingGroup()}
+        onClose={() => setEditingGroup(null)}
+        onSave={async (name, icon) => {
+          const g = editingGroup();
+          if (g) await updateGroup(g.id, { name, icon });
+        }}
+      />
       <ThreadHoverCardHost />
 
       {/* Footer: Settings + Mode switch */}

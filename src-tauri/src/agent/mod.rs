@@ -13,6 +13,7 @@ pub mod history;
 pub mod place;
 pub(crate) mod process;
 pub mod protocol;
+pub mod groups;
 pub mod queue;
 pub mod quick;
 pub mod rail;

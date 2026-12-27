@@ -17,6 +17,21 @@ export interface ProjectDefaults {
   defaultPermission: Permission | null;
 }
 
+export interface ThreadGroup {
+  id: string;
+  name: string;
+  icon: string;
+  collapsed: boolean;
+  sortOrder: number;
+}
+
+export interface GithubRepo {
+  nameWithOwner: string;
+  url: string;
+  description: string | null;
+  isPrivate: boolean;
+}
+
 /** How a project looks in the list of all conversations. */
 export interface ProjectLook {
   workspaceId: string;
@@ -24,6 +39,8 @@ export interface ProjectLook {
   branch: string | null;
   /** The chosen picture as a `data:` address. */
   logo: string | null;
+  /** Optional icon (`icon:name`) or emoji (`emoji:...`) when no picture is set. */
+  icon?: string | null;
   folded: boolean;
   defaultPlace?: ProjectPlaceDefault | null;
   defaultProvider?: string | null;
@@ -33,7 +50,10 @@ export interface ProjectLook {
 
 export interface ThreadCommands {
   /** Every project with a folder and its conversations, settled and archived ones included. */
-  rail_load: [undefined, { projects: ProjectLook[]; threads: ThreadSummary[] }];
+  rail_load: [
+    undefined,
+    { projects: ProjectLook[]; threads: ThreadSummary[]; groups?: ThreadGroup[] },
+  ];
   /** Settling and archiving are refused while something runs or waits for a decision. */
   thread_mark: [{ threadId: string; mark: ThreadMark }, null];
   /** Snoozes until `until` (epoch ms, or -1 indefinitely). Null wakes it now. */
@@ -55,11 +75,22 @@ export interface ThreadCommands {
   project_fold: [{ workspaceId: string; folded: boolean }, null];
   /** A small PNG in base64. Null goes back to letters. */
   project_set_logo: [{ workspaceId: string; png: string | null }, null];
+  /** Sets a project icon (`icon:name`) or emoji (`emoji:...`), or null for letters. */
+  project_set_icon: [{ workspaceId: string; icon: string | null }, null];
   project_set_settings: [{ workspaceId: string; defaults: ProjectDefaults }, null];
   /** Creates a new folder, runs `git init`, writes README.md, and makes the first commit. */
   project_create: [{ parentPath: string; name: string }, Workspace];
   /** Clones an https or ssh repository in the background without trusting or running hooks. */
   project_clone: [{ url: string; parentPath: string; name?: string | null }, Workspace];
+  /** Lists signed-in GitHub repositories via `gh`, when installed. */
+  github_repos: [{ query?: string | null }, GithubRepo[]];
+  thread_group_create: [{ name: string; icon: string }, ThreadGroup];
+  thread_group_update: [
+    { groupId: string; name?: string | null; icon?: string | null; collapsed?: boolean | null },
+    ThreadGroup,
+  ];
+  thread_group_delete: [{ groupId: string }, null];
+  thread_set_group: [{ threadId: string; groupId: string | null }, null];
 }
 
 // biome-ignore lint/suspicious/noEmptyInterface: marks arrive as `thread:changed`

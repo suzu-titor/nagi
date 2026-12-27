@@ -360,6 +360,8 @@ pub struct ThreadSummary {
     pub working_started_at: Option<i64>,
     /// First non-empty line of the unsent draft, if any.
     pub draft_text: Option<String>,
+    /// Optional conversation group ID.
+    pub group_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -983,6 +985,7 @@ pub(super) fn summaries(
             auto_settle: r.get::<_, i64>("auto_settle")? != 0,
             working_started_at,
             draft_text,
+            group_id: r.get("group_id")?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
