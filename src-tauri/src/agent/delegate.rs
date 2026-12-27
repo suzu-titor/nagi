@@ -72,7 +72,7 @@ pub fn direct_rules(provider: Provider, helpers: bool, permission: Permission) -
 pub fn no_helpers(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Claude => None,
-        Provider::Codex | Provider::Grok => Some(HELPERS_REASON),
+        _ => Some(HELPERS_REASON),
     }
 }
 

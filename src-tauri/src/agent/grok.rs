@@ -79,6 +79,14 @@ pub fn build_args(model: Option<&str>, effort: Option<&str>) -> Vec<OsString> {
     args
 }
 
+/// In the folder of a trusted project it may use everything the person has set up for it.
+/// It still asks before every change and command.
+pub fn direct_args(model: Option<&str>, effort: Option<&str>) -> Vec<OsString> {
+    let mut args = build_args(model, effort);
+    args.retain(|a| a == "--no-auto-update" || !NEVER.iter().any(|n| a == n));
+    args
+}
+
 /// Grok puts the content of a file into the message wherever it finds `@` and a
 /// path, also in the text of a page and also for files outside its folder. An
 /// invisible mark after the `@` keeps it from finding those. Names such as
@@ -181,7 +189,7 @@ fn text(v: &Value) -> &str {
 }
 
 /// The names that Claude Code uses, so that a step reads the same everywhere.
-fn plain_name(tool: &str) -> &str {
+pub(super) fn plain_name(tool: &str) -> &str {
     match tool {
         "run_terminal_command" => "Bash",
         "read_file" => "Read",
@@ -193,7 +201,7 @@ fn plain_name(tool: &str) -> &str {
     }
 }
 
-fn tool_of(call: &Value) -> &str {
+pub(super) fn tool_of(call: &Value) -> &str {
     match text(&call["_meta"]["x.ai/tool"]["name"]) {
         "" => text(&call["title"]),
         name => name,
@@ -201,7 +209,7 @@ fn tool_of(call: &Value) -> &str {
 }
 
 /// Its input as Claude Code would have worded it.
-fn input_of(call: &Value) -> Value {
+pub(super) fn input_of(call: &Value) -> Value {
     let mut input = call["rawInput"].clone();
     if let Some(fields) = input.as_object_mut() {
         fields.remove("variant");
@@ -214,7 +222,7 @@ fn input_of(call: &Value) -> Value {
     input
 }
 
-fn describe(name: &str, input: &Value) -> String {
+pub(super) fn describe(name: &str, input: &Value) -> String {
     match text(&input["file_path"]) {
         "" => protocol::describe(name, input),
         path => protocol::clip(path),
@@ -297,7 +305,7 @@ impl Talk {
                 let words =
                     std::mem::take(&mut *self.words.lock().unwrap_or_else(|e| e.into_inner()));
                 if words.is_empty() {
-                    return vec![Parsed::Finished(ending(result))];
+                    return vec![Parsed::Finished(ending("Grok", result))];
                 }
                 self.say_to_it(&harmless(&words.join("\n\n")));
                 vec![]
@@ -372,15 +380,17 @@ impl Talk {
 }
 
 /// Why it failed, or None if it went well.
-fn ending(result: &Value) -> Option<String> {
+pub(super) fn ending(name: &str, result: &Value) -> Option<String> {
     let why = match text(&result["stopReason"]) {
         "end_turn" => return None,
-        "cancelled" if result["_meta"]["cancellationCategory"] == "PermissionRejected" => REFUSED,
-        "max_tokens" | "max_turn_requests" => "Grok reached its limit before finishing.",
-        "refusal" => "Grok declined to do this.",
-        _ => "Grok stopped before finishing.",
+        "cancelled" if result["_meta"]["cancellationCategory"] == "PermissionRejected" => {
+            return Some(REFUSED.into())
+        }
+        "max_tokens" | "max_turn_requests" => "reached its limit before finishing.",
+        "refusal" => "declined to do this.",
+        _ => "stopped before finishing.",
     };
-    Some(why.into())
+    Some(format!("{name} {why}"))
 }
 
 /// Whether a file is part of the copy, and not one of Git's own.

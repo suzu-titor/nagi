@@ -58,6 +58,9 @@ pub struct PageOmitted {
     pub transcript: Option<String>,
 }
 
+/// Names a block that is an earlier message, not a note of the person.
+pub(super) const EARLIER: &str = "thread:earlier";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ContextAttachment {
@@ -103,6 +106,84 @@ pub enum ContextAttachment {
         title: String,
         content: String,
     },
+    /// A file or folder of the project, which the agent reads itself.
+    #[serde(rename_all = "camelCase")]
+    Path {
+        id: String,
+        title: String,
+        path: String,
+        folder: bool,
+    },
+    /// Kept in `uploads`, like `Upload`.
+    #[serde(rename_all = "camelCase")]
+    Image {
+        id: String,
+        title: String,
+        r#type: String,
+        bytes: u64,
+    },
+    #[serde(rename_all = "camelCase")]
+    Upload {
+        id: String,
+        title: String,
+        r#type: String,
+        bytes: u64,
+    },
+    /// What the person said about lines of a change.
+    #[serde(rename_all = "camelCase")]
+    Comment {
+        id: String,
+        title: String,
+        path: String,
+        side: String,
+        from: u32,
+        to: u32,
+        quote: String,
+        text: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Terminal {
+        id: String,
+        title: String,
+        content: String,
+    },
+    /// A part of a page the person pointed at.
+    #[serde(rename_all = "camelCase")]
+    Element {
+        id: String,
+        title: String,
+        url: String,
+        selector: String,
+        html: String,
+        styles: String,
+        text: String,
+        image: Option<String>,
+    },
+}
+
+impl ContextAttachment {
+    /// The id of a kept picture or file.
+    pub fn upload(&self) -> Option<&str> {
+        match self {
+            Self::Image { id, .. } | Self::Upload { id, .. } => Some(id),
+            _ => None,
+        }
+    }
+
+    /// It holds words from the web or a research, which nobody has checked as an order.
+    pub fn from_outside(&self) -> bool {
+        match self {
+            Self::Page { .. } | Self::Selection { .. } => true,
+            // "thread:" marks what was said in another conversation of this project.
+            Self::Note { id, .. } => !id.starts_with("thread:"),
+            Self::Element { url, .. } => {
+                let page = tauri::Url::parse(url).ok();
+                let host = page.as_ref().and_then(|p| p.host_str());
+                !matches!(host, Some("localhost" | "127.0.0.1" | "[::1]"))
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -176,6 +257,9 @@ pub struct ThreadDraft {
     pub permission: Option<Permission>,
     pub left: Vec<String>,
     pub with_reading: bool,
+    /// None follows the settings.
+    #[serde(default)]
+    pub place: Option<crate::commits::WorkPlace>,
 }
 
 impl ThreadDraft {
@@ -192,6 +276,7 @@ impl ThreadDraft {
             permission: None,
             left: Vec::new(),
             with_reading: false,
+            place: None,
         }
     }
 }
@@ -511,6 +596,9 @@ pub fn parse_draft(raw: &str, default_mode: &str) -> ThreadDraft {
         permission: None,
         left,
         with_reading,
+        place: obj
+            .get("place")
+            .and_then(|p| serde_json::from_value(p.clone()).ok()),
     }
 }
 

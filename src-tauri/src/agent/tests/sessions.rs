@@ -62,8 +62,8 @@ fn steering_goes_only_to_a_running_turn() {
     eventually("ready for steering", || {
         ready.exists() && w.agents.steering(&id).is_some()
     });
-    session::steer(&w.agents, &id, "Change direction", &[]).unwrap();
+    session::steer(&w.store, &w.agents, &id, "Change direction", &[]).unwrap();
     assert_eq!(w.ended(&id).0, "done");
     assert!(read(sent).contains("Change direction"));
-    assert!(session::steer(&w.agents, &id, "late", &[]).is_err());
+    assert!(session::steer(&w.store, &w.agents, &id, "late", &[]).is_err());
 }

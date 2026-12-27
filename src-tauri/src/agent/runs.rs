@@ -1,11 +1,12 @@
 //! Starts runs and sees each one through to its end.
 use super::{
-    ask, delegate, grok, place,
+    acp, ask, delegate, grok, place,
     process::{self, Next, Ran},
     protocol::{self, AskCheck, Item, Parsed, Provider},
     quiet,
     review::{remove_copy, Decision},
     schedule::{Agents, End, Lane, Permission, Reservation},
+    sending,
     threads::{self, ContextAttachment, NoteTarget},
     StoreRef, MAX_PROMPT,
 };
@@ -106,8 +107,9 @@ fn check_message(message: &Message, provider: Provider, empty: &str) -> Result<(
 
 /// What is saved is what is sent, so this comes before saving.
 fn settle_wording(message: &mut Message, provider: Provider) {
-    if provider == Provider::Grok {
+    if matches!(provider, Provider::Grok | Provider::Gemini) {
         message.prompt = grok::harmless(&message.prompt);
+        message.current = message.current.as_deref().map(grok::harmless);
     }
 }
 
@@ -356,8 +358,11 @@ fn place_lead(place: &Place) -> Option<&str> {
     place.parent_run_id.as_deref()
 }
 
-/// Codex decides by itself what it may do, so it cannot follow every setting.
+/// Not every agent can work in Nagi's own copy, or follow every setting there.
 fn check_permission(provider: Provider, permission: Permission) -> Result<()> {
+    if provider == Provider::Gemini {
+        return Err(AppError::Unavailable(ask::GEMINI_COPY_REASON.into()));
+    }
     if provider == Provider::Codex && permission == Permission::All {
         return Err(AppError::Unavailable(ask::CODEX_ASKING_REASON.into()));
     }
@@ -374,13 +379,16 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
         None => req.permission,
     };
     let usual = || core.agents.choices().permission;
-    settle_wording(&mut req.message, req.provider);
     let work = core.store.with(|s| {
         require_trusted(s, &req.place.workspace_id)?;
-        place::resolve(s, &req)
+        sending::settle_build(s, &mut req.message)?;
+        place::resolve(s, &req, core.agents.choices().place)
     })?;
+    settle_wording(&mut req.message, req.provider);
     let isolated = matches!(work, crate::commits::WorkPlace::Copy);
-    if isolated {check_permission(req.provider,permission.unwrap_or_else(usual))?;}
+    if isolated {
+        check_permission(req.provider, permission.unwrap_or_else(usual))?;
+    }
     // Held until the earlier run is marked, so nobody else decides meanwhile.
     let decision = match req.continue_run_id.as_deref() {
         Some(earlier) => Some(core.store.with(|s| {
@@ -546,7 +554,9 @@ fn ready_build<'a>(
         {
             *copy = Some(make_copy(s, id, req)?);
         }
-        if copy.is_some(){check_permission(req.provider,core.agents.permission_of(id))?;}
+        if copy.is_some() {
+            check_permission(req.provider, core.agents.permission_of(id))?;
+        }
         let (guard, work) = place::Working::begin(s, req, id, copy.as_ref())?;
         core.agents.set_sandbox(id, work.clone());
         let branch = git::branch_name(&req.project_root);
@@ -573,21 +583,26 @@ fn drive_build(
     })?;
     let (model, effort) = (req.message.model.as_deref(), req.message.effort.as_deref());
     match req.provider {
+        Provider::Gemini => return acp::run(core, id, req, &copy.root, permission),
+        Provider::Grok if !isolated => return acp::run(core, id, req, &copy.root, permission),
         Provider::Grok => {
             command.args(grok::build_args(model, effort));
-            let rules = if isolated {
-                delegate::build_rules(req.provider, false, permission)
-            } else {
-                delegate::direct_rules(req.provider, false, permission)
-            };
+            let rules = delegate::build_rules(req.provider, false, permission);
             return drive_grok(core, id, command, copy, req, rules);
         }
         Provider::Claude => {
             return super::session::claude(core, id, req, &copy.root, isolated, permission)
         }
-        Provider::Codex if !isolated=>return super::codex::run(core,id,req,&copy.root,permission),
+        Provider::Codex if !isolated => {
+            return super::codex::run(core, id, req, &copy.root, permission)
+        }
         Provider::Codex => {
-            command.args(super::CODEX_ARGS);
+            let kept = core.store.with(|s| {
+                let mut kept = sending::added_before(s, &req.message.earlier);
+                kept.extend(sending::added(s, &req.message.context)?);
+                Ok::<_, AppError>(kept)
+            })?;
+            command.args(super::codex_args(&req.message, &sending::pictures(&kept)));
         }
     }
     let mut reading = Reading::new(core, id, req.provider);
@@ -647,13 +662,17 @@ fn drive(
 /* Asking ------------------------------------------------------------------ */
 
 pub(crate) fn start_ask(core: &Core, mut req: AskRequest) -> Result<String> {
-    if req.provider == Provider::Codex {
-        return Err(AppError::Unavailable(ask::CODEX_READING_REASON.into()));
+    match req.provider {
+        Provider::Codex => Err(ask::CODEX_READING_REASON),
+        Provider::Gemini => Err(ask::GEMINI_READING_REASON),
+        Provider::Claude | Provider::Grok => Ok(()),
     }
+    .map_err(|why| AppError::Unavailable(why.into()))?;
     check_message(&req.message, req.provider, "Write a question first.")?;
     if let Some(target) = &req.target {
         threads::validate_note_target(target)?;
     }
+    core.store.with(|s| sending::check_ask(s, &req.message))?;
     settle_wording(&mut req.message, req.provider);
     let id = new_id();
     let place = &req.place;

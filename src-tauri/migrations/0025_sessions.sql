@@ -25,3 +25,12 @@ CREATE INDEX messages_by_thread ON waiting_messages(thread_id,priority DESC);
 ALTER TABLE agent_runs ADD COLUMN tokens TEXT;
 ALTER TABLE agent_runs ADD COLUMN choices TEXT;
 ALTER TABLE agent_runs ADD COLUMN choice_history TEXT NOT NULL DEFAULT '[]';
+
+-- Pictures and files added to messages. The bytes lie in the folder "uploads".
+CREATE TABLE uploads(
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+) STRICT;

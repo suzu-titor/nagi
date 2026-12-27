@@ -1,5 +1,5 @@
 use super::*;
-use crate::commits::WorkPlace;
+use crate::{agent::schedule::UsualPlace, commits::WorkPlace};
 
 #[test]
 fn handoffs_and_helpers_default_to_a_copy() {
@@ -7,16 +7,37 @@ fn handoffs_and_helpers_default_to_a_copy() {
     let t = w.thread();
     let mut req = w.build(&t, Provider::Claude, PathBuf::new());
     w.sql("UPDATE threads SET place=NULL");
-    assert_eq!(place::resolve(&w.store, &req).unwrap(), WorkPlace::Project);
-    req.message.context.push(ContextAttachment::Result {
-        id: "one".into(),
-        title: "Source".into(),
-        content: "reference".into(),
-    });
-    assert_eq!(place::resolve(&w.store, &req).unwrap(), WorkPlace::Copy);
+    let resolve = |req: &BuildRequest, usual| place::resolve(&w.store, req, usual).unwrap();
+    assert_eq!(resolve(&req, UsualPlace::Project), WorkPlace::Project);
+    assert_eq!(resolve(&req, UsualPlace::Copy), WorkPlace::Copy);
+    assert!(matches!(
+        resolve(&req, UsualPlace::Worktree),
+        WorkPlace::Worktree { path: None, .. }
+    ));
+    let element = |url: &str| ContextAttachment::Element {
+        id: "e".into(),
+        title: "Button".into(),
+        url: url.into(),
+        selector: "button".into(),
+        html: String::new(),
+        styles: String::new(),
+        text: String::new(),
+        image: None,
+    };
+    // What comes from outside the project starts in a copy. The person's own server does not.
+    for (url, copy) in [
+        ("http://localhost:3000/a", false),
+        ("https://127.0.0.1/", false),
+        ("http://localhost.example.com/", true),
+        ("https://example.com/", true),
+    ] {
+        req.message.context = vec![element(url)];
+        let found = resolve(&req, UsualPlace::Project) == WorkPlace::Copy;
+        assert_eq!(found, copy, "{url}");
+    }
     req.message.context.clear();
     req.place.parent_thread_id = Some("lead".into());
-    assert_eq!(place::resolve(&w.store, &req).unwrap(), WorkPlace::Copy);
+    assert_eq!(resolve(&req, UsualPlace::Project), WorkPlace::Copy);
 }
 
 #[cfg(windows)]

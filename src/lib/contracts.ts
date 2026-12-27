@@ -511,7 +511,7 @@ export interface GitStatus {
 }
 
 export interface AgentProvider {
-  id: "claude" | "codex" | "grok" | "kimi";
+  id: "claude" | "codex" | "grok" | "gemini" | "kimi";
   name: string;
   /** Can be used to build. */
   available: boolean;

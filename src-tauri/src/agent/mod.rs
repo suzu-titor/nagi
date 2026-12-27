@@ -3,9 +3,10 @@
 //! Build runs work in a trusted folder or a reviewable copy. Ask runs
 //! execute with every tool turned off inside a fresh empty folder. Nagi holds
 //! no provider credentials and never re-runs anything after a restart.
+mod acp;
 pub mod approval;
-mod codex;
 pub mod ask;
+mod codex;
 pub mod delegate;
 pub mod grok;
 pub mod history;
@@ -13,11 +14,13 @@ pub mod place;
 pub(crate) mod process;
 pub mod protocol;
 pub mod queue;
+pub mod quick;
 pub mod rail;
 mod recover;
 pub(crate) mod review;
 mod runs;
 pub mod schedule;
+mod sending;
 pub mod session;
 pub mod threads;
 mod timeline;
@@ -53,7 +56,8 @@ use threads::{
 
 pub(crate) const MAX_PROMPT: usize = 1024 * 1024;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
-const MAX_PROBE_OUTPUT: u64 = 64 * 1024;
+/// Codex describes its models at length.
+const MAX_PROBE_OUTPUT: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 enum ProbeError {
@@ -97,7 +101,7 @@ fn find_program(name: &str, path: Option<OsString>) -> Option<PathBuf> {
 }
 
 fn locate(provider: Provider) -> Option<PathBuf> {
-    find_program(provider.id(), std::env::var_os("PATH"))
+    find_program(provider.program(), std::env::var_os("PATH"))
 }
 
 /// A quiet child process that does not believe it is nested in another agent
@@ -184,16 +188,30 @@ pub(crate) fn claude_build_args(
     args
 }
 
-const CODEX_ARGS: &[&str] = &[
-    "exec",
-    "--json",
-    "--sandbox",
-    "workspace-write",
-    "--ephemeral",
-    "--ignore-user-config",
-    "--ignore-rules",
-    "-",
-];
+/// Codex in Nagi's own copy, kept in by its sandbox.
+fn codex_args(message: &Message, pictures: &[&crate::uploads::Kept]) -> Vec<OsString> {
+    let mut args: Vec<OsString> = [
+        "exec",
+        "--json",
+        "--sandbox",
+        "workspace-write",
+        "--ephemeral",
+        "--ignore-user-config",
+        "--ignore-rules",
+    ]
+    .map(Into::into)
+    .into();
+    for (flag, value) in [("--model", &message.model), ("--effort", &message.effort)] {
+        if let Some(value) = value {
+            args.extend([flag.into(), value.into()]);
+        }
+    }
+    for picture in pictures {
+        args.extend(["--image".into(), crate::files::plain(&picture.path).into()]);
+    }
+    args.push("-".into());
+    args
+}
 
 /// Passes everything that happens to runs on to the interface.
 pub fn tell_interface(app: AppHandle) -> impl Fn(Out) + Send + 'static {
@@ -214,18 +232,18 @@ pub fn tell_interface(app: AppHandle) -> impl Fn(Out) + Send + 'static {
 
 /// The first line a program prints about its version.
 fn probe_version(program: &Path, timeout: Duration) -> std::result::Result<String, ProbeError> {
-    let said = probe(program, "--version", timeout)?;
+    let said = probe(program, &["--version"], timeout)?;
     let first = said.lines().find(|line| !line.trim().is_empty());
     Ok(first.unwrap_or_default().trim().to_string())
 }
 
 fn probe(
     program: &Path,
-    about: &str,
+    about: &[&str],
     timeout: Duration,
 ) -> std::result::Result<String, ProbeError> {
     let mut child = quiet(program)
-        .arg(about)
+        .args(about)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -289,7 +307,14 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
         let info = |version, reason: Option<String>| {
             let (reading_reason, models) = match p {
                 Provider::Claude => (reason.clone(), ask::claude_models()),
+                Provider::Codex if reason.is_none() => {
+                    (Some(ask::CODEX_READING_REASON.into()), codex_models())
+                }
                 Provider::Codex => (Some(ask::CODEX_READING_REASON.into()), Vec::new()),
+                Provider::Gemini if reason.is_none() => {
+                    (Some(ask::GEMINI_READING_REASON.into()), gemini_models())
+                }
+                Provider::Gemini => (Some(ask::GEMINI_READING_REASON.into()), Vec::new()),
                 // Its own list, so that only models of this account are offered.
                 Provider::Grok if reason.is_none() => (None, grok_models()),
                 Provider::Grok => (reason.clone(), Vec::new()),
@@ -334,8 +359,26 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
 
 fn grok_models() -> Vec<ModelInfo> {
     locate(Provider::Grok)
-        .and_then(|program| probe(&program, "models", PROBE_TIMEOUT).ok())
+        .and_then(|program| probe(&program, &["models"], PROBE_TIMEOUT).ok())
         .map(|said| ask::grok_models(&said))
+        .unwrap_or_default()
+}
+
+/// Codex's own list for this account, or the one that came with it.
+fn codex_models() -> Vec<ModelInfo> {
+    let list = |about: &[&str]| {
+        let said = probe(&locate(Provider::Codex)?, about, PROBE_TIMEOUT).ok()?;
+        Some(ask::codex_models(&said)).filter(|m| !m.is_empty())
+    };
+    list(&["debug", "models"])
+        .or_else(|| list(&["debug", "models", "--bundled"]))
+        .unwrap_or_default()
+}
+
+fn gemini_models() -> Vec<ModelInfo> {
+    locate(Provider::Gemini)
+        .and_then(|program| probe(&program, &["models"], PROBE_TIMEOUT).ok())
+        .map(|said| ask::gemini_models(&said))
         .unwrap_or_default()
 }
 

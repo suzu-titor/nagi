@@ -127,7 +127,7 @@ fn tell(app: &AppHandle, thread: &str) {
 }
 
 fn send(core: &Core, store: &Store, thread: &str) -> Result<()> {
-    let (item, earlier, open) = {
+    let (item, earlier, open): (_, Vec<String>, _) = {
         let db = store.conn();
         let waiting = list(&db, thread)?;
         if waiting.held {
@@ -157,7 +157,7 @@ fn send(core: &Core, store: &Store, thread: &str) -> Result<()> {
     let options = item.options;
     let (provider, program) = installed(options.provider.as_deref().ok_or_else(missing)?)?;
     let place = place_of(threads::get_thread(store, thread)?);
-    let prompt = session::prompt(&item.text, &item.context)?;
+    let prompt = super::sending::with_earlier(store, &item.text, &item.context, &earlier)?;
     let message = Message {
         model: options.model,
         effort: options.effort,
@@ -225,6 +225,11 @@ pub(super) fn after(core: &Core, thread: &str) {
         StoreRef::App(app) => {
             let _ = pump(core, thread);
             tell(app, thread);
+            let (core, thread) = (core.clone(), thread.to_string());
+            std::thread::spawn(move || {
+                core.store
+                    .with(|s| super::quick::name_after_first(s, &core.agents, &thread))
+            });
         }
     }
 }

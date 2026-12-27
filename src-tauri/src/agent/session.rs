@@ -6,17 +6,18 @@ use super::{
     process::{self, Next, Ran, Tree},
     quiet,
     runs::{BuildRequest, Core, Reading},
-    Agents, ContextAttachment, Permission, MAX_PROMPT,
+    sending, Agents, ContextAttachment, Permission, MAX_PROMPT,
 };
 use crate::{
     error::{AppError, Result},
     files::plain,
     store::{new_id, Store},
+    uploads::Kept,
 };
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     process::Command,
     sync::{mpsc, Arc, Mutex},
@@ -24,19 +25,41 @@ use std::{
 };
 use tauri::State;
 
+/// How a message reaches a turn at work, and how to tell it to stop.
 #[derive(Clone)]
 pub(super) struct Steering {
     pub input: mpsc::Sender<String>,
     pub format: Format,
+    /// The provider's own word for stopping. Without one its process is ended.
+    pub stop: Option<String>,
 }
 #[derive(Clone)]
 pub(super) enum Format {
-    Codex(String,String),
-    Claude,
+    /// The conversation, the turn, and the messages Codex has not confirmed yet.
+    Codex(String, String, Unconfirmed),
+    Claude(Heard),
+    /// It only listens between two turns.
+    Deaf,
 }
+pub(super) type Unconfirmed = Arc<Mutex<HashMap<String, mpsc::Sender<bool>>>>;
+/// Messages Claude Code was given and has not begun to read. A turn that ends before that
+/// goes on with them.
+pub(super) type Heard = Arc<Mutex<HashSet<String>>>;
 
-fn user(text: &str) -> Value {
-    json!({"type":"user","message":{"role":"user","content":text}})
+const CONFIRMED_WITHIN: Duration = Duration::from_secs(10);
+const GOES_ON_WITHIN: Duration = Duration::from_secs(5);
+
+fn user(id: &str, text: &str, pictures: &[&Kept]) -> Result<Value> {
+    let mut content = json!(text);
+    if !pictures.is_empty() {
+        let mut blocks = vec![json!({"type":"text","text":text})];
+        for p in pictures {
+            let source = json!({"type":"base64","media_type":p.kind,"data":p.base64()?});
+            blocks.push(json!({"type":"image","source":source}));
+        }
+        content = json!(blocks);
+    }
+    Ok(json!({"type":"user","uuid":id,"message":{"role":"user","content":content}}))
 }
 pub(super) fn prompt(text: &str, context: &[ContextAttachment]) -> Result<String> {
     let mut message = text.to_string();
@@ -57,31 +80,57 @@ pub(super) fn prompt(text: &str, context: &[ContextAttachment]) -> Result<String
 }
 #[tauri::command(async)]
 pub fn run_steer(
+    store: State<'_, Store>,
     agents: State<'_, Agents>,
     run_id: String,
     text: String,
     context: Vec<ContextAttachment>,
 ) -> Result<()> {
-    steer(&agents, &run_id, &text, &context)
+    steer(&store, &agents, &run_id, &text, &context)
 }
 pub(super) fn steer(
+    store: &Store,
     agents: &Agents,
     id: &str,
     text: &str,
     context: &[ContextAttachment],
 ) -> Result<()> {
-    let message = prompt(text, context)?;
+    let kept = sending::added(store, context)?;
+    let message = prompt(text, context)? + &sending::note(&kept);
+    let pictures = sending::pictures(&kept);
     let refused =
         || AppError::Invalid("This build cannot take a message now. Queue it instead.".into());
     let target = agents.steering(id).ok_or_else(refused)?;
-    let frame = match target.format {
-        Format::Claude => user(&message),
-        Format::Codex(thread,turn)=>json!({"id":new_id(),"method":"turn/steer","params":{"threadId":thread,"expectedTurnId":turn,"input":super::codex::input(&message)}}),
+    let word = new_id();
+    let (confirm, confirmed) = mpsc::channel();
+    let send = |frame: Value| {
+        let line = format!("{frame}\n");
+        target.input.send(line).map_err(|_| refused())
     };
-    target
-        .input
-        .send(format!("{frame}\n"))
-        .map_err(|_| refused())?;
+    match &target.format {
+        Format::Deaf => return Err(refused()),
+        // Its folders were settled when it started, so it could not open a new file.
+        Format::Claude(_) if kept.iter().any(|k| !k.is_picture()) => return Err(refused()),
+        Format::Claude(heard) => {
+            let frame = user(&word, &message, &pictures)?;
+            heard.lock().unwrap().insert(word.clone());
+            // The turn may have ended just now, and then nobody reads this any more.
+            if agents.steering(id).is_none() {
+                return Err(refused());
+            }
+            send(frame)?;
+        }
+        Format::Codex(thread, turn, waiting) => {
+            waiting.lock().unwrap().insert(word.clone(), confirm);
+            let params = json!({"threadId":thread,"expectedTurnId":turn,"input":super::codex::input(&message,&pictures)});
+            send(json!({"id":word,"method":"turn/steer","params":params}))?;
+            if confirmed.recv_timeout(CONFIRMED_WITHIN) != Ok(true) {
+                waiting.lock().unwrap().remove(&word);
+                return Err(refused());
+            }
+        }
+    }
+    super::timeline::said(agents, id, text);
     Ok(())
 }
 
@@ -137,6 +186,14 @@ impl Pipe {
     }
     pub fn next(&self) -> std::result::Result<String, String> {
         self.output.recv().unwrap_or_else(|_| Err(String::new()))
+    }
+    /// None if it says nothing for that long.
+    pub fn next_within(&self, wait: Duration) -> Option<std::result::Result<String, String>> {
+        match self.output.recv_timeout(wait) {
+            Ok(said) => Some(said),
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => Some(Err(String::new())),
+        }
     }
 }
 fn gone() -> AppError {
@@ -236,9 +293,28 @@ pub(super) struct Session {
     workspace: String,
     stamp: String,
 }
-impl Session{
-    pub fn new(pipe:Pipe,key:String,workspace:&str,native:&str)->Self{
-        Self{pipe,key,workspace:workspace.into(),native:native.into(),bridge:None,stamp:String::new()}
+impl Session {
+    pub fn new(pipe: Pipe, key: String, workspace: &str, native: &str) -> Self {
+        Self {
+            pipe,
+            key,
+            workspace: workspace.into(),
+            native: native.into(),
+            bridge: None,
+            stamp: String::new(),
+        }
+    }
+
+    /// Whether it can take another message. Claude Code says nothing between two turns, so
+    /// words of its own mean that it went on by itself. The others also send news then.
+    fn rests(&self) -> bool {
+        loop {
+            match self.pipe.output.try_recv() {
+                Ok(Ok(_)) if self.bridge.is_none() => {}
+                Ok(_) | Err(mpsc::TryRecvError::Disconnected) => return false,
+                Err(mpsc::TryRecvError::Empty) => return !self.pipe.tree.ended(),
+            }
+        }
     }
 }
 #[derive(Default)]
@@ -254,12 +330,8 @@ impl Pool {
         self.0.lock().unwrap().remove(id);
     }
     pub fn take(&self, id: &str, key: &str, native: &str) -> Option<Session> {
-        self.0.lock().unwrap().remove(id).filter(|s| {
-            s.native == native
-                && s.key == key
-                && !s.pipe.tree.ended()
-                && matches!(s.pipe.output.try_recv(), Err(mpsc::TryRecvError::Empty))
-        })
+        let parked = self.0.lock().unwrap().remove(id);
+        parked.filter(|s| s.native == native && s.key == key && s.rests())
     }
     pub fn park(&self, id: String, mut session: Session) {
         let stamp = new_id();
@@ -328,26 +400,45 @@ pub(super) fn remember(core: &Core, id: &str, folder: &Path, native: &str) -> Re
     Ok(())
 }
 
+/// Says when the person can go on, if the provider told. Nagi never works around a limit.
+pub(super) fn limit_reached(core: &Core, name: &str, ends: Option<i64>) -> String {
+    let when: Option<String> = ends.and_then(|at| {
+        core.store.with(|s| {
+            let today = "date(?1,'unixepoch','localtime') = date('now','localtime')";
+            let words = format!("SELECT strftime(iif({today}, '%H:%M', '%Y-%m-%d %H:%M'), ?1, 'unixepoch', 'localtime')");
+            s.conn().query_row(&words, [at], |r| r.get(0)).ok()
+        })
+    });
+    match when {
+        Some(when) => format!("{name} reached its usage limit. Try again at {when}."),
+        None => format!("{name} reached its usage limit. Try again later."),
+    }
+}
+
+/// What is sent now, and the pictures and files that go along. A provider that still knows
+/// the conversation gets the new message alone.
 pub(super) fn turn_prompt(
     core: &Core,
     id: &str,
     req: &BuildRequest,
     resumed: bool,
-) -> Result<String> {
-    if !resumed {
-        return Ok(req.message.prompt.clone());
-    }
-    let message = match &req.message.current {
-        Some(s) if s.len() <= MAX_PROMPT && !s.trim().is_empty() => s.clone(),
-        _ => prompt(&req.message.text, &req.message.context)?,
-    };
+) -> Result<(String, Vec<Kept>)> {
+    let message = &req.message;
+    let known = message.current.as_ref().filter(|_| resumed);
     core.store.with(|s| {
+        let new = sending::added(s, &message.context)?;
+        let Some(current) = known.filter(|c| c.len() <= MAX_PROMPT) else {
+            let mut all = sending::added_before(s, &message.earlier);
+            all.retain(|k| new.iter().all(|n| n.id != k.id));
+            all.extend(new);
+            return Ok((message.prompt.clone(), all));
+        };
         s.conn().execute(
             "UPDATE agent_runs SET prompt=?2 WHERE id=?1",
-            params![id, message],
-        )
-    })?;
-    Ok(message)
+            params![id, current],
+        )?;
+        Ok((current.clone(), new))
+    })
 }
 
 pub(super) fn claude(
@@ -360,6 +451,15 @@ pub(super) fn claude(
 ) -> Result<Option<String>> {
     let thread = &req.place.thread_id;
     let helpers = req.helpers && req.place.parent_thread_id.is_none();
+    // Added files of the whole conversation, so that the next message can use the same process.
+    let folders = core.store.with(|s| -> Result<Vec<PathBuf>> {
+        let mut kept = sending::added_before(s, &req.message.earlier);
+        kept.extend(sending::added(s, &req.message.context)?);
+        let mut folders: Vec<_> = kept.iter().map(Kept::folder).collect();
+        folders.sort();
+        folders.dedup();
+        Ok(folders)
+    })?;
     let key = json!([
         req.program,
         folder,
@@ -367,7 +467,8 @@ pub(super) fn claude(
         req.message.effort,
         permission,
         helpers,
-        isolated
+        isolated,
+        folders
     ])
     .to_string();
     let resume = core.store.with(|s| previous(s, req, id, folder))?;
@@ -400,6 +501,10 @@ pub(super) fn claude(
                     delegate::direct_rules(req.provider, helpers, permission).into();
             }
             cmd.args(args);
+            cmd.arg("--replay-user-messages");
+            for folder in &folders {
+                cmd.arg("--add-dir").arg(folder);
+            }
             if let Some(native) = &resume {
                 cmd.arg("--resume").arg(native);
             }
@@ -428,13 +533,19 @@ pub(super) fn claude(
             })
         }),
     });
-    let message = turn_prompt(core, id, req, resume.is_some())?;
-    session.pipe.send(user(&message))?;
+    let (message, kept) = turn_prompt(core, id, req, resume.is_some())?;
+    let pictures = sending::pictures(&kept);
+    let first = new_id();
+    session.pipe.send(user(&first, &message, &pictures)?)?;
+    let unread = Heard::default();
+    // Older versions do not say when they begin to read a message.
+    let mut says_when = false;
     core.agents.listen(
         id,
         Some(Steering {
             input: session.pipe.input.clone(),
-            format: Format::Claude,
+            format: Format::Claude(unread.clone()),
+            stop: None,
         }),
     );
     let mut reading = Reading::new(core, id, req.provider);
@@ -444,8 +555,17 @@ pub(super) fn claude(
         success: false,
         said: String::new(),
     };
+    // The end of a turn, while messages wait that it has not read. It goes on with those.
+    let mut held: Option<String> = None;
     loop {
-        let line = match session.pipe.next() {
+        let said = match &held {
+            None => session.pipe.next(),
+            Some(end) => session
+                .pipe
+                .next_within(GOES_ON_WITHIN)
+                .unwrap_or_else(|| Ok(end.clone())),
+        };
+        let line = match said {
             Ok(v) => v,
             Err(why) => {
                 ran.said = why;
@@ -456,18 +576,29 @@ pub(super) fn claude(
             timeline.claude(core, id, &frame);
             let rate = &frame["rate_limit_info"];
             if frame["type"] == "rate_limit_event" && rate["status"] == "rejected" {
-                limit = rate["resetsAt"].as_i64().and_then(|at| {
-                    core.store.with(|s| {
-                        s.conn()
-                            .query_row("SELECT datetime(?1,'unixepoch','localtime')", [at], |r| {
-                                r.get::<_, String>(0)
-                            })
-                            .ok()
-                    })
-                });
+                limit = Some(rate["resetsAt"].as_i64());
             }
             if frame["type"] == "assistant" {
                 continue;
+            }
+            if frame["type"] == "user" {
+                let word = frame["uuid"].as_str().unwrap_or_default();
+                says_when |= word == first;
+                if unread.lock().unwrap().remove(word) {
+                    held = None;
+                }
+            }
+            if matches!(frame["type"].as_str(), Some("system" | "stream_event")) {
+                held = None;
+            }
+            if frame["type"] == "result" && says_when && frame["is_error"] != true {
+                // Nothing may slip in between this look and the end of the turn.
+                let still = unread.lock().unwrap();
+                if !still.is_empty() && held.is_none() {
+                    held = Some(line);
+                    continue;
+                }
+                core.agents.listen(id, None);
             }
             if frame["type"] == "system" && frame["subtype"] == "init" {
                 if let Some(s) = frame["session_id"]
@@ -486,10 +617,8 @@ pub(super) fn claude(
     *current.lock().unwrap() = None;
     core.agents.listen(id, None);
     let mut problem = reading.verdict(ran);
-    if let Some(at) = limit {
-        problem = Some(format!(
-            "Claude Code reached its usage limit. Try again at {at}."
-        ))
+    if let (Some(ends), Some(_)) = (limit, &problem) {
+        problem = Some(limit_reached(core, req.provider.name(), ends));
     }
     timeline.finish(core, id, problem.is_some());
     if problem.is_none()

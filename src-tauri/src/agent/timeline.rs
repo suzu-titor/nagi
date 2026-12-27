@@ -3,6 +3,7 @@
 use super::{
     protocol::{self, Item},
     runs::Core,
+    Agents,
 };
 use crate::store::{new_id, now_ms};
 use serde_json::{json, Value};
@@ -70,6 +71,14 @@ pub(super) fn item(core: &Core, id: &str, value: Value) {
     core.agents.push(id, Item::Build(value));
 }
 
+/// What the person said while it worked, at the place where they said it.
+pub(super) fn said(agents: &Agents, id: &str, words: &str) {
+    let now = now_ms();
+    let step = json!({"kind":"step","id":new_id(),"parent":null,"what":"tool","name":"You said","detail":protocol::clip(words),
+        "state":"done","output":null,"cut":false,"exitCode":null,"files":[],"startedAt":now,"endedAt":now});
+    agents.push(id, Item::Build(step));
+}
+
 impl Timeline {
     pub fn start(
         &mut self,
@@ -92,6 +101,29 @@ impl Timeline {
             "state":"running","output":null,"cut":false,"exitCode":null,"files":[],"startedAt":now_ms(),"endedAt":null});
         self.steps.insert(key.into(), value.clone());
         item(core, id, value);
+    }
+
+    /// The files of a step that changes some, with how many lines come and go.
+    pub fn files(&mut self, key: &str, changes: &Value) {
+        let Some(step) = self.steps.get_mut(key) else {
+            return;
+        };
+        let rows = changes.as_array().into_iter().flatten().take(200).map(|c| {
+            let diff = text(&c["diff"]);
+            let whole = diff.lines().count();
+            let count = |mark: char, head: &str| {
+                let line = |l: &&str| l.starts_with(mark) && !l.starts_with(head);
+                diff.lines().filter(line).count()
+            };
+            // A file that comes or goes is given whole, without marks.
+            let (added, removed) = match text(&c["kind"]["type"]) {
+                "add" => (whole, 0),
+                "delete" => (0, whole),
+                _ => (count('+', "+++ "), count('-', "--- ")),
+            };
+            json!({"path":c["path"],"added":added,"removed":removed})
+        });
+        step["files"] = json!(rows.collect::<Vec<_>>());
     }
 
     pub fn output(&mut self, core: &Core, id: &str, key: &str, chunk: &str) {

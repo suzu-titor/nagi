@@ -30,6 +30,7 @@ pub mod store;
 pub mod terminal;
 pub mod themes;
 pub mod update;
+pub mod uploads;
 mod users;
 mod windowing;
 pub mod workspace;
@@ -303,6 +304,9 @@ pub fn run() {
             agent::queue::queue_send_now,
             agent::queue::queue_edit,
             agent::schedule::choices::run_choose,
+            uploads::upload_keep,
+            uploads::upload_show,
+            agent::quick::thread_retitle,
             agent::history::thread_fork,
             agent::history::thread_rewind,
             agent::thread_list,
@@ -523,6 +527,7 @@ pub fn run() {
             let store = Store::open(&data.join("nagi.db"))?;
             checkpoint::remember_data(data.clone());
             agent::recover(&store)?;
+            let _ = uploads::tidy(&store);
             downloads::recover(&store)?;
             // Read preferences before any webview exists so hardware acceleration takes effect.
             let initial_prefs = prefs::Prefs::load(&store);

@@ -35,16 +35,26 @@ pub enum Provider {
     Claude,
     Codex,
     Grok,
+    Gemini,
 }
 
 impl Provider {
-    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Grok];
+    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Grok, Self::Gemini];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Grok => "grok",
+            Self::Gemini => "gemini",
+        }
+    }
+
+    /// What its program is called.
+    pub fn program(self) -> &'static str {
+        match self {
+            Self::Gemini => "agy",
+            other => other.id(),
         }
     }
 
@@ -53,6 +63,7 @@ impl Provider {
             Self::Claude => "Claude Code",
             Self::Codex => "Codex",
             Self::Grok => "Grok",
+            Self::Gemini => "Gemini",
         }
     }
 
@@ -68,6 +79,8 @@ impl Provider {
             // When Grok answers a question it speaks the way Claude Code does.
             Self::Claude | Self::Grok => claude(&v, self.name()),
             Self::Codex => codex(&v),
+            // It is only spoken to through `acp`.
+            Self::Gemini => vec![],
         }
     }
 }
@@ -168,6 +181,18 @@ pub fn describe(name: &str, input: &Value) -> String {
 /// part first, then whatever else the agent asked for. None if it is too long
 /// to be read, because a cut request could hide what it is really about.
 pub fn in_full(name: &str, input: &Value) -> Option<String> {
+    if let Some(changes) = input["changes"].as_array() {
+        let mut out = Vec::new();
+        for c in changes {
+            let to = c["to"].as_str().map(|to| format!(" -> {to}"));
+            let path = str_at(c, "/path");
+            out.push(format!("{path}{}", to.unwrap_or_default()));
+            out.extend(c["diff"].as_str().map(|d| format!("\n{d}\n")));
+        }
+        out.extend(input["reason"].as_str().map(|r| format!("\n{r}")));
+        let out = visible(out.join("\n").trim_end());
+        return (out.chars().count() <= MAX_ASKED).then_some(out);
+    }
     let key = main_key(name);
     let mut out = input[key].as_str().unwrap_or("").to_string();
     if out.is_empty() {
@@ -201,9 +226,21 @@ pub fn in_full(name: &str, input: &Value) -> Option<String> {
 /// Names a file in the agent's own copy from the copy's folder. A person has no
 /// use for the long way there. Any other file keeps its whole address.
 pub fn from_copy(input: &mut Value, copy: &Path) {
-    let Some(Value::String(path)) = input.get_mut("file_path") else {
-        return;
-    };
+    if let Some(Value::Array(changes)) = input.get_mut("changes") {
+        for change in changes {
+            for key in ["path", "to"] {
+                if let Some(Value::String(path)) = change.get_mut(key) {
+                    shorten(path, copy);
+                }
+            }
+        }
+    }
+    if let Some(Value::String(path)) = input.get_mut("file_path") {
+        shorten(path, copy);
+    }
+}
+
+fn shorten(path: &mut String, copy: &Path) {
     let short = Path::new(path.as_str()).strip_prefix(plain(copy)).ok();
     let inside = |p: &&Path| p.components().all(|c| matches!(c, Component::Normal(_)));
     if let Some(short) = short.filter(inside).and_then(Path::to_str) {

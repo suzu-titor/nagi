@@ -2,8 +2,9 @@
 //! worktrees and copies made here. A path supplied by the interface is never authority.
 use super::{
     runs::{BuildRequest, Core},
+    schedule::UsualPlace,
     threads::{self, Origin, Thread},
-    Agents, ContextAttachment, StoreRef,
+    Agents, StoreRef,
 };
 use crate::{
     checkpoint,
@@ -73,7 +74,31 @@ pub fn thread_set_place(
     Ok(thread)
 }
 
-pub(super) fn resolve(store: &Store, req: &BuildRequest) -> Result<WorkPlace> {
+/// Whether something from the web or a research came into this conversation before. Then a
+/// build starts in Nagi's copy, unless the person chose another place.
+fn heard_from_outside(store: &Store, thread: &Thread) -> Result<bool> {
+    let db = store.conn();
+    if db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM handoffs WHERE thread_id=?1)",
+        [&thread.id],
+        |r| r.get(0),
+    )? {
+        return Ok(true);
+    }
+    let mut asked =
+        db.prepare("SELECT context FROM agent_runs WHERE thread_id=?1 AND mode='ask'")?;
+    let mut rows = asked.query([&thread.id])?;
+    while let Some(row) = rows.next()? {
+        let context: Vec<threads::ContextAttachment> =
+            serde_json::from_str(&row.get::<_, String>(0)?).unwrap_or_default();
+        if context.iter().any(|a| a.from_outside()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(super) fn resolve(store: &Store, req: &BuildRequest, usual: UsualPlace) -> Result<WorkPlace> {
     if req.place.parent_thread_id.is_some() || req.continue_run_id.is_some() {
         return Ok(WorkPlace::Copy);
     }
@@ -81,11 +106,21 @@ pub(super) fn resolve(store: &Store, req: &BuildRequest) -> Result<WorkPlace> {
     if let Some(place) = thread.place {
         return Ok(place);
     }
-    if thread.origin!=Some(Origin::Build) || req.message.context.iter().any(|a|matches!(a,ContextAttachment::Page{..}|ContextAttachment::Selection{..}|ContextAttachment::Note{..}|ContextAttachment::Result{..})) ||
-        store.conn().query_row("SELECT EXISTS(SELECT 1 FROM handoffs WHERE thread_id=?1) OR EXISTS(SELECT 1 FROM agent_runs WHERE thread_id=?1 AND mode='ask')",[&thread.id],|r|r.get::<_,bool>(0))?{
-        return Ok(WorkPlace::Copy)
+    if thread.origin != Some(Origin::Build)
+        || req.message.context.iter().any(|a| a.from_outside())
+        || heard_from_outside(store, &thread)?
+    {
+        return Ok(WorkPlace::Copy);
     }
-    Ok(WorkPlace::Project)
+    Ok(match usual {
+        UsualPlace::Project => WorkPlace::Project,
+        UsualPlace::Copy => WorkPlace::Copy,
+        UsualPlace::Worktree => WorkPlace::Worktree {
+            branch: None,
+            base: None,
+            path: None,
+        },
+    })
 }
 
 pub fn save(db: &rusqlite::Connection, thread: &Thread, id: &str, place: &WorkPlace) -> Result<()> {
