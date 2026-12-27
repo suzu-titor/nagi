@@ -2,11 +2,14 @@ pub mod incognito;
 pub(crate) mod links;
 mod lookup;
 mod native;
+pub mod outside;
 pub mod pdf;
 mod read;
 mod sound;
 mod tabs;
 mod tools;
+pub mod trail;
+pub mod trust;
 use crate::{
     error::{AppError, Result},
     store::{now_ms, Store},
@@ -312,6 +315,8 @@ pub struct Runtime {
     pdf: bool,
     /// True when WebView2 is showing a safety warning (such as SmartScreen) instead of the site.
     warning: bool,
+    /// The person went on to it although its certificate could not be verified.
+    unverified: bool,
     error: Option<Value>,
     #[serde(skip)]
     workspace_id: String,
@@ -361,6 +366,7 @@ impl Runtime {
             zoom: 1.0,
             pdf: false,
             warning: false,
+            unverified: false,
             error: None,
             workspace_id: t.workspace_id.clone(),
             preview: t.preview,
@@ -755,6 +761,7 @@ fn update_instance(app: &AppHandle, id: &str, instance: u64, f: impl FnOnce(&mut
         };
         let old = (page.url.clone(), page.title.clone());
         f(page);
+        page.unverified = trust::went_on(&page.url);
         if old.0 != page.url || old.1 != page.title {
             state.enqueue_write(
                 app,

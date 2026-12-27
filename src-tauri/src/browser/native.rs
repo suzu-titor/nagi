@@ -714,13 +714,21 @@ fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
             "offline",
             "Could not connect to this site. Check your internet connection.",
         ),
-        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT => {
+            error("tls", "Its certificate was made for another address.")
+        }
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED => error(
+            "tls",
+            "Its certificate has expired, or this computer's clock is wrong.",
+        ),
+        // Taken back by whoever gave it out, so there is no going on.
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED => {
+            error("revoked", "Its certificate was withdrawn.")
+        }
+        COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS
         | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => error(
             "tls",
-            "The site's security certificate could not be verified.",
+            "Nobody that this computer trusts has signed its certificate.",
         ),
         _ => error("navigation", "This page could not load."),
     }
@@ -1153,14 +1161,18 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             })),
             &mut token,
         )?;
+        let (handle, tab) = (app.clone(), id.clone());
         core.cast::<ICoreWebView2_18>()?
             .add_LaunchingExternalUriScheme(
-                &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
-                    if let Some(a) = args {
-                        a.SetCancel(true)?
-                    }
-                    Ok(())
-                })),
+                &LaunchingExternalUriSchemeEventHandler::create(Box::new(
+                    move |_, args| match args {
+                        Some(a) if is_current(&handle, &tab, instance) => {
+                            outside::launching(&handle, &tab, &a)
+                        }
+                        Some(a) => a.SetCancel(true),
+                        None => Ok(()),
+                    },
+                )),
                 &mut token,
             )?;
         let (handle, tab) = (app.clone(), id.clone());
@@ -1174,15 +1186,18 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     }
                     let mut uri = PWSTR::null();
                     a.Uri(&mut uri)?;
-                    let Ok(url) = web_url(&take_pwstr(uri)) else {
-                        return Ok(());
-                    };
                     let mut user = BOOL::default();
                     a.IsUserInitiated(&mut user)?;
                     let page = sender.and_then(|s| {
                         let mut src = PWSTR::null();
                         s.Source(&mut src).ok().map(|()| take_pwstr(src))
                     });
+                    let uri = take_pwstr(uri);
+                    let Ok(url) = web_url(&uri) else {
+                        let from = page.unwrap_or_default();
+                        outside::asked(&handle, &tab, uri, &from, user.as_bool());
+                        return Ok(());
+                    };
                     if let Some(page) = &page {
                         let shield = handle.state::<crate::shield::Shield>();
                         if shield.stops_window(url.as_str(), page) {
@@ -1398,20 +1413,31 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         let (handle, tab) = (app.clone(), id.clone());
         let course = Course::follow(&core)?;
         let going = course.clone();
+        trust::watch(&core)?;
         core.add_NavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            &NavigationStartingEventHandler::create(Box::new(move |sender, args| {
                 if let Some(a) = args {
+                    let mut uri = PWSTR::null();
+                    a.Uri(&mut uri)?;
+                    let uri = take_pwstr(uri);
+                    // The view itself has refused these already.
+                    let Ok(next) = web_url(&uri) else {
+                        a.SetCancel(true)?;
+                        if is_current(&handle, &tab, instance) {
+                            let (mut from, mut user) = (PWSTR::null(), BOOL::default());
+                            if let Some(page) = sender {
+                                page.Source(&mut from)?;
+                            }
+                            a.IsUserInitiated(&mut user)?;
+                            outside::asked(&handle, &tab, uri, &take_pwstr(from), user.as_bool());
+                        }
+                        return Ok(());
+                    };
                     let mut cancel = BOOL::default();
                     a.Cancel(&mut cancel)?;
                     if cancel.as_bool() {
                         return Ok(());
                     }
-                    let mut uri = PWSTR::null();
-                    a.Uri(&mut uri)?;
-                    let Ok(next) = web_url(&take_pwstr(uri)) else {
-                        a.SetCancel(true)?;
-                        return Ok(());
-                    };
                     crate::site::cancel_prompts_for_tab(&handle, &tab);
                     going.begins(&a)?;
                     update_instance(&handle, &tab, instance, |p| {
@@ -1595,6 +1621,10 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                             p.drawn = false;
                             p.error = Some(error("crash", "The page stopped working."))
                         })
+                    } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+                        && is_current(&app, &id, instance)
+                    {
+                        tell_about(&app, &id, "browser:hangs", json!({ "tabId": id }));
                     }
                 }
                 Ok(())

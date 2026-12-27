@@ -177,6 +177,8 @@ export interface TabRuntime {
   zoom: number;
   /** True when WebView2 is showing a safety warning instead of the site. */
   warning?: boolean;
+  /** The person went on to it although its certificate could not be verified. */
+  unverified?: boolean;
   error: { code: string; message: string } | null;
 }
 
@@ -856,6 +858,21 @@ export interface Commands
   browser_back: [{ id: string }, null];
   browser_forward: [{ id: string }, null];
   browser_reload: [{ id: string }, null];
+  /** Where a tab has been. `at` is the page it is on now. */
+  browser_trail: [
+    { id: string },
+    { at: number; pages: { entry: number; title: string; url: string }[] },
+  ];
+  browser_go_to: [{ id: string; entry: number }, null];
+  /** The browser's own windows for a page. */
+  browser_tool: [{ id: string; tool: "print" | "save" | "inspect" }, null];
+  /** Yes to the program that this tab's page asked for last. */
+  browser_open_outside: [{ id: string; scheme: string }, null];
+  /** Loads a page held back by its certificate, for as long as Nagi runs. */
+  browser_go_anyway: [{ id: string }, null];
+  browser_site: [{ id: string }, { cookies: number }];
+  /** Forgets all the site keeps on this computer, and loads its page again. */
+  browser_clear_site: [{ id: string }, null];
   browser_stop: [{ id: string }, null];
   browser_focus: [{ id: string }, null];
   /** Returns keyboard focus to the trusted UI. */
@@ -1149,6 +1166,10 @@ export interface Events
   "browser:shortcut": { tabId: string; combo: string };
   /** A page opens a tab, `behind` when the click asked for one that stays in the background. */
   "browser:popup": { tabId: string; url: string; behind?: boolean };
+  /** A page wants to open another program. Null when none on this computer opens such links. */
+  /** Said again every few seconds for as long as the page does not answer. */
+  "browser:hangs": { tabId: string };
+  "browser:outside": { tabId: string; from: string; scheme: string; program: string | null };
   /** The page asked to close its own tab, such as SmartScreen's "Close page" button. */
   "browser:close": { tabId: string };
   /** `at` counts everything the terminal has written, up to the end of this. */

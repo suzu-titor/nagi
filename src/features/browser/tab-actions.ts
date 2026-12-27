@@ -14,8 +14,10 @@ import {
 import type { Tab } from "../../lib/contracts";
 import { AppError, call, on } from "../../lib/ipc";
 import { keywordSearch, SEARCH } from "../../lib/prefs/search";
+import { showToast } from "../../ui";
 import { attempt } from "../shell/data";
 import { type Arrangement, arrange, sortTabs } from "../shell/reorder";
+import { siteName } from "../shell/sites";
 import { forgetLook, outOfSight } from "./places";
 
 /** The page each tab was opened from, for as long as the person stays among those tabs. */
@@ -173,12 +175,41 @@ export async function attachBrowserEvents() {
     if (session.activeTabId === tabId || session.splitTabId === tabId)
       void attempt("Couldn't open that link", () => openFrom(tabId, url, behind));
   });
+  const offOutside = await on("browser:outside", ({ tabId, from, scheme, program }) => {
+    if (session.activeTabId !== tabId && session.splitTabId !== tabId) return;
+    if (!program)
+      return showToast(`No program on this computer opens ${scheme} links.`, { error: true });
+    showToast(`${siteName(from) || "This page"} wants to open ${program}`, {
+      key: "outside",
+      action: {
+        label: "Open",
+        run: () =>
+          void attempt(`Couldn't open ${program}`, () =>
+            call("browser_open_outside", { id: tabId, scheme }),
+          ),
+      },
+    });
+  });
+  const offHangs = await on("browser:hangs", ({ tabId }) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    if (!tab || (session.activeTabId !== tabId && session.splitTabId !== tabId)) return;
+    showToast(`${siteName(tab.url) || "This page"} has stopped responding.`, {
+      key: `hangs-${tabId}`,
+      action: {
+        label: "Reload",
+        run: () =>
+          void attempt("Couldn't reload that page", () => call("browser_reload", { id: tabId })),
+      },
+    });
+  });
   const offClose = await on("browser:close", ({ tabId }) => {
     if (tabs.some((t) => t.id === tabId)) void closeTab(tabId);
   });
   return () => {
     offTab();
     offPopup();
+    offOutside();
+    offHangs();
     offClose();
   };
 }
