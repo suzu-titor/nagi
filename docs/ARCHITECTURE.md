@@ -1,13 +1,15 @@
 # Architecture
 
-Nagi is a Tauri 2 app. A Rust core owns everything privileged. One trusted
-webview, labelled `ui`, draws the interface. Each web page runs in its own
-native WebView2 surface, positioned beside the interface by the core.
+Nagi is a Tauri 2 app. A Rust core owns everything privileged. Each of Nagi's
+windows has one trusted webview that draws the interface: `ui` in the main one,
+and `ui-1`, `ui-2` and so on in the others. Each web page runs in its own native
+WebView2 surface, positioned beside the interface by the core.
 
 ## Trust boundaries
 
-- Only the `ui` webview can call native commands. Tauri capabilities name that
-  webview alone, and `guarded` in `src-tauri/src/lib.rs` refuses other callers.
+- Only the interface can call native commands. Tauri capabilities name `ui` and
+  `ui-*` alone, and `guarded` in `src-tauri/src/lib.rs` refuses every other caller
+  by the exact form of its label (`windowing::is_ui`). Pages have other labels.
 - Pages never push data into Nagi. The core reads a page or a selection when you
   ask, checks it, and cleans its address.
 - Web pages, previews, Markdown and agent output are untrusted input.
@@ -21,6 +23,7 @@ Each area has one owner at a time. Shared files change through integration.
 | Area                 | Interface                                                                  | Native core                                                    |
 | -------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Shell, greeting, sky | `src/features/shell`, `src/features/sky`, `src/styles`, `src/ui`, `assets` | `frame*`, `keys.rs`, `menu.rs`, `recover.rs`                   |
+| Windows              | `src/features/windows`, `src/lib/windows.ts`                               | `windowing.rs`, `windowing/ghost.rs`                           |
 | New tab              | `src/features/newtab`                                                      | `newtab/`                                                      |
 | Side rail of apps    | `src/features/apps`                                                        | `apps*`                                                        |
 | Themes               | `src/features/themes`, `src/lib/theme.ts`                                  | `themes.rs`                                                    |
@@ -57,6 +60,31 @@ Pages are native surfaces, so CSS cannot round them. `frame/corners.rs` lays fou
 small windows in the desk's colour over a page's corners, cut to the curve the
 interface reports. They are placed together with the page, so they stay on it
 while a panel is dragged.
+
+## Several windows
+
+A tab that is dragged out, or Browse, Research or Build, can have a window of its own.
+`windowing.rs` knows which there are. Each tab is in exactly one window, and so is each mode,
+so nothing is ever edited in two places. A tab that was not taken anywhere is where Browse is,
+and the main window always keeps one mode. A page changes windows as the live surface it is,
+without loading again.
+
+What is carried is a picture that the interface draws and the core shows in a layered window
+(`ghost.rs`), because a page always lies over the interface and the interface ends at the edge
+of its window. Let go of, the picture grows into the window to come and stands in for it until
+that has drawn itself.
+
+The saved session of a project is one, and each window writes only the part of the modes it
+has (`merged`). The windows tell each other what changed over a `BroadcastChannel` that exists
+only while there are several: which lists are out of date, which conversation is on screen, and
+that something is on its way. Work that must outlive a window, such as a research or a build
+started from a message, always runs in the main one (`askMain`). When a project is opened in
+one, the others that have a mode follow. A terminal keeps the end of what it has written, so
+the window that has Build goes on with it.
+
+Before a window closes it saves, and then its mode and pages go back. When Nagi closes, all of
+them do. If the interface of such a window crashes, its window goes and what it had is in the
+main one.
 
 ## Layout and menus
 

@@ -672,8 +672,10 @@
 .cv[data-compact] .cv-box > textarea {
   min-height: 32px;
 }
+/* What does not fit takes a second line. Nothing is cut short to make room. */
 .cv-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 6px 0 0 -5px;
@@ -776,7 +778,6 @@
   }
   /* Where a message goes is never cut off: a long name takes a line of its own. */
   .cv-bar {
-    flex-wrap: wrap;
     gap: 4px;
   }
   .cv-bar > :is(.cv-add, .cv-provider) {

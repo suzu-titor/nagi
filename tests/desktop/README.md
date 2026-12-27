@@ -50,6 +50,8 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `linked.mjs`         | A folder of Markdown brought in, links and who points to a page, templates, today, Ctrl+K, and a restart              | no runs           |
 | `all-pages.mjs`      | Properties of pages, all pages as a table and a board, cards moved by key and by hand, and a restart                  | no runs           |
 | `smartscreen.mjs`    | SmartScreen off by default, opt-in restart, tabs/apps sharing, HTTP 4xx/5xx non-warning and window.close() offline    | no runs           |
+| `windows.mjs`        | A tab pulled out with its page, put back, moved and closed; a mode held out of the switch; closing with windows open  | no runs           |
+| `windows-modes.mjs`  | A build, a terminal, an unsent message and the notebook in windows of their own; another project; the way back        | simulated         |
 | `groups.mjs`         | Tab groups made, dragged, folded, closed and brought back; the volume of a tab in the page, a frame, and a restart    | no runs           |
 | `permissions.mjs`    | What a build may do by itself, and its requests answered from Browse while the page there goes on                     | simulated         |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                       | no runs           |

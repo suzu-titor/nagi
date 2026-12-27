@@ -47,6 +47,9 @@ You do not need an assistant or an account to browse with it.
   Proton Pass, and another closes it.
 - **Tabs in groups, each with its own volume.** Give a group a name and a colour, fold it away,
   and right-click any tab to turn it down or mute it.
+- **Pull anything into its own window.** Drag a tab out, or hold Browse, Research or Build and
+  take the button to another screen. It opens up into a window, and what is running goes on.
+  Drop it back to put it away.
 - **Your layout.** Tabs left, right or on top, apps in a rail on either side, two pages side
   by side, and themes you can make and share as plain files.
 
