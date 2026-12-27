@@ -1,6 +1,7 @@
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js";
 import type { Notebook } from "../../../lib/contracts";
 import { Button, Icon, IconButton, openMenu, Segmented } from "../../../ui";
+import { NOTES, WallDoor } from "../../sticky";
 import { allTags, cards, hasTag, setShownTag, shownTag } from "../cards";
 import { importFolder, openToday } from "../linked";
 import {
@@ -9,6 +10,7 @@ import {
   deleteNotebook,
   exportPages,
   notebooks,
+  openPage,
   tell,
   updateNotebook,
 } from "../pages";
@@ -213,6 +215,9 @@ export function Library(props: {
               />
             </Show>
           </header>
+          <Show when={!looking() && !mapped()}>
+            <WallDoor onOpen={() => openPage(null, NOTES)} />
+          </Show>
           <Switch>
             <Match when={!books()}>
               <div class="lib-empty">

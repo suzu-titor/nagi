@@ -261,6 +261,18 @@ pub struct ThreadSummary {
     /// Of the latest build.
     pub branch: Option<String>,
     pub helpers: usize,
+    /// When a snoozed conversation wakes (-1 means indefinitely).
+    pub snoozed_until: Option<i64>,
+    /// When a snoozed conversation last woke up, until seen.
+    pub woke_at: Option<i64>,
+    /// Manual order within Pinned or Active.
+    pub sort_order: Option<f64>,
+    /// Whether automatic settling applies to this conversation.
+    pub auto_settle: bool,
+    /// When the active run started (or queued), for live elapsed seconds.
+    pub working_started_at: Option<i64>,
+    /// First non-empty line of the unsent draft, if any.
+    pub draft_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -697,7 +709,8 @@ pub(super) fn insert_helper(
 pub fn touch(conn: &Connection, thread: &Thread, text: &str) -> Result<()> {
     let now = now_ms();
     conn.execute(
-        "UPDATE threads SET updated_at = ?3, settled_at = NULL, archived_at = NULL
+        "UPDATE threads SET updated_at = ?3, settled_at = NULL, archived_at = NULL,
+           snoozed_until = NULL, woke_at = NULL
          WHERE id = ?1 OR id = ?2",
         params![thread.id, thread.parent_thread_id, now],
     )?;
@@ -728,7 +741,9 @@ pub fn list_threads(
     agents: &Agents,
     workspace_id: &str,
 ) -> Result<Vec<ThreadSummary>> {
-    summaries(&store.conn(), agents, Some(workspace_id))
+    let conn = store.conn();
+    super::rail::wake_due(&conn)?;
+    summaries(&conn, agents, Some(workspace_id))
 }
 
 /// The conversations in which all of these words were written, by the person or in a
@@ -784,6 +799,7 @@ pub(super) fn summaries(
     let mut query = conn.prepare(
         "SELECT t.*, latest.id AS latest_id, latest.state AS latest_state,
            latest.mode AS mode, latest.provider AS provider, latest.model AS model,
+           latest.started_at AS latest_started_at, latest.queued_at AS latest_queued_at,
            COALESCE(latest.asks, 0) AS asks,
            max(t.updated_at, COALESCE(latest.ended_at, 0)) AS active_at,
            COALESCE(latest.ended_at, 0) > t.seen_at
@@ -796,7 +812,9 @@ pub(super) fn summaries(
              WHERE (f.id = t.id OR f.parent_thread_id = t.id)
                AND r.review = 'open'
                AND r.state NOT IN ('queued', 'running', 'waiting')
-           ) AS review_open
+           ) AS review_open,
+           CASE WHEN t.woke_at IS NOT NULL AND t.seen_at < t.woke_at THEN t.woke_at END AS active_woke_at,
+           json_extract(t.draft, '$.text') AS raw_draft_text
          FROM threads t
          LEFT JOIN agent_runs latest ON latest.rowid = (
            SELECT r.rowid FROM agent_runs r WHERE r.thread_id = t.id
@@ -815,6 +833,15 @@ pub(super) fn summaries(
             Some(id) if active(&s) => agents.state_of(&id).unwrap_or("interrupted").into(),
             _ => s,
         });
+        let working_started_at = match state.as_deref() {
+            Some("queued" | "running" | "waiting") => r
+                .get::<_, Option<i64>>("latest_started_at")?
+                .or(r.get::<_, Option<i64>>("latest_queued_at")?),
+            _ => None,
+        };
+        let draft_text = r
+            .get::<_, Option<String>>("raw_draft_text")?
+            .and_then(|raw| auto_title(&raw));
         let (needs_answer, helpers_active) = activity.get(&thread.id).copied().unwrap_or_default();
         Ok(ThreadSummary {
             thread,
@@ -833,6 +860,12 @@ pub(super) fn summaries(
             model: r.get("model")?,
             branch: r.get("branch")?,
             helpers: r.get::<_, i64>("helpers")? as usize,
+            snoozed_until: r.get("snoozed_until")?,
+            woke_at: r.get("active_woke_at")?,
+            sort_order: r.get("sort_order")?,
+            auto_settle: r.get::<_, i64>("auto_settle")? != 0,
+            working_started_at,
+            draft_text,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

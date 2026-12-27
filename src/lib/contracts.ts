@@ -19,6 +19,7 @@ import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
 import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
 import type { SettingsCommands } from "./commands/settings";
+import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
@@ -725,6 +726,26 @@ export interface ThreadSummary extends Thread {
   branch: string | null;
   /** How many helpers it ever had. */
   helpers: number;
+  /** When a snoozed conversation wakes (-1 means indefinitely). */
+  snoozedUntil?: number | null;
+  /** When a snoozed conversation woke up, until seen. */
+  wokeAt?: number | null;
+  /** Manual order within Pinned or Active. */
+  sortOrder?: number | null;
+  /** Whether automatic settling applies to this conversation. Defaults to true. */
+  autoSettle?: boolean;
+  /** When the active run began (or queued), for live elapsed seconds. */
+  workingStartedAt?: number | null;
+  /** First non-empty line of an unsent draft, if any. */
+  draftText?: string | null;
+  /** Worktree folder path when this conversation works in a dedicated worktree. */
+  worktreePath?: string | null;
+  /** Linked pull request summary, when known. */
+  pullRequest?: {
+    number: number;
+    state: "open" | "draft" | "merged" | "closed";
+    url: string;
+  } | null;
 }
 
 export interface ThreadContent {
@@ -773,7 +794,8 @@ export interface Commands
     PageToolCommands,
     WindowCommands,
     BuildCommands,
-    DictationCommands {
+    DictationCommands,
+    StickyCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
   app_appearance: [{ dark: boolean; bar: number; ink: number }, null];

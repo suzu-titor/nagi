@@ -19,10 +19,8 @@ export function TagPages(props: {
   const shown = createMemo(() =>
     cards
       .filter((card) => !card.template && hasTag(card, props.tag))
-      .flatMap((card) => {
-        const book = props.books.find((b) => b.id === card.notebookId);
-        return book ? [{ card, book }] : [];
-      })
+      // Without a notebook that is known here, it is a sticky note.
+      .map((card) => ({ card, book: props.books.find((b) => b.id === card.notebookId) }))
       .sort((a, b) => b.card.updatedAt - a.card.updatedAt),
   );
   const summary = () => {
@@ -57,9 +55,9 @@ export function TagPages(props: {
                 <strong>{nameOf(card)}</strong>
                 <span class="lib-line">{card.tags.map((t) => `#${t}`).join(" ")}</span>
                 <span class="lib-from">
-                  <MiniCover notebook={book} width={16} />
+                  <Show when={book}>{(b) => <MiniCover notebook={b()} width={16} />}</Show>
                   <span>
-                    {nameOf(book)}, {day(card.updatedAt)}
+                    {book ? nameOf(book) : "Notes"}, {day(card.updatedAt)}
                   </span>
                 </span>
               </button>

@@ -13,7 +13,7 @@ use windows::Win32::{
 };
 use windows_core::{w, Interface, BOOL, PWSTR};
 type Com = windows_core::Result<()>;
-fn dispatch(
+pub(super) fn dispatch(
     w: &Webview,
     f: impl FnOnce(ICoreWebView2Controller, ICoreWebView2) -> Com + Send + 'static,
 ) -> Result<()> {
@@ -174,6 +174,22 @@ pub(super) fn find(
                 tell_found(&app, &id, &done);
                 Ok(())
             })),
+        )
+    })
+}
+
+/// WebView2's own bar for finding words on a page, for pages that have no field of Nagi's.
+pub(super) fn open_find(w: &Webview) -> Result<()> {
+    w.set_focus()?;
+    with_finder(w, |core, find| unsafe {
+        let options = core
+            .cast::<ICoreWebView2_2>()?
+            .Environment()?
+            .cast::<ICoreWebView2Environment15>()?
+            .CreateFindOptions()?;
+        find.Start(
+            &options,
+            &FindStartCompletedHandler::create(Box::new(|_| Ok(()))),
         )
     })
 }

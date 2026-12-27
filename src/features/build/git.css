@@ -1,0 +1,135 @@
+.git-head {
+  gap: 10px;
+}
+.git-grow {
+  flex: 1;
+}
+.git-counts,
+.git-pr {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.git-tools,
+.git-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.git-actions {
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+}
+.git-check,
+.git-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.git-check {
+  flex-direction: row;
+  align-items: center;
+}
+.git-field textarea,
+.git-field input,
+.branch-menu input,
+.diff-comment-form textarea {
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+}
+.git-field textarea,
+.diff-comment-form textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+.git-said {
+  margin: 8px 12px;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--radius-s);
+  background: var(--track);
+  color: var(--ink-2);
+  font: var(--text-s) / 1.5 var(--font-code);
+  white-space: pre-wrap;
+}
+.branch-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 220px;
+  padding: 8px;
+}
+.branch-menu ul {
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+  list-style: none;
+}
+.branch-menu button {
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+.branch-menu button:hover {
+  background: var(--hover);
+}
+.diff-sources {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.diff-sources select {
+  margin-left: 6px;
+  min-height: 28px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  background: var(--field);
+  color: var(--ink);
+}
+.diff-source-now {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.diff-comments {
+  padding: 8px 16px 16px;
+}
+.diff-comments ul {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.diff-comments li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.diff-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.diff-comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.diff-comment-form textarea {
+  width: 100%;
+}

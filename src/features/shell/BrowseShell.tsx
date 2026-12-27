@@ -22,6 +22,7 @@ import { apps, panel, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { threadId } from "../conversation";
+import { incognitoItem } from "../incognito/open";
 import { NewTab } from "../newtab";
 import { managerName, openManager } from "../passwords/manager";
 import { openSettings } from "../settings/state";
@@ -31,6 +32,7 @@ import type { ShellController } from "./controller";
 import { attempt, patchPanels } from "./data";
 import { EdgeRail } from "./EdgeRail";
 import { LAYOUTS } from "./layouts";
+import { noteItem } from "./NoteButton";
 import { goToLayout, previewProposal, showPage } from "./navigate";
 import {
   canSplit,
@@ -329,6 +331,8 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         hint: keysOf("palette"),
         onSelect: () => props.shell.setPalette(true),
       },
+      noteItem(),
+      incognitoItem(),
       { label: "Reopen closed tab", hint: keysOf("reopenTab"), onSelect: props.shell.reopenTab },
       ...pageTools(),
       "separator",

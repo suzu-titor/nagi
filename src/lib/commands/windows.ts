@@ -1,5 +1,5 @@
 /** Nagi's own windows beside the main one: tabs pulled out of it, and a mode in its own window. */
-import type { Layout, SessionState, TabRuntime } from "../contracts";
+import type { Bounds, Layout, SessionState, TabRuntime } from "../contracts";
 
 /** A window beside the main one. Without a mode it has tabs only. */
 export interface ExtraWindow {
@@ -46,7 +46,46 @@ export interface CarryAt {
   y: number;
 }
 
+export type PrivateAction =
+  | { kind: "close" | "hide" | "focus" | "back" | "forward" | "stop" | "reload" | "find" }
+  /** Answered with a picture of the page. */
+  | { kind: "snapshot" }
+  /** Opens the page first when there is none yet. */
+  | { kind: "navigate"; url: string }
+  /** One size up or down. Zero is the usual one. */
+  | { kind: "zoom"; step: -1 | 0 | 1 }
+  | { kind: "show"; bounds: Bounds };
+
+/** A tab of an incognito window. */
+export interface PrivatePage {
+  id: string;
+  /** Empty while it is a new tab. */
+  url: string;
+  title: string;
+  icon: string | null;
+  loading: boolean;
+  back: boolean;
+  forward: boolean;
+  error: { code: string; message: string } | null;
+}
+
+/** What the core says about such a page. */
+export type PrivateChange = Partial<Omit<PrivatePage, "id">> & {
+  /** The page closed itself. */
+  close?: true;
+  /** A link to open in a tab beside it, and one that nobody clicked. */
+  popup?: string;
+  held?: string;
+  /** Keys pressed in it that are Nagi's. */
+  combo?: string;
+};
+
 export interface WindowCommands {
+  /** An incognito window, or a link in the one there is. */
+  incognito_open: [{ url: string | null }, null];
+  /** The name of the incognito window that asks, and what it opens first. */
+  incognito_start: [undefined, { window: string; open: string[] }];
+  incognito_page: [{ id: string; action: PrivateAction }, string | null];
   /** What the window that asks is there for. Null in the main one. */
   window_about: [
     undefined,
@@ -80,6 +119,9 @@ export interface WindowCommands {
 }
 
 export interface WindowEvents {
+  "incognito:page": { id: string; change: PrivateChange };
+  /** A link that another window opens in this one. */
+  "incognito:open": string;
   /** Windows have come or gone, or tabs have changed windows. */
   "windows:changed": ExtraWindow[];
   /** The window with another mode has gone to another project. */

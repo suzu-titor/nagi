@@ -11,15 +11,21 @@ Mist, which stops ads and trackers, counts what it stopped for its report. It ke
 tracker and a number for thirty days, never the page it happened on. Clearing history clears
 the counts of the same days.
 
+An incognito window adds nothing to that folder that outlasts it. While one is open, WebView2 may
+use a folder of its own for these pages. Nagi deletes it when the last incognito window closes, or
+at the next start if Nagi was stopped before that. No history, page icon, site zoom or download is
+noted, and Mist does not count what it stops there. Files you download and bookmarks you make
+stay. Sites, your network and whoever runs this computer can still see your visits.
+
 ## What Nagi asks the internet for by itself
 
-| What                              | Who is asked                                         | When                                    | How to stop it                                       |
-| --------------------------------- | ---------------------------------------------------- | --------------------------------------- | ---------------------------------------------------- |
-| Whether a newer version is out    | GitHub                                               | Once a day                              | **Settings**, **General**, **Look for new versions** |
-| Filter lists for Mist             | easylist.to, ublockorigin.github.io, pgl.yoyo.org, github.com | At most once a day                      | Turn Mist off in **Settings**                        |
-| The weather                       | Open-Meteo                                           | Only if you choose a place              | Remove the place                                     |
-| The speech model for dictation    | Hugging Face                                         | Once, after you say yes                 | Do not download it                                   |
-| Your password manager's extension | Google's Chrome Web Store                            | Only if you choose one, then once a day | Choose another way to keep passwords                 |
+| What                              | Who is asked                                                                                                                                        | When                                    | How to stop it                                       |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------- |
+| Whether a newer version is out    | GitHub                                                                                                                                              | Once a day                              | **Settings**, **General**, **Look for new versions** |
+| Filter lists for Mist             | easylist.to, easylist-downloads.adblockplus.org (only lists for the languages you set in Windows), ublockorigin.github.io, pgl.yoyo.org, github.com | At most once a day                      | Turn Mist off in **Settings**                        |
+| The weather                       | Open-Meteo                                                                                                                                          | Only if you choose a place              | Remove the place                                     |
+| The speech model for dictation    | Hugging Face                                                                                                                                        | Once, after you say yes                 | Do not download it                                   |
+| Your password manager's extension | Google's Chrome Web Store                                                                                                                           | Only if you choose one, then once a day | Choose another way to keep passwords                 |
 
 Whoever is asked sees your internet address, as with any website. None of these requests carry
 your name, the pages you open or anything from your work.

@@ -1,4 +1,4 @@
-(function (part) {
+((part) => {
   // A frame without an address of its own belongs to the page that made it.
   const own = location.protocol === "about:" || location.hostname === part.host;
   if (part.frame ? self === top || location.hostname !== part.host : !own) return;
@@ -61,7 +61,8 @@
     "matches-css": (nodes, arg) => styled(nodes, arg),
     "matches-css-before": (nodes, arg) => styled(nodes, arg, "::before"),
     "matches-css-after": (nodes, arg) => styled(nodes, arg, "::after"),
-    "matches-path": (nodes, arg) => (pattern(arg)(location.pathname + location.search) ? nodes : []),
+    "matches-path": (nodes, arg) =>
+      pattern(arg)(location.pathname + location.search) ? nodes : [],
     "min-text-length": (nodes, arg) => nodes.filter((n) => n.textContent.length >= Number(arg)),
     upward: (nodes, arg) =>
       nodes.flatMap((n) => {
@@ -88,7 +89,15 @@
     style: (n, arg) => {
       for (const line of arg.split(";")) {
         const at = line.indexOf(":");
-        if (at > 0) hide(n, line.slice(0, at).trim(), line.slice(at + 1).replace("!important", "").trim());
+        if (at > 0)
+          hide(
+            n,
+            line.slice(0, at).trim(),
+            line
+              .slice(at + 1)
+              .replace("!important", "")
+              .trim(),
+          );
       }
     },
     "remove-attr": (n, arg) => n.hasAttribute(arg) && n.removeAttribute(arg),

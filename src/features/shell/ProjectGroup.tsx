@@ -1,6 +1,6 @@
 import { For, type JSX, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
-import type { ThreadSummary } from "../../lib/contracts";
+import type { ThreadSummary, Workspace } from "../../lib/contracts";
 import { Button, Icon, IconButton, type MenuItem, openMenu } from "../../ui";
 import { attempt, setTrusted } from "./data";
 import { ProjectTile } from "./ProjectTile";
@@ -29,6 +29,7 @@ export function ProjectGroup(props: {
   onSwitch: () => void;
   onTrust: () => void;
   onOpenProject: () => void;
+  onSettings?: (project: Workspace) => void;
   onMore: () => void;
   onFewer: (() => void) | null;
   actions: Pick<ShellActions, "closeWorkspace">;
@@ -56,6 +57,15 @@ export function ProjectGroup(props: {
         ? []
         : [
             "separator" as const,
+            ...(props.onSettings
+              ? [
+                  {
+                    label: "Project settings…",
+                    icon: "settings" as const,
+                    onSelect: () => props.onSettings?.(w),
+                  },
+                ]
+              : []),
             { label: "Choose a picture…", onSelect: () => chooseLogo(w) },
             ...(look()?.logo
               ? [{ label: "Use letters instead", onSelect: () => void setLogo(w, null) }]
@@ -115,7 +125,7 @@ export function ProjectGroup(props: {
           onFocus={() => props.onFocus(`project:${project().id}`)}
         >
           <Show when={!isBrowsing(project())} fallback={<Icon name="browse" />}>
-            <ProjectTile project={project()} />
+            <ProjectTile project={project()} small />
           </Show>
           <span class="bw-project-text">
             <span class="bw-project-name" dir="auto">
@@ -172,7 +182,7 @@ export function ProjectGroup(props: {
             </Button>
           </div>
         </Show>
-        <ul class="bw-threads" aria-label={`Conversations in ${project().name}`}>
+        <ul class="bw-threads rl-list" aria-label={`Conversations in ${project().name}`}>
           <For each={props.rows} fallback={<li class="sb-empty">{props.nothing}</li>}>
             {props.children}
           </For>

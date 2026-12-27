@@ -8,7 +8,9 @@ import { call, on } from "../../lib/ipc";
 import { openMenu } from "../../ui";
 import { setPageStill } from "../../ui/overlay";
 import { addContext, focusComposer } from "../conversation";
+import { newIncognito } from "../incognito/open";
 import { editorLink } from "../notebook/editor-link";
+import { addPassage } from "../sticky";
 import { interfaceRows, pageRows } from "./rows";
 
 /** What was under the pointer, or under the keyboard when the menu key was pressed. */
@@ -62,16 +64,33 @@ async function inInterface(asked: NativeMenu, spot: Spot | null): Promise<void> 
   openMenu(spot ?? asked, label, rows, "start", closed);
 }
 
-async function onPage(asked: NativeMenu, id: string): Promise<void> {
+async function onPage(
+  asked: NativeMenu,
+  id: string,
+  focusPage?: (id: string) => void,
+): Promise<void> {
   const { pick, answer, closed } = answerer(asked.token);
   const pane = document.querySelector(`.browser-pane[data-page-id="${CSS.escape(id)}"]`);
-  const rows = pageRows(asked.items, pick);
+  // A click elsewhere takes the keyboard with it, and so does a note. Otherwise it goes back to
+  // the page.
+  let away = false;
+  const words = asked.selection.trim();
+  // In an incognito window a link opens in it anyway, and nothing of its pages is written down.
+  const link = !focusPage && /^https?:/i.test(asked.link ?? "") ? asked.link : null;
+  const rows = pageRows(asked.items, pick, {
+    note:
+      !focusPage && words && !asked.editable
+        ? () => {
+            away = true;
+            addPassage(words, id);
+          }
+        : undefined,
+    incognito: link ? () => newIncognito(link) : undefined,
+  });
   if (!pane || rows.length === 0) return answer();
   if (asked.still) setPageStill({ id, src: asked.still });
   // The keys go to Nagi while its menu is open.
   void call("browser_focus_ui").catch(() => {});
-  // A click elsewhere takes the keyboard with it. Otherwise it goes back to the page.
-  let away = false;
   const outside = (e: Event) => {
     if (!(e.target as Element).closest?.(".ui-menu")) away = true;
   };
@@ -85,13 +104,17 @@ async function onPage(asked: NativeMenu, id: string): Promise<void> {
     // Once the page is shown again.
     setTimeout(() => {
       if (away || !pane.isConnected || !document.hasFocus()) return;
-      void call(runtime[id] ? "browser_focus" : "apps_focus", { id }).catch(() => {});
+      if (focusPage) focusPage(id);
+      else void call(runtime[id] ? "browser_focus" : "apps_focus", { id }).catch(() => {});
     }, 80);
   });
 }
 
-/** Draws Nagi's menu for every right click that nothing else has taken. */
-export function attachContextMenu(): () => void {
+/**
+ * Draws Nagi's menu for every right click that nothing else has taken. An incognito window says
+ * how its pages get the keyboard back, because they are not among the others.
+ */
+export function attachContextMenu(focusPage?: (id: string) => void): () => void {
   let spot: Spot | null = null;
   // WebView2 reports the click after the document has seen it.
   const seen = (e: MouseEvent) => {
@@ -100,7 +123,7 @@ export function attachContextMenu(): () => void {
   };
   window.addEventListener("contextmenu", seen, true);
   const stop = on("menu:open", (asked) => {
-    void (asked.page ? onPage(asked, asked.page) : inInterface(asked, spot));
+    void (asked.page ? onPage(asked, asked.page, focusPage) : inInterface(asked, spot));
   });
   return () => {
     window.removeEventListener("contextmenu", seen, true);

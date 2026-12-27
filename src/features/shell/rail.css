@@ -1,0 +1,1273 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by component role */
+/*
+ * Build thread list: T3-style flat density, 3-line cards, sticky shelves,
+ * quiet warm-grey Nagi tokens (no blue), light and dark, narrow and wide.
+ */
+
+.sb.rl-rail {
+  --rl-bg: color-mix(in oklab, var(--surface) 97%, var(--ink) 3%);
+  --rl-card-hover: var(--hover);
+  --rl-card-active: var(--raised);
+  --rl-attention: var(--marked-edge);
+  --rl-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  background: var(--rl-bg);
+  border-right: 1px solid var(--line);
+  padding: 6px 6px 0;
+  gap: 0;
+}
+
+:root[data-theme="dark"] .sb.rl-rail {
+  --rl-bg: color-mix(in oklab, var(--surface) 88%, #000000 12%);
+  --rl-card-active: rgb(255 255 255 / 0.08);
+  --rl-card-hover: rgb(255 255 255 / 0.05);
+}
+
+/* Header: Search + Filter + New thread */
+.rl-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 8px;
+}
+
+.rl-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 6px 0 8px;
+  border-radius: 8px;
+  color: var(--ink-3);
+  transition: background var(--t-press) var(--ease);
+}
+
+.rl-search:hover {
+  background: var(--hover);
+}
+
+.rl-search:focus-within {
+  background: var(--rl-card-active);
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
+}
+
+.rl-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.rl-search input::placeholder {
+  color: var(--ink-3);
+}
+
+.rl-search-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: var(--ink-3);
+}
+
+.rl-search-clear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.rl-icon-btn {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--ink-3);
+  transition:
+    background var(--t-press) var(--ease),
+    color var(--t-press) var(--ease),
+    transform var(--t-press) var(--ease);
+}
+
+.rl-icon-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.rl-icon-btn:active {
+  transform: scale(0.97);
+}
+
+.rl-icon-btn[data-active],
+.rl-new-btn[aria-current] {
+  background: var(--selected);
+  color: var(--ink);
+}
+
+.rl-filter-tiles {
+  display: inline-flex;
+  align-items: center;
+}
+
+.rl-filter-tiles > :nth-child(2) {
+  margin-left: -4px;
+  outline: 1.5px solid var(--rl-bg);
+}
+
+.rl-filter-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--rl-attention);
+}
+
+/* Active filter chips strip */
+.rl-active-filters {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 4px 8px;
+}
+
+.rl-active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px 0 4px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--rl-card-active);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.rl-active-pill:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+/* Scroll container with bottom-pushed shelves */
+.rl-rail .rl-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0 6px;
+  gap: 0;
+  mask-image: none;
+  animation: none;
+}
+
+.rl-main-list {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 10px;
+}
+
+.rl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rl-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rl-section + .rl-section {
+  margin-top: 8px;
+}
+
+.rl-section[data-drop-active] .rl-divider-line {
+  background: var(--accent);
+}
+
+.rl-section[data-drop-active] .rl-section-divider span:first-child {
+  color: var(--ink);
+}
+
+.rl-section-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  padding: 0 8px;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.rl-divider-line {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.rl-drop-hint {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  margin: 0 2px;
+  border: 1px dashed var(--control-line);
+  border-radius: var(--rl-radius);
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.rl-empty {
+  padding: 18px 10px;
+  color: var(--ink-3);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* Thread rows: 3-line card (76px) and slim settled row (36px) */
+.sb-row.rl-row {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: auto;
+  border-radius: var(--rl-radius);
+  transition: background var(--t-press) var(--ease);
+}
+
+.sb-row.rl-card {
+  height: auto;
+  min-height: 76px;
+}
+
+.sb-row.rl-slim {
+  height: 36px;
+}
+
+.sb-row.rl-draft-row {
+  height: auto;
+  min-height: 54px;
+}
+
+.sb-row.rl-row:hover {
+  background: var(--rl-card-hover);
+}
+
+.sb-row.rl-row[data-current] {
+  background: var(--rl-card-active);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.sb-row.rl-row[data-selected]:not([data-current]) {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.rl-row[data-dragging] {
+  opacity: 0.45;
+}
+
+.rl-row[data-file-over] {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  background: var(--selected);
+}
+
+.rl-row[data-drop="before"]::before,
+.rl-row[data-drop="after"]::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.rl-row[data-drop="before"]::before {
+  top: -2px;
+}
+
+.rl-row[data-drop="after"]::after {
+  bottom: -2px;
+}
+
+.rl-row-main {
+  display: flex;
+  width: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rl-row-main:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* 3-line card anatomy: ~76-78px, 8px 10px padding */
+.rl-card-main {
+  flex-direction: column;
+  gap: 3px;
+  min-height: 76px;
+  padding: 8px 10px;
+}
+
+.rl-line-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 18px;
+  min-width: 0;
+}
+
+.rl-top-left {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rl-proj-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.rl-pin-mark,
+.rl-draft-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-3);
+}
+
+.rl-top-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.rl-time {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rl-snooze-when {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Line 2: Title 14/20; unread bold (600), active/status 500, read idle 400 quieter */
+.rl-title {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.rl-row[data-unread] .rl-title {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.rl-row[data-quiet] .rl-title {
+  font-weight: 400;
+  color: color-mix(in oklab, var(--ink) 72%, transparent);
+}
+
+.rl-row[data-quiet]:hover .rl-title,
+.rl-row[data-quiet]:focus-within .rl-title {
+  color: var(--ink);
+}
+
+/* Line 3: Branch/worktree on left, helpers + PR + provider mark on right */
+.rl-line-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 17px;
+  min-width: 0;
+}
+
+.rl-bottom-left {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.rl-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.rl-branch-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rl-bottom-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+}
+
+.rl-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.rl-meta-chip[data-active] {
+  color: var(--ink-2);
+}
+
+.rl-pr-chip[data-pr="open"] {
+  color: var(--added);
+}
+
+.rl-pr-chip[data-pr="merged"] {
+  color: var(--ink-2);
+}
+
+.rl-pr-chip[data-pr="closed"] {
+  color: var(--danger);
+}
+
+.rl-provider {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-3);
+  opacity: 0.78;
+}
+
+/* Status badge (replaces time in line 1 right) */
+.rl-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.rl-status[data-tone="working"] {
+  color: var(--ink-2);
+}
+
+.rl-status[data-tone="waiting"] {
+  color: var(--ink-3);
+}
+
+.rl-status[data-tone="attention"] {
+  color: var(--rl-attention);
+}
+
+.rl-status[data-tone="danger"] {
+  color: var(--danger);
+}
+
+.rl-status[data-tone="done"] {
+  color: var(--added);
+}
+
+.rl-status[data-tone="woke"] {
+  color: var(--ink);
+}
+
+.rl-status-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.rl-status-icon[data-spin] {
+  animation: sb-turn 1.1s linear infinite;
+}
+
+.rl-status-time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hover actions replace top-right status/time without shifting text */
+.rl-hover-actions {
+  --rl-action-bg: color-mix(in oklab, var(--rl-bg) 94%, var(--ink) 6%);
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease);
+  background: var(--rl-action-bg);
+  box-shadow: -10px 0 8px var(--rl-action-bg);
+  padding-left: 4px;
+  border-radius: 5px;
+}
+
+.sb-row.rl-row[data-current] .rl-hover-actions {
+  --rl-action-bg: var(--rl-card-active);
+}
+
+:root[data-theme="dark"] .sb-row.rl-row[data-current] .rl-hover-actions {
+  --rl-action-bg: color-mix(in oklab, var(--rl-bg) 92%, #ffffff 8%);
+}
+
+:root[data-theme="dark"] .rl-hover-actions {
+  --rl-action-bg: color-mix(in oklab, var(--rl-bg) 95%, #ffffff 5%);
+}
+
+.rl-slim .rl-hover-actions {
+  top: 7px;
+  right: 8px;
+}
+
+.rl-row:is(:hover, :focus-within) > .rl-hover-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.rl-row:is(:hover, :focus-within) .rl-top-right,
+.rl-slim:is(:hover, :focus-within) .rl-time {
+  visibility: hidden;
+}
+
+.rl-action-icon,
+.rl-action-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  transition:
+    background var(--t-press) var(--ease),
+    color var(--t-press) var(--ease);
+}
+
+.rl-action-icon {
+  width: 22px;
+}
+
+.rl-action-pill {
+  padding: 0 6px;
+}
+
+.rl-action-icon:hover,
+.rl-action-pill:hover {
+  background: var(--press);
+  color: var(--ink);
+}
+
+.rl-sweep-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--control-line);
+  background: var(--selected);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* Slim 1-line rows for Settled / Earlier / Archived (36px) */
+.rl-slim-main {
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+}
+
+.rl-slim-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.rl-slim:hover .rl-slim-title,
+.rl-slim[data-current] .rl-slim-title {
+  color: var(--ink);
+}
+
+/* Unsent draft rows */
+.rl-drafts {
+  margin-bottom: 6px;
+}
+
+.rl-draft-row {
+  background: color-mix(in oklab, var(--rl-card-active) 55%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.rl-draft-main {
+  flex-direction: column;
+  gap: 2px;
+  min-height: 54px;
+  padding: 8px 10px;
+}
+
+/* Background Git clone progress rows */
+.rl-clones {
+  margin-bottom: 6px;
+}
+
+.rl-clone-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--rl-radius);
+  border: 1px solid var(--line);
+  background: var(--rl-card-active);
+  font-size: 12px;
+}
+
+.rl-clone-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.rl-clone-row[data-status="cloning"] .rl-clone-head .ui-icon {
+  animation: sb-turn 1.1s linear infinite;
+  color: var(--ink-2);
+}
+
+.rl-clone-row[data-status="failed"] .rl-clone-head .ui-icon {
+  color: var(--danger);
+}
+
+.rl-clone-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.rl-clone-state {
+  flex: none;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+.rl-clone-err {
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.rl-clone-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.rl-link-btn {
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rl-link-btn:hover {
+  color: var(--ink);
+}
+
+/* Sticky bottom shelves: Working, Snoozed, Earlier, Settled */
+.rl-shelves {
+  flex: none;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.rl-shelf[data-drop-active] .rl-shelf-head {
+  background: var(--selected);
+  color: var(--ink);
+}
+
+.rl-shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--rl-radius);
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  transition:
+    background var(--t-press) var(--ease),
+    color var(--t-press) var(--ease);
+}
+
+button.rl-shelf-head:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.rl-shelf-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rl-shelf-count {
+  font-weight: 400;
+}
+
+/* Bulk selection toolbar */
+.rl-bulk-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 4px 2px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--rl-card-active);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.rl-bulk-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Sidebar footer: Settings + ModeSwitch */
+.rl-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 0 -6px;
+  padding: 6px 6px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.rl-foot > .ui-icon-button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--ink-3);
+}
+
+.rl-foot > .ui-icon-button:hover {
+  color: var(--ink);
+}
+
+.rl-foot .wn-switch {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.rl-foot .ui-segmented {
+  max-width: 100%;
+}
+
+.rl-foot .ui-segmented button {
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+/* Floating hover card */
+.rl-hover-card {
+  position: fixed;
+  z-index: 60;
+  width: 288px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: var(--lift);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rl-hover-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.rl-hover-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rl-hover-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.rl-hover-val {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.rl-hover-mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-code);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.rl-hover-path {
+  color: var(--ink-3);
+}
+
+.rl-hover-danger,
+.rl-hover-danger .rl-hover-val {
+  color: var(--danger);
+}
+
+/* Filter popover */
+.ui-pop:has(.rl-filter-pop) {
+  width: 288px;
+  max-height: min(560px, calc(100vh - 64px));
+  padding: 6px;
+  border-radius: 12px;
+}
+
+.rl-filter-pop {
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 2px;
+}
+
+.rl-filter-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--field);
+  color: var(--ink-3);
+}
+
+.rl-filter-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.rl-filter-section {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rl-filter-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.rl-pop-proj-wrap {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.rl-pop-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--ink-2);
+  font-size: 13px;
+  text-align: left;
+}
+
+.rl-pop-row:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.rl-pop-row[data-checked] {
+  background: var(--selected);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.rl-pop-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rl-pop-gear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--ink-3);
+}
+
+.rl-pop-gear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.rl-pop-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 2px 0;
+}
+
+.rl-pop-heading {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.rl-pop-empty {
+  padding: 8px;
+  color: var(--ink-3);
+  font-size: 12px;
+  margin: 0;
+}
+
+.rl-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0;
+}
+
+.rl-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 6px;
+}
+
+.rl-chip {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.rl-chip:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.rl-chip[data-active] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Dialogs: Add project, Project settings, Custom snooze */
+.rl-add-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rl-add-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  color: var(--ink);
+  text-align: left;
+  transition: background var(--t-press) var(--ease);
+}
+
+.rl-add-choice:hover {
+  background: var(--hover);
+}
+
+.rl-add-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rl-add-copy strong {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.rl-add-copy span {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.rl-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rl-form-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+
+.rl-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.rl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.rl-field input,
+.rl-field select {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.rl-field input:focus,
+.rl-field select:focus {
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
+  box-shadow: var(--halo);
+}
+
+.rl-path-row {
+  display: flex;
+  gap: 6px;
+}
+
+.rl-path-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.rl-form-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.rl-proj-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--field);
+}
+
+.rl-proj-logo-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rl-proj-logo-meta strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.rl-proj-logo-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.rl-trust-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.rl-trust-row strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rl-status-icon[data-spin],
+  .rl-clone-row[data-status="cloning"] .rl-clone-head .ui-icon {
+    animation: none;
+  }
+  .rl-hover-actions,
+  .rl-icon-btn,
+  .rl-row,
+  .rl-shelf-head {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .rl-rail {
+    border-right: 1px solid CanvasText;
+  }
+  .rl-row[data-current],
+  .rl-row[data-selected] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .rl-hover-card {
+    border: 1px solid CanvasText;
+  }
+}

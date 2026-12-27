@@ -138,6 +138,11 @@ thread_local! {
     static PENDING: RefCell<HashMap<String, PendingNav>> = RefCell::new(HashMap::new());
 }
 
+pub(crate) fn forget_private(id: &str) {
+    PENDING.with(|m| m.borrow_mut().remove(id));
+    SCRIPTS.with(|m| m.borrow_mut().remove(id));
+}
+
 /// Whether Mist works on the page at this address.
 fn works_on(shield: &Shield, url: &str) -> bool {
     shield.on()
@@ -401,6 +406,10 @@ fn http_url(url: &str) -> bool {
 /// Counts a stopped request and lets the interface know, a few times a second at most. The last
 /// number always arrives.
 fn stopped(app: &AppHandle, shield: &Shield, id: &str, url: &str, page_url: &str) {
+    // Nothing about an incognito page is counted or told.
+    if id.starts_with("private-") {
+        return;
+    }
     let tracker = tally::tracker_of(url, page_url);
     let first = shield.note_block(id, &tracker) == 1;
     if shield.tally.add(&tracker) {
