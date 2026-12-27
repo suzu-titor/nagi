@@ -10,7 +10,7 @@ import { call } from "../../lib/ipc";
 import { IconButton } from "../../ui";
 import { siteName } from "../shell/sites";
 import { chosenProvider, draft, permission, removeContext, turn } from "./state";
-import { contextHead, contextKey, contextText, isKept, isSource } from "./turn";
+import { contextHead, contextKey, contextText, isKept, isSource, isTalk } from "./turn";
 
 const size = (n: number) => `${n.toLocaleString()} characters`;
 
@@ -48,8 +48,13 @@ const kind = (item: ContextAttachment) => {
   if (isSource(item) && isKept(item.source.url)) return "Kept in Research";
   if (item.kind === "page") return `Page on ${siteName(item.source.url)}`;
   if (item.kind === "selection") return `Selected on ${siteName(item.source.url)}`;
+  if (isTalk(item)) return "Another conversation";
   if (item.kind === "note") return item.part ? "Part of a notebook page" : "Notebook page";
   if (item.kind === "comment") return `Comment on ${item.path}`;
+  if (item.kind === "path") return item.folder ? "Folder of the project" : "File of the project";
+  if (item.kind === "image") return "Picture";
+  if (item.kind === "terminal") return "Lines from a terminal";
+  if (item.kind === "element") return "Part of a page";
   return item.kind === "result" ? "Helper's report" : "File";
 };
 
@@ -134,12 +139,15 @@ export function ContextList(props: {
   exact: boolean;
   /** The page that is named above the box already. */
   above: string | null;
+  /** What is shown in another way. */
+  without?: (item: ContextAttachment) => boolean;
   /** The item whose exact text is shown. */
   open: string | null;
   onToggle: (key: string) => void;
 }) {
   const items = () => (props.draftOnly ? draft().attachments : turn().context);
-  const listed = () => items().filter((item) => contextKey(item) !== props.above);
+  const listed = () =>
+    items().filter((item) => contextKey(item) !== props.above && !props.without?.(item));
   const history = () => !props.draftOnly && turn().earlier.length > 0;
   const shown = () => items().find((item) => contextKey(item) === props.open);
 

@@ -2,7 +2,7 @@
  * The sticky notes of every project. Each is a page, so its text goes through the notebook's own
  * saving, which keeps it when a save fails and brings two windows together.
  */
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { workspace } from "../../lib/app-state";
 import type { Sticky, Tint } from "../../lib/commands/sticky";
@@ -152,14 +152,18 @@ export function openSheet(from: { id: string } | { sources: PageSource[] }): She
           ...{ workspaceId: project, ...split(text) },
           ...{ sources: cited, tint: painted },
         });
-        // The list may have come in meanwhile with this one in it.
-        if (!stickyOf(made.id)) setStickies((all) => [made, ...all]);
-        setId(made.id);
-        blank.delete(make);
-        setFailed(false);
-        const more = sources().slice(cited.length);
-        if (!sameText(draft(), text) || more.length) editSticky(made.id, draft(), more);
-        if (tint() !== painted) void look(made.id, { tint: tint() });
+        // In one step, or the paper would show the older words that were kept for a moment and
+        // lose a line that was begun since.
+        batch(() => {
+          // The list may have come in meanwhile with this one in it.
+          if (!stickyOf(made.id)) setStickies((all) => [made, ...all]);
+          setId(made.id);
+          blank.delete(make);
+          setFailed(false);
+          const more = sources().slice(cited.length);
+          if (!sameText(draft(), text) || more.length) editSticky(made.id, draft(), more);
+          if (tint() !== painted) void look(made.id, { tint: tint() });
+        });
       } catch {
         setFailed(true);
       }

@@ -52,6 +52,7 @@ pub struct Question {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     Allow,
+    Updated(Value),
     /// With what the person wants done instead, if they said so.
     Refuse(Option<String>),
 }
@@ -194,6 +195,7 @@ fn serve(
             input: request["input"].clone(),
         }) {
             Answer::Allow => json!({ "allow": true }),
+            Answer::Updated(input) => json!({"allow":true,"input":input}),
             Answer::Refuse(said) => json!({ "allow": false, "said": said }),
         }
     } else {
@@ -267,7 +269,11 @@ fn relay(address: &str, token: &str, name: &str, input: &Value) -> Option<Answer
     BufReader::new(stream).read_line(&mut line).ok()?;
     let reply: Value = serde_json::from_str(&line).ok()?;
     Some(if reply["allow"].as_bool()? {
-        Answer::Allow
+        reply
+            .get("input")
+            .cloned()
+            .map(Answer::Updated)
+            .unwrap_or(Answer::Allow)
     } else {
         Answer::Refuse(reply["said"].as_str().map(Into::into))
     })
@@ -395,6 +401,7 @@ fn answer(
                 "approve" => {
                     let name = args["tool_name"].as_str().unwrap_or("Unknown tool");
                     let decision = match ask(name, &args["input"]) {
+                        Answer::Updated(input) => json!({"behavior":"allow","updatedInput":input}),
                         Answer::Allow => {
                             json!({ "behavior": "allow", "updatedInput": args["input"] })
                         }

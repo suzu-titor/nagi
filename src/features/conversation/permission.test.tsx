@@ -29,6 +29,8 @@ vi.stubGlobal(
 const { setSettings, setWorkspace } = await import("../../lib/app-state");
 const state = await import("./state");
 const { PermissionPicker } = await import("./PermissionPicker");
+const { placeNow } = await import("./place");
+const { setProjectDefaults } = await import("./project-defaults");
 
 const provider = (id: AgentProvider["id"], asksEdits = true): AgentProvider => ({
   ...{ id, name: id, available: true, version: "1", reason: null, readingReason: null },
@@ -69,6 +71,25 @@ describe("what a build may do", () => {
     expect(sent("agent_permission")).toEqual([]);
     await state.send();
     expect(sent("agent_start")[0]).toMatchObject({ permission: "auto" });
+  });
+
+  it("follows what the project itself says before the general settings", async () => {
+    setProjectDefaults({
+      w1: {
+        ...{ defaultPermission: "all", defaultPlace: "copy" },
+        ...{ defaultProvider: "codex", defaultModel: null },
+      },
+      other: { defaultPermission: "auto" },
+    });
+    await open({ draft: { provider: null } });
+    expect(state.permission()).toBe("all");
+    expect(placeNow()).toEqual({ kind: "copy" });
+    expect(state.chosenProvider()?.id).toBe("codex");
+    // What is chosen for one conversation still counts more.
+    await open({ draft: { permission: "edits", place: { kind: "project" } } });
+    expect([state.permission(), placeNow().kind]).toEqual(["edits", "project"]);
+    expect(state.chosenProvider()?.id).toBe("claude");
+    setProjectDefaults({});
   });
 
   it("reaches a build at work, and shows what that one has", async () => {

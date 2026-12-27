@@ -58,6 +58,20 @@ it("lets a choice for a site cover its subdomains", () => {
   expect(accessFor(ai, "nonsense")).toBe("ask");
 });
 
+it("only takes places and keys for Build that there are", () => {
+  const ai = {
+    ...AI,
+    place: "moon",
+    followUp: "steer",
+    sendWith: 4,
+    favourites: ["claude/opus", 1],
+  };
+  expect(normalizeSettings({ ai }).ai).toMatchObject({
+    ...{ place: "project", followUp: "steer", sendWith: "enter" },
+    favourites: ["claude/opus"],
+  });
+});
+
 describe("adding pages without being asked", () => {
   const always = { ...AI, pages: "always" as const };
   it("leaves banks, mail, messages, health and sign-in pages to be asked for", () => {

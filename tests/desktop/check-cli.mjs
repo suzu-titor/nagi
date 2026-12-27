@@ -27,7 +27,9 @@ const BUILD = [
   ...SHARED,
   "--restricted",
   "--strict-mcp-config",
-  "--no-session-persistence",
+  "--input-format",
+  "stream-json",
+  "--replay-user-messages",
   "--permission-mode",
   "acceptEdits",
   "--tools",
@@ -76,7 +78,8 @@ function run(args, prompt, { role = "helper", hold = 1 } = {}) {
   let stderr = "";
   child.stdout.on("data", (d) => (stdout += d));
   child.stderr.on("data", (d) => (stderr += d));
-  child.stdin.end(prompt);
+  const frame = { type: "user", uuid: "first", message: { role: "user", content: prompt } };
+  child.stdin.end(build ? `${JSON.stringify(frame)}\n` : prompt);
   return new Promise((done) =>
     child.once("close", (code) => {
       const events = () =>
@@ -142,6 +145,17 @@ test("a build that must ask about files does so before it changes one", async ()
     order.map((e) => e.command ?? e.event),
     ["echo simulated-agent-permission-check", "edit index.html", "edit"],
   );
+});
+
+test("a title is refused unless the test wants one", async () => {
+  const args = ASK.map((a) => (a === "Rules." ? "You name conversations." : a));
+  assert.match((await run(args, "Tides")).stdout, /"is_error":true/);
+  assert.equal(said((await run(args, "[simulate: title]")).stdout), "Simulated title");
+});
+
+test("a message is repeated once it is read", async () => {
+  const { stdout } = await run(BUILD, "[simulate: session]");
+  assert.match(stdout.split("\n")[0], /"uuid":"first".*"isReplay":true/);
 });
 
 test("two permission questions wait at the same time", async () => {

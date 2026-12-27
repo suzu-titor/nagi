@@ -52,6 +52,7 @@ function Requests(props: { all: readonly OpenQuestion[]; onGo: (t: ThreadSummary
             question={q}
             asker={asker()}
             project={workspaces().find((w) => w.id === q.workspaceId)?.name}
+            place={q.place}
             answers={answers}
             name={
               <Show when={thread()} fallback={<strong dir="auto">{asker()}</strong>}>

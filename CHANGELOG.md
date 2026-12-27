@@ -1,0 +1,69 @@
+# What's new in Nagi
+
+Nagi shows this list in Settings, General, and after each update. Each line begins with a short
+sentence that stands for the rest.
+
+## 0.9.0, 28 December 2026
+
+### 🛠️ The new Build
+
+- All your conversations in one list. They come from every project, with what each is doing: working, waiting for you, failed or done. Pin, snooze, settle and search them.
+- You see the work as it happens. Every command, every file and every question has a line of its own. When it is done it folds away.
+- Undo a message, files included. Nagi keeps your project folder as it was before each one.
+- Say more while it works. Claude and Codex read it right away. For Grok and Gemini it waits its turn.
+- Changes, commits and pull requests. Look at one turn or everything at once, comment on a line, then commit, push and open a pull request.
+- Terminals and files stay with their conversation. Open as many as you need, below it or beside it.
+- You choose how much it may do. It can ask before everything, only before commands, or not at all.
+
+### ✨ Also new
+
+- Windows of their own. Drag a tab away from the others, or hold Browse, Research or Build and pull it out.
+- Incognito windows. Ctrl+Shift+N opens one, and what its pages kept is deleted when the last one closes.
+- Notes that float. The note button in the bar puts one over whatever you are doing, and Research has them all on a wall.
+- Google Calendar on the new tab page. Nagi reads it and never changes it.
+- Research that writes its own answer. It starts right away, and each fact has a mark that opens the passage it came from.
+- Your password manager is part of the window. 1Password, Bitwarden and Proton Pass open below their button.
+- Requests find you anywhere. When a build needs you, a soft chime plays and a card opens in the corner.
+- Mist, the part that stops ads and trackers. It stops far more than before, and the shield in the address field shows whom.
+- Tab groups, and a volume for each tab. Right-click a tab for both.
+- This list. It opens once after an update, and Settings has every version.
+
+### 🩹 Fixed
+
+- Nagi could freeze when an app went back into the side rail from its own window.
+- On a small screen the right and bottom edges were cut off, and the window buttons with them.
+- With tabs along the top, the empty part beside them did not move the window.
+
+## 0.7.0, 26 December 2026
+
+### 🧵 Everything joins up
+
+- Start research or a build from Browse. Write "research this" or "build this" in Ask Nagi, and it goes on from your conversation or the page.
+- Notebooks that connect. Link pages, see who links back, use tags and templates, and look at it all as a map.
+- Bring your notes along. Nagi reads a folder from Obsidian or an export from Notion.
+- Users. Each has their own projects, notebooks, history, passwords and settings.
+- Dictation in every message box. Your speech becomes text on your PC and never leaves it.
+- Warnings about dangerous sites, if you want them. They are in Settings, Privacy and security.
+- Threads from T3 Code can be copied into their projects.
+- Installers finish downloading. Some used to stay "in progress" for ever.
+
+## 0.6.0, 26 December 2026
+
+### 🌅 Moving in
+
+- An installer worth looking at. A moonlit sea and one button.
+- A welcome. Bring bookmarks and history from your old browser, pick a look, and make Nagi your default browser.
+- Your password manager. Bitwarden, 1Password and Proton Pass run in Nagi as their own extensions.
+- Nagi opens on its first picture. There is no empty white window any more.
+- Bookmarks have folders, search and a page of their own. Press Ctrl+Shift+O.
+
+## 0.5.0, 26 December 2026
+
+### 👋 Hello, world
+
+- You Time. Browse apart from your work while agents and research go on in the background.
+- Updates. Nagi tells you when a newer version is out and installs it when you choose.
+- Browse, Research and Build keep conversations of their own.
+- Ads and trackers are blocked from the first start.
+- A start screen whose sky follows your clock and your weather.
+- Tabs left, right or on top, and themes you can make and share.

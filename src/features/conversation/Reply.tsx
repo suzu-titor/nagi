@@ -1,14 +1,22 @@
-import { createEffect, createMemo, createSignal, For, Index, Show } from "solid-js";
-import type { AgentApproval, AgentRun, ApprovalAnswer } from "../../lib/contracts";
+import { createEffect, createMemo, createSignal, For, Index, Match, Show, Switch } from "solid-js";
+import { workspace } from "../../lib/app-state";
+import type { AgentApproval, AgentItem, AgentRun, ApprovalAnswer } from "../../lib/contracts";
 import { Icon, showToast } from "../../ui";
 import { MarkdownText } from "../markdown";
 import { cardOf, showTag } from "../notebook/cards";
 import { siteName, when } from "../shell/sites";
 import { showNotebook } from "../shell/view";
 import { type Citation, runCitations } from "./citations";
+import { withoutCover } from "./cover-line";
+import { PlanCard } from "./PlanCard";
+import { RequestCard, useAnswers } from "./RequestCard";
 import { reveal, stopReveal } from "./reveal";
+import { isStep, type Row, rowsOf, sameRows } from "./rows";
 import { parts, stepWords, type Tool, workSummary } from "./steps";
+import { TasksRow } from "./TasksRow";
+import { TurnHead } from "./TurnHead";
 import { isActive, replyText } from "./turn";
+import { CompactedRow, GroupRow, StepRow } from "./WorkRow";
 
 function Step(props: { step: Tool; live?: boolean }) {
   const words = () => stepWords(props.step, props.live);
@@ -165,8 +173,235 @@ const openTag = (name: string) => {
   showNotebook();
 };
 
+/** One row of a Build transcript, switched by kind so live updates keep local open state. */
+function WorkItem(props: {
+  row: Row;
+  items: AgentItem[];
+  under: ReadonlyMap<string, number[]>;
+  runId: string;
+  inWork: boolean;
+  live: boolean;
+  onOpenUrl: (url: string) => void;
+  onOpenFile?: (path: string, line: number | null) => void;
+  onOpenDiff?: (runId: string) => void;
+  lookup: (id: string) => { number: number; label: string } | null;
+  onCite: (id: string) => void;
+}) {
+  const first = () => props.items[props.row.at[0] ?? -1];
+  const children = () => {
+    const it = first();
+    if (it?.kind !== "step") return [];
+    return (props.under.get(it.id) ?? []).map((idx) => props.items[idx]).filter(isStep);
+  };
+  return (
+    <Switch>
+      <Match when={props.row.kind === "text" && first()?.kind === "text" ? first() : null}>
+        {(it) => (
+          <MarkdownText
+            class={props.inWork ? "cv-text wk-mid-text" : "cv-text"}
+            source={withoutCover((it() as Extract<AgentItem, { kind: "text" }>).text)}
+            onOpenUrl={props.onOpenUrl}
+            onOpenFile={props.onOpenFile}
+            titleOf={(id) => cardOf(id)?.title.trim()}
+            onOpenNote={openNote}
+            onOpenTag={openTag}
+            cite={props.lookup}
+            onCite={props.onCite}
+            code
+          />
+        )}
+      </Match>
+      <Match when={props.row.kind === "tasks" && first()?.kind === "tasks" ? first() : null}>
+        {(it) => <TasksRow tasks={it() as Extract<AgentItem, { kind: "tasks" }>} />}
+      </Match>
+      <Match when={props.row.kind === "plan" && first()?.kind === "plan" ? first() : null}>
+        {(it) => (
+          <PlanCard
+            plan={it() as Extract<AgentItem, { kind: "plan" }>}
+            onOpenUrl={props.onOpenUrl}
+            onOpenFile={props.onOpenFile}
+          />
+        )}
+      </Match>
+      <Match
+        when={props.row.kind === "compacted" && first()?.kind === "compacted" ? first() : null}
+      >
+        {(it) => <CompactedRow item={it() as Extract<AgentItem, { kind: "compacted" }>} />}
+      </Match>
+      <Match when={props.row.kind === "group"}>
+        <GroupRow
+          indices={props.row.at}
+          items={props.items}
+          runId={props.runId}
+          onOpenFile={props.onOpenFile}
+          onOpenDiff={props.onOpenDiff}
+        />
+      </Match>
+      <Match when={props.row.kind === "step" && isStep(first()) ? first() : null}>
+        {(it) => (
+          <StepRow
+            step={it() as Extract<AgentItem, { kind: "step" | "tool" }>}
+            runId={props.runId}
+            live={props.live}
+            children={children()}
+            onOpenFile={props.onOpenFile}
+            onOpenDiff={props.onOpenDiff}
+          />
+        )}
+      </Match>
+    </Switch>
+  );
+}
+
+/** Build timeline rendering: "Working for 12s" -> "Worked for 24s ›", work rows, inline approvals. */
+function BuildReply(props: {
+  run: AgentRun;
+  onOpenUrl: (url: string) => void;
+  onOpenFile?: (path: string, line: number | null) => void;
+  onOpenDiff?: (runId: string) => void;
+  lookup: (id: string) => { number: number; label: string } | null;
+  onCite: (id: string) => void;
+}) {
+  const active = () => isActive(props.run.state);
+  const rows = createMemo(() => rowsOf(props.run.transcript, !active()), undefined, {
+    equals: sameRows,
+  });
+  const pending = createMemo(() => props.run.approvals.filter((q) => q.answer === null));
+  const answers = useAnswers(pending);
+
+  // Open while working or when an approval waits; folds once finished unless toggled by hand.
+  const [choice, setChoice] = createSignal<boolean | null>(null);
+  const open = () => {
+    const manual = choice();
+    if (manual !== null) return manual;
+    return active() || pending().length > 0;
+  };
+  createEffect(() => {
+    if (active()) setChoice(null);
+  });
+
+  const hasWork = () => rows().work.length > 0 || active() || pending().length > 0;
+  const showHead = () =>
+    props.run.mode === "build" && (hasWork() || (props.run.startedAt !== null && !active()));
+
+  /** Pending approvals matched to the row they belong under, or to the end of work. */
+  const approvalsAt = createMemo(() => {
+    const wait = pending();
+    const byRow = new Map<number, AgentApproval[]>();
+    const trailing: AgentApproval[] = [];
+    if (wait.length === 0) return { byRow, trailing };
+    const work = rows().work;
+    for (const q of wait) {
+      let match = -1;
+      for (let i = work.length - 1; i >= 0; i -= 1) {
+        const r = work[i] as Row;
+        if (r.kind !== "step" && r.kind !== "group") continue;
+        const hits = r.at.some((idx) => {
+          const it = props.run.transcript[idx];
+          return isStep(it) && (it.detail === q.detail || it.name === q.name);
+        });
+        if (hits) {
+          match = i;
+          break;
+        }
+      }
+      if (match >= 0) byRow.set(match, [...(byRow.get(match) ?? []), q]);
+      else trailing.push(q);
+    }
+    return { byRow, trailing };
+  });
+
+  const renderApproval = (q: AgentApproval) => (
+    <RequestCard
+      inline
+      question={{
+        requestId: q.requestId,
+        name: q.name,
+        detail: q.detail,
+        runId: props.run.id,
+      }}
+      asker="This conversation"
+      project={workspace()?.name}
+      answers={answers}
+    />
+  );
+
+  const answered = () => props.run.approvals.filter((q) => q.answer !== null);
+
+  return (
+    <>
+      <Show when={showHead()}>
+        <TurnHead
+          run={props.run}
+          open={open()}
+          canFold={rows().work.length > 0 || answered().length > 0 || pending().length > 0}
+          onToggle={() => setChoice(!open())}
+        />
+      </Show>
+      <Show
+        when={open() && (rows().work.length > 0 || pending().length > 0 || answered().length > 0)}
+      >
+        <div class="wk-body">
+          <Index each={rows().work}>
+            {(row, idx) => (
+              <>
+                <WorkItem
+                  row={row()}
+                  items={props.run.transcript}
+                  under={rows().under}
+                  runId={props.run.id}
+                  inWork
+                  live={active() && idx === rows().work.length - 1}
+                  onOpenUrl={props.onOpenUrl}
+                  onOpenFile={props.onOpenFile}
+                  onOpenDiff={props.onOpenDiff}
+                  lookup={props.lookup}
+                  onCite={props.onCite}
+                />
+                <For each={approvalsAt().byRow.get(idx) ?? []}>{renderApproval}</For>
+              </>
+            )}
+          </Index>
+          <For each={approvalsAt().trailing}>{renderApproval}</For>
+          <Show when={answered().length > 0}>
+            <Answers questions={answered()} />
+          </Show>
+        </div>
+      </Show>
+      <Show when={rows().answer.length > 0}>
+        <div class="wk-answer">
+          <Index each={rows().answer}>
+            {(row) => (
+              <WorkItem
+                row={row()}
+                items={props.run.transcript}
+                under={rows().under}
+                runId={props.run.id}
+                inWork={false}
+                live={false}
+                onOpenUrl={props.onOpenUrl}
+                onOpenFile={props.onOpenFile}
+                onOpenDiff={props.onOpenDiff}
+                lookup={props.lookup}
+                onCite={props.onCite}
+              />
+            )}
+          </Index>
+        </div>
+      </Show>
+    </>
+  );
+}
+
 /** What came back: text, the steps taken, and the passages the text points to. */
-export function Reply(props: { run: AgentRun; onOpenUrl: (url: string) => void }) {
+export function Reply(props: {
+  run: AgentRun;
+  onOpenUrl: (url: string) => void;
+  /** Enables Build's timeline, code blocks, and file links. Browse and Research stay unchanged. */
+  build?: boolean;
+  onOpenFile?: (path: string, line: number | null) => void;
+  onOpenDiff?: (runId: string) => void;
+}) {
   const cited = createMemo(() => runCitations(props.run, replyText(props.run)));
   const [open, setOpen] = createSignal<string | null>(null);
   const [problem, setProblem] = createSignal<keyof typeof PROBLEM | null>(null);
@@ -226,33 +461,49 @@ export function Reply(props: { run: AgentRun; onOpenUrl: (url: string) => void }
         setProblem(null);
       }}
     >
-      {/* By position, so what is already on screen stays when more arrives. */}
-      <Index each={shownParts()}>
-        {(part, i) => (
-          <Show
-            when={part().kind === "text"}
-            fallback={
-              <Work
-                steps={stepsOf(i)}
-                live={isActive(props.run.state) && i === shownParts().length - 1}
-              />
-            }
-          >
-            <MarkdownText
-              class="cv-text"
-              source={textOf(i)}
-              onOpenUrl={props.onOpenUrl}
-              titleOf={(id) => cardOf(id)?.title.trim()}
-              onOpenNote={openNote}
-              onOpenTag={openTag}
-              cite={lookup}
-              onCite={goTo}
-            />
-          </Show>
-        )}
-      </Index>
-      <Show when={answered().length > 0}>
-        <Answers questions={answered()} />
+      <Show
+        when={props.build}
+        fallback={
+          <>
+            {/* By position, so what is already on screen stays when more arrives. */}
+            <Index each={shownParts()}>
+              {(part, i) => (
+                <Show
+                  when={part().kind === "text"}
+                  fallback={
+                    <Work
+                      steps={stepsOf(i)}
+                      live={isActive(props.run.state) && i === shownParts().length - 1}
+                    />
+                  }
+                >
+                  <MarkdownText
+                    class="cv-text"
+                    source={textOf(i)}
+                    onOpenUrl={props.onOpenUrl}
+                    titleOf={(id) => cardOf(id)?.title.trim()}
+                    onOpenNote={openNote}
+                    onOpenTag={openTag}
+                    cite={lookup}
+                    onCite={goTo}
+                  />
+                </Show>
+              )}
+            </Index>
+            <Show when={answered().length > 0}>
+              <Answers questions={answered()} />
+            </Show>
+          </>
+        }
+      >
+        <BuildReply
+          run={props.run}
+          onOpenUrl={props.onOpenUrl}
+          onOpenFile={props.onOpenFile}
+          onOpenDiff={props.onOpenDiff}
+          lookup={lookup}
+          onCite={goTo}
+        />
       </Show>
       <Show when={cited().found.length > 0 && !isActive(props.run.state)}>
         <Sources found={cited().found} open={open()} problem={problem()} onGo={(c) => void go(c)} />

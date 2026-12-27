@@ -492,6 +492,20 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
         models: [{ id: "grok-4.5", name: "Grok 4.5", efforts: ["low", "medium", "high"] }],
       },
       {
+        id: "gemini",
+        name: "Gemini",
+        available: true,
+        version: "mock",
+        reason: null,
+        readingReason: "Nagi can't turn off Gemini's tools yet, so it is only used to build.",
+        helpersReason: "Only Claude Code can start helpers by itself for now.",
+        asksEdits: true,
+        efforts: ["low", "medium", "high", "xhigh"],
+        models: [
+          { id: "gemini-4-neon", name: "Gemini Neon", efforts: ["low", "medium", "high", "xhigh"] },
+        ],
+      },
+      {
         id: "kimi",
         name: "Kimi Code",
         available: false,

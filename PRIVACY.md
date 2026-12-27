@@ -41,8 +41,9 @@ your name, the pages you open or anything from your work.
 - **Searches** go to the search engine you chose. Suggestions as you type come from your own
   history and are not sent.
 - **Questions and tasks for an assistant** go to the maker of the assistant you use, under your
-  own account with them: Anthropic for Claude Code, xAI for Grok, OpenAI for Codex. You see what
-  goes along before it is sent. Their own privacy policies apply.
+  own account with them: Anthropic for Claude Code, xAI for Grok, OpenAI for Codex,
+  Google for Gemini. You see what goes along before it is sent. A Build conversation gets its
+  title from the same assistant, after the first reply. Their own privacy policies apply.
 - **Dictation** sends nothing. Your speech becomes text on your computer, and the sound is not
   saved.
 - **A calendar you connect** is read, never changed. Nagi asks for it with the private address its

@@ -105,6 +105,25 @@ export interface TalkState {
   effort: string | null;
 }
 
+/** A message put aside before it was sent. */
+export interface AsideMessage {
+  id: string;
+  at: number;
+  text: string;
+  attachments: ContextAttachment[];
+}
+
+/** Build's panels beside one conversation. Numbers count into `tools`. */
+export interface KeptFrame {
+  tools: BuildTool[];
+  active: number | null;
+  split: number | null;
+  panel: boolean;
+  maximized: boolean;
+  terminal: boolean;
+  details: boolean;
+}
+
 export interface SessionState {
   version: 1;
   layout: Layout;
@@ -123,8 +142,12 @@ export interface SessionState {
   previewUrl: string | null;
   /** Unsaved editor buffers keyed by project-relative path. */
   drafts: Record<string, { text: string; baseHash: string }>;
+  /** Messages for Build put aside for later, newest first. */
+  aside: AsideMessage[];
   /** Null leaves the whole width to the conversation. */
   buildTool: BuildTool | null;
+  /** What stood open in Build beside each conversation. The empty key is a new one's. */
+  buildFrames: Record<string, KeptFrame>;
   /** Set while browsing apart from any work. `from` is the project to go back to. */
   youTime: { from: string | null } | null;
   panels: Record<Layout, PanelState>;
@@ -516,7 +539,7 @@ export interface GitStatus {
 }
 
 export interface AgentProvider {
-  id: "claude" | "codex" | "grok" | "kimi";
+  id: "claude" | "codex" | "grok" | "gemini" | "kimi";
   name: string;
   /** Can be used to build. */
   available: boolean;
@@ -604,6 +627,8 @@ export interface OpenQuestion extends AgentQuestion {
   title: string;
   /** The helper that asks, if it is one. */
   helper: string | null;
+  /** Where its build works, as recorded when it began. */
+  place?: WorkPlace | null;
 }
 
 /** The part of a note a reply may replace. Nothing changes until the person says so. */
@@ -1006,17 +1031,29 @@ export interface Commands
   git_status: [{ workspaceId: string }, GitStatus];
   git_diff: [{ workspaceId: string; path: string | null }, string];
 
-  /** Goes on with the project's terminal if one is running, wherever it was shown. */
+  /** Goes on with a terminal if one is running, or starts a fresh one where the thread works. */
   terminal_open: [
-    { workspaceId: string; cols: number; rows: number },
-    { id: string; text: string; at: number },
+    {
+      workspaceId: string;
+      cols: number;
+      rows: number;
+      threadId?: string | null;
+      id?: string | null;
+      fresh?: boolean;
+      title?: string | null;
+      command?: string | null;
+    },
+    { id: string; text: string; at: number; title?: string; cwd?: string; servers?: string[] },
   ];
   terminal_write: [{ id: string; data: string }, null];
   terminal_resize: [{ id: string; cols: number; rows: number }, null];
   terminal_close: [{ id: string }, null];
 
   /** A run id shows that run's proposed files instead of the project's. */
-  preview_start: [{ workspaceId: string; command: string | null; runId: string | null }, string];
+  preview_start: [
+    { workspaceId: string; command: string | null; runId: string | null; threadId?: string | null },
+    string,
+  ];
   preview_stop: [{ workspaceId: string }, null];
 
   /** Newest first. Helpers' threads are left out. */
@@ -1073,6 +1110,7 @@ export interface Commands
       prompt: string;
       context: ContextAttachment[];
       earlier: string[];
+      current?: string;
       /** Carries on in the copy of a run whose changes were not decided yet. */
       continueRunId: string | null;
       helpers: boolean;

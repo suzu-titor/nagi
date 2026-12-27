@@ -1,0 +1,941 @@
+/*
+ * Build conversation: T3 Code's density, flat hairline structure, and quiet work timeline,
+ * drawn exclusively with Nagi's warm neutral tokens (no blue). Scoped to `.cv[data-build]`
+ * so Browse and Research keep their exact existing look.
+ */
+
+/* Flat Build ground and T3 column width (736px) */
+.cv[data-build] {
+  position: relative;
+  background: var(--surface);
+}
+.cv[data-build] .cv-column,
+.cv[data-build] .cv-foot {
+  max-width: 776px;
+  margin-left: max(0px, (100cqi - 776px) / 2);
+  padding-inline: 20px;
+}
+.cv[data-build] .cv-column {
+  padding-block: 24px 28px;
+}
+.cv[data-build] .cv-foot {
+  padding: 6px 20px 12px;
+}
+.cv[data-build] .cv-run {
+  /* Room for what reaches out a little on the left, which would be cut off. */
+  margin-left: -8px;
+  padding-left: 8px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
+}
+.cv[data-build] .cv-run[data-find-current] {
+  scroll-margin-top: 56px;
+}
+.cv[data-build] .cv-run + .cv-run {
+  margin-top: 32px;
+}
+
+/* Own message bubble: right-aligned, radius 16, 14/20, folds when long */
+.cv[data-build] .cv-mine {
+  margin-bottom: 20px;
+}
+.cv[data-build] .cv-mine > p {
+  max-width: 80%;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: var(--said);
+  font: 400 14px / 20px var(--font-ui);
+}
+.cv[data-build] .cv-mine[data-folded] .cv-mine-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+.cv-mine-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 10px;
+  max-width: 80%;
+}
+.cv[data-build] .wk-mine-edit {
+  opacity: 0;
+  transition: opacity var(--t-press) var(--ease);
+}
+.cv[data-build] .cv-mine:is(:hover, :focus-within) .wk-mine-edit {
+  opacity: 1;
+}
+
+/* Build reply typography (14/22.75 sans, headings 20/18/16/14) */
+.cv[data-build] .cv-text {
+  font: 400 14px / 1.625 var(--font-ui);
+}
+.cv[data-build] .cv-text :is(p, ul, ol, pre, blockquote, div) {
+  margin-bottom: 10px;
+}
+.cv[data-build] .cv-text h1 {
+  margin: 20px 0 8px;
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.cv[data-build] .cv-text h2 {
+  margin: 20px 0 8px;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.cv[data-build] .cv-text h3 {
+  margin: 16px 0 6px;
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.cv[data-build] .cv-text h4 {
+  margin: 14px 0 6px;
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.cv[data-build] .cv-text code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 0.85em;
+}
+.cv[data-build] .cv-text pre code {
+  padding: 0;
+  font-size: inherit;
+}
+
+/* Turn header: "Working for 12s" -> "Worked for 24s ›", rule below, time at right */
+.wk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.wk-head:not([data-open]) {
+  padding-bottom: 4px;
+  border-bottom-color: transparent;
+}
+.wk-head-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--ink-3);
+  font: 500 13px / 20px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--t-press) var(--ease),
+    color var(--t-press) var(--ease);
+}
+.wk-head-btn:enabled:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.wk-head-btn:disabled {
+  cursor: default;
+}
+.wk-head-time {
+  color: var(--ink-3);
+  font: 400 12px / 16px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Work rows container */
+.wk-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0 8px;
+}
+.wk-mid-text {
+  margin: 6px 0;
+}
+.wk-answer {
+  margin-top: 6px;
+}
+.wk-answer > * + * {
+  margin-top: 12px;
+}
+
+/* Single step / tasks / group row: 28px high, 15px icon, 10px gap, quiet ink */
+.wk-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 28px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--ink-3);
+  font: 400 13px / 20px var(--font-ui);
+  text-align: left;
+  transition:
+    background-color var(--t-press) var(--ease),
+    color var(--t-press) var(--ease);
+}
+.wk-row:enabled:hover {
+  background: var(--hover);
+  color: var(--ink-2);
+}
+.wk-row:disabled {
+  cursor: default;
+}
+.wk-row > .ui-icon {
+  flex: none;
+  color: var(--ink-3);
+}
+.wk-step[data-failed] > .wk-row > .ui-icon:first-child {
+  color: var(--danger);
+}
+.wk-row-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-row-verb {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.wk-row-detail {
+  color: var(--ink-3);
+}
+.wk-row-thought {
+  color: var(--ink-3);
+}
+.wk-dur {
+  flex: none;
+  color: var(--ink-3);
+  font: 400 11px / 16px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.wk-exit {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--track);
+  color: var(--ink-2);
+  font: 500 11px / 16px var(--font-code);
+  font-variant-numeric: tabular-nums;
+}
+.wk-exit[data-bad] {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+
+/* Live glint over the active line: stepped to save CPU, off under reduced motion */
+[data-glint] {
+  background: linear-gradient(
+    90deg,
+    var(--ink-3) 0%,
+    var(--ink-3) 38%,
+    var(--ink) 50%,
+    var(--ink-3) 62%,
+    var(--ink-3) 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: wk-glint 2.2s steps(24) infinite;
+}
+@keyframes wk-glint {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-glint] {
+    animation: none;
+    background: none;
+    color: var(--ink-2);
+  }
+}
+
+/* Expanded step details: command, output, files, nested subagent steps */
+.wk-step-body {
+  margin: 4px 0 8px 20px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+}
+.wk-thought-full {
+  margin: 0;
+  color: var(--ink-2);
+  font: 400 13px / 1.55 var(--font-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wk-step-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wk-step-cmd > code {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font: var(--text-s) / 1.5 var(--font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wk-step-diff {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 500 12px / 22px var(--font-ui);
+  white-space: nowrap;
+}
+.wk-step-diff:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.wk-step-out {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  max-height: 280px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 12px / 1.55 var(--font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.wk-step-note {
+  margin: 6px 0 0;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+.wk-step-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wk-step-files li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.wk-file-btn {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-family: var(--font-code);
+  font-size: 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 2px;
+}
+.wk-file-btn:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+.wk-file-counts {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+  font-family: var(--font-code);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.wk-added {
+  color: var(--added);
+  font-variant-numeric: tabular-nums;
+}
+.wk-removed {
+  color: var(--removed);
+  font-variant-numeric: tabular-nums;
+}
+.wk-substeps {
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+
+/* Grouped steps row */
+.wk-group-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wk-group-line > .wk-row {
+  flex: 1;
+  min-width: 0;
+}
+.wk-group-items {
+  margin: 2px 0 4px 12px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+
+/* Tasks checklist */
+.wk-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 8px 20px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  list-style: none;
+}
+.wk-task-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 13px / 18px var(--font-ui);
+  color: var(--ink-2);
+}
+.wk-task-item[data-state="done"] {
+  color: var(--ink-3);
+}
+.wk-task-item[data-state="doing"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.wk-task-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--added);
+}
+.wk-task-dot {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 50%;
+}
+.wk-task-dot[data-state="doing"] {
+  border-color: var(--ink);
+  border-top-color: transparent;
+  animation: cv-turn 0.9s linear infinite;
+}
+
+/* Compacted conversation marker */
+.wk-compacted {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  color: var(--ink-3);
+  font: 400 12px / 18px var(--font-ui);
+}
+.wk-compacted::before,
+.wk-compacted::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Inline approval card (radius 12, amber shield, Nagi accent primary — no blue) */
+.wk-approval {
+  margin: 6px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: var(--lift-small);
+}
+.wk-approval-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wk-approval-icon {
+  display: inline-flex;
+  color: var(--marked-edge);
+}
+.wk-approval-title {
+  font: 500 14px / 20px var(--font-ui);
+  color: var(--ink);
+}
+.wk-approval-asker {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.wk-approval > pre {
+  margin-top: 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.wk-approval-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* Proposed plan card */
+.wk-plan {
+  position: relative;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.wk-plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--field);
+}
+.wk-plan-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font: 500 13px / 20px var(--font-ui);
+}
+.wk-plan-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.wk-plan-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font: 500 12px / 24px var(--font-ui);
+}
+.wk-plan-btn:hover:enabled {
+  background: var(--hover);
+  color: var(--ink);
+}
+.wk-plan-body {
+  padding: 12px 14px;
+}
+.wk-plan[data-folded] .wk-plan-body {
+  max-height: 210px;
+  overflow: hidden;
+}
+.wk-plan-fade {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: center;
+  padding: 28px 12px 10px;
+  background: linear-gradient(transparent, var(--raised) 65%);
+}
+.wk-plan-more {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 12px / 26px var(--font-ui);
+}
+.wk-plan-more:hover {
+  background: var(--hover);
+}
+
+/* End-of-turn changed files summary (project folder / worktree) */
+.wk-changed {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+}
+.wk-changed-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+}
+.wk-changed-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 0 4px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font: 500 13px / 20px var(--font-ui);
+}
+.wk-changed-toggle:hover {
+  color: var(--ink);
+}
+.wk-changed-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.wk-changed-acts .ui-button {
+  height: 26px;
+  padding-inline: 10px;
+  font-size: 12px;
+}
+.wk-changed-files {
+  margin: 0;
+  padding: 6px 12px 10px;
+  border-top: 1px solid var(--line);
+}
+
+/* Error / stopped turn banner with Retry */
+.wk-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 6%, var(--surface));
+  color: var(--ink);
+  font: 400 13px / 18px var(--font-ui);
+}
+.wk-error > .ui-icon {
+  flex: none;
+  color: var(--danger);
+}
+.wk-error[data-state="cancelled"] {
+  border-color: var(--line);
+  background: var(--field);
+}
+.wk-error[data-state="cancelled"] > .ui-icon {
+  color: var(--ink-3);
+}
+.wk-error-text {
+  flex: 1;
+  min-width: 0;
+}
+/* A long conversation cuts off whatever reaches out of a turn, so its marks stay inside. */
+.cv[data-build] .cv-after {
+  align-items: center;
+  margin-left: -4px;
+}
+.cv[data-build] .cv-after .ui-icon-button {
+  width: 26px;
+  height: 26px;
+  color: var(--ink-3);
+}
+.cv[data-build] .cv-after .ui-icon-button:hover {
+  color: var(--ink);
+}
+.wk-after-time {
+  margin-left: auto;
+  align-self: center;
+  color: var(--ink-3);
+  font: 400 12px / 16px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.wk-dialog-copy {
+  margin: 0;
+  color: var(--ink-2);
+  font: 400 14px / 1.55 var(--font-ui);
+}
+
+/* A question of the agent, in the drawer that stands on the message box */
+.wk-drawer {
+  padding: 12px 14px 14px;
+}
+.wk-drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wk-drawer-title {
+  color: var(--ink-3);
+  font: 500 12px / 16px var(--font-ui);
+}
+.wk-drawer-step {
+  color: var(--ink-3);
+  font: 400 12px / 16px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.wk-drawer-toggle {
+  display: inline-grid;
+  place-items: center;
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--ink-3);
+}
+.wk-drawer-toggle:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.wk-drawer-text {
+  margin: 6px 0 10px;
+  color: var(--ink);
+  font: 500 14px / 20px var(--font-ui);
+}
+.wk-drawer-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wk-drawer-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ink);
+  font: 400 13px / 18px var(--font-ui);
+  text-align: left;
+  transition:
+    background-color var(--t-press) var(--ease),
+    border-color var(--t-press) var(--ease);
+}
+.wk-drawer-opt:hover {
+  background: var(--hover);
+}
+.wk-drawer-opt[data-selected] {
+  border-color: var(--line);
+  background: var(--selected);
+}
+.wk-drawer-ring {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--control-line);
+  border-radius: 50%;
+}
+.wk-drawer-ring[data-many] {
+  border-radius: 4px;
+}
+.wk-drawer-opt[data-selected] .wk-drawer-ring {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.wk-drawer-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--on-accent);
+}
+.wk-drawer-opt-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wk-drawer-opt-label {
+  font-weight: 500;
+}
+.wk-drawer-opt-note {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.wk-drawer-key {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--field);
+  color: var(--ink-3);
+  font: 500 11px / 18px var(--font-ui);
+  text-align: center;
+}
+.wk-drawer-own {
+  margin-top: 8px;
+}
+.wk-drawer-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 13px / 20px var(--font-ui);
+}
+.wk-drawer-input:focus-visible {
+  outline: 1px solid var(--typing);
+  outline-offset: -1px;
+  box-shadow: var(--halo);
+}
+.wk-drawer-error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+.wk-drawer-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.wk-grow {
+  flex: 1;
+}
+
+/* Find in thread bar (Ctrl+F) */
+.wk-find {
+  position: absolute;
+  top: 10px;
+  right: 20px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 40px);
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow: var(--lift);
+}
+.wk-find-input {
+  width: 200px;
+  min-width: 100px;
+  height: 28px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 13px / 20px var(--font-ui);
+}
+.wk-find-count {
+  padding: 0 4px;
+  color: var(--ink-3);
+  font: 400 12px / 16px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+::highlight(nagi-find) {
+  background-color: var(--selection);
+  color: var(--ink);
+}
+::highlight(nagi-find-current) {
+  background-color: var(--marked);
+  color: var(--marked-ink);
+}
+
+/* Edge turn marks (minimap) */
+.wk-marks {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  z-index: 5;
+  translate: 0 -50%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 4px 2px;
+}
+.wk-mark {
+  display: grid;
+  place-items: center end;
+  width: 16px;
+  height: 8px;
+  padding: 0 3px;
+  border-radius: 4px;
+}
+.wk-mark-bar {
+  width: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ink-3);
+  opacity: 0.35;
+  transition:
+    width var(--t-press) var(--ease),
+    opacity var(--t-press) var(--ease);
+}
+.wk-mark:hover .wk-mark-bar,
+.wk-mark[data-active] .wk-mark-bar {
+  width: 10px;
+  opacity: 0.9;
+  background: var(--ink);
+}
+
+/* Narrow Build pane (~380px) */
+@container (max-width: 440px) {
+  .cv[data-build] .cv-column,
+  .cv[data-build] .cv-foot {
+    padding-inline: 12px;
+  }
+  .wk-drawer {
+    margin-inline: 6px;
+  }
+  .wk-marks {
+    display: none;
+  }
+  .wk-find {
+    right: 12px;
+    left: 12px;
+    max-width: none;
+  }
+  .wk-find-input {
+    flex: 1;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wk-task-dot[data-state="doing"] {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .wk-approval,
+  .wk-plan,
+  .wk-changed,
+  .wk-drawer,
+  .wk-find,
+  .wk-step-body {
+    border: 1px solid;
+  }
+}

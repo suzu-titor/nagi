@@ -17,11 +17,13 @@ import {
   buffers,
   closeFile,
   edit,
+  jumpTarget,
   loadFile,
   openError,
   openFile,
   refreshOpenFiles,
   save,
+  setJumpTarget,
   settleConflict,
 } from "./editor-state";
 
@@ -128,6 +130,17 @@ export function EditorPane() {
     }
     if (view.state.doc.toString() !== text) {
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+    }
+    const target = jumpTarget();
+    if (target && target.path === path) {
+      const lineNo = Math.min(view.state.doc.lines, Math.max(1, target.line));
+      const line = view.state.doc.line(lineNo);
+      view.dispatch({
+        selection: { anchor: line.from },
+        effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+      });
+      view.focus();
+      setJumpTarget(null);
     }
   });
 

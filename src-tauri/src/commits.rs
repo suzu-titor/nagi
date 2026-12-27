@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, State};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum WorkPlace {
     Project,
@@ -233,6 +233,15 @@ pub fn diff(
 ) -> Result<(Vec<FileChange>, String, bool)> {
     let work = work_of(store, thread_id)?;
     let folder = &work.folder;
+    if let DiffSource::Run { run_id } = &source {
+        let mut how = vec!["--find-renames"];
+        if ignore_space {
+            how.push("--ignore-all-space");
+        }
+        let next = next_run(store, run_id)?;
+        let text = checkpoint::compare(folder, run_id, next.as_deref(), &how, git::shown)?;
+        return Ok(read_diff(text));
+    }
     if !is_repo(folder) {
         return Ok((vec![], String::new(), false));
     }
@@ -252,15 +261,7 @@ pub fn diff(
                 args.push("HEAD".into());
             }
         }
-        DiffSource::Run { ref run_id } => {
-            let commit = format!("refs/nagi/runs/{run_id}");
-            if git::git(folder, &["rev-parse", "--verify", "-q", &commit]).is_err() {
-                return Err(AppError::NotFound(
-                    "There is no saved copy of the folder from before that message.".into(),
-                ));
-            }
-            args.push(commit);
-        }
+        DiffSource::Run { .. } => {}
         DiffSource::Base { ref base } => {
             let base = base
                 .clone()
@@ -293,15 +294,31 @@ pub fn diff(
     let mut c = git::command(folder);
     c.args(&arg_refs);
     let mut text = git::shown(c)?;
-    if matches!(
-        source,
-        DiffSource::Uncommitted | DiffSource::Run { .. } | DiffSource::Base { .. }
-    ) {
+    if matches!(source, DiffSource::Uncommitted | DiffSource::Base { .. }) {
         text.push_str(&untracked_diff(folder, ignore_space)?);
     }
+    Ok(read_diff(text))
+}
+
+fn read_diff(text: String) -> (Vec<FileChange>, String, bool) {
     let cut = text.contains("[The rest of this diff is too large to show.]");
-    let files = files_of(&text);
-    Ok((files, text, cut))
+    (files_of(&text), text, cut)
+}
+
+/// The run after this one in its conversation that worked in the same place.
+/// Its copy of the folder is how this run left it.
+fn next_run(store: &Store, run_id: &str) -> Result<Option<String>> {
+    Ok(store
+        .conn()
+        .query_row(
+            "SELECT next.id FROM agent_runs AS run JOIN agent_runs AS next
+               ON next.thread_id = run.thread_id AND next.place IS run.place
+              AND next.checkpoint = 1 AND (next.queued_at, next.rowid) > (run.queued_at, run.rowid)
+             WHERE run.id = ?1 ORDER BY next.queued_at, next.rowid LIMIT 1",
+            [run_id],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 fn untracked_diff(folder: &Path, ignore_space: bool) -> Result<String> {
@@ -520,6 +537,11 @@ pub fn write_message(store: &Store, thread_id: &str, paths: Option<&[String]>) -
             "There are no changes to describe.".into(),
         ));
     }
+    let paths: Vec<_> = chosen.iter().map(|f| f.path.as_str()).collect();
+    if let Ok(said) = crate::agent::quick::commit_message(store, thread_id, &diff, &paths) {
+        return Ok(said);
+    }
+    // Without an agent to word it, what changed is said plainly.
     let names: Vec<_> = chosen.iter().map(|f| f.path.as_str()).take(4).collect();
     let more = chosen.len().saturating_sub(names.len());
     let mut message = if chosen.len() == 1 {
@@ -533,7 +555,6 @@ pub fn write_message(store: &Store, thread_id: &str, paths: Option<&[String]>) -
     let added: u32 = chosen.iter().map(|f| f.added).sum();
     let removed: u32 = chosen.iter().map(|f| f.removed).sum();
     message.push_str(&format!("\n\n{added} lines added, {removed} removed."));
-    let _ = diff;
     Ok(message)
 }
 

@@ -62,11 +62,17 @@ pub fn build_rules(provider: Provider, helpers: bool, permission: Permission) ->
     rules.join(" ")
 }
 
+pub fn direct_rules(provider: Provider, helpers: bool, permission: Permission) -> String {
+    build_rules(provider,helpers,permission)
+        .replacen(START,"You work directly in the selected project folder. Changes here take effect immediately.",1)
+        .replace("your copy of the project","the working folder").replace("inside this copy","inside this folder")
+}
+
 /// Why an agent cannot hand work to helpers by itself, if it cannot.
 pub fn no_helpers(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Claude => None,
-        Provider::Codex | Provider::Grok => Some(HELPERS_REASON),
+        _ => Some(HELPERS_REASON),
     }
 }
 
@@ -150,6 +156,8 @@ pub(crate) fn helper_message(
         text: task.into(),
         prompt: parts.join("\n\n"),
         context,
+        waiting: None,
+        current: None,
         earlier: Vec::new(),
     }
 }

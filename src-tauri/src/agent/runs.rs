@@ -1,17 +1,18 @@
 //! Starts runs and sees each one through to its end.
 use super::{
-    approval, ask, delegate, grok,
+    acp, ask, delegate, grok, place,
     process::{self, Next, Ran},
     protocol::{self, AskCheck, Item, Parsed, Provider},
     quiet,
     review::{remove_copy, Decision},
     schedule::{Agents, End, Lane, Permission, Reservation},
+    sending,
     threads::{self, ContextAttachment, NoteTarget},
     StoreRef, MAX_PROMPT,
 };
 use crate::{
     error::{AppError, Result},
-    files::{plain, require_trusted},
+    files::require_trusted,
     git::{self, Sandbox},
     store::{new_id, now_ms, Store},
 };
@@ -41,6 +42,8 @@ pub(crate) struct Message {
     pub text: String,
     pub prompt: String,
     pub context: Vec<ContextAttachment>,
+    pub current: Option<String>,
+    pub waiting: Option<(String, i64)>,
     pub earlier: Vec<String>,
 }
 
@@ -104,8 +107,9 @@ fn check_message(message: &Message, provider: Provider, empty: &str) -> Result<(
 
 /// What is saved is what is sent, so this comes before saving.
 fn settle_wording(message: &mut Message, provider: Provider) {
-    if provider == Provider::Grok {
+    if matches!(provider, Provider::Grok | Provider::Gemini) {
         message.prompt = grok::harmless(&message.prompt);
+        message.current = message.current.as_deref().map(grok::harmless);
     }
 }
 
@@ -120,6 +124,7 @@ struct NewRow<'a> {
     target: Option<&'a NoteTarget>,
     permission: Option<Permission>,
     /// The undecided changes this carries on with.
+    work: Option<&'a crate::commits::WorkPlace>,
     continues: Option<&'a Decision<'a>>,
 }
 
@@ -167,6 +172,9 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
             ));
         }
     }
+    if let Some((id, version)) = &message.waiting {
+        super::queue::claim(&tx, &thread.id, id, *version)?;
+    }
     threads::touch(&tx, &thread, &message.text)?;
     if let Some(decision) = row.continues {
         decision.settle(&tx, "continued", &[])?;
@@ -196,6 +204,9 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
             row.permission.map(Permission::id),
         ],
     )?;
+    if let Some(work) = row.work {
+        place::save(&tx, &thread, row.id, work)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -226,7 +237,7 @@ fn save_start(store: &Store, id: &str, copy: Option<&Sandbox>, branch: Option<&s
 }
 
 /// Follows a run's output and works out how it went.
-struct Reading<'a> {
+pub(super) struct Reading<'a> {
     core: &'a Core,
     id: &'a str,
     provider: Provider,
@@ -241,7 +252,7 @@ struct Reading<'a> {
 const SAVE_GAP: Duration = Duration::from_secs(2);
 
 impl<'a> Reading<'a> {
-    fn new(core: &'a Core, id: &'a str, provider: Provider) -> Self {
+    pub(super) fn new(core: &'a Core, id: &'a str, provider: Provider) -> Self {
         Self {
             core,
             id,
@@ -258,7 +269,7 @@ impl<'a> Reading<'a> {
         Next::Kill
     }
 
-    fn line(&mut self, line: &str) -> Next {
+    pub(super) fn line(&mut self, line: &str) -> Next {
         self.hear(self.provider.parse(line))
     }
 
@@ -288,7 +299,7 @@ impl<'a> Reading<'a> {
     }
 
     /// Why it failed, or None if it went well.
-    fn verdict(self, ran: Ran) -> Option<String> {
+    pub(super) fn verdict(self, ran: Ran) -> Option<String> {
         match (self.problem, self.finished) {
             (Some(problem), _) => Some(problem),
             (None, Some(outcome)) => outcome,
@@ -347,8 +358,11 @@ fn place_lead(place: &Place) -> Option<&str> {
     place.parent_run_id.as_deref()
 }
 
-/// Codex decides by itself what it may do, so it cannot follow every setting.
+/// Not every agent can work in Nagi's own copy, or follow every setting there.
 fn check_permission(provider: Provider, permission: Permission) -> Result<()> {
+    if provider == Provider::Gemini {
+        return Err(AppError::Unavailable(ask::GEMINI_COPY_REASON.into()));
+    }
     if provider == Provider::Codex && permission == Permission::All {
         return Err(AppError::Unavailable(ask::CODEX_ASKING_REASON.into()));
     }
@@ -365,8 +379,16 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
         None => req.permission,
     };
     let usual = || core.agents.choices().permission;
-    check_permission(req.provider, permission.unwrap_or_else(usual))?;
+    let work = core.store.with(|s| {
+        require_trusted(s, &req.place.workspace_id)?;
+        sending::settle_build(s, &mut req.message)?;
+        place::resolve(s, &req, core.agents.choices().place)
+    })?;
     settle_wording(&mut req.message, req.provider);
+    let isolated = matches!(work, crate::commits::WorkPlace::Copy);
+    if isolated {
+        check_permission(req.provider, permission.unwrap_or_else(usual))?;
+    }
     // Held until the earlier run is marked, so nobody else decides meanwhile.
     let decision = match req.continue_run_id.as_deref() {
         Some(earlier) => Some(core.store.with(|s| {
@@ -385,7 +407,7 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
             Ok(decision)
         })?),
         None => {
-            if req.base.is_none() {
+            if isolated && req.base.is_none() {
                 git::verify_repo(&req.project_root)?;
             }
             None
@@ -416,7 +438,7 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
         // project shows up before anything is saved.
         let copy = match &decision {
             Some(d) => Some(d.open.copy.clone()),
-            None if now => Some(make_copy(s, &id, &req)?),
+            None if now && isolated => Some(make_copy(s, &id, &req)?),
             None => None,
         };
         if let Some(d) = &decision {
@@ -431,6 +453,7 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
             message: &req.message,
             target: None,
             permission,
+            work: Some(&work),
             continues: decision.as_ref(),
         };
         if let Err(e) = save_new(s, &row) {
@@ -444,15 +467,24 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
     let copy = prepared.inspect_err(|_| core.agents.abort(&id))?;
     drop(decision);
     let (mine, run) = (core.clone(), id.clone());
-    core.agents
-        .launch(&id, Box::new(move || run_build(&mine, &run, req, copy)));
+    core.agents.launch(
+        &id,
+        Box::new(move || {
+            let thread = req.place.thread_id.clone();
+            run_build(&mine, &run, req, copy);
+            super::queue::after(&mine, &thread)
+        }),
+    );
     Ok(id)
 }
 
 pub(super) fn run_build(core: &Core, id: &str, req: BuildRequest, mut copy: Option<Sandbox>) {
-    let ran = ready_build(core, id, &req, &mut copy)
-        .and_then(|copy| Ok((drive_build(core, id, &req, &copy)?, copy)));
-    let (problem, copy) = match ran {
+    let ran = ready_build(core, id, &req, &mut copy).and_then(|(guard, work)| {
+        let problem = drive_build(core, id, &req, &work, copy.is_some())?;
+        guard.finish(core, &req.place.workspace_id, copy.as_ref());
+        Ok(problem)
+    });
+    let problem = match ran {
         Ok(ran) => ran,
         Err(e) => {
             never_ran(core, id, &e);
@@ -467,12 +499,14 @@ pub(super) fn run_build(core: &Core, id: &str, req: BuildRequest, mut copy: Opti
     if sealed.closing {
         return;
     }
-    let (gone, empty) = {
+    let (gone, empty) = if let Some(copy) = &copy {
         // A helper's changes may still be on their way into this copy.
         let _deciding = core.agents.deciding();
         let gone = !copy.root.is_dir();
-        let empty = gone || git::proposal_files(&copy).is_ok_and(|f| f.is_empty());
+        let empty = gone || git::proposal_files(copy).is_ok_and(|f| f.is_empty());
         (gone, empty)
+    } else {
+        (false, true)
     };
     let (state, message) = match problem {
         _ if sealed.cancelled => ("cancelled", None),
@@ -493,7 +527,7 @@ pub(super) fn run_build(core: &Core, id: &str, req: BuildRequest, mut copy: Opti
             ran: true,
         };
         core.agents.finish(s, id, end);
-        if empty {
+        if let Some(copy) = copy.filter(|_| empty) {
             remove_copy(s, Some(&req.project_root), &copy);
         }
     });
@@ -501,27 +535,33 @@ pub(super) fn run_build(core: &Core, id: &str, req: BuildRequest, mut copy: Opti
 
 /// Everything a build needs before its process can start. Its turn may come
 /// long after it was asked for, so what allowed it then is checked again.
-fn ready_build(
+fn ready_build<'a>(
     core: &Core,
-    id: &str,
+    id: &'a str,
     req: &BuildRequest,
     copy: &mut Option<Sandbox>,
-) -> Result<Sandbox> {
+) -> Result<(place::Working<'a>, Sandbox)> {
     if core.agents.stopping(id) {
         return Err(AppError::Invalid("This was stopped.".into()));
     }
-    check_permission(req.provider, core.agents.permission_of(id))?;
     core.store.with(|s| {
         require_trusted(s, &req.place.workspace_id)?;
-        let ready = match copy.take() {
-            Some(copy) => copy,
-            None => make_copy(s, id, req)?,
-        };
-        *copy = Some(ready.clone());
-        core.agents.set_sandbox(id, ready.clone());
+        if copy.is_none()
+            && matches!(
+                threads::get_thread(s, &req.place.thread_id)?.place,
+                Some(crate::commits::WorkPlace::Copy)
+            )
+        {
+            *copy = Some(make_copy(s, id, req)?);
+        }
+        if copy.is_some() {
+            check_permission(req.provider, core.agents.permission_of(id))?;
+        }
+        let (guard, work) = place::Working::begin(s, &core.agents, req, id, copy.as_ref())?;
+        core.agents.set_sandbox(id, work.clone());
         let branch = git::branch_name(&req.project_root);
-        save_start(s, id, Some(&ready), branch.as_deref())?;
-        Ok(ready)
+        save_start(s, id, copy.as_ref(), branch.as_deref())?;
+        Ok((guard, work))
     })
 }
 
@@ -531,9 +571,9 @@ fn drive_build(
     id: &str,
     req: &BuildRequest,
     copy: &Sandbox,
+    isolated: bool,
 ) -> Result<Option<String>> {
     let mut command = quiet(&req.program);
-    let mut bridge = None;
     let permission = core.agents.settle_permission(id);
     core.store.with(|s| {
         s.conn().execute(
@@ -543,43 +583,26 @@ fn drive_build(
     })?;
     let (model, effort) = (req.message.model.as_deref(), req.message.effort.as_deref());
     match req.provider {
+        Provider::Gemini => return acp::run(core, id, req, &copy.root, permission),
+        Provider::Grok if !isolated => return acp::run(core, id, req, &copy.root, permission),
         Provider::Grok => {
             command.args(grok::build_args(model, effort));
             let rules = delegate::build_rules(req.provider, false, permission);
             return drive_grok(core, id, command, copy, req, rules);
         }
         Provider::Claude => {
-            // A helper never gets the helper tools, whatever was asked for.
-            let helpers = req.helpers && req.place.parent_thread_id.is_none();
-            let handler = helpers.then(|| {
-                delegate::handler(delegate::Lead {
-                    core: core.clone(),
-                    run_id: id.into(),
-                    request: req.clone(),
-                })
-            });
-            let (asking, run) = (core.clone(), id.to_string());
-            let listener = approval::Listener::start(
-                move |q| asking.store.with(|s| asking.agents.ask(s, &run, q)),
-                handler,
-            )?;
-            let file = copy.root.with_extension("mcp.json");
-            std::fs::write(&file, approval::mcp_config(&req.own_exe.to_string_lossy()))?;
-            command
-                .args(super::claude_build_args(
-                    &plain(&file),
-                    model,
-                    effort,
-                    helpers,
-                    permission,
-                ))
-                .envs(listener.env())
-                // A person may take a long time to answer, and so may helpers.
-                .env("MCP_TOOL_TIMEOUT", "86400000");
-            bridge = Some((listener, file));
+            return super::session::claude(core, id, req, &copy.root, isolated, permission)
+        }
+        Provider::Codex if !isolated => {
+            return super::codex::run(core, id, req, &copy.root, permission)
         }
         Provider::Codex => {
-            command.args(super::CODEX_ARGS);
+            let kept = core.store.with(|s| {
+                let mut kept = sending::added_before(s, &req.message.earlier);
+                kept.extend(sending::added(s, &req.message.context)?);
+                Ok::<_, AppError>(kept)
+            })?;
+            command.args(super::codex_args(&req.message, &sending::pictures(&kept)));
         }
     }
     let mut reading = Reading::new(core, id, req.provider);
@@ -587,10 +610,6 @@ fn drive_build(
     let ran = drive(core, id, command, &copy.root, input, |line| {
         reading.line(line)
     });
-    if let Some((listener, file)) = bridge {
-        listener.stop();
-        let _ = std::fs::remove_file(file);
-    }
     Ok(reading.verdict(ran?))
 }
 
@@ -643,13 +662,17 @@ fn drive(
 /* Asking ------------------------------------------------------------------ */
 
 pub(crate) fn start_ask(core: &Core, mut req: AskRequest) -> Result<String> {
-    if req.provider == Provider::Codex {
-        return Err(AppError::Unavailable(ask::CODEX_READING_REASON.into()));
+    match req.provider {
+        Provider::Codex => Err(ask::CODEX_READING_REASON),
+        Provider::Gemini => Err(ask::GEMINI_READING_REASON),
+        Provider::Claude | Provider::Grok => Ok(()),
     }
+    .map_err(|why| AppError::Unavailable(why.into()))?;
     check_message(&req.message, req.provider, "Write a question first.")?;
     if let Some(target) = &req.target {
         threads::validate_note_target(target)?;
     }
+    core.store.with(|s| sending::check_ask(s, &req.message))?;
     settle_wording(&mut req.message, req.provider);
     let id = new_id();
     let place = &req.place;
@@ -675,14 +698,20 @@ pub(crate) fn start_ask(core: &Core, mut req: AskRequest) -> Result<String> {
         message: &req.message,
         target: req.target.as_ref(),
         permission: None,
+        work: None,
         continues: None,
     };
     core.store
         .with(|s| save_new(s, &row))
         .inspect_err(|_| core.agents.abort(&id))?;
     let (mine, run) = (core.clone(), id.clone());
-    core.agents
-        .launch(&id, Box::new(move || run_ask(&mine, &run, &req)));
+    core.agents.launch(
+        &id,
+        Box::new(move || {
+            run_ask(&mine, &run, &req);
+            super::queue::after(&mine, &req.place.thread_id)
+        }),
+    );
     Ok(id)
 }
 
@@ -744,7 +773,7 @@ fn drive_ask(
         AskCheck::Other => {
             let unexpected = req.provider.parse(line).iter().any(|p| match p {
                 Parsed::Item(Item::Text { .. }) => !confirmed,
-                Parsed::Item(Item::Tool { .. }) => true,
+                Parsed::Item(Item::Tool { .. } | Item::Build(_)) => true,
                 Parsed::Finished(_) => false,
             });
             if unexpected {

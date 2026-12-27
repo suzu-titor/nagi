@@ -173,6 +173,7 @@ export const PROVIDER: Record<AgentProvider["id"], string> = {
   claude: "Claude",
   codex: "Codex",
   grok: "Grok",
+  gemini: "Gemini",
   kimi: "Kimi",
 };
 /** Conversations from another program can have answers from ones that Nagi cannot ask. */

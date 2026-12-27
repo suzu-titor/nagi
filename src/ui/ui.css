@@ -189,6 +189,16 @@
   margin: 0 -1px;
   border-radius: 50%;
 }
+/* In the corner, so that a mark never pushes the modes onto a second row. */
+.ui-segmented[data-look="float"] button {
+  position: relative;
+}
+.ui-segmented[data-look="float"] .ui-segment-mark {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  margin: 0;
+}
 .ui-segmented[data-stacked] button {
   flex: 1 1 0;
   flex-direction: column;

@@ -13,6 +13,7 @@ pub mod downloads;
 mod engine;
 pub mod error;
 pub mod files;
+pub mod find;
 pub mod frame;
 pub mod git;
 pub mod history;
@@ -22,18 +23,21 @@ pub mod menu;
 pub mod newtab;
 pub mod notes;
 pub mod notices;
+pub mod openers;
 pub mod passwords;
 pub mod prefs;
 pub mod preview;
 pub mod pulls;
 pub mod recover;
 pub mod research;
+pub mod scripts;
 pub mod shield;
 pub mod site;
 pub mod store;
 pub mod terminal;
 pub mod themes;
 pub mod update;
+pub mod uploads;
 mod users;
 mod windowing;
 pub mod workspace;
@@ -291,6 +295,13 @@ pub fn run() {
             files::file_list,
             files::file_read,
             files::file_write,
+            files::file_create,
+            files::file_rename,
+            files::file_delete,
+            find::files_find,
+            find::files_search,
+            openers::work_apps,
+            openers::work_open_in,
             git::git_status,
             git::git_diff,
             commits::work_state,
@@ -306,11 +317,29 @@ pub fn run() {
             worktree::worktree_list,
             worktree::worktree_remove,
             terminal::terminal_open,
+            terminal::terminal_list,
+            terminal::terminal_adopt,
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close,
+            scripts::script_list,
+            scripts::script_save,
             preview::preview_start,
             preview::preview_stop,
+            agent::place::thread_set_place,
+            agent::session::run_steer,
+            agent::queue::queue_add,
+            agent::queue::queue_remove,
+            agent::queue::queue_list,
+            agent::queue::queue_hold,
+            agent::queue::queue_send_now,
+            agent::queue::queue_edit,
+            agent::schedule::choices::run_choose,
+            uploads::upload_keep,
+            uploads::upload_show,
+            agent::quick::thread_retitle,
+            agent::history::thread_fork,
+            agent::history::thread_rewind,
             agent::thread_list,
             agent::thread_find,
             agent::thread_create,
@@ -539,6 +568,7 @@ pub fn run() {
             let store = Store::open(&data.join("nagi.db"))?;
             checkpoint::remember_data(data.clone());
             agent::recover(&store)?;
+            let _ = uploads::tidy(&store);
             downloads::recover(&store)?;
             // Read preferences before any webview exists so hardware acceleration takes effect.
             let initial_prefs = prefs::Prefs::load(&store);

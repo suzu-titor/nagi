@@ -11,9 +11,11 @@ import { DiffSources } from "./DiffSources";
 import { DiffView } from "./DiffView";
 import { commentsAsAttachments, type DiffLine, type LineComment, parseDiff } from "./diff";
 import { PullRequestDialog } from "./PullRequest";
-import { reviewTick } from "./review-state";
+import { reviewTick, setWantedDiff, wantedDiff } from "./review-state";
 import "./git.css";
 
+/** Narrower than this, a list of files leaves too little for the lines. */
+const ROOM = 640;
 const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Changes in the folder this conversation works in, with Git actions. */
@@ -26,7 +28,10 @@ export function ReviewPane() {
   const [ignoreSpace, setIgnoreSpace] = createSignal(false);
   const [split, setSplit] = createSignal(false);
   const [wrap, setWrap] = createSignal(true);
-  const [tree, setTree] = createSignal(true);
+  /** What was chosen. Until then the files stand beside the changes where both have room. */
+  const [chosen, setTree] = createSignal<boolean>();
+  const [roomy, setRoomy] = createSignal(true);
+  const tree = () => chosen() ?? roomy();
   const [fold, setFold] = createSignal(false);
   const [comments, setComments] = createSignal<LineComment[]>([]);
   const [picked, setPicked] = createSignal<ReturnType<typeof pickLine> | null>(null);
@@ -95,6 +100,12 @@ export function ReviewPane() {
   }, load);
   const latest = () => (data.error ? undefined : data.latest);
   const refresh = () => void refetch();
+  createEffect(() => {
+    const next = wantedDiff();
+    if (!next) return;
+    setSource(next);
+    setWantedDiff(null);
+  });
   createEffect(on(reviewTick, refresh, { defer: true }));
   window.addEventListener("focus", refresh);
   onCleanup(() => window.removeEventListener("focus", refresh));
@@ -144,8 +155,17 @@ export function ReviewPane() {
     }
   };
 
+  const measure = (el: HTMLElement) => {
+    if (typeof ResizeObserver === "undefined") return;
+    const watcher = new ResizeObserver(() => {
+      if (el.clientWidth > 0) setRoomy(el.clientWidth >= ROOM);
+    });
+    watcher.observe(el);
+    onCleanup(() => watcher.disconnect());
+  };
+
   return (
-    <section class="build-fill" aria-label="Changes">
+    <section class="build-fill" aria-label="Changes" ref={measure}>
       <header class="build-head git-head">
         <Show when={trusted()}>
           {(w) => (
@@ -219,7 +239,7 @@ export function ReviewPane() {
           />
           Ignore space
         </label>
-        <Button kind="quiet" data-size="small" onClick={() => setTree((v) => !v)}>
+        <Button kind="quiet" data-size="small" onClick={() => setTree(!tree())}>
           {tree() ? "Hide files" : "Show files"}
         </Button>
         <Button kind="quiet" data-size="small" onClick={() => setFold((v) => !v)}>

@@ -151,6 +151,23 @@ describe("a note over the page", () => {
     expect(kept()).toHaveLength(1);
   });
 
+  it("leaves what is being written alone when its first words are kept", async () => {
+    await open();
+    let go = () => {};
+    store.wait = new Promise((done) => {
+      go = done;
+    });
+    shortcut();
+    await write("Ferry");
+    await write("Ferry at 7:40\n");
+    const area = await paper();
+    area.setSelectionRange(5, 5);
+    go();
+    await waitFor(() => expect(texts()).toEqual(["Ferry at 7:40"]));
+    expect(area.value).toBe("Ferry at 7:40\n");
+    expect(area.selectionStart).toBe(5);
+  });
+
   it("keeps the words when the first try to save them fails", async () => {
     await open();
     core.refuse.sticky_create = "The disk is full.";

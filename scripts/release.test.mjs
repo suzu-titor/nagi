@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("release.mjs", import.meta.url));
 const installer = "nagi_1.2.3_x64-setup.exe";
-const notes = 'Fix "open"\nKeep $HOME literal';
+const notes = 'Fixed\n- "Open" works.\n- $HOME stays.';
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "release-"));
@@ -24,6 +24,10 @@ function fixture(t) {
   write("src-tauri/tauri.conf.json", '{"version":"1.2.3"}');
   write("src-cef/tauri.conf.json", '{"version":"1.2.3"}');
   write("src-tauri/Cargo.toml", '[package]\r\nversion = "1.2.3"\r\n[dependencies]\r\n');
+  write(
+    "CHANGELOG.md",
+    '# New\r\n\r\n## 1.2.3, today\r\n\r\n### Fixed\r\n\r\n- "Open" works.\r\n- $HOME stays.\r\n\r\n## 1.2.2, before\r\n\r\n- Old.\r\n',
+  );
   write(`${target}/nagi.exe`, "app");
   write(`${bundle}/nagi-setup.exe`, "wrapper");
   write(`${bundle}/${installer}`, "installer");
@@ -33,7 +37,7 @@ function fixture(t) {
     spawnSync(process.execPath, [script, "collect", ...edition], {
       cwd,
       encoding: "utf8",
-      env: { ...env, VERSION: version, NOTES: notes, TRIAL: String(trial) },
+      env: { ...env, VERSION: version, TRIAL: String(trial) },
     });
   return { write, read, run, bundle, own };
 }

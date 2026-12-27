@@ -55,7 +55,9 @@ part("permissions", async ({ run, ui, step }) => {
     await page().keyboard.press("Control+k");
     await page().keyboard.type("new conversation");
     await page().keyboard.press("Enter");
-    await page().getByText("What should change?").waitFor();
+    await page()
+      .getByRole("heading", { name: /^What should we build in/ })
+      .waitFor();
   };
   /** Starts a build and goes to Browse before it asks. */
   const askedInBrowse = async () => {
@@ -82,18 +84,20 @@ part("permissions", async ({ run, ui, step }) => {
       await ui.box("Build").waitFor();
       await picker("Ask before commands").waitFor();
       await ui.say(TASK, "Build");
-      await ui.ask().getByRole("button", { name: "Allow once" }).waitFor({ timeout: 30_000 });
+      await ui.yes(ui.ask()).waitFor({ timeout: 30_000 });
       await sleep(400);
       assert.equal(await corner().count(), 0, "it asks in its conversation, which is in sight");
-      await ui.button("Allow once").click();
+      await ui.yes().click();
       await ui.lastRun(project.id);
       assert.equal(decisions().at(-1).behavior, "allow");
     });
 
     await step("in Browse a request comes to the corner, over a page that goes on", async () => {
+      // With Nagi behind another window, the request before this one was heard as well.
+      const heard = await page().evaluate(() => window.sounds);
       const web = await askedInBrowse();
       assert.ok(await corner().getByText(COMMAND).isVisible());
-      assert.equal(await page().evaluate(() => window.sounds), 1);
+      assert.equal(await page().evaluate(() => window.sounds), heard + 1);
       await sleep(600);
       await run.shot("in the corner");
       const drawn = () => web.evaluate(() => window.frames_);
@@ -126,6 +130,9 @@ part("permissions", async ({ run, ui, step }) => {
       assert.match(message, /Use the ferry times instead\./);
       await ui.layout("Build").click();
       await ui.lastRun(project.id);
+      await page()
+        .getByRole("button", { name: /^Worked for/ })
+        .click();
       await page().getByText("You didn't allow 1 request").click();
       await page().getByText("You said: Use the ferry times instead.").waitFor();
     });
@@ -145,7 +152,7 @@ part("permissions", async ({ run, ui, step }) => {
     await step("on autopilot nothing is asked, and the changes still wait", async () => {
       await ui.layout("Build").click();
       await fresh();
-      await ui.modeChoice("Build").click();
+      await ui.mode("Build");
       await allowed("Ask before commands", "Full autopilot");
       await ui.say(TASK, "Build");
       const done = await ui.lastRun(project.id);
@@ -153,7 +160,7 @@ part("permissions", async ({ run, ui, step }) => {
       assert.equal(decisions().at(-1).behavior, "allow");
       // Only this conversation has it.
       await fresh();
-      await ui.modeChoice("Build").click();
+      await ui.mode("Build");
       await picker("Ask before commands").waitFor();
     });
 

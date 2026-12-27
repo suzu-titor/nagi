@@ -148,6 +148,10 @@ fn a_build_on_its_own_waits_for_nobody() {
     let open = threads::open_questions(&w.store).unwrap();
     assert_eq!((open.len(), &*open[0].thread_id), (1, &*t));
     assert_eq!((&open[0].request_id, &open[0].helper), (&request, &None));
+    assert_eq!(open[0].place, None);
+    w.sql("UPDATE agent_runs SET place='{\"kind\":\"project\"}'");
+    let open = threads::open_questions(&w.store).unwrap();
+    assert_eq!(open[0].place, Some(crate::commits::WorkPlace::Project));
     let no = Answer::Refuse(Some("Use npm test".into()));
     w.agents.respond(&w.store, "run", &request, no).unwrap();
     assert!(!again.join().unwrap());

@@ -6,6 +6,7 @@ import type { Layout, TalkFilter, ThreadSummary, Workspace } from "../../lib/con
 import { AppError, call, on } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { conversation, refreshList, threadId } from "../conversation";
+import { setProjectDefaults } from "../conversation/project-defaults";
 import { attempt } from "./data";
 import { needsYou, threadState } from "./threads";
 import { isBrowsing } from "./workspaces";
@@ -81,6 +82,7 @@ export function refreshRail(): Promise<void> {
       batch(() => {
         setOrder([...added, ...order()]);
         setRail("looks", reconcile(now.projects, { key: "workspaceId" }));
+        setProjectDefaults(Object.fromEntries(now.projects.map((p) => [p.workspaceId, p])));
         setRail("threads", reconcile(now.threads, { key: "id" }));
         setRail("ready", true);
       });

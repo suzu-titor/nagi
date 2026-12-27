@@ -17,7 +17,7 @@ part("review", async ({ run, ui, step }) => {
   const proposeInNewConversation = async () => {
     await ui.newConversation();
     await ui.say("Add a line to the harbour page.", "Build");
-    await ui.button("Allow once").click({ timeout: 30_000 });
+    await ui.yes().click({ timeout: 30_000 });
     return ui.lastRun(project.id);
   };
   const fileFit = async (runId) => (await run.app.invoke("agent_proposal", { runId })).files[0];

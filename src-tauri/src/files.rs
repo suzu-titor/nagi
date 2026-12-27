@@ -314,6 +314,152 @@ pub fn file_write(
     )
 }
 
+fn require_non_empty(relative: &str) -> Result<&str> {
+    let trimmed = relative.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Invalid("Give the file or folder a name.".into()));
+    }
+    Ok(trimmed)
+}
+
+pub fn create(root: &Path, relative: &str, folder: bool) -> Result<()> {
+    let relative = require_non_empty(relative)?;
+    let target = resolve(root, relative)?;
+    if target == root {
+        return Err(AppError::Forbidden(
+            "Cannot create the project folder.".into(),
+        ));
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err(AppError::Invalid(
+            "Something with that name already exists.".into(),
+        ));
+    }
+    if folder {
+        fs::create_dir_all(&target)?;
+    } else {
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)?;
+    }
+    Ok(())
+}
+
+pub fn rename(root: &Path, path: &str, to: &str) -> Result<()> {
+    let path = require_non_empty(path)?;
+    let to = require_non_empty(to)?;
+    let from = resolve(root, path)?;
+    let dest = resolve(root, to)?;
+    if from == root || dest == root {
+        return Err(AppError::Forbidden(
+            "Cannot rename the project folder.".into(),
+        ));
+    }
+    if fs::symlink_metadata(&from).is_err() {
+        return Err(AppError::NotFound("That item no longer exists.".into()));
+    }
+    let same_case_insensitive = from
+        .to_string_lossy()
+        .eq_ignore_ascii_case(&dest.to_string_lossy());
+    if !same_case_insensitive && fs::symlink_metadata(&dest).is_ok() {
+        return Err(AppError::Invalid(
+            "Something with that name already exists.".into(),
+        ));
+    }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(&from, &dest)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn move_to_recycle_bin(target: &Path) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::{
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
+        SHFILEOPSTRUCTW,
+    };
+
+    let clean = plain(target);
+    let mut wide: Vec<u16> = clean.as_os_str().encode_wide().collect();
+    wide.push(0);
+    wide.push(0);
+    let mut op = SHFILEOPSTRUCTW {
+        hwnd: Default::default(),
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(wide.as_ptr()),
+        pTo: PCWSTR::null(),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT).0 as u16,
+        fAnyOperationsAborted: Default::default(),
+        hNameMappings: std::ptr::null_mut(),
+        lpszProgressTitle: PCWSTR::null(),
+    };
+    // SAFETY: `wide` is double-NUL terminated and outlives the synchronous call.
+    let status = unsafe { SHFileOperationW(&raw mut op) };
+    if status != 0 || op.fAnyOperationsAborted.as_bool() {
+        return Err(AppError::Unavailable(
+            "Could not move that item to the Recycle Bin.".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn move_to_recycle_bin(target: &Path) -> Result<()> {
+    let meta = fs::symlink_metadata(target)?;
+    if meta.is_dir() {
+        fs::remove_dir_all(target)?;
+    } else {
+        fs::remove_file(target)?;
+    }
+    Ok(())
+}
+
+pub fn delete(root: &Path, path: &str) -> Result<()> {
+    let path = require_non_empty(path)?;
+    let target = resolve(root, path)?;
+    if target == root {
+        return Err(AppError::Forbidden(
+            "Cannot delete the project folder.".into(),
+        ));
+    }
+    if fs::symlink_metadata(&target).is_err() {
+        return Err(AppError::NotFound("That item no longer exists.".into()));
+    }
+    move_to_recycle_bin(&target)
+}
+
+#[tauri::command(async)]
+pub fn file_create(
+    store: State<'_, Store>,
+    workspace_id: String,
+    path: String,
+    folder: bool,
+) -> Result<()> {
+    create(&project_root(&store, &workspace_id)?, &path, folder)
+}
+
+#[tauri::command(async)]
+pub fn file_rename(
+    store: State<'_, Store>,
+    workspace_id: String,
+    path: String,
+    to: String,
+) -> Result<()> {
+    rename(&project_root(&store, &workspace_id)?, &path, &to)
+}
+
+#[tauri::command(async)]
+pub fn file_delete(store: State<'_, Store>, workspace_id: String, path: String) -> Result<()> {
+    delete(&project_root(&store, &workspace_id)?, &path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -470,5 +616,35 @@ mod tests {
             Err(AppError::Invalid(_))
         ));
         assert_eq!(fs::metadata(&big).unwrap().len(), MAX_TEXT + 1);
+    }
+
+    #[test]
+    fn creates_renames_and_deletes_inside_the_project() {
+        let (_dir, root) = project();
+        create(&root, "src/notes", true).unwrap();
+        assert!(root.join("src/notes").is_dir());
+        create(&root, "src/notes/hello.txt", false).unwrap();
+        assert!(root.join("src/notes/hello.txt").is_file());
+        // Duplicate create is refused.
+        assert!(create(&root, "src/notes/hello.txt", false).is_err());
+
+        rename(&root, "src/notes/hello.txt", "src/notes/world.txt").unwrap();
+        assert!(!root.join("src/notes/hello.txt").exists());
+        assert!(root.join("src/notes/world.txt").is_file());
+
+        delete(&root, "src/notes/world.txt").unwrap();
+        assert!(!root.join("src/notes/world.txt").exists());
+    }
+
+    #[test]
+    fn refuses_create_rename_delete_outside_or_reserved() {
+        let (_dir, root) = project();
+        create(&root, "safe.txt", false).unwrap();
+        for bad in ["../escape.txt", ".git/hooks/x", "CON.txt", "NUL", ""] {
+            assert!(create(&root, bad, false).is_err(), "create {bad}");
+            assert!(rename(&root, "safe.txt", bad).is_err(), "rename to {bad}");
+            assert!(delete(&root, bad).is_err(), "delete {bad}");
+        }
+        assert!(delete(&root, ".").is_err());
     }
 }

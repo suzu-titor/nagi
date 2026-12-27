@@ -47,7 +47,7 @@ export async function until(work, what, ms = 15_000) {
 export function pathWithoutAgents() {
   const dirs = (process.env.PATH ?? "").split(delimiter).filter((dir) => {
     if (!dir) return false;
-    return !["claude", "codex", "grok", "kimi"].some((name) =>
+    return !["claude", "codex", "grok", "agy", "kimi"].some((name) =>
       ["exe", "cmd"].some((extension) => existsSync(join(dir, `${name}.${extension}`))),
     );
   });

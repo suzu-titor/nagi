@@ -58,8 +58,14 @@
 :root[data-motion="less"] .rl-clone-row[data-status="cloning"] .rl-clone-head .ui-icon,
 :root[data-motion="less"] .sb-loading,
 :root[data-motion="less"] .cv-glyph[data-shape="turning"],
+:root[data-motion="less"] .wk-task-dot[data-state="doing"],
 :root[data-motion="less"] .cv-state[data-turning]::before {
   animation: none;
+}
+:root[data-motion="less"] [data-glint] {
+  animation: none;
+  background: none;
+  color: var(--ink-2);
 }
 :root[data-motion="less"] .sh-address[data-loading]::after {
   width: 100%;

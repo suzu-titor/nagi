@@ -41,6 +41,9 @@ import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
 import { buildP1Handlers } from "./mock-build-p1";
+import { buildP2Handlers } from "./mock-build-p2";
+import { buildP3Handlers } from "./mock-build-p3";
+import { buildP4Handlers } from "./mock-build-p4";
 import { buildP6Handlers } from "./mock-build-p6";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
 import { handoffHandlers } from "./mock-handoffs";
@@ -263,10 +266,7 @@ const pages = pageHandlers(() => tabs, tabs[1]?.id ?? "");
 
 const books = notebookHandlers(known);
 const baseThreads = threadHandlers(known, tabs[1]);
-const handlers: Handlers = {
-  ...books,
-  ...handoffHandlers(),
-  ...researchHandlers(known, books),
+const p1Threads: Handlers = {
   ...baseThreads,
   ...buildP1Handlers(baseThreads, {
     list: () => projects,
@@ -274,8 +274,22 @@ const handlers: Handlers = {
       projects = [w, ...projects];
     },
   }),
+};
+const p3 = buildP3Handlers(p1Threads, tide?.id);
+if (tide && p3.initialThreadId) {
+  const s = sessions.get(tide.id);
+  if (s) s.talks.build.threadId = p3.initialThreadId;
+}
+const handlers: Handlers = {
+  ...books,
+  ...handoffHandlers(),
+  ...researchHandlers(known, books),
+  ...p1Threads,
+  ...buildP2Handlers(p1Threads),
+  ...p3.handlers,
   ...buildP6Handlers,
   ...pages.handlers,
+  ...buildP4Handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
   ...settingsHandlers,

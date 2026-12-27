@@ -233,7 +233,10 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     askAfter,
     newTalk,
     /** What the page can be asked for, from the palette, its menu and the conversation. */
-    page: createPageActions({ actions: () => props.actions, askNagi, trust: setTrusting }),
+    page: createPageActions({
+      ...{ actions: () => props.actions, askNagi, trust: setTrusting },
+      openFolder: () => void openFolder(),
+    }),
     /** For something that is already prepared. Without a project it asks for one first. */
     continueInBuild: () =>
       isBrowsing(workspace()) ? askProjectForBuild(takePrepared()) : goToBuild(focusComposer),
