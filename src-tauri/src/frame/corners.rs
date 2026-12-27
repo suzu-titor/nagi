@@ -38,11 +38,6 @@ pub fn raise() {
     });
 }
 
-/// Puts one page's corners back above it.
-pub fn raise_of(page: &str) {
-    each(page, |corner| place(corner, HWND_TOP));
-}
-
 /// Moves a child window above or below the others beside it, where it stands.
 pub fn place(child: HWND, after: HWND) {
     let _ = unsafe {

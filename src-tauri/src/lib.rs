@@ -253,6 +253,7 @@ pub fn run() {
             browser::browser_hide,
             browser::browser_hide_all,
             browser::browser_snapshot,
+            browser::browser_keepsake,
             browser::browser_navigate,
             browser::browser_back,
             browser::browser_forward,

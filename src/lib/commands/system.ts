@@ -258,7 +258,8 @@ export interface SystemCommands {
   /** An opening in every page on screen. Null closes it. */
   frame_hole: [{ hole: Hole | null }, null];
   /** Slides a page under the interface, where it goes on, or back over it. */
-  frame_under: [{ id: string; under: boolean }, null];
+  /** True when the page had the keyboard, which is Nagi's then. */
+  frame_under: [{ id: string; under: boolean }, boolean];
 
   // --- Native browser services (K) ---
   /** Startup settings, active hardware acceleration state, and any launch URLs. */

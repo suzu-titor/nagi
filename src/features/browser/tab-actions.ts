@@ -1,3 +1,4 @@
+import { batch } from "solid-js";
 import { produce, reconcile } from "solid-js/store";
 import {
   previewTabId,
@@ -14,6 +15,7 @@ import type { Tab } from "../../lib/contracts";
 import { AppError, call, on } from "../../lib/ipc";
 import { keywordSearch, SEARCH } from "../../lib/prefs/search";
 import { arrange, sortTabs } from "../shell/reorder";
+import { forgetLook, outOfSight } from "./places";
 
 export function selectTab(id: string) {
   if (!tabs.some((t) => t.id === id)) return;
@@ -53,26 +55,42 @@ async function openFrom(id: string, url: string) {
 }
 export async function reopenTab(id?: string) {
   const workspaceId = workspace()?.id;
+  // One that is still being closed is the one meant.
+  await closing;
   if (workspaceId) return add(await call("tab_reopen", { workspaceId, id }));
 }
+let closing: Promise<unknown> = Promise.resolve();
 export async function closeTab(id: string | null = session.activeTabId) {
   if (!id) return;
-  await call("tab_close", { id });
   const index = tabs.findIndex((t) => t.id === id);
-  if (index < 0) return;
-  setTabs(reconcile(tabs.filter((t) => t.id !== id)));
+  const gone = tabs[index] && { ...tabs[index] };
+  // The next tab first, and the page only once that one covers it, so there is never a gap.
+  if (gone) {
+    batch(() => {
+      setTabs(reconcile(tabs.filter((t) => t.id !== id)));
+      if (session.activeTabId === id) {
+        setSession({
+          activeTabId: session.splitTabId ?? tabs[Math.min(index, tabs.length - 1)]?.id ?? null,
+          splitTabId: null,
+        });
+      } else if (session.splitTabId === id) setSession("splitTabId", null);
+    });
+    saveSession();
+  }
+  const closed = outOfSight(id).then(() => call("tab_close", { id }));
+  closing = Promise.allSettled([closing, closed]);
+  try {
+    await closed;
+  } catch (e) {
+    if (gone) add(gone);
+    throw e;
+  }
+  forgetLook(id);
   setRuntime((state) => {
     const next = { ...state };
     Reflect.deleteProperty(next, id);
     return reconcile(next)(state);
   });
-  if (session.activeTabId === id) {
-    setSession({
-      activeTabId: session.splitTabId ?? tabs[Math.min(index, tabs.length - 1)]?.id ?? null,
-      splitTabId: null,
-    });
-  } else if (session.splitTabId === id) setSession("splitTabId", null);
-  saveSession();
 }
 export function address(text: string, template: string) {
   const input = text.trim();

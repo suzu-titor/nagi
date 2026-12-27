@@ -143,7 +143,7 @@ export function pageHandlers(tabs: () => Tab[], onScreen: string) {
       const tab = tabs().find((t) => t.id === tabId);
       onDisplay.add(tabId);
       if (tab && !live.has(tabId)) wake(tab);
-      return null;
+      return true;
     },
     browser_hide: ({ id: tabId }) => {
       onDisplay.delete(tabId);

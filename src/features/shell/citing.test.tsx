@@ -231,19 +231,22 @@ describe("a citation on a notebook page", () => {
 describe("where the person was on the page", () => {
   const about = (id: string) =>
     core.calls.filter((c) => c.command.startsWith("browser_") && c.args?.id === id);
+  const size = (id: string) => about(id).findLast((c) => c.args.bounds)?.args.bounds;
 
   it("stays: opening, resizing and closing the conversation only gives the page a new size", async () => {
     await open();
     await waitFor(() => expect(core.named("browser_show")).toMatchObject([{ id: "tides" }]));
-    await waitFor(() => expect(about("tides").at(-1)?.args.bounds).toMatchObject({ width: 800 }));
+    await waitFor(() => expect(size("tides")).toMatchObject({ width: 800 }));
+    // It is up once it has been seen to draw.
+    await waitFor(() => expect(core.named("browser_snapshot")).toHaveLength(1));
     core.calls = [];
     setSession("panels", "browse", "right", 560);
     window.dispatchEvent(new Event("resize"));
-    await waitFor(() => expect(about("tides").at(-1)?.args.bounds).toMatchObject({ width: 660 }));
+    await waitFor(() => expect(size("tides")).toMatchObject({ width: 660 }));
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Ask a question" }), { key: "Escape" });
-    await waitFor(() => expect(about("tides").at(-1)?.args.bounds).toMatchObject({ width: 1220 }));
+    await waitFor(() => expect(size("tides")).toMatchObject({ width: 1220 }));
     fireEvent.keyDown(document.body, { key: "j", code: "KeyJ", ctrlKey: true });
-    await waitFor(() => expect(about("tides").at(-1)?.args.bounds).toMatchObject({ width: 660 }));
+    await waitFor(() => expect(size("tides")).toMatchObject({ width: 660 }));
     const done = new Set(about("tides").map((c) => c.command));
     expect([...done].sort()).toEqual(["browser_focus", "browser_set_bounds"]);
   });
