@@ -4,6 +4,7 @@ import { join, SIZES } from "../features/newtab/grid";
 import type { Weather } from "../lib/commands/newtab";
 import type { Tab } from "../lib/contracts";
 import { NEW_TAB, type NewTabPrefs, type Widget, type WidgetKind } from "../lib/prefs/newtab";
+import { calendarHandlers } from "./mock-calendar";
 import { type Handlers, HOUR, id, now, start } from "./mock-tools";
 
 /** A little north and east, so that its sun keeps to the clock of whoever looks. */
@@ -119,5 +120,6 @@ export function newtabHandlers(closed: readonly Tab[]): Handlers {
           ]
         : [],
     newtab_weather: ({ fahrenheit }) => weather(fahrenheit),
+    ...calendarHandlers(),
   };
 }

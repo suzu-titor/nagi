@@ -49,6 +49,10 @@ impl Tree {
         ended.is_ok_and(|s| s.success())
     }
 
+    pub fn ended(&self) -> bool {
+        self.gone.load(Ordering::Acquire)
+    }
+
     pub fn kill(&self) {
         // Ends everything at once, also what outlived the process itself.
         #[cfg(windows)]

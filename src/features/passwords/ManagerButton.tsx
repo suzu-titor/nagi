@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import { KeeperMark } from "./KeeperMark";
-import { managerName, toggleManager } from "./manager";
+import { managerAnchor, managerName, toggleManager } from "./manager";
 
 /** The password manager someone uses, in the bar under its own mark. */
 export function ManagerButton() {
@@ -12,8 +12,10 @@ export function ManagerButton() {
           type="button"
           class="ui-icon-button pw-button"
           aria-label={name()}
+          aria-haspopup="dialog"
+          aria-expanded={managerAnchor() !== null}
           title={name()}
-          onClick={(e) => toggleManager(e.currentTarget)}
+          onClick={toggleManager}
         >
           <KeeperMark keeper={settings()?.privacy.passwords ?? "none"} size={16} />
         </button>

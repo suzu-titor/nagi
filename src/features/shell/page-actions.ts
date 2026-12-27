@@ -50,6 +50,7 @@ export function createPageActions(shell: {
   askNagi: () => void;
   /** Asks whether a project may run things. */
   trust: (project: Workspace) => void;
+  openFolder: () => void;
 }) {
   const [choosing, setChoosing] = createSignal(false);
 
@@ -135,6 +136,9 @@ export function createPageActions(shell: {
   onPages({
     openHandoff,
     trust: (project) => shell.trust(project),
+    openProject: (project) =>
+      attempt(`Couldn't open ${project.name}`, () => shell.actions().openWorkspace(project)),
+    openFolder: shell.openFolder,
     others,
     chooseTabs: () => setChoosing(true),
     continueInBuild: buildFromAnswer,

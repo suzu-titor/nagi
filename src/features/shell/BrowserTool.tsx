@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import { runtime, session, tabs } from "../../lib/app-state";
 import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { incognitoItem } from "../incognito/open";
 import { NewTab } from "../newtab";
 import { AddressField } from "./AddressField";
 import type { ShellController } from "./controller";
@@ -32,6 +33,7 @@ export function BrowserTool(props: { shell: ShellController; panes: ShellPanes }
         hint: keysOf("newTab"),
         onSelect: () => void props.shell.newTab(),
       },
+      incognitoItem(),
       {
         label: "Close this tab",
         icon: "close",
@@ -80,7 +82,7 @@ export function BrowserTool(props: { shell: ShellController; panes: ShellPanes }
           runtime={props.shell.live()}
           bookmarked={props.shell.bookmarked()}
           coming={props.shell.coming()}
-          onSubmit={(text) => void props.shell.navigate(text)}
+          onSubmit={(text, aside) => void props.shell.navigate(text, undefined, aside)}
           onSelectTab={props.shell.selectTab}
           onToggleBookmark={() => void props.shell.toggleBookmark()}
         />

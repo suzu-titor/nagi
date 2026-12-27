@@ -58,6 +58,9 @@ pub struct PageOmitted {
     pub transcript: Option<String>,
 }
 
+/// Names a block that is an earlier message, not a note of the person.
+pub(super) const EARLIER: &str = "thread:earlier";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ContextAttachment {
@@ -103,6 +106,84 @@ pub enum ContextAttachment {
         title: String,
         content: String,
     },
+    /// A file or folder of the project, which the agent reads itself.
+    #[serde(rename_all = "camelCase")]
+    Path {
+        id: String,
+        title: String,
+        path: String,
+        folder: bool,
+    },
+    /// Kept in `uploads`, like `Upload`.
+    #[serde(rename_all = "camelCase")]
+    Image {
+        id: String,
+        title: String,
+        r#type: String,
+        bytes: u64,
+    },
+    #[serde(rename_all = "camelCase")]
+    Upload {
+        id: String,
+        title: String,
+        r#type: String,
+        bytes: u64,
+    },
+    /// What the person said about lines of a change.
+    #[serde(rename_all = "camelCase")]
+    Comment {
+        id: String,
+        title: String,
+        path: String,
+        side: String,
+        from: u32,
+        to: u32,
+        quote: String,
+        text: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Terminal {
+        id: String,
+        title: String,
+        content: String,
+    },
+    /// A part of a page the person pointed at.
+    #[serde(rename_all = "camelCase")]
+    Element {
+        id: String,
+        title: String,
+        url: String,
+        selector: String,
+        html: String,
+        styles: String,
+        text: String,
+        image: Option<String>,
+    },
+}
+
+impl ContextAttachment {
+    /// The id of a kept picture or file.
+    pub fn upload(&self) -> Option<&str> {
+        match self {
+            Self::Image { id, .. } | Self::Upload { id, .. } => Some(id),
+            _ => None,
+        }
+    }
+
+    /// It holds words from the web or a research, which nobody has checked as an order.
+    pub fn from_outside(&self) -> bool {
+        match self {
+            Self::Page { .. } | Self::Selection { .. } => true,
+            // "thread:" marks what was said in another conversation of this project.
+            Self::Note { id, .. } => !id.starts_with("thread:"),
+            Self::Element { url, .. } => {
+                let page = tauri::Url::parse(url).ok();
+                let host = page.as_ref().and_then(|p| p.host_str());
+                !matches!(host, Some("localhost" | "127.0.0.1" | "[::1]"))
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,6 +210,7 @@ pub struct AgentApproval {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentRun {
+    pub build: Option<Value>,
     pub id: String,
     pub thread_id: String,
     pub workspace_id: String,
@@ -175,6 +257,9 @@ pub struct ThreadDraft {
     pub permission: Option<Permission>,
     pub left: Vec<String>,
     pub with_reading: bool,
+    /// None follows the settings.
+    #[serde(default)]
+    pub place: Option<crate::commits::WorkPlace>,
 }
 
 impl ThreadDraft {
@@ -191,6 +276,7 @@ impl ThreadDraft {
             permission: None,
             left: Vec::new(),
             with_reading: false,
+            place: None,
         }
     }
 }
@@ -224,6 +310,7 @@ impl Origin {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
+    pub place: Option<crate::commits::WorkPlace>,
     pub id: String,
     pub workspace_id: String,
     pub title: String,
@@ -261,6 +348,18 @@ pub struct ThreadSummary {
     /// Of the latest build.
     pub branch: Option<String>,
     pub helpers: usize,
+    /// When a snoozed conversation wakes (-1 means indefinitely).
+    pub snoozed_until: Option<i64>,
+    /// When a snoozed conversation last woke up, until seen.
+    pub woke_at: Option<i64>,
+    /// Manual order within Pinned or Active.
+    pub sort_order: Option<f64>,
+    /// Whether automatic settling applies to this conversation.
+    pub auto_settle: bool,
+    /// When the active run started (or queued), for live elapsed seconds.
+    pub working_started_at: Option<i64>,
+    /// First non-empty line of the unsent draft, if any.
+    pub draft_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -497,11 +596,17 @@ pub fn parse_draft(raw: &str, default_mode: &str) -> ThreadDraft {
         permission: None,
         left,
         with_reading,
+        place: obj
+            .get("place")
+            .and_then(|p| serde_json::from_value(p.clone()).ok()),
     }
 }
 
 fn thread_from_row(r: &Row) -> rusqlite::Result<Thread> {
     Ok(Thread {
+        place: r
+            .get::<_, Option<String>>("place")?
+            .and_then(|v| serde_json::from_str(&v).ok()),
         id: r.get("id")?,
         workspace_id: r.get("workspace_id")?,
         title: r.get("title")?,
@@ -605,6 +710,16 @@ pub fn copy_thread(
     origin: Origin,
     workspace_id: Option<&str>,
 ) -> Result<Thread> {
+    copy_through(store, thread_id, origin, workspace_id, None)
+}
+
+pub(super) fn copy_through(
+    store: &Store,
+    thread_id: &str,
+    origin: Origin,
+    workspace_id: Option<&str>,
+    through: Option<&str>,
+) -> Result<Thread> {
     let mut conn = store.conn();
     let from = find(&conn, thread_id)?;
     if from.parent_thread_id.is_some() {
@@ -620,7 +735,7 @@ pub fn copy_thread(
     }
     let tx = conn.transaction()?;
     let copy = insert_thread(&tx, target, origin, &from.title, Some(&from.id))?;
-    let ended: Vec<(String, String)> = tx
+    let mut ended: Vec<(String, String)> = tx
         .prepare(
             "SELECT id, earlier FROM agent_runs
              WHERE thread_id = ?1 AND state NOT IN ('queued', 'running', 'waiting')
@@ -628,6 +743,19 @@ pub fn copy_thread(
         )?
         .query_map([thread_id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    if let Some(id) = through {
+        let at = ended
+            .iter()
+            .position(|(run, _)| run == id)
+            .ok_or_else(|| AppError::Invalid("Choose a finished message to fork from.".into()))?;
+        ended.truncate(at + 1);
+    }
+    if origin == Origin::Build && from.origin != Some(Origin::Build) {
+        tx.execute(
+            r#"UPDATE threads SET place='{"kind":"copy"}' WHERE id=?1"#,
+            [&copy.id],
+        )?;
+    }
     let ids: std::collections::HashMap<&str, String> =
         ended.iter().map(|(id, _)| (&**id, new_id())).collect();
     for (id, earlier) in &ended {
@@ -637,11 +765,11 @@ pub fn copy_thread(
             "INSERT INTO agent_runs
              (id, thread_id, workspace_id, mode, provider, model, effort, text, prompt, context,
               earlier, state, message, transcript, seq, review, accepted_paths, branch, asks,
-              queued_at, started_at, ended_at)
+              queued_at, started_at, ended_at,place,tokens,changed)
              SELECT ?2, ?3, ?4, mode, provider, model, effort, text, prompt, context,
               ?5, state, message, transcript, seq,
               CASE review WHEN 'none' THEN 'none' ELSE 'elsewhere' END, '[]', branch, 0,
-              queued_at, started_at, ended_at
+              queued_at, started_at, ended_at,place,tokens,changed
              FROM agent_runs WHERE id = ?1",
             params![
                 id,
@@ -652,6 +780,7 @@ pub fn copy_thread(
             ],
         )?;
     }
+    let copy = find(&tx, &copy.id)?;
     tx.commit()?;
     Ok(copy)
 }
@@ -697,7 +826,8 @@ pub(super) fn insert_helper(
 pub fn touch(conn: &Connection, thread: &Thread, text: &str) -> Result<()> {
     let now = now_ms();
     conn.execute(
-        "UPDATE threads SET updated_at = ?3, settled_at = NULL, archived_at = NULL
+        "UPDATE threads SET updated_at = ?3, settled_at = NULL, archived_at = NULL,
+           snoozed_until = NULL, woke_at = NULL
          WHERE id = ?1 OR id = ?2",
         params![thread.id, thread.parent_thread_id, now],
     )?;
@@ -728,7 +858,9 @@ pub fn list_threads(
     agents: &Agents,
     workspace_id: &str,
 ) -> Result<Vec<ThreadSummary>> {
-    summaries(&store.conn(), agents, Some(workspace_id))
+    let conn = store.conn();
+    super::rail::wake_due(&conn)?;
+    summaries(&conn, agents, Some(workspace_id))
 }
 
 /// The conversations in which all of these words were written, by the person or in a
@@ -784,6 +916,7 @@ pub(super) fn summaries(
     let mut query = conn.prepare(
         "SELECT t.*, latest.id AS latest_id, latest.state AS latest_state,
            latest.mode AS mode, latest.provider AS provider, latest.model AS model,
+           latest.started_at AS latest_started_at, latest.queued_at AS latest_queued_at,
            COALESCE(latest.asks, 0) AS asks,
            max(t.updated_at, COALESCE(latest.ended_at, 0)) AS active_at,
            COALESCE(latest.ended_at, 0) > t.seen_at
@@ -796,7 +929,9 @@ pub(super) fn summaries(
              WHERE (f.id = t.id OR f.parent_thread_id = t.id)
                AND r.review = 'open'
                AND r.state NOT IN ('queued', 'running', 'waiting')
-           ) AS review_open
+           ) AS review_open,
+           CASE WHEN t.woke_at IS NOT NULL AND t.seen_at < t.woke_at THEN t.woke_at END AS active_woke_at,
+           json_extract(t.draft, '$.text') AS raw_draft_text
          FROM threads t
          LEFT JOIN agent_runs latest ON latest.rowid = (
            SELECT r.rowid FROM agent_runs r WHERE r.thread_id = t.id
@@ -815,6 +950,15 @@ pub(super) fn summaries(
             Some(id) if active(&s) => agents.state_of(&id).unwrap_or("interrupted").into(),
             _ => s,
         });
+        let working_started_at = match state.as_deref() {
+            Some("queued" | "running" | "waiting") => r
+                .get::<_, Option<i64>>("latest_started_at")?
+                .or(r.get::<_, Option<i64>>("latest_queued_at")?),
+            _ => None,
+        };
+        let draft_text = r
+            .get::<_, Option<String>>("raw_draft_text")?
+            .and_then(|raw| auto_title(&raw));
         let (needs_answer, helpers_active) = activity.get(&thread.id).copied().unwrap_or_default();
         Ok(ThreadSummary {
             thread,
@@ -833,6 +977,12 @@ pub(super) fn summaries(
             model: r.get("model")?,
             branch: r.get("branch")?,
             helpers: r.get::<_, i64>("helpers")? as usize,
+            snoozed_until: r.get("snoozed_until")?,
+            woke_at: r.get("active_woke_at")?,
+            sort_order: r.get("sort_order")?,
+            auto_settle: r.get::<_, i64>("auto_settle")? != 0,
+            working_started_at,
+            draft_text,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -853,13 +1003,15 @@ pub struct OpenQuestion {
     pub title: String,
     /// The helper that asks, if it is one.
     pub helper: Option<String>,
+    /// Where its build works, as recorded when it began.
+    pub place: Option<crate::commits::WorkPlace>,
 }
 
 pub fn open_questions(store: &Store) -> Result<Vec<OpenQuestion>> {
     let conn = store.conn();
     let mut query = conn.prepare(
         "SELECT a.id, a.run_id, a.name, a.detail, a.asked_at, lead.workspace_id,
-                lead.id AS thread_id, lead.title,
+                lead.id AS thread_id, lead.title, r.place,
                 CASE WHEN lead.id <> t.id THEN t.title END AS helper
          FROM approvals a
          JOIN agent_runs r ON r.id = a.run_id
@@ -879,6 +1031,9 @@ pub fn open_questions(store: &Store) -> Result<Vec<OpenQuestion>> {
             thread_id: r.get("thread_id")?,
             title: r.get("title")?,
             helper: r.get("helper")?,
+            place: r
+                .get::<_, Option<String>>("place")?
+                .and_then(|text| serde_json::from_str(&text).ok()),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -894,7 +1049,9 @@ fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<
         let context: String = r.get("context")?;
         let target: Option<String> = r.get("target")?;
         let transcript: String = r.get("transcript")?;
+        let field=|key:&str|r.get::<_,Option<String>>(key).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok());
         Ok(AgentRun {
+            build:field("place").map(|place|serde_json::json!({"place":place,"checkpoint":r.get::<_,bool>("checkpoint").unwrap_or(false),"changed":field("changed"),"choices":field("choices"),"tokens":field("tokens")})),
             id: r.get("id")?,
             thread_id: r.get("thread_id")?,
             workspace_id: r.get("workspace_id")?,
@@ -1151,7 +1308,7 @@ pub fn move_thread(
     }
     let tx = conn.transaction()?;
     tx.execute(
-        "UPDATE threads SET workspace_id = ?2, temporary = 0 WHERE id = ?1 OR parent_thread_id = ?1",
+        "UPDATE threads SET place=CASE WHEN workspace_id=?2 THEN place END, work_path=CASE WHEN workspace_id=?2 THEN work_path END, workspace_id = ?2, temporary = 0 WHERE id = ?1 OR parent_thread_id = ?1",
         params![thread_id, workspace_id],
     )?;
     tx.execute(
@@ -1159,6 +1316,10 @@ pub fn move_thread(
          WHERE thread_id IN (SELECT id FROM threads WHERE id = ?1 OR parent_thread_id = ?1)",
         params![thread_id, workspace_id],
     )?;
+    if thread.workspace_id != workspace_id {
+        tx.execute("UPDATE threads SET queue_held=1 WHERE id=?1 AND EXISTS(SELECT 1 FROM waiting_messages WHERE thread_id=?1)",[thread_id])?;
+        tx.execute("UPDATE agent_runs SET checkpoint=0,session_id=NULL,session_folder=NULL WHERE thread_id=?1",[thread_id])?;
+    }
     let moved = tx.query_row(
         "UPDATE threads SET updated_at = ?2 WHERE id = ?1 RETURNING *",
         params![thread_id, now_ms()],

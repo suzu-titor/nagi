@@ -8,10 +8,10 @@ import { cutPages, holdOverlay } from "./overlay";
 export function Popover(props: {
   anchor: HTMLElement;
   label: string;
-  /** "start" hangs it from the left edge, and above when there is no room below. */
-  align?: "start";
-  /** "small" is for a single choice. */
-  size?: "small";
+  /** Hangs it from that edge of the button, and above it when there is no room below. */
+  align?: "start" | "end";
+  /** "small" is for a single choice, "page" for a page of something else's. */
+  size?: "small" | "page";
   /**
    * It came by itself. The keyboard stays where it is and the page goes on behind it, with an
    * opening cut out for this. It waits to be closed or answered.
@@ -25,7 +25,7 @@ export function Popover(props: {
   if (!quiet) holdOverlay();
   let root!: HTMLDivElement;
   onCleanup(() => {
-    if (quiet) cutPages(null);
+    if (quiet) void cutPages(null);
     else leave(root, { opacity: 0, scale: "0.97" }, { overlay: true });
   });
   const [spot, setSpot] = createSignal<{ x: number; y: number; origin?: string }>({ x: 0, y: 0 });
@@ -34,7 +34,7 @@ export function Popover(props: {
     if (props.align) {
       const size = { width: root.offsetWidth, height: root.offsetHeight };
       const view = { width: innerWidth, height: innerHeight };
-      setSpot(placeUnder({ kind: "under", box, align: "start" }, size, view));
+      setSpot(placeUnder({ kind: "under", box, align: props.align }, size, view));
       return;
     }
     const [width, height] = [root.offsetWidth, root.offsetHeight];
@@ -42,7 +42,7 @@ export function Popover(props: {
     const y = box.bottom + 8;
     setSpot({ x, y });
     const radius = Number.parseFloat(getComputedStyle(root).borderTopLeftRadius) || 0;
-    if (quiet) cutPages({ x, y, width, height, radius, scale: devicePixelRatio });
+    if (quiet) void cutPages({ x, y, width, height, radius, scale: devicePixelRatio });
   };
 
   onMount(() => {

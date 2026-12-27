@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { powershell, until } from "./app.mjs";
 
+/** Every request for a yes or no: one that says who asks, or a card in a turn of Build. */
+const ASKS = / asks$|^(Command|File change|Web request) approval$|^Permission request$/;
+
 /** Everything here takes a running suite, so it keeps working across restarts. */
 export function screen(run) {
   const page = () => run.app.ui;
@@ -48,16 +51,33 @@ export function screen(run) {
       messages()
         .getByRole("link", { name: new RegExp(`^Source ${n}:`) })
         .last(),
-    asks: () => region("Waiting for your permission").getByRole("group"),
-    ask: (who = "This conversation") =>
-      page().getByRole("group", { name: `${who} asks`, exact: true }),
+    /** Requests above the message box, and in Build also below the step that asked. */
+    asks: () => page().getByRole("group", { name: ASKS }),
+    ask: (who) => page().getByRole("group", { name: who ? `${who} asks` : ASKS, exact: !!who }),
+    /** The two answers. Build has T3 Code's words for them. */
+    yes: (within = page()) => within.getByRole("button", { name: /^(Allow once|Approve)$/ }),
+    no: (within = page()) => within.getByRole("button", { name: /^(Don't allow|Decline)$/ }),
     proposal: () => region("Proposed changes").last(),
     add: () => button("Add to this message", composer()),
     menu: (name) => page().getByRole("menuitem", { name, exact: true }),
 
+    /** Chooses Ask or Build. The box of Build builds unless it is told to only ask. */
+    async mode(name) {
+      await composer().waitFor();
+      if (await composer().locator(".bc-box").count()) {
+        if (await box(name).count()) return;
+        if (name === "Build")
+          return composer()
+            .getByRole("button", { name: /^Only asks/ })
+            .click();
+        await self.add().click();
+        return page().getByRole("menuitemradio", { name: "Only ask, change nothing" }).click();
+      }
+      await modeChoice(name).click();
+    },
     /** Chooses Ask or Build, writes and sends. */
     async say(text, mode = "Ask") {
-      await modeChoice(mode).click();
+      await self.mode(mode);
       await box(mode).fill(text);
       sent = text.trim();
       await self.send().click();
@@ -81,9 +101,15 @@ export function screen(run) {
     async railShow(what) {
       await self
         .rail()
-        .getByRole("button", { name: /^Show: / })
+        .getByRole("button", { name: /^Projects/ })
         .click();
-      await page().getByRole("menuitemradio", { name: what, exact: true }).click();
+      const sheet = page().getByRole("dialog", { name: "Filter projects and conversations" });
+      await sheet
+        .getByRole("group", { name: "Show" })
+        .getByRole("button", { name: what, exact: true })
+        .click();
+      await page().keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
     },
     /** Something from the menu of the conversation beside a page. */
     async talkDo(what, then) {
@@ -207,7 +233,16 @@ export function screen(run) {
     },
 
     // ----- shell and notebook ---------------------------------------------
-    async openSample() {
+    /**
+     * Most tests are about changes that wait for a decision, so their builds work in
+     * Nagi's own copy. Without `copies` they work where the person's would: in the folder.
+     */
+    async openSample({ copies = true } = {}) {
+      if (copies) {
+        const settings = await run.app.invoke("settings_load");
+        const ai = { ...settings.ai, place: "copy" };
+        await run.app.invoke("settings_save", { settings: { ...settings, ai } });
+      }
       await button("Try a sample project").click();
       await page().waitForSelector(".sh");
       const [project] = await run.app.invoke("workspace_list");

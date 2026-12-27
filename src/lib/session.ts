@@ -1,5 +1,7 @@
 import type {
+  AsideMessage,
   BuildTool,
+  KeptFrame,
   Layout,
   PanelState,
   ResearchPlace,
@@ -70,7 +72,9 @@ export function defaultSession(): SessionState {
     activeFile: null,
     previewUrl: null,
     drafts: {},
+    aside: [],
     buildTool: null,
+    buildFrames: {},
     youTime: null,
     panels: structuredClone(panels),
   };
@@ -96,7 +100,7 @@ const FILTERS: TalkFilter[] = [
   ...(["mode", "all", "browse", "research", "build"] as const),
   ...(["needs", "working", "unread", "favorites", "settled", "archived"] as const),
 ];
-const PROVIDERS: TalkState["provider"][] = ["claude", "codex", "grok", "kimi"];
+const PROVIDERS: TalkState["provider"][] = ["claude", "codex", "grok", "gemini", "kimi"];
 
 const textOf = (v: unknown) => (typeof v === "string" && v ? v : null);
 
@@ -129,6 +133,44 @@ function normalizeResearch(saved: Partial<ResearchPlace> | null | undefined): Re
   return { id, view, sourceId, beside, list };
 }
 
+/** As many messages can be put aside. */
+export const MAX_ASIDE = 100;
+
+const normalizeAside = (saved: unknown): AsideMessage[] =>
+  (Array.isArray(saved) ? (saved as Partial<AsideMessage>[]) : [])
+    .filter(
+      (m): m is AsideMessage =>
+        typeof m?.id === "string" && typeof m.text === "string" && Array.isArray(m.attachments),
+    )
+    .slice(0, MAX_ASIDE)
+    .map((m) => ({ ...m, at: typeof m.at === "number" ? m.at : 0 }));
+
+/** So many conversations keep what stood open beside them. */
+export const MAX_FRAMES = 60;
+
+function normalizeFrames(saved: unknown): Record<string, KeptFrame> {
+  if (!saved || typeof saved !== "object") return {};
+  const kept = Object.entries(saved as Record<string, Partial<KeptFrame> | null>).slice(
+    -MAX_FRAMES,
+  );
+  return Object.fromEntries(
+    kept.map(([id, frame]) => {
+      const tools = Array.isArray(frame?.tools) ? frame.tools.filter((t) => TOOLS.includes(t)) : [];
+      const at = (n: unknown) => (typeof n === "number" && n in tools ? n : null);
+      const active = at(frame?.active) ?? (tools.length ? 0 : null);
+      const split = at(frame?.split);
+      return [
+        id,
+        {
+          ...{ tools, active, split: split === active ? null : split },
+          ...{ panel: frame?.panel === true, maximized: frame?.maximized === true },
+          ...{ terminal: frame?.terminal === true, details: frame?.details === true },
+        },
+      ];
+    }),
+  );
+}
+
 /** Restores saved state, repairing anything missing or out of range. */
 export function normalizeSession(saved: Partial<SessionState> | null): SessionState {
   const base = defaultSession();
@@ -139,7 +181,9 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
     // Fields from earlier versions are dropped here.
     ...Object.fromEntries(known.filter((k) => k in saved).map((k) => [k, saved[k]])),
     drafts: saved.drafts ?? {},
+    aside: normalizeAside(saved.aside),
     openFiles: saved.openFiles ?? [],
+    buildFrames: normalizeFrames(saved.buildFrames),
     panels: base.panels,
     research: normalizeResearch(saved.research),
     youTime: saved.youTime ? { from: textOf(saved.youTime.from) } : null,
@@ -175,7 +219,7 @@ export function normalizeSession(saved: Partial<SessionState> | null): SessionSt
 const OWN: Record<Layout, (keyof SessionState)[]> = {
   browse: ["activeTabId", "splitTabId"],
   research: ["research", "openNotebookId", "openNoteId", "notebookFull"],
-  build: ["openFiles", "activeFile", "previewUrl", "drafts", "buildTool"],
+  build: ["openFiles", "activeFile", "previewUrl", "drafts", "aside", "buildTool", "buildFrames"],
 };
 /** What a session keeps for one mode, over what another says about the rest. */
 export function partOf(

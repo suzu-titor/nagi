@@ -1,10 +1,12 @@
 import { batch, on as changes, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { saveSession, session, setSession, workspaces } from "../../lib/app-state";
-import type { ProjectLook } from "../../lib/commands/threads";
+import { saveSession, session, setSession, setWorkspaces, workspaces } from "../../lib/app-state";
+import type { ProjectDefaults, ProjectLook } from "../../lib/commands/threads";
 import type { Layout, TalkFilter, ThreadSummary, Workspace } from "../../lib/contracts";
-import { call, on } from "../../lib/ipc";
+import { AppError, call, on } from "../../lib/ipc";
+import { showToast } from "../../ui";
 import { conversation, refreshList, threadId } from "../conversation";
+import { setProjectDefaults } from "../conversation/project-defaults";
 import { attempt } from "./data";
 import { needsYou, threadState } from "./threads";
 import { isBrowsing } from "./workspaces";
@@ -12,7 +14,11 @@ import { isBrowsing } from "./workspaces";
 /** Several things change at once when a run starts or ends, so they share one reload. */
 const TOGETHER = 80;
 const MINUTE = 60_000;
+const SECOND = 1_000;
+const MAX_TIMER_HOP = 60 * MINUTE;
+const UNDO_WINDOW_MS = 5_000;
 const LOGO_SIZE = 96;
+const GROUPED_KEY = "nagi.build.railGrouped";
 
 /** Every project and its conversations, whichever project is open. */
 export const [rail, setRail] = createStore<{
@@ -23,6 +29,41 @@ export const [rail, setRail] = createStore<{
 
 /** The order projects had when Nagi opened. A list that jumps after each click is hard to use. */
 const [order, setOrder] = createSignal<string[]>([]);
+
+function readGrouped(): boolean {
+  try {
+    return localStorage.getItem(GROUPED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Flat list by default (like T3); grouping by project stays available as an option. */
+const [grouped, setGroupedRaw] = createSignal<boolean>(readGrouped());
+export const railGrouped = grouped;
+export function setRailGrouped(next: boolean): void {
+  setGroupedRaw(next);
+  try {
+    localStorage.setItem(GROUPED_KEY, next ? "1" : "0");
+  } catch {
+    // Storage may be unavailable in restricted contexts.
+  }
+}
+
+/** Project filter: empty means all projects. */
+const [scopedProjects, setScopedProjects] = createSignal<ReadonlySet<string>>(new Set());
+export const projectScope = scopedProjects;
+export function setProjectScope(ids: Iterable<string>): void {
+  setScopedProjects(new Set(ids));
+}
+export function toggleProjectScope(id: string): void {
+  setScopedProjects((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+}
 
 let running: Promise<void> | null = null;
 let again = false;
@@ -41,6 +82,7 @@ export function refreshRail(): Promise<void> {
       batch(() => {
         setOrder([...added, ...order()]);
         setRail("looks", reconcile(now.projects, { key: "workspaceId" }));
+        setProjectDefaults(Object.fromEntries(now.projects.map((p) => [p.workspaceId, p])));
         setRail("threads", reconcile(now.threads, { key: "id" }));
         setRail("ready", true);
       });
@@ -106,6 +148,159 @@ export function useRail(): () => number {
   return now;
 }
 
+/** Ticks every second only while at least one visible conversation is working. */
+export function useSecondTick(active: () => boolean): () => number {
+  const [tick, setTick] = createSignal(Date.now());
+  createEffect(() => {
+    if (!active()) return;
+    setTick(Date.now());
+    const id = setInterval(() => setTick(Date.now()), SECOND);
+    onCleanup(() => clearInterval(id));
+  });
+  return tick;
+}
+
+/**
+ * Schedules a single timer for the earliest upcoming snooze wake time, waking
+ * snoozed conversations automatically without polling.
+ */
+export function useSnoozeWake(threads: () => ThreadSummary[]): void {
+  createEffect(() => {
+    const nowMs = Date.now();
+    let soonest: number | null = null;
+    for (const t of threads()) {
+      const until = t.snoozedUntil;
+      if (until == null || until <= 0) continue;
+      if (until <= nowMs) {
+        soonest = nowMs;
+        break;
+      }
+      if (soonest === null || until < soonest) soonest = until;
+    }
+    if (soonest === null) return;
+    const delay = Math.min(MAX_TIMER_HOP, Math.max(50, soonest - nowMs + 50));
+    const timer = setTimeout(() => {
+      void refreshAll().catch(() => {});
+    }, delay);
+    onCleanup(() => clearTimeout(timer));
+  });
+}
+
+/* 5-second undo stack for Ctrl+Z and undo toasts ---------------------- */
+
+interface UndoEntry {
+  expiresAt: number;
+  run: () => void | Promise<void>;
+}
+
+const [undoEntry, setUndoEntry] = createSignal<UndoEntry | null>(null);
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function clearUndo(): void {
+  clearTimeout(undoTimer);
+  undoTimer = undefined;
+  setUndoEntry(null);
+}
+
+/** Records an undoable rail action for 5 seconds and shows its toast. */
+export function pushUndo(message: string, undo: () => void | Promise<void>): void {
+  clearTimeout(undoTimer);
+  const entry: UndoEntry = { expiresAt: Date.now() + UNDO_WINDOW_MS, run: undo };
+  setUndoEntry(entry);
+  undoTimer = setTimeout(() => {
+    if (undoEntry() === entry) setUndoEntry(null);
+  }, UNDO_WINDOW_MS);
+  showToast(message, {
+    action: {
+      label: "Undo",
+      run: () => {
+        if (undoEntry() === entry) clearUndo();
+        void undo();
+      },
+    },
+  });
+}
+
+/** Runs the latest undo entry if still within the 5-second window. */
+export function runUndo(): boolean {
+  const entry = undoEntry();
+  if (!entry || Date.now() > entry.expiresAt) {
+    clearUndo();
+    return false;
+  }
+  clearUndo();
+  void entry.run();
+  return true;
+}
+
+export const hasUndo = () => {
+  const entry = undoEntry();
+  return entry !== null && Date.now() <= entry.expiresAt;
+};
+
+/* Background Git clones ----------------------------------------------- */
+
+export interface CloneJob {
+  id: string;
+  url: string;
+  parentPath: string;
+  name: string;
+  status: "cloning" | "failed";
+  error?: string;
+}
+
+const [cloneJobs, setCloneJobs] = createSignal<CloneJob[]>([]);
+export const clones = cloneJobs;
+
+function deriveRepoName(url: string, explicit?: string): string {
+  const clean = explicit?.trim();
+  if (clean) return clean;
+  const last = url.trim().replace(/\/+$/, "").split(/[/:]/).pop() ?? "repository";
+  return last.replace(/\.git$/, "") || "repository";
+}
+
+export function startClone(
+  url: string,
+  parentPath: string,
+  name: string | undefined,
+  onReady?: (workspace: Workspace) => void,
+): void {
+  const jobId = `clone-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const label = deriveRepoName(url, name);
+  const job: CloneJob = { id: jobId, url, parentPath, name: label, status: "cloning" };
+  setCloneJobs((all) => [job, ...all]);
+  void (async () => {
+    try {
+      const opened = await call("project_clone", {
+        url,
+        parentPath,
+        name: name?.trim() || null,
+      });
+      setCloneJobs((all) => all.filter((c) => c.id !== jobId));
+      setWorkspaces(await call("workspace_list"));
+      await refreshRail();
+      showToast(`Cloned “${opened.name}”`);
+      onReady?.(opened);
+    } catch (cause) {
+      const reason = cause instanceof AppError ? cause.message : "Could not clone repository.";
+      setCloneJobs((all) =>
+        all.map((c) => (c.id === jobId ? { ...c, status: "failed", error: reason } : c)),
+      );
+    }
+  })();
+}
+
+export function dismissClone(jobId: string): void {
+  setCloneJobs((all) => all.filter((c) => c.id !== jobId));
+}
+
+export function retryClone(jobId: string, onReady?: (workspace: Workspace) => void): void {
+  const job = cloneJobs().find((c) => c.id === jobId);
+  if (!job) return;
+  dismissClone(jobId);
+  startClone(job.url, job.parentPath, job.name, onReady);
+}
+
 /** "All conversations" shows them once. The filter the person chose is still there afterwards. */
 const [passing, setPassing] = createSignal<TalkFilter | null>(null);
 export const railFilter = (): TalkFilter => passing() ?? session.talks.build.filter;
@@ -162,6 +357,30 @@ export function fold(id: string, folded: boolean): void {
       setRail("looks", (l) => l.workspaceId === id, "folded", !folded);
       throw e;
     }
+  });
+}
+
+export async function saveProjectDefaults(
+  workspaceId: string,
+  defaults: ProjectDefaults,
+): Promise<boolean> {
+  const saved = await attempt("Couldn't save project settings", async () => {
+    await call("project_set_settings", { workspaceId, defaults });
+    await refreshRail();
+    return true;
+  });
+  return saved === true;
+}
+
+export async function createProjectFolder(
+  parentPath: string,
+  name: string,
+): Promise<Workspace | undefined> {
+  return attempt("Couldn't create the project", async () => {
+    const created = await call("project_create", { parentPath, name });
+    setWorkspaces(await call("workspace_list"));
+    await refreshRail();
+    return created;
   });
 }
 

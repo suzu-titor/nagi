@@ -7,6 +7,7 @@ import { Button } from "../../ui";
 import { Choice, Group, Row, Toggle } from "../settings/parts";
 import { saveSection } from "../shell/data";
 import { ProviderMark } from "./ProviderMark";
+import { PLACES, placeWords } from "./place";
 import { effortsOf, fullName, loadProviders, providers, whyNot } from "./state";
 import { EFFORT } from "./words";
 import "./settings.css";
@@ -156,8 +157,8 @@ export function AgentSettings() {
           label="Wait for you before"
           note={
             ai().approvals === "auto"
-              ? "Commands of every new build run with your own rights, without asking. Changes to the project still wait for your review."
-              : "Every build works in a copy of the project. Nothing reaches the project before you accept it. Each conversation can have its own choice."
+              ? "Commands of every new build run with your own rights, without asking."
+              : "Each conversation can have its own choice."
           }
           also="approval permission ask allow autopilot access"
           value={ai().approvals}
@@ -167,6 +168,38 @@ export function AgentSettings() {
             { value: "auto", label: "Nothing (full autopilot)" },
           ]}
           set={(approvals) => save({ approvals })}
+        />
+        <Choice
+          label="Work in"
+          note={`${placeWords(ai().place)?.says} You can choose for each new conversation. What comes from Browse or Research starts in Nagi's copy.`}
+          also="place folder worktree copy checkout branch"
+          value={ai().place}
+          options={PLACES.map(({ value, label }) => ({ value, label }))}
+          set={(place) => save({ place })}
+        />
+        <Choice
+          label="Messages while a build works"
+          note={`${ai().sendWith === "ctrl" ? "Ctrl+Shift+Enter" : "Ctrl+Enter"} does the other one.`}
+          also="queue steer follow up wait"
+          value={ai().followUp}
+          options={[
+            { value: "queue", label: "Wait until it is done" },
+            { value: "steer", label: "Reach it at once" },
+          ]}
+          set={(followUp) => save({ followUp })}
+        />
+        <Choice
+          label="Send in Build with"
+          note={
+            ai().sendWith === "ctrl" ? "Enter starts a new line." : "Shift+Enter starts a new line."
+          }
+          also="key keyboard enter return new line"
+          value={ai().sendWith}
+          options={[
+            { value: "enter", label: "Enter" },
+            { value: "ctrl", label: "Ctrl+Enter" },
+          ]}
+          set={(sendWith) => save({ sendWith })}
         />
         <Choice
           label="Builds at once"

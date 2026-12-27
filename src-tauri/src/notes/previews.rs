@@ -27,7 +27,7 @@ pub fn previews(store: &Store, workspace_id: &str) -> Result<Vec<NotebookPreview
              WHERE p.notebook_id = b.id AND p.deleted_at IS NULL
                AND (p.title <> '' OR p.body <> '')
              ORDER BY p.updated_at DESC LIMIT 1)
-         WHERE b.workspace_id = ?1 AND b.deleted_at IS NULL
+         WHERE b.workspace_id = ?1 AND b.deleted_at IS NULL AND b.sticky = 0
          ORDER BY b.updated_at DESC, b.id DESC",
     )?;
     let found = stmt

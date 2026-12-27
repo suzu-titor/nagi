@@ -7,6 +7,8 @@
 //! freshly loaded run and the events after it always fit together.
 //!
 //! Lock order: a review decision, then the database, then the scheduler.
+#[path = "choices.rs"]
+pub mod choices;
 use super::{
     approval::{Answer, Question, MAX_SAID},
     process::Tree,
@@ -31,6 +33,8 @@ use std::{
 const MAX_TRANSCRIPT: usize = 4 * 1024 * 1024;
 const MAX_ITEMS: usize = 20_000;
 const MAX_TOOL_NAME: usize = 200;
+/// How long an agent that was told to stop may take before it is stopped.
+const LAST_WORDS: Duration = Duration::from_millis(1500);
 /// Far more than an agent asks at once, and few enough to look through.
 const MAX_QUESTIONS: usize = 50;
 
@@ -90,6 +94,14 @@ impl Permission {
     }
 }
 
+/// Where the builds of a new conversation work when nobody chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsualPlace {
+    Project,
+    Worktree,
+    Copy,
+}
+
 /// What the person has set for all agents.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Choices {
@@ -98,6 +110,7 @@ pub struct Choices {
     pub helpers: usize,
     /// For builds that have no choice of their own.
     pub permission: Permission,
+    pub place: UsualPlace,
     /// Conversations without activity for this long are settled. 0 is never.
     pub settle_after_days: i64,
 }
@@ -119,6 +132,11 @@ impl Choices {
                 .as_str()
                 .and_then(Permission::from_id)
                 .unwrap_or(Permission::Edits),
+            place: match ai["place"].as_str() {
+                Some("worktree") => UsualPlace::Worktree,
+                Some("copy") => UsualPlace::Copy,
+                _ => UsualPlace::Project,
+            },
             settle_after_days: ai["settleAfterDays"].as_i64().unwrap_or(0).clamp(0, 365),
         }
     }
@@ -173,8 +191,10 @@ pub struct LiveRun {
     /// Starts it. Set once its row is saved, and taken by whoever starts or ends it.
     starter: Option<Starter>,
     process: Option<Arc<Tree>>,
+    steer: Option<super::session::Steering>,
     /// The way to answer each open question. None while an answer is being saved.
     questions: HashMap<String, Option<mpsc::Sender<Answer>>>,
+    choice: Option<choices::Pending>,
     transcript: Vec<Item>,
     size: usize,
     seq: u64,
@@ -297,6 +317,7 @@ impl Scheduler {
 }
 
 struct Inner {
+    pool: super::session::Pool,
     sched: Mutex<Scheduler>,
     /// Signalled whenever a run leaves or is stopped.
     moved: Condvar,
@@ -360,7 +381,7 @@ fn save_end(
     tx.execute(
         "UPDATE agent_runs
          SET state = ?2, message = ?3, review = ?4, transcript = ?5, seq = ?6, ended_at = ?7,
-             asks = ?8
+             asks = ?8,choices=NULL
          WHERE id = ?1",
         params![
             run_id,
@@ -373,6 +394,7 @@ fn save_end(
             asks
         ],
     )?;
+    tx.execute("UPDATE threads SET queue_held=CASE WHEN send_after=?1 THEN 0 WHEN ?2!='done' AND EXISTS(SELECT 1 FROM waiting_messages WHERE thread_id=threads.id) THEN 1 ELSE queue_held END,send_after=NULL WHERE id=(SELECT thread_id FROM agent_runs WHERE id=?1)",params![run_id,end.state])?;
     if !end.ran {
         tx.execute(
             "UPDATE agent_runs SET sandbox = '', base = '', started_at = NULL WHERE id = ?1",
@@ -385,16 +407,46 @@ fn save_end(
             [run_id],
         )?;
     }
+    if end.state == "failed" || asks {
+        tx.execute(
+            "UPDATE threads SET snoozed_until = NULL, woke_at = ?2, updated_at = max(updated_at, ?2)
+             WHERE snoozed_until IS NOT NULL
+               AND (id = (SELECT thread_id FROM agent_runs WHERE id = ?1)
+                 OR id = (SELECT parent_thread_id FROM threads
+                          WHERE id = (SELECT thread_id FROM agent_runs WHERE id = ?1)))",
+            params![run_id, now],
+        )?;
+    }
     tx.commit()?;
     Ok(())
 }
 
 impl Agents {
+    pub(super) fn pool(&self) -> &super::session::Pool {
+        &self.0.pool
+    }
+    /// Before a folder of this project goes away.
+    pub fn free_folders(&self, workspace: &str) {
+        self.pool().free(workspace);
+    }
+    pub(super) fn listen(&self, id: &str, to: Option<super::session::Steering>) {
+        if let Some(live) = self.lock().runs.get_mut(id) {
+            live.steer = to;
+        }
+    }
+    pub(super) fn steering(&self, id: &str) -> Option<super::session::Steering> {
+        self.lock()
+            .runs
+            .get(id)
+            .filter(|l| l.open())
+            .and_then(|l| l.steer.clone())
+    }
     /// `sink` is called from one thread, with one thing at a time and in order.
     pub fn new(previews: Previews, sink: impl Fn(Out) + Send + 'static) -> Self {
         let (out, waiting) = mpsc::channel();
         std::thread::spawn(move || waiting.into_iter().for_each(sink));
         Self(Arc::new(Inner {
+            pool: Default::default(),
             sched: Mutex::new(Scheduler {
                 runs: HashMap::new(),
                 queues: Default::default(),
@@ -495,7 +547,9 @@ impl Agents {
                 ending: false,
                 starter: None,
                 process: None,
+                steer: None,
                 questions: HashMap::new(),
+                choice: None,
                 transcript: Vec::new(),
                 size: 0,
                 seq: 0,
@@ -585,6 +639,9 @@ impl Agents {
     }
 
     /// Adds what the agent said or did. False if it has said too much.
+    pub(super) fn event(&self, run: &str, event: Value) {
+        self.lock().tell(run, event)
+    }
     pub fn push(&self, run_id: &str, item: Item) -> bool {
         let mut s = self.lock();
         let Some(live) = s.runs.get_mut(run_id).filter(|l| l.open()) else {
@@ -592,6 +649,24 @@ impl Agents {
         };
         let size = match &item {
             Item::Text { text } => text.len(),
+            Item::Build(v) => {
+                let size = v.to_string().len();
+                let old=live.transcript.iter().position(|t|matches!(t,Item::Build(p) if (v["kind"]=="step" && p["kind"]=="step" && p["id"]==v["id"]) || (v["kind"]=="tasks" && p["kind"]=="tasks")));
+                let before = old.map_or(0, |i| json!(live.transcript[i]).to_string().len());
+                let total = live.size.saturating_sub(before) + size;
+                if total > MAX_TRANSCRIPT || (old.is_none() && live.transcript.len() >= MAX_ITEMS) {
+                    return false;
+                }
+                live.size = total;
+                let event = json!({"kind":"item","item":v});
+                if let Some(i) = old {
+                    live.transcript[i] = item
+                } else {
+                    live.transcript.push(item)
+                }
+                s.tell(run_id, event);
+                return true;
+            }
             Item::Tool { name, detail } => name.len() + detail.len(),
         };
         if live.size + size > MAX_TRANSCRIPT || live.transcript.len() >= MAX_ITEMS {
@@ -651,7 +726,7 @@ impl Agents {
             let (asks, helpers) = out
                 .entry(parent.unwrap_or(&live.about.thread_id).clone())
                 .or_default();
-            *asks |= !live.questions.is_empty();
+            *asks |= !live.questions.is_empty() || live.choice.is_some();
             *helpers += usize::from(parent.is_some());
         }
         out
@@ -687,6 +762,7 @@ impl Agents {
 
     /// Stops everything that runs a project's code. Questions run none.
     pub fn stop_project(&self, store: &Store, workspace_id: &str) {
+        self.pool().clear(Some(workspace_id));
         self.stop(store, |_, about| {
             about.workspace_id == workspace_id && about.lane != Lane::Ask
         });
@@ -711,6 +787,7 @@ impl Agents {
         // Stopping matters more than remembering it, so a failure changes nothing.
         let _ = save_stop(store, &ids);
         let (mut processes, mut starters) = (Vec::new(), Vec::new());
+        let mut told = false;
         {
             let mut s = self.lock();
             for id in &ids {
@@ -718,8 +795,15 @@ impl Agents {
                     continue;
                 };
                 processes.extend(live.process.clone());
+                // One that can be told to stop writes down where it got to.
+                if let Some(steer) = live.steer.take() {
+                    told |= steer
+                        .stop
+                        .is_some_and(|word| steer.input.send(word).is_ok());
+                }
                 starters.extend(live.starter.take());
                 // Letting go of the way to answer is a refusal.
+                live.choice = None;
                 let open: Vec<_> = live.questions.drain().map(|(id, _)| id).collect();
                 let about = live.about.clone();
                 for request in &open {
@@ -730,6 +814,13 @@ impl Agents {
                 }
             }
             self.0.moved.notify_all();
+        }
+        if told {
+            let s = self.lock();
+            let _ = self.0.moved.wait_timeout_while(s, LAST_WORDS, |s| {
+                ids.iter()
+                    .any(|id| s.runs.get(id).is_some_and(|l| !l.ending))
+            });
         }
         std::thread::scope(|scope| {
             for process in &processes {
@@ -743,6 +834,7 @@ impl Agents {
     /// Nagi is closing: ends every process and starts nothing. The rows stay as
     /// they are, and the next start says what became of them.
     pub fn close(&self, store: &Store) {
+        self.pool().clear(None);
         let (runs, processes): (Vec<_>, Vec<_>) = {
             let mut s = self.lock();
             s.closing = true;
@@ -750,6 +842,7 @@ impl Agents {
             s.runs
                 .iter_mut()
                 .map(|(id, l)| {
+                    l.choice = None;
                     l.questions.values_mut().for_each(|q| *q = None);
                     (id.clone(), l.process.clone())
                 })
@@ -773,6 +866,7 @@ impl Agents {
         let closing = s.closing;
         let cancelled = s.runs.get_mut(run_id).is_none_or(|live| {
             live.ending = true;
+            live.choice = None;
             live.process = None;
             live.questions.values_mut().for_each(|q| *q = None);
             live.cancelled
@@ -852,13 +946,23 @@ impl Agents {
         let Some(detail) = protocol::in_full(&question.name, &question.input) else {
             return NO;
         };
+        let now = now_ms();
         let saved = store.conn().execute(
             "INSERT INTO approvals (id, run_id, name, detail, asked_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![request, run_id, name, detail, now_ms()],
+            params![request, run_id, name, detail, now],
         );
         if saved.is_err() {
             return NO;
         }
+        // A waiting approval wakes a snoozed conversation immediately.
+        let _ = store.conn().execute(
+            "UPDATE threads SET snoozed_until = NULL, woke_at = ?2, updated_at = max(updated_at, ?2)
+             WHERE snoozed_until IS NOT NULL
+               AND (id = (SELECT thread_id FROM agent_runs WHERE id = ?1)
+                 OR id = (SELECT parent_thread_id FROM threads
+                          WHERE id = (SELECT thread_id FROM agent_runs WHERE id = ?1)))",
+            params![run_id, now],
+        );
         let (tell, answer) = mpsc::channel();
         if !self.open_question(run_id, &request, tell, &name, &detail) {
             expire(store, &request);
@@ -976,6 +1080,11 @@ impl Agents {
                 ))
             }
             Answer::Refuse(said) => said.clone(),
+            Answer::Updated(_) => {
+                return Err(AppError::Invalid(
+                    "Submit answers using the question panel.".into(),
+                ))
+            }
             Answer::Allow => None,
         };
         let gone = || AppError::NotFound("That question is no longer open.".into());
@@ -993,7 +1102,7 @@ impl Agents {
                 .ok_or_else(gone)?
         };
         let answer = match given {
-            Answer::Allow => "allowed",
+            Answer::Allow | Answer::Updated(_) => "allowed",
             Answer::Refuse(_) => "refused",
         };
         let saved = store.conn().execute(
@@ -1017,7 +1126,7 @@ impl Agents {
             }
         };
         live.questions.remove(request);
-        let quiet = live.questions.is_empty();
+        let quiet = live.questions.is_empty() && live.choice.is_none();
         if quiet {
             live.state = LiveState::Running;
         }
@@ -1041,21 +1150,40 @@ impl Agents {
 /// Whether all it wants is to change a file of its copy, and not one that agents and tools obey.
 fn edits_in(copy: &Sandbox, question: &Question) -> bool {
     const EDITS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
-    const OBEYED: [&str; 5] = [".claude", ".grok", ".vscode", ".husky", ".mcp.json"];
-    let input = &question.input;
-    let path = ["file_path", "notebook_path"]
-        .iter()
-        .find_map(|name| input[name].as_str());
-    let Some(path) = path.filter(|_| EDITS.contains(&&*question.name)) else {
+    const OBEYED: [&str; 8] = [
+        ".claude",
+        ".codex",
+        ".gemini",
+        ".agents",
+        ".grok",
+        ".vscode",
+        ".husky",
+        ".mcp.json",
+    ];
+    if !EDITS.contains(&&*question.name) {
         return false;
+    }
+    let free = |path: &str| {
+        let whole = std::path::Path::new(path);
+        let inside = whole.strip_prefix(crate::files::plain(&copy.root));
+        let obeyed = inside
+            .unwrap_or(whole)
+            .iter()
+            .any(|part| OBEYED.iter().any(|name| part.eq_ignore_ascii_case(name)));
+        !obeyed && super::grok::is_inside(&copy.root, path)
     };
-    let whole = std::path::Path::new(path);
-    let inside = whole.strip_prefix(crate::files::plain(&copy.root));
-    let obeyed = inside
-        .unwrap_or(whole)
+    let input = &question.input;
+    // One question about several files is only free when each of them is.
+    if let Some(changes) = input["changes"].as_array() {
+        return !changes.is_empty()
+            && changes.iter().all(|c| {
+                c["path"].as_str().is_some_and(free) && c["to"].as_str().is_none_or(free)
+            });
+    }
+    ["file_path", "notebook_path"]
         .iter()
-        .any(|part| OBEYED.iter().any(|name| part.eq_ignore_ascii_case(name)));
-    !obeyed && super::grok::is_inside(&copy.root, path)
+        .find_map(|name| input[name].as_str())
+        .is_some_and(free)
 }
 
 fn save_stop(store: &Store, ids: &[String]) -> Result<()> {
@@ -1063,6 +1191,7 @@ fn save_stop(store: &Store, ids: &[String]) -> Result<()> {
     let tx = conn.transaction()?;
     let now = now_ms();
     for id in ids {
+        tx.execute("UPDATE threads SET queue_held=1 WHERE id=(SELECT thread_id FROM agent_runs WHERE id=?1) AND send_after IS NOT ?1 AND EXISTS(SELECT 1 FROM waiting_messages WHERE thread_id=threads.id)",[id])?;
         tx.execute(
             "UPDATE agent_runs SET cancel_requested_at = ?2 WHERE id = ?1 AND ended_at IS NULL",
             params![id, now],

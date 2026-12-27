@@ -2,6 +2,7 @@ import { createSignal } from "solid-js";
 import {
   previewTabId,
   saveSession,
+  session,
   setPreviewTabId,
   setSession,
   workspace,
@@ -41,7 +42,13 @@ export async function startPreview(): Promise<void> {
   try {
     await stopping;
     if (mine !== turn) return;
-    const url = await call("preview_start", { workspaceId: id, command: line, runId });
+    const tid = session.talks.build.threadId;
+    const url = await call("preview_start", {
+      workspaceId: id,
+      command: line,
+      runId,
+      ...(tid ? { threadId: tid } : {}),
+    });
     if (mine !== turn) return await discard();
     const tab = await call("tab_create", { workspaceId: id, url, preview: true });
     if (mine !== turn) {

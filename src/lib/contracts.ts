@@ -5,12 +5,22 @@
  */
 
 import type { AppCommands, AppEvents } from "./commands/apps";
+import type {
+  BuildCommands,
+  BuildEvent,
+  BuildEvents,
+  BuildItem,
+  BuildRun,
+  WorkPlace,
+} from "./commands/build";
+import type { CalendarCommands } from "./commands/calendar";
 import type { DictationCommands, DictationEvents } from "./commands/dictation";
 import type { HandoffCommands } from "./commands/handoffs";
 import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
 import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
 import type { SettingsCommands } from "./commands/settings";
+import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
@@ -95,6 +105,25 @@ export interface TalkState {
   effort: string | null;
 }
 
+/** A message put aside before it was sent. */
+export interface AsideMessage {
+  id: string;
+  at: number;
+  text: string;
+  attachments: ContextAttachment[];
+}
+
+/** Build's panels beside one conversation. Numbers count into `tools`. */
+export interface KeptFrame {
+  tools: BuildTool[];
+  active: number | null;
+  split: number | null;
+  panel: boolean;
+  maximized: boolean;
+  terminal: boolean;
+  details: boolean;
+}
+
 export interface SessionState {
   version: 1;
   layout: Layout;
@@ -113,8 +142,12 @@ export interface SessionState {
   previewUrl: string | null;
   /** Unsaved editor buffers keyed by project-relative path. */
   drafts: Record<string, { text: string; baseHash: string }>;
+  /** Messages for Build put aside for later, newest first. */
+  aside: AsideMessage[];
   /** Null leaves the whole width to the conversation. */
   buildTool: BuildTool | null;
+  /** What stood open in Build beside each conversation. The empty key is a new one's. */
+  buildFrames: Record<string, KeptFrame>;
   /** Set while browsing apart from any work. `from` is the project to go back to. */
   youTime: { from: string | null } | null;
   panels: Record<Layout, PanelState>;
@@ -161,10 +194,14 @@ export interface TabRuntime {
   /** False until first shown after launch, and after idle suspension. */
   live: boolean;
   audible: boolean;
+  /** Whether the page has put anything on the screen yet. */
+  drawn?: boolean;
   /** 1 is the size the site made it. */
   zoom: number;
   /** True when WebView2 is showing a safety warning instead of the site. */
   warning?: boolean;
+  /** The person went on to it although its certificate could not be verified. */
+  unverified?: boolean;
   error: { code: string; message: string } | null;
 }
 
@@ -393,6 +430,37 @@ export type ContextAttachment =
       part?: boolean;
     }
   | { kind: "file"; id: string; title: string; path: string; content: string }
+  /** A file or folder of the project the agent is pointed to. It reads it itself. */
+  | { kind: "path"; id: string; title: string; path: string; folder: boolean }
+  /** Pasted, dropped or chosen. The core keeps the bytes under `id`. */
+  | { kind: "image" | "upload"; id: string; title: string; type: string; bytes: number }
+  /** What the person said about lines of a change. */
+  | {
+      kind: "comment";
+      id: string;
+      title: string;
+      path: string;
+      side: "old" | "new";
+      from: number;
+      to: number;
+      quote: string;
+      text: string;
+    }
+  /** Lines marked in a terminal. */
+  | { kind: "terminal"; id: string; title: string; content: string }
+  /** A part of a page the person pointed at. */
+  | {
+      kind: "element";
+      id: string;
+      title: string;
+      url: string;
+      selector: string;
+      html: string;
+      styles: string;
+      text: string;
+      /** An "image" attachment that shows it. */
+      image: string | null;
+    }
   /** What a helper reported back. `id` is its run. */
   | { kind: "result"; id: string; title: string; content: string };
 
@@ -471,7 +539,7 @@ export interface GitStatus {
 }
 
 export interface AgentProvider {
-  id: "claude" | "codex" | "grok" | "kimi";
+  id: "claude" | "codex" | "grok" | "gemini" | "kimi";
   name: string;
   /** Can be used to build. */
   available: boolean;
@@ -522,6 +590,7 @@ export type AgentEvent = {
   | { kind: "answered"; requestId: string; answer: ApprovalAnswer; said?: string | null }
   /** The person changed what this build may do without asking. */
   | { kind: "permission"; permission: Permission }
+  | BuildEvent
 );
 
 /**
@@ -531,7 +600,7 @@ export type AgentEvent = {
 export type Permission = "all" | "edits" | "auto";
 
 export type AgentItem =
-  { kind: "text"; text: string } | { kind: "tool"; name: string; detail: string };
+  { kind: "text"; text: string } | { kind: "tool"; name: string; detail: string } | BuildItem;
 
 export interface AgentQuestion {
   requestId: string;
@@ -558,6 +627,8 @@ export interface OpenQuestion extends AgentQuestion {
   title: string;
   /** The helper that asks, if it is one. */
   helper: string | null;
+  /** Where its build works, as recorded when it began. */
+  place?: WorkPlace | null;
 }
 
 /** The part of a note a reply may replace. Nothing changes until the person says so. */
@@ -602,6 +673,8 @@ export interface AgentRun {
   /** Null when it never got to run. */
   startedAt: number | null;
   endedAt: number | null;
+  /** Null for questions, and for builds from before Nagi 0.9. */
+  build?: BuildRun | null;
 }
 
 /** An unsent message. Never sent automatically. */
@@ -623,6 +696,8 @@ export interface ThreadDraft {
   left: string[];
   /** Sends earlier reading along with a build request. Off unless chosen. */
   withReading: boolean;
+  /** Null follows the settings. Settled with the first build. */
+  place?: WorkPlace | null;
 }
 
 export interface Thread {
@@ -637,6 +712,8 @@ export interface Thread {
   parentRunId: string | null;
   /** Null is a conversation from before origins that nobody has filed. */
   origin: Origin | null;
+  /** Where its builds work. Null until the first one, and then it follows the settings. */
+  place?: WorkPlace | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -669,6 +746,26 @@ export interface ThreadSummary extends Thread {
   branch: string | null;
   /** How many helpers it ever had. */
   helpers: number;
+  /** When a snoozed conversation wakes (-1 means indefinitely). */
+  snoozedUntil?: number | null;
+  /** When a snoozed conversation woke up, until seen. */
+  wokeAt?: number | null;
+  /** Manual order within Pinned or Active. */
+  sortOrder?: number | null;
+  /** Whether automatic settling applies to this conversation. Defaults to true. */
+  autoSettle?: boolean;
+  /** When the active run began (or queued), for live elapsed seconds. */
+  workingStartedAt?: number | null;
+  /** First non-empty line of an unsent draft, if any. */
+  draftText?: string | null;
+  /** Worktree folder path when this conversation works in a dedicated worktree. */
+  worktreePath?: string | null;
+  /** Linked pull request summary, when known. */
+  pullRequest?: {
+    number: number;
+    state: "open" | "draft" | "merged" | "closed";
+    url: string;
+  } | null;
 }
 
 export interface ThreadContent {
@@ -710,13 +807,16 @@ export interface Commands
     ResearchCommands,
     ThreadCommands,
     NewTabCommands,
+    CalendarCommands,
     SystemCommands,
     UpdateCommands,
     ThemeCommands,
     SettingsCommands,
     PageToolCommands,
     WindowCommands,
-    DictationCommands {
+    BuildCommands,
+    DictationCommands,
+    StickyCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
   app_appearance: [{ dark: boolean; bar: number; ink: number }, null];
@@ -764,18 +864,40 @@ export interface Commands
   /** All of them or none. */
   bookmark_remove_many: [{ ids: string[] }, null];
 
-  /** Creates the native surface if needed, positions and shows it. */
-  browser_show: [{ id: string; bounds: Bounds }, null];
+  /**
+   * Creates the native surface if needed, positions and shows it, with `under` beneath the
+   * interface. False when the page has not drawn anything yet.
+   */
+  browser_show: [{ id: string; bounds: Bounds; under?: boolean }, boolean];
   browser_set_bounds: [{ id: string; bounds: Bounds }, null];
   browser_hide: [{ id: string }, null];
   /** Hides every native surface, for example when switching workspace. */
   browser_hide_all: [undefined, null];
+  /** Loads a page without showing it, laid out for the place of the page `beside`. */
+  browser_prepare: [{ id: string; beside: string }, null];
   /** PNG data URL shown in place of a surface while an overlay covers it. */
   browser_snapshot: [{ id: string }, string | null];
+  /** A smaller picture, for when the page has been away. */
+  browser_keepsake: [{ id: string }, string | null];
   browser_navigate: [{ id: string; url: string }, null];
   browser_back: [{ id: string }, null];
   browser_forward: [{ id: string }, null];
   browser_reload: [{ id: string }, null];
+  /** Where a tab has been. `at` is the page it is on now. */
+  browser_trail: [
+    { id: string },
+    { at: number; pages: { entry: number; title: string; url: string }[] },
+  ];
+  browser_go_to: [{ id: string; entry: number }, null];
+  /** The browser's own windows for a page. */
+  browser_tool: [{ id: string; tool: "print" | "save" | "inspect" }, null];
+  /** Yes to the program that this tab's page asked for last. */
+  browser_open_outside: [{ id: string; scheme: string }, null];
+  /** Loads a page held back by its certificate, for as long as Nagi runs. */
+  browser_go_anyway: [{ id: string }, null];
+  browser_site: [{ id: string }, { cookies: number }];
+  /** Forgets all the site keeps on this computer, and loads its page again. */
+  browser_clear_site: [{ id: string }, null];
   browser_stop: [{ id: string }, null];
   browser_focus: [{ id: string }, null];
   /** Returns keyboard focus to the trusted UI. */
@@ -909,17 +1031,29 @@ export interface Commands
   git_status: [{ workspaceId: string }, GitStatus];
   git_diff: [{ workspaceId: string; path: string | null }, string];
 
-  /** Goes on with the project's terminal if one is running, wherever it was shown. */
+  /** Goes on with a terminal if one is running, or starts a fresh one where the thread works. */
   terminal_open: [
-    { workspaceId: string; cols: number; rows: number },
-    { id: string; text: string; at: number },
+    {
+      workspaceId: string;
+      cols: number;
+      rows: number;
+      threadId?: string | null;
+      id?: string | null;
+      fresh?: boolean;
+      title?: string | null;
+      command?: string | null;
+    },
+    { id: string; text: string; at: number; title?: string; cwd?: string; servers?: string[] },
   ];
   terminal_write: [{ id: string; data: string }, null];
   terminal_resize: [{ id: string; cols: number; rows: number }, null];
   terminal_close: [{ id: string }, null];
 
   /** A run id shows that run's proposed files instead of the project's. */
-  preview_start: [{ workspaceId: string; command: string | null; runId: string | null }, string];
+  preview_start: [
+    { workspaceId: string; command: string | null; runId: string | null; threadId?: string | null },
+    string,
+  ];
   preview_stop: [{ workspaceId: string }, null];
 
   /** Newest first. Helpers' threads are left out. */
@@ -976,6 +1110,7 @@ export interface Commands
       prompt: string;
       context: ContextAttachment[];
       earlier: string[];
+      current?: string;
       /** Carries on in the copy of a run whose changes were not decided yet. */
       continueRunId: string | null;
       helpers: boolean;
@@ -1050,6 +1185,7 @@ export interface Events
   extends AppEvents,
     ResearchEvents,
     ThreadEvents,
+    BuildEvents,
     NewTabEvents,
     SystemEvents,
     UpdateEvents,
@@ -1066,7 +1202,12 @@ export interface Events
   "browser:action": { tabId: string; action: "ask" | "explain" | "summarize" };
   /** An app shortcut pressed while a page had keyboard focus, e.g. "ctrl+l". */
   "browser:shortcut": { tabId: string; combo: string };
-  "browser:popup": { tabId: string; url: string };
+  /** A page opens a tab, `behind` when the click asked for one that stays in the background. */
+  "browser:popup": { tabId: string; url: string; behind?: boolean };
+  /** A page wants to open another program. Null when none on this computer opens such links. */
+  /** Said again every few seconds for as long as the page does not answer. */
+  "browser:hangs": { tabId: string };
+  "browser:outside": { tabId: string; from: string; scheme: string; program: string | null };
   /** The page asked to close its own tab, such as SmartScreen's "Close page" button. */
   "browser:close": { tabId: string };
   /** `at` counts everything the terminal has written, up to the end of this. */

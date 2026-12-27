@@ -141,6 +141,23 @@ fn bar(parent: HWND) -> Bar {
     }
 }
 
+/// Whether what is typed goes to this child or something in it.
+pub fn has_keyboard(child: HWND) -> bool {
+    let mut now = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        GetGUIThreadInfo(0, &mut now).is_ok()
+            && (now.hwndFocus == child || IsChild(child, now.hwndFocus).as_bool())
+    }
+}
+
+/// Lays the invisible window over what has just come to the front.
+pub fn raise(parent: HWND) {
+    place(parent);
+}
+
 /// Lays the invisible window over the top edge and the caption buttons.
 fn place(parent: HWND) {
     let now = state(parent);

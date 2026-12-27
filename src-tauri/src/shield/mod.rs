@@ -1,6 +1,7 @@
 //! Mist: built-in blocking of ads and trackers. The engine lives here; pages never
 //! talk to it. See docs/SECURITY.md for the addresses Nagi asks.
 mod engine;
+mod helpers;
 mod http;
 mod lists;
 pub mod tally;
@@ -110,7 +111,15 @@ impl Shield {
         }
         let saved = load_compiled(&self.data);
         self.cached.store(saved.is_some(), Ordering::Relaxed);
-        let engine = Arc::new(saved.unwrap_or_else(Compiled::builtin));
+        let engine = Arc::new(saved.unwrap_or_else(|| {
+            // Rules that an earlier Nagi made are made anew from the same lists.
+            if lists::load_cached(&self.data).is_empty() {
+                Compiled::builtin()
+            } else {
+                self.cached.store(true, Ordering::Relaxed);
+                rebuild(&self.data)
+            }
+        }));
         *slot = Some(engine.clone());
         self.ready.store(true, Ordering::Relaxed);
         engine
@@ -126,6 +135,13 @@ impl Shield {
     pub fn set_engine(&self, compiled: Compiled) {
         *self.engine.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(compiled));
         self.ready.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether a window that a page wants to open is only there for an ad.
+    pub fn stops_window(&self, url: &str, page: &str) -> bool {
+        let origin = crate::site::normalize_origin(page).unwrap_or_default();
+        self.site_blocked(&origin)
+            && self.engine().decide(url, page, "popup", "GET", false) != Decision::Allow
     }
 
     pub fn on(&self) -> bool {
@@ -249,14 +265,16 @@ fn load_compiled(data: &Path) -> Option<Compiled> {
         return None;
     }
     let bytes = fs::read(path).ok()?;
-    Compiled::deserialize(&bytes)
+    Compiled::deserialize(&bytes, helpers::load(data))
 }
 
 pub fn rebuild(data: &Path) -> Compiled {
     let lists = lists::texts_for_engine(data);
-    let compiled = Compiled::from_lists(&lists);
+    let compiled = Compiled::from_lists(&lists, helpers::load(data));
     let _ = fs::create_dir_all(lists::shield_dir(data));
     let _ = lists::write_atomic(&lists::engine_path(data), &compiled.serialize());
+    // The rules as an earlier Nagi kept them.
+    let _ = fs::remove_file(lists::shield_dir(data).join("engine.bin"));
     compiled
 }
 

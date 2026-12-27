@@ -4,7 +4,7 @@
  */
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { settings } from "../../lib/app-state";
+import { session, settings } from "../../lib/app-state";
 import type { AgentEvent, OpenQuestion } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
@@ -35,9 +35,12 @@ const inSight = (q: OpenQuestion) =>
 /** Whether a request comes to the corner of the window, so that nothing else need speak of it. */
 export const comesToCorner = () => corners() > 0 && wanted("requests");
 
+/** The list beside a build says it already, and a card would lie over that list. */
+const listed = () => session.layout === "build" && session.panels.build.railOpen;
+
 /** What came by itself and has not been answered, put off or gone to. */
 export const arriving = (): OpenQuestion[] =>
-  !isFirst() || settingsOpen() || modalOpen() || pageFullscreen()
+  !isFirst() || listed() || settingsOpen() || modalOpen() || pageFullscreen()
     ? []
     : asked.all.filter((q) => arrived().has(q.requestId) && !inSight(q));
 

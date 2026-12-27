@@ -110,7 +110,7 @@ part("journey", async ({ run, docs, ui, step }) => {
     ]);
     assert.ok(run.agent("helper-delegate").every((e) => e.refused));
     assert.equal(git(project.path, "status", "--porcelain"), "");
-    const answer = ui.messages().locator(".cv-run").last().locator(":scope > .cv-reply > .cv-text");
+    const answer = ui.messages().getByText("both helpers reported");
     await until(
       () =>
         answer.last().evaluate((el) => {

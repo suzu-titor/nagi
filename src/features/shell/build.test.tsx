@@ -8,6 +8,7 @@ import { defaultSession } from "../../lib/session";
 import { MenuHost } from "../../ui";
 import { focusComposer, showWorkspace } from "../conversation";
 import { Shell } from "./Shell";
+import { resetBuildFrames } from "./tools";
 import type { ShellActions, ShellPanes } from "./types";
 
 const calls = vi.hoisted(() => [] as { command: string; args: unknown }[]);
@@ -19,6 +20,13 @@ vi.mock("../../lib/ipc", () => ({
       return threads.filter((t) => t.workspaceId === args?.workspaceId);
     if (command === "rail_load") return { projects: looks, threads };
     if (command === "git_status") return { repository: true, branch: "main", files: [] };
+    if (command === "work_apps") return [{ id: "explorer", name: "File Explorer" }];
+    if (command === "files_find") return ["src/tides.ts", "README.md"];
+    if (command === "files_search")
+      return {
+        lines: [{ path: "src/tides.ts", line: 4, text: "export function harbour()" }],
+        cut: false,
+      };
     return command.endsWith("_list") ? [] : null;
   }),
   on: vi.fn(async () => () => {}),
@@ -93,6 +101,7 @@ const actions = new Proxy({} as ShellActions, { get: () => vi.fn(async () => {})
 
 async function open(width: number, layout: "browse" | "build" = "build") {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  resetBuildFrames();
   setWorkspace(harbour);
   setWorkspaces([harbour, lights, browsing]);
   setTabs(
@@ -120,13 +129,17 @@ async function open(width: number, layout: "browse" | "build" = "build") {
   return view;
 }
 
-const tool = (name: string) =>
-  within(screen.getByRole("toolbar", { name: "Tools" })).getByRole("button", { name });
+const panelControl = (name: string) =>
+  within(screen.getByRole("toolbar", { name: "Panel controls" })).getByRole("button", { name });
 const message = () => screen.getByLabelText("Message") as HTMLTextAreaElement;
 /** Whether a person can see it: nothing above it is hidden. */
 const visible = (el: HTMLElement) => !el.closest("[hidden]");
-const press = (key: string, code: string, on: Element = document.body) =>
-  fireEvent.keyDown(on, { key, code, ctrlKey: true });
+const press = (
+  key: string,
+  code: string,
+  mods: { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean } = { ctrlKey: true },
+  on: Element = document.body,
+) => fireEvent.keyDown(on, { key, code, ...mods });
 
 beforeEach(() => {
   calls.length = 0;
@@ -151,13 +164,12 @@ afterEach(() => {
 });
 
 describe("the Build rail", () => {
-  it("lists the conversations of every project under its own name", async () => {
+  it("lists the conversations of every project in one flat list", async () => {
     await open(1440);
-    const list = screen.getByRole("list", { name: "Conversations in Harbour tides" });
+    const list = screen.getByRole("list", { name: "Active conversations" });
     expect(await within(list).findByRole("button", { name: "Show sill times" })).toBeTruthy();
     expect(within(list).getByRole("button", { name: "Print the week" })).toBeTruthy();
-    const other = screen.getByRole("list", { name: "Conversations in Pier lights" });
-    expect(within(other).getByRole("button", { name: "Dim the lamps" })).toBeTruthy();
+    expect(within(list).getByRole("button", { name: "Dim the lamps" })).toBeTruthy();
     expect(screen.queryByText("Browsing")).toBeNull();
   });
 
@@ -170,54 +182,67 @@ describe("the Build rail", () => {
   });
 });
 
-describe("tools beside the conversation", () => {
-  it("opens a tool on the first press and closes it on the second", async () => {
+describe("T3-style Build frame controls", () => {
+  it("opens the empty right panel surface picker and opens a surface on click or letter", async () => {
     await open(1440);
-    fireEvent.click(tool("Changes"));
+    fireEvent.click(panelControl("Right panel"));
+    expect(screen.getByText("Open a surface")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Changes/ }));
     expect(visible(screen.getByText("The changes"))).toBe(true);
     expect(visible(message())).toBe(true);
-    fireEvent.click(tool("Changes"));
-    expect(visible(screen.getByText("The changes"))).toBe(false);
+    fireEvent.click(panelControl("Right panel"));
+    expect(screen.queryByText("The changes")).toBeNull();
   });
 
-  it("keeps the terminal running while another tool is open", async () => {
+  it("opens the bottom terminal drawer and keeps it alive when hidden", async () => {
     await open(1440);
-    fireEvent.click(tool("Terminal"));
+    fireEvent.click(panelControl("Terminal"));
     const terminal = screen.getByText("The terminal");
-    fireEvent.click(tool("Changes"));
+    expect(visible(terminal)).toBe(true);
+    fireEvent.click(panelControl("Terminal"));
     expect(visible(terminal)).toBe(false);
-    fireEvent.click(tool("Terminal"));
+    fireEvent.click(panelControl("Terminal"));
     expect(screen.getByText("The terminal")).toBe(terminal);
+    expect(visible(terminal)).toBe(true);
   });
 
-  it("puts files beside the editor only when there is room for both", async () => {
-    await open(1920);
-    fireEvent.click(tool("Files"));
-    expect(visible(screen.getByText("The files"))).toBe(true);
-    expect(visible(screen.getByText("The editor"))).toBe(true);
-    cleanup();
+  it("toggles the floating Details card without disturbing the conversation", async () => {
     await open(1440);
-    fireEvent.click(tool("Files"));
-    expect(visible(screen.getByText("The files"))).toBe(true);
-    expect(screen.queryByText("The editor")).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Conversation details" })).toBeNull();
+    fireEvent.click(panelControl("Details"));
+    expect(screen.getByRole("complementary", { name: "Conversation details" })).toBeTruthy();
+    expect(visible(message())).toBe(true);
+    fireEvent.click(panelControl("Details"));
+    expect(screen.queryByRole("complementary", { name: "Conversation details" })).toBeNull();
   });
 
-  it("shows one button for the tools when their names would not fit", async () => {
-    await open(850);
-    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Changes" }));
-    expect(screen.queryByRole("toolbar", { name: "Tools" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Changes" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Terminal" }));
-    expect(visible(screen.getByText("The terminal"))).toBe(true);
+  it("maximizes the right panel with Ctrl+Alt+E and restores it", async () => {
+    await open(1440);
+    press("d", "KeyD");
+    expect(visible(screen.getByText("The changes"))).toBe(true);
+    expect(visible(message())).toBe(true);
+    press("e", "KeyE", { ctrlKey: true, altKey: true });
+    expect(visible(message())).toBe(false);
+    expect(visible(screen.getByText("The changes"))).toBe(true);
+    press("e", "KeyE", { ctrlKey: true, altKey: true });
+    expect(visible(message())).toBe(true);
   });
 
-  it("takes the whole window when narrow, and gives the message back afterwards", async () => {
+  it("reopens a closed tool tab with Ctrl+Shift+T", async () => {
+    await open(1440);
+    press("d", "KeyD");
+    expect(visible(screen.getByText("The changes"))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close Changes" }));
+    expect(screen.getByText("Open a surface")).toBeTruthy();
+    press("t", "KeyT", { ctrlKey: true, shiftKey: true });
+    expect(visible(screen.getByText("The changes"))).toBe(true);
+  });
+
+  it("overlays the right panel on narrow windows and returns to conversation", async () => {
     await open(1024);
     fireEvent.input(message(), { target: { value: "half a thought" } });
-    fireEvent.click(tool("Changes"));
+    press("d", "KeyD");
     expect(visible(screen.getByText("The changes"))).toBe(true);
-    expect(visible(message())).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Back to conversation" }));
     expect(visible(message())).toBe(true);
     expect(message().value).toBe("half a thought");
@@ -225,38 +250,15 @@ describe("tools beside the conversation", () => {
   });
 });
 
-describe("keys", () => {
-  it("Escape in a wide window leaves the tool open and returns to the message", async () => {
-    await open(1440);
-    fireEvent.click(tool("Changes"));
-    fireEvent.keyDown(screen.getByText("The changes"), { key: "Escape" });
-    await waitFor(() => expect(document.activeElement).toBe(message()));
-    expect(session.buildTool).toBe("changes");
-  });
-
-  it("Escape on the tool's own button also returns to the message", async () => {
-    await open(1440);
-    fireEvent.click(tool("Changes"));
-    fireEvent.keyDown(tool("Changes"), { key: "Escape" });
-    await waitFor(() => expect(document.activeElement).toBe(message()));
-  });
-
-  it("Escape in a narrow window closes the tool and returns to the message", async () => {
-    await open(1024);
-    fireEvent.click(tool("Changes"));
-    fireEvent.keyDown(screen.getByText("The changes"), { key: "Escape" });
-    expect(session.buildTool).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(message()));
-  });
-
-  it("Ctrl+J in Build goes to the message box", async () => {
-    await open(1440);
+describe("Build-scoped keys", () => {
+  it("Ctrl+J toggles the terminal drawer in Build, and opens Ask Nagi in Browse", async () => {
+    await open(1440, "build");
     press("j", "KeyJ");
-    await waitFor(() => expect(document.activeElement).toBe(message()));
-    expect(session.panels.build.rightPanel).toBeNull();
-  });
+    expect(visible(screen.getByText("The terminal"))).toBe(true);
+    press("j", "KeyJ");
+    expect(visible(screen.getByText("The terminal"))).toBe(false);
+    cleanup();
 
-  it("Ctrl+J while browsing opens Ask Nagi, and Escape returns to the page", async () => {
     await open(1440, "browse");
     press("j", "KeyJ");
     await waitFor(() => expect(document.activeElement).toBe(message()));
@@ -264,6 +266,25 @@ describe("keys", () => {
     fireEvent.keyDown(message(), { key: "Escape" });
     expect(screen.queryByRole("complementary", { name: "Ask Nagi" })).toBeNull();
     expect(calls).toContainEqual({ command: "browser_focus", args: { id: "tab" } });
+  });
+
+  it("Ctrl+P opens Go to file and Ctrl+Shift+F opens Search project contents in Build", async () => {
+    await open(1440, "build");
+    press("p", "KeyP");
+    const goTo = await screen.findByRole("dialog", { name: "Go to file" });
+    expect(goTo).toBeTruthy();
+    fireEvent.click(within(goTo).getByRole("button", { name: "Close" }));
+
+    press("f", "KeyF", { ctrlKey: true, shiftKey: true });
+    expect(await screen.findByRole("dialog", { name: "Search project contents" })).toBeTruthy();
+  });
+
+  it("Escape leaves a wide panel open and focuses the message box", async () => {
+    await open(1440);
+    press("d", "KeyD");
+    fireEvent.keyDown(screen.getByText("The changes"), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(message()));
+    expect(session.buildTool).toBe("changes");
   });
 });
 

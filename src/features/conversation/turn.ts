@@ -38,6 +38,10 @@ export const isSource = (
 ): item is Extract<ContextAttachment, { kind: "page" | "selection" }> =>
   item.kind === "page" || item.kind === "selection";
 
+/** Marks a note that is what was said in another conversation. */
+export const TALK = "thread:";
+export const isTalk = (item: ContextAttachment) => item.kind === "note" && item.id.startsWith(TALK);
+
 export const replyText = (run: AgentRun) =>
   run.transcript
     .flatMap((item) => (item.kind === "text" ? [withoutCover(item.text).trim()] : []))
@@ -67,6 +71,16 @@ const sourceLine = (source: NoteSource) => `Source: ${named(source, "Untitled pa
 
 /** The exact text one attachment contributes. */
 export function contextText(item: ContextAttachment): string {
+  switch (item.kind) {
+    case "path":
+    case "image":
+    case "upload":
+      return "";
+    case "comment":
+      return `${plainIds(item.quote)}\n\n${plainIds(item.text)}`;
+    case "element":
+      return [item.text, item.html, item.styles].filter(Boolean).map(plainIds).join("\n\n");
+  }
   if (!isSource(item)) return plainIds(item.content);
   return item.blocks
     .map((b) => {
@@ -98,9 +112,38 @@ export function contextHead(item: ContextAttachment): string[] {
     }
     case "note":
       return [
-        item.part ? "Kind: selected part of the user's note" : "Kind: the user's note",
+        isTalk(item)
+          ? "Kind: another conversation of the user in this project"
+          : item.part
+            ? "Kind: selected part of the user's note"
+            : "Kind: the user's note",
         `Title: ${oneLine(item.title)}`,
         ...item.sources.map((s) => `Cited in it as [^${s.id}]: ${named(s)}`),
+      ];
+    case "path":
+      return [
+        `Kind: ${item.folder ? "folder" : "file"} of the project`,
+        `Path: ${oneLine(item.path)}`,
+      ];
+    case "image":
+    case "upload":
+      return [
+        `Kind: ${item.kind === "image" ? "picture" : "file"} the user added`,
+        `Name: ${oneLine(item.title)}`,
+      ];
+    case "comment":
+      return [
+        "Kind: the user's comment on changed lines",
+        `Path: ${oneLine(item.path)}`,
+        `Lines: ${item.from} to ${item.to}, ${item.side === "old" ? "before" : "after"} the change`,
+      ];
+    case "terminal":
+      return ["Kind: text from the terminal", `Title: ${oneLine(item.title)}`];
+    case "element":
+      return [
+        "Kind: part of a web page the user pointed at",
+        `Address: ${oneLine(item.url)}`,
+        `Selector: ${oneLine(item.selector)}`,
       ];
     case "file":
       return [

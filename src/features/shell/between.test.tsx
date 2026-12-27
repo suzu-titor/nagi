@@ -92,11 +92,11 @@ describe("a question beside a page", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Build" }));
     await waitFor(() => expect(session.layout).toBe("build"));
     expect(threadId()).toBeNull();
-    await screen.findAllByText("Nothing from Build yet.");
     const list = () => screen.getByRole("navigation", { name: "Conversations" });
+    await within(list()).findByText("No threads yet.");
     expect(within(list()).queryByRole("button", { name: "Why tides differ" })).toBeNull();
-    fireEvent.click(button("Show: This mode"));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "All" }));
+    fireEvent.click(screen.getByRole("button", { name: /Projects and filters/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^All$/ }));
     const row = await within(list()).findByRole("button", { name: "Why tides differ" });
     expect(within(row).getByTitle("From Browse")).toBeTruthy();
     fireEvent.click(row);
@@ -217,7 +217,7 @@ describe("the list under the name of a conversation", () => {
     expect((field as HTMLInputElement).value).toBe("");
     fireEvent.click(list.getByRole("button", { name: "All conversations" }));
     await waitFor(() => expect(session.layout).toBe("build"));
-    expect(button("Show: All")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Show: All/ })).toBeTruthy();
     // Build's own choice is still there for the next time.
     expect(session.talks.build.filter).toBe("mode");
   });

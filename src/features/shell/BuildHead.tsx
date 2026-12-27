@@ -1,8 +1,8 @@
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { createSignal, type JSX, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { sidebarSide } from "../../lib/prefs/frame";
 import { isAway, isMain } from "../../lib/windows";
-import { Button, Icon, IconButton, type MenuItem, openMenu, useGlide } from "../../ui";
+import { Button, IconButton, type MenuItem, openMenu } from "../../ui";
 import { apps, setShown } from "../apps";
 import { conversation, threadId } from "../conversation";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
@@ -11,13 +11,23 @@ import { modeItems } from "../windows/ModeSwitch";
 import { BackgroundButton } from "./BackgroundButton";
 import type { ShellController } from "./controller";
 import { LAYOUTS, layoutOf } from "./layouts";
+import { NoteButton, noteItem } from "./NoteButton";
 import { goToLayout } from "./navigate";
+import { ProjectTile } from "./ProjectTile";
 import { RenameField } from "./RenameField";
 import { openSummary } from "./rail";
 import { keysOf } from "./shortcuts";
 import { markThread, renameThread, useThreadActions } from "./thread-actions";
-import { TOOLS, toolLabel } from "./tools";
-import { arrangement, toggleTool } from "./view";
+import {
+  frameOf,
+  setGoToFileOpen,
+  setScriptsOpen,
+  setSearchFilesOpen,
+  toggleDetailsCard,
+  toggleRightPanel,
+  toggleTerminalDrawer,
+} from "./tools";
+import { arrangement } from "./view";
 import { isBrowsing } from "./workspaces";
 
 interface GitSummary {
@@ -25,84 +35,12 @@ interface GitSummary {
   changed: number;
 }
 
-/** The tools as words. Pressing the open one closes it. Arrow keys move between them. */
-function ToolBar(props: { changed: number }) {
-  let root!: HTMLDivElement;
-  const [at, setAt] = createSignal(0);
-  useGlide(
-    () => root,
-    () => session.buildTool,
-    '[aria-pressed="true"]',
-  );
-  const focusable = () => {
-    const open = TOOLS.findIndex((t) => t.value === session.buildTool);
-    return open >= 0 ? open : at();
-  };
-  const move = (e: KeyboardEvent) => {
-    const rows = [...root.querySelectorAll<HTMLElement>("button")];
-    const from = rows.indexOf(document.activeElement as HTMLElement);
-    const to = {
-      ArrowRight: (from + 1) % rows.length,
-      ArrowLeft: (from - 1 + rows.length) % rows.length,
-      Home: 0,
-      End: rows.length - 1,
-    }[e.key];
-    if (to === undefined || e.altKey || e.ctrlKey) return;
-    e.preventDefault();
-    setAt(to);
-    rows[to]?.focus();
-  };
-  return (
-    <div ref={root} class="bw-tools" role="toolbar" aria-label="Tools" onKeyDown={move}>
-      <For each={TOOLS}>
-        {(tool, i) => (
-          <button
-            type="button"
-            aria-pressed={session.buildTool === tool.value}
-            tabIndex={i() === focusable() ? 0 : -1}
-            onFocus={() => setAt(i())}
-            onClick={() => toggleTool(tool.value)}
-          >
-            {tool.label}
-            <Show when={tool.value === "changes" && props.changed > 0}>
-              <span class="bw-count">{props.changed}</span>
-            </Show>
-          </button>
-        )}
-      </For>
-    </div>
-  );
-}
-
-function ToolMenu(props: { changed: number }) {
-  const open = (e: MouseEvent & { currentTarget: HTMLElement }) =>
-    openMenu(
-      e.currentTarget,
-      "Tools",
-      TOOLS.map((t) => ({
-        label: t.label,
-        checked: session.buildTool === t.value,
-        hint: t.value === "changes" && props.changed > 0 ? String(props.changed) : undefined,
-        onSelect: () => toggleTool(t.value),
-      })),
-      "end",
-    );
-  return (
-    <button type="button" class="bw-menu" aria-haspopup="menu" onClick={open}>
-      {session.buildTool ? toolLabel(session.buildTool) : "Tools"}
-      <Icon name="down" size={12} />
-    </button>
-  );
-}
-
 export function BuildHead(props: {
   shell: ShellController;
-  /** Set when the tool covers the conversation, so there has to be a way back. */
+  /** Set when the right panel covers the conversation on narrow viewports. */
   covered: boolean;
-  /** Set when the row of tools would not fit. */
-  compact: boolean;
   narrow: boolean;
-  /** Where the conversation's sheet begins, so its name stands over it. */
+  /** Where the conversation column begins, so the breadcrumb aligns with it. */
   sheet: number;
   waiting: number;
   git: GitSummary | null;
@@ -110,6 +48,7 @@ export function BuildHead(props: {
 }) {
   let root!: HTMLElement;
   const title = () => conversation.open?.thread.title ?? "New conversation";
+  const frame = () => frameOf();
 
   const actions = useThreadActions({
     actions: () => props.shell.actions,
@@ -117,6 +56,7 @@ export function BuildHead(props: {
     rows: () => [],
     empty: () => name,
   });
+
   const more = (e: MouseEvent & { currentTarget: HTMLElement }) => {
     const at = e.currentTarget;
     const summary = openSummary();
@@ -127,6 +67,24 @@ export function BuildHead(props: {
         hint: keysOf("palette"),
         onSelect: () => props.shell.setPalette(true),
       },
+      {
+        label: "Go to file",
+        icon: "file",
+        hint: keysOf("buildGoToFile"),
+        onSelect: () => setGoToFileOpen(true),
+      },
+      {
+        label: "Search project contents",
+        icon: "search",
+        hint: keysOf("buildSearchFiles"),
+        onSelect: () => setSearchFilesOpen(true),
+      },
+      {
+        label: "Project scripts…",
+        icon: "play",
+        onSelect: () => setScriptsOpen(true),
+      },
+      noteItem(),
       ...(summary
         ? [
             {
@@ -168,8 +126,14 @@ export function BuildHead(props: {
     openMenu(e.currentTarget, "More", items, "end");
   };
 
+  const openThreadMenu = (e: MouseEvent & { currentTarget: HTMLElement }) => {
+    const summary = openSummary();
+    if (!summary) return;
+    e.preventDefault();
+    actions.menu(e.currentTarget, summary);
+  };
+
   const mirrored = () => sidebarSide(arrangement()) === "right";
-  /** At the sidebar's own end of the bar, as in Browse. */
   const RailButton = () => (
     <IconButton
       icon="rail"
@@ -183,20 +147,31 @@ export function BuildHead(props: {
 
   let name: HTMLButtonElement | undefined;
   const [naming, setNaming] = createSignal(false);
-  /** Asked for by pressing the name, or from the menu. */
   const renaming = () => naming() || (threadId() !== null && actions.renaming() === threadId());
   const endRename = () => {
     setNaming(false);
     const t = openSummary();
     if (t && actions.renaming()) actions.renamed(t, null);
-    // Enter and Escape drop the keyboard with the field. A click elsewhere keeps it.
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) name?.focus();
     });
   };
 
-  const Name = (): JSX.Element => (
-    <div class="bw-name">
+  const Breadcrumb = (): JSX.Element => (
+    <div class="bf-crumb bw-name">
+      <Show when={workspace()}>
+        {(w) => (
+          <span class="bf-crumb-project">
+            <ProjectTile project={w()} small />
+            <span class="bf-crumb-pname" dir="auto">
+              {w().name}
+            </span>
+          </span>
+        )}
+      </Show>
+      <span class="bf-crumb-sep" aria-hidden="true">
+        /
+      </span>
       <Show
         when={!renaming()}
         fallback={
@@ -214,7 +189,7 @@ export function BuildHead(props: {
           <Show
             when={threadId()}
             fallback={
-              <span class="bw-title" dir="auto">
+              <span class="bw-title bf-crumb-title" dir="auto">
                 {title()}
               </span>
             }
@@ -222,49 +197,50 @@ export function BuildHead(props: {
             <button
               ref={name}
               type="button"
-              class="bw-title"
+              class="bw-title bf-crumb-title"
               dir="auto"
-              title={`${title()}. Press to rename.`}
+              title={`${title()}. Click to rename, right-click for actions.`}
               onClick={() => setNaming(true)}
+              onContextMenu={openThreadMenu}
             >
               {title()}
             </button>
           </Show>
         </h1>
       </Show>
-      <p class="bw-where">
-        <span dir="auto">{workspace()?.name}</span>
-        <Show
-          when={conversation.open?.thread.origin !== "build" && conversation.open?.thread.origin}
-        >
-          {(origin) => <span>From {layoutOf(origin()).label}</span>}
-        </Show>
-        <Show when={props.git?.branch}>
-          {(branch) => <span class="bw-branch">{branch()}</span>}
-        </Show>
-        <Show when={openSummary()?.settled || openSummary()?.archived}>
-          <span>
-            {openSummary()?.archived ? "Archived" : "Settled"}{" "}
-            <button
-              type="button"
-              class="cv-link"
-              onClick={() => {
-                const t = openSummary();
-                if (t) void markThread(t, "restore");
-              }}
-            >
-              Restore
-            </button>
-          </span>
-        </Show>
-      </p>
+      <Show when={conversation.open?.thread.origin !== "build" && conversation.open?.thread.origin}>
+        {(origin) => <span class="bf-crumb-tag">From {layoutOf(origin()).label}</span>}
+      </Show>
+      <Show when={openSummary()?.settled || openSummary()?.archived}>
+        <span class="bf-crumb-tag">
+          {openSummary()?.archived ? "Archived" : "Settled"}{" "}
+          <button
+            type="button"
+            class="cv-link"
+            onClick={() => {
+              const t = openSummary();
+              if (t) void markThread(t, "restore");
+            }}
+          >
+            Restore
+          </button>
+        </span>
+      </Show>
+      <Show when={openSummary()}>
+        <IconButton
+          icon="down"
+          label="Conversation actions"
+          aria-haspopup="menu"
+          onClick={openThreadMenu}
+        />
+      </Show>
     </div>
   );
 
   return (
     <header
       ref={root}
-      class="bw-head"
+      class="bw-head bf-head"
       data-region="toolbar"
       style={{ "--sheet": `${props.sheet}px` }}
     >
@@ -274,18 +250,62 @@ export function BuildHead(props: {
       <span class="bw-lead">
         <BackgroundButton actions={props.shell.actions} />
       </span>
-      <Show when={props.covered} fallback={<Name />}>
-        <Button kind="quiet" icon="back" class="bw-back" onClick={() => props.onBack()}>
-          {props.waiting > 0
-            ? `Back to conversation, ${props.waiting} waiting`
-            : "Back to conversation"}
+      <Show when={props.covered} fallback={<Breadcrumb />}>
+        <Button
+          kind="quiet"
+          icon="back"
+          class="bw-back"
+          aria-label={
+            props.waiting > 0
+              ? `Back to conversation, ${props.waiting} waiting`
+              : "Back to conversation"
+          }
+          onClick={() => props.onBack()}
+        >
+          {props.narrow
+            ? "Back"
+            : props.waiting > 0
+              ? `Back to conversation, ${props.waiting} waiting`
+              : "Back to conversation"}
         </Button>
       </Show>
-      <div class="bw-end">
-        <DownloadsButton />
-        <Show when={!props.compact} fallback={<ToolMenu changed={props.git?.changed ?? 0} />}>
-          <ToolBar changed={props.git?.changed ?? 0} />
+      <div class="bw-end bf-end">
+        <Show when={!props.narrow || !props.covered}>
+          <DownloadsButton />
         </Show>
+        <Show when={!props.narrow}>
+          <NoteButton />
+        </Show>
+        <div class="bf-panel-controls" role="toolbar" aria-label="Panel controls">
+          <Show when={!props.narrow}>
+            <IconButton
+              icon="panelDetails"
+              label="Details"
+              keys={keysOf("buildDetails")}
+              aria-pressed={frame().detailsOpen}
+              onClick={toggleDetailsCard}
+            />
+          </Show>
+          <IconButton
+            icon="panelBottom"
+            label="Terminal"
+            keys={keysOf("buildTerminal")}
+            aria-pressed={frame().terminalOpen}
+            onClick={toggleTerminalDrawer}
+          />
+          <span class="bf-panel-btn-wrap">
+            <IconButton
+              icon="panelRight"
+              label="Right panel"
+              keys={keysOf("buildPanel")}
+              aria-pressed={frame().panelOpen}
+              onClick={toggleRightPanel}
+            />
+            <Show when={(props.git?.changed ?? 0) > 0 && !frame().panelOpen}>
+              <span class="bf-panel-dot" aria-hidden="true" />
+            </Show>
+          </span>
+        </div>
         <IconButton icon="more" label="More" aria-haspopup="menu" onClick={more} />
         <Show when={!props.narrow && mirrored()}>
           <RailButton />

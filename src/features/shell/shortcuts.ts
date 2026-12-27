@@ -3,7 +3,7 @@
  * keys are saved in `settings.keys`: an action's combos separated by spaces, or null
  * for none. An action that is not there keeps the keys listed here.
  */
-import { settings } from "../../lib/app-state";
+import { session, settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { modalOpen } from "../../ui/overlay";
 import { settingsOpen } from "../settings/state";
@@ -12,6 +12,7 @@ import { windowCombo } from "./window-frame";
 export type ShortcutId =
   | "address"
   | "newTab"
+  | "incognito"
   | "closeTab"
   | "reopenTab"
   | "nextTab"
@@ -29,6 +30,7 @@ export type ShortcutId =
   | "zoomReset"
   | "palette"
   | "ask"
+  | "note"
   | "dictate"
   | "split"
   | "rail"
@@ -37,15 +39,42 @@ export type ShortcutId =
   | "settings"
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
   | "appRail"
-  | `app${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
+  | `app${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
+  | "buildTerminal"
+  | "buildPanel"
+  | "buildMaximize"
+  | "buildDetails"
+  | "buildDiff"
+  | "buildReopenTab"
+  | "buildGoToFile"
+  | "buildSearchFiles"
+  | "buildFindThread"
+  | "buildNewThread"
+  | "buildNewThreadProject"
+  | "buildOpenIn"
+  | "buildSettle"
+  | "buildPin"
+  | "buildModel"
+  | "buildEffort"
+  | "buildEffortLess"
+  | "buildEffortMore"
+  | "buildPermissions"
+  | "buildWorkspace"
+  | "buildBranch"
+  | "buildNextThread"
+  | "buildPrevThread"
+  | `buildThread${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
-export type ShortcutGroup = "Pages" | "Tabs" | "Window" | "Go to a tab" | "Apps";
+export type ShortcutGroup = "Pages" | "Tabs" | "Window" | "Go to a tab" | "Apps" | "Build";
+export type ShortcutScope = "global" | "build";
 
 export interface KeyAction {
   id: ShortcutId;
   label: string;
   group: ShortcutGroup;
   keys: readonly string[];
+  /** Present when this shortcut applies only while Build has focus and no web page does. */
+  when?: "build";
 }
 
 const action = (
@@ -54,6 +83,14 @@ const action = (
   group: ShortcutGroup,
   ...keys: string[]
 ): KeyAction => ({ id, label, group, keys });
+
+const buildAction = (id: ShortcutId, label: string, ...keys: string[]): KeyAction => ({
+  id,
+  label,
+  group: "Build",
+  keys,
+  when: "build",
+});
 
 export const KEY_ACTIONS: readonly KeyAction[] = [
   action("address", "Go to the address field", "Pages", "ctrl+l"),
@@ -68,6 +105,7 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   action("zoomIn", "Zoom in", "Pages", "ctrl+=", "ctrl+shift+="),
   action("zoomOut", "Zoom out", "Pages", "ctrl+-"),
   action("zoomReset", "Reset zoom", "Pages", "ctrl+0"),
+  action("incognito", "New incognito window", "Window", "ctrl+shift+n"),
   action("newTab", "New tab", "Tabs", "ctrl+t"),
   action("closeTab", "Close tab", "Tabs", "ctrl+w"),
   action("reopenTab", "Reopen closed tab", "Tabs", "ctrl+shift+t"),
@@ -76,6 +114,7 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   action("palette", "Search commands", "Window", "ctrl+k"),
   action("dictate", "Start or stop dictation", "Window", "ctrl+shift+m"),
   action("ask", "Ask Nagi", "Window", "ctrl+j"),
+  action("note", "Sticky note", "Window", "ctrl+shift+j"),
   action("split", "Split view", "Window", "ctrl+\\"),
   action("rail", "Show or hide the sidebar in Build and compact view", "Window", "ctrl+b"),
   action("nextRegion", "Move to the next area", "Window", "f6"),
@@ -87,6 +126,32 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   action("appRail", "Show or hide the app rail", "Apps", "ctrl+alt+0"),
   ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) =>
     action(`app${n}`, `App ${n} on the rail`, "Apps", `ctrl+alt+${n}`),
+  ),
+  buildAction("buildTerminal", "Show or hide terminal", "ctrl+j"),
+  buildAction("buildPanel", "Show or hide right panel", "ctrl+alt+b"),
+  buildAction("buildMaximize", "Maximize right panel", "ctrl+alt+e"),
+  buildAction("buildDetails", "Show or hide details card", "ctrl+shift+b"),
+  buildAction("buildDiff", "Open Changes", "ctrl+d"),
+  buildAction("buildReopenTab", "Reopen closed tool tab", "ctrl+shift+t"),
+  buildAction("buildGoToFile", "Go to file", "ctrl+p"),
+  buildAction("buildSearchFiles", "Search in project", "ctrl+shift+f"),
+  buildAction("buildFindThread", "Find in conversation", "ctrl+f"),
+  buildAction("buildNewThread", "New conversation", "ctrl+n", "ctrl+shift+o"),
+  buildAction("buildNewThreadProject", "New conversation in this project", "ctrl+shift+n"),
+  buildAction("buildOpenIn", "Open folder in editor", "ctrl+o"),
+  buildAction("buildSettle", "Settle conversation", "ctrl+shift+s"),
+  buildAction("buildPin", "Pin conversation", "ctrl+shift+p"),
+  buildAction("buildModel", "Choose model", "ctrl+shift+m"),
+  buildAction("buildEffort", "Choose effort", "ctrl+shift+e"),
+  buildAction("buildEffortLess", "Less effort", "ctrl+shift+,"),
+  buildAction("buildEffortMore", "More effort", "ctrl+shift+."),
+  buildAction("buildPermissions", "Choose permissions", "ctrl+shift+a"),
+  buildAction("buildWorkspace", "Choose work place", "ctrl+shift+x"),
+  buildAction("buildBranch", "Switch branch", "ctrl+shift+g"),
+  buildAction("buildNextThread", "Next conversation", "ctrl+tab"),
+  buildAction("buildPrevThread", "Previous conversation", "ctrl+shift+tab"),
+  ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) =>
+    buildAction(`buildThread${n}`, `Conversation ${n}`, `ctrl+${n}`),
   ),
 ];
 
@@ -106,21 +171,36 @@ export const PAGE_TOOLS: ReadonlySet<ShortcutId> = new Set([
 ]);
 
 /**
+ * A page answers these itself, and some use them for their own things, such as saving a
+ * document. So they are never taken from a page, only heard from Nagi's own controls.
+ */
+export const PAGE_KEYS: Readonly<Record<string, PageTool>> = {
+  "ctrl+p": "print",
+  "ctrl+s": "save",
+  f12: "inspect",
+};
+export type PageTool = "print" | "save" | "inspect";
+
+/**
  * `fromPage` is true when a web page had the keyboard, and `tabId` names it if it was a tab's.
  * Return false to leave the key alone.
  */
 export type ShortcutHandlers = Record<
-  Exclude<ShortcutId, `tab${number}` | `app${number}`>,
+  Exclude<ShortcutId, `tab${number}` | `app${number}` | `buildThread${number}`>,
   (from: { fromPage: boolean; tabId: string | null }) => unknown
 > & {
   /** 1 to 8 count from the first tab. 9 is always the last. */
   tabNumber: (n: number) => void;
   /** Returns false when the rail has no app at that place. */
   appNumber: (n: number) => unknown;
+  /** 1 to 9 jump to the first nine conversations in Build. */
+  buildThreadNumber: (n: number) => unknown;
+  /** Returns false when there is no page to do it with. */
+  pageTool: (tool: PageTool) => unknown;
 };
 
-/** "tab3" and "app3" go to one handler each, with their number. */
-const NUMBERED = /^(tab|app)(\d)$/;
+/** "tab3", "app3", and "buildThread3" go to one handler each, with their number. */
+const NUMBERED = /^(tab|app|buildThread)(\d)$/;
 
 /** These put the keyboard in Nagi's own interface. */
 const TAKES_FOCUS = new Set<ShortcutId>([
@@ -129,6 +209,7 @@ const TAKES_FOCUS = new Set<ShortcutId>([
   "nextRegion",
   "previousRegion",
   "ask",
+  "note",
   "dictate",
   "settings",
   "history",
@@ -228,12 +309,19 @@ const usable = (saved: string) =>
     .map(normalizeCombo)
     .filter((combo) => reservedReason(combo) === null);
 
-/** Combo to action. Keys the person chose win over keys that came with Nagi. */
-export function keymap(overrides: KeyOverrides = settings()?.keys ?? {}): Map<string, ShortcutId> {
+const scopeOf = (a: KeyAction): ShortcutScope => a.when ?? "global";
+const actionById = (id: ShortcutId) => KEY_ACTIONS.find((a) => a.id === id);
+
+/** Combo to action within one scope. Keys the person chose win over keys that came with Nagi. */
+export function keymap(
+  overrides: KeyOverrides = settings()?.keys ?? {},
+  scope: ShortcutScope = "global",
+): Map<string, ShortcutId> {
   const map = new Map<string, ShortcutId>();
+  const scoped = KEY_ACTIONS.filter((a) => scopeOf(a) === scope);
   const changed = (a: KeyAction) => Object.hasOwn(overrides, a.id);
   for (const chosen of [true, false]) {
-    for (const a of KEY_ACTIONS) {
+    for (const a of scoped) {
       if (changed(a) !== chosen) continue;
       for (const combo of chosen ? usable(overrides[a.id] ?? "") : a.keys) {
         if (!map.has(combo)) map.set(combo, a.id);
@@ -245,11 +333,16 @@ export function keymap(overrides: KeyOverrides = settings()?.keys ?? {}): Map<st
 
 /** The keys an action has now. */
 export function combosOf(id: ShortcutId, overrides?: KeyOverrides): string[] {
-  return [...keymap(overrides)].filter(([, owner]) => owner === id).map(([combo]) => combo);
+  const target = actionById(id);
+  const scope = target ? scopeOf(target) : "global";
+  return [...keymap(overrides, scope)].filter(([, owner]) => owner === id).map(([combo]) => combo);
 }
 
-export function shortcutFor(combo: string): ShortcutId | undefined {
-  return keymap().get(normalizeCombo(combo));
+export function shortcutFor(
+  combo: string,
+  scope: ShortcutScope = "global",
+): ShortcutId | undefined {
+  return keymap(undefined, scope).get(normalizeCombo(combo));
 }
 
 const NAMES: Record<string, string> = {
@@ -307,7 +400,9 @@ export function withKeys(
     else next[target] = keys.length ? keys.join(" ") : null;
   };
   const wanted = combos.map(normalizeCombo);
-  const map = keymap(overrides);
+  const target = actionById(id);
+  const scope = target ? scopeOf(target) : "global";
+  const map = keymap(overrides, scope);
   for (const combo of wanted) {
     const owner = map.get(combo);
     if (owner && owner !== id)
@@ -320,13 +415,15 @@ export function withKeys(
   return next;
 }
 
-/** Who else has any of these keys now. */
+/** Who else has any of these keys now, in the same scope. */
 export function keyOwners(
   overrides: KeyOverrides,
   id: ShortcutId,
   combos: readonly string[],
 ): { combo: string; owner: KeyAction }[] {
-  const map = keymap(overrides);
+  const target = actionById(id);
+  const scope = target ? scopeOf(target) : "global";
+  const map = keymap(overrides, scope);
   return combos.flatMap((combo) => {
     const owner = KEY_ACTIONS.find((a) => a.id === map.get(normalizeCombo(combo)));
     return owner && owner.id !== id ? [{ combo: normalizeCombo(combo), owner }] : [];
@@ -340,9 +437,18 @@ let listeners = 0;
 function handlerFor(id: ShortcutId): Partial<ShortcutHandlers> | undefined {
   const kind = NUMBERED.exec(id)?.[1];
   const name = kind
-    ? (`${kind}Number` as "tabNumber" | "appNumber")
+    ? (`${kind}Number` as "tabNumber" | "appNumber" | "buildThreadNumber")
     : (id as keyof ShortcutHandlers);
   return [...bound].reverse().find((handlers) => handlers[name]);
+}
+
+/** Keys of the page, pressed while something of Nagi's has the keyboard. */
+function askPage(combo: string, target: Element | null): boolean {
+  const tool = PAGE_KEYS[combo];
+  // Editors and terminals have their own use for them.
+  if (!tool || target?.closest(".xterm, .cm-editor") || settingsOpen() || modalOpen()) return false;
+  const handlers = [...bound].reverse().find((h) => h.pageTool);
+  return !!handlers && handlers.pageTool?.(tool) !== false;
 }
 
 function dispatch(id: ShortcutId, fromPage: boolean, tabId: string | null = null): boolean {
@@ -354,9 +460,12 @@ function dispatch(id: ShortcutId, fromPage: boolean, tabId: string | null = null
   const [, kind, number] = NUMBERED.exec(id) ?? [];
   if (kind === "tab") handlers.tabNumber?.(Number(number));
   else if (kind === "app") return handlers.appNumber?.(Number(number)) !== false;
+  else if (kind === "buildThread") return handlers.buildThreadNumber?.(Number(number)) !== false;
   else
     return (
-      handlers[id as Exclude<ShortcutId, `tab${number}` | `app${number}`>]?.({
+      handlers[
+        id as Exclude<ShortcutId, `tab${number}` | `app${number}` | `buildThread${number}`>
+      ]?.({
         fromPage,
         tabId,
       }) !== false
@@ -366,16 +475,25 @@ function dispatch(id: ShortcutId, fromPage: boolean, tabId: string | null = null
 
 /**
  * Runs a combo such as "ctrl+l". The native side forwards these when a page has
- * the keyboard. Returns false when nothing handles it.
+ * the keyboard. Build-only shortcuts never run from a web page.
  */
 export function runCombo(combo: string, tabId: string | null = null): boolean {
   if (windowCombo(normalizeCombo(combo))) return true;
-  const id = shortcutFor(combo);
+  const id = shortcutFor(combo, "global");
   return id ? dispatch(id, true, tabId) : false;
 }
 
 /** Combos a shell or command-line program needs for itself. */
 const TERMINAL_KEEPS = /^(ctrl|alt)\+([a-z]|\\|\[|\]|\/)$/;
+/** Build frame combos that still work while a terminal is focused. */
+const TERMINAL_ALLOWS = new Set<ShortcutId>([
+  "buildTerminal",
+  "buildPanel",
+  "buildMaximize",
+  "buildDetails",
+  "palette",
+  "rail",
+]);
 
 function listen(e: KeyboardEvent): void {
   if (e.isComposing) return;
@@ -388,15 +506,38 @@ function listen(e: KeyboardEvent): void {
   // Right Alt types characters on many keyboards, and reports Ctrl and Alt.
   if (e.defaultPrevented || e.getModifierState?.("AltGraph")) return;
   const combo = comboFromEvent(e);
-  const id = shortcutFor(combo);
-  if (!id) return;
   const target = e.target instanceof Element ? e.target : null;
-  if (target?.closest(".xterm") && TERMINAL_KEEPS.test(combo)) return;
+  const inTerminal = !!target?.closest(".xterm");
+  const inCode = !!target?.closest(".build-code");
+  const inBuild = session.layout === "build" && !settingsOpen();
+
+  // Build-scoped shortcuts apply only while Build has focus and no web page does.
+  if (inBuild) {
+    const buildId = shortcutFor(combo, "build");
+    if (buildId) {
+      if (inTerminal && !TERMINAL_ALLOWS.has(buildId)) return;
+      if (inCode && buildId === "buildFindThread") return;
+      if (dispatch(buildId, false)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+    }
+  }
+
+  const id = shortcutFor(combo, "global");
+  if (!id) {
+    if (!askPage(combo, target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  if (inTerminal && TERMINAL_KEEPS.test(combo) && !TERMINAL_ALLOWS.has(id)) return;
   // A notebook page asks about the text right there, and does so itself.
-  const writing = target?.closest(".cm-editor") && !target.closest(".build-code");
+  const writing = target?.closest(".cm-editor") && !inCode;
   if (writing && id === "ask") return;
   // The code editor finds in the file, and has its own keys for it.
-  if (target?.closest(".build-code") && /^find/.test(id)) return;
+  if (inCode && /^find/.test(id)) return;
   if (!dispatch(id, false)) return;
   e.preventDefault();
   e.stopPropagation();

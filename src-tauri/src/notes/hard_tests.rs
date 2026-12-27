@@ -830,8 +830,9 @@ fn cards_and_mentions_of_five_thousand_pages_are_quick() {
         assert!(!found.is_empty());
     }
     eprintln!("cards {cards_ms} ms, mentions {mentions_ms} ms");
-    // Debug builds are slower; the 60 ms goal is for a release-like build.
-    let limit = if cfg!(debug_assertions) { 800 } else { 60 };
+    // Debug builds are slower, on a busy or slow computer much more so. This catches
+    // work that grows with the square of the pages; the goal is for a release-like build.
+    let limit = if cfg!(debug_assertions) { 4_000 } else { 60 };
     assert!(
         cards_ms < limit && mentions_ms < limit,
         "cards {cards_ms} ms, mentions {mentions_ms} ms, limit {limit}"

@@ -44,7 +44,9 @@ You do not need an assistant or an account to browse with it.
 - **Dangerous sites can get a warning.** Microsoft SmartScreen checks each address for that,
   so it is off until you turn it on in **Settings**, **Privacy and security**.
 - **Your password manager has a button in the bar.** One press opens 1Password, Bitwarden or
-  Proton Pass, and another closes it.
+  Proton Pass in a sheet below it, and another closes it.
+- **Google Calendar on the new tab page.** Connect it once, and the month shows what is on each
+  day. Nagi reads the calendar and never changes it.
 - **Tabs in groups, each with its own volume.** Give a group a name and a colour, fold it away,
   and right-click any tab to turn it down or mute it.
 - **Pull anything into its own window.** Drag a tab out, or hold Browse, Research or Build and
@@ -75,10 +77,11 @@ answers in notebooks with their sources.
 
 ![A finished change waiting to be added to the project](docs/readme/build.webp)
 
-Hand a task to Claude Code or Grok. It works in a copy of your project, asks before it runs
-commands, and nothing reaches your files until you add it. Files, an editor, a terminal,
-changes and a live preview are in the same window. A build can hand work to as many helpers
-as it needs.
+Hand a task to Claude Code, Codex, Grok or Gemini and watch every step. It works in the
+project folder, a worktree or a copy, asks before it runs commands, and a checkpoint lets you
+take a message back. Files, an editor, terminals, changes and a live preview stand beside the
+conversation, and you commit, push and open a pull request from there. A build can hand work
+to as many helpers as it needs.
 
 You choose how much it may do by itself: ask for everything, ask before commands, or full
 autopilot. If it needs an answer while you browse, the request comes to you with a short
@@ -242,8 +245,9 @@ the first start after a reboot will be slower.
 - Mist hides and blocks by public lists. A site that sends its ads from its
   own address can still show some.
 - Asking questions needs Claude Code or Grok, and leading helpers needs Claude
-  Code. Codex can only run builds. It runs commands in a sandbox of its own
-  without asking you first, and has not been tested against the real service.
+  Code. Codex and Gemini can only run builds. In a copy Codex runs commands in a
+  sandbox of its own without asking you first. Both have not been tested
+  against the real service yet.
   Kimi Code cannot be used yet.
 - Apps in the side rail are ordinary websites. One that needs something WebView2
   lacks, such as a sign-in that refuses embedded browsers, will not work.

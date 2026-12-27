@@ -181,6 +181,11 @@
   flex: 1;
   min-height: 0;
 }
+/* A page that is opened from the new tab page lies over it. */
+.nt ~ .browser-pane {
+  position: absolute;
+  inset: 0;
+}
 .sh-right {
   flex: none;
   display: flex;
@@ -295,6 +300,74 @@
   min-width: 28px;
   color: var(--ink-3);
 }
+.sh-site {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: none;
+  color: inherit;
+}
+.sh-site:hover,
+.sh-site[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.sh-site:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+/* What there is to know about a site, under the mark that starts its address. */
+.si {
+  display: grid;
+  gap: 12px;
+  padding: 0 8px 6px;
+}
+.ui-pop .si h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.si p {
+  margin: 0;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.si p.si-line {
+  margin-top: -6px;
+}
+.si strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+.si-may {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.si-may li,
+.si-kept {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.si-kept {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.si-kept p {
+  display: grid;
+  color: var(--ink);
+}
+.si-kept small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
 .sh-insecure {
   padding: 0 8px;
   font-size: var(--text-s);
@@ -327,10 +400,6 @@
   font-size: var(--text-s);
   font-weight: 500;
   white-space: nowrap;
-}
-.sh-local {
-  display: grid;
-  place-items: center;
 }
 .sh-suggest {
   position: fixed;

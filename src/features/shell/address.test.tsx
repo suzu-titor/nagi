@@ -11,6 +11,7 @@ import { AddressField } from "./AddressField";
 vi.mock("../../lib/ipc", () => ({ call: vi.fn(), on: vi.fn(async () => () => {}) }));
 
 const sent: string[] = [];
+const aside: string[] = [];
 
 function start(changes: Partial<Settings> = {}) {
   setSettings({ ...structuredClone(SETTINGS), ...changes });
@@ -20,7 +21,7 @@ function start(changes: Partial<Settings> = {}) {
       runtime={undefined}
       bookmarked={false}
       coming={false}
-      onSubmit={(text) => sent.push(text)}
+      onSubmit={(text, apart) => (apart ? aside : sent).push(text)}
       onSelectTab={() => {}}
       onToggleBookmark={() => {}}
     />
@@ -34,6 +35,7 @@ const type = (field: HTMLInputElement, value: string) =>
 
 beforeEach(() => {
   sent.length = 0;
+  aside.length = 0;
   vi.mocked(call).mockImplementation((async (command: string) =>
     command === "history_suggest"
       ? [{ id: "h", url: "https://ocean.example.org/tides", title: "Tide tables" }]
@@ -131,5 +133,42 @@ describe("safety warning state", () => {
     ));
     expect(screen.getByText("Unsafe")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Bookmark this page" })).toBeNull();
+  });
+});
+
+describe("what the field adds by itself", () => {
+  const add = async (field: HTMLInputElement, value: string) => {
+    type(field, value);
+    await vi.waitFor(() => expect(field.value).toBe("ocean.example.org"));
+  };
+
+  it("is the rest of a visited site, selected, and Enter goes there", async () => {
+    const field = start();
+    await add(field, "oce");
+    expect([field.selectionStart, field.selectionEnd]).toEqual([3, 17]);
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(sent).toEqual(["https://ocean.example.org"]);
+  });
+
+  it("is not put back after it was deleted", async () => {
+    const field = start();
+    await add(field, "oce");
+    fireEvent.input(field, { target: { value: "oce" }, inputType: "deleteContentBackward" });
+    await new Promise((done) => setTimeout(done));
+    expect(field.value).toBe("oce");
+  });
+
+  it("opens in a tab of its own with Alt and Enter", async () => {
+    const field = start();
+    await add(field, "oce");
+    fireEvent.keyDown(field, { key: "Enter", altKey: true });
+    expect([sent, aside]).toEqual([[], ["https://ocean.example.org"]]);
+  });
+
+  it("goes at once with what is pasted by Paste and go", () => {
+    const field = start();
+    field.dataset.go = "";
+    type(field, " example.net/a ");
+    expect(sent).toEqual(["example.net/a"]);
   });
 });

@@ -33,19 +33,24 @@ fn handle(raw: isize) -> HWND {
 pub fn raise() {
     CAPS.with_borrow(|caps| {
         for (raw, _) in caps.values().flatten() {
-            let _ = unsafe {
-                SetWindowPos(
-                    handle(*raw),
-                    Some(HWND_TOP),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                )
-            };
+            place(handle(*raw), HWND_TOP);
         }
     });
+}
+
+/// Moves a child window above or below the others beside it, where it stands.
+pub fn place(child: HWND, after: HWND) {
+    let _ = unsafe {
+        SetWindowPos(
+            child,
+            Some(after),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    };
 }
 
 /// The windows of one page's corners.

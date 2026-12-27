@@ -6,6 +6,7 @@ mod http;
 mod weather;
 
 pub use files::*;
+pub(crate) use files::{read, write};
 pub use weather::*;
 
 use crate::{error::Result, store::Store};

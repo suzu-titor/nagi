@@ -10,6 +10,7 @@ import { addAnApp, apps, openApp, setShown } from "../apps";
 import { openFind } from "../browser/find";
 import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { conversation, openThread } from "../conversation";
+import { newIncognito } from "../incognito/open";
 import {
   addPage,
   cards,
@@ -22,6 +23,7 @@ import {
 import { managerName, openManager } from "../passwords/manager";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
+import { newNote, openNote, openWall } from "../sticky";
 import { openAside } from "../windows/carry";
 import { modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
@@ -33,7 +35,18 @@ import { goToLayout } from "./navigate";
 import { keysOf, type ShortcutId } from "./shortcuts";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
-import { TOOLS } from "./tools";
+import {
+  frameOf,
+  reopenToolTab,
+  setGoToFileOpen,
+  setScriptsOpen,
+  setSearchFilesOpen,
+  TOOLS,
+  toggleDetailsCard,
+  toggleMaximizePanel,
+  toggleRightPanel,
+  toggleTerminalDrawer,
+} from "./tools";
 import {
   arrangement,
   closeTool,
@@ -66,6 +79,10 @@ const tabCommands: Source = (shell) =>
   }));
 
 const pageCommands: Source = (shell) => [
+  action("incognito", "New incognito window", () => newIncognito(), {
+    icon: "incognito",
+    keys: keysOf("incognito"),
+  }),
   action("new", "New tab", () => void shell.newTab(), { icon: "plus", keys: keysOf("newTab") }),
   action("reopen", "Reopen closed tab", shell.reopenTab, {
     icon: "reload",
@@ -138,12 +155,59 @@ const readingCommands: Source = (shell) => {
 /** Side panels in Browse and Research, tools in Build. */
 const surfaceCommands: Source = (shell) => {
   if (shell.building()) {
+    const f = frameOf();
     const open = session.buildTool;
     return [
+      action("go-to-file", "Go to file", () => setGoToFileOpen(true), {
+        icon: "file",
+        keys: keysOf("buildGoToFile"),
+      }),
+      action("search-project", "Search project contents", () => setSearchFilesOpen(true), {
+        icon: "search",
+        keys: keysOf("buildSearchFiles"),
+      }),
+      action(
+        "toggle-terminal",
+        f.terminalOpen ? "Hide terminal" : "Show terminal",
+        toggleTerminalDrawer,
+        { icon: "terminal", keys: keysOf("buildTerminal") },
+      ),
+      action(
+        "toggle-panel",
+        f.panelOpen ? "Hide right panel" : "Show right panel",
+        toggleRightPanel,
+        { icon: "panelRight", keys: keysOf("buildPanel") },
+      ),
+      action(
+        "toggle-maximize",
+        f.maximized ? "Restore right panel" : "Maximize right panel",
+        toggleMaximizePanel,
+        { icon: "maximize", keys: keysOf("buildMaximize") },
+      ),
+      action(
+        "toggle-details",
+        f.detailsOpen ? "Hide details card" : "Show details card",
+        toggleDetailsCard,
+        { icon: "panelDetails", keys: keysOf("buildDetails") },
+      ),
+      action("project-scripts", "Manage project scripts", () => setScriptsOpen(true), {
+        icon: "play",
+      }),
+      ...(f.closed.length > 0
+        ? [
+            action("reopen-tool-tab", "Reopen closed tool tab", () => void reopenToolTab(), {
+              icon: "reload",
+              keys: keysOf("buildReopenTab"),
+            }),
+          ]
+        : []),
       ...TOOLS.map((t) =>
-        action(t.value, `Open ${t.label}`, () => openTool(t.value as BuildTool), { icon: t.icon }),
+        action(t.value, `Open ${t.label}`, () => openTool(t.value as BuildTool), {
+          icon: t.icon,
+          keys: t.value === "changes" ? keysOf("buildDiff") : undefined,
+        }),
       ).filter((c) => c.id !== open),
-      ...(open ? [action("close-tool", "Close the tool", closeTool, { icon: "close" })] : []),
+      ...(open ? [action("close-tool", "Close right panel", closeTool, { icon: "close" })] : []),
     ];
   }
   return (
@@ -204,7 +268,8 @@ const notePageCommands: Source = () => {
           id: card.id,
           group: "Notebook pages",
           label: nameOf(card),
-          detail: books.get(card.notebookId),
+          // The sticky notes have a notebook that is not among the others.
+          detail: books.get(card.notebookId) ?? (books.size ? "Notes" : undefined),
           icon: "notebook" as const,
           run: () => {
             showNotebook({ notebookId: card.notebookId, noteId: card.id });
@@ -212,6 +277,12 @@ const notePageCommands: Source = () => {
         },
   );
 };
+
+const stickyCommands: Source = () => [
+  action("note", "Sticky note", () => void openNote(), { icon: "note", keys: keysOf("note") }),
+  action("new-note", "New sticky note", newNote, { icon: "plus" }),
+  ...(tabsOnly() ? [] : [action("notes", "All notes", () => openWall(), { icon: "note" })]),
+];
 
 const conversationCommands: Source = (shell) => [
   action("ask", "Ask Nagi", shell.askNagi, { icon: "agent", keys: keysOf("ask") }),
@@ -352,6 +423,7 @@ const forTabs: Source = (shell) => {
       : []),
     ...tabCommands(shell),
     ...pageCommands(shell),
+    ...stickyCommands(shell),
     ...bookmarkCommands(shell),
   ];
 };
@@ -364,6 +436,7 @@ export function shellCommands(shell: ShellController): Command[] {
     pageCommands,
     surfaceCommands,
     notebookCommands,
+    stickyCommands,
     conversationCommands,
     appCommands,
     ...(isMain() ? [railCommands] : []),

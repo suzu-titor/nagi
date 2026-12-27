@@ -18,11 +18,12 @@ part("modes", async ({ run, docs, ui, step }) => {
   const named = async (title) => (await list()).find((t) => t.title === title);
   const mark = (title, from) => ui.railRow(title).getByTitle(`From ${from}`);
   const heading = (title) => page().getByRole("heading", { name: title, exact: true });
-  const mode = () =>
-    page()
-      .getByRole("radiogroup", { name: "What this message does" })
-      .getByRole("radio", { checked: true })
-      .textContent();
+  /** Build's box says it when it only asks. */
+  const onlyAsks = () =>
+    ui
+      .composer()
+      .getByRole("button", { name: /^Only asks/ })
+      .waitFor();
   /** Shows the mode, and whether the conversation in it is the expected one. */
   const goes = async (name) => {
     await ui.layout(name).click();
@@ -53,14 +54,14 @@ part("modes", async ({ run, docs, ui, step }) => {
   await step("it is under All with the sign of Browse", async () => {
     await ui.railShow("All");
     await mark(ASKED, "Browse").waitFor();
-    assert.match(await ui.railSays(ASKED), /^From Browse, /);
+    assert.match(await ui.railSays(ASKED), /, From Browse, /);
     await run.shot("All with the sign of Browse");
   });
 
   await step("opened in Build it cannot build by itself", async () => {
     await ui.railRow(ASKED).click();
     await heading(ASKED).waitFor();
-    assert.equal((await mode()).trim(), "Ask");
+    await onlyAsks();
     const before = run.agent("run").length;
     await ui.box("Ask").fill("And at low water?");
     await ui.send().click();
@@ -72,9 +73,9 @@ part("modes", async ({ run, docs, ui, step }) => {
     await until(async () => (await named(ASKED)).state === "done", "the answer");
     // Choosing Build is for one message. After it the next one is a question again.
     await ui.say("Add a line to the harbour page.", "Build");
-    await button("Allow once").click({ timeout: 30_000 });
+    await ui.yes().click({ timeout: 30_000 });
     await until(async () => (await named(ASKED)).reviewOpen, "the proposed changes");
-    assert.equal((await mode()).trim(), "Ask");
+    await onlyAsks();
     await button("Discard changes").click();
     await until(() => run.workingCopies().length === 0, "the copy to go");
   });
@@ -115,7 +116,9 @@ part("modes", async ({ run, docs, ui, step }) => {
     await run.start();
     await ui.openProject(project.name);
     await heading(BUILT).waitFor();
-    await button("Show: Research").waitFor();
+    await page()
+      .getByRole("button", { name: /Show: Research$/ })
+      .waitFor();
     await ui.railRow(RESEARCHED).waitFor();
     await goes("Browse");
     await heading(ASKED).waitFor();

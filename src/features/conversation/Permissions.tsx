@@ -9,10 +9,10 @@ import { wants } from "./words";
  * Everything that waits for a yes or no, from this conversation and its
  * helpers. Stays above the message box so it cannot scroll out of sight.
  */
-export function Permissions() {
+export function Permissions(props: { helpersOnly?: boolean } = {}) {
   let root: HTMLElement | undefined;
   const sources = () => [
-    ...runs().map((run) => ({ run, helper: null as string | null })),
+    ...(props.helpersOnly ? [] : runs().map((run) => ({ run, helper: null as string | null }))),
     ...(conversation.open?.helpers ?? []).flatMap((h) =>
       h.runs.map((run) => ({ run, helper: h.thread.title as string | null })),
     ),
@@ -53,6 +53,7 @@ export function Permissions() {
                 }}
                 asker={asker(q)}
                 project={workspace()?.name}
+                place={from(q)?.run.build?.place}
                 answers={answers}
                 onAnswered={goOn}
               />

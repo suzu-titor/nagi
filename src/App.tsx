@@ -33,7 +33,9 @@ import {
 import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
 import { loadHandoffs } from "./features/handoff/state";
+import { News, tellNews } from "./features/news";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
+import { ManagerSheet } from "./features/passwords/ManagerSheet";
 import { showCitedInResearch } from "./features/research";
 import { freshStart, openSettings, SettingsLayers, startUp } from "./features/settings";
 import {
@@ -58,6 +60,7 @@ import {
   useWindowFrame,
 } from "./features/shell";
 import { prepareSky } from "./features/sky";
+import { unkeptNotes } from "./features/sticky";
 import { useAppearance } from "./features/themes/appearance";
 import { askedAgain, Welcome, welcoming } from "./features/welcome";
 import { useWindows } from "./features/windows/follow";
@@ -214,7 +217,7 @@ export default function App(props: {
     const home = await comeHome().catch(() => false);
     await Promise.allSettled([flushAll(), flushSession()]);
     // A window that is still there has something that it could not save.
-    const left = unsavedPages() + (home ? 0 : Math.max(1, extraWindows().length));
+    const left = unsavedPages() + unkeptNotes() + (home ? 0 : Math.max(1, extraWindows().length));
     if (left === 0) return quit();
     setUnsaved(left);
     await call("app_stay");
@@ -266,6 +269,11 @@ export default function App(props: {
         projectChanged();
         void refreshOpenFiles();
       }),
+      on("work:changed", ({ workspaceId }) => {
+        if (workspaceId !== workspace()?.id) return;
+        projectChanged();
+        void refreshOpenFiles();
+      }),
       on("app:closing", () => void saveAndQuit()),
     ];
     onCleanup(() => {
@@ -294,6 +302,7 @@ export default function App(props: {
     if (begin) await attempt("Couldn't free that tab", settleIn);
     if (!workspace()) await prepareSky();
     setReady(true);
+    if (!props.panes) void tellNews();
     // The window opens on this picture.
     onFirstPicture(() => void call("app_ready").catch(() => {}));
     requestAnimationFrame(() => {
@@ -321,6 +330,7 @@ export default function App(props: {
           <Shell panes={panes()} actions={actions} onSettings={() => openSettings()} />
         </Show>
         <SettingsLayers actions={actions} />
+        <News />
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
           <ResearchDialogs />
@@ -348,6 +358,7 @@ export default function App(props: {
       </Dialog>
       <CaptionButtons />
       <MenuHost />
+      <ManagerSheet />
       <ToastHost />
     </>
   );

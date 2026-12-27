@@ -15,10 +15,22 @@ export function windowHandlers(): Handlers {
     frame_end_page_fullscreen: () => null,
     frame_corners: () => null,
     frame_hole: () => null,
+    frame_under: () => false,
     frame_action: ({ action }) => {
       if (action === "maximize") {
         state.maximized = !state.maximized;
         say();
+      }
+      return null;
+    },
+    incognito_open: () => null,
+    incognito_start: () => ({ window: "win-1", open: [] }),
+    incognito_page: ({ id, action }) => {
+      const { kind, url } = action as { kind: string; url?: string };
+      if (kind === "navigate" && url) {
+        const title = new URL(url).pathname.slice(1).replaceAll("-", " ") || new URL(url).host;
+        const change = { url, title, back: true, loading: false };
+        setTimeout(() => void emit("incognito:page", { id, change }), 60);
       }
       return null;
     },

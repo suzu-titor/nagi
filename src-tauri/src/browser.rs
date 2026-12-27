@@ -1,10 +1,15 @@
+pub mod incognito;
+pub(crate) mod links;
 mod lookup;
 mod native;
+pub mod outside;
 pub mod pdf;
 mod read;
 mod sound;
 mod tabs;
 mod tools;
+pub mod trail;
+pub mod trust;
 use crate::{
     error::{AppError, Result},
     store::{now_ms, Store},
@@ -301,6 +306,8 @@ pub struct Runtime {
     can_go_forward: bool,
     live: bool,
     audible: bool,
+    /// Whether the page has put anything on its surface yet. Until then there is only blank.
+    drawn: bool,
     /// 1 is the size the site made it.
     zoom: f64,
     /// WebView2 shows these itself, and answers the keys for finding and zooming in them.
@@ -308,6 +315,8 @@ pub struct Runtime {
     pdf: bool,
     /// True when WebView2 is showing a safety warning (such as SmartScreen) instead of the site.
     warning: bool,
+    /// The person went on to it although its certificate could not be verified.
+    unverified: bool,
     error: Option<Value>,
     #[serde(skip)]
     workspace_id: String,
@@ -353,9 +362,11 @@ impl Runtime {
             can_go_forward: false,
             live: true,
             audible: false,
+            drawn: false,
             zoom: 1.0,
             pdf: false,
             warning: false,
+            unverified: false,
             error: None,
             workspace_id: t.workspace_id.clone(),
             preview: t.preview,
@@ -733,6 +744,7 @@ pub fn set_dark(app: &AppHandle, dark: bool) {
     if let Some(w) = find_live_pages_webview(app) {
         let _ = native::set_dark(&w, dark);
     }
+    incognito::set_dark(app, dark);
 }
 fn is_current(app: &AppHandle, id: &str, instance: u64) -> bool {
     app.state::<Browser>()
@@ -749,6 +761,7 @@ fn update_instance(app: &AppHandle, id: &str, instance: u64, f: impl FnOnce(&mut
         };
         let old = (page.url.clone(), page.title.clone());
         f(page);
+        page.unverified = trust::went_on(&page.url);
         if old.0 != page.url || old.1 != page.title {
             state.enqueue_write(
                 app,
@@ -818,6 +831,21 @@ fn complete_suspend(
 }
 fn view(app: &AppHandle, id: &str) -> Result<Webview> {
     app.get_webview(&format!("tab-{id}")).ok_or_else(missing)
+}
+/// What a script finds in a tab's page, when that page is really this site's. It runs in a world
+/// of its own that the page cannot reach. Nothing while the page loads or another is open.
+pub(crate) fn look(app: &AppHandle, id: &str, host: &str, script: &str) -> Result<Vec<String>> {
+    let w = view(app, id)?;
+    let here = w.url()?;
+    if here.scheme() != "https" || here.host_str() != Some(host) {
+        return Ok(Vec::new());
+    }
+    let wait = Duration::from_secs(2);
+    let found = native::eval_isolated(&w, script, wait, 1_000, 64 * 1024);
+    Ok(found
+        .ok()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
 }
 fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     crate::site::cancel_prompts_for_tab(app, id);
@@ -1242,6 +1270,8 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
             .insert(t.id.clone(), Runtime::new(t, instance));
         native::install(&w, app.clone(), t.id.clone(), instance)?;
         native::prepare_sound(&w, t, instance)?;
+        #[cfg(windows)]
+        crate::shield::webview::prepare(&w, app, &t.id, url.as_str());
         w.navigate(url)?;
         Ok(())
     })();
@@ -1260,7 +1290,15 @@ fn arrives(app: &AppHandle, id: &str, page: &Webview, window: &Window) -> bool {
         || (hide(app, id).is_ok() && crate::apps::move_to(app, page, window).is_ok())
 }
 #[tauri::command(async)]
-pub fn browser_show(app: AppHandle, window: Window, id: String, bounds: Bounds) -> Result<()> {
+pub fn browser_show(
+    app: AppHandle,
+    window: Window,
+    id: String,
+    bounds: Bounds,
+    // Under the interface, which brings it up once it has drawn.
+    under: Option<bool>,
+) -> Result<bool> {
+    let under = under.unwrap_or(false);
     let rect = bounds.rect()?;
     let b = app.state::<Browser>();
     let gate = b.gate();
@@ -1305,8 +1343,12 @@ pub fn browser_show(app: AppHandle, window: Window, id: String, bounds: Bounds) 
     let shown = native::action(&w, native::Action::Resume)
         .and_then(|()| Ok(w.set_bounds(rect)?))
         .and_then(|()| {
-            // Before the page, which would otherwise be square for a moment.
-            crate::frame::fit_corners(&app, &id);
+            if under {
+                crate::frame::frame_under(app.clone(), id.clone(), true);
+            } else {
+                // Before the page, which would otherwise be square for a moment.
+                crate::frame::fit_corners(&app, &id);
+            }
             Ok(w.show()?)
         });
     if let Err(e) = shown {
@@ -1326,6 +1368,7 @@ pub fn browser_show(app: AppHandle, window: Window, id: String, bounds: Bounds) 
     // Another page of its site may have been given another size meanwhile.
     tools::fit_zoom(&app, &id);
     let snapshot = b.pages().get(&id).cloned();
+    let drawn = snapshot.as_ref().is_some_and(|page| page.drawn);
     if let Some(snapshot) = snapshot {
         tell_about(&app, &id, "browser:tab", snapshot);
     }
@@ -1333,6 +1376,25 @@ pub fn browser_show(app: AppHandle, window: Window, id: String, bounds: Bounds) 
         "UPDATE tabs SET last_active_at=? WHERE id=?",
         rusqlite::params![now_ms(), id],
     )?;
+    Ok(drawn)
+}
+/// Loads a tab's page without showing it, laid out for the place the page `beside` has.
+#[tauri::command(async)]
+pub fn browser_prepare(app: AppHandle, window: Window, id: String, beside: String) -> Result<()> {
+    let b = app.state::<Browser>();
+    let gate = b.gate();
+    if b.is_closing(&id) || b.pages().contains_key(&id) {
+        return Ok(());
+    }
+    let t = tab(&app.state::<Store>(), &id)?;
+    if gate.of(window.label()) != Some(&t.workspace_id) {
+        return Err(missing());
+    }
+    let w = create(&app, &t)?;
+    if let Ok(place) = view(&app, &beside).and_then(|page| Ok(page.bounds()?)) {
+        let _ = w.set_bounds(place);
+    }
+    tools::fit_zoom(&app, &id);
     Ok(())
 }
 #[tauri::command(async)]
@@ -1410,6 +1472,11 @@ pub fn browser_focus_ui(webview: Webview) -> Result<()> {
 #[tauri::command(async)]
 pub fn browser_snapshot(app: AppHandle, id: String) -> Result<Option<String>> {
     native::snapshot(&view(&app, &id)?)
+}
+/// A smaller picture, to stand in for a page that is not there yet when its tab is chosen.
+#[tauri::command(async)]
+pub fn browser_keepsake(app: AppHandle, id: String) -> Result<Option<String>> {
+    native::keepsake(&view(&app, &id)?)
 }
 /// As much as a page of a notebook quotes.
 const MAX_PASSAGE_CHARS: usize = 20_000;
@@ -1526,6 +1593,7 @@ pub fn start(app: AppHandle) {
                             b.flush();
                             let _ = destroy(&app, &id);
                             snapshot.live = false;
+                            snapshot.drawn = false;
                             tell_about(&app, &id, "browser:tab", snapshot);
                         }
                     }

@@ -3,8 +3,8 @@ import type { AgentRun } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { Icon, IconButton, showToast } from "../../ui";
 import { Glyph } from "./Helpers";
+import { isStep, stepLine } from "./rows";
 import { conversation, runs } from "./state";
-import { stepWords } from "./steps";
 import { isActive } from "./turn";
 import { STATE } from "./words";
 
@@ -21,10 +21,10 @@ const clock = (ms: number) => {
 /** The last thing it did, such as the file it changed. */
 function doing(run: AgentRun): string {
   if (run.state !== "running") return STATE[run.state];
-  const last = run.transcript.findLast((i) => i.kind === "tool");
-  if (last?.kind !== "tool") return STATE.running;
-  const { verb, detail } = stepWords(last, true);
-  return detail ? `${verb} ${detail}` : verb;
+  const last = run.transcript.findLast(isStep);
+  if (!last) return STATE.running;
+  const { verb, detail } = stepLine(last, true);
+  return detail ? (verb ? `${verb} ${detail}` : detail) : verb;
 }
 
 /**

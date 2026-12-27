@@ -13,6 +13,7 @@ export {
 } from "./attachments";
 export type { ConversationProps } from "./Conversation";
 export { briefFrom, sourceId, toNote } from "./citations";
+export { composerKey } from "./composer-keys";
 export { ProviderMark } from "./ProviderMark";
 export { onPages } from "./page";
 export {

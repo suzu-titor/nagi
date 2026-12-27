@@ -43,7 +43,8 @@ export function Results(props: {
   const shown = createMemo(() =>
     (props.found?.pages ?? []).flatMap((page) => {
       const book = props.books.find((b) => b.id === page.notebookId);
-      return book ? [{ page, book }] : [];
+      // Every notebook is known here but the one of the sticky notes.
+      return [{ page, book }];
     }),
   );
   const summary = () => {
@@ -85,8 +86,14 @@ export function Results(props: {
                   <Marked line={matchingLine(page.body, props.found?.query ?? "")} />
                 </span>
                 <span class="lib-from">
-                  <MiniCover notebook={book} width={16} />
-                  <span>{nameOf(book)}</span>
+                  <Show when={book} fallback={<span>Notes</span>}>
+                    {(b) => (
+                      <>
+                        <MiniCover notebook={b()} width={16} />
+                        <span>{nameOf(b())}</span>
+                      </>
+                    )}
+                  </Show>
                 </span>
               </button>
             </li>

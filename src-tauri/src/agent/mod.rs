@@ -1,20 +1,29 @@
 //! Runs coding and reading agents the person already has installed and signed in to.
 //!
-//! Build runs edit a disposable Git worktree, never the open project. Ask runs
+//! Build runs work in a trusted folder or a reviewable copy. Ask runs
 //! execute with every tool turned off inside a fresh empty folder. Nagi holds
 //! no provider credentials and never re-runs anything after a restart.
+mod acp;
 pub mod approval;
 pub mod ask;
+mod codex;
 pub mod delegate;
 pub mod grok;
+pub mod history;
+pub mod place;
 pub(crate) mod process;
 pub mod protocol;
+pub mod queue;
+pub mod quick;
 pub mod rail;
 mod recover;
 pub(crate) mod review;
 mod runs;
 pub mod schedule;
+mod sending;
+pub mod session;
 pub mod threads;
+mod timeline;
 
 use crate::{
     error::{AppError, Result},
@@ -36,7 +45,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{mpsc, Mutex},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, State};
@@ -47,7 +56,8 @@ use threads::{
 
 pub(crate) const MAX_PROMPT: usize = 1024 * 1024;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
-const MAX_PROBE_OUTPUT: u64 = 64 * 1024;
+/// Codex describes its models at length.
+const MAX_PROBE_OUTPUT: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 enum ProbeError {
@@ -91,7 +101,7 @@ fn find_program(name: &str, path: Option<OsString>) -> Option<PathBuf> {
 }
 
 fn locate(provider: Provider) -> Option<PathBuf> {
-    find_program(provider.id(), std::env::var_os("PATH"))
+    find_program(provider.program(), std::env::var_os("PATH"))
 }
 
 /// A quiet child process that does not believe it is nested in another agent
@@ -132,7 +142,8 @@ pub(crate) fn claude_build_args(
         // sandbox. Commands still go through the approval tool below.
         "--restricted",
         "--strict-mcp-config",
-        "--no-session-persistence",
+        "--input-format",
+        "stream-json",
         "--permission-mode",
         // In each case what is not let through here asks the bridge, and Nagi decides there
         // what waits for the person. So that can change while the build works.
@@ -177,16 +188,30 @@ pub(crate) fn claude_build_args(
     args
 }
 
-const CODEX_ARGS: &[&str] = &[
-    "exec",
-    "--json",
-    "--sandbox",
-    "workspace-write",
-    "--ephemeral",
-    "--ignore-user-config",
-    "--ignore-rules",
-    "-",
-];
+/// Codex in Nagi's own copy, kept in by its sandbox.
+fn codex_args(message: &Message, pictures: &[&crate::uploads::Kept]) -> Vec<OsString> {
+    let mut args: Vec<OsString> = [
+        "exec",
+        "--json",
+        "--sandbox",
+        "workspace-write",
+        "--ephemeral",
+        "--ignore-user-config",
+        "--ignore-rules",
+    ]
+    .map(Into::into)
+    .into();
+    for (flag, value) in [("--model", &message.model), ("--effort", &message.effort)] {
+        if let Some(value) = value {
+            args.extend([flag.into(), value.into()]);
+        }
+    }
+    for picture in pictures {
+        args.extend(["--image".into(), crate::files::plain(&picture.path).into()]);
+    }
+    args.push("-".into());
+    args
+}
 
 /// Passes everything that happens to runs on to the interface.
 pub fn tell_interface(app: AppHandle) -> impl Fn(Out) + Send + 'static {
@@ -207,18 +232,18 @@ pub fn tell_interface(app: AppHandle) -> impl Fn(Out) + Send + 'static {
 
 /// The first line a program prints about its version.
 fn probe_version(program: &Path, timeout: Duration) -> std::result::Result<String, ProbeError> {
-    let said = probe(program, "--version", timeout)?;
+    let said = probe(program, &["--version"], timeout)?;
     let first = said.lines().find(|line| !line.trim().is_empty());
     Ok(first.unwrap_or_default().trim().to_string())
 }
 
 fn probe(
     program: &Path,
-    about: &str,
+    about: &[&str],
     timeout: Duration,
 ) -> std::result::Result<String, ProbeError> {
     let mut child = quiet(program)
-        .arg(about)
+        .args(about)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -279,13 +304,16 @@ fn probe(
 #[tauri::command(async)]
 pub fn agent_providers() -> Vec<ProviderInfo> {
     let check = |p: Provider| {
-        let info = |version, reason: Option<String>| {
-            let (reading_reason, models) = match p {
-                Provider::Claude => (reason.clone(), ask::claude_models()),
-                Provider::Codex => (Some(ask::CODEX_READING_REASON.into()), Vec::new()),
-                // Its own list, so that only models of this account are offered.
-                Provider::Grok if reason.is_none() => (None, grok_models()),
-                Provider::Grok => (reason.clone(), Vec::new()),
+        let info = |version: Option<String>, reason: Option<String>| {
+            let models = match (locate(p), &version) {
+                (Some(program), Some(version)) => models_of(p, &program, version),
+                _ if p == Provider::Claude => ask::claude_models(),
+                _ => Vec::new(),
+            };
+            let reading_reason = match p {
+                Provider::Claude | Provider::Grok => reason.clone(),
+                Provider::Codex => Some(ask::CODEX_READING_REASON.into()),
+                Provider::Gemini => Some(ask::GEMINI_READING_REASON.into()),
             };
             ProviderInfo {
                 id: p.id(),
@@ -295,7 +323,7 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
                 reason,
                 reading_reason,
                 helpers_reason: delegate::no_helpers(p),
-                asks_edits: p != Provider::Codex,
+                asks_edits: true,
                 efforts: ask::efforts(p, None),
                 models,
             }
@@ -325,11 +353,42 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
     found
 }
 
-fn grok_models() -> Vec<ModelInfo> {
-    locate(Provider::Grok)
-        .and_then(|program| probe(&program, "models", PROBE_TIMEOUT).ok())
-        .map(|said| ask::grok_models(&said))
-        .unwrap_or_default()
+/// The models a provider's own program lists. That can take it seconds, so a list is read once
+/// for each version. One that could not be read is asked for again the next time.
+fn models_of(provider: Provider, program: &Path, version: &str) -> Vec<ModelInfo> {
+    static KNOWN: Mutex<Vec<(String, Vec<ModelInfo>)>> = Mutex::new(Vec::new());
+    let key = format!("{} {version}", provider.id());
+    let known = |all: &[(String, Vec<ModelInfo>)]| {
+        let found = all.iter().find(|(k, _)| *k == key)?;
+        Some(found.1.clone())
+    };
+    if let Some(found) = known(&KNOWN.lock().unwrap()) {
+        return found;
+    }
+    let ask = |about: &[&str], read: fn(&str) -> Vec<ModelInfo>| {
+        let said = probe(program, about, PROBE_TIMEOUT).unwrap_or_default();
+        read(&said)
+    };
+    let found = match provider {
+        Provider::Claude => return ask::claude_models(),
+        Provider::Grok => ask(&["models"], ask::grok_models),
+        Provider::Gemini => ask(&["models"], ask::gemini_models),
+        Provider::Codex => std::thread::scope(|s| {
+            // The list for this account, or else the one that came with the program.
+            let own = s.spawn(|| ask(&["debug", "models"], ask::codex_models));
+            let bundled = ask(&["debug", "models", "--bundled"], ask::codex_models);
+            let own = own.join().unwrap_or_default();
+            if own.is_empty() {
+                bundled
+            } else {
+                own
+            }
+        }),
+    };
+    if !found.is_empty() {
+        KNOWN.lock().unwrap().push((key, found.clone()));
+    }
+    found
 }
 
 /// Listed so that nobody wonders where it is. Nagi never starts it.
@@ -479,6 +538,7 @@ pub fn thread_delete(
     thread_id: String,
 ) -> Result<()> {
     let was = threads::delete_thread(&store, &agents, &thread_id)?;
+    agents.pool().forget(&thread_id);
     tell_changed(
         &agents,
         &was.workspace_id,
@@ -497,6 +557,7 @@ pub fn thread_move(
 ) -> Result<Thread> {
     let (before, moved) = threads::move_thread(&store, &agents, &thread_id, &workspace_id)?;
     if before != moved.workspace_id {
+        agents.pool().forget(&thread_id);
         agents.changed(&before, &moved.id);
     }
     agents.changed(&moved.workspace_id, &moved.id);
@@ -549,11 +610,13 @@ pub fn ask_start(
         AskRequest {
             place: place_of(thread),
             message: Message {
+                waiting: None,
                 model,
                 effort,
                 text,
                 prompt,
                 context,
+                current: None,
                 earlier,
             },
             provider,
@@ -577,6 +640,7 @@ pub fn agent_start(
     prompt: String,
     context: Vec<ContextAttachment>,
     earlier: Vec<String>,
+    current: Option<String>,
     continue_run_id: Option<String>,
     helpers: bool,
     helpers_at_once: Option<usize>,
@@ -598,11 +662,13 @@ pub fn agent_start(
             permission,
             place: place_of(thread),
             message: Message {
+                waiting: None,
                 model,
                 effort,
                 text,
                 prompt,
                 context,
+                current,
                 earlier,
             },
             provider,

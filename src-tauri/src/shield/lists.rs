@@ -1,9 +1,10 @@
 //! Filter lists: a small MIT list that ships with Nagi, and fuller lists fetched
-//! at run time from their official addresses. GPL lists are never stored in the
+//! at run time from their official addresses. uBlock's are its published copies, where the
+//! parts that its sources only point to are already in place. GPL lists are never stored in the
 //! repository or the program.
 use super::{
-    engine::{looks_like_list, ListInfo},
-    http,
+    engine::{looks_like_list, List, ListInfo},
+    helpers, http,
 };
 use crate::{
     error::{AppError, Result},
@@ -47,31 +48,31 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         id: "ublock-filters",
         title: "uBlock filters",
-        url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+        url: "https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
         licence: "GPL-3.0",
     },
     CatalogEntry {
         id: "ublock-privacy",
         title: "uBlock filters – Privacy",
-        url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt",
+        url: "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
         licence: "GPL-3.0",
     },
     CatalogEntry {
         id: "ublock-badware",
         title: "uBlock filters – Badware risks",
-        url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt",
+        url: "https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
         licence: "GPL-3.0",
     },
     CatalogEntry {
         id: "ublock-unbreak",
         title: "uBlock filters – Unbreak",
-        url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt",
+        url: "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt",
         licence: "GPL-3.0",
     },
     CatalogEntry {
         id: "ublock-quick-fixes",
         title: "uBlock filters – Quick fixes",
-        url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
+        url: "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt",
         licence: "GPL-3.0",
     },
     CatalogEntry {
@@ -82,10 +83,252 @@ pub const CATALOG: &[CatalogEntry] = &[
     },
 ];
 
+/// Lists for sites in one language, fetched only when that language is on the person's list
+/// in Windows. They are the ones Adblock Plus gives out for each language.
+const REGIONAL: &[(&[&str], CatalogEntry)] = &[
+    (
+        &["de"],
+        CatalogEntry {
+            id: "region-germany",
+            title: "EasyList Germany",
+            url: "https://easylist-downloads.adblockplus.org/easylistgermany.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["fr"],
+        CatalogEntry {
+            id: "region-france",
+            title: "Liste FR",
+            url: "https://easylist-downloads.adblockplus.org/liste_fr.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["es"],
+        CatalogEntry {
+            id: "region-spanish",
+            title: "EasyList Spanish",
+            url: "https://easylist-downloads.adblockplus.org/easylistspanish.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["it"],
+        CatalogEntry {
+            id: "region-italy",
+            title: "EasyList Italy",
+            url: "https://easylist-downloads.adblockplus.org/easylistitaly.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["nl"],
+        CatalogEntry {
+            id: "region-dutch",
+            title: "EasyList Dutch",
+            url: "https://easylist-downloads.adblockplus.org/easylistdutch.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["zh"],
+        CatalogEntry {
+            id: "region-china",
+            title: "EasyList China",
+            url: "https://easylist-downloads.adblockplus.org/easylistchina.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["pl"],
+        CatalogEntry {
+            id: "region-polish",
+            title: "EasyList Polish",
+            url: "https://easylist-downloads.adblockplus.org/easylistpolish.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["pt"],
+        CatalogEntry {
+            id: "region-portuguese",
+            title: "EasyList Portuguese",
+            url: "https://easylist-downloads.adblockplus.org/easylistportuguese.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["ru", "uk", "be", "kk", "uz"],
+        CatalogEntry {
+            id: "region-russian",
+            title: "RU AdList",
+            url: "https://easylist-downloads.adblockplus.org/ruadlist.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["ko"],
+        CatalogEntry {
+            id: "region-korean",
+            title: "KoreanList",
+            url: "https://easylist-downloads.adblockplus.org/koreanlist.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["ar"],
+        CatalogEntry {
+            id: "region-arabic",
+            title: "Liste AR",
+            url: "https://easylist-downloads.adblockplus.org/liste_ar.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["he"],
+        CatalogEntry {
+            id: "region-hebrew",
+            title: "EasyList Hebrew",
+            url: "https://easylist-downloads.adblockplus.org/israellist.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["bg"],
+        CatalogEntry {
+            id: "region-bulgarian",
+            title: "Bulgarian list",
+            url: "https://easylist-downloads.adblockplus.org/bulgarian_list.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["cs", "sk"],
+        CatalogEntry {
+            id: "region-czech",
+            title: "EasyList Czech and Slovak",
+            url: "https://easylist-downloads.adblockplus.org/easylistczechslovak.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["lt"],
+        CatalogEntry {
+            id: "region-lithuanian",
+            title: "EasyList Lithuania",
+            url: "https://easylist-downloads.adblockplus.org/easylistlithuania.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["lv"],
+        CatalogEntry {
+            id: "region-latvian",
+            title: "Latvian List",
+            url: "https://easylist-downloads.adblockplus.org/latvianlist.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &[
+            "hi", "bn", "ta", "te", "mr", "gu", "kn", "ml", "pa", "ur", "ne", "si", "as", "or",
+        ],
+        CatalogEntry {
+            id: "region-indian",
+            title: "IndianList",
+            url: "https://easylist-downloads.adblockplus.org/indianlist.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["id", "ms"],
+        CatalogEntry {
+            id: "region-indonesian",
+            title: "ABPindo",
+            url: "https://easylist-downloads.adblockplus.org/abpindo.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+    (
+        &["vi"],
+        CatalogEntry {
+            id: "region-vietnamese",
+            title: "ABPVN List",
+            url: "https://easylist-downloads.adblockplus.org/abpvn.txt",
+            licence: "Open licence, named in the list",
+        },
+    ),
+];
+
+/// The lists for these languages: everybody's first, then one for each language that has one.
+pub fn catalog_for(languages: &[String]) -> Vec<CatalogEntry> {
+    let spoken = |codes: &[&str]| {
+        languages.iter().any(|tag| {
+            let code = tag.split(['-', '_']).next().unwrap_or_default();
+            codes.iter().any(|c| c.eq_ignore_ascii_case(code))
+        })
+    };
+    CATALOG
+        .iter()
+        .copied()
+        .chain(
+            REGIONAL
+                .iter()
+                .filter(|(codes, _)| spoken(codes))
+                .map(|(_, entry)| *entry),
+        )
+        .collect()
+}
+
+fn catalog() -> Vec<CatalogEntry> {
+    catalog_for(&languages())
+}
+
+/// The languages somebody reads, as they told Windows: also the ones it is not shown in.
+#[cfg(windows)]
+fn languages() -> Vec<String> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_MULTI_SZ};
+    use windows_core::w;
+    let mut text = [0u16; 2048];
+    let mut size = size_of_val(&text) as u32;
+    let got = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Control Panel\\International\\User Profile"),
+            w!("Languages"),
+            RRF_RT_REG_MULTI_SZ,
+            None,
+            Some(text.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    if got.is_err() {
+        return Vec::new();
+    }
+    String::from_utf16_lossy(&text[..size as usize / 2])
+        .split('\0')
+        .filter(|name| !name.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn languages() -> Vec<String> {
+    ["LANGUAGE", "LC_ALL", "LANG"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .flat_map(|value| value.split(':').map(String::from).collect::<Vec<_>>())
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct SavedMeta {
     fetched_at: i64,
     bytes: usize,
+    /// Where it came from. A list that has moved is fetched again.
+    #[serde(default)]
+    url: String,
 }
 
 pub fn shield_dir(data: &Path) -> PathBuf {
@@ -97,7 +340,7 @@ pub fn lists_dir(data: &Path) -> PathBuf {
 }
 
 pub fn engine_path(data: &Path) -> PathBuf {
-    shield_dir(data).join("engine.bin")
+    shield_dir(data).join("engine-2.bin")
 }
 
 pub fn custom_path(data: &Path) -> PathBuf {
@@ -145,7 +388,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 /// Reads cached lists that still look like filter lists. Damaged files are skipped.
 pub fn load_cached(data: &Path) -> Vec<(CatalogEntry, String, SavedMetaPublic)> {
     let mut out = Vec::new();
-    for entry in CATALOG {
+    for entry in catalog() {
         let Some(text) = read_capped(&text_path(data, entry.id)) else {
             continue;
         };
@@ -157,9 +400,10 @@ pub fn load_cached(data: &Path) -> Vec<(CatalogEntry, String, SavedMetaPublic)> 
             .unwrap_or(SavedMeta {
                 fetched_at: 0,
                 bytes: text.len(),
+                url: String::new(),
             });
         out.push((
-            *entry,
+            entry,
             text,
             SavedMetaPublic {
                 fetched_at: meta.fetched_at,
@@ -199,7 +443,7 @@ pub fn info(data: &Path) -> Vec<ListInfo> {
         shipped: true,
     }];
     let cached = load_cached(data);
-    for entry in CATALOG {
+    for entry in catalog() {
         let found = cached.iter().find(|(e, _, _)| e.id == entry.id);
         rows.push(ListInfo {
             id: entry.id.into(),
@@ -211,17 +455,36 @@ pub fn info(data: &Path) -> Vec<ListInfo> {
             shipped: false,
         });
     }
+    let kept = fs::metadata(helpers::path(data)).ok();
+    rows.push(ListInfo {
+        id: "ublock-helpers".into(),
+        title: format!("uBlock Origin’s helper scripts {}", helpers::VERSION),
+        source: helpers::URL.into(),
+        licence: "GPL-3.0".into(),
+        fetched_at: kept
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|d| i64::try_from(d.as_millis()).ok()),
+        bytes: kept.map_or(0, |m| usize::try_from(m.len()).unwrap_or(0)),
+        shipped: false,
+    });
     rows
 }
 
-fn stale(data: &Path, id: &str) -> bool {
+fn saved_from(data: &Path, id: &str) -> Option<String> {
+    let raw = read_capped(&meta_path(data, id))?;
+    Some(serde_json::from_str::<SavedMeta>(&raw).ok()?.url)
+}
+
+fn stale(data: &Path, id: &str, url: &str) -> bool {
     let Some(raw) = read_capped(&meta_path(data, id)) else {
         return true;
     };
     let Ok(meta) = serde_json::from_str::<SavedMeta>(&raw) else {
         return true;
     };
-    now_ms().saturating_sub(meta.fetched_at) > UPDATE_AFTER_MS
+    meta.url != url || now_ms().saturating_sub(meta.fetched_at) > UPDATE_AFTER_MS
 }
 
 /// Writes a fetched list only if it looks whole. A cut-off or HTML page is refused.
@@ -252,12 +515,13 @@ pub fn accept_download_against(bytes: &[u8], previous: Option<&str>) -> Result<S
     Ok(text)
 }
 
-pub fn store_list(data: &Path, id: &str, text: &str) -> Result<()> {
+pub fn store_list(data: &Path, id: &str, url: &str, text: &str) -> Result<()> {
     fs::create_dir_all(lists_dir(data))?;
     write_atomic(&text_path(data, id), text.as_bytes())?;
     let meta = SavedMeta {
         fetched_at: now_ms(),
         bytes: text.len(),
+        url: url.to_owned(),
     };
     write_atomic(
         &meta_path(data, id),
@@ -274,15 +538,22 @@ pub fn update(data: &Path, force: bool, wanted: impl Fn() -> bool) -> Result<usi
     }
     let mut fetched = 0usize;
     let mut last_error = None;
-    for entry in CATALOG {
+    for entry in catalog() {
         if !wanted() {
             break;
         }
-        if !force && !stale(data, entry.id) && text_path(data, entry.id).exists() {
+        if !force && !stale(data, entry.id, entry.url) && text_path(data, entry.id).exists() {
             continue;
         }
-        let previous = read_capped(&text_path(data, entry.id));
-        match http::get_url(entry.url).and_then(|bytes| {
+        // A copy from somewhere else says nothing about how long this one should be.
+        let previous = read_capped(&text_path(data, entry.id))
+            .filter(|_| saved_from(data, entry.id).as_deref() == Some(entry.url));
+        match http::get_url(entry.url).and_then(|mut bytes| {
+            // These end without a line break. That they are whole is known from the length
+            // their server gives, which `http` has compared.
+            if entry.id.starts_with("region-") && bytes.last() != Some(&b'\n') {
+                bytes.push(b'\n');
+            }
             if previous.is_some() {
                 accept_download_against(&bytes, previous.as_deref())
             } else {
@@ -290,9 +561,16 @@ pub fn update(data: &Path, force: bool, wanted: impl Fn() -> bool) -> Result<usi
             }
         }) {
             Ok(text) => {
-                store_list(data, entry.id, &text)?;
+                store_list(data, entry.id, entry.url, &text)?;
                 fetched += 1;
             }
+            Err(e) => last_error = Some(e),
+        }
+    }
+    if wanted() {
+        match helpers::fetch(data) {
+            Ok(true) => fetched += 1,
+            Ok(false) => {}
             Err(e) => last_error = Some(e),
         }
     }
@@ -304,11 +582,17 @@ pub fn update(data: &Path, force: bool, wanted: impl Fn() -> bool) -> Result<usi
     Ok(fetched)
 }
 
-pub fn texts_for_engine(data: &Path) -> Vec<String> {
-    let mut lists: Vec<String> = load_cached(data).into_iter().map(|(_, t, _)| t).collect();
+pub fn texts_for_engine(data: &Path) -> Vec<List> {
+    let mut lists: Vec<List> = load_cached(data)
+        .into_iter()
+        .map(|(entry, text, _)| List {
+            text,
+            trusted: entry.id.starts_with("ublock-"),
+        })
+        .collect();
     let custom = load_custom(data);
     if looks_like_list(&custom) {
-        lists.push(custom);
+        lists.push(custom.into());
     }
     lists
 }

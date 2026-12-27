@@ -1,7 +1,12 @@
 //! WebView2 request blocking. The handler runs on the page thread and must not wait.
 use super::{engine::request_type_from_context, tally, Decision, Shield};
-use std::{cell::RefCell, collections::HashMap, time::Duration};
-use tauri::{AppHandle, Manager};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    sync::mpsc,
+    time::Duration,
+};
+use tauri::{AppHandle, Manager, Webview};
 use webview2_com::{
     take_pwstr, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
     Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler,
@@ -62,7 +67,28 @@ pub unsafe fn attach(core: &ICoreWebView2, app: AppHandle, id: String) -> window
             if let Some(shield) = handle.try_state::<Shield>() {
                 shield.note_page(&tab, &url);
             }
-            inject(&handle, &tab, &sender, &url);
+            let ready = SCRIPTS.with(|m| {
+                let mut map = m.borrow_mut();
+                let first = map.get_mut(&tab).and_then(|slot| slot.first.take());
+                first.is_some_and(|first| same_page(&first, &url))
+            });
+            if !ready {
+                inject(&handle, &tab, &sender, &url, None);
+            }
+            Ok(())
+        })),
+        &mut 0,
+    )?;
+    let handle = app.clone();
+    let tab = id.clone();
+    core.add_FrameNavigationStarting(
+        &NavigationStartingEventHandler::create(Box::new(move |sender, args| {
+            let (Some(sender), Some(args)) = (sender, args) else {
+                return Ok(());
+            };
+            let mut uri = PWSTR::null();
+            args.Uri(&mut uri)?;
+            inject_frame(&handle, &tab, &sender, &take_pwstr(uri));
             Ok(())
         })),
         &mut 0,
@@ -97,9 +123,14 @@ struct PendingNav {
     navigation_id: u64,
 }
 
+#[derive(Default)]
 struct ScriptSlot {
-    id: Option<String>,
+    ids: Vec<String>,
     generation: u64,
+    /// The sites of the frames that have theirs already.
+    frames: HashSet<String>,
+    /// The page a new view is about to open, when its scripts are in place already.
+    first: Option<String>,
 }
 
 thread_local! {
@@ -107,54 +138,133 @@ thread_local! {
     static PENDING: RefCell<HashMap<String, PendingNav>> = RefCell::new(HashMap::new());
 }
 
-unsafe fn inject(app: &AppHandle, id: &str, core: &ICoreWebView2, url: &str) {
+pub(crate) fn forget_private(id: &str) {
+    PENDING.with(|m| m.borrow_mut().remove(id));
+    SCRIPTS.with(|m| m.borrow_mut().remove(id));
+}
+
+/// Whether Mist works on the page at this address.
+fn works_on(shield: &Shield, url: &str) -> bool {
+    shield.on()
+        && crate::site::normalize_origin(url).map_or(true, |origin| {
+            origin.is_empty() || shield.site_blocked(&origin)
+        })
+}
+
+/// Puts the scripts for the first page of a new view in place and waits until they are. While a
+/// view is that young, scripts given to it as the page starts to load come too late for it.
+pub fn prepare(w: &Webview, app: &AppHandle, id: &str, url: &str) {
+    let (done, all_done) = mpsc::channel();
+    let (app, id, url) = (app.clone(), id.to_owned(), url.to_owned());
+    let asked = w.with_webview(move |platform| unsafe {
+        if let Ok(core) = platform.controller().CoreWebView2() {
+            inject(&app, &id, &core, &url, Some(done));
+            SCRIPTS.with(|m| m.borrow_mut().entry(id).or_default().first = Some(url));
+        }
+    });
+    if asked.is_ok() {
+        // Nobody sends anything: it ends when the last script has let go of its end. A page
+        // that would have to wait longer opens without them.
+        let _ = all_done.recv_timeout(Duration::from_millis(800));
+    }
+}
+
+unsafe fn inject(
+    app: &AppHandle,
+    id: &str,
+    core: &ICoreWebView2,
+    url: &str,
+    done: Option<mpsc::Sender<()>>,
+) {
     let Some(shield) = app.try_state::<Shield>() else {
+        return;
+    };
+    let (generation, old) = SCRIPTS.with(|m| {
+        let mut map = m.borrow_mut();
+        let slot = map.entry(id.to_owned()).or_default();
+        slot.generation = slot.generation.saturating_add(1);
+        slot.frames.clear();
+        (slot.generation, std::mem::take(&mut slot.ids))
+    });
+    for old in old {
+        let _ = core.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old));
+    }
+    if works_on(&shield, url) {
+        for script in shield.engine().page_scripts(url) {
+            add_script(core, id, generation, script, done.clone());
+        }
+    }
+}
+
+/// A frame of another site, such as a video in an article, has rules of its own.
+unsafe fn inject_frame(app: &AppHandle, id: &str, core: &ICoreWebView2, url: &str) {
+    let Some(shield) = app.try_state::<Shield>() else {
+        return;
+    };
+    let page = shield.page_url(id);
+    if !works_on(&shield, &page) {
+        return;
+    }
+    let host = |url: &str| {
+        let url = url::Url::parse(url).ok()?;
+        url.host_str().map(str::to_owned)
+    };
+    let Some(frame) = host(url).filter(|frame| Some(frame) != host(&page).as_ref()) else {
         return;
     };
     let generation = SCRIPTS.with(|m| {
         let mut map = m.borrow_mut();
-        let slot = map.entry(id.to_owned()).or_insert(ScriptSlot {
-            id: None,
-            generation: 0,
-        });
-        slot.generation = slot.generation.saturating_add(1);
-        if let Some(old) = slot.id.take() {
-            let wide = HSTRING::from(old);
-            let _ = core.RemoveScriptToExecuteOnDocumentCreated(PCWSTR(wide.as_ptr()));
-        }
-        slot.generation
+        let slot = map.entry(id.to_owned()).or_default();
+        // A page can go on making frames, and each script stays until the page goes.
+        let new = slot.frames.len() < 64 && slot.frames.insert(frame);
+        new.then_some(slot.generation)
     });
-    if !shield.on() {
-        return;
-    }
-    if let Ok(origin) = crate::site::normalize_origin(url) {
-        if !origin.is_empty() && !shield.site_blocked(&origin) {
-            return;
+    if let Some(generation) = generation {
+        for script in shield.engine().frame_scripts(url) {
+            add_script(core, id, generation, script, None);
         }
     }
-    let script = shield.engine().page_script(url);
-    let core_add = core.clone();
-    let id_owned = id.to_owned();
-    let wide = HSTRING::from(script);
+}
+
+/// Stays until the page goes elsewhere. One that is only ready after that goes at once.
+unsafe fn add_script(
+    core: &ICoreWebView2,
+    id: &str,
+    generation: u64,
+    script: String,
+    done: Option<mpsc::Sender<()>>,
+) {
+    let (again, id) = (core.clone(), id.to_owned());
     let _ = core.AddScriptToExecuteOnDocumentCreated(
-        PCWSTR(wide.as_ptr()),
+        &HSTRING::from(script),
         &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, sid| {
-            SCRIPTS.with(|m| {
-                let mut map = m.borrow_mut();
-                if let Some(slot) = map.get_mut(&id_owned) {
-                    if slot.generation == generation {
-                        slot.id = Some(sid);
-                    } else {
-                        let wide = HSTRING::from(sid);
-                        let _ = unsafe {
-                            core_add.RemoveScriptToExecuteOnDocumentCreated(PCWSTR(wide.as_ptr()))
-                        };
-                    }
+            let _done = &done;
+            let late = SCRIPTS.with(|m| match m.borrow_mut().get_mut(&id) {
+                Some(slot) if slot.generation == generation => {
+                    slot.ids.push(sid.clone());
+                    false
                 }
+                _ => true,
             });
+            if late {
+                let _ =
+                    unsafe { again.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(sid)) };
+            }
             Ok(())
         })),
     );
+}
+
+/// Takes the empty box of a stopped frame off the page.
+unsafe fn take_away(core: &ICoreWebView2, url: &str) {
+    let Ok(url) = serde_json::to_string(url) else {
+        return;
+    };
+    let script = format!(
+        "((u) => {{ for (const f of document.querySelectorAll(\"iframe\")) if (f.src === u) \
+         f.style.setProperty(\"display\", \"none\", \"important\"); }})({url})"
+    );
+    let _ = core.ExecuteScript(&HSTRING::from(script), None);
 }
 
 unsafe fn decide(
@@ -219,8 +329,21 @@ unsafe fn decide(
             }
         }
         Decision::Block => {
-            let (mime, body) = empty_for(context);
-            answer(core, args, 200, mime, &body)?;
+            if context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
+                answer(
+                    core,
+                    args,
+                    200,
+                    "text/html",
+                    b"<!doctype html><title></title>",
+                )?;
+                take_away(core, &url);
+            } else {
+                // Lists count on a stopped request failing, as it does in other browsers: a
+                // page then takes the way it has for that. WebView2 has no way to refuse a
+                // request, but the engine refuses this port before it asks anybody.
+                request.SetUri(w!("https://0.0.0.0:1/"))?;
+            }
             stopped(app, &shield, id, &url, &page_url);
             Ok(())
         }
@@ -283,6 +406,10 @@ fn http_url(url: &str) -> bool {
 /// Counts a stopped request and lets the interface know, a few times a second at most. The last
 /// number always arrives.
 fn stopped(app: &AppHandle, shield: &Shield, id: &str, url: &str, page_url: &str) {
+    // Nothing about an incognito page is counted or told.
+    if id.starts_with("private-") {
+        return;
+    }
     let tracker = tally::tracker_of(url, page_url);
     let first = shield.note_block(id, &tracker) == 1;
     if shield.tally.add(&tracker) {
@@ -306,23 +433,6 @@ fn same_page(a: &str, b: &str) -> bool {
         url.split('#').next().unwrap_or(url).trim_end_matches('/')
     }
     !a.is_empty() && strip(a).eq_ignore_ascii_case(strip(b))
-}
-
-fn empty_for(context: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> (&'static str, Vec<u8>) {
-    match context {
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => ("application/javascript", b";".to_vec()),
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => ("text/css", Vec::new()),
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => (
-            "image/gif",
-            b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;".to_vec(),
-        ),
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => {
-            ("text/html", b"<!doctype html><title></title>".to_vec())
-        }
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT => ("font/woff2", Vec::new()),
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA => ("application/octet-stream", Vec::new()),
-        _ => ("text/plain", Vec::new()),
-    }
 }
 
 unsafe fn answer(

@@ -37,7 +37,7 @@ pub fn workspace_list(store: State<'_, Store>) -> Result<Vec<Workspace>> {
     let rows = q.query_map([], row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
-fn open(store: &Store, path: &Path, trusted: bool) -> Result<Workspace> {
+pub(crate) fn open(store: &Store, path: &Path, trusted: bool) -> Result<Workspace> {
     let path = crate::files::plain(&fs::canonicalize(path)?);
     if !path.is_dir() {
         return Err(AppError::Invalid("Choose a folder.".into()));

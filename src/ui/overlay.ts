@@ -16,12 +16,35 @@ const [pageStill, setPageStill] = createSignal<{ id: string; src: string } | nul
  */
 export { pageStill, setPageStill };
 
+/** The pages that are changing places with their pictures. */
+let stepping = 0;
+
+/**
+ * What floats waits, unseen, until the page has made room, so that it never shows behind the
+ * page first. Never for long: a page that does not answer is no reason to hide a menu.
+ */
+export function stepAside(): () => void {
+  const root = document.documentElement;
+  stepping += 1;
+  root.toggleAttribute("data-stepping", true);
+  let over = false;
+  const done = () => {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    stepping -= 1;
+    if (stepping === 0) root.removeAttribute("data-stepping");
+  };
+  const timer = setTimeout(done, 400);
+  return done;
+}
+
 /**
  * Cuts an opening out of every native page, so that something small can lie over them while
- * they go on. Null closes it again.
+ * they go on. Null closes it again. The sticky note has an opening of its own beside this one.
  */
-export function cutPages(hole: Hole | null): void {
-  void call("frame_hole", { hole }).catch(() => {});
+export async function cutPages(hole: Hole | null, of?: "note"): Promise<void> {
+  await call("frame_hole", of ? { hole, of } : { hole }).catch(() => {});
 }
 
 /**

@@ -101,8 +101,14 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (open) selectTab(open.id);
     else void newTab(site.url);
   };
-  const navigate = async (text: string, id?: string | null) => {
+  const navigate = async (text: string, id?: string | null, aside = false) => {
     revealBrowser();
+    if (aside) {
+      setFocusedSide("main");
+      return void attempt("Couldn't open that address", () =>
+        props.actions.navigateInput(text, null),
+      );
+    }
     sent = true;
     const tab = coming();
     if (!id && tab && !(await tab)) return;
@@ -227,7 +233,10 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     askAfter,
     newTalk,
     /** What the page can be asked for, from the palette, its menu and the conversation. */
-    page: createPageActions({ actions: () => props.actions, askNagi, trust: setTrusting }),
+    page: createPageActions({
+      ...{ actions: () => props.actions, askNagi, trust: setTrusting },
+      openFolder: () => void openFolder(),
+    }),
     /** For something that is already prepared. Without a project it asks for one first. */
     continueInBuild: () =>
       isBrowsing(workspace()) ? askProjectForBuild(takePrepared()) : goToBuild(focusComposer),

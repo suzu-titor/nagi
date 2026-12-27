@@ -3,7 +3,9 @@ import { Match, Show, Switch } from "solid-js";
 import type { Widget } from "../../lib/prefs/newtab";
 import { Button } from "../../ui";
 import { Choice, Row, Slider, Toggle } from "../settings/parts";
+import { CalendarSettings } from "./CalendarSettings";
 import { ClockSettings } from "./ClockSettings";
+import { usePage } from "./context";
 import { change, removeWidget, setOptions, showChange, TITLES } from "./model";
 import { PlaceSearch } from "./PlaceSearch";
 import { timerOptions } from "./timer";
@@ -71,6 +73,7 @@ export function TimerSettings(props: { widget: Widget }) {
 }
 
 export function WidgetSettings(props: { widget: Widget }) {
+  const page = usePage();
   const widget = () => props.widget;
   return (
     <div class="nt-options">
@@ -80,6 +83,9 @@ export function WidgetSettings(props: { widget: Widget }) {
         </Match>
         <Match when={widget().kind === "weather"}>
           <WeatherSettings widget={widget()} />
+        </Match>
+        <Match when={widget().kind === "calendar"}>
+          <CalendarSettings newTab={async (url) => page.shell.newTab(url)} />
         </Match>
         <Match when={widget().kind === "timer"}>
           <TimerSettings widget={widget()} />

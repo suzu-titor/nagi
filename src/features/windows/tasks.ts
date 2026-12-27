@@ -36,7 +36,7 @@ export const runTask = (task: Task, actions: Pick<ShellActions, "openWorkspace">
       if (task.threadId && task.threadId !== threadId()) await openThread(task.threadId);
       previewProposal(task.runId);
     } else if (task.kind === "notebook") {
-      if (task.notebookId) openPage(task.notebookId, task.noteId);
+      if (task.notebookId || task.noteId) openPage(task.notebookId, task.noteId);
       goToLayout("research");
       showNotebook();
     } else if (task.kind === "today" || task.kind === "new-page") {
