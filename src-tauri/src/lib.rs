@@ -331,6 +331,20 @@ pub fn run() {
             uploads::upload_keep,
             uploads::upload_show,
             agent::quick::thread_retitle,
+            agent::limits::usage_limits,
+            agent::usage::usage_counts,
+            agent::timed::task_list,
+            agent::timed::task_save,
+            agent::timed::task_pause,
+            agent::timed::task_run,
+            agent::timed::task_skip,
+            agent::timed::task_delete,
+            agent::tools::tools_list,
+            agent::tools::tools_save,
+            agent::tools::tools_use,
+            agent::tools::tools_remove,
+            agent::tools::tools_test,
+            agent::found::tools_found,
             agent::history::thread_fork,
             agent::history::thread_rewind,
             agent::thread_list,
@@ -593,6 +607,7 @@ pub fn run() {
             app.manage(agents);
             app.manage(shield);
             shield::start(app.handle().clone());
+            agent::timed::follow(app.handle().clone());
             app.manage(passwords::Passwords::default());
             passwords::follow(app.handle(), keeper);
 

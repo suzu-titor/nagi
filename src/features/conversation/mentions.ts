@@ -32,14 +32,19 @@ export interface Span {
 /** A name ends where the word does, so "src/tide.ts" is not found inside "src/tide.tsx". */
 const ENDS = /^(?:$|[\s,;:!?)\]}"'’]|\.(?:$|[\s)\]}"'’]))/;
 
-/** Where the attached things are named, in order. */
-export function namedIn(text: string, items: readonly Item[]): Span[] {
+/** Where the attached things are named, in order. `words` stand for themselves, as skills do. */
+export function namedIn(
+  text: string,
+  items: readonly Item[],
+  words: readonly string[] = [],
+): Span[] {
   const spans: Span[] = [];
   const names = items
     .flatMap((item) => {
       const name = nameOf(item);
       return name ? [{ name, key: `${item.kind}:${item.id}` }] : [];
     })
+    .concat(words.map((name) => ({ name, key: name })))
     .sort((a, b) => b.name.length - a.name.length);
   for (const { name, key } of names) {
     for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
@@ -59,10 +64,14 @@ export function afterEdit(before: string, after: string, items: readonly Item[])
 }
 
 /** The text in pieces, so that what it names can be shown as such. */
-export function pieces(text: string, items: readonly Item[]): { text: string; named: boolean }[] {
+export function pieces(
+  text: string,
+  items: readonly Item[],
+  words: readonly string[] = [],
+): { text: string; named: boolean }[] {
   const out: { text: string; named: boolean }[] = [];
   let at = 0;
-  for (const { from, to } of namedIn(text, items)) {
+  for (const { from, to } of namedIn(text, items, words)) {
     if (from > at) out.push({ text: text.slice(at, from), named: false });
     out.push({ text: text.slice(from, to), named: true });
     at = to;

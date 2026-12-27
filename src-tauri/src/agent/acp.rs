@@ -11,6 +11,7 @@ use super::{
     sending,
     session::{self, Format, Pipe, Session, Steering},
     timeline::{self, number, text, Timeline},
+    tools::Tools,
     Permission,
 };
 use crate::{
@@ -375,14 +376,16 @@ fn open(
     folder: &Path,
     pipe: &Pipe,
     rules: &str,
+    tools: &Tools,
     resume: Option<&str>,
 ) -> std::result::Result<(String, bool), Failed> {
     let name = req.provider.name();
     // Without these it works in the folder by itself, and asks first.
     let able = json!({"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false});
     let hello = json!({"protocolVersion":1,"clientCapabilities":able});
-    request(name, pipe, HELLO, "initialize", hello)?;
-    let mut params = json!({"cwd":plain(folder),"mcpServers":[]});
+    let known = request(name, pipe, HELLO, "initialize", hello)?;
+    let web = known["agentCapabilities"]["mcpCapabilities"]["http"] == true;
+    let mut params = json!({"cwd":plain(folder),"mcpServers":tools.for_acp(web)});
     if req.provider == Provider::Grok {
         params["_meta"] = json!({"rules":rules,"yoloMode":false,"autoMode":false});
     }
@@ -427,13 +430,15 @@ pub(super) fn run(
     let (name, message) = (provider.name(), &req.message);
     let gone = || AppError::Unavailable(format!("{name} stopped before finishing."));
     let resume = core.store.with(|s| session::previous(s, req, id, folder))?;
+    let tools = core.store.with(|s| Tools::of(s, req))?;
     let key = json!([
         provider.id(),
         req.program,
         folder,
         permission,
         message.model,
-        message.effort
+        message.effort,
+        tools.mark()
     ]);
     let key = key.to_string();
     let rules = delegate::direct_rules(provider, false, permission);
@@ -458,8 +463,9 @@ pub(super) fn run(
             if !core.agents.attach(id, pipe.tree.clone()) {
                 return Err(gone());
             }
+            tools.tell_left_out(core, id);
             // From here on it has started, so what goes wrong is how the run ended.
-            let (native, resumed) = match open(req, folder, &pipe, &rules, known) {
+            let (native, resumed) = match open(req, folder, &pipe, &rules, &tools, known) {
                 Ok(opened) => opened,
                 Err(Failed(why)) => return Ok(Some(why)),
             };

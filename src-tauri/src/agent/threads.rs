@@ -248,6 +248,9 @@ pub struct ThreadDraft {
     // Drafts from before these two do not have them.
     #[serde(default)]
     pub effort: Option<String>,
+    /// None leaves it to the provider's own set-up.
+    #[serde(default)]
+    pub fast: Option<bool>,
     pub helpers: bool,
     /// None is as many as the settings allow.
     #[serde(default)]
@@ -271,6 +274,7 @@ impl ThreadDraft {
             provider: None,
             model: None,
             effort: None,
+            fast: None,
             helpers: true,
             helpers_at_once: None,
             permission: None,
@@ -396,6 +400,17 @@ pub struct ModelInfo {
     pub id: String,
     pub name: String,
     pub efforts: &'static [&'static str],
+    /// Only where its own list says that it can be faster.
+    pub fast: Option<Fast>,
+}
+
+/// A faster way to answer, which uses more of the plan.
+#[derive(Debug, Clone, Serialize)]
+pub struct Fast {
+    /// What the provider says about it.
+    pub note: String,
+    /// Whether the person's own set-up already asks for it.
+    pub usual: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -591,6 +606,7 @@ pub fn parse_draft(raw: &str, default_mode: &str) -> ThreadDraft {
         provider,
         model,
         effort: None,
+        fast: None,
         helpers,
         helpers_at_once: None,
         permission: None,

@@ -22,6 +22,7 @@ import {
   patchDraft,
   threadId,
 } from "../conversation";
+import { TasksLine } from "../tasks/TaskLayers";
 import { ModeSwitch } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
 import { attempt } from "./data";
@@ -1273,6 +1274,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
       <ThreadHoverCardHost />
 
       {/* Footer: Settings + Mode switch */}
+      <TasksLine />
       <div class="sb-foot rl-foot">
         <IconButton
           icon="settings"

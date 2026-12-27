@@ -1,0 +1,234 @@
+/* Builds that start by themselves: the list in Settings, and the dialog that writes one. */
+.sched-link {
+  border-radius: var(--radius-s);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 35%, transparent);
+  text-underline-offset: 3px;
+}
+.sched-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
+
+/* The list -------------------------------------------------------- */
+.sched-list {
+  margin-top: 14px;
+}
+.sched-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 20px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.sched-task h3 {
+  font-size: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sched-main p {
+  margin-top: 3px;
+}
+.sched-main .sched-brief {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.sched-side {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  gap: 8px;
+  margin-right: -8px;
+}
+.sched-last[data-state="failed"] .sched-link {
+  color: var(--danger);
+}
+.sched-last .sched-why {
+  display: block;
+}
+/* The one thing here that waits for an answer, so the one thing with a ground of its own. */
+.sched-missed {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--field);
+  font-size: var(--text-s);
+}
+.sched-missed p {
+  flex: 1 1 200px;
+}
+
+/* Nothing yet ----------------------------------------------------- */
+.sched-examples {
+  margin-top: 22px;
+}
+.sched-examples > p {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.sched-examples ul {
+  margin: 6px -12px 0;
+}
+.sched-examples button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 12px;
+  border-radius: var(--radius-m);
+  text-align: left;
+}
+.sched-examples button:hover {
+  background: var(--hover);
+}
+.sched-examples small {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+
+/* Writing one ----------------------------------------------------- */
+.sched-form {
+  display: flex;
+  flex-direction: column;
+}
+.sched-text {
+  width: 100%;
+  margin-bottom: 10px;
+}
+.sched-row {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  align-items: start;
+  padding: 6px 0;
+}
+.sched-row > span {
+  padding-top: 7px;
+  color: var(--ink-2);
+}
+.sched-row > div {
+  min-width: 0;
+}
+.sched-row p {
+  margin-top: 6px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.sched-row .ui-select {
+  max-width: 100%;
+}
+.sched-name {
+  width: 100%;
+  height: 34px;
+}
+.sched-when {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.sched-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.sched-line input {
+  height: 32px;
+}
+.sched-count {
+  width: 72px;
+}
+.sched-days {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sched-days button {
+  width: 34px;
+  height: 32px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.sched-days button:hover {
+  background: var(--hover);
+}
+.sched-days button[aria-pressed="true"] {
+  background: var(--fill-press);
+  color: var(--ink);
+  font-weight: 600;
+}
+.sched-problem {
+  margin-top: 8px;
+  color: var(--danger);
+  font-size: var(--text-s);
+}
+
+/* Above the foot of the conversations ----------------------------- */
+.sched-next {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 0 -6px;
+  padding: 0 16px 0 13px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-align: left;
+}
+.sched-next:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.sched-next span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sched-next small {
+  flex: none;
+  font-size: inherit;
+}
+.sched-next[data-missed] small {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (max-width: 479px) {
+  .sched-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .sched-missed p {
+    flex-basis: 100%;
+    padding-right: 6px;
+  }
+  .sched-examples button {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+@media (forced-colors: active) {
+  .sched-days button[aria-pressed="true"] {
+    border: 2px solid Highlight;
+  }
+}

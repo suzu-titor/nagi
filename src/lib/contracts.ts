@@ -22,9 +22,12 @@ import type { ResearchCommands, ResearchEvents } from "./commands/research";
 import type { SettingsCommands } from "./commands/settings";
 import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
+import type { TaskCommands, TaskEvents } from "./commands/tasks";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
+import type { ToolCommands } from "./commands/tools";
 import type { UpdateCommands, UpdateEvents } from "./commands/update";
+import type { UsageCommands } from "./commands/usage";
 import type { WindowCommands, WindowEvents } from "./commands/windows";
 import type { Ai } from "./prefs/ai";
 import type { Apps } from "./prefs/apps";
@@ -103,6 +106,8 @@ export interface TalkState {
   provider: AgentProvider["id"] | null;
   model: string | null;
   effort: string | null;
+  /** Null leaves it to the provider's own set-up. */
+  fast?: boolean | null;
 }
 
 /** A message put aside before it was sent. */
@@ -538,6 +543,13 @@ export interface GitStatus {
   files: GitFile[];
 }
 
+export interface AgentModel {
+  id: string;
+  name: string;
+  efforts: string[];
+  /** A faster way that uses more of the plan. `usual` when the person's own set-up asks for it. */
+  fast?: { note: string; usual: boolean } | null;
+}
 export interface AgentProvider {
   id: "claude" | "codex" | "grok" | "gemini" | "kimi";
   name: string;
@@ -555,7 +567,7 @@ export interface AgentProvider {
   /** How hard it can be told to think with its own default model. Empty when it can't be told. */
   efforts: string[];
   /** Choices besides the account's own default. */
-  models: { id: string; name: string; efforts: string[] }[];
+  models: AgentModel[];
 }
 
 /**
@@ -686,6 +698,8 @@ export interface ThreadDraft {
   provider: AgentProvider["id"] | null;
   model: string | null;
   effort: string | null;
+  /** Null leaves it to the provider's own set-up. */
+  fast?: boolean | null;
   /** Lets the lead hand work to helpers. */
   helpers: boolean;
   /** Null is as many as the settings allow. */
@@ -803,6 +817,9 @@ export interface AppErrorShape {
 /** Command name -> [arguments, result]. */
 export interface Commands
   extends AppCommands,
+    TaskCommands,
+    ToolCommands,
+    UsageCommands,
     HandoffCommands,
     ResearchCommands,
     ThreadCommands,
@@ -1106,6 +1123,7 @@ export interface Commands
       provider: AgentProvider["id"];
       model: string | null;
       effort?: string | null;
+      fast?: boolean | null;
       text: string;
       prompt: string;
       context: ContextAttachment[];
@@ -1183,6 +1201,7 @@ export interface NativeMenu {
 /** Events emitted only to the trusted UI webview. */
 export interface Events
   extends AppEvents,
+    TaskEvents,
     ResearchEvents,
     ThreadEvents,
     BuildEvents,

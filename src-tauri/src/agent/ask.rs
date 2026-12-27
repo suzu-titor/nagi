@@ -1,7 +1,10 @@
 //! Rules and arguments of `ask` runs. They need no trust, folder or Git, run in
 //! a fresh empty directory and get no approval bridge. `runs` stops one unless
 //! the CLI confirms that every tool and MCP server is off.
-use super::{protocol::Provider, threads::ModelInfo};
+use super::{
+    protocol::Provider,
+    threads::{Fast, ModelInfo},
+};
 use crate::error::{AppError, Result};
 use std::ffi::OsString;
 
@@ -50,6 +53,7 @@ fn model_info(provider: Provider, id: &str, name: &str) -> ModelInfo {
         id: id.into(),
         name: name.into(),
         efforts: efforts(provider, Some(id)),
+        fast: None,
     }
 }
 
@@ -91,6 +95,27 @@ pub fn grok_models(said: &str) -> Vec<ModelInfo> {
 }
 
 /// What `codex debug models` lists for this account, best first.
+/// What Codex calls its faster way, which counts against the plan. Claude Code has one too, but
+/// that is always paid for by itself, and Nagi only uses subscriptions.
+pub const CODEX_FAST: &str = "priority";
+
+/// Whether the person's own set-up of Codex asks for it. `said` is its file of settings, where
+/// this stands before the first part with a name.
+pub fn codex_is_fast(said: &str) -> bool {
+    let top = said
+        .lines()
+        .map(str::trim)
+        .take_while(|l| !l.starts_with('['));
+    let mut tier = top.filter_map(|l| {
+        l.split_once('=')
+            .filter(|(k, _)| k.trim() == "service_tier")
+    });
+    tier.next().is_some_and(|(_, v)| {
+        let word = v.trim().trim_start_matches(['"', '\'']);
+        [CODEX_FAST, "fast"].iter().any(|t| word.starts_with(t))
+    })
+}
+
 pub fn codex_models(said: &str) -> Vec<ModelInfo> {
     let said: serde_json::Value = serde_json::from_str(said).unwrap_or_default();
     let mut listed: Vec<_> = said["models"]
@@ -106,6 +131,15 @@ pub fn codex_models(said: &str) -> Vec<ModelInfo> {
                 id: id.into(),
                 name: m["display_name"].as_str().unwrap_or(id).into(),
                 efforts: levels(efforts.filter_map(|e| e["effort"].as_str())),
+                fast: m["service_tiers"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|t| t["id"] == CODEX_FAST)
+                    .map(|t| Fast {
+                        note: super::protocol::clip(t["description"].as_str().unwrap_or("")),
+                        usual: false,
+                    }),
             };
             Some((m["priority"].as_i64().unwrap_or(i64::MAX), info))
         })
@@ -140,6 +174,7 @@ pub fn gemini_models(said: &str) -> Vec<ModelInfo> {
         id: id.into(),
         name: name.trim().into(),
         efforts: levels(named.into_iter()),
+        fast: None,
     };
     found.into_iter().map(info).collect()
 }
@@ -252,6 +287,16 @@ mod tests {
         let found: Vec<_> = models.iter().map(|m| (&*m.id, m.efforts.len())).collect();
         assert_eq!(found, [("a", 5), ("b", 2)]);
         assert!(codex_models("not signed in").is_empty());
+        let said = r#"{"models":[{"slug":"a","visibility":"list","service_tiers":[
+            {"id":"priority","description":"2x speed"}]},{"slug":"b","visibility":"list","service_tiers":[]}]}"#;
+        let models = codex_models(said);
+        assert_eq!(models[0].fast.as_ref().unwrap().note, "2x speed");
+        assert!(models[1].fast.is_none());
+        assert!(codex_is_fast(
+            "model = \"a\"\nservice_tier = \"fast\" # quick\n[x]"
+        ));
+        assert!(!codex_is_fast("[x]\nservice_tier = \"priority\""));
+        assert!(!codex_is_fast("service_tier = \"default\""));
 
         let said = "Fetching available models…\ngemini-4-neon-high\tGemini Neon (High)\n\
                     gemini-4-neon-low\tGemini Neon (Low)\ngemini-4-neon-medium\tGemini Neon (Medium)\n\

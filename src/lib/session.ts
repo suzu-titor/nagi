@@ -114,6 +114,7 @@ function normalizeTalk(saved: Partial<TalkState> | null | undefined): TalkState 
     // Both belong to the provider they were chosen with.
     model: provider && text(saved?.model),
     effort: provider && text(saved?.effort),
+    ...(provider && typeof saved?.fast === "boolean" ? { fast: saved.fast } : {}),
   };
 }
 

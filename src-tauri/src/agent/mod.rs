@@ -8,8 +8,11 @@ pub mod approval;
 pub mod ask;
 mod codex;
 pub mod delegate;
+pub mod found;
 pub mod grok;
+mod handshake;
 pub mod history;
+pub mod limits;
 pub mod place;
 pub(crate) mod process;
 pub mod protocol;
@@ -23,7 +26,10 @@ pub mod schedule;
 mod sending;
 pub mod session;
 pub mod threads;
+pub mod timed;
 mod timeline;
+pub mod tools;
+pub mod usage;
 
 use crate::{
     error::{AppError, Result},
@@ -201,6 +207,10 @@ fn codex_args(message: &Message, pictures: &[&crate::uploads::Kept]) -> Vec<OsSt
     ]
     .map(Into::into)
     .into();
+    if message.fast == Some(true) {
+        let tier = format!("service_tier=\"{}\"", ask::CODEX_FAST);
+        args.extend(["-c".into(), tier.into()]);
+    }
     for (flag, value) in [("--model", &message.model), ("--effort", &message.effort)] {
         if let Some(value) = value {
             args.extend([flag.into(), value.into()]);
@@ -305,11 +315,17 @@ fn probe(
 pub fn agent_providers() -> Vec<ProviderInfo> {
     let check = |p: Provider| {
         let info = |version: Option<String>, reason: Option<String>| {
-            let models = match (locate(p), &version) {
+            let mut models = match (locate(p), &version) {
                 (Some(program), Some(version)) => models_of(p, &program, version),
                 _ if p == Provider::Claude => ask::claude_models(),
                 _ => Vec::new(),
             };
+            // The person can change this in Codex at any time, so it is not kept with the list.
+            if p == Provider::Codex && codex_is_fast() {
+                for fast in models.iter_mut().filter_map(|m| m.fast.as_mut()) {
+                    fast.usual = true;
+                }
+            }
             let reading_reason = match p {
                 Provider::Claude | Provider::Grok => reason.clone(),
                 Provider::Codex => Some(ask::CODEX_READING_REASON.into()),
@@ -351,6 +367,13 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
         find_program("kimi", std::env::var_os("PATH")).is_some(),
     ));
     found
+}
+
+fn codex_is_fast() -> bool {
+    let folder = std::env::var_os("CODEX_HOME").map(PathBuf::from);
+    let folder = folder.or_else(|| found::home().map(|h| h.join(".codex")));
+    let said = folder.and_then(|f| std::fs::read_to_string(f.join("config.toml")).ok());
+    said.is_some_and(|said| ask::codex_is_fast(&said))
 }
 
 /// The models a provider's own program lists. That can take it seconds, so a list is read once
@@ -613,6 +636,7 @@ pub fn ask_start(
                 waiting: None,
                 model,
                 effort,
+                fast: None,
                 text,
                 prompt,
                 context,
@@ -636,6 +660,7 @@ pub fn agent_start(
     provider: String,
     model: Option<String>,
     effort: Option<String>,
+    fast: Option<bool>,
     text: String,
     prompt: String,
     context: Vec<ContextAttachment>,
@@ -665,6 +690,7 @@ pub fn agent_start(
                 waiting: None,
                 model,
                 effort,
+                fast,
                 text,
                 prompt,
                 context,

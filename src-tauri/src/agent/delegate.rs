@@ -153,6 +153,7 @@ pub(crate) fn helper_message(
     Message {
         model,
         effort,
+        fast: None,
         text: task.into(),
         prompt: parts.join("\n\n"),
         context,
