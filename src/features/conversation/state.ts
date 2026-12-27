@@ -32,6 +32,7 @@ import { AppError, call, on } from "../../lib/ipc";
 import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { say } from "../../lib/windows";
 import { withAttachment } from "./attachments";
+import { applyBuild, endBuild } from "./build-events";
 import { withoutCover } from "./cover-line";
 import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
 
@@ -948,6 +949,48 @@ export const setAnswer = (
     if (asked) Object.assign(asked, { answer, said });
   });
 
+/** Answers a waiting multi-choice question from an agent. */
+export async function answerChoices(
+  runId: string,
+  requestId: string,
+  answers: Record<string, string[]>,
+): Promise<void> {
+  await call("run_choose", { runId, requestId, answers });
+  patchRun(runId, (r) => {
+    if (r.build?.choices?.requestId === requestId) r.build.choices = null;
+  });
+}
+
+/**
+ * Rewinds the conversation to before `runId`, returning its text and attachments to the
+ * composer. When `files` is true, asks the core to restore the folder's checkpoint as well.
+ */
+export async function rewindThread(runId: string, files: boolean): Promise<boolean> {
+  const restored = await call("thread_rewind", { runId, files });
+  setConversation(
+    produce((all) => {
+      if (!all.open) return;
+      const at = all.open.runs.findIndex((r) => r.id === runId);
+      if (at >= 0) all.open.runs.splice(at);
+      all.open.helpers = all.open.helpers.filter((h) =>
+        all.open?.runs.some((r) => r.id === h.thread.parentRunId),
+      );
+    }),
+  );
+  patchDraft({ text: restored.text, attachments: restored.context });
+  focusComposer();
+  void refreshList().catch(() => {});
+  return true;
+}
+
+/** Creates a new conversation with everything up to and including `runId`, and opens it. */
+export async function forkThread(runId: string): Promise<Thread> {
+  const forked = await call("thread_fork", { runId });
+  await refreshList().catch(() => {});
+  await openThread(forked.id);
+  return forked;
+}
+
 let deciding: Promise<unknown> = Promise.resolve();
 /**
  * Adds the named files of a run to the project, or discards everything it did.
@@ -1062,8 +1105,11 @@ export function applyEvent(run: AgentRun, e: AgentEvent): void {
       if (!isActive(e.state)) {
         run.endedAt = e.at;
         for (const q of run.approvals) q.answer ??= "expired";
+        endBuild(run, e.at);
       }
       break;
+    default:
+      applyBuild(run, e);
   }
 }
 
