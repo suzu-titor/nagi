@@ -302,6 +302,7 @@ pub fn run() {
             agent::queue::queue_hold,
             agent::queue::queue_send_now,
             agent::queue::queue_edit,
+            agent::schedule::choices::run_choose,
             agent::thread_list,
             agent::thread_find,
             agent::thread_create,

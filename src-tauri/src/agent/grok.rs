@@ -136,6 +136,7 @@ impl Reply {
     pub fn send(self, answer: Answer) {
         let option = match answer {
             Answer::Allow => self.allow,
+            Answer::Updated(_) => return,
             Answer::Refuse(said) => {
                 let mut words = self.words.lock().unwrap_or_else(|e| e.into_inner());
                 words.extend(said.map(|said| instead(&said)));

@@ -753,7 +753,7 @@ fn drive_ask(
         AskCheck::Other => {
             let unexpected = req.provider.parse(line).iter().any(|p| match p {
                 Parsed::Item(Item::Text { .. }) => !confirmed,
-                Parsed::Item(Item::Tool { .. }) => true,
+                Parsed::Item(Item::Tool { .. } | Item::Build(_)) => true,
                 Parsed::Finished(_) => false,
             });
             if unexpected {

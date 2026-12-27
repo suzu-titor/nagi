@@ -184,6 +184,33 @@ impl Bridge {
                 let Some(t) = ask() else {
                     return Answer::Refuse(None);
                 };
+                if q.name == "AskUserQuestion" {
+                    let mut input = q.input;
+                    let questions = &input["questions"];
+                    let Some(answers) = t
+                        .core
+                        .store
+                        .with(|s| t.core.agents.choose(s, &t.id, questions))
+                    else {
+                        return Answer::Refuse(None);
+                    };
+                    let mut selected = json!({});
+                    for (i, q) in questions.as_array().into_iter().flatten().enumerate() {
+                        let key = q["id"]
+                            .as_str()
+                            .map(String::from)
+                            .unwrap_or_else(|| i.to_string());
+                        selected[q["question"].as_str().unwrap_or("")] = json!(answers[key]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", "));
+                    }
+                    input["answers"] = selected;
+                    return Answer::Updated(input);
+                }
                 t.core.store.with(|s| t.core.agents.ask(s, &t.id, q))
             },
             helpers.then_some(handler),
@@ -404,6 +431,8 @@ pub(super) fn claude(
         }),
     );
     let mut reading = Reading::new(core, id, req.provider);
+    let mut timeline = super::timeline::Timeline::default();
+    let mut limit = None;
     let mut ran = Ran {
         success: false,
         said: String::new(),
@@ -417,6 +446,22 @@ pub(super) fn claude(
             }
         };
         if let Ok(frame) = serde_json::from_str::<Value>(&line) {
+            timeline.claude(core, id, &frame);
+            let rate = &frame["rate_limit_info"];
+            if frame["type"] == "rate_limit_event" && rate["status"] == "rejected" {
+                limit = rate["resetsAt"].as_i64().and_then(|at| {
+                    core.store.with(|s| {
+                        s.conn()
+                            .query_row("SELECT datetime(?1,'unixepoch','localtime')", [at], |r| {
+                                r.get::<_, String>(0)
+                            })
+                            .ok()
+                    })
+                });
+            }
+            if frame["type"] == "assistant" {
+                continue;
+            }
             if frame["type"] == "system" && frame["subtype"] == "init" {
                 if let Some(s) = frame["session_id"]
                     .as_str()
@@ -433,7 +478,13 @@ pub(super) fn claude(
     }
     *current.lock().unwrap() = None;
     core.agents.listen(id, None);
-    let problem = reading.verdict(ran);
+    let mut problem = reading.verdict(ran);
+    if let Some(at) = limit {
+        problem = Some(format!(
+            "Claude Code reached its usage limit. Try again at {at}."
+        ))
+    }
+    timeline.finish(core, id, problem.is_some());
     if problem.is_none()
         && !session.native.is_empty()
         && req.place.parent_thread_id.is_none()

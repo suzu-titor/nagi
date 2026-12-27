@@ -7,6 +7,8 @@
 //! freshly loaded run and the events after it always fit together.
 //!
 //! Lock order: a review decision, then the database, then the scheduler.
+#[path = "choices.rs"]
+pub mod choices;
 use super::{
     approval::{Answer, Question, MAX_SAID},
     process::Tree,
@@ -176,6 +178,7 @@ pub struct LiveRun {
     steer: Option<super::session::Steering>,
     /// The way to answer each open question. None while an answer is being saved.
     questions: HashMap<String, Option<mpsc::Sender<Answer>>>,
+    choice: Option<choices::Pending>,
     transcript: Vec<Item>,
     size: usize,
     seq: u64,
@@ -362,7 +365,7 @@ fn save_end(
     tx.execute(
         "UPDATE agent_runs
          SET state = ?2, message = ?3, review = ?4, transcript = ?5, seq = ?6, ended_at = ?7,
-             asks = ?8
+             asks = ?8,choices=NULL
          WHERE id = ?1",
         params![
             run_id,
@@ -526,6 +529,7 @@ impl Agents {
                 process: None,
                 steer: None,
                 questions: HashMap::new(),
+                choice: None,
                 transcript: Vec::new(),
                 size: 0,
                 seq: 0,
@@ -615,6 +619,9 @@ impl Agents {
     }
 
     /// Adds what the agent said or did. False if it has said too much.
+    pub(super) fn event(&self, run: &str, event: Value) {
+        self.lock().tell(run, event)
+    }
     pub fn push(&self, run_id: &str, item: Item) -> bool {
         let mut s = self.lock();
         let Some(live) = s.runs.get_mut(run_id).filter(|l| l.open()) else {
@@ -622,6 +629,24 @@ impl Agents {
         };
         let size = match &item {
             Item::Text { text } => text.len(),
+            Item::Build(v) => {
+                let size = v.to_string().len();
+                let old=live.transcript.iter().position(|t|matches!(t,Item::Build(p) if (v["kind"]=="step" && p["kind"]=="step" && p["id"]==v["id"]) || (v["kind"]=="tasks" && p["kind"]=="tasks")));
+                let before = old.map_or(0, |i| json!(live.transcript[i]).to_string().len());
+                let total = live.size.saturating_sub(before) + size;
+                if total > MAX_TRANSCRIPT || (old.is_none() && live.transcript.len() >= MAX_ITEMS) {
+                    return false;
+                }
+                live.size = total;
+                let event = json!({"kind":"item","item":v});
+                if let Some(i) = old {
+                    live.transcript[i] = item
+                } else {
+                    live.transcript.push(item)
+                }
+                s.tell(run_id, event);
+                return true;
+            }
             Item::Tool { name, detail } => name.len() + detail.len(),
         };
         if live.size + size > MAX_TRANSCRIPT || live.transcript.len() >= MAX_ITEMS {
@@ -681,7 +706,7 @@ impl Agents {
             let (asks, helpers) = out
                 .entry(parent.unwrap_or(&live.about.thread_id).clone())
                 .or_default();
-            *asks |= !live.questions.is_empty();
+            *asks |= !live.questions.is_empty() || live.choice.is_some();
             *helpers += usize::from(parent.is_some());
         }
         out
@@ -751,6 +776,7 @@ impl Agents {
                 processes.extend(live.process.clone());
                 starters.extend(live.starter.take());
                 // Letting go of the way to answer is a refusal.
+                live.choice = None;
                 let open: Vec<_> = live.questions.drain().map(|(id, _)| id).collect();
                 let about = live.about.clone();
                 for request in &open {
@@ -782,6 +808,7 @@ impl Agents {
             s.runs
                 .iter_mut()
                 .map(|(id, l)| {
+                    l.choice = None;
                     l.questions.values_mut().for_each(|q| *q = None);
                     (id.clone(), l.process.clone())
                 })
@@ -805,6 +832,7 @@ impl Agents {
         let closing = s.closing;
         let cancelled = s.runs.get_mut(run_id).is_none_or(|live| {
             live.ending = true;
+            live.choice = None;
             live.process = None;
             live.questions.values_mut().for_each(|q| *q = None);
             live.cancelled
@@ -1018,6 +1046,11 @@ impl Agents {
                 ))
             }
             Answer::Refuse(said) => said.clone(),
+            Answer::Updated(_) => {
+                return Err(AppError::Invalid(
+                    "Submit answers using the question panel.".into(),
+                ))
+            }
             Answer::Allow => None,
         };
         let gone = || AppError::NotFound("That question is no longer open.".into());
@@ -1035,7 +1068,7 @@ impl Agents {
                 .ok_or_else(gone)?
         };
         let answer = match given {
-            Answer::Allow => "allowed",
+            Answer::Allow | Answer::Updated(_) => "allowed",
             Answer::Refuse(_) => "refused",
         };
         let saved = store.conn().execute(
@@ -1059,7 +1092,7 @@ impl Agents {
             }
         };
         live.questions.remove(request);
-        let quiet = live.questions.is_empty();
+        let quiet = live.questions.is_empty() && live.choice.is_none();
         if quiet {
             live.state = LiveState::Running;
         }

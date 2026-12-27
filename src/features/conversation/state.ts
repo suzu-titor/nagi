@@ -33,7 +33,16 @@ import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { say } from "../../lib/windows";
 import { withAttachment } from "./attachments";
 import { withoutCover } from "./cover-line";
-import { buildPrompt, contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
+import {
+  buildPrompt,
+  contextKey,
+  copyKey,
+  isActive,
+  isSource,
+  nextLabel,
+  nextTurn,
+  OFF,
+} from "./turn";
 
 const DRAFT_DELAY = 400;
 const RELOAD_DELAY = 30;
@@ -1029,6 +1038,26 @@ export function applyEvent(run: AgentRun, e: AgentEvent): void {
   if (e.seq <= run.seq) return;
   run.seq = e.seq;
   switch (e.kind) {
+    case "item": {
+      const item = e.item;
+      const at = run.transcript.findIndex((p) =>
+        item.kind === "step"
+          ? p.kind === "step" && p.id === item.id
+          : item.kind === "tasks" && p.kind === "tasks",
+      );
+      if (at < 0) run.transcript.push(item);
+      else run.transcript[at] = item;
+      break;
+    }
+    case "choices":
+      if (run.build) run.build.choices = e.asked;
+      break;
+    case "chosen":
+      if (run.build?.choices?.requestId === e.requestId) run.build.choices = null;
+      break;
+    case "tokens":
+      if (run.build) run.build.tokens = e.tokens;
+      break;
     case "text":
       append(run.transcript, { kind: "text", text: e.text });
       break;

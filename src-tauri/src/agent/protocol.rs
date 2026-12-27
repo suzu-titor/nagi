@@ -12,8 +12,15 @@ const MAX_ASKED: usize = 30_000;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Item {
-    Text { text: String },
-    Tool { name: String, detail: String },
+    Text {
+        text: String,
+    },
+    Tool {
+        name: String,
+        detail: String,
+    },
+    #[serde(untagged)]
+    Build(Value),
 }
 
 #[derive(Debug, PartialEq)]

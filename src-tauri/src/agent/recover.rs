@@ -55,6 +55,10 @@ fn mark(store: &Store) -> Result<()> {
     tx.execute("UPDATE threads SET queue_held=1,send_after=NULL WHERE id IN (SELECT thread_id FROM waiting_messages)",[])?;
     let now = now_ms();
     tx.execute(
+        "UPDATE agent_runs SET choices=NULL WHERE choices IS NOT NULL",
+        [],
+    )?;
+    tx.execute(
         "UPDATE approvals SET answer = 'expired', answered_at = ?1 WHERE answer IS NULL",
         [now],
     )?;

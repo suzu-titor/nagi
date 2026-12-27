@@ -21,3 +21,7 @@ CREATE TABLE waiting_messages(
     priority INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX messages_by_thread ON waiting_messages(thread_id,priority DESC);
+
+ALTER TABLE agent_runs ADD COLUMN tokens TEXT;
+ALTER TABLE agent_runs ADD COLUMN choices TEXT;
+ALTER TABLE agent_runs ADD COLUMN choice_history TEXT NOT NULL DEFAULT '[]';

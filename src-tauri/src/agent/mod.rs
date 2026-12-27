@@ -18,6 +18,7 @@ mod runs;
 pub mod schedule;
 pub mod session;
 pub mod threads;
+mod timeline;
 
 use crate::{
     error::{AppError, Result},

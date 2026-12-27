@@ -510,7 +510,18 @@ async function turn() {
     // Claude Code starts its MCP servers at the start of a run, and so does this.
     const bridge = await openBridge();
     const helper = request.match(/\[simulate: helper (alpha|beta)\]/)?.[1];
-    if (helper) await help(bridge, helper);
+    if (wants("choices")) {
+      const questions = [
+        {
+          header: "Theme",
+          question: "Which theme?",
+          options: [{ label: "Light" }, { label: "Dark" }],
+        },
+      ];
+      const allowed = await bridge.allowed("theme", "AskUserQuestion", { questions });
+      say(allowed ? "Selected" : "Declined");
+      finish("done");
+    } else if (helper) await help(bridge, helper);
     else if (/\[simulate: delegate( asking| staying| in turn)?\]/.test(request)) await lead(bridge);
     else if (wants("wait") || wants("slow")) {
       await edit(bridge);
