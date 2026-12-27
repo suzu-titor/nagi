@@ -574,9 +574,13 @@ fn cut(app: &AppHandle, id: &str) {
 /// Slides a page under the interface, or back over it. Under it, the page goes on and keeps
 /// what it shows, so it is whole again at once. A page that was hidden comes back empty first.
 #[tauri::command(async)]
-pub fn frame_under(app: AppHandle, id: String, under: bool) {
+pub fn frame_under(app: AppHandle, id: String, under: bool) -> bool {
     #[cfg(windows)]
     if let (Some(page), Some(window)) = (native_page(&app, &id), window_with(&app, &id)) {
+        // One that was placed under the interface has no corners yet.
+        if !under && !sheets().shown.contains(&id) {
+            fit_corners(&app, &id);
+        }
         // Answers once it is done, because the interface changes its own picture next.
         let (done, wait) = std::sync::mpsc::channel();
         let ui = windowing::ui_of(window.label());
@@ -590,8 +594,13 @@ pub fn frame_under(app: AppHandle, id: String, under: bool) {
                     corners::place(host, HWND_BOTTOM);
                     typed = native::has_keyboard(host);
                 } else {
-                    corners::place(host, HWND_TOP);
-                    corners::raise_of(&id);
+                    // The corners first and the page right beneath them, never square in between.
+                    let mut above = HWND_TOP;
+                    corners::each(&id, |corner| {
+                        corners::place(corner, above);
+                        above = corner;
+                    });
+                    corners::place(host, above);
                     if let Ok(hwnd) = window.hwnd() {
                         native::raise(HWND(hwnd.0));
                     }
@@ -604,10 +613,12 @@ pub fn frame_under(app: AppHandle, id: String, under: bool) {
             if let Some(ui) = app.get_webview(&ui) {
                 let _ = ui.set_focus();
             }
+            return true;
         }
     }
     #[cfg(not(windows))]
     let _ = (app, id, under);
+    false
 }
 
 /// Takes a page's corners away with the page.

@@ -170,6 +170,8 @@ export interface TabRuntime {
   /** False until first shown after launch, and after idle suspension. */
   live: boolean;
   audible: boolean;
+  /** Whether the page has put anything on the screen yet. */
+  drawn?: boolean;
   /** 1 is the size the site made it. */
   zoom: number;
   /** True when WebView2 is showing a safety warning instead of the site. */
@@ -833,14 +835,21 @@ export interface Commands
   /** All of them or none. */
   bookmark_remove_many: [{ ids: string[] }, null];
 
-  /** Creates the native surface if needed, positions and shows it. */
-  browser_show: [{ id: string; bounds: Bounds }, null];
+  /**
+   * Creates the native surface if needed, positions and shows it, with `under` beneath the
+   * interface. False when the page has not drawn anything yet.
+   */
+  browser_show: [{ id: string; bounds: Bounds; under?: boolean }, boolean];
   browser_set_bounds: [{ id: string; bounds: Bounds }, null];
   browser_hide: [{ id: string }, null];
   /** Hides every native surface, for example when switching workspace. */
   browser_hide_all: [undefined, null];
+  /** Loads a page without showing it, laid out for the place of the page `beside`. */
+  browser_prepare: [{ id: string; beside: string }, null];
   /** PNG data URL shown in place of a surface while an overlay covers it. */
   browser_snapshot: [{ id: string }, string | null];
+  /** A smaller picture, for when the page has been away. */
+  browser_keepsake: [{ id: string }, string | null];
   browser_navigate: [{ id: string; url: string }, null];
   browser_back: [{ id: string }, null];
   browser_forward: [{ id: string }, null];
@@ -1136,7 +1145,8 @@ export interface Events
   "browser:action": { tabId: string; action: "ask" | "explain" | "summarize" };
   /** An app shortcut pressed while a page had keyboard focus, e.g. "ctrl+l". */
   "browser:shortcut": { tabId: string; combo: string };
-  "browser:popup": { tabId: string; url: string };
+  /** A page opens a tab, `behind` when the click asked for one that stays in the background. */
+  "browser:popup": { tabId: string; url: string; behind?: boolean };
   /** The page asked to close its own tab, such as SmartScreen's "Close page" button. */
   "browser:close": { tabId: string };
   /** `at` counts everything the terminal has written, up to the end of this. */

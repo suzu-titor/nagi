@@ -20,9 +20,9 @@ import {
 /** An app's page, placed by the same pane that places a tab's. */
 const APP: Surface = {
   // The core has to know an app before it can show it.
-  show: async (id, bounds) => {
+  show: async (id, bounds, under) => {
     await synced();
-    return call("apps_open", { id, bounds });
+    return call("apps_open", { id, bounds, under });
   },
   move: (id, bounds) => call("apps_bounds", { id, bounds }),
   hide: (id) => call("apps_hide", { id }),

@@ -181,6 +181,11 @@
   flex: 1;
   min-height: 0;
 }
+/* A page that is opened from the new tab page lies over it. */
+.nt ~ .browser-pane {
+  position: absolute;
+  inset: 0;
+}
 .sh-right {
   flex: none;
   display: flex;
