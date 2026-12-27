@@ -22,6 +22,9 @@
   padding: 6px 20px 12px;
 }
 .cv[data-build] .cv-run {
+  /* Room for what reaches out a little on the left, which would be cut off. */
+  margin-left: -8px;
+  padding-left: 8px;
   content-visibility: auto;
   contain-intrinsic-size: auto 160px;
 }
@@ -647,6 +650,19 @@
   flex: 1;
   min-width: 0;
 }
+/* A long conversation cuts off whatever reaches out of a turn, so its marks stay inside. */
+.cv[data-build] .cv-after {
+  align-items: center;
+  margin-left: -4px;
+}
+.cv[data-build] .cv-after .ui-icon-button {
+  width: 26px;
+  height: 26px;
+  color: var(--ink-3);
+}
+.cv[data-build] .cv-after .ui-icon-button:hover {
+  color: var(--ink);
+}
 .wk-after-time {
   margin-left: auto;
   align-self: center;
@@ -660,21 +676,9 @@
   font: 400 14px / 1.55 var(--font-ui);
 }
 
-/* Question drawer docked above the composer (22px inset on each side) */
+/* A question of the agent, in the drawer that stands on the message box */
 .wk-drawer {
-  position: relative;
-  z-index: 0;
-  margin: 0 22px -6px;
-  padding: 12px 14px 16px;
-  border: 1px solid var(--line);
-  border-bottom: 0;
-  border-radius: 14px 14px 0 0;
-  background: var(--raised);
-  box-shadow: var(--lift-small);
-}
-.cv[data-build] .cv-composer {
-  position: relative;
-  z-index: 1;
+  padding: 12px 14px 14px;
 }
 .wk-drawer-head {
   display: flex;

@@ -2,7 +2,7 @@ import { createResource, createSignal, For, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { AgentRun } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
-import { Button, Dialog, Icon, showToast } from "../../ui";
+import { Button, Dialog, Icon, IconButton, type IconName, showToast } from "../../ui";
 import type { ConversationProps } from "./Conversation";
 import { briefFrom, toNote } from "./citations";
 import { HandOver, type Helper, HelperList } from "./Helpers";
@@ -26,6 +26,44 @@ const FOLD_CHARS = 420;
 const FOLD_LINES = 7;
 
 const errorText = (e: unknown, fallback: string) => (e instanceof AppError ? e.message : fallback);
+
+/** Something to do with a reply: its words, or in Build only its mark. */
+function Act(props: {
+  build?: boolean;
+  icon: IconName;
+  label: string;
+  title?: string;
+  disabled?: boolean;
+  expanded?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Show
+      when={props.build}
+      fallback={
+        <button
+          type="button"
+          class="cv-link"
+          title={props.title}
+          disabled={props.disabled}
+          aria-expanded={props.expanded}
+          onClick={props.onClick}
+        >
+          {props.label}
+        </button>
+      }
+    >
+      <IconButton
+        icon={props.icon}
+        label={props.label}
+        size={14}
+        disabled={props.disabled}
+        aria-expanded={props.expanded}
+        onClick={props.onClick}
+      />
+    </Show>
+  );
+}
 
 /** A message, what came back, and what can be done with it. */
 export function RunView(props: {
@@ -333,52 +371,51 @@ export function RunView(props: {
       <Show when={!active() && (reply() || props.build)}>
         <div class="cv-after" data-last={props.last ? "" : undefined}>
           <Show when={reply()}>
-            <button type="button" class="cv-link" onClick={() => void copy()}>
-              Copy
-            </button>
+            <Act build={props.build} icon="copy" label="Copy" onClick={() => void copy()} />
           </Show>
           <Show when={props.build}>
-            <button type="button" class="cv-link" disabled={busy()} onClick={() => void fork()}>
-              Fork from here
-            </button>
+            <Act
+              build
+              icon="fork"
+              label="Fork from here"
+              disabled={busy()}
+              onClick={() => void fork()}
+            />
           </Show>
           <Show when={props.build && !activeRun()}>
-            <button type="button" class="cv-link" onClick={() => setRewinding(true)}>
-              Edit from here
-            </button>
+            <Act build icon="edit" label="Edit from here" onClick={() => setRewinding(true)} />
           </Show>
           <Show when={reply()}>
-            <button type="button" class="cv-link" onClick={() => void save()}>
-              {offer() === "notebook" ? "Save somewhere else…" : "Save to notebook"}
-            </button>
+            <Act
+              build={props.build}
+              icon="notebook"
+              label={offer() === "notebook" ? "Save somewhere else…" : "Save to notebook"}
+              onClick={() => void save()}
+            />
           </Show>
           <Show when={props.run.mode === "ask" && !props.run.target && props.last && reply()}>
-            <button
-              type="button"
-              class="cv-link"
+            <Act
+              build={props.build}
+              icon="research"
+              label="Research this"
               title="Nagi searches the web for this and writes what it finds out"
               disabled={looking()}
               onClick={() => void research()}
-            >
-              Research this
-            </button>
+            />
           </Show>
           <Show
             when={props.run.mode === "ask" && workspace()?.path && offer() !== "plan" && reply()}
           >
-            <button type="button" class="cv-link" onClick={build}>
-              Build from this
-            </button>
+            <Act build={props.build} icon="build" label="Build from this" onClick={build} />
           </Show>
           <Show when={props.run.mode === "build" && !activeRun() && props.last}>
-            <button
-              type="button"
-              class="cv-link"
-              aria-expanded={handing()}
+            <Act
+              build={props.build}
+              icon="bot"
+              label="Hand to a helper…"
+              expanded={handing()}
               onClick={() => setHanding((v) => !v)}
-            >
-              Hand to a helper…
-            </button>
+            />
           </Show>
           <Show when={props.build && props.run.endedAt}>
             {(at) => <time class="wk-after-time">{clockTime(at())}</time>}
