@@ -52,6 +52,7 @@
 }
 .cv-box.bc-box {
   position: relative;
+  display: flow-root;
   padding: 0;
   border-radius: 16px;
 }

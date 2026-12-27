@@ -48,7 +48,15 @@ import {
 } from "./state";
 import { contextKey } from "./turn";
 import { addFiles, addLongText, isUpload, LONG_PASTE, uploading } from "./uploads";
-import { following, followUp, handingOver, queue, sendNow, setEditing } from "./waiting";
+import {
+  following,
+  followUp,
+  handingOver,
+  othersFirst,
+  queue,
+  sendNow,
+  setEditing,
+} from "./waiting";
 import "./composer.css";
 import "./build-parts.css";
 
@@ -172,7 +180,7 @@ export function BuildComposer(props: BuildProps) {
       stopDictation(box, "drop");
       recalled = null;
       if (activeRun() && (await answers())) return patchDraft({ text: "" });
-      if (activeRun()) {
+      if (activeRun() || othersFirst()) {
         if (await page.prepare()) await followUp(following(way === "other"));
         return;
       }

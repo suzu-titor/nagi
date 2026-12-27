@@ -323,6 +323,17 @@ describe("waiting messages", () => {
     await waitFor(() => expect(sent("queue_remove")).toEqual([{ id: "q1" }]));
   });
 
+  it("go before one that is written between two builds", async () => {
+    core.queue = queued(...few.slice(0, 1));
+    await open({ runs: [{ ...works, state: "done" }] });
+    show();
+    await screen.findByText("Message 1");
+    type("And then this");
+    press("Enter");
+    await waitFor(() => expect(sent("queue_add")).toHaveLength(1));
+    expect(sent("agent_start")).toEqual([]);
+  });
+
   it("go on after a stop only when the person says so", async () => {
     core.queue = { ...queued(...few.slice(0, 1)), held: true };
     await open({ runs: [{ ...works, state: "cancelled" }] });

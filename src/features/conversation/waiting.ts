@@ -88,13 +88,16 @@ const [following_, setFollowing] = createSignal(false);
 /** A message is on its way to the core. */
 export const handingOver = following_;
 
+/** Others go first, also in the moment between two builds. */
+export const othersFirst = () => queue.messages.length > 0 && !queue.held;
+
 /**
  * Sends what stands in the box while something works: into the work itself, or to wait for its
  * end. When the assistant can't listen, the message waits. When nothing works, it comes back.
  */
 export async function followUp(how: Follow): Promise<void> {
   const run = activeRun();
-  if (!run || following_()) return;
+  if (!(run || othersFirst()) || following_()) return;
   setFollowing(true);
   setNotice(null);
   try {
@@ -103,7 +106,7 @@ export async function followUp(how: Follow): Promise<void> {
     const { threadId: id, draft: sent } = await takeMessage();
     const message = { text: sent.text.trim(), context: sent.attachments };
     try {
-      const listens = run.mode === "build" && sent.mode === "build" && run.state !== "queued";
+      const listens = run?.mode === "build" && sent.mode === "build" && run.state !== "queued";
       if (how === "steer" && listens && (await steer(run.id, message))) return;
       const next = await call("queue_add", { threadId: id, ...message, mode: sent.mode });
       if (threadId() === id) show(next);
