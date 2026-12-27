@@ -20,6 +20,8 @@
   background: var(--surface);
 }
 .sh[data-layout="build"] .bw .sb.rl-rail {
+  /* The splitter beside it is the line. */
+  border-right: 0;
   border-radius: 0;
   box-shadow: none;
 }

@@ -21,6 +21,7 @@ export function DiffSources(props: {
       <label>
         Show
         <select
+          class="ui-select"
           aria-label="Which changes"
           value={props.source.kind === "commit" ? `commit:${props.source.hash}` : props.source.kind}
           onChange={(e) => {
