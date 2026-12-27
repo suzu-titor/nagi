@@ -1,0 +1,422 @@
+/*
+ * Paper. A note is dyed through, so its ink, its lines and its glued edge are all shades of the
+ * one colour. What makes it a note is the glued edge along the top and the corner that lifts.
+ */
+[data-tint] {
+  --paper: #f5ebc6;
+  --paper-ink: #35301d;
+}
+[data-tint="sage"] {
+  --paper: #dfe8d2;
+  --paper-ink: #283020;
+}
+[data-tint="rose"] {
+  --paper: #f3dcd8;
+  --paper-ink: #3b2724;
+}
+[data-tint="lilac"] {
+  --paper: #e7dfec;
+  --paper-ink: #302a37;
+}
+[data-tint="clay"] {
+  --paper: #efd8bf;
+  --paper-ink: #38291a;
+}
+[data-tint="plain"] {
+  --paper: #f4f3ef;
+  --paper-ink: #2a2927;
+}
+:root[data-theme="dark"] [data-tint] {
+  --paper: #4b4429;
+  --paper-ink: #f4edd4;
+}
+:root[data-theme="dark"] [data-tint="sage"] {
+  --paper: #394332;
+  --paper-ink: #e9f0e2;
+}
+:root[data-theme="dark"] [data-tint="rose"] {
+  --paper: #503a37;
+  --paper-ink: #f8e8e5;
+}
+:root[data-theme="dark"] [data-tint="lilac"] {
+  --paper: #433b4b;
+  --paper-ink: #f0eaf5;
+}
+:root[data-theme="dark"] [data-tint="clay"] {
+  --paper: #523f2d;
+  --paper-ink: #f8ebdc;
+}
+:root[data-theme="dark"] [data-tint="plain"] {
+  --paper: #3b3a38;
+  --paper-ink: #f0efec;
+}
+.sn-note,
+.sn-paper,
+.sn-tint,
+.sn-pile > span {
+  --paper-2: color-mix(in oklab, var(--paper-ink) 74%, var(--paper));
+  --paper-deep: color-mix(in oklab, var(--paper), var(--paper-ink) 7%);
+  --paper-rim: color-mix(in oklab, var(--paper), var(--paper-ink) 20%);
+  background: var(--paper);
+  color: var(--paper-ink);
+}
+
+/* The note that floats ------------------------------------------------- */
+
+/* The page goes on right up to its edge, where a shadow would end in a hard line. */
+.sn-note {
+  position: fixed;
+  /* Under Settings and a sidebar that slides in, which have the window for as long as they are out. */
+  z-index: 29;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--paper-rim);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  --focus: color-mix(in srgb, var(--paper-ink) 62%, transparent);
+}
+/* The fibres of the paper. */
+.sn-note::before,
+.sn-paper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("../notebook/library/paper.png") 0 0 / 64px;
+  opacity: 0.5;
+  pointer-events: none;
+}
+.sn-strip {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 4px;
+  background: var(--paper-deep);
+  box-shadow: inset 0 0 0 1px var(--paper-rim);
+  border-radius: 10px 10px 0 0;
+}
+.sn-note .ui-icon-button,
+.sn-paper .ui-icon-button {
+  width: 26px;
+  height: 26px;
+  color: var(--paper-2);
+}
+.sn-note .ui-icon-button:hover:enabled,
+.sn-paper .ui-icon-button:hover,
+.sn-paint:hover {
+  background: color-mix(in srgb, var(--paper-ink) 9%, transparent);
+  color: var(--paper-ink);
+}
+.sn-note .ui-icon-button:disabled {
+  opacity: 0.35;
+}
+.sn-grip {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  border-radius: var(--radius-s);
+  cursor: grab;
+  touch-action: none;
+}
+.sn-grip:focus-visible {
+  outline-offset: -4px;
+}
+.sn-note[data-held] .sn-grip {
+  cursor: grabbing;
+}
+/* The words lie on the paper, which is as long as it will be while it still unrolls. */
+.sn-text {
+  position: absolute;
+  inset: 34px 0 auto;
+  width: 100%;
+  height: calc(var(--full) - 34px - 38px);
+  padding: 12px 16px 8px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  caret-color: var(--paper-ink);
+  font: var(--read);
+  line-height: 1.5;
+  resize: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--paper-rim) transparent;
+}
+.sn-note .sn-text:focus-visible {
+  outline: 0;
+}
+.sn-text::placeholder {
+  color: var(--paper-2);
+}
+.sn-text::selection {
+  background: color-mix(in srgb, var(--paper-ink) 20%, transparent);
+}
+.sn-foot {
+  position: absolute;
+  top: calc(var(--full) - 38px);
+  right: 20px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+}
+.sn-foot > p {
+  position: absolute;
+  right: -10px;
+  bottom: 100%;
+  left: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-s);
+  background: var(--paper-deep);
+  color: var(--paper-ink);
+  font-size: var(--text-s);
+}
+.sn-from {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 26px;
+  margin-right: auto;
+  padding: 0 8px 0 6px;
+  border-radius: var(--radius-s);
+  color: var(--paper-2);
+  font-size: var(--text-s);
+}
+.sn-from:empty {
+  padding: 0;
+}
+.sn-from > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sn-from > :is(.sh-mark, .sh-site-icon, svg) {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.sn-from > .sh-mark {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--paper-ink) 12%, transparent);
+  color: var(--paper-ink);
+  font-size: 9px;
+}
+button.sn-from:hover {
+  background: color-mix(in srgb, var(--paper-ink) 8%, transparent);
+  color: var(--paper-ink);
+}
+.sn-paint {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-s);
+}
+.sn-paint > span {
+  width: 14px;
+  height: 14px;
+  border: 1.35px solid var(--paper-2);
+  border-radius: 50%;
+  background: conic-gradient(#b9cba4 25%, #e0a9a1 0 50%, #bfadcd 0 75%, #dcae7f 0);
+}
+.sn-tints {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 4px;
+  border: 0;
+}
+.sn-tint {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--paper-rim);
+}
+.sn-tint:has(:checked) {
+  outline: 1.5px solid var(--focus);
+  outline-offset: 2px;
+}
+.sn-tint:has(:focus-visible) {
+  outline-width: 2.5px;
+}
+/* The corner that does not stick. It is what the note is stretched by. */
+.sn-corner {
+  position: absolute;
+  top: calc(var(--full) - 22px);
+  right: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 9px 0 10px;
+  background: linear-gradient(
+    315deg,
+    var(--paper-rim) 0 34%,
+    color-mix(in oklab, var(--paper), white 45%) 36%,
+    var(--paper) 54%,
+    transparent 55%
+  );
+  cursor: nwse-resize;
+  touch-action: none;
+}
+:root[data-theme="dark"] .sn-corner {
+  background: linear-gradient(
+    315deg,
+    var(--paper-rim) 0 34%,
+    color-mix(in oklab, var(--paper), white 14%) 36%,
+    var(--paper) 54%,
+    transparent 55%
+  );
+}
+.sn-corner:focus-visible {
+  outline-offset: -3px;
+}
+
+/* The wall ------------------------------------------------------------- */
+
+.sn-back {
+  margin: -16px 0 0 -10px;
+}
+.sn-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  grid-auto-rows: 4px;
+  column-gap: 16px;
+}
+.sn-paper {
+  position: relative;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 7px 0 var(--paper-deep),
+    var(--book-shadow);
+  overflow: hidden;
+}
+.sn-open {
+  display: block;
+  width: 100%;
+  padding: 22px 34px 6px 16px;
+  text-align: left;
+}
+.sn-open:focus-visible {
+  outline: none;
+}
+.sn-paper:has(.sn-open:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.sn-words {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 14;
+  line-clamp: 14;
+  font-size: var(--text-m);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.sn-words > strong {
+  display: block;
+  margin-bottom: 4px;
+  font: 500 var(--serif-m) / 1.25 var(--font-serif);
+}
+.sn-words > span {
+  display: block;
+}
+.sn-words > [data-quote] {
+  margin: 4px 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--paper-rim);
+  color: var(--paper-2);
+}
+.sn-paper > footer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 6px 4px 10px;
+}
+.sn-paper time {
+  flex: none;
+  color: var(--paper-2);
+  font-size: var(--text-s);
+}
+.sn-paper .sn-pin {
+  position: absolute;
+  top: 13px;
+  right: 6px;
+}
+/* What can be done comes with the pointer or the keyboard. A pin that holds is always there. */
+.sn-paper :is(.sn-pin:not([aria-pressed="true"]), .sn-more) {
+  opacity: 0;
+}
+.sn-paper:is(:hover, :focus-within) :is(.sn-pin, .sn-more) {
+  opacity: 1;
+}
+/* Taken off the wall to be written on. */
+[data-out] > .sn-paper {
+  opacity: 0.45;
+}
+.sn-none {
+  max-width: 44ch;
+}
+.sn-none p {
+  margin-bottom: 16px;
+  color: var(--ink-2);
+}
+
+/* Among the notebooks -------------------------------------------------- */
+
+.sn-door {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: -8px 0 28px -10px;
+  padding: 10px 18px 10px 10px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  text-align: left;
+}
+.sn-door:hover {
+  background: var(--hover);
+}
+.sn-door strong,
+.sn-door small {
+  display: block;
+}
+.sn-door strong {
+  font: 500 var(--serif-m) / 1.25 var(--font-serif);
+}
+.sn-door small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.sn-pile {
+  display: flex;
+}
+.sn-pile > span {
+  width: 78px;
+  height: 60px;
+  padding: 11px 7px 4px;
+  overflow: hidden;
+  border-radius: 5px;
+  box-shadow:
+    inset 0 4px 0 var(--paper-deep),
+    var(--book-shadow);
+  font-size: 9px;
+  line-height: 1.35;
+}
+.sn-pile > span + span {
+  margin-left: -34px;
+}
+@media (forced-colors: active) {
+  .sn-note,
+  .sn-paper {
+    border: 1px solid CanvasText;
+  }
+}

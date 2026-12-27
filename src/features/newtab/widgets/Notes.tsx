@@ -1,57 +1,57 @@
-import { createSignal, onMount } from "solid-js";
-import { workspace } from "../../../lib/app-state";
-import { call } from "../../../lib/ipc";
-import { Button, showToast } from "../../../ui";
-import { attempt } from "../../shell/data";
-import { showNotebook } from "../../shell/view";
-import { kept } from "../kept";
-import { NO_NOTE, repairNote } from "../lists";
+import { createEffect, createSignal, onMount } from "solid-js";
+import { Button } from "../../../ui";
+import { lastNote, openWall, remember } from "../../sticky/open";
+import { loadStickies, openSheet, removeSticky, stickyOf } from "../../sticky/state";
+import { sameText } from "../../sticky/words";
 
-export const note = kept("notes", NO_NOTE, repairNote);
-
-/** The first line makes the title, as it does in a notebook. */
-export const noteTitle = (text: string) =>
-  (text.trim().split("\n")[0] ?? "").replace(/^#+\s*/, "").slice(0, 80) || "Quick note";
-
+/** The sticky note that was written on last, on the page itself. */
 export function Notes() {
-  const [keeping, setKeeping] = createSignal(false);
-  onMount(() => void note.load());
-
-  const keep = async () => {
-    const workspaceId = workspace()?.id;
-    const body = note.value().text.trim();
-    if (!workspaceId || !body || keeping()) return;
-    setKeeping(true);
-    await attempt("Couldn't keep the note", async () => {
-      const page = await call("note_create", {
-        workspaceId,
-        notebookId: null,
-        title: noteTitle(body),
-        body,
-        sources: [],
-      });
-      const show = () => {
-        const here = page.workspaceId === workspace()?.id;
-        showNotebook(here ? { notebookId: page.notebookId, noteId: page.id } : null);
-      };
-      showToast("Kept in Notebook", { action: { label: "Show", run: show } });
-    });
-    setKeeping(false);
+  let area!: HTMLTextAreaElement;
+  const [ready, setReady] = createSignal(false);
+  const [sheet, setSheet] = createSignal(openSheet({ sources: [] }));
+  const last = () => {
+    const id = lastNote();
+    return openSheet(id ? { id } : { sources: [] });
   };
-
+  onMount(async () => {
+    await loadStickies();
+    // Whoever was quicker has begun a new one.
+    if (!sheet().text()) setSheet(last());
+    setReady(true);
+  });
+  createEffect(() => {
+    const id = sheet().id();
+    // Deleted elsewhere, it makes room for the one before.
+    if (id && ready() && !stickyOf(id)) setSheet(last());
+  });
+  createEffect(() => {
+    const text = sheet().text();
+    if (!sameText(area.value, text)) area.value = text;
+  });
+  const fresh = () => {
+    const id = sheet().id();
+    if (id && !sheet().text().trim()) void removeSticky(id);
+    setSheet(openSheet({ sources: [] }));
+    area.focus();
+  };
   return (
     <div class="nt-notes">
       <textarea
-        aria-label="Quick note"
+        ref={area}
+        aria-label="Note"
         placeholder="Write something down"
-        disabled={!note.loaded()}
-        value={note.value().text}
-        onInput={(e) => note.set({ text: e.currentTarget.value })}
-        onBlur={() => void note.flush()}
+        onInput={(e) => sheet().write(e.currentTarget.value)}
+        onBlur={() => {
+          const id = sheet().id();
+          if (id) remember("last", id);
+        }}
       />
       <div class="nt-foot">
-        <Button kind="quiet" disabled={!note.value().text.trim() || keeping()} onClick={keep}>
-          Keep in notebook
+        <Button kind="quiet" onClick={() => openWall()}>
+          All notes
+        </Button>
+        <Button kind="quiet" disabled={!sheet().text().trim()} onClick={fresh}>
+          New note
         </Button>
       </div>
     </div>

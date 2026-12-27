@@ -17,7 +17,7 @@ use std::{
 };
 use tauri::State;
 
-const MAX_DIFF: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_DIFF: usize = 2 * 1024 * 1024;
 
 static SANDBOX_LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -74,8 +74,21 @@ impl<'a> From<&'a Sandbox> for Checkout<'a> {
         }
     }
 }
+impl<'a> Checkout<'a> {
+    /// A folder whose Git files live somewhere else, such as a private checkpoint store.
+    pub(crate) fn apart(root: &'a Path, git_dir: &'a Path) -> Self {
+        Self {
+            root,
+            git_dir: Some(git_dir),
+        }
+    }
 
-fn command<'a>(at: impl Into<Checkout<'a>>) -> Command {
+    pub(crate) fn root(self) -> &'a Path {
+        self.root
+    }
+}
+
+pub(crate) fn command<'a>(at: impl Into<Checkout<'a>>) -> Command {
     let at = at.into();
     let mut c = Command::new("git");
     c.current_dir(plain(at.root))
@@ -137,7 +150,33 @@ fn command<'a>(at: impl Into<Checkout<'a>>) -> Command {
     c
 }
 
-fn missing(e: std::io::Error) -> AppError {
+/// Git as the person runs it: hooks stay on, and their own sign-in is used.
+/// Reading a repository still uses `command`, which turns hooks off.
+pub(crate) fn user_command(root: &Path) -> Command {
+    let mut c = Command::new("git");
+    c.current_dir(plain(root))
+        .args(["-c", "core.quotePath=false", "-c", "core.longPaths=true"])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C");
+    for inherited in [
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_DIFF_OPTS",
+    ] {
+        c.env_remove(inherited);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000 | 0x8000);
+    }
+    c
+}
+
+pub(crate) fn missing(e: std::io::Error) -> AppError {
     if e.kind() == std::io::ErrorKind::NotFound {
         AppError::Unavailable("Git is not installed.".into())
     } else {
@@ -145,7 +184,7 @@ fn missing(e: std::io::Error) -> AppError {
     }
 }
 
-fn checked(out: Output) -> Result<Vec<u8>> {
+pub(crate) fn checked(out: Output) -> Result<Vec<u8>> {
     if out.status.success() {
         Ok(out.stdout)
     } else {
@@ -155,16 +194,16 @@ fn checked(out: Output) -> Result<Vec<u8>> {
     }
 }
 
-fn git<'a>(at: impl Into<Checkout<'a>>, args: &[&str]) -> Result<Vec<u8>> {
+pub(crate) fn git<'a>(at: impl Into<Checkout<'a>>, args: &[&str]) -> Result<Vec<u8>> {
     checked(command(at).args(args).output().map_err(missing)?)
 }
 
-fn git_line<'a>(at: impl Into<Checkout<'a>>, args: &[&str]) -> Result<String> {
+pub(crate) fn git_line<'a>(at: impl Into<Checkout<'a>>, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&git(at, args)?).trim().to_string())
 }
 
 /// Runs Git with something on its standard input.
-fn fed(mut command: Command, input: &[u8]) -> Result<Output> {
+pub(crate) fn fed(mut command: Command, input: &[u8]) -> Result<Output> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -230,7 +269,7 @@ pub fn status(root: &Path) -> Result<GitStatus> {
 
 /// Runs a `git diff` and stops reading where the text would be cut anyway, so a
 /// huge generated file does not have to fit in memory.
-fn shown(mut diff: Command) -> Result<String> {
+pub(crate) fn shown(mut diff: Command) -> Result<String> {
     let mut child = diff
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -267,7 +306,7 @@ fn first_bytes(pipe: Option<impl Read>, most: usize) -> Vec<u8> {
     out
 }
 
-fn clip(raw: Vec<u8>) -> String {
+pub(crate) fn clip(raw: Vec<u8>) -> String {
     let mut text = String::from_utf8_lossy(&raw).into_owned();
     if text.len() > MAX_DIFF {
         let end = (0..=MAX_DIFF).rev().find(|i| text.is_char_boundary(*i));
@@ -353,7 +392,7 @@ impl Sandbox {
 }
 
 /// The Git folder shared by a project and its copies.
-fn common_dir(project: &Path) -> PathBuf {
+pub(crate) fn common_dir(project: &Path) -> PathBuf {
     let project = plain(project);
     let dot = project.join(".git");
     // A file here means that the project is itself a linked copy or a submodule.
@@ -385,7 +424,7 @@ const MAX_NEW_FILES: usize = 2_000;
 const MAX_NEW_FILE: u64 = 5 * 1024 * 1024;
 
 /// Names that usually hold a password or a key.
-fn looks_secret(path: &str) -> bool {
+pub(crate) fn looks_secret(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
     let (stem, extension) = name.rsplit_once('.').unwrap_or((&name, ""));
     let example = ["example", "sample", "template"].contains(&extension);

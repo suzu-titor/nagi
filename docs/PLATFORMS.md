@@ -36,6 +36,10 @@ These stay Windows-only, and the interface does not show them elsewhere:
 
 - Mist, the built-in ad and tracker blocker. The engine can compile the lists,
   but WebKitGTK and WKWebView do not yet take those rules.
+- Incognito windows, the list of earlier pages under Back, printing and saving
+  a page, going on past a certificate, and links to other programs.
+- Connecting a calendar on the new tab page, whose private address needs a safe
+  place to be kept in.
 - Password managers as extensions, and Nagi keeping passwords.
 - Dangerous-site warnings (SmartScreen).
 - Making Nagi the default browser.

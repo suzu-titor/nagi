@@ -8,6 +8,10 @@ function exponent(shape: string): number {
   return shape.startsWith("squircle") ? 4 : 2;
 }
 
+/** The curve an element's own corners have. */
+export const curveOf = (style: CSSStyleDeclaration): number =>
+  exponent(style.getPropertyValue("corner-shape"));
+
 const CORNERS = ["TopLeft", "TopRight", "BottomRight", "BottomLeft"] as const;
 
 /**
@@ -36,7 +40,7 @@ export function sheetAround(pane: Element): Sheet | null {
   return {
     radii,
     scale: devicePixelRatio,
-    exponent: exponent(style.getPropertyValue("corner-shape")),
+    exponent: curveOf(style),
     color: getComputedStyle(document.documentElement).getPropertyValue("--chrome").trim(),
   };
 }

@@ -40,6 +40,8 @@ import { greetingSky, SKY } from "../lib/prefs/sky";
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
+import { buildP1Handlers } from "./mock-build-p1";
+import { buildP6Handlers } from "./mock-build-p6";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
 import { handoffHandlers } from "./mock-handoffs";
 import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
@@ -260,11 +262,19 @@ const known = projects.map((p) => p.id);
 const pages = pageHandlers(() => tabs, tabs[1]?.id ?? "");
 
 const books = notebookHandlers(known);
+const baseThreads = threadHandlers(known, tabs[1]);
 const handlers: Handlers = {
   ...books,
   ...handoffHandlers(),
   ...researchHandlers(known, books),
-  ...threadHandlers(known, tabs[1]),
+  ...baseThreads,
+  ...buildP1Handlers(baseThreads, {
+    list: () => projects,
+    add: (w) => {
+      projects = [w, ...projects];
+    },
+  }),
+  ...buildP6Handlers,
   ...pages.handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
@@ -389,6 +399,19 @@ const handlers: Handlers = {
     visit(find(tabs, id), url);
     return null;
   },
+  browser_trail: ({ id }) => ({
+    at: 1,
+    pages: [
+      { entry: 1, title: "Harbour office", url: "https://harbour.example.org/" },
+      { entry: 2, title: "", url: find(tabs, id).url },
+    ],
+  }),
+  browser_go_to: () => null,
+  browser_tool: () => null,
+  browser_open_outside: () => null,
+  browser_go_anyway: () => null,
+  browser_site: () => ({ cookies: 12 }),
+  browser_clear_site: () => null,
   browser_reload: ({ id }) => {
     const target = find(tabs, id);
     visit(target, target.url);

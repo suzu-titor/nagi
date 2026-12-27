@@ -70,7 +70,8 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   macos:
-    runs-on: macos-latest
+    # The runners with Apple's chip often have a queue longer than a job may wait.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

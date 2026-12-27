@@ -3,6 +3,9 @@ pub mod agent;
 pub mod apps;
 pub mod bring;
 pub mod browser;
+pub mod calendar;
+pub mod checkpoint;
+pub mod commits;
 mod dictation;
 pub mod downloads;
 pub mod error;
@@ -23,6 +26,7 @@ pub mod notices;
 pub mod passwords;
 pub mod prefs;
 pub mod preview;
+pub mod pulls;
 pub mod recover;
 pub mod research;
 pub mod shield;
@@ -34,6 +38,7 @@ pub mod update;
 mod users;
 mod windowing;
 pub mod workspace;
+pub mod worktree;
 
 use std::{
     sync::{LazyLock, Mutex, MutexGuard},
@@ -271,10 +276,19 @@ pub fn run() {
             browser::browser_hide,
             browser::browser_hide_all,
             browser::browser_snapshot,
+            browser::browser_keepsake,
+            browser::browser_prepare,
             browser::browser_navigate,
             browser::browser_back,
             browser::browser_forward,
             browser::browser_reload,
+            browser::outside::browser_open_outside,
+            browser::trail::browser_trail,
+            browser::trust::browser_go_anyway,
+            browser::trust::browser_site,
+            browser::trust::browser_clear_site,
+            browser::trail::browser_go_to,
+            browser::trail::browser_tool,
             browser::browser_stop,
             browser::browser_focus,
             browser::browser_focus_ui,
@@ -290,6 +304,18 @@ pub fn run() {
             files::file_write,
             git::git_status,
             git::git_diff,
+            commits::work_state,
+            commits::work_diff,
+            commits::git_branches,
+            commits::git_switch,
+            commits::git_log,
+            commits::git_write_message,
+            commits::git_commit,
+            commits::git_push,
+            commits::git_pull,
+            commits::git_create_pull_request,
+            worktree::worktree_list,
+            worktree::worktree_remove,
             terminal::terminal_open,
             terminal::terminal_write,
             terminal::terminal_resize,
@@ -322,8 +348,14 @@ pub fn run() {
             agent::run_set_outcome,
             agent::rail::rail_load,
             agent::rail::thread_mark,
+            agent::rail::thread_snooze,
+            agent::rail::thread_reorder,
+            agent::rail::thread_set_auto_settle,
             agent::rail::project_fold,
             agent::rail::project_set_logo,
+            agent::rail::project_set_settings,
+            agent::rail::project_create,
+            agent::rail::project_clone,
             notes::notebook_list,
             notes::notebook_create,
             notes::notebook_update,
@@ -348,6 +380,10 @@ pub fn run() {
             notes::note_daily,
             notes::notebook_set_fields,
             notes::notebook_set_arrangement,
+            notes::sticky_list,
+            notes::sticky_create,
+            notes::sticky_look,
+            notes::sticky_to_notebook,
             prefs::app_startup,
             history::history_list,
             history::history_suggest,
@@ -383,6 +419,9 @@ pub fn run() {
             // Settings.
             app_restart,
             // Nagi's other windows, and what is carried between them.
+            windowing::incognito::incognito_open,
+            windowing::incognito::incognito_start,
+            browser::incognito::incognito_page,
             windowing::window_about,
             windowing::window_list,
             windowing::window_name,
@@ -411,6 +450,13 @@ pub fn run() {
             newtab::newtab_picture_prune,
             newtab::newtab_places,
             newtab::newtab_weather,
+            calendar::calendar_list,
+            calendar::calendar_events,
+            calendar::calendar_refresh,
+            calendar::calendar_add,
+            calendar::calendar_look,
+            calendar::calendar_show,
+            calendar::calendar_remove,
             notes::covers::notebook_picture,
             notes::covers::notebook_set_picture,
             research::research_list,
@@ -478,6 +524,8 @@ pub fn run() {
             passwords::passwords_status,
             passwords::passwords_retry,
             passwords::passwords_open,
+            passwords::passwords_place,
+            passwords::passwords_close,
             passwords::passwords_forget,
             bring::bring_sources,
             bring::bring_take,
@@ -497,7 +545,10 @@ pub fn run() {
             let (users, data) = users::Users::open(data)?;
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));
+            app.manage(calendar::Calendars::new(&data));
+            windowing::incognito::discard_old(&data);
             let store = Store::open(&data.join("nagi.db"))?;
+            checkpoint::remember_data(data.clone());
             agent::recover(&store)?;
             downloads::recover(&store)?;
             // Read preferences before any webview exists so hardware acceleration takes effect.

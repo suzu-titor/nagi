@@ -608,7 +608,13 @@ mod platform {
         );
     }
 
-    pub unsafe fn attach(core: &ICoreWebView2, app: AppHandle) -> windows_core::Result<()> {
+    /// `keep` is false for incognito: WebView2 shows those downloads itself while the window is
+    /// open, and Nagi writes nothing down.
+    pub unsafe fn attach(
+        core: &ICoreWebView2,
+        app: AppHandle,
+        keep: bool,
+    ) -> windows_core::Result<()> {
         let Ok(wv4) = core.cast::<ICoreWebView2_4>() else {
             return Ok(());
         };
@@ -633,7 +639,7 @@ mod platform {
                     return Ok(());
                 };
                 // Hide WebView2's built-in download UI; Nagi handles downloads.
-                args.SetHandled(true)?;
+                args.SetHandled(keep)?;
                 let op = args.DownloadOperation()?;
 
                 let mut uri_ptr = PWSTR::null();
@@ -678,7 +684,9 @@ mod platform {
                     let target = unique_target_path(&dir, &safe_name);
                     let target_w = HSTRING::from(target.as_os_str());
                     args.SetResultFilePath(&target_w)?;
-                    start_tracking(app.clone(), op, url, mime_type, target, total_bytes);
+                    if keep {
+                        start_tracking(app.clone(), op, url, mime_type, target, total_bytes);
+                    }
                     return Ok(());
                 }
 
@@ -719,7 +727,9 @@ mod platform {
                         if let Some(target) = chosen {
                             let target_w = HSTRING::from(target.as_os_str());
                             if pending.args.SetResultFilePath(&target_w).is_ok() {
-                                if let Ok(op) = pending.args.DownloadOperation() {
+                                if let Some(op) =
+                                    pending.args.DownloadOperation().ok().filter(|_| keep)
+                                {
                                     start_tracking(
                                         app_main,
                                         op,
@@ -851,7 +861,16 @@ pub(crate) unsafe fn attach_download_handler(
         .map(|p| p.get())
         .unwrap_or_default();
     platform::apply_default_folder(core, prefs.general.downloads.as_deref());
-    platform::attach(core, app)
+    platform::attach(core, app, true)
+}
+
+/// Downloads of an incognito page go to the same folder, and into no list.
+#[cfg(windows)]
+pub(crate) unsafe fn attach_private(
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    app: AppHandle,
+) -> windows_core::Result<()> {
+    platform::attach(core, app, false)
 }
 
 #[cfg(windows)]

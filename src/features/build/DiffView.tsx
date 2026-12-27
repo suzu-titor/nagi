@@ -1,6 +1,15 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Icon } from "../../ui";
-import { type DiffFile, parseDiff } from "./diff";
+import {
+  type DiffFile,
+  type DiffLine,
+  fileTree,
+  type LineComment,
+  paint,
+  parseDiff,
+  type TreeNode,
+  wordsOf,
+} from "./diff";
 import "./diff.css";
 
 const SIGN = { add: "+", remove: "−", same: "", note: "" } as const;
@@ -11,8 +20,38 @@ const STEP = 400;
 const count = (f: DiffFile, kind: "add" | "remove") =>
   f.hunks.reduce((n, h) => n + h.lines.filter((l) => l.kind === kind).length, 0);
 
-/** The lines of one file, a few hundred at a time. */
-function Lines(props: { file: DiffFile }) {
+function Painted(props: { text: string; words?: { text: string; changed: boolean }[] }) {
+  return (
+    <Show
+      when={props.words}
+      fallback={
+        <For each={paint(props.text)}>
+          {(p) => <span data-paint={p.kind || undefined}>{p.text}</span>}
+        </For>
+      }
+    >
+      {(words) => (
+        <For each={words()}>
+          {(w) => (
+            <span data-word={w.changed ? "" : undefined}>
+              <For each={paint(w.text)}>
+                {(p) => <span data-paint={p.kind || undefined}>{p.text}</span>}
+              </For>
+            </span>
+          )}
+        </For>
+      )}
+    </Show>
+  );
+}
+
+function Lines(props: {
+  file: DiffFile;
+  split: boolean;
+  comments: LineComment[];
+  onPick?: (path: string, line: DiffLine, shift: boolean) => void;
+  picked?: { path: string; from: number; to: number; side: "old" | "new" } | null;
+}) {
   const [most, setMost] = createSignal(STEP);
   const total = () => props.file.hunks.reduce((n, h) => n + h.lines.length, 0);
   const shown = createMemo(() => {
@@ -24,24 +63,118 @@ function Lines(props: { file: DiffFile }) {
       return [{ heading: h.heading, lines }];
     });
   });
+  const paired = (lines: DiffLine[]) => {
+    const out: { left?: DiffLine; right?: DiffLine }[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line) continue;
+      if (line.kind === "remove" && lines[i + 1]?.kind === "add") {
+        out.push({ left: line, right: lines[i + 1] });
+        i++;
+      } else if (line.kind === "remove") out.push({ left: line });
+      else if (line.kind === "add") out.push({ right: line });
+      else out.push({ left: line, right: line });
+    }
+    return out;
+  };
+  const inPick = (line: DiffLine) => {
+    const p = props.picked;
+    if (!p || p.path !== props.file.path) return false;
+    const n = p.side === "old" ? line.oldLine : line.newLine;
+    return n !== null && n >= p.from && n <= p.to;
+  };
+  const notes = (line: DiffLine) =>
+    props.comments.filter((c) => {
+      if (c.path !== props.file.path) return false;
+      const n = c.side === "old" ? line.oldLine : line.newLine;
+      return n !== null && n >= c.from && n <= c.to;
+    });
   return (
     <>
-      <div class="diff-lines">
+      <div class="diff-lines" data-split={props.split ? "" : undefined}>
         <For each={shown()}>
           {(hunk) => (
             <table>
               <caption class="diff-hunk">{hunk.heading || "Changed lines"}</caption>
               <tbody>
-                <For each={hunk.lines}>
-                  {(line) => (
-                    <tr data-kind={line.kind}>
-                      <td>{line.oldLine}</td>
-                      <td>{line.newLine}</td>
-                      <td>{SIGN[line.kind]}</td>
-                      <td>{line.text}</td>
-                    </tr>
-                  )}
-                </For>
+                <Show
+                  when={props.split}
+                  fallback={
+                    <For each={hunk.lines}>
+                      {(line, i) => {
+                        const prev = hunk.lines[i() - 1];
+                        const words =
+                          line.kind === "add" && prev?.kind === "remove"
+                            ? wordsOf(prev.text, line.text).next
+                            : line.kind === "remove" && hunk.lines[i() + 1]?.kind === "add"
+                              ? wordsOf(line.text, hunk.lines[i() + 1]?.text ?? "").old
+                              : undefined;
+                        return (
+                          <>
+                            <tr
+                              data-kind={line.kind}
+                              data-pick={inPick(line) ? "" : undefined}
+                              tabindex={props.onPick ? 0 : undefined}
+                              onClick={(e) => props.onPick?.(props.file.path, line, e.shiftKey)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === "c") {
+                                  e.preventDefault();
+                                  props.onPick?.(props.file.path, line, e.shiftKey);
+                                }
+                              }}
+                            >
+                              <td>{line.oldLine}</td>
+                              <td>{line.newLine}</td>
+                              <td>{SIGN[line.kind]}</td>
+                              <td>
+                                <Painted text={line.text} words={words} />
+                              </td>
+                            </tr>
+                            <For each={notes(line)}>
+                              {(c) => (
+                                <tr class="diff-note">
+                                  <td colspan={4}>{c.text}</td>
+                                </tr>
+                              )}
+                            </For>
+                          </>
+                        );
+                      }}
+                    </For>
+                  }
+                >
+                  <For each={paired(hunk.lines)}>
+                    {(pair) => {
+                      const words =
+                        pair.left?.kind === "remove" && pair.right?.kind === "add"
+                          ? wordsOf(pair.left.text, pair.right.text)
+                          : null;
+                      return (
+                        <tr
+                          data-kind={pair.right?.kind ?? pair.left?.kind}
+                          tabindex={props.onPick ? 0 : undefined}
+                          onClick={(e) => {
+                            const line = pair.right ?? pair.left;
+                            if (line) props.onPick?.(props.file.path, line, e.shiftKey);
+                          }}
+                        >
+                          <td>{pair.left?.oldLine}</td>
+                          <td data-kind={pair.left?.kind}>
+                            {pair.left ? (
+                              <Painted text={pair.left.text} words={words?.old} />
+                            ) : null}
+                          </td>
+                          <td>{pair.right?.newLine}</td>
+                          <td data-kind={pair.right?.kind}>
+                            {pair.right ? (
+                              <Painted text={pair.right.text} words={words?.next} />
+                            ) : null}
+                          </td>
+                        </tr>
+                      );
+                    }}
+                  </For>
+                </Show>
               </tbody>
             </table>
           )}
@@ -56,58 +189,143 @@ function Lines(props: { file: DiffFile }) {
   );
 }
 
+function Tree(props: {
+  nodes: TreeNode[];
+  current: string | null;
+  onPick: (path: string) => void;
+}) {
+  return (
+    <ul class="diff-tree">
+      <For each={props.nodes}>
+        {(node) => (
+          <li>
+            <Show
+              when={node.folder}
+              fallback={
+                <button
+                  type="button"
+                  data-current={props.current === node.path ? "" : undefined}
+                  onClick={() => props.onPick(node.path)}
+                >
+                  {node.name}
+                </button>
+              }
+            >
+              <span>{node.name}</span>
+              <Tree nodes={node.children} current={props.current} onPick={props.onPick} />
+            </Show>
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+}
+
 export function DiffView(props: {
   diff: string;
-  /** Adds a checkbox to every file. */
   chosen?: Set<string>;
   onChoose?: (path: string, chosen: boolean) => void;
-  /** Files start closed, so a long change can be taken in as a list first. */
   closed?: boolean;
-  /** Something to know about a file, shown under its name. */
   note?: (path: string) => string | null;
+  split?: boolean;
+  wrap?: boolean;
+  tree?: boolean;
+  comments?: LineComment[];
+  onComment?: (path: string, line: DiffLine, shift: boolean) => void;
+  picked?: { path: string; from: number; to: number; side: "old" | "new" } | null;
 }) {
   const files = createMemo<DiffFile[]>(() => parseDiff(props.diff));
+  const fold = () => !!props.closed;
+  const [current, setCurrent] = createSignal<string | null>(null);
+  const jump = (path: string) => {
+    setCurrent(path);
+    document.getElementById(`diff-${path}`)?.scrollIntoView({ block: "start" });
+  };
+  const changes = () => [
+    ...document.querySelectorAll<HTMLElement>(
+      ".diff tr[data-kind=add], .diff tr[data-kind=remove]",
+    ),
+  ];
+  const step = (dir: 1 | -1) => {
+    const rows = changes();
+    if (!rows.length) return;
+    const at = rows.findIndex((r) => r.matches(":focus, [data-here]"));
+    const next = rows[(at + dir + rows.length) % rows.length];
+    for (const r of rows) r.removeAttribute("data-here");
+    next?.setAttribute("data-here", "");
+    next?.scrollIntoView({ block: "center" });
+    next?.focus();
+  };
+  onMount(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
+      if (e.key === "F7" || (e.key === "n" && !e.ctrlKey && !e.metaKey)) {
+        e.preventDefault();
+        step(e.shiftKey ? -1 : 1);
+      }
+    };
+    window.addEventListener("keydown", key);
+    onCleanup(() => window.removeEventListener("keydown", key));
+  });
   return (
-    <div class="diff" data-choose={props.chosen ? "" : undefined}>
-      <For each={files()}>
-        {(file) => {
-          const [open, setOpen] = createSignal(!props.closed);
-          return (
-            <div class="diff-file">
-              {/* Beside the row and not in it, so each has its own key and name. */}
-              <Show when={props.chosen}>
-                <input
-                  type="checkbox"
-                  aria-label={`Include ${file.path}`}
-                  checked={props.chosen?.has(file.path)}
-                  onChange={(e) => props.onChoose?.(file.path, e.currentTarget.checked)}
-                />
-              </Show>
-              <details open={open()} onToggle={(e) => setOpen(e.currentTarget.open)}>
-                <summary>
-                  <Icon name="right" size={12} />
-                  <span class="diff-path" title={file.path}>
-                    {file.path}
-                  </span>
-                  <span class="diff-count">
-                    {LABEL[file.change]} <ins>+{count(file, "add")}</ins>
-                    <del>−{count(file, "remove")}</del>
-                  </span>
-                  <Show when={props.note?.(file.path)}>{(text) => <em>{text()}</em>}</Show>
-                </summary>
-                <Show when={open()}>
-                  <Show
-                    when={!file.binary}
-                    fallback={<p class="diff-hunk">Binary file, not shown.</p>}
-                  >
-                    <Lines file={file} />
-                  </Show>
+    <div
+      class="diff"
+      data-choose={props.chosen ? "" : undefined}
+      data-tree={props.tree ? "" : undefined}
+      data-wrap={props.wrap ? "" : undefined}
+    >
+      <Show when={props.tree && files().length > 0}>
+        <Tree nodes={fileTree(files().map((f) => f.path))} current={current()} onPick={jump} />
+      </Show>
+      <div class="diff-files">
+        <For each={files()}>
+          {(file) => {
+            const [open, setOpen] = createSignal(!fold());
+            return (
+              <div class="diff-file" id={`diff-${file.path}`}>
+                <Show when={props.chosen}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Include ${file.path}`}
+                    checked={props.chosen?.has(file.path)}
+                    onChange={(e) => props.onChoose?.(file.path, e.currentTarget.checked)}
+                  />
                 </Show>
-              </details>
-            </div>
-          );
-        }}
-      </For>
+                <details
+                  open={props.closed ? false : open()}
+                  onToggle={(e) => setOpen(e.currentTarget.open)}
+                >
+                  <summary>
+                    <Icon name="right" size={12} />
+                    <span class="diff-path" title={file.path}>
+                      {file.path}
+                    </span>
+                    <span class="diff-count">
+                      {LABEL[file.change]} <ins>+{count(file, "add")}</ins>
+                      <del>−{count(file, "remove")}</del>
+                    </span>
+                    <Show when={props.note?.(file.path)}>{(text) => <em>{text()}</em>}</Show>
+                  </summary>
+                  <Show when={open()}>
+                    <Show
+                      when={!file.binary}
+                      fallback={<p class="diff-hunk">Binary file, not shown.</p>}
+                    >
+                      <Lines
+                        file={file}
+                        split={!!props.split}
+                        comments={props.comments ?? []}
+                        onPick={props.onComment}
+                        picked={props.picked}
+                      />
+                    </Show>
+                  </Show>
+                </details>
+              </div>
+            );
+          }}
+        </For>
+      </div>
     </div>
   );
 }

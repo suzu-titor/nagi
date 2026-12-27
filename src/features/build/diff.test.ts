@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDiff } from "./diff";
+import { commentsAsAttachments, fileTree, parseDiff, wordsOf } from "./diff";
 
 describe("parseDiff", () => {
   it("numbers added, removed and unchanged lines", () => {
@@ -65,5 +65,35 @@ describe("parseDiff", () => {
 
   it("returns nothing for an empty diff", () => {
     expect(parseDiff("")).toEqual([]);
+  });
+});
+
+describe("words, tree and comments", () => {
+  it("marks the words that changed", () => {
+    const { old, next } = wordsOf("return table[key] ?? null;", "return found ?? null;");
+    expect(old.some((w) => w.changed && w.text.includes("table"))).toBe(true);
+    expect(next.some((w) => w.changed && w.text.includes("found"))).toBe(true);
+  });
+
+  it("puts files in folders", () => {
+    const tree = fileTree(["src/tides.ts", "src/names.ts", "README.md"]);
+    expect(tree.map((n) => n.name)).toEqual(["src", "README.md"]);
+    expect(tree[0]?.children.map((n) => n.name)).toEqual(["names.ts", "tides.ts"]);
+  });
+
+  it("turns comments into message chips and refuses an empty batch", () => {
+    expect(commentsAsAttachments([])).toEqual([]);
+    const chips = commentsAsAttachments([
+      {
+        id: "c1",
+        path: "src/tides.ts",
+        side: "new",
+        from: 3,
+        to: 4,
+        quote: "found",
+        text: "Keep the old name too.",
+      },
+    ]);
+    expect(chips[0]).toMatchObject({ kind: "comment", path: "src/tides.ts", from: 3, to: 4 });
   });
 });

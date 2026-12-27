@@ -1,4 +1,4 @@
-(function (part) {
+((part) => {
   // A frame without an address of its own belongs to the page that made it.
   const own = location.protocol === "about:" || location.hostname === part.host;
   if (part.frame ? self === top || location.hostname !== part.host : !own) return;

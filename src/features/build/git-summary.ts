@@ -1,6 +1,7 @@
 import { createEffect, createResource, on, onCleanup } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
+import { threadId } from "../conversation";
 import { reviewTick } from "./review-state";
 
 /**
@@ -12,10 +13,15 @@ export function createGitSummary(wanted: () => boolean) {
     const w = workspace();
     return wanted() && w?.trusted && w.path ? w.id : null;
   };
-  const [status, { refetch }] = createResource(source, (workspaceId) =>
-    // A missing Git or a broken repository only means there is nothing to show.
-    call("git_status", { workspaceId }).catch(() => null),
-  );
+  const [status, { refetch }] = createResource(source, async (workspaceId) => {
+    const id = threadId();
+    if (id) {
+      const state = await call("work_state", { threadId: id }).catch(() => null);
+      if (state)
+        return { repository: true, branch: state.branch, files: Array(state.files).fill(0) };
+    }
+    return call("git_status", { workspaceId }).catch(() => null);
+  });
   const refresh = () => void refetch();
   createEffect(on(reviewTick, refresh, { defer: true }));
   window.addEventListener("focus", refresh);

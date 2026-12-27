@@ -2,7 +2,9 @@
 
 import { PAGE_LINK } from "../features/notebook/cite";
 import { tagsIn } from "../features/notebook/tags";
+import type { Sticky, Tint } from "../lib/commands/sticky";
 import type { Field, Note, Notebook, PageCard, PageSource, Props } from "../lib/contracts";
+import { NOTES as STICKY } from "./mock-sticky";
 import { type Handlers, HOUR, id, missing, now, start } from "./mock-tools";
 
 const HARMONICS = "https://ocean.example.org/tides/harmonics";
@@ -38,6 +40,8 @@ export function notebookHandlers(workspaces: string[]): Handlers {
     fields: [] as Field[],
     arrangement: {} as Notebook["arrangement"],
     daily: false,
+    /** For the sticky notes, and so not among the others. */
+    sticky: false,
     deleted: false,
   });
   const books =
@@ -68,6 +72,8 @@ export function notebookHandlers(workspaces: string[]): Handlers {
     createdAt: now - (ago + 5) * HOUR,
     updatedAt: now - ago * HOUR,
     deleted: false,
+    tint: "straw" as Tint,
+    pinned: false,
   });
   const notes = books.length
     ? [
@@ -223,11 +229,26 @@ export function notebookHandlers(workspaces: string[]): Handlers {
   const live = <T extends { deleted: boolean }>(all: T[]) => all.filter((x) => !x.deleted);
   const theBook = (wanted: string): Book => books.find((b) => b.id === wanted) ?? missing();
   const thePage = (wanted: string): Page => notes.find((n) => n.id === wanted) ?? missing();
-  const shownBook = ({ deleted: _, ...b }: Book): Notebook => ({
+  const shownBook = ({ deleted: _, sticky: __, ...b }: Book): Notebook => ({
     ...b,
     pages: live(notes).filter((n) => n.notebookId === b.id).length,
   });
-  const shownPage = ({ deleted: _, ...n }: Page): Note => n;
+  const shownPage = ({ deleted: _, tint: __, pinned: ___, ...n }: Page): Note => n;
+  const shownSticky = ({ deleted: _, ...n }: Page): Sticky => n;
+  const wall = (workspaceId: string): Book => {
+    let found = books.find((b) => b.sticky && b.workspaceId === workspaceId);
+    if (!found) {
+      found = { ...book(workspaceId, "Notes", "sand", "book", 0), sticky: true };
+      books.push(found);
+    }
+    return found;
+  };
+  const stick = (workspaceId: string, title: string, body: string, from: PageSource[], ago = 0) => {
+    const notebookId = wall(workspaceId).id;
+    const made = { ...page(0, title, body, from, inBook(notebookId).length, ago) };
+    notes.push(Object.assign(made, { workspaceId, notebookId }));
+    return made;
+  };
   const inBook = (notebookId: string) =>
     live(notes)
       .filter((n) => n.notebookId === notebookId)
@@ -243,10 +264,42 @@ export function notebookHandlers(workspaces: string[]): Handlers {
           .filter((n) => n.workspaceId === workspaceId && !theBook(n.notebookId).deleted)
           .sort((a, b) => b.updatedAt - a.updatedAt);
 
+  if (tide && lantern && !empty) {
+    for (const { project, title, body, page: at, ago, tint, pinned = false } of STICKY) {
+      const from = at ? [{ ...source(id("source"), at[0], at[1], ""), excerpt: null }] : [];
+      Object.assign(stick(project ? lantern : tide, title, body, from, ago), { tint, pinned });
+    }
+  }
+
   return {
+    sticky_list: () =>
+      live(notes)
+        .filter((n) => theBook(n.notebookId).sticky)
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .map(shownSticky),
+    sticky_create: ({ workspaceId, title, body, sources, tint }) =>
+      shownSticky(Object.assign(stick(workspaceId, title, body, sources), { tint })),
+    sticky_look: ({ id: wanted, tint, pinned }) => {
+      Object.assign(thePage(wanted), { tint, pinned });
+      return null;
+    },
+    sticky_to_notebook: ({ id: wanted, toWorkspaceId, notebookId }) => {
+      const n = thePage(wanted);
+      let to = live(books).find((b) =>
+        notebookId ? b.id === notebookId : b.workspaceId === toWorkspaceId && !b.sticky,
+      );
+      if (!to) {
+        to = book(toWorkspaceId, "Notes", "sand", "book", 0);
+        books.push(to);
+      }
+      const position = inBook(to.id).length;
+      return shownPage(
+        Object.assign(n, { workspaceId: to.workspaceId, notebookId: to.id, position }),
+      );
+    },
     notebook_list: ({ workspaceId }) =>
       live(books)
-        .filter((b) => b.workspaceId === workspaceId)
+        .filter((b) => b.workspaceId === workspaceId && !b.sticky)
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .map(shownBook),
     notebook_create: ({ workspaceId, title, color, symbol, texture }) => {
@@ -275,7 +328,7 @@ export function notebookHandlers(workspaces: string[]): Handlers {
     },
     notebook_previews: ({ workspaceId }) =>
       live(books)
-        .filter((b) => b.workspaceId === workspaceId)
+        .filter((b) => b.workspaceId === workspaceId && !b.sticky)
         .flatMap((b) => {
           const [last] = inBook(b.id)
             .filter((n) => n.title || n.body)
@@ -290,7 +343,7 @@ export function notebookHandlers(workspaces: string[]): Handlers {
         .map(shownPage),
     note_create: ({ workspaceId, notebookId, title, body, sources }) => {
       let target = notebookId ? theBook(notebookId) : undefined;
-      target ??= live(books).find((b) => b.workspaceId === workspaceId);
+      target ??= live(books).find((b) => b.workspaceId === workspaceId && !b.sticky);
       if (!target) {
         target = book(workspaceId, "Notes", "sand", "book", 0);
         books.push(target);

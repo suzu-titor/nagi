@@ -291,6 +291,19 @@ fn serialize_round_trip_keeps_a_rule() {
 }
 
 #[test]
+fn lists_for_a_language_come_only_with_that_language() {
+    let ids = |tags: &[&str]| -> Vec<&str> {
+        let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+        lists::catalog_for(&tags).iter().map(|e| e.id).collect()
+    };
+    let everybody = ids(&["en-GB"]);
+    assert!(everybody.iter().all(|id| !id.starts_with("region-")));
+    let two = ids(&["en-GB", "ar-SY", "ar-EG", "de"]);
+    assert_eq!(two.len(), everybody.len() + 2);
+    assert!(two.contains(&"region-arabic") && two.contains(&"region-germany"));
+}
+
+#[test]
 fn only_official_list_hosts_are_asked() {
     assert!(http::split_url("https://easylist.to/easylist/easylist.txt").is_ok());
     assert!(http::split_url("https://evil.example/list.txt").is_err());

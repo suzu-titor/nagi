@@ -6,6 +6,7 @@ import { MiniCover } from "../notebook/library";
 import { notebooks } from "../notebook/pages";
 import { RecentConversations } from "../shell";
 import { openPanels, showPanel } from "../shell/view";
+import { NOTES, openWall } from "../sticky";
 import { setSearching } from "./dialog-state";
 import { goHome, openResearch, shelf, showShelf } from "./place";
 import { focusQuestion } from "./QuestionBox";
@@ -61,7 +62,8 @@ function RecentResearch(props: { research: Research }) {
 /** The sidebar while no research is open: ways to begin, and what was open last. */
 export function HomeSide() {
   const covered = () => session.notebookFull && openPanels().includes("notebook");
-  const library = () => covered() && !session.openNotebookId;
+  const wall = () => covered() && !session.openNotebookId && session.openNoteId === NOTES;
+  const library = () => covered() && !session.openNotebookId && !wall();
   const recent = () => all.filter((r) => !r.archived).slice(0, RECENT);
   return (
     <>
@@ -76,6 +78,7 @@ export function HomeSide() {
       />
       <Row icon="search" name="Search" onClick={() => setSearching(true)} />
       <Row icon="notebook" name="Notebooks" current={library()} onClick={() => openLibrary()} />
+      <Row icon="note" name="Notes" current={wall()} onClick={() => openWall(true)} />
       <Row
         icon="file"
         name="Sources"

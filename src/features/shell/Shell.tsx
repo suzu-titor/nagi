@@ -1,15 +1,19 @@
 import { createEffect, createMemo, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
+import { isWindows } from "../../lib/platform";
 import { sidebarSide } from "../../lib/prefs/frame";
 import { isMain, tabsOnly } from "../../lib/windows";
 import { appear, type Command, CommandPalette, modalOpen, openMenu, slideIn } from "../../ui";
 import { AppDock, dockWidth } from "../apps";
 import { findStep, openFind } from "../browser/find";
+import { pageTool } from "../browser/trail";
 import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
+import { newIncognito, onBookmarks } from "../incognito/open";
 import { preparePages } from "../notebook";
+import { StickyNote, toggleNote } from "../sticky";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
 import { starting } from "./between";
@@ -20,9 +24,11 @@ import { createShell } from "./controller";
 import { attempt, refreshBookmarks } from "./data";
 import { layoutMenu } from "./layout-menu";
 import { MoveConversation } from "./MoveConversation";
+import { showPage } from "./navigate";
 import { NARROW } from "./panels";
 import { Keep, useSize } from "./parts";
 import { bindShortcuts } from "./shortcuts";
+import { NEW_TAB } from "./sites";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
 import { arrangement, focusedTabId, resetView } from "./view";
@@ -117,6 +123,9 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     }),
   );
 
+  // An incognito window has no project, so it only says that they changed.
+  onCleanup(onBookmarks(() => void refreshBookmarks().catch(() => {})));
+
   // Pages of the notebook can be found from here, also when it was never open.
   createEffect(() => {
     const id = projectId();
@@ -203,6 +212,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           shell.focusAddress();
         },
         newTab: () => void shell.newTab(),
+        incognito: () => (isWindows() ? newIncognito() : false),
         closeTab: () => shell.closeTab(),
         reopenTab: shell.reopenTab,
         palette: ({ fromPage }) => {
@@ -220,10 +230,16 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         reload: () => shell.onTab("reload"),
         back: () => shell.onTab("back"),
         forward: () => shell.onTab("forward"),
+        pageTool: (tool) => {
+          const id = focusedTabId();
+          if (!id || !isWindows() || shell.building() || shell.url() === NEW_TAB) return false;
+          pageTool(id, tool);
+        },
         nextRegion: ({ fromPage }) => cycleRegion(1, fromPage),
         previousRegion: ({ fromPage }) => cycleRegion(-1, fromPage),
         // Declined, the key is left for whatever has the keyboard.
         ask: () => (tabsOnly() ? false : shell.askNagi()),
+        note: ({ fromPage }) => toggleNote(fromPage),
         split: () => (shell.building() ? false : shell.split.toggle()),
         rail: () =>
           !tabsOnly() && (shell.building() || arrangement().compact ? shell.toggleRail() : false),
@@ -270,6 +286,11 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           })
         }
         onClose={closePalette}
+      />
+      <StickyNote
+        onOpenUrl={(url) =>
+          void attempt("Couldn't open that page", () => showPage(url, null, props.actions))
+        }
       />
       <CompareTabs page={shell.page} />
       <MoveConversation actions={props.actions} />

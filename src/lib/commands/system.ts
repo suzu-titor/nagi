@@ -255,10 +255,11 @@ export interface SystemCommands {
   frame_end_page_fullscreen: [{ id: string }, null];
   /** Says how a page's sheet is rounded, before or while it is on screen. None is square. */
   frame_corners: [{ id: string; sheet: Sheet | null }, null];
-  /** An opening in every page on screen. Null closes it. */
-  frame_hole: [{ hole: Hole | null }, null];
+  /** An opening in every page on screen, one for sheets and one for the note. Null closes it. */
+  frame_hole: [{ hole: Hole | null; of?: "sheet" | "note" }, null];
   /** Slides a page under the interface, where it goes on, or back over it. */
-  frame_under: [{ id: string; under: boolean }, null];
+  /** True when the page had the keyboard, which is Nagi's then. */
+  frame_under: [{ id: string; under: boolean }, boolean];
 
   // --- Native browser services (K) ---
   /** Startup settings, active hardware acceleration state, and any launch URLs. */
@@ -334,12 +335,21 @@ export interface SystemCommands {
   /** Tries the download of the chosen manager again. */
   passwords_retry: [undefined, PasswordsStatus];
   /**
-   * Opens the chosen manager's own window. With the place of its button in the bar, in pixels
-   * of the screen, it opens below that, and closes when it was open.
+   * Opens the chosen manager's page in the room its sheet has made, in pixels of the screen from
+   * the corner of the window. Answers with the page's name, for its corners.
    */
-  passwords_open: [{ button?: { right: number; bottom: number } }, null];
+  passwords_open: [{ place: PagePlace }, string];
+  passwords_place: [{ place: PagePlace }, null];
+  passwords_close: [undefined, null];
   /** Deletes every password saved in Nagi's own store. */
   passwords_forget: [undefined, null];
+}
+
+export interface PagePlace {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface SystemEvents {
@@ -362,4 +372,6 @@ export interface SystemEvents {
   "shield:ready": null;
   "shield:changed": ShieldStatus;
   "passwords:changed": PasswordsStatus;
+  /** Escape was pressed in the manager's page, or a link in it has gone to a tab. */
+  "passwords:close": null;
 }

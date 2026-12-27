@@ -162,6 +162,8 @@ mod native {
         core: ICoreWebView2,
         /// Rows that are spelling suggestions, and what each one types.
         typed: Vec<(i32, String)>,
+        /// The row that opens a link in a tab, and the page it is on.
+        opens: Option<(i32, String)>,
     }
 
     thread_local! {
@@ -180,6 +182,9 @@ mod native {
         let word = command.and_then(|c| waiting.typed.iter().find(|(id, _)| *id == c));
         unsafe {
             if let (Some(command), None) = (command, word) {
+                if let Some((_, page)) = waiting.opens.filter(|(id, _)| *id == command) {
+                    crate::browser::links::note(&page, true);
+                }
                 let _ = waiting.args.SetSelectedCommandId(command);
             }
             let _ = waiting.deferral.Complete();
@@ -361,6 +366,12 @@ mod native {
         } else {
             Vec::new()
         };
+        let opens = page.clone().and_then(|page| {
+            let row = list
+                .iter()
+                .find(|item| item.name == "openLinkInNewWindow")?;
+            Some((row.id, page))
+        });
         let mut asked = Asked {
             ui,
             token,
@@ -380,6 +391,7 @@ mod native {
             deferral,
             core: sender.clone(),
             typed,
+            opens,
         }));
 
         if asked.page.is_none() {

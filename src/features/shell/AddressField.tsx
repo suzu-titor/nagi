@@ -19,9 +19,11 @@ import { zoomed, zoomPage } from "../browser/zoom";
 import { searchFieldFor } from "../newtab/search-field";
 import { bookmarks } from "./data";
 import { ShieldButton } from "./ShieldButton";
+import { SiteButton } from "./SiteButton";
 import { keysOf } from "./shortcuts";
 import { isHttps, isInsecure, isLoopbackHttp, NEW_TAB, siteName } from "./sites";
 import {
+  completion,
   rankSuggestions,
   type Suggestion,
   type SuggestionKind,
@@ -125,7 +127,8 @@ export function AddressField(props: {
   bookmarked: boolean;
   /** A new tab was asked for and is not here yet. The field is already that tab's. */
   coming: boolean;
-  onSubmit: (text: string) => void;
+  /** `aside` when it is to open in a tab of its own. */
+  onSubmit: (text: string, aside?: boolean) => void;
   onSelectTab: (id: string) => void;
   onToggleBookmark: () => void;
   /** The field on the new tab page, which is this one in another place. */
@@ -141,6 +144,10 @@ export function AddressField(props: {
   const [sources, setSources] = createSignal<SuggestionPage[]>([]);
   const url = () => props.runtime?.url ?? props.tab?.url ?? "";
   const isPage = () => !props.coming && url() !== "" && url() !== NEW_TAB;
+  const unsafe = () => {
+    const code = props.runtime?.error?.code;
+    return isInsecure(url()) || code === "tls" || code === "revoked" || props.runtime?.unverified;
+  };
   const full = () => (isPage() ? url() : "");
 
   const search = () => settings()?.search ?? SEARCH;
@@ -149,6 +156,8 @@ export function AddressField(props: {
   /** The person backed out of a keyword, so what they typed is just words. */
   let plain = false;
   const [visited, setVisited] = createSignal<SuggestionPage[]>([]);
+  /** The last key added something. After one that deleted, nothing is put back. */
+  let typing = false;
   /** An answer to older typing must not replace a newer one. */
   let asked = 0;
 
@@ -182,7 +191,9 @@ export function AddressField(props: {
     if (!text.trim() || !search().suggest.history) return void setVisited([]);
     void call("history_suggest", { query: text.trim(), limit: 8 })
       .then((found) => {
-        if (mine === asked) setVisited(found.map(({ url, title }) => ({ url, title })));
+        if (mine !== asked) return;
+        setVisited(found.map(({ url, title }) => ({ url, title })));
+        if (typing && editing()) complete();
       })
       .catch(() => {});
   };
@@ -201,6 +212,19 @@ export function AddressField(props: {
     )
       return searchWith(searchUrl, text);
     return text;
+  };
+
+  /** What the field added by itself, and the address it stands for. */
+  let added: { text: string; url: string } | null = null;
+  /** Puts the rest of a known address after what was typed, selected, so typing on replaces it. */
+  const complete = () => {
+    const text = input.value;
+    if (engine() || text !== query() || input.selectionStart !== text.length) return;
+    const found = completion(text, matches());
+    if (!found) return;
+    added = { text: text + found.rest, url: found.url };
+    input.value = added.text;
+    input.setSelectionRange(text.length, added.text.length);
   };
 
   const leaveKeyword = () => {
@@ -231,11 +255,11 @@ export function AddressField(props: {
     setVisited([]);
   };
 
-  const choose = (item: Suggestion) => {
+  const choose = (item: Suggestion, aside = false) => {
     closeList();
     input.blur();
-    if (item.kind === "tab" && item.tabId) props.onSelectTab(item.tabId);
-    else props.onSubmit(item.url);
+    if (item.kind === "tab" && item.tabId && !aside) props.onSelectTab(item.tabId);
+    else props.onSubmit(item.url, aside);
   };
 
   /** While the page under this bar has a search field, this one steps back for it. */
@@ -300,27 +324,27 @@ export function AddressField(props: {
             when={props.runtime?.warning}
             fallback={
               <Show
-                when={isHttps(url()) && !props.runtime?.error}
+                when={isHttps(url()) && !props.runtime?.error && !unsafe()}
                 fallback={
                   <Show
                     when={isLoopbackHttp(url())}
                     fallback={
-                      <Show
-                        when={isInsecure(url()) || props.runtime?.error?.code === "tls"}
-                        fallback={<Icon name="search" size={14} />}
-                      >
-                        <span class="sh-insecure">Not secure</span>
+                      <Show when={unsafe()} fallback={<Icon name="search" size={14} />}>
+                        <SiteButton tab={props.tab} url={url()} connection="open">
+                          <span class="sh-insecure">Not secure</span>
+                        </SiteButton>
                       </Show>
                     }
                   >
-                    <span class="sh-local" title="On this computer">
+                    <SiteButton tab={props.tab} url={url()} connection="here">
                       <Icon name="computer" size={14} />
-                      <span class="ui-hidden">On this computer</span>
-                    </span>
+                    </SiteButton>
                   </Show>
                 }
               >
-                <Icon name="lock" size={14} />
+                <SiteButton tab={props.tab} url={url()} connection="safe">
+                  <Icon name="lock" size={14} />
+                </SiteButton>
               </Show>
             }
           >
@@ -340,7 +364,7 @@ export function AddressField(props: {
               ? "Search the web or enter an address"
               : "Address or search"
         }
-        aria-autocomplete="list"
+        aria-autocomplete="both"
         aria-expanded={open()}
         aria-controls={open() ? listId : undefined}
         aria-activedescendant={open() && highlight() >= 0 ? `${listId}-${highlight()}` : undefined}
@@ -362,12 +386,23 @@ export function AddressField(props: {
         }}
         onBlur={() => {
           setEditing(false);
+          added = null;
+          delete input.dataset.go;
           // The field on the new tab page keeps its words, so it keeps their engine too.
           if (!props.page) leaveKeyword();
           closeList();
         }}
         onInput={(e) => {
           const text = e.currentTarget.value;
+          added = null;
+          typing = !(e.inputType ?? "").startsWith("delete");
+          // From "Paste and go" in the field's menu.
+          if (input.dataset.go !== undefined) {
+            delete input.dataset.go;
+            if (!text.trim()) return;
+            input.blur();
+            return props.onSubmit(text.trim());
+          }
           if (!text) plain = false;
           const word = plain || engine() ? undefined : /^(\S+)\s$/.exec(text)?.[1];
           const named = word ? engineByKeyword(search(), word) : undefined;
@@ -381,7 +416,9 @@ export function AddressField(props: {
           setQuery(text);
           setTyped(true);
           setHighlight(-1);
-          if (!engine()) lookBack(text);
+          if (engine()) return;
+          lookBack(text);
+          if (typing && !e.isComposing) complete();
         }}
         // The first click selects everything instead of placing the caret.
         onMouseDown={(e) => {
@@ -411,12 +448,13 @@ export function AddressField(props: {
             const picked = highlight() >= 0 ? matches()[highlight()] : undefined;
             if (picked) {
               e.preventDefault();
-              choose(picked);
+              choose(picked, e.altKey);
               return;
             }
-            const text = meant(input.value.trim());
+            const known = added?.text === input.value ? added.url : undefined;
+            const text = known ?? meant(input.value.trim());
             input.blur();
-            props.onSubmit(text);
+            props.onSubmit(text, e.altKey);
           } else if (e.key === "Escape") {
             if (chosen) {
               e.preventDefault();

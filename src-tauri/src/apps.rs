@@ -366,7 +366,11 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
         .hide()
         .map_err(AppError::from)
         .and_then(|()| native::install(&w, app, id, instance, entry.muted))
-        .and_then(|()| Ok(w.navigate(url)?));
+        .and_then(|()| {
+            #[cfg(windows)]
+            crate::shield::webview::prepare(&w, app, id, url.as_str());
+            Ok(w.navigate(url)?)
+        });
     if let Err(e) = ready {
         lock(&apps.pages).remove(id);
         let _ = w.close();
@@ -602,7 +606,7 @@ pub fn apps_sync(app: AppHandle, apps: Vec<AppEntry>) -> Result<Vec<AppState>> {
 }
 
 #[tauri::command(async)]
-pub fn apps_open(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
+pub fn apps_open(app: AppHandle, id: String, bounds: Bounds, under: Option<bool>) -> Result<()> {
     bounds.rect()?;
     let side = app.state::<SideApps>();
     let _gate = lock(&side.gate);
@@ -615,8 +619,12 @@ pub fn apps_open(app: AppHandle, id: String, bounds: Bounds) -> Result<()> {
     }
     wake(&app, &id, &w)?;
     w.set_bounds(placed(bounds, state_of(&app, &id).ready)?)?;
-    // Before the page, which would otherwise be square for a moment.
-    crate::frame::fit_corners(&app, &id);
+    if under == Some(true) {
+        crate::frame::frame_under(app.clone(), id.clone(), true);
+    } else {
+        // Before the page, which would otherwise be square for a moment.
+        crate::frame::fit_corners(&app, &id);
+    }
     w.show()?;
     tell(&app, state_of(&app, &id));
     Ok(())

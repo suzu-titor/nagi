@@ -104,6 +104,11 @@ pub(super) fn end_find(w: &Webview) -> Result<()> {
         .map_err(|_| failed_view())
 }
 
+/// Without one the page is drawn again when it comes back.
+pub(super) fn keepsake(_w: &Webview) -> Result<Option<String>> {
+    Ok(None)
+}
+
 pub(super) fn set_memory_low_view(_w: &Webview, _low: bool) -> Result<()> {
     Ok(())
 }

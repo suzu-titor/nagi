@@ -13,7 +13,7 @@ use windows::Win32::{
 };
 use windows_core::{w, Interface, BOOL, PWSTR};
 type Com = windows_core::Result<()>;
-fn dispatch(
+pub(super) fn dispatch(
     w: &Webview,
     f: impl FnOnce(ICoreWebView2Controller, ICoreWebView2) -> Com + Send + 'static,
 ) -> Result<()> {
@@ -174,6 +174,22 @@ pub(super) fn find(
                 tell_found(&app, &id, &done);
                 Ok(())
             })),
+        )
+    })
+}
+
+/// WebView2's own bar for finding words on a page, for pages that have no field of Nagi's.
+pub(super) fn open_find(w: &Webview) -> Result<()> {
+    w.set_focus()?;
+    with_finder(w, |core, find| unsafe {
+        let options = core
+            .cast::<ICoreWebView2_2>()?
+            .Environment()?
+            .cast::<ICoreWebView2Environment15>()?
+            .CreateFindOptions()?;
+        find.Start(
+            &options,
+            &FindStartCompletedHandler::create(Box::new(|_| Ok(()))),
         )
     })
 }
@@ -561,6 +577,16 @@ pub(super) fn eval_isolated(
         .unwrap_or(Value::Null))
 }
 pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
+    picture(w, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, "png")
+}
+pub(super) fn keepsake(w: &Webview) -> Result<Option<String>> {
+    picture(w, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, "jpeg")
+}
+fn picture(
+    w: &Webview,
+    format: COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT,
+    kind: &str,
+) -> Result<Option<String>> {
     let (tx, rx) = mpsc::channel();
     dispatch(w, move |_, core| unsafe {
         let Some(stream) = SHCreateMemStream(None) else {
@@ -568,7 +594,7 @@ pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
         };
         let output = stream.clone();
         core.CapturePreview(
-            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+            format,
             &stream,
             &CapturePreviewCompletedHandler::create(Box::new(move |status| {
                 status?;
@@ -592,7 +618,7 @@ pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
     Ok(rx
         .recv_timeout(Duration::from_millis(650))
         .ok()
-        .map(|bytes| format!("data:image/png;base64,{}", STANDARD.encode(bytes))))
+        .map(|bytes| format!("data:image/{kind};base64,{}", STANDARD.encode(bytes))))
 }
 pub(crate) unsafe fn read_stream_capped(stream: &IStream, max_bytes: usize) -> Option<Vec<u8>> {
     let _ = stream.Seek(0, STREAM_SEEK_SET, None);
@@ -688,13 +714,21 @@ fn navigation_error(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Value {
             "offline",
             "Could not connect to this site. Check your internet connection.",
         ),
-        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT => {
+            error("tls", "Its certificate was made for another address.")
+        }
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED => error(
+            "tls",
+            "Its certificate has expired, or this computer's clock is wrong.",
+        ),
+        // Taken back by whoever gave it out, so there is no going on.
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED => {
+            error("revoked", "Its certificate was withdrawn.")
+        }
+        COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS
         | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => error(
             "tls",
-            "The site's security certificate could not be verified.",
+            "Nobody that this computer trusts has signed its certificate.",
         ),
         _ => error("navigation", "This page could not load."),
     }
@@ -1087,7 +1121,9 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                 &mut token,
             );
             let _ = core.CallDevToolsProtocolMethod(w!("Page.enable"), w!("{}"), None);
+            watch_paint(&core, &app, &id, instance)?;
             let _ = core.CallDevToolsProtocolMethod(w!("Runtime.enable"), w!("{}"), None);
+            links::watch(&core, id.clone())?;
             let binding_params = windows_core::HSTRING::from(
                 json!({
                     "name": SCROLL_BINDING,
@@ -1125,14 +1161,18 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
             })),
             &mut token,
         )?;
+        let (handle, tab) = (app.clone(), id.clone());
         core.cast::<ICoreWebView2_18>()?
             .add_LaunchingExternalUriScheme(
-                &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
-                    if let Some(a) = args {
-                        a.SetCancel(true)?
-                    }
-                    Ok(())
-                })),
+                &LaunchingExternalUriSchemeEventHandler::create(Box::new(
+                    move |_, args| match args {
+                        Some(a) if is_current(&handle, &tab, instance) => {
+                            outside::launching(&handle, &tab, &a)
+                        }
+                        Some(a) => a.SetCancel(true),
+                        None => Ok(()),
+                    },
+                )),
                 &mut token,
             )?;
         let (handle, tab) = (app.clone(), id.clone());
@@ -1146,15 +1186,18 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     }
                     let mut uri = PWSTR::null();
                     a.Uri(&mut uri)?;
-                    let Ok(url) = web_url(&take_pwstr(uri)) else {
-                        return Ok(());
-                    };
                     let mut user = BOOL::default();
                     a.IsUserInitiated(&mut user)?;
                     let page = sender.and_then(|s| {
                         let mut src = PWSTR::null();
                         s.Source(&mut src).ok().map(|()| take_pwstr(src))
                     });
+                    let uri = take_pwstr(uri);
+                    let Ok(url) = web_url(&uri) else {
+                        let from = page.unwrap_or_default();
+                        outside::asked(&handle, &tab, uri, &from, user.as_bool());
+                        return Ok(());
+                    };
                     if let Some(page) = &page {
                         let shield = handle.state::<crate::shield::Shield>();
                         if shield.stops_window(url.as_str(), page) {
@@ -1176,7 +1219,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                                 &handle,
                                 &tab,
                                 "browser:popup",
-                                json!({"tabId":tab,"url":url.as_str()}),
+                                json!({"tabId":tab,"url":url.as_str(),"behind":links::behind(&tab)}),
                             );
                         }
                         (crate::site::PermissionState::Default, false) => {
@@ -1370,20 +1413,31 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         let (handle, tab) = (app.clone(), id.clone());
         let course = Course::follow(&core)?;
         let going = course.clone();
+        trust::watch(&core)?;
         core.add_NavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            &NavigationStartingEventHandler::create(Box::new(move |sender, args| {
                 if let Some(a) = args {
+                    let mut uri = PWSTR::null();
+                    a.Uri(&mut uri)?;
+                    let uri = take_pwstr(uri);
+                    // The view itself has refused these already.
+                    let Ok(next) = web_url(&uri) else {
+                        a.SetCancel(true)?;
+                        if is_current(&handle, &tab, instance) {
+                            let (mut from, mut user) = (PWSTR::null(), BOOL::default());
+                            if let Some(page) = sender {
+                                page.Source(&mut from)?;
+                            }
+                            a.IsUserInitiated(&mut user)?;
+                            outside::asked(&handle, &tab, uri, &take_pwstr(from), user.as_bool());
+                        }
+                        return Ok(());
+                    };
                     let mut cancel = BOOL::default();
                     a.Cancel(&mut cancel)?;
                     if cancel.as_bool() {
                         return Ok(());
                     }
-                    let mut uri = PWSTR::null();
-                    a.Uri(&mut uri)?;
-                    let Ok(next) = web_url(&take_pwstr(uri)) else {
-                        a.SetCancel(true)?;
-                        return Ok(());
-                    };
                     crate::site::cancel_prompts_for_tab(&handle, &tab);
                     going.begins(&a)?;
                     update_instance(&handle, &tab, instance, |p| {
@@ -1564,8 +1618,13 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     ) {
                         update_instance(&app, &id, instance, |p| {
                             p.loading = false;
+                            p.drawn = false;
                             p.error = Some(error("crash", "The page stopped working."))
                         })
+                    } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+                        && is_current(&app, &id, instance)
+                    {
+                        tell_about(&app, &id, "browser:hangs", json!({ "tabId": id }));
                     }
                 }
                 Ok(())
@@ -1574,6 +1633,38 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         )?;
         Ok(())
     })
+}
+
+/// Learns when a page first puts something on the screen, and then listens no longer.
+unsafe fn watch_paint(core: &ICoreWebView2, app: &AppHandle, id: &str, instance: u64) -> Com {
+    let events = core.GetDevToolsProtocolEventReceiver(w!("Page.lifecycleEvent"))?;
+    let (app, id) = (app.clone(), id.to_owned());
+    events.add_DevToolsProtocolEventReceived(
+        &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |sender, args| {
+            let (Some(core), Some(args)) = (sender, args) else {
+                return Ok(());
+            };
+            let mut raw = PWSTR::null();
+            args.ParameterObjectAsJson(&mut raw)?;
+            let event: Value = serde_json::from_str(&take_pwstr(raw)).unwrap_or_default();
+            // The empty page that every view opens with has nothing to paint.
+            if event["name"] != "firstPaint" {
+                return Ok(());
+            }
+            update_instance(&app, &id, instance, |p| p.drawn = true);
+            core.CallDevToolsProtocolMethod(
+                w!("Page.setLifecycleEventsEnabled"),
+                w!("{\"enabled\":false}"),
+                None,
+            )
+        })),
+        &mut 0,
+    )?;
+    core.CallDevToolsProtocolMethod(
+        w!("Page.setLifecycleEventsEnabled"),
+        w!("{\"enabled\":true}"),
+        None,
+    )
 }
 
 unsafe fn finish_normal_load(
@@ -1586,6 +1677,8 @@ unsafe fn finish_normal_load(
     let mut scroll = 0.;
     update_instance(app, tab, instance, |p| {
         p.loading = false;
+        // One without anything to see, or a PDF, never says that it has painted.
+        p.drawn = true;
         if loaded {
             p.warning = false;
             p.error = None;

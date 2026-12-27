@@ -5,6 +5,7 @@ use crate::error::{AppError, Result};
 /// Hosts Nagi may ask when it updates lists. Nothing else.
 pub const HOSTS: &[&str] = &[
     "easylist.to",
+    "easylist-downloads.adblockplus.org",
     "ublockorigin.github.io",
     "pgl.yoyo.org",
     // One release of uBlock Origin, for its helper scripts, and where GitHub keeps its files.

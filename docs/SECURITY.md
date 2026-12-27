@@ -18,6 +18,15 @@ agent. This page says what keeps them apart, and what does not.
   its switch is on, and only for its own site. In an app's own window, camera and
   microphone requests are asked by WebView2, not by Nagi, and choices saved in
   Nagi are not used there.
+- **Incognito windows share nothing with the others.** Their pages run in WebView2's private
+  mode, in a browser process and a data folder of their own, which all incognito windows share
+  and which is deleted with the last one, or at the next start after a crash. Before a page
+  opens, the core checks that WebView2 really made the profile private, and opens nothing if
+  not. These pages are never in the database, the saved session, the history, Mist's report or
+  the list of downloads. The core lets an incognito window act only on its own pages, and no
+  other window on them. What a private page opens becomes a tab beside it. There is no assistant
+  there, notifications are refused because Windows would keep them, and links to other programs
+  do nothing. Windows, other programs you run and the sites you visit are outside of this.
 - **Dictation stays on this PC.** Nagi's own interface may use the microphone, and only after
   you press the button or its shortcut. The core allows it for that one webview and its own
   address, and nothing is remembered. Tabs and apps have another profile and ask as before. The
@@ -66,9 +75,15 @@ agent. This page says what keeps them apart, and what does not.
   keeps the terminal, preview, Git and build agents off until you trust it. The
   built-in sample project starts trusted so its preview can run. Asking a
   question does not require trust.
-- **Agents edit a copy.** Each run gets its own Git worktree. Your files change
-  only when you add the result. New files that look like secrets, such as `.env`,
-  are left out of the copy. Files you have added to Git are not checked.
+- **Where a build works is your choice, in a trusted project.** The default is
+  the project folder, with a checkpoint before every message so the folder can
+  be put back. A worktree is a folder of its own on a branch. Nagi's copy is
+  still there: each such run gets its own Git worktree, and your files change
+  only when you add the result. A build handed over from Browse or Research
+  starts in the copy, because it can carry words of a web page. New files that
+  look like secrets, such as `.env`, and large files are left out of copies and
+  checkpoints, and Nagi says so. Checkpoints never move your index, stash or
+  HEAD. Restore is refused while another conversation works in the same folder.
 - **You see what is sent.** A provider receives your message, the items shown
   above it and the earlier messages named there. You can read the exact text and
   remove any part. Nagi never adds other tabs, cookies or notes. When you change
@@ -80,13 +95,15 @@ agent. This page says what keeps them apart, and what does not.
 - **Autopilot is your choice, each time or in Settings.** With **Full autopilot** a build's
   commands run without asking. The core decides what waits, never the agent, a page or
   a project. An answer in the corner of the window is locked for half a second, so a
-  click meant for the page is not taken for a yes. In every choice the work happens
-  in a copy, and changes wait for your review.
+  click meant for the page is not taken for a yes. In a copy, changes wait for
+  your review. In the project folder or a worktree, the checkpoint is what lets
+  you take a message back.
 - **Files that agents obey are asked about.** A change to `.claude`, `.grok`, `.vscode`,
   `.husky` or `.mcp.json` in the copy waits for you, except on autopilot.
 - **Rights belong to a message, not to a place.** A conversation from Browse or
   Research stays in Ask when you open it in Build. Only choosing Build for a
-  message lets it change files, in a trusted project, in a copy. The core checks
+  message lets it change files, in a trusted project. A handoff starts in a
+  copy. The core checks
   this for every run. A copied conversation takes its messages along and nothing
   else: no permission you gave, no undecided changes, no work that is under way.
 - **Helpers get no more than their lead.** Work that an agent hands over runs in a
@@ -125,12 +142,24 @@ agent. This page says what keeps them apart, and what does not.
   later from their official addresses, at most once a day, or when you choose
   Update now, and never while Mist is off:
   - EasyList and EasyPrivacy from `easylist.to`
-  - uBlock Origin's own filters from `raw.githubusercontent.com/uBlockOrigin/uAssets`
+  - uBlock Origin's own filters from `ublockorigin.github.io`
   - Peter Lowe's list from `pgl.yoyo.org`
+  - Lists for the languages on your list in Windows, such as Liste AR for
+    Arabic, from `easylist-downloads.adblockplus.org`. Which lists are asked for
+    tells that host which languages you read
+  - uBlock Origin's helper scripts from one fixed release on `github.com`, which
+    sends on to `release-assets.githubusercontent.com`. They are fetched once
 
-  Those requests carry no cookies, no page address, and nothing about you or
-  the pages you open. Nagi asks only those hosts. `$redirect` uses Nagi's own
-  MIT stubs. Brave's `adblock-resources` files are not fetched yet. Sign-in
+  Those requests carry no cookies, no page address, and nothing else about you
+  or the pages you open. Nagi asks only those hosts.
+
+  Many ads, YouTube's among them, are only stopped by a script that runs in the
+  page before the page's own. Lists can name such a script but never bring one.
+  The scripts come out of the one release above, whose checksum is part of
+  Nagi's code and is checked every time they are read. The more powerful of them
+  answer to uBlock Origin's own lists alone. They run in the page like any of
+  its scripts, with no way to Nagi's commands. Rules that you write yourself
+  cannot use them either. Sign-in
   pages of Google, Microsoft and Apple, and payment pages of PayPal and
   Stripe, stay open. The report under the shield is made from counts by day and
   tracker, kept for thirty days on this computer without the pages they came
@@ -155,6 +184,16 @@ agent. This page says what keeps them apart, and what does not.
   The package must carry the signature of that very extension, or it is thrown away.
   The extension then runs in the pages you open with the rights it has in any other
   browser, and talks to its own maker. It cannot reach Nagi's commands or your projects.
+  Its page opens in a sheet of the window, but as a page of its own: it shares nothing with
+  the interface around it, and links in it open in a tab.
+- **A calendar is connected by its private address, and only read.** Whoever has that
+  address can read the calendar, so Nagi keeps it, and what it fetched, sealed with
+  Windows' data protection for your account and never shows it again. When you choose
+  **Connect Google Calendar**, Nagi opens Google's own settings in a tab and looks for the
+  address of the calendar you pick there, in that tab and only while the notice says so. If
+  Google hides it, Nagi takes it from the clipboard after you press Google's copy button, and
+  looks at nothing in the clipboard that is not such an address. It never sees your password
+  and asks for no access to your Google account. Requests go to https addresses only.
 - **Weather and the start screen's sky** ask Open-Meteo only when you choose a
   place: place search sends the name you type, and the forecast request sends
   those coordinates, your chosen units, `timezone=auto`, and requests current
