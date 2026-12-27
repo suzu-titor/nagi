@@ -98,7 +98,9 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     "Build goes back when it is dropped on the switch, and Escape changes nothing",
     async () => {
       const page = await other();
-      await app().place(640, 200, named("Build"));
+      // High enough for the switch to be on the smallest screen.
+    await app().place(0, -200);
+    await app().place(640, 200, named("Build"));
       const near = () => page.evaluate(() => Math.abs(screenX * devicePixelRatio - 640) < 12);
       await until(near, "the window to know that it has moved");
       const switchAt = await middle(mode(main(), "Research"));

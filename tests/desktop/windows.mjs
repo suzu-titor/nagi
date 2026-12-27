@@ -9,7 +9,7 @@ import { named, windowsOf } from "./windowing.mjs";
 part("windows", async ({ run, docs, ui, step }) => {
   const app = () => run.app;
   const main = () => ui.page();
-  const { row, titles, mode, windows, other, middle, pull, across, goes } = windowsOf(run);
+  const { row, titles, mode, windows, other, middle, pull, across, goes, inside } = windowsOf(run);
   let first;
   let second;
 
@@ -63,8 +63,53 @@ part("windows", async ({ run, docs, ui, step }) => {
     );
   });
 
+  await step(
+    "a window of tabs goes along when its only tab is moved, and has new tabs",
+    async () => {
+      await goes(main(), "Browse");
+      await pull(main(), row(main(), second), { x: 700, y: 300 });
+      await windows(second);
+      const page = await other();
+      const at = () => page.evaluate(() => [screenX, screenY]);
+      await app().place(40, 20, named(second));
+      await until(async () => (await at())[0] < 60, "the window at its place");
+      const from = await middle(row(page, second));
+      await pull(page, row(page, second), { x: from.x + 160, y: from.y + 200 });
+      await until(async () => (await at())[0] > 100, "the window to have moved");
+      await windows(second);
+      // A link that opens a tab does so in this window, and so does Ctrl+T.
+      const web = await app().page(
+        async (p) => p.url() === docs.ferry && (await p.evaluate(() => innerWidth > 300)),
+        "its page",
+      );
+      await web.evaluate((url) => {
+        const link = Object.assign(document.createElement("a"), { href: url, target: "_blank" });
+        link.textContent = "The guide";
+        document.body.prepend(link);
+      }, docs.guide);
+      await web.getByText("The guide").click();
+      await until(async () => (await titles(page)).length === 2, "the tab of the link");
+      await inside(page).newTab(docs.ferry);
+      await until(async () => (await titles(page)).length === 3, "a third tab");
+      assert.deepEqual(await titles(main()), [first]);
+      await app().screenshot(
+        `${run.output}/tabs.png`,
+        (await app().windowNames()).find((n) => n !== "nagi"),
+      );
+    },
+  );
+
+  await step("closing it closes its tabs, and one of them can be opened again", async () => {
+    await app().closeWindow((await app().windowNames()).find((name) => name !== "nagi"));
+    await windows();
+    assert.deepEqual(await titles(main()), [first]);
+    await ui.address().focus();
+    await main().keyboard.press("Control+Shift+t");
+    await until(async () => (await titles(main())).length === 2, "the tab again");
+    [, second] = await titles(main());
+  });
+
   await step("Nagi closes with windows open, and keeps their tabs", async () => {
-    await goes(main(), "Browse");
     await pull(main(), row(main(), second), { x: 700, y: 300 });
     await windows(second);
     noProblems(run);

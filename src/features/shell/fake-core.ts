@@ -356,6 +356,7 @@ export async function fakeIpc(original: () => Promise<typeof import("../../lib/i
   return {
     AppError,
     on: core.on,
+    onCall: () => {},
     call: async (command: string, args: Args) => {
       try {
         const answer = await core.run(command, structuredClone(args));
