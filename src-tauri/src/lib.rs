@@ -28,6 +28,7 @@ pub mod terminal;
 pub mod themes;
 pub mod update;
 mod users;
+mod windowing;
 pub mod workspace;
 
 use std::{
@@ -39,11 +40,13 @@ use tauri::{
     ipc::Invoke,
     webview::{ScrollBarStyle, WebviewBuilder},
     window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl, WindowEvent, Wry,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Webview, WebviewUrl, Window,
+    WindowEvent, Wry,
 };
 
 pub const MAIN_WINDOW: &str = "main";
-/// The only webview allowed to call native commands. Pages use other labels.
+/// The main window's interface. Only interfaces may call native commands: pages have other
+/// labels, as `windowing::is_ui` says.
 pub const UI_WEBVIEW: &str = "ui";
 
 /// Second line of defence behind Tauri's capability check: commands from any
@@ -52,7 +55,7 @@ fn guarded(
     handler: impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     move |invoke| {
-        if invoke.message.webview_ref().label() != UI_WEBVIEW {
+        if !windowing::is_ui(invoke.message.webview_ref().label()) {
             invoke.resolver.reject("forbidden");
             return true;
         }
@@ -93,9 +96,13 @@ static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// The interface is drawn, and its window can be seen. NAGI_READY_FILE lets the measuring
 /// script know.
 #[tauri::command]
-fn app_ready(app: AppHandle) {
+fn app_ready(app: AppHandle, window: Window) {
+    frame::reveal(&window);
+    windowing::drawn(&window);
+    if window.label() != MAIN_WINDOW {
+        return;
+    }
     users::ready(&app);
-    frame::reveal(&app);
     if let Some(file) = std::env::var_os("NAGI_READY_FILE") {
         let _ = std::fs::write(file, STARTED.elapsed().as_millis().to_string());
     }
@@ -103,11 +110,11 @@ fn app_ready(app: AppHandle) {
 
 /// Matches the title bar and pages to the interface. Colours are 0xRRGGBB.
 #[tauri::command(async)]
-fn app_appearance(app: AppHandle, dark: bool, bar: u32, ink: u32) {
+fn app_appearance(app: AppHandle, window: Window, dark: bool, bar: u32, ink: u32) {
     browser::set_dark(&app, dark);
     apps::follow_theme(&app);
     #[cfg(windows)]
-    if let Some(Ok(hwnd)) = app.get_window(MAIN_WINDOW).map(|w| w.hwnd()) {
+    if let Ok(hwnd) = window.hwnd() {
         use windows::Win32::{Foundation::HWND, Graphics::Dwm::*};
         for (what, rgb) in [(DWMWA_CAPTION_COLOR, bar), (DWMWA_TEXT_COLOR, ink)] {
             let bgr = (rgb & 0xff) << 16 | rgb & 0xff00 | rgb >> 16 & 0xff;
@@ -166,6 +173,16 @@ fn app_stay(closing: State<'_, Closing>) {
     closing.stay();
 }
 
+/// What every one of Nagi's interfaces gets before it opens its page.
+fn prepare_interface(app: &AppHandle, ui: &Webview) -> tauri::Result<()> {
+    if browser::smart_screen_active(app) {
+        browser::disable_ui_reputation_check(ui);
+    }
+    recover::watch(ui)?;
+    notices::allow(ui)?;
+    menu::watch_interface(ui)
+}
+
 pub fn run() {
     LazyLock::force(&STARTED);
     let mut builder = tauri::Builder::default().manage(users::Links::new());
@@ -184,6 +201,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(browser::Browser::default())
+        .manage(windowing::Windowing::default())
         .manage(keys::Forwarded::default())
         .manage(apps::SideApps::default())
         .manage(terminal::Terminals::default())
@@ -346,6 +364,21 @@ pub fn run() {
             themes::theme_export,
             // Settings.
             app_restart,
+            // Nagi's other windows, and what is carried between them.
+            windowing::window_about,
+            windowing::window_list,
+            windowing::window_bars,
+            windowing::window_open,
+            windowing::window_leave,
+            windowing::windows_home,
+            windowing::window_bring_back,
+            windowing::window_hand,
+            windowing::window_pages,
+            windowing::carry_begin,
+            windowing::carry_picture,
+            windowing::carry_move,
+            windowing::carry_cancel,
+            windowing::carry_drop,
             keys::keys_forward,
             // The right click.
             menu::menu_done,
@@ -458,7 +491,6 @@ pub fn run() {
             );
             let prefs_state =
                 prefs::PrefsState::new(initial_prefs, launch_urls, existing_env.as_deref());
-            let smart_screen_active = prefs_state.smart_screen_active();
             if let (Some(_), Some(args)) = (&existing_env, prefs_state.pages_browser_args()) {
                 // Keep test/user env flags while honoring GPU and SmartScreen startup choices.
                 std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args);
@@ -508,6 +540,8 @@ pub fn run() {
                     }
                 });
             });
+            app.state::<windowing::Windowing>()
+                .remember_arguments(ui_browser_args.clone());
             let mut ui_builder =
                 WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
                     .data_directory(data.join("ui"))
@@ -523,13 +557,8 @@ pub fn run() {
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1280.0, 800.0),
             )?;
-            if smart_screen_active {
-                browser::disable_ui_reputation_check(&ui);
-            }
             app.manage(recover::Recovery::default());
-            recover::watch(&ui)?;
-            notices::allow(&ui)?;
-            menu::watch_interface(&ui)?;
+            prepare_interface(app.handle(), &ui)?;
             // After the webview, so that it follows the frame.
             frame::install(&window)?;
             Ok(())

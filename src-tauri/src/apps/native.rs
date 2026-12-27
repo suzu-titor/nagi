@@ -448,7 +448,7 @@ pub(super) fn install(
                 if let (Some(sender), Some(args)) = (sender, args) {
                     // In a window of its own there is no interface to draw the menu.
                     if is_current(&a, &i, instance) && !state_of(&a, &i).popped {
-                        crate::menu::ask(&a, Some(i.clone()), &sender, &args)?;
+                        crate::menu::ask(&a, i.clone(), &sender, &args)?;
                     }
                 }
                 Ok(())

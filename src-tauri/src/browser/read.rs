@@ -1806,7 +1806,7 @@ fn read_once(
     let (before, w, _peek) = {
         let b = app.state::<Browser>();
         let gate = b.gate();
-        if b.is_closing(id) || gate.as_deref() != Some(workspace_id) {
+        if b.is_closing(id) || !gate.shows(workspace_id) {
             return Err(missing());
         }
         let mut pages = b.pages();
@@ -1858,7 +1858,7 @@ fn read_once(
     let (after, active_ws, title, has_error, has_warning) = {
         let b = app.state::<Browser>();
         let gate = b.gate();
-        let active_ws = gate.clone();
+        let active_ws = gate.shows(workspace_id).then(|| workspace_id.to_owned());
         let pages = b.pages();
         match (pages.get(id).filter(|p| p.live), after_live_url) {
             (Some(page), Some(url)) => (
@@ -1949,7 +1949,7 @@ pub fn browser_reveal(
     let mut snapshot: Vec<(String, String, bool, String, bool)> = {
         let b = app.state::<Browser>();
         let gate = b.gate();
-        if gate.as_deref() != Some(workspace_id.as_str()) {
+        if !gate.shows(&workspace_id) {
             return not_open();
         }
         let pages = b.pages();

@@ -3,7 +3,6 @@
 use crate::{
     error::{AppError, Result},
     store::{new_id, now_ms, Store},
-    UI_WEBVIEW,
 };
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -12,7 +11,7 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 const MAX_FILENAME: usize = 180;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -440,7 +439,7 @@ mod platform {
     }
 
     fn emit_updated(app: &AppHandle, dl: &Download) {
-        let _ = app.emit_to(UI_WEBVIEW, "download:updated", dl);
+        crate::windowing::tell(app, "download:updated", dl);
     }
 
     unsafe fn start_tracking(

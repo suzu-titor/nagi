@@ -3,7 +3,7 @@
 //! back through the event that asked. The interface never learns more than the items, what
 //! was clicked and, for a page, a still of it to lay the menu over.
 
-use crate::{error::Result, UI_WEBVIEW};
+use crate::error::Result;
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, Emitter, Manager, Webview};
@@ -33,6 +33,9 @@ struct Item {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Asked {
+    /// The interface that draws the menu, where it is not the one that has the page.
+    #[serde(skip)]
+    ui: Option<String>,
     token: u64,
     /// The tab or app whose page was clicked. None for the interface itself.
     page: Option<String>,
@@ -104,10 +107,10 @@ pub(crate) fn dismiss(app: &AppHandle) {
 pub(crate) fn watch_interface(ui: &Webview) -> tauri::Result<()> {
     #[cfg(windows)]
     {
-        let app = ui.app_handle().clone();
+        let (app, label) = (ui.app_handle().clone(), ui.label().to_owned());
         ui.with_webview(move |platform| unsafe {
             if let Ok(core) = platform.controller().CoreWebView2() {
-                let _ = native::watch_interface(&core, app);
+                let _ = native::watch_interface(&core, app, label);
             }
         })?;
     }
@@ -120,6 +123,7 @@ pub(crate) use native::ask;
 #[cfg(windows)]
 mod native {
     use super::*;
+    use crate::windowing::{ui_of, window_of};
     use base64::{engine::general_purpose::STANDARD, Engine};
     use std::cell::RefCell;
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -230,11 +234,12 @@ mod native {
     pub(super) unsafe fn watch_interface(
         core: &ICoreWebView2,
         app: AppHandle,
+        label: String,
     ) -> windows_core::Result<()> {
         core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
             &ContextMenuRequestedEventHandler::create(Box::new(move |sender, args| {
                 if let (Some(sender), Some(args)) = (sender, args) {
-                    ask(&app, None, &sender, &args)?;
+                    ask_for(&app, Some(label.clone()), None, &sender, &args)?;
                 }
                 Ok(())
             })),
@@ -302,6 +307,16 @@ mod native {
     /// or app that was clicked, and `sender` its webview.
     pub(crate) unsafe fn ask(
         app: &AppHandle,
+        page: String,
+        sender: &ICoreWebView2,
+        args: &ICoreWebView2ContextMenuRequestedEventArgs,
+    ) -> windows_core::Result<()> {
+        ask_for(app, None, Some(page), sender, args)
+    }
+
+    unsafe fn ask_for(
+        app: &AppHandle,
+        ui: Option<String>,
         page: Option<String>,
         sender: &ICoreWebView2,
         args: &ICoreWebView2ContextMenuRequestedEventArgs,
@@ -334,6 +349,7 @@ mod native {
             Vec::new()
         };
         let mut asked = Asked {
+            ui,
             token,
             page,
             items: list,
@@ -409,7 +425,10 @@ mod native {
 
     fn tell(app: &AppHandle, asked: Asked) {
         let token = asked.token;
-        if app.emit_to(UI_WEBVIEW, "menu:open", asked).is_err() {
+        let page = asked.page.as_deref().unwrap_or_default();
+        let ui = asked.ui.clone();
+        let ui = ui.unwrap_or_else(|| ui_of(&window_of(app, page)));
+        if app.emit_to(ui.as_str(), "menu:open", asked).is_err() {
             finish(Some(token), None);
         }
     }

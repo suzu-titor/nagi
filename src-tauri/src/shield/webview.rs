@@ -1,8 +1,7 @@
 //! WebView2 request blocking. The handler runs on the page thread and must not wait.
 use super::{engine::request_type_from_context, tally, Decision, Shield};
-use crate::UI_WEBVIEW;
 use std::{cell::RefCell, collections::HashMap, time::Duration};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use webview2_com::{
     take_pwstr, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
     Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler,
@@ -290,14 +289,14 @@ fn stopped(app: &AppHandle, shield: &Shield, id: &str, url: &str, page_url: &str
         tally::write_later(app);
     }
     if first {
-        let _ = app.emit_to(UI_WEBVIEW, "shield:page", shield.page(id));
+        crate::windowing::tell(app, "shield:page", shield.page(id));
     } else if shield.tell(id) {
         let (app, id) = (app.clone(), id.to_owned());
         std::thread::spawn(move || {
             std::thread::sleep(TELL_EVERY);
             let shield = app.state::<Shield>();
             shield.told(&id);
-            let _ = app.emit_to(UI_WEBVIEW, "shield:page", shield.page(&id));
+            crate::windowing::tell(&app, "shield:page", shield.page(&id));
         });
     }
 }

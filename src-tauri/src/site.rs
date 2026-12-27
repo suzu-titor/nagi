@@ -4,12 +4,11 @@ use crate::{
     error::{AppError, Result},
     prefs::TrackingLevel,
     store::{new_id, now_ms, Store},
-    UI_WEBVIEW,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::mpsc, time::Duration};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 const PERMISSION_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -500,16 +499,17 @@ mod platform {
                     );
                 }
                 if allow {
-                    let _ = app.emit_to(
-                        UI_WEBVIEW,
+                    crate::windowing::tell_about(
+                        app,
+                        &tab_id,
                         "browser:popup",
                         serde_json::json!({ "tabId": tab_id, "url": target_url }),
                     );
                 }
             }
         }
-        let _ = app.emit_to(
-            UI_WEBVIEW,
+        crate::windowing::tell(
+            app,
             "site:permission_closed",
             serde_json::json!({ "requestId": request_id }),
         );
@@ -569,8 +569,9 @@ mod platform {
                 },
             );
         });
-        let _ = app.emit_to(
-            UI_WEBVIEW,
+        crate::windowing::tell_about(
+            app,
+            tab_id,
             "site:permission",
             PermissionRequest {
                 request_id: request_id.clone(),
@@ -599,8 +600,9 @@ mod platform {
                 },
             );
         });
-        let _ = app.emit_to(
-            UI_WEBVIEW,
+        crate::windowing::tell_about(
+            app,
+            tab_id,
             "site:permission",
             PermissionRequest {
                 request_id: request_id.clone(),

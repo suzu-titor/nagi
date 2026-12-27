@@ -303,11 +303,7 @@ fn create() -> Option<HWND> {
         });
         // The pointer goes through it, to the window that it might be dropped on.
         CreateWindowExW(
-            WS_EX_LAYERED
-                | WS_EX_TRANSPARENT
-                | WS_EX_NOACTIVATE
-                | WS_EX_TOPMOST
-                | WS_EX_TOOLWINDOW,
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             CLASS,
             PCWSTR::null(),
             WS_POPUP,

@@ -57,13 +57,19 @@ pub fn workspace_open_folder(store: State<'_, Store>, path: String) -> Result<Wo
     open(&store, Path::new(&path), false)
 }
 #[tauri::command(async)]
-pub fn workspace_touch(app: AppHandle, store: State<'_, Store>, id: String) -> Result<Workspace> {
+pub fn workspace_touch(
+    app: AppHandle,
+    window: tauri::Window,
+    store: State<'_, Store>,
+    id: String,
+) -> Result<Workspace> {
     let w = store.conn().query_row(
         "UPDATE workspaces SET last_opened_at=? WHERE id=? RETURNING *",
         params![now_ms(), id],
         row,
     )?;
-    crate::browser::activate(&app, Some(id))?;
+    crate::browser::activate(&app, window.label(), Some(id.clone()))?;
+    crate::windowing::project_changed(&window, &id);
     Ok(w)
 }
 #[tauri::command(async)]
@@ -350,7 +356,10 @@ pub fn session_load(store: State<'_, Store>, workspace_id: String) -> Result<Opt
     load(&store, Some(&workspace_id))
 }
 #[tauri::command(async)]
-pub fn session_save(store: State<'_, Store>, workspace_id: String, state: Value) -> Result<()> {
+pub fn session_save(window: tauri::Window, workspace_id: String, state: Value) -> Result<()> {
+    crate::windowing::save_session(&window, &workspace_id, state)
+}
+pub(crate) fn keep_session(store: &Store, workspace_id: &str, state: &Value) -> Result<()> {
     let raw = state.to_string();
     validate(raw.as_bytes(), true)?;
     store.conn().execute(
@@ -381,6 +390,7 @@ pub fn settings_save(
     app: AppHandle,
     store: State<'_, Store>,
     agents: State<'_, Agents>,
+    window: tauri::Window,
     settings: Value,
 ) -> Result<()> {
     let raw = settings.to_string();
@@ -391,6 +401,7 @@ pub fn settings_save(
     )?;
     crate::prefs::apply(&app, &store, &settings);
     agents.follow(&settings);
+    crate::windowing::tell_others(&window, "settings:changed", settings);
     Ok(())
 }
 #[cfg(test)]

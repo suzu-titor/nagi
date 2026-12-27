@@ -24,9 +24,7 @@ use std::{
         Arc, Mutex, RwLock,
     },
 };
-use tauri::{AppHandle, Emitter, Manager, State};
-
-use crate::UI_WEBVIEW;
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -284,7 +282,7 @@ pub fn start(app: AppHandle) {
             shield.remake();
         }
         shield.updating.store(false, Ordering::Release);
-        let _ = app.emit_to(UI_WEBVIEW, "shield:ready", ());
+        crate::windowing::tell(&app, "shield:ready", ());
     });
 }
 
@@ -407,7 +405,7 @@ trait TapEmit {
 }
 impl TapEmit for ShieldStatus {
     fn tap_emit(self, app: &AppHandle) -> Self {
-        let _ = app.emit_to(UI_WEBVIEW, "shield:changed", &self);
+        crate::windowing::tell(app, "shield:changed", &self);
         self
     }
 }

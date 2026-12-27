@@ -1,7 +1,7 @@
 //! Brings the interface back when WebView2 loses the process that draws it. Pages, apps
 //! and agents live elsewhere and carry on, so only the interface is loaded again.
 
-use crate::{apps, browser, UI_WEBVIEW};
+use crate::{apps, browser, MAIN_WINDOW, UI_WEBVIEW};
 use std::{
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
@@ -40,7 +40,7 @@ impl Recovery {
 }
 
 pub fn watch(ui: &Webview) -> tauri::Result<()> {
-    let app = ui.app_handle().clone();
+    let (app, label) = (ui.app_handle().clone(), ui.label().to_owned());
     ui.with_webview(move |platform| {
         let mut token = Default::default();
         let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
@@ -50,7 +50,14 @@ pub fn watch(ui: &Webview) -> tauri::Result<()> {
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
                     // The locks below are not for the thread that draws the window.
                     let app = app.clone();
-                    std::thread::spawn(move || bring_back(&app));
+                    let ui = label.clone();
+                    std::thread::spawn(move || {
+                        if ui == UI_WEBVIEW {
+                            bring_back(&app);
+                        } else {
+                            crate::windowing::lost(&app, &ui);
+                        }
+                    });
                 }
             }
             Ok(())
@@ -68,7 +75,7 @@ fn bring_back(app: &AppHandle) {
     let again = app.state::<Recovery>().lost(open, Instant::now());
     crate::menu::dismiss(app);
     // They would lie over an interface that does not know of them yet.
-    let _ = browser::browser_hide_all(app.clone());
+    let _ = browser::activate(app, MAIN_WINDOW, None);
     apps::hide_panels(app);
     if again {
         if let Some(ui) = app.get_webview(UI_WEBVIEW) {

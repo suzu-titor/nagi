@@ -4,7 +4,6 @@ use crate::{
     error::{AppError, Result},
     files::{plain, project_root, require_trusted},
     store::{new_id, Store},
-    UI_WEBVIEW,
 };
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde_json::json;
@@ -14,7 +13,7 @@ use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard},
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 const MAX_WRITE: usize = 1024 * 1024;
 
@@ -209,18 +208,10 @@ pub fn terminal_open(
         cols,
         rows,
         move |id, data| {
-            let _ = app.emit_to(
-                UI_WEBVIEW,
-                "terminal:data",
-                json!({ "id": id, "data": data }),
-            );
+            crate::windowing::tell(&app, "terminal:data", json!({ "id": id, "data": data }));
         },
         move |id, code| {
-            let _ = exits.emit_to(
-                UI_WEBVIEW,
-                "terminal:exit",
-                json!({ "id": id, "code": code }),
-            );
+            crate::windowing::tell(&exits, "terminal:exit", json!({ "id": id, "code": code }));
         },
     )
 }

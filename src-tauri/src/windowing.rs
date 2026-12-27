@@ -28,8 +28,7 @@ use std::{
 use tauri::{
     webview::{ScrollBarStyle, WebviewBuilder},
     window::WindowBuilder,
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl, Window,
-    WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, Window, WindowEvent,
 };
 
 /// More than anyone needs, and few enough that a mistake cannot fill the computer.
@@ -170,7 +169,7 @@ pub fn is_ui(label: &str) -> bool {
             .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn ui_of(window: &str) -> String {
+pub(crate) fn ui_of(window: &str) -> String {
     match window.strip_prefix("win-") {
         Some(n) => format!("ui-{n}"),
         None => UI_WEBVIEW.to_owned(),
@@ -210,6 +209,41 @@ pub(crate) fn tell_window<T: Serialize + Clone>(
     let _ = app.emit_to(ui_of(window).as_str(), event, payload);
 }
 
+/// Tells every interface but the one that asked.
+pub(crate) fn tell_others<T: Serialize + Clone>(asked: &Window, event: &str, payload: T) {
+    let (app, own) = (asked.app_handle(), ui_of(asked.label()));
+    for label in app.webviews().into_keys() {
+        if is_ui(&label) && label != own {
+            let _ = app.emit_to(label.as_str(), event, payload.clone());
+        }
+    }
+}
+
+/// A window shows another project. Browse, Research and Build are always in the same one, so
+/// the others that have one of them follow. Tabs in a window of their own stay as they are.
+pub(crate) fn project_changed(window: &Window, project: &str) {
+    let app = window.app_handle();
+    let Some(all) = app.try_state::<Windowing>() else {
+        return;
+    };
+    let labels: Vec<String> = {
+        let mut inner = all.lock();
+        if let Some(extra) = inner.open.get_mut(window.label()) {
+            extra.workspace = project.to_owned();
+            if extra.mode.is_none() {
+                return;
+            }
+        }
+        let with_mode = inner.open.iter().filter(|(_, w)| w.mode.is_some());
+        let labels = with_mode.map(|(label, _)| label.clone());
+        labels.chain([MAIN_WINDOW.to_owned()]).collect()
+    };
+    for label in labels.iter().filter(|label| *label != window.label()) {
+        let to = json!({ "workspaceId": project });
+        tell_window(app, label, "windows:project", to);
+    }
+}
+
 /// Tells the interface that has a tab, which for an app is the main window's.
 pub(crate) fn tell_about<T: Serialize + Clone>(
     app: &AppHandle,
@@ -222,7 +256,9 @@ pub(crate) fn tell_about<T: Serialize + Clone>(
 
 /// A tab that a window has made or brought back stays in it.
 pub(crate) fn keep_tab(app: &AppHandle, tab: &str, window: &str) {
-    app.state::<Windowing>().lock().settle(tab, window);
+    if let Some(all) = app.try_state::<Windowing>() {
+        all.lock().settle(tab, window);
+    }
 }
 
 /// What a session keeps for each mode. The rest belongs to the main window.
@@ -234,7 +270,13 @@ fn parts(mode: Mode) -> (&'static [&'static str], &'static str) {
             "research",
         ),
         Mode::Build => (
-            &["openFiles", "activeFile", "previewUrl", "drafts", "buildTool"],
+            &[
+                "openFiles",
+                "activeFile",
+                "previewUrl",
+                "drafts",
+                "buildTool",
+            ],
             "build",
         ),
     }
@@ -548,12 +590,11 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64) -> Result<()> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    let mut builder =
-        WebviewBuilder::new(format!("ui-{n}"), WebviewUrl::App("index.html".into()))
-            .data_directory(app.state::<Store>().1.join("ui"))
-            .scroll_bar_style(ScrollBarStyle::FluentOverlay)
-            .disable_drag_drop_handler()
-            .auto_resize();
+    let mut builder = WebviewBuilder::new(format!("ui-{n}"), WebviewUrl::App("index.html".into()))
+        .data_directory(app.state::<Store>().1.join("ui"))
+        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+        .disable_drag_drop_handler()
+        .auto_resize();
     if let Some(arguments) = &arguments {
         builder = builder.additional_browser_args(arguments);
     }
@@ -623,12 +664,7 @@ fn ask_to_leave(app: &AppHandle, label: &str, keep: bool) {
 #[tauri::command(async)]
 pub fn window_leave(app: AppHandle, window: Window, stay: bool) {
     if stay {
-        if let Some(extra) = app
-            .state::<Windowing>()
-            .lock()
-            .open
-            .get_mut(window.label())
-        {
+        if let Some(extra) = app.state::<Windowing>().lock().open.get_mut(window.label()) {
             extra.leaving = None;
         }
     } else {
@@ -761,7 +797,9 @@ impl Drawn {
             return Err(bad());
         }
         let pixels = raw
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| {
                 let by = |c: u8| (u16::from(c) * u16::from(p[3]) / 255) as u8;
                 [by(p[2]), by(p[1]), by(p[0]), p[3]]
@@ -991,7 +1029,9 @@ mod tests {
         for label in ["ui", "ui-1", "ui-204"] {
             assert!(is_ui(label), "{label}");
         }
-        for label in ["", "ui-", "ui-x", "ui-1x", "tab-1", "app-ui", "win-1", "main", "uix"] {
+        for label in [
+            "", "ui-", "ui-x", "ui-1x", "tab-1", "app-ui", "win-1", "main", "uix",
+        ] {
             assert!(!is_ui(label), "{label}");
         }
         assert_eq!(ui_of("win-7"), "ui-7");
@@ -1078,7 +1118,11 @@ mod tests {
         let tab = What::Tab { id: "a".into() };
         let mode = What::Mode { mode: Mode::Build };
         let at = landing(&tab, (2400, 300), (1000, 700), 1.0, room);
-        assert_eq!((at.left, at.top), (2324, 276), "the tab stays at the pointer");
+        assert_eq!(
+            (at.left, at.top),
+            (2324, 276),
+            "the tab stays at the pointer"
+        );
         assert_eq!((at.right - at.left, at.bottom - at.top), (1000, 700));
         let at = landing(&mode, (2880, 520), (1000, 700), 1.0, room);
         assert_eq!((at.left, at.top), (2380, 170), "out to all sides");

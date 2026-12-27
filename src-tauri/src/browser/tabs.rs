@@ -54,8 +54,19 @@ fn valid(url: &str) -> Result<String> {
         Ok(web_url(url)?.into())
     }
 }
+/// The tabs of a project that are in the window that asks.
 #[tauri::command(async)]
-pub fn tab_list(store: State<'_, Store>, workspace_id: String) -> Result<Vec<Tab>> {
+pub fn tab_list(
+    app: AppHandle,
+    window: Window,
+    store: State<'_, Store>,
+    workspace_id: String,
+) -> Result<Vec<Tab>> {
+    let mut all = tabs_of(&store, &workspace_id)?;
+    all.retain(|t| window_of(&app, &t.id) == window.label());
+    Ok(all)
+}
+fn tabs_of(store: &Store, workspace_id: &str) -> Result<Vec<Tab>> {
     let c = store.conn();
     let mut q = c.prepare(
         "SELECT * FROM tabs WHERE workspace_id=? AND closed_at IS NULL AND preview=0 ORDER BY position,rowid",
@@ -65,12 +76,16 @@ pub fn tab_list(store: State<'_, Store>, workspace_id: String) -> Result<Vec<Tab
 }
 #[tauri::command(async)]
 pub fn tab_create(
+    app: AppHandle,
+    window: Window,
     store: State<'_, Store>,
     workspace_id: String,
     url: String,
     preview: Option<bool>,
 ) -> Result<Tab> {
-    Ok(store.conn().query_row("INSERT INTO tabs(id,workspace_id,url,position,last_active_at,preview) VALUES(?1,?2,?3,(SELECT coalesce(max(position)+1,0) FROM tabs WHERE workspace_id=?2),?4,?5) RETURNING *",params![new_id(),workspace_id,valid(&url)?,now_ms(),preview.unwrap_or(false)],read)?)
+    let made = store.conn().query_row("INSERT INTO tabs(id,workspace_id,url,position,last_active_at,preview) VALUES(?1,?2,?3,(SELECT coalesce(max(position)+1,0) FROM tabs WHERE workspace_id=?2),?4,?5) RETURNING *",params![new_id(),workspace_id,valid(&url)?,now_ms(),preview.unwrap_or(false)],read)?;
+    crate::windowing::keep_tab(&app, &made.id, window.label());
+    Ok(made)
 }
 #[tauri::command(async)]
 pub fn tab_close(app: AppHandle, store: State<'_, Store>, id: String) -> Result<()> {
@@ -100,6 +115,7 @@ pub fn tab_set_pinned(store: State<'_, Store>, id: String, pinned: bool) -> Resu
 #[tauri::command(async)]
 pub fn tab_reopen(
     app: AppHandle,
+    window: Window,
     store: State<'_, Store>,
     workspace_id: String,
     // A chosen closed tab. Without one, the tab closed last.
@@ -107,7 +123,11 @@ pub fn tab_reopen(
 ) -> Result<Option<Tab>> {
     let browser = app.state::<Browser>();
     let _gate = browser.gate();
-    Ok(store.conn().query_row("UPDATE tabs SET closed_at=NULL WHERE id=(SELECT id FROM tabs WHERE workspace_id=?1 AND closed_at IS NOT NULL AND preview=0 AND (?2 IS NULL OR id=?2) ORDER BY closed_at DESC LIMIT 1) RETURNING *",params![workspace_id,id],read).optional()?)
+    let back = store.conn().query_row("UPDATE tabs SET closed_at=NULL WHERE id=(SELECT id FROM tabs WHERE workspace_id=?1 AND closed_at IS NOT NULL AND preview=0 AND (?2 IS NULL OR id=?2) ORDER BY closed_at DESC LIMIT 1) RETURNING *",params![workspace_id,id],read).optional()?;
+    if let Some(back) = &back {
+        crate::windowing::keep_tab(&app, &back.id, window.label());
+    }
+    Ok(back)
 }
 #[tauri::command(async)]
 pub fn tab_reorder(
@@ -130,28 +150,27 @@ fn reorder(
     }
     let mut c = store.conn();
     let tx = c.transaction()?;
-    let n: i64 = tx.query_row(
-        "SELECT count(*) FROM tabs WHERE workspace_id=? AND closed_at IS NULL AND preview=0",
-        [workspace_id],
-        |r| r.get(0),
+    let mut places = tx.prepare(
+        "SELECT id,position FROM tabs WHERE workspace_id=? AND closed_at IS NULL AND preview=0 ORDER BY position,rowid",
     )?;
-    let mut seen = std::collections::HashSet::new();
-    if ids.len() as i64 != n {
+    let named: std::collections::HashSet<_> = ids.iter().collect();
+    // The tabs of another window are not named, and keep their places.
+    let slots = places
+        .query_map([workspace_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?
+        .filter(|row| row.as_ref().map_or(true, |(id, _)| named.contains(id)))
+        .map(|row| row.map(|(_, position)| position))
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(places);
+    if named.len() != ids.len() || slots.len() != ids.len() {
         return Err(missing());
     }
-    let mut positions = tx.prepare(
-        "SELECT position FROM tabs WHERE workspace_id=? AND closed_at IS NULL AND preview=0 ORDER BY position",
-    )?;
-    let slots = positions
-        .query_map([workspace_id], |r| r.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    drop(positions);
     for (pos, id) in slots.iter().zip(ids) {
-        if !seen.insert(id)
-            || tx.execute(
-                "UPDATE tabs SET position=? WHERE id=? AND workspace_id=? AND closed_at IS NULL",
-                params![pos, id, workspace_id],
-            )? != 1
+        if tx.execute(
+            "UPDATE tabs SET position=? WHERE id=? AND workspace_id=? AND closed_at IS NULL",
+            params![pos, id, workspace_id],
+        )? != 1
         {
             return Err(missing());
         }
@@ -402,7 +421,19 @@ mod tests {
         reorder(&store, "w", &["p", "a", "c", "b"].map(String::from), None).unwrap();
         assert_eq!(order(&store)[1], ("a".to_owned(), own));
         assert!(reorder(&store, "w", &ids, Some(&[None])).is_err());
-        assert!(reorder(&store, "w", &ids[1..], None).is_err());
+        // The tabs of one window alone, around one that is in another.
+        reorder(&store, "w", &["b", "p", "a"].map(String::from), None).unwrap();
+        assert_eq!(
+            order(&store)
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>(),
+            ["b", "p", "c", "a"],
+            "c stays where it is"
+        );
+        for bad in [["a", "a"], ["a", "nowhere"]] {
+            assert!(reorder(&store, "w", &bad.map(String::from), None).is_err());
+        }
     }
 
     #[test]
