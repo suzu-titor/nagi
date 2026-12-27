@@ -14,6 +14,7 @@ const core = vi.hoisted(() => ({
   queue: { held: false, messages: [] as unknown[] },
   hears: new Map<string, (e: unknown) => void>(),
   fails: new Set<string>(),
+  missing: new Set<string>(),
 }));
 vi.mock("../../lib/ipc", async (original) => {
   const real = await original<typeof import("../../lib/ipc")>();
@@ -26,6 +27,9 @@ vi.mock("../../lib/ipc", async (original) => {
     call: async (name: string, args: Record<string, unknown> = {}) => {
       core.calls.push([name, structuredClone(args)]);
       if (core.fails.has(name)) throw new real.AppError("invalid", `${name} was refused.`);
+      if (core.missing.has(name)) {
+        throw new real.AppError("internal", `Command ${name} not found`);
+      }
       if (name === "thread_open") return structuredClone(core.threads.get(args.threadId as string));
       if (name === "thread_list") return core.list;
       if (name === "thread_create") return { ...thread, id: "made" };
@@ -119,6 +123,7 @@ beforeEach(async () => {
     core.threads.set(id, { thread: { ...thread, id }, ...fresh });
   }
   core.fails.clear();
+  core.missing.clear();
   Object.assign(core, { list: [], queue: queued() });
   const here = { id: "w1", name: "Tides", path: "C:/t", trusted: true } as Workspace;
   setWorkspaces([here]);
@@ -176,6 +181,21 @@ describe("a new message to Build", () => {
     expect(await screen.findByText("thread_set_place was refused.")).toBeTruthy();
     expect(sent("agent_start")).toEqual([]);
     expect(box().value).toBe("Fix it");
+  });
+
+  it("builds in the copy with a core that knows nothing else", async () => {
+    core.missing.add("thread_set_place");
+    show();
+    type("Fix it");
+    fireEvent.click(button(/^Where it works/));
+    fireEvent.click(button(/^New worktree/));
+    press("Enter");
+    await waitFor(() => expect(sent("thread_set_place")).toHaveLength(1));
+    expect(sent("agent_start")).toEqual([]);
+    fireEvent.click(button(/^Where it works/));
+    fireEvent.click(button(/^Nagi's copy/));
+    press("Enter");
+    await waitFor(() => expect(sent("agent_start")).toHaveLength(1));
   });
 
   it("starts in Nagi's copy with words from outside", () => {

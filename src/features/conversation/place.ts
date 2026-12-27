@@ -6,7 +6,7 @@ import { createSignal } from "solid-js";
 import { settings, workspace } from "../../lib/app-state";
 import type { Branch, WorkPlace } from "../../lib/commands/build";
 import type { ContextAttachment } from "../../lib/contracts";
-import { call } from "../../lib/ipc";
+import { AppError, call } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
 import type { IconName } from "../../ui";
 import { conversation, draft, ensureThread, patchDraft, runs } from "./state";
@@ -79,7 +79,13 @@ export async function settlePlace(): Promise<void> {
   if (!draft().place && same(place, asPlace(settings()?.ai?.place ?? AI.place))) return;
   const threadId = await ensureThread();
   if (same(conversation.open?.thread.place, place)) return;
-  await call("thread_set_place", { threadId, place });
+  try {
+    await call("thread_set_place", { threadId, place });
+  } catch (e) {
+    // A core that knows no places builds in Nagi's copy, which is what is wanted then.
+    const unknown = e instanceof AppError && e.code === "internal";
+    if (!(unknown && place.kind === "copy" && /thread_set_place/.test(e.message))) throw e;
+  }
 }
 
 const [branches, setBranches] = createSignal<Branch[]>([]);
