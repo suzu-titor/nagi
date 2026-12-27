@@ -19,6 +19,7 @@ import { HandoffCard } from "../handoff/HandoffCard";
 import { from as handedFrom } from "../handoff/state";
 import { bindShortcuts } from "../shell/shortcuts";
 import { openTool } from "../shell/view";
+import { PassageBar } from "../sidechat/PassageBar";
 import { Activity } from "./Activity";
 import { BuildStart } from "./BuildStart";
 import { Composer } from "./Composer";
@@ -86,6 +87,11 @@ function relativeToProject(raw: string): string {
   }
   return clean.replace(/^\.\//, "");
 }
+
+export const openBuildFile = (path: string, line: number | null): void => {
+  openFile(relativeToProject(path), line);
+  openTool("editor");
+};
 
 /** The open conversation of the place the person is in. */
 export function Conversation(props: ConversationProps) {
@@ -165,11 +171,6 @@ export function Conversation(props: ConversationProps) {
     onCleanup(stop);
   });
 
-  const openBuildFile = (path: string, line: number | null) => {
-    const rel = relativeToProject(path);
-    openFile(rel, line);
-    openTool("editor");
-  };
   const openBuildDiff = (runId: string) => {
     showRunDiff(runId);
     openTool("changes");
@@ -481,6 +482,7 @@ export function Conversation(props: ConversationProps) {
         <Activity />
         <Show when={inBuild}>
           <PageStrip />
+          <PassageBar root={() => scroller} />
         </Show>
         <Permissions helpersOnly={inBuild} />
         <Composer

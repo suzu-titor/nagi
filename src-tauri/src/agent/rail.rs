@@ -178,7 +178,8 @@ fn settle_quiet_ones(store: &Store, days: i64) -> Result<()> {
     let now = now_ms();
     store.conn().execute(
         "UPDATE threads SET settled_at = ?1
-         WHERE parent_thread_id IS NULL AND settled_at IS NULL AND archived_at IS NULL
+         WHERE parent_thread_id IS NULL AND side_of IS NULL
+           AND settled_at IS NULL AND archived_at IS NULL
            AND pinned_at IS NULL AND snoozed_until IS NULL AND auto_settle = 1
            AND max(updated_at, COALESCE(restored_at, 0)) < ?2
            AND EXISTS (SELECT 1 FROM agent_runs r WHERE r.thread_id = threads.id)

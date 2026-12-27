@@ -34,6 +34,7 @@ mod reviewing;
 mod saving;
 mod server;
 mod sessions;
+mod side;
 mod uploading;
 mod working;
 

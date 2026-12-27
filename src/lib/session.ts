@@ -94,7 +94,7 @@ function clamp(value: unknown, key: keyof typeof LIMITS, fallback: number): numb
     : fallback;
 }
 
-const TOOLS: BuildTool[] = ["browser", "files", "editor", "changes", "terminal", "preview"];
+const TOOLS: BuildTool[] = ["browser", "files", "editor", "changes", "terminal", "preview", "side"];
 
 const FILTERS: TalkFilter[] = [
   ...(["mode", "all", "browse", "research", "build"] as const),

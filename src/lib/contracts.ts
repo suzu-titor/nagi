@@ -6,6 +6,7 @@
 
 import type { AgentPageCommands, AgentPageEvents } from "./commands/agentpage";
 import type { AppCommands, AppEvents } from "./commands/apps";
+import type { BesideCommands } from "./commands/beside";
 import type {
   BuildCommands,
   BuildEvent,
@@ -42,7 +43,8 @@ import type { Theme } from "./theme";
 
 export type Layout = "browse" | "research" | "build";
 /** What opens beside the conversation in Build. */
-export type BuildTool = "browser" | "files" | "editor" | "changes" | "terminal" | "preview";
+export type BuildTool =
+  "browser" | "files" | "editor" | "changes" | "terminal" | "preview" | "side";
 /** What opens beside a page. `agent` is the conversation. */
 export type RightPanel = "notebook" | "agent" | null;
 
@@ -714,6 +716,10 @@ export interface Thread {
   parentThreadId: string | null;
   /** The lead's run, or null when a person handed the work over by hand. */
   parentRunId: string | null;
+  /** The conversation this is a side chat of. */
+  sideOf?: string | null;
+  /** Shared by the conversations that were given the same task. */
+  job?: string | null;
   /** Null is a conversation from before origins that nobody has filed. */
   origin: Origin | null;
   /** Where its builds work. Null until the first one, and then it follows the settings. */
@@ -820,6 +826,7 @@ export interface Commands
     WindowCommands,
     BuildCommands,
     AgentPageCommands,
+    BesideCommands,
     PickCommands,
     DictationCommands,
     StickyCommands {

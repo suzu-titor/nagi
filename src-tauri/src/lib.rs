@@ -341,6 +341,8 @@ pub fn run() {
             uploads::upload_show,
             agent::quick::thread_retitle,
             agent::history::thread_fork,
+            agent::side::side_list,
+            agent::side::side_create,
             agent::history::thread_rewind,
             agent::thread_list,
             agent::thread_find,

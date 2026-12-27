@@ -262,7 +262,15 @@ fn valid_session(v: &Value) -> bool {
             b.is_null()
                 || matches!(
                     b.as_str(),
-                    Some("browser" | "files" | "editor" | "changes" | "terminal" | "preview")
+                    Some(
+                        "browser"
+                            | "files"
+                            | "editor"
+                            | "changes"
+                            | "terminal"
+                            | "preview"
+                            | "side"
+                    )
                 )
         })
         && v["openFiles"]

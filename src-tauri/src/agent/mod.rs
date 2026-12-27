@@ -23,6 +23,7 @@ mod runs;
 pub mod schedule;
 mod sending;
 pub mod session;
+pub mod side;
 pub mod threads;
 mod timeline;
 

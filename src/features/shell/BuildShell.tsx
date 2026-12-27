@@ -32,6 +32,7 @@ import {
   startTask,
   threadId,
 } from "../conversation";
+import { SideChat } from "../sidechat/SideChat";
 import { BrowserTool, shownPage } from "./BrowserTool";
 import { BuildHead } from "./BuildHead";
 import { BuildRail } from "./BuildRail";
@@ -383,6 +384,9 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
         <Show when={watching()} fallback={<BrowserTool shell={props.shell} panes={props.panes} />}>
           <AgentPageView />
         </Show>
+      </Show>
+      <Show when={tool === "side"}>
+        <SideChat onOpenUrl={openUrl} />
       </Show>
       <Show when={tool === "preview"}>
         <Guarded what="the preview" pane={props.panes.preview} onTrust={props.shell.askTrust} />

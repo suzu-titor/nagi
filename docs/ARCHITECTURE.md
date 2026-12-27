@@ -348,6 +348,14 @@ engine drops the mark of a node as soon as the pointer moves. `features/annotate
 and lays the field over the page through an opening of its own (`frame_hole` with `pick`). On the
 message each note is an `element` attachment, whose `note` is the only part the person wrote.
 
+## Side chats
+
+A side chat is an ordinary conversation with `side_of` set. It is left out of every list, moves and
+goes with the one it stands beside, and only asks. `features/sidechat` keeps side chats apart from
+the state of the open conversation, so one answers while the other works. Each question carries a
+note with that conversation as it is at the moment: requests, steps, replies and what is under way
+(`mainAsItIs`). Someone who has not seen all of it is named before anything goes to them.
+
 ## Building
 
 1. A trusted project can build in the project folder (the default), in a new

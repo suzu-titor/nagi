@@ -21,6 +21,7 @@ export const TOOLS: ToolDef[] = [
   { value: "changes", label: "Changes", icon: "changes", key: "D" },
   { value: "editor", label: "Editor", icon: "file", key: "E" },
   { value: "preview", label: "Preview", icon: "preview", key: "P" },
+  { value: "side", label: "Side chat", icon: "ask", key: "S" },
 ];
 
 export const toolLabel = (tool: BuildTool) => TOOLS.find((t) => t.value === tool)?.label ?? tool;

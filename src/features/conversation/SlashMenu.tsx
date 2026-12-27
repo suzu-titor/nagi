@@ -3,6 +3,8 @@ import { Portal } from "solid-js/web";
 import { session } from "../../lib/app-state";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
+import { openSide } from "../sidechat/open";
+import { writeSide } from "../sidechat/state";
 import { OfferedRows, useOffered } from "./Offered";
 import { asks, PERMISSIONS } from "./permission";
 import { branches, choosePlace, PLACES, placeNow, placeSettled } from "./place";
@@ -148,6 +150,17 @@ function commandsNow(): SlashCommand[] {
             checked: placeNow().kind === p.value,
             run: () => choosePlace(p.value),
           })),
+      },
+    session.layout === "build" &&
+      runs().length > 0 && {
+        name: "side",
+        note: "Ask something beside this, without disturbing it",
+        run: () => {
+          const text = draft().text.trim();
+          if (text) patchDraft({ text: "" });
+          openSide();
+          if (text) writeSide(text);
+        },
       },
     {
       name: "new",

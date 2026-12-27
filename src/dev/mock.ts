@@ -40,6 +40,7 @@ import { greetingSky, SKY } from "../lib/prefs/sky";
 import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
+import { besideHandlers } from "./mock-build-beside";
 import { buildP1Handlers } from "./mock-build-p1";
 import { buildP2Handlers } from "./mock-build-p2";
 import { buildP3Handlers } from "./mock-build-p3";
@@ -292,6 +293,7 @@ const handlers: Handlers = {
   ...pages.handlers,
   ...buildP4Handlers,
   ...buildP8Handlers,
+  ...besideHandlers({ ...p1Threads, ...p3.handlers }),
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
   ...settingsHandlers,

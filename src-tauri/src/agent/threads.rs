@@ -336,6 +336,10 @@ pub struct Thread {
     pub temporary: bool,
     pub parent_thread_id: Option<String>,
     pub parent_run_id: Option<String>,
+    /// The conversation this is a side chat of.
+    pub side_of: Option<String>,
+    /// Shared by the conversations that were given the same task.
+    pub job: Option<String>,
     /// None is a conversation from before origins that nobody has filed.
     pub origin: Option<Origin>,
     pub created_at: i64,
@@ -481,9 +485,14 @@ pub fn validate_draft(draft: &ThreadDraft) -> Result<()> {
     Ok(())
 }
 
-/// First non-empty line of `text`, trimmed and capped at 80 characters.
+/// First non-empty line of `text`, trimmed and capped at 80 characters. Words that are only
+/// quoted name it when there are no others.
 pub fn auto_title(text: &str) -> Option<String> {
-    let first = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let first = lines
+        .clone()
+        .find(|line| !line.starts_with('>'))
+        .or_else(|| lines.next())?;
     let clipped: String = first.chars().take(MAX_TITLE_CHARS).collect();
     (!clipped.is_empty()).then_some(clipped)
 }
@@ -621,7 +630,7 @@ pub fn parse_draft(raw: &str, default_mode: &str) -> ThreadDraft {
     }
 }
 
-fn thread_from_row(r: &Row) -> rusqlite::Result<Thread> {
+pub(super) fn thread_from_row(r: &Row) -> rusqlite::Result<Thread> {
     Ok(Thread {
         place: r
             .get::<_, Option<String>>("place")?
@@ -632,6 +641,8 @@ fn thread_from_row(r: &Row) -> rusqlite::Result<Thread> {
         temporary: r.get("temporary")?,
         parent_thread_id: r.get("parent_thread_id")?,
         parent_run_id: r.get("parent_run_id")?,
+        side_of: r.get("side_of")?,
+        job: r.get("job")?,
         origin: r
             .get::<_, Option<String>>("origin")?
             .and_then(|id| Origin::from_id(&id)),
@@ -669,7 +680,7 @@ fn folder_of(conn: &Connection, workspace_id: &str) -> Result<Option<String>> {
     .ok_or_else(|| AppError::NotFound("That project no longer exists.".into()))
 }
 
-fn insert_thread(
+pub(super) fn insert_thread(
     conn: &Connection,
     workspace_id: &str,
     origin: Origin,
@@ -714,7 +725,7 @@ pub fn set_origin(store: &Store, thread_id: &str, origin: Option<Origin>) -> Res
         ));
     }
     conn.execute(
-        "UPDATE threads SET origin = ?2 WHERE id = ?1 OR parent_thread_id = ?1",
+        "UPDATE threads SET origin = ?2 WHERE id = ?1 OR parent_thread_id = ?1 OR side_of = ?1",
         params![thread_id, origin.map(Origin::id)],
     )?;
     find(&conn, thread_id)
@@ -906,7 +917,7 @@ pub fn find_threads(store: &Store, query: &str) -> Result<Vec<String>> {
             format!(
                 "EXISTS (
                    SELECT 1 FROM agent_runs r JOIN threads f ON f.id = r.thread_id
-                   WHERE (f.id = t.id OR f.parent_thread_id = t.id) AND (
+                   WHERE (f.id = t.id OR f.parent_thread_id = t.id OR f.side_of = t.id) AND (
                      r.text LIKE ?{n} ESCAPE '\\' OR EXISTS (
                        SELECT 1 FROM json_each(r.transcript) item
                        WHERE item.value ->> 'kind' = 'text'
@@ -917,7 +928,7 @@ pub fn find_threads(store: &Store, query: &str) -> Result<Vec<String>> {
         .join(" AND ");
     let conn = store.conn();
     let mut find = conn.prepare(&format!(
-        "SELECT t.id FROM threads t WHERE t.parent_thread_id IS NULL AND {said}
+        "SELECT t.id FROM threads t WHERE t.parent_thread_id IS NULL AND t.side_of IS NULL AND {said}
          ORDER BY t.updated_at DESC LIMIT 200"
     ))?;
     let found = find.query_map(rusqlite::params_from_iter(words), |r| r.get(0))?;
@@ -956,7 +967,7 @@ pub(super) fn summaries(
            SELECT r.rowid FROM agent_runs r WHERE r.thread_id = t.id
            ORDER BY r.queued_at DESC, r.rowid DESC LIMIT 1
          )
-         WHERE t.parent_thread_id IS NULL AND CASE WHEN ?1 IS NULL
+         WHERE t.parent_thread_id IS NULL AND t.side_of IS NULL AND CASE WHEN ?1 IS NULL
            THEN t.workspace_id IN (SELECT id FROM workspaces WHERE path IS NOT NULL)
            ELSE t.workspace_id = ?1 END
          ORDER BY active_at DESC, t.created_at DESC",
@@ -1274,6 +1285,17 @@ pub(super) fn require_quiet(conn: &Connection, agents: &Agents, thread_id: &str)
     Ok(())
 }
 
+/// For what a side chat would not survive. It holds nothing else up.
+fn require_quiet_beside(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<()> {
+    let sides = super::side::beside(conn, thread_id)?;
+    if agents.any(|_, about| sides.iter().any(|s| s.id == about.thread_id)) {
+        return Err(AppError::Invalid(
+            "Wait for the reply in the side chat, or stop it first.".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn has_open_review(conn: &Connection, thread_id: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(
@@ -1290,6 +1312,7 @@ pub fn delete_thread(store: &Store, agents: &Agents, thread_id: &str) -> Result<
     let conn = store.conn();
     let thread = find(&conn, thread_id)?;
     require_quiet(&conn, agents, thread_id)?;
+    require_quiet_beside(&conn, agents, thread_id)?;
     if has_open_review(&conn, thread_id)? {
         return Err(AppError::Invalid(
             "Accept or discard the open changes in this conversation first.".into(),
@@ -1308,12 +1331,13 @@ pub fn move_thread(
 ) -> Result<(String, Thread)> {
     let mut conn = store.conn();
     let thread = find(&conn, thread_id)?;
-    if thread.parent_thread_id.is_some() {
+    if thread.parent_thread_id.is_some() || thread.side_of.is_some() {
         return Err(AppError::Invalid(
-            "Helper conversations cannot be moved on their own.".into(),
+            "Helper conversations and side chats cannot be moved on their own.".into(),
         ));
     }
     require_quiet(&conn, agents, thread_id)?;
+    require_quiet_beside(&conn, agents, thread_id)?;
     if folder_of(&conn, workspace_id)?.is_none() {
         return Err(AppError::Invalid(
             "Choose a project with a folder to keep this conversation.".into(),
@@ -1327,12 +1351,12 @@ pub fn move_thread(
     }
     let tx = conn.transaction()?;
     tx.execute(
-        "UPDATE threads SET place=CASE WHEN workspace_id=?2 THEN place END, work_path=CASE WHEN workspace_id=?2 THEN work_path END, workspace_id = ?2, temporary = 0 WHERE id = ?1 OR parent_thread_id = ?1",
+        "UPDATE threads SET place=CASE WHEN workspace_id=?2 THEN place END, work_path=CASE WHEN workspace_id=?2 THEN work_path END, workspace_id = ?2, temporary = 0 WHERE id = ?1 OR parent_thread_id = ?1 OR side_of = ?1",
         params![thread_id, workspace_id],
     )?;
     tx.execute(
         "UPDATE agent_runs SET workspace_id = ?2
-         WHERE thread_id IN (SELECT id FROM threads WHERE id = ?1 OR parent_thread_id = ?1)",
+         WHERE thread_id IN (SELECT id FROM threads WHERE id = ?1 OR parent_thread_id = ?1 OR side_of = ?1)",
         params![thread_id, workspace_id],
     )?;
     if thread.workspace_id != workspace_id {
