@@ -35,7 +35,8 @@ part("home", async ({ run, docs, ui, step }) => {
   const all = () => run.app.invoke("research_list", { workspaceId: project.id });
   const newest = async (title) => {
     await page().getByRole("heading", { name: title, level: 1 }).waitFor();
-    const made = (await all()).find((r) => r.title === title);
+    // The assistant may have found a better title already. The one begun last is meant.
+    const made = (await all()).sort((a, b) => b.createdAt - a.createdAt)[0];
     const sources = await run.app.invoke("research_source_list", {
       ...{ workspaceId: project.id, researchId: made.id },
     });

@@ -10,8 +10,10 @@ use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::{LazyLock, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        LazyLock, Mutex,
+    },
 };
 
 const MAX_FILE: u64 = 5 * 1024 * 1024;
@@ -180,38 +182,72 @@ pub fn before_run(folder: &Path, run_id: &str) -> Result<Kept> {
 
 fn snapshot(store: &StoreAt, dest: &str) -> Result<Kept> {
     let at = store.checkout();
-    let index = store.root.join(format!(
-        ".nagi-index-{}",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    // The index file must not sit in the project: Git would see it as a new file.
-    let index = std::env::temp_dir().join(index.file_name().unwrap_or_default());
-    let made = snapshot_into(at, &index, dest);
-    let _ = std::fs::remove_file(&index);
-    made
+    with_index(at, &["add", "-A"], |index, left_out| {
+        let tree = index.run(&["write-tree"], b"")?;
+        let parent = git::git_line(at, &["rev-parse", "--verify", "-q", "HEAD"]).ok();
+        let mut make = vec!["commit-tree", &tree, "-m", "nagi"];
+        if let Some(head) = &parent {
+            make.extend(["-p", head]);
+        }
+        let commit = index.run(&make, b"")?;
+        git::git(at, &["update-ref", dest, &commit])?;
+        Ok(Kept { commit, left_out })
+    })
 }
 
-fn snapshot_into(at: Checkout<'_>, index: &Path, dest: &str) -> Result<Kept> {
-    let run = |args: &[&str], input: &[u8]| -> Result<String> {
-        let mut c = git::command(at);
+/// A list of files for Git that is not the project's own, which stays as it is.
+struct Index<'a> {
+    at: Checkout<'a>,
+    file: PathBuf,
+}
+
+impl Index<'_> {
+    fn command(&self) -> std::process::Command {
+        let mut c = git::command(self.at);
         c.args(["-c", "user.name=nagi"])
             .args(["-c", "user.email=nagi@localhost.invalid"])
             .args(["-c", "commit.gpgSign=false"])
-            .args(args)
-            .env("GIT_INDEX_FILE", crate::files::plain(index));
+            .env("GIT_INDEX_FILE", crate::files::plain(&self.file));
+        c
+    }
+
+    fn run(&self, args: &[&str], input: &[u8]) -> Result<String> {
+        let mut c = self.command();
+        c.args(args);
         let out = git::checked(git::fed(c, input)?)?;
         Ok(String::from_utf8_lossy(&out).trim().to_string())
+    }
+}
+
+/// Calls `then` with a passing index that knows every file worth keeping, put
+/// there by `add`, and with the files left out.
+fn with_index<T>(
+    at: Checkout<'_>,
+    add: &[&str],
+    then: impl FnOnce(&Index, Vec<String>) -> Result<T>,
+) -> Result<T> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let nth = COUNT.fetch_add(1, Ordering::Relaxed);
+    // It must not sit in the project: Git would see it as a new file.
+    let name = format!("nagi-index-{}-{nth}", std::process::id());
+    let index = Index {
+        at,
+        file: std::env::temp_dir().join(name),
     };
+    let made = fill(&index, add).and_then(|left_out| then(&index, left_out));
+    let _ = std::fs::remove_file(&index.file);
+    made
+}
+
+fn fill(index: &Index, add: &[&str]) -> Result<Vec<String>> {
+    let at = index.at;
     let current = at.root().join(
         git::git_line(at, &["rev-parse", "--git-path", "index"]).unwrap_or_else(|_| "index".into()),
     );
     if current.exists() {
-        std::fs::copy(&current, index)?;
+        std::fs::copy(&current, &index.file)?;
     } else {
-        run(&["read-tree", "--empty"], b"")?;
+        index.run(&["read-tree", "--empty"], b"")?;
     }
     let (_, left_out) = files_to_keep(at)?;
     let drop: Vec<String> = left_out
@@ -221,32 +257,13 @@ fn snapshot_into(at: Checkout<'_>, index: &Path, dest: &str) -> Result<Kept> {
     // Exclude before staging. Removing a secret afterwards leaves a blob on disk.
     let mut specs = vec![".".to_owned()];
     specs.extend(drop.iter().map(|path| format!(":(exclude,literal){path}")));
-    run(
-        &["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"],
-        specs.join("\0").as_bytes(),
-    )?;
+    let listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+    index.run(&[add, &listed].concat(), specs.join("\0").as_bytes())?;
     if !drop.is_empty() {
-        run(
-            &[
-                "--literal-pathspecs",
-                "rm",
-                "--cached",
-                "--ignore-unmatch",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ],
-            drop.join("\0").as_bytes(),
-        )?;
+        let remove = ["--literal-pathspecs", "rm", "--cached", "--ignore-unmatch"];
+        index.run(&[&remove[..], &listed].concat(), drop.join("\0").as_bytes())?;
     }
-    let tree = run(&["write-tree"], b"")?;
-    let parent = git::git_line(at, &["rev-parse", "--verify", "-q", "HEAD"]).ok();
-    let commit = if let Some(head) = parent {
-        run(&["commit-tree", &tree, "-p", &head, "-m", "nagi"], b"")?
-    } else {
-        run(&["commit-tree", &tree, "-m", "nagi"], b"")?
-    };
-    git::git(at, &["update-ref", dest, &commit])?;
-    Ok(Kept { commit, left_out })
+    Ok(left_out)
 }
 
 fn files_to_keep(at: Checkout<'_>) -> Result<(Vec<String>, Vec<String>)> {
@@ -371,54 +388,45 @@ fn lock_error(path: &str, e: std::io::Error) -> AppError {
 
 /// Files that differ from the checkpoint of this run.
 pub fn changed(folder: &Path, run_id: &str) -> Result<Vec<FileChange>> {
-    let run_id = safe_id(run_id)?;
+    let numbers = |mut c: std::process::Command| git::checked(c.output().map_err(git::missing)?);
+    let raw = compare(folder, run_id, None, &["--numstat", "-z"], numbers)?;
+    Ok(parse_numstat(&raw))
+}
+
+/// Compares the folder before a run with how it is now, or with how it was
+/// before the run `until`. `read` runs the finished command.
+pub fn compare<T>(
+    folder: &Path,
+    run_id: &str,
+    until: Option<&str>,
+    how: &[&str],
+    read: impl FnOnce(std::process::Command) -> Result<T>,
+) -> Result<T> {
     let store = open_store(folder)?;
     let at = store.checkout();
-    let commit =
-        git::git_line(at, &["rev-parse", "--verify", "-q", &run_ref(run_id)]).map_err(|_| {
+    let commit_of = |run: &str| {
+        let name = run_ref(safe_id(run)?);
+        git::git_line(at, &["rev-parse", "--verify", "-q", &name]).map_err(|_| {
             AppError::NotFound(
                 "There is no saved copy of the folder from before that message.".into(),
             )
-        })?;
-    diff_against(at, &commit)
-}
-
-pub fn diff_against(at: Checkout<'_>, commit: &str) -> Result<Vec<FileChange>> {
-    let raw = git::git(
-        at,
-        &[
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--numstat",
-            "-z",
-            commit,
-            "--",
-        ],
-    )?;
-    let mut files = parse_numstat(&raw);
-    let extra = names(&git::git(
-        at,
-        &["ls-files", "--others", "--exclude-standard", "-z"],
-    )?);
-    for path in extra {
-        if !matches!(keep_file(at.root(), &path), Keep::Yes)
-            || !at.root().join(&path).is_file()
-            || at.root().join(&path).is_symlink()
-            || files.iter().any(|f| f.path == path)
-        {
-            continue;
-        }
-        let added = std::fs::read_to_string(at.root().join(&path))
-            .map(|t| t.lines().count() as u32)
-            .unwrap_or(0);
-        files.push(FileChange {
-            path,
-            added,
-            removed: 0,
-        });
+        })
+    };
+    let from = commit_of(run_id)?;
+    let diff = ["diff", "--no-ext-diff", "--no-textconv", "--no-color"];
+    // The later copy may have been cleared away. Then the folder has to do.
+    if let Some(to) = until.and_then(|run| commit_of(run).ok()) {
+        let mut c = git::command(at);
+        c.args(diff).args(how).args([&from, &to, "--"]);
+        return read(c);
     }
-    Ok(files)
+    // Git takes a file its index does not know for deleted, even if it is there.
+    // An intent to add makes it look, and keeps nothing.
+    with_index(at, &["add", "-N"], |index, _| {
+        let mut c = index.command();
+        c.args(diff).args(how).args([&from, "--"]);
+        read(c)
+    })
 }
 
 fn parse_numstat(raw: &[u8]) -> Vec<FileChange> {
@@ -510,6 +518,31 @@ mod tests {
         undo_restore(&root, "run1").unwrap();
         assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "changed\n");
         mark_idle(&root, "run1");
+    }
+
+    #[test]
+    fn a_new_file_from_before_is_not_called_deleted() {
+        let (_d, root) = repo();
+        fs::write(root.join("mine.txt"), "one\ntwo\n").unwrap();
+        fs::write(root.join(".env"), "SECRET=1\n").unwrap();
+        before_run(&root, "first").unwrap();
+        fs::write(root.join("made.txt"), "x\n").unwrap();
+        let of = |run: &str| {
+            let all = changed(&root, run).unwrap().into_iter();
+            all.map(|f| (f.path, f.added, f.removed))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(of("first"), [("made.txt".to_string(), 1, 0)]);
+        before_run(&root, "second").unwrap();
+        fs::write(root.join("mine.txt"), "one\n").unwrap();
+        assert_eq!(of("second"), [("mine.txt".to_string(), 0, 1)]);
+        // The first turn alone, without what came after it.
+        let text = compare(&root, "first", Some("second"), &[], git::shown).unwrap();
+        assert!(text.contains("made.txt") && !text.contains("mine.txt"));
+        assert!(!text.contains("SECRET"));
+        for run in ["first", "second"] {
+            mark_idle(&root, run);
+        }
     }
 
     #[test]

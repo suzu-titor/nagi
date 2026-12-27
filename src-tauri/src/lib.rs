@@ -314,6 +314,7 @@ pub fn run() {
             worktree::worktree_remove,
             terminal::terminal_open,
             terminal::terminal_list,
+            terminal::terminal_adopt,
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close,

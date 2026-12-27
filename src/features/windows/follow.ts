@@ -41,6 +41,7 @@ import { layoutOf } from "../shell/layouts";
 import { goToLayout } from "../shell/navigate";
 import { refreshRail } from "../shell/rail";
 import { tabTitle } from "../shell/tab-title";
+import { rereadBuildFrames } from "../shell/tools";
 import type { ShellActions } from "../shell/types";
 import { frameState } from "../shell/window-frame";
 import { refreshStickies } from "../sticky";
@@ -123,6 +124,7 @@ async function returned(mode: Layout): Promise<void> {
   letGo(mode);
   if (mode === "research") forgetSaved();
   await takeBack(mode);
+  if (mode === "build") rereadBuildFrames();
   if (mode === "build") letGoOfFiles();
   if (mode === "research") {
     const { questionAgain } = await import("../research/question");

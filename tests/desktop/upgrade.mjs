@@ -5,7 +5,7 @@ import { copyFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { until } from "./app.mjs";
+import { sleep, until } from "./app.mjs";
 import { part } from "./part.mjs";
 
 const source = resolve(
@@ -38,6 +38,16 @@ if (!existsSync(source)) {
       await run.start({ welcome: true });
       assert.equal(await run.app.invoke("storage_recovery"), null);
       assert.equal(await run.app.ui.locator(".wl").count(), 0, "no welcome for those who are in");
+      // What is new opens once by itself.
+      const news = run.app.ui.getByRole("dialog", { name: /^What's new/ });
+      await news.getByRole("listitem").first().waitFor();
+      await run.shot("what is new");
+      await news.getByRole("button", { name: "Earlier versions" }).click();
+      await news.getByRole("heading", { name: /^Nagi 0\.7\.0/ }).waitFor();
+      await sleep(600);
+      await run.shot("what is new in every version");
+      await news.getByRole("button", { name: "Done" }).click();
+      await news.waitFor({ state: "detached" });
       for (const note of old.notes) {
         const notes = await run.app.invoke("note_list", {
           workspaceId: note.workspace_id,
@@ -93,6 +103,10 @@ if (!existsSync(source)) {
         await ui.layout("Build").click();
         const earlier = ui.page().getByRole("list", { name: "Earlier conversations" });
         const [{ id, title }] = before;
+        await ui
+          .page()
+          .getByRole("button", { name: /^Earlier/ })
+          .click();
         await ui.railRow(title, earlier).first().waitFor();
         await run.shot("earlier conversations");
         await ui.railRow(title, earlier).first().click({ button: "right" });

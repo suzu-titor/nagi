@@ -9,6 +9,7 @@ import type { ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
 import type { IconName } from "../../ui";
+import { projectDefaults } from "./project-defaults";
 import { conversation, draft, ensureThread, patchDraft, runs } from "./state";
 import { isSource, isTalk } from "./turn";
 
@@ -50,7 +51,11 @@ const asPlace = (kind: Kind): WorkPlace =>
 
 /** What nobody chose: Nagi's copy for what came from outside, or else what the settings say. */
 const usualPlace = (): WorkPlace =>
-  asPlace(draft().attachments.some(fromOutside) ? "copy" : (settings()?.ai?.place ?? AI.place));
+  asPlace(
+    draft().attachments.some(fromOutside)
+      ? "copy"
+      : (projectDefaults()?.defaultPlace ?? settings()?.ai?.place ?? AI.place),
+  );
 
 /** Where the next build works. */
 export function placeNow(): WorkPlace {
