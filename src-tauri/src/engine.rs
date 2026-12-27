@@ -101,7 +101,9 @@ mod chosen {
     };
     use windows::Win32::{
         Foundation::HWND,
-        UI::WindowsAndMessaging::{GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO},
+        UI::WindowsAndMessaging::{
+            GetGUIThreadInfo, GetWindowThreadProcessId, IsIconic, GUITHREADINFO,
+        },
     };
 
     pub type Engine = tauri::DynRuntime;
@@ -187,8 +189,10 @@ mod chosen {
             cbSize: size_of::<GUITHREADINFO>() as u32,
             ..Default::default()
         };
+        // Windows can call one that is minimised the active one.
+        let small = unsafe { IsIconic(hwnd) }.as_bool();
         let thread = unsafe { GetWindowThreadProcessId(hwnd, None) };
-        unsafe { GetGUIThreadInfo(thread, &mut now) }.is_ok() && now.hwndActive == hwnd
+        !small && unsafe { GetGUIThreadInfo(thread, &mut now) }.is_ok() && now.hwndActive == hwnd
     }
 
     pub(crate) fn interface(

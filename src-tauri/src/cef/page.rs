@@ -462,6 +462,8 @@ impl PageClient for Page {
         if loading {
             return;
         }
+        // Chrome's theme can come to a new view after its page.
+        view::whiten(browser);
         match self.course.ends() {
             Some(End::Loaded) => self.loaded(browser),
             Some(End::Stayed) => self.update(|p| p.loading = false),

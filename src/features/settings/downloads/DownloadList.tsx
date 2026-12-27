@@ -20,12 +20,20 @@ function Item(props: { download: Download }) {
         </span>
         <span class="dl-state">{status(d())}</span>
         <Show when={running(d())}>
-          <progress
-            class="dl-progress"
-            aria-label={`${d().fileName} downloaded`}
-            max={d().totalBytes ?? undefined}
-            value={d().totalBytes === null ? undefined : d().bytesReceived}
-          />
+          {/* As a property the value takes nothing but a number, and the length can be unknown. */}
+          <Show
+            when={d().totalBytes}
+            fallback={<progress class="dl-progress" aria-label={`${d().fileName} downloaded`} />}
+          >
+            {(total) => (
+              <progress
+                class="dl-progress"
+                aria-label={`${d().fileName} downloaded`}
+                max={total()}
+                value={d().bytesReceived}
+              />
+            )}
+          </Show>
         </Show>
       </div>
       <div class="dl-actions">

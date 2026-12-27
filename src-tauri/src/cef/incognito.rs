@@ -91,6 +91,7 @@ impl PageClient for Follower {
         if loading {
             return;
         }
+        on_page::whiten(browser);
         match self.course.ends() {
             Some(End::Failed(error)) => {
                 self.page.tell(json!({ "loading": false, "error": error }));

@@ -159,6 +159,7 @@ impl PageClient for Side {
         let Some(end) = (!loading).then(|| self.course.ends()).flatten() else {
             return;
         };
+        view::whiten(browser);
         self.update(|p| {
             p.state.loading = false;
             p.state.error = match end {
