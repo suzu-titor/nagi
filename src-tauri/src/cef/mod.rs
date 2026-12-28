@@ -203,6 +203,7 @@ pub unsafe extern "C" fn RunWinMain(
         }
     });
     if !helper {
+        crate::mark("chromium is down");
         once::end();
     }
     0

@@ -135,31 +135,49 @@ fn app_appearance(app: AppHandle, window: Window, dark: bool, bar: u32, ink: u32
     }
 }
 
+pub(crate) fn mark(what: &str) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+    eprintln!("MARK {} {what}", now % 1_000_000);
+}
 /// The last things to write down and tidy, however Nagi closes.
 fn leave(app: &AppHandle) {
+    mark("leave");
     apps::note_windows(app);
+    mark("noted");
     browser::save_open(app);
+    mark("saved open");
     shield::tally::write_now(app);
+    mark("tally");
     site::clear_on_close_if_enabled(app);
+    mark("cleared");
     browser::close_profile_host(app);
+    mark("host");
 }
 
 /// What ends with Nagi itself: downloads, pages, agents, previews and terminals.
 fn shut(app: &AppHandle) {
+    mark("shut");
     site::shutdown(app);
+    mark("site");
     downloads::shutdown(app);
+    mark("downloads");
     browser::close_profile_host(app);
+    mark("host");
     app.state::<browser::Browser>().shutdown();
+    mark("browser");
     if let Some(agents) = app.try_state::<agent::Agents>() {
         agents.close(&app.state::<Store>());
     }
+    mark("agents");
     app.state::<preview::Previews>().stop_all();
     app.state::<terminal::Terminals>().close_all();
+    mark("shut done");
 }
 
 /// Called by the interface once everything is saved.
 #[tauri::command(async)]
 fn app_quit(app: AppHandle) {
+    mark("app_quit");
     leave(&app);
     app.exit(0);
 }
@@ -622,6 +640,7 @@ pub fn run() {
                     return;
                 };
                 api.prevent_close();
+                mark("close asked");
                 let Some(attempt) = app_handle.state::<Closing>().begin() else {
                     return;
                 };
