@@ -108,8 +108,8 @@ Chromium 156 refuses Manifest V2 extensions, and no switch or policy is left tha
 - The Chrome Web Store removed the remaining Manifest V2 extensions on 31 August 2026.
 
 Nagi's build changes one line in `extensions/browser/manifest_v2_handler.cc`: `g_allow_mv2_for_testing`
-starts as `true`. uBlock Origin 1.78.2 from its official Manifest V2 release loads and starts with
-that. The line has to be checked at every update, and it helps only until Chromium deletes the code
+starts as `true`. uBlock Origin 1.78.2 from its official Manifest V2 release loads its lists and blocks with
+that, tried with Nagi's own blocker off. The line has to be checked at every update, and it helps only until Chromium deletes the code
 behind it. Nagi does not need it to block ads: that happens in its own core, with the same `shield`
 module in both editions.
 
