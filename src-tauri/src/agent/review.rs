@@ -213,7 +213,7 @@ pub(crate) fn accept(
         return Err(AppError::Unavailable(GONE.into()));
     }
     let root = project_root(store, &decision.open.workspace_id)?;
-    git::accept(&root, &decision.open.copy, paths)?;
+    git::accept(&git::Project::at(&root), &decision.open.copy, paths)?;
     decision.close(store, "accepted", paths).map_err(|e| {
         // Adding the same files again does nothing but record it.
         AppError::Unavailable(format!(

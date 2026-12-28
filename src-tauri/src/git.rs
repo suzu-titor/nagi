@@ -413,8 +413,44 @@ impl Sandbox {
     }
 }
 
+/// A project as the copies of it see it. A folder that is not the top of a repository has one
+/// of Nagi's own, which stays out of it, so its changes can be reviewed all the same.
+pub struct Project {
+    root: PathBuf,
+    own: Option<PathBuf>,
+}
+impl Project {
+    pub fn at(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            own: if root.join(".git").exists() {
+                None
+            } else {
+                crate::checkpoint::own_store_of(root)
+            },
+        }
+    }
+    fn made(root: &Path) -> Result<Self> {
+        if !root.join(".git").exists() {
+            crate::checkpoint::own_store(root)?;
+        }
+        Ok(Self::at(root))
+    }
+}
+impl<'a> From<&'a Project> for Checkout<'a> {
+    fn from(project: &'a Project) -> Self {
+        Self {
+            root: &project.root,
+            git_dir: project.own.as_deref(),
+        }
+    }
+}
+
 /// The Git folder shared by a project and its copies.
 pub(crate) fn common_dir(project: &Path) -> PathBuf {
+    if let Some(own) = Project::at(project).own {
+        return plain(&own);
+    }
     let project = plain(project);
     let dot = project.join(".git");
     // A file here means that the project is itself a linked copy or a submodule.
@@ -560,10 +596,30 @@ pub fn verify_repo(root: &Path) -> Result<String> {
     Ok(head)
 }
 
+/// What a copy starts from: the last commit, or an empty one where there is none yet.
+pub fn start_of(root: &Path) -> Result<String> {
+    let project = Project::made(root)?;
+    if let Ok(head) = git_line(&project, &["rev-parse", "--verify", "-q", "HEAD"]) {
+        return Ok(head);
+    }
+    let line = |args: &[&str]| -> Result<String> {
+        let mut c = command(&project);
+        c.args(["-c", "user.name=nagi"])
+            .args(["-c", "user.email=nagi@localhost.invalid"])
+            .args(["-c", "commit.gpgSign=false"])
+            .args(args);
+        Ok(String::from_utf8_lossy(&checked(fed(c, b"")?)?)
+            .trim()
+            .into())
+    };
+    let nothing = line(&["mktree"])?;
+    line(&["commit-tree", &nothing, "-m", "nagi"])
+}
+
 /// The project as it is now, saved as a commit to start copies from.
 pub fn snapshot_project(root: &Path, index: &Path) -> Result<(String, Vec<String>)> {
-    let head = verify_repo(root)?;
-    snapshot(root.into(), &head, index)
+    let head = start_of(root)?;
+    snapshot((&Project::at(root)).into(), &head, index)
 }
 
 /// Creates a detached worktree at `at` starting from an existing commit.
@@ -575,11 +631,12 @@ pub fn create_sandbox_from_commit(root: &Path, at: &Path, base: &str) -> Result<
     ];
     // Git takes away its folder of copies with the last one. When that happens between this
     // copy's two steps, the folder it wants to write in is gone, and a second try makes it.
-    if let Err(error) = git(root, &add) {
+    let project = Project::at(root);
+    if let Err(error) = git(&project, &add) {
         if !error.to_string().contains("could not create directory") {
             return Err(error);
         }
-        git(root, &add)?;
+        git(&project, &add)?;
     }
     let copy = Sandbox::at(root, at.to_path_buf(), base.into());
     if !copy.git_dir.is_dir() {
@@ -786,7 +843,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// The files whose patch no longer applies. Git checks every file even after one
 /// failed, so asking once is enough. Only if it cannot say which file it means
 /// are the two halves tried by themselves.
-fn misfits(root: &Path, copy: &Sandbox, paths: &[&str], out: &mut HashSet<String>) {
+fn misfits(at: Checkout, copy: &Sandbox, paths: &[&str], out: &mut HashSet<String>) {
     if paths.is_empty() {
         return;
     }
@@ -794,7 +851,7 @@ fn misfits(root: &Path, copy: &Sandbox, paths: &[&str], out: &mut HashSet<String
         if patch.is_empty() {
             return Ok((true, String::new()));
         }
-        let o = apply(root, &patch, true)?;
+        let o = apply(at, &patch, true)?;
         Ok((
             o.status.success(),
             String::from_utf8_lossy(&o.stderr).into_owned(),
@@ -817,8 +874,8 @@ fn misfits(root: &Path, copy: &Sandbox, paths: &[&str], out: &mut HashSet<String
         out.insert((*one).into());
     } else {
         let (a, b) = paths.split_at(paths.len() / 2);
-        misfits(root, copy, a, out);
-        misfits(root, copy, b, out);
+        misfits(at, copy, a, out);
+        misfits(at, copy, b, out);
     }
 }
 
@@ -837,8 +894,9 @@ fn blamed(said: &str) -> HashSet<&str> {
 
 /// The files that differ from the version in `base`. Compares what Git would
 /// store as well as the plain bytes, so line endings alone are not a change.
-fn edited_since(root: &Path, base: &str, paths: &[&str]) -> Result<HashSet<String>> {
-    let raw = git(root, &["ls-tree", "-r", "-z", base])?;
+fn edited_since(at: Checkout, base: &str, paths: &[&str]) -> Result<HashSet<String>> {
+    let root = at.root;
+    let raw = git(at, &["ls-tree", "-r", "-z", base])?;
     let known: HashMap<String, String> = names(&raw)
         .into_iter()
         .filter_map(|entry| {
@@ -856,7 +914,7 @@ fn edited_since(root: &Path, base: &str, paths: &[&str]) -> Result<HashSet<Strin
         return Ok(edited);
     }
     let hashes = |filters: &[&str]| -> Result<Vec<String>> {
-        let mut c = command(root);
+        let mut c = command(at);
         c.args(["hash-object", "--stdin-paths"]).args(filters);
         let out = checked(fed(c, here.join("\n").as_bytes())?)?;
         Ok(String::from_utf8_lossy(&out)
@@ -891,14 +949,16 @@ pub fn check_fits(root: &Path, copy: &Sandbox, paths: &[String]) -> Result<Vec<&
         .filter(|p| !unfit.contains(*p))
         .map(String::as_str)
         .collect();
-    let edited = edited_since(root, &copy.base, &usable)
+    let project = Project::at(root);
+    let at = Checkout::from(&project);
+    let edited = edited_since(at, &copy.base, &usable)
         .unwrap_or_else(|_| usable.iter().map(|p| (*p).into()).collect());
     // A file that already reads as proposed fits: there is nothing left to do.
     let open: Vec<&str> = usable
         .into_iter()
         .filter(|p| !same_file(&root.join(p), &copy.root.join(p)))
         .collect();
-    misfits(root, copy, &open, &mut unfit);
+    misfits(at, copy, &open, &mut unfit);
     Ok(paths
         .iter()
         .map(|p| match (unfit.contains(p), edited.contains(p)) {
@@ -1078,7 +1138,7 @@ pub fn accept<'a>(into: impl Into<Checkout<'a>>, copy: &Sandbox, paths: &[String
 pub fn discard(root: &Path, copy: &Sandbox) -> Result<()> {
     let target = plain(&copy.root);
     git(
-        root,
+        &Project::at(root),
         &[
             "worktree",
             "remove",

@@ -356,6 +356,7 @@ pub fn run() {
             agent::found::tools_found,
             agent::history::thread_fork,
             agent::history::thread_rewind,
+            agent::history::run_undo,
             agent::thread_list,
             agent::thread_find,
             agent::thread_create,

@@ -30,6 +30,14 @@ pub fn remember_data(path: PathBuf) {
     *DATA.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
 }
 
+/// One for all tests, which run at the same time.
+#[cfg(test)]
+fn data_dir() -> Result<PathBuf> {
+    static HERE: LazyLock<tempfile::TempDir> = LazyLock::new(|| tempfile::tempdir().unwrap());
+    Ok(HERE.path().to_path_buf())
+}
+
+#[cfg(not(test))]
 fn data_dir() -> Result<PathBuf> {
     DATA.lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -130,6 +138,19 @@ fn open_store(folder: &Path) -> Result<StoreAt> {
             git_dir: None,
         });
     }
+    let git_dir = own_store(&root)?;
+    Ok(StoreAt {
+        root,
+        git_dir: Some(git_dir),
+    })
+}
+
+/// Folders that are made again by a command, and too large to keep.
+const GENERATED: &str = "node_modules/\n.venv/\n__pycache__/\n";
+
+/// Nagi's own repository for a folder that is not the top of one, made when it is missing.
+pub fn own_store(folder: &Path) -> Result<PathBuf> {
+    let root = std::fs::canonicalize(folder)?;
     let git_dir = private_dir(&root)?;
     if !git_dir.join("HEAD").exists() {
         std::fs::create_dir_all(&git_dir)?;
@@ -143,11 +164,17 @@ fn open_store(folder: &Path) -> Result<StoreAt> {
             Checkout::apart(&root, &git_dir),
             &["config", "core.autocrlf", "false"],
         )?;
+        std::fs::create_dir_all(git_dir.join("info"))?;
+        std::fs::write(git_dir.join("info/exclude"), GENERATED)?;
     }
-    Ok(StoreAt {
-        root,
-        git_dir: Some(git_dir),
-    })
+    Ok(git_dir)
+}
+
+/// The same, when there is one already.
+pub fn own_store_of(folder: &Path) -> Option<PathBuf> {
+    private_dir(folder)
+        .ok()
+        .filter(|dir| dir.join("HEAD").exists())
 }
 
 fn run_ref(run_id: &str) -> String {
@@ -471,6 +498,12 @@ pub fn undo_restore(folder: &Path, run_id: &str) -> Result<()> {
         return Err(AppError::Invalid(
             "Another conversation is working in this folder. Wait for it to finish, then try again."
                 .into(),
+        ));
+    }
+    // Whatever was done since would be lost without a word.
+    if !changed(folder, run_id)?.is_empty() {
+        return Err(AppError::Invalid(
+            "The files changed since, so these changes cannot be put back.".into(),
         ));
     }
     let store = open_store(folder)?;

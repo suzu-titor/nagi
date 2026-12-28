@@ -111,6 +111,60 @@ pub(super) fn rewind(store: &Store, agents: &Agents, id: &str, files: bool) -> R
     Ok(returned)
 }
 
+/// Puts the folder back to before this message, or with `back` to how it was before that. The
+/// conversation stays as it is. What later messages changed goes along, for they built on it.
+pub(super) fn undo(store: &Store, agents: &Agents, id: &str, back: bool) -> Result<Thread> {
+    let _lock = agents.deciding();
+    let thread = owner(store, id)?;
+    require_trusted(store, &thread.workspace_id)?;
+    let folder = commits::work_of(store, &thread.id)?.folder;
+    let db = store.conn();
+    threads::require_quiet(&db, agents, &thread.id)?;
+    let (kept, copy, undone, at, row): (bool, String, bool, i64, i64) = db.query_row(
+        "SELECT checkpoint, sandbox, undone, queued_at, rowid FROM agent_runs WHERE id=?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    )?;
+    if !kept || !copy.is_empty() {
+        return Err(AppError::Invalid(
+            "Nagi has no copy of the files from before this message.".into(),
+        ));
+    }
+    if undone == back {
+        if back {
+            checkpoint::undo_restore(&folder, id)?;
+        } else {
+            checkpoint::restore(&folder, id)?;
+        }
+        db.execute(
+            "UPDATE agent_runs SET undone=?4 WHERE thread_id=?1 AND (queued_at,rowid)>=(?2,?3)",
+            params![thread.id, at, row, !back],
+        )?;
+    }
+    drop(db);
+    agents.changed(&thread.workspace_id, &thread.id);
+    Ok(thread)
+}
+
+#[tauri::command(async)]
+pub fn run_undo(
+    app: AppHandle,
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+    run_id: String,
+    back: bool,
+) -> Result<()> {
+    let thread = undo(&store, &agents, &run_id, back)?;
+    if let Ok(work) = commits::work_of(&store, &thread.id) {
+        crate::windowing::tell(
+            &app,
+            "work:changed",
+            serde_json::json!({"workspaceId":thread.workspace_id,"path":work.folder}),
+        );
+    }
+    Ok(())
+}
+
 #[tauri::command(async)]
 pub fn thread_rewind(
     app: AppHandle,

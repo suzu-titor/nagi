@@ -1079,7 +1079,7 @@ fn load_runs(conn: &Connection, agents: &Agents, thread_id: &str) -> Result<Vec<
         let transcript: String = r.get("transcript")?;
         let field=|key:&str|r.get::<_,Option<String>>(key).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok());
         Ok(AgentRun {
-            build:field("place").map(|place|serde_json::json!({"place":place,"checkpoint":r.get::<_,bool>("checkpoint").unwrap_or(false),"changed":field("changed"),"choices":field("choices"),"tokens":field("tokens")})),
+            build:field("place").map(|place|serde_json::json!({"place":place,"checkpoint":r.get::<_,bool>("checkpoint").unwrap_or(false),"undone":r.get::<_,bool>("undone").unwrap_or(false),"changed":field("changed"),"choices":field("choices"),"tokens":field("tokens")})),
             id: r.get("id")?,
             thread_id: r.get("thread_id")?,
             workspace_id: r.get("workspace_id")?,

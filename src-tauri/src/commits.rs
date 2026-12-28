@@ -35,6 +35,8 @@ pub struct FileChange {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkState {
+    /// Whether the folder has Git of its own. Without it, the numbers are what the conversation did.
+    pub repository: bool,
     pub path: String,
     pub branch: Option<String>,
     pub base: Option<String>,
@@ -161,13 +163,18 @@ pub fn state(store: &Store, thread_id: &str) -> Result<WorkState> {
     let work = work_of(store, thread_id)?;
     let folder = &work.folder;
     if !is_repo(folder) {
+        let changed = match first_run(store, thread_id)? {
+            Some(run) => checkpoint::changed(folder, &run).unwrap_or_default(),
+            None => vec![],
+        };
         return Ok(WorkState {
+            repository: false,
             path: folder.to_string_lossy().into_owned(),
             branch: None,
             base: None,
-            added: 0,
-            removed: 0,
-            files: 0,
+            added: changed.iter().map(|f| f.added).sum(),
+            removed: changed.iter().map(|f| f.removed).sum(),
+            files: changed.len() as u32,
             ahead: 0,
             behind: 0,
             remote: None,
@@ -185,6 +192,7 @@ pub fn state(store: &Store, thread_id: &str) -> Result<WorkState> {
     let base = default_base(folder);
     let (pull_request, pull_requests_reason) = pulls::of_branch(folder, status.branch.as_deref());
     Ok(WorkState {
+        repository: true,
         path: folder.to_string_lossy().into_owned(),
         branch: status.branch,
         base,
@@ -243,7 +251,22 @@ pub fn diff(
         return Ok(read_diff(text));
     }
     if !is_repo(folder) {
-        return Ok((vec![], String::new(), false));
+        // Without commits to compare with, it is what this conversation did.
+        let Some(run) = first_run(store, thread_id)? else {
+            return Ok((vec![], String::new(), false));
+        };
+        let how: &[&str] = if ignore_space {
+            &["--find-renames", "--ignore-all-space"]
+        } else {
+            &["--find-renames"]
+        };
+        return Ok(read_diff(checkpoint::compare(
+            folder,
+            &run,
+            None,
+            how,
+            git::shown,
+        )?));
     }
     let mut args: Vec<String> = vec![
         "diff".into(),
@@ -303,6 +326,19 @@ pub fn diff(
 fn read_diff(text: String) -> (Vec<FileChange>, String, bool) {
     let cut = text.contains("[The rest of this diff is too large to show.]");
     (files_of(&text), text, cut)
+}
+
+/// The first message of a conversation that has a copy of the folder from before it.
+fn first_run(store: &Store, thread_id: &str) -> Result<Option<String>> {
+    Ok(store
+        .conn()
+        .query_row(
+            "SELECT id FROM agent_runs WHERE thread_id = ?1 AND checkpoint = 1 AND sandbox = ''
+             ORDER BY queued_at, rowid LIMIT 1",
+            [thread_id],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 /// The run after this one in its conversation that worked in the same place.

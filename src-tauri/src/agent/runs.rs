@@ -424,7 +424,7 @@ pub(crate) fn start_build(core: &Core, mut req: BuildRequest) -> Result<String> 
         })?),
         None => {
             if isolated && req.base.is_none() {
-                git::verify_repo(&req.project_root)?;
+                git::start_of(&req.project_root)?;
             }
             None
         }
