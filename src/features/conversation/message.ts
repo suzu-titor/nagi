@@ -20,7 +20,7 @@ import {
   runs,
   send,
   sending,
-  threadId,
+  setNotice,
   turn,
   unready,
   whyNot,
@@ -136,21 +136,30 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
     if (!ready() || activeRun()) return;
     if (canWait()) {
       const mine = ++ticket;
+      // What the person wrote, and beside what. The page may put its own text along meanwhile.
       const context = () =>
         JSON.stringify([
           currentPlace(),
-          threadId(),
           workspace()?.id,
           session.activeTabId,
           session.splitTabId,
-          draft(),
+          draft().mode,
+          draft().text,
         ]);
       const original = context();
+      const from = currentPlace();
       setWaiting(true);
       await loadProviders().catch(() => {});
       if (mine !== ticket) return;
       setWaiting(false);
-      if (!providers() || context() !== original || handing() || !ready() || activeRun()) return;
+      if (!providers()) return;
+      if (context() !== original) {
+        if (currentPlace() !== from) return;
+        return void setNotice(
+          "Something changed before this could be sent. Send it when it is right.",
+        );
+      }
+      if (handing() || !ready() || activeRun()) return;
     }
     // What the page says now goes along, or nothing is sent and its line says why.
     const whole = await at.page.prepare();
