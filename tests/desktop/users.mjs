@@ -61,15 +61,20 @@ part("users", async ({ run, docs, step, ui }) => {
     await invoke("workspace_touch", { id: workspaceId });
     const tab = await invoke("tab_create", { workspaceId, url: docs.guide });
     await invoke("browser_show", { id: tab.id, bounds: { x: 10, y: 80, width: 400, height: 300 } });
-    const browser = await connect(join(folder(id), "pages"));
+    // A connection made while the page is still coming can miss it for good, so each try makes a new one.
+    let browser;
     try {
       const site = await until(
-        () =>
-          browser
+        async () => {
+          await browser?.close();
+          browser = await connect(join(folder(id), "pages"));
+          return browser
             .contexts()
             .flatMap((c) => c.pages())
-            .find((p) => p.url().startsWith(docs.guide)),
+            .find((p) => p.url().startsWith(docs.guide));
+        },
         "the local website",
+        30_000,
       );
       return await site.evaluate((v) => {
         const before = document.cookie;
@@ -78,7 +83,7 @@ part("users", async ({ run, docs, step, ui }) => {
         return before;
       }, value);
     } finally {
-      await browser.close();
+      await browser?.close();
       await invoke("tab_close", { id: tab.id });
       await invoke("browser_hide_all");
     }
