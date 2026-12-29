@@ -449,80 +449,148 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
     },
     thread_move: ({ threadId, workspaceId }) =>
       Object.assign(entryOf(threadId).thread, { workspaceId, temporary: false }),
-    agent_providers: () => [
-      {
-        id: "claude",
-        name: "Claude Code",
-        available: true,
-        version: "mock",
-        reason: null,
-        readingReason: null,
-        helpersReason: null,
-        asksEdits: true,
-        efforts: ["low", "medium", "high", "xhigh", "max"],
-        models: [
-          { id: "opus", name: "Opus", efforts: ["low", "medium", "high", "xhigh", "max"] },
-          { id: "sonnet", name: "Sonnet", efforts: ["low", "medium", "high", "xhigh", "max"] },
-          { id: "haiku", name: "Haiku", efforts: [] },
-        ],
-      },
-      {
-        id: "codex",
-        name: "Codex",
-        available: true,
-        version: "mock",
-        reason: null,
-        readingReason:
-          "Codex can't turn off its tools, so Nagi uses it only for building. Choose Claude Code to ask questions.",
-        helpersReason: "Only Claude Code can start helpers by itself for now.",
-        asksEdits: false,
-        efforts: [],
-        models: [
-          {
-            ...{ id: "tide", name: "Tide", efforts: ["low", "medium", "high"] },
-            fast: { note: "2x speed, increased usage", usual: false },
-          },
-        ],
-      },
-      {
-        id: "grok",
-        name: "Grok",
-        available: true,
-        version: "mock",
-        reason: null,
-        readingReason: null,
-        helpersReason: "Only Claude Code can start helpers by itself for now.",
-        asksEdits: true,
-        efforts: ["low", "medium", "high", "xhigh"],
-        models: [{ id: "grok-4.5", name: "Grok 4.5", efforts: ["low", "medium", "high"] }],
-      },
-      {
-        id: "gemini",
-        name: "Gemini",
-        available: true,
-        version: "mock",
-        reason: null,
-        readingReason: "Nagi can't turn off Gemini's tools yet, so it is only used to build.",
-        helpersReason: "Only Claude Code can start helpers by itself for now.",
-        asksEdits: true,
-        efforts: ["low", "medium", "high", "xhigh"],
-        models: [
-          { id: "gemini-4-neon", name: "Gemini Neon", efforts: ["low", "medium", "high", "xhigh"] },
-        ],
-      },
-      {
-        id: "kimi",
-        name: "Kimi Code",
-        available: false,
-        version: null,
-        reason: "Kimi Code is not installed on this computer.",
-        readingReason: null,
-        helpersReason: "Only Claude Code can start helpers by itself for now.",
-        asksEdits: false,
-        efforts: [],
-        models: [],
-      },
-    ],
+    agent_providers: () => {
+      const mode = start.get("providers");
+      const mixed = mode === "mixed" || start.get("state") === "welcome";
+      const none = mode === "none";
+      return [
+        {
+          id: "claude",
+          name: "Claude Code",
+          available: !none,
+          version: none ? null : "2.1.14",
+          reason: none ? "Claude Code is not installed on this computer." : null,
+          readingReason: none ? "Claude Code is not installed on this computer." : null,
+          helpersReason: null,
+          asksEdits: true,
+          efforts: ["low", "medium", "high", "xhigh", "max"],
+          models: [
+            { id: "opus", name: "Opus", efforts: ["low", "medium", "high", "xhigh", "max"] },
+            { id: "sonnet", name: "Sonnet", efforts: ["low", "medium", "high", "xhigh", "max"] },
+            { id: "haiku", name: "Haiku", efforts: [] },
+          ],
+          state: none ? "setup_required" : "connected",
+          account: none ? null : "alex@example.org, Claude Pro",
+          installed: !none,
+          installCommand: "irm https://claude.ai/install.ps1 | iex",
+          loginCommand: "claude auth login",
+          billingNote:
+            "Uses your Claude subscription. If you configure an Anthropic API key in Claude Code, API usage is billed separately.",
+        },
+        {
+          id: "codex",
+          name: "Codex",
+          available: !mixed && !none,
+          version: none ? null : "0.180.0",
+          reason: none
+            ? "Codex is not installed on this computer."
+            : mixed
+              ? "Codex is installed, but not signed in yet."
+              : null,
+          readingReason:
+            "Codex can't turn off its tools, so Nagi uses it only for building. Choose Claude Code to ask questions.",
+          helpersReason: "Only Claude Code can start helpers by itself for now.",
+          asksEdits: false,
+          efforts: [],
+          models: [
+            {
+              ...{ id: "tide", name: "Tide", efforts: ["low", "medium", "high"] },
+              fast: { note: "2x speed, increased usage", usual: false },
+            },
+          ],
+          state: none ? "setup_required" : mixed ? "connect" : "connected",
+          account: !mixed && !none ? "ChatGPT Plus" : null,
+          installed: !none,
+          installCommand: "npm install -g @openai/codex",
+          loginCommand: "codex login",
+          billingNote:
+            "Uses your ChatGPT subscription. If you configure an OpenAI API key in Codex, API usage is billed separately.",
+        },
+        {
+          id: "grok",
+          name: "Grok",
+          available: !mixed && !none,
+          version: mixed || none ? null : "1.4.2",
+          reason: mixed || none ? "Grok is not installed on this computer." : null,
+          readingReason: mixed || none ? "Grok is not installed on this computer." : null,
+          helpersReason: "Only Claude Code can start helpers by itself for now.",
+          asksEdits: true,
+          efforts: ["low", "medium", "high", "xhigh"],
+          models: [{ id: "grok-4.5", name: "Grok 4.5", efforts: ["low", "medium", "high"] }],
+          state: mixed || none ? "setup_required" : "connected",
+          account: mixed || none ? null : "grok.com",
+          installed: !(mixed || none),
+          installCommand: "npm install -g @xai-org/grok-cli",
+          loginCommand: "grok auth login",
+          billingNote:
+            "Uses your SuperGrok subscription. If you configure an xAI API key in Grok, API usage is billed separately.",
+        },
+        {
+          id: "gemini",
+          name: "Gemini",
+          available: !mixed && !none,
+          version: none ? null : "0.9.3",
+          reason: none
+            ? "Gemini is not installed on this computer."
+            : mixed
+              ? "Gemini did not respond in time."
+              : null,
+          readingReason: "Nagi can't turn off Gemini's tools yet, so it is only used to build.",
+          helpersReason: "Only Claude Code can start helpers by itself for now.",
+          asksEdits: true,
+          efforts: ["low", "medium", "high", "xhigh"],
+          models: [
+            {
+              id: "gemini-4-neon",
+              name: "Gemini Neon",
+              efforts: ["low", "medium", "high", "xhigh"],
+            },
+          ],
+          state: none ? "setup_required" : mixed ? "unavailable" : "connected",
+          account: !mixed && !none ? "dev@example.org" : null,
+          installed: !none,
+          installCommand: "npm install -g @google/gemini-cli",
+          loginCommand: "agy auth login",
+          billingNote:
+            "Uses your Google account sign-in. If you configure a Gemini API key, API usage is billed separately.",
+        },
+        {
+          id: "kimi",
+          name: "Kimi Code",
+          available: false,
+          version: null,
+          reason: "Kimi Code is not installed on this computer.",
+          readingReason: null,
+          helpersReason: "Only Claude Code can start helpers by itself for now.",
+          asksEdits: false,
+          efforts: [],
+          models: [],
+          state: "unavailable",
+          account: null,
+          installed: false,
+          installCommand: null,
+          loginCommand: null,
+          billingNote: null,
+        },
+      ];
+    },
+    provider_setup_start: ({ provider, action }) => {
+      const sessionId = id("setup");
+      setTimeout(() => {
+        void emit("provider-setup:data", {
+          sessionId,
+          data: `Running ${provider} ${action}...\r\n`,
+        });
+      }, 150);
+      setTimeout(() => {
+        void emit("provider-setup:exit", { sessionId, code: 0, ok: true });
+      }, 800);
+      return { sessionId, command: `${provider} ${action}` };
+    },
+    provider_setup_write: () => null,
+    provider_setup_resize: () => null,
+    provider_setup_cancel: () => null,
+    provider_open_url: () => null,
     run_rules: ({ mode, helpers }) => {
       if (mode === "ask") {
         return "Answer from the attached sources and cite them. You have no tools. (Mock text.)";

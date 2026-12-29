@@ -1,5 +1,7 @@
 import type { Note } from "../../lib/contracts";
 import type { MenuItem } from "../../ui";
+import { addContext, focusComposer, noteToAttachment } from "../conversation";
+import { showPanel } from "../shell/view";
 import { isTemplate } from "./cards";
 import { duplicatePage, placePage, plainPages, setTemplate, templatePages } from "./linked";
 import { deletePage, exportPages, movePage, nameOf, notebooks } from "./pages";
@@ -12,6 +14,16 @@ export function pageMenu(note: Note): MenuItem[] {
   const others = notebooks.filter((b) => b.id !== note.notebookId);
   const move = (by: number) => void placePage(note, at + by);
   return [
+    {
+      label: "Add to conversation",
+      icon: "agent",
+      onSelect: () => {
+        showPanel("agent");
+        addContext(noteToAttachment(note));
+        focusComposer();
+      },
+    },
+    "separator",
     { label: "Duplicate", icon: "copy", onSelect: () => void duplicatePage(note) },
     {
       label: template ? "Stop using as a template" : "Use as a template",

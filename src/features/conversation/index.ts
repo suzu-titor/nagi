@@ -7,9 +7,14 @@
 export { AiContextSettings } from "./AiContextSettings";
 export {
   hasAttachmentDrag,
+  notebookToAttachment,
   noteToAttachment,
   readDroppedAttachment,
+  readDroppedNotebook,
+  readDroppedSource,
   writeAttachmentDrag,
+  writeNotebookDrag,
+  writeSourceDrag,
 } from "./attachments";
 export type { ConversationProps } from "./Conversation";
 export { briefFrom, sourceId, toNote } from "./citations";

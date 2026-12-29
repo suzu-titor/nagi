@@ -13,7 +13,7 @@ import {
   projectsOf,
   setEditing,
 } from "../spaces";
-import { setTrusted } from "./data";
+import { isSampleWorkspace, removeSample, setTrusted } from "./data";
 import type { ShellActions } from "./types";
 import { enterHome, enterProject } from "./way-back";
 
@@ -56,6 +56,16 @@ export function projectItems(
       icon: "archive",
       onSelect: () => void archiveProject(project, actions),
     },
+    ...(isSampleWorkspace(project)
+      ? [
+          {
+            label: "Remove sample project",
+            icon: "trash" as const,
+            danger: true,
+            onSelect: () => void removeSample(project, () => actions.closeWorkspace()),
+          },
+        ]
+      : []),
   ];
 }
 

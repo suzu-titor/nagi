@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import { sidebarSide, type ToolbarItem } from "../../lib/prefs/frame";
 import { tabsOnly } from "../../lib/windows";
-import { IconButton } from "../../ui";
+import { Icon, IconButton } from "../../ui";
 import { openTrail } from "../browser/trail";
 import { ManagerButton } from "../passwords/ManagerButton";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
@@ -117,13 +117,19 @@ export function Toolbar(props: {
           />
         </Show>
         <Show when={!props.narrow && shown("ask")}>
-          <IconButton
-            icon="agent"
-            label="Ask Nagi"
-            keys={keysOf("ask")}
-            pressed={props.askOpen}
+          <button
+            type="button"
+            class="ui-icon-button sh-ask-btn"
+            aria-label="Ask Nagi"
+            aria-pressed={props.askOpen}
+            title={`Ask Nagi (${keysOf("ask")})`}
             onClick={() => props.onAsk()}
-          />
+          >
+            <Icon name="agent" />
+            <span class="sh-ask-label" aria-hidden="true">
+              Ask
+            </span>
+          </button>
         </Show>
         <IconButton
           icon="more"

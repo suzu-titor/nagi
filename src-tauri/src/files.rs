@@ -436,7 +436,7 @@ pub fn rename(root: &Path, path: &str, to: &str) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn move_to_recycle_bin(target: &Path) -> Result<()> {
+pub(crate) fn move_to_recycle_bin(target: &Path) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::UI::Shell::{
@@ -469,7 +469,7 @@ fn move_to_recycle_bin(target: &Path) -> Result<()> {
 }
 
 #[cfg(not(windows))]
-fn move_to_recycle_bin(target: &Path) -> Result<()> {
+pub(crate) fn move_to_recycle_bin(target: &Path) -> Result<()> {
     let meta = fs::symlink_metadata(target)?;
     if meta.is_dir() {
         fs::remove_dir_all(target)?;

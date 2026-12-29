@@ -1,0 +1,767 @@
+diff --git a/apps/server/src/mcp/resolveAgentTools.ts b/apps/server/src/mcp/resolveAgentTools.ts
+index 4426910b088a0ee05ab81b869c0545bbc7ff2287..77f741cb2a03e77248263d4aa1ce2e02f0756f5f 100644
+--- a/apps/server/src/mcp/resolveAgentTools.ts
++++ b/apps/server/src/mcp/resolveAgentTools.ts
+@@ -18,6 +18,7 @@ import {
+ } from "@t3tools/shared/agentTools";
+ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+ 
++import * as Nagi from "../nagi/host.ts";
+ import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
+ 
+ /**
+@@ -35,7 +36,7 @@ export function resolveAgentTools(
+     threadOverrides,
+   );
+   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
+-    .filter(([, server]) => server.enabled)
++    .filter(([name, server]) => server.enabled && !Nagi.tools.some((own) => own.name === name))
+     .map(([name, { transport }]) => ({
+       name,
+       transport,
+@@ -43,6 +44,7 @@ export function resolveAgentTools(
+         ? { eager: true }
+         : {}),
+     }))
++    .concat(Nagi.tools)
+     .toSorted((left, right) => left.name.localeCompare(right.name));
+   // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
+   const agentServersOff = settings.disabledAgentMcpServers.filter(
+diff --git a/apps/server/src/nagi/guard.test.ts b/apps/server/src/nagi/guard.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e924b4c0940a9e551d6eb97075310a2ec8ce8931
+--- /dev/null
++++ b/apps/server/src/nagi/guard.test.ts
+@@ -0,0 +1,27 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { allowed } from "./guard.ts";
++
++const own = { host: "127.0.0.1:4100" };
++
++describe("nagi guard", () => {
++  it("lets the page and local programs through", () => {
++    expect(allowed(own, 4100)).toBe(true);
++    expect(allowed({ ...own, "sec-fetch-site": "none" }, 4100)).toBe(true);
++    expect(
++      allowed(
++        { ...own, origin: "http://127.0.0.1:4100", "sec-fetch-site": "same-origin" },
++        4100,
++      ),
++    ).toBe(true);
++  });
++
++  it("answers no other site", () => {
++    expect(allowed({ host: "rebound.example:4100" }, 4100)).toBe(false);
++    expect(allowed({ ...own, origin: "https://a.example" }, 4100)).toBe(false);
++    expect(allowed({ ...own, origin: "http://127.0.0.1:3000" }, 4100)).toBe(false);
++    for (const site of ["cross-site", "same-site"]) {
++      expect(allowed({ ...own, "sec-fetch-site": site }, 4100)).toBe(false);
++    }
++  });
++});
+diff --git a/apps/server/src/nagi/guard.ts b/apps/server/src/nagi/guard.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..530149fcf8bb5f150f1e06ddedd6587d1b3389d0
+--- /dev/null
++++ b/apps/server/src/nagi/guard.ts
+@@ -0,0 +1,37 @@
++/**
++ * Runs around every route. Inside Nagi one page uses this server, so whatever names another host
++ * (a website that points its own name at 127.0.0.1) or comes from another site gets nothing at all,
++ * not even what upstream answers without a sign-in.
++ */
++import * as Effect from "effect/Effect";
++import * as Layer from "effect/Layer";
++import * as HttpRouter from "effect/http/HttpRouter";
++import * as HttpServerRequest from "effect/http/HttpServerRequest";
++import * as HttpServerResponse from "effect/http/HttpServerResponse";
++
++import * as ServerConfig from "../config.ts";
++import * as Host from "./host.ts";
++
++/** Whether a request may go on: by the headers a browser sets itself, which no page can change. */
++export function allowed(
++  headers: Readonly<Record<string, string | undefined>>,
++  port: number,
++): boolean {
++  if (!Host.isOwnHost(headers.host, port) || !Host.isOwnOrigin(headers.origin, port)) return false;
++  const site = headers["sec-fetch-site"];
++  return site === undefined || site === "same-origin" || site === "none";
++}
++
++export const layer = Layer.unwrap(
++  Effect.map(ServerConfig.ServerConfig, ({ port }) =>
++    HttpRouter.middleware(
++      (httpEffect) =>
++        Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
++          Host.secret === undefined || allowed(request.headers, port)
++            ? httpEffect
++            : Effect.succeed(HttpServerResponse.empty({ status: 403 })),
++        ),
++      { global: true },
++    ),
++  ),
++);
+diff --git a/apps/server/src/nagi/host.test.ts b/apps/server/src/nagi/host.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c15cd5442a75ec3d921456a54192798fa6a3e93c
+--- /dev/null
++++ b/apps/server/src/nagi/host.test.ts
+@@ -0,0 +1,33 @@
++import { describe, expect, it, vi } from "vite-plus/test";
++
++import { isOwnHost, isOwnOrigin } from "./host.ts";
++
++describe("nagi host", () => {
++  it("knows only this server's own names", () => {
++    expect(isOwnHost("127.0.0.1:4100", 4100)).toBe(true);
++    expect(isOwnHost("localhost:4100", 4100)).toBe(true);
++    for (const host of [undefined, "", "127.0.0.1", "127.0.0.1:4101", "evil.example:4100"]) {
++      expect(isOwnHost(host, 4100)).toBe(false);
++    }
++  });
++
++  it("refuses pages of other origins", () => {
++    expect(isOwnOrigin(undefined, 4100)).toBe(true);
++    expect(isOwnOrigin("http://127.0.0.1:4100", 4100)).toBe(true);
++    for (const origin of ["null", "", "https://127.0.0.1:4100", "http://127.0.0.1:4101"]) {
++      expect(isOwnOrigin(origin, 4100)).toBe(false);
++    }
++  });
++
++  it("takes what Nagi hands over out of the environment", async () => {
++    vi.resetModules();
++    process.env.NAGI_BUILD_SECRET = "s";
++    process.env.NAGI_PROGRAM = "C:/nagi.exe";
++    process.env.NAGI_RESEARCH_ADDRESS = "127.0.0.1:1";
++    process.env.NAGI_RESEARCH_TOKEN = "t";
++    const host = await import("./host.ts");
++    expect(host.secret).toBe("s");
++    expect(host.tools[0]?.transport).toMatchObject({ args: ["--research-bridge"] });
++    expect(Object.keys(process.env).filter((name) => name.startsWith("NAGI_"))).toEqual([]);
++  });
++});
+diff --git a/apps/server/src/nagi/host.ts b/apps/server/src/nagi/host.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7cce0393c83fa8d53d6f99e3c553947054fc9beb
+--- /dev/null
++++ b/apps/server/src/nagi/host.ts
+@@ -0,0 +1,59 @@
++/**
++ * What Nagi, the browser this server runs inside, gives it at start: a secret for the routes only
++ * Nagi calls, and the tool server its agents get. Both arrive in the environment and leave it at
++ * once, so no agent, terminal or script this server starts can read them there.
++ */
++import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
++import * as Schema from "effect/Schema";
++
++const take = (name: string): string | undefined => {
++  const value = process.env[name];
++  delete process.env[name];
++  return value === undefined || value === "" ? undefined : value;
++};
++
++/** Absent when the server was started by something other than Nagi; its routes then answer 404. */
++export const secret = take("NAGI_BUILD_SECRET");
++
++const program = take("NAGI_PROGRAM");
++const research = ["NAGI_RESEARCH_ADDRESS", "NAGI_RESEARCH_TOKEN"].flatMap((name) => {
++  const value = take(name);
++  return value === undefined ? [] : [{ name, value, sensitive: true }];
++});
++
++/** The name agents know the tool server by. A person's own server of this name is left out. */
++export const TOOLS = "nagi";
++
++/** Lets an agent ask Nagi's Research. Not in the settings, so there it is neither shown nor off. */
++export const tools: ReadonlyArray<ResolvedMcpServer> =
++  program === undefined || research.length === 0
++    ? []
++    : [
++        {
++          name: TOOLS,
++          transport: { type: "stdio", command: program, args: ["--research-bridge"], env: research },
++        },
++      ];
++
++/** Projects the person no longer trusts in Nagi, which says so after every start. */
++export const untrusted = new Set<string>();
++
++export class NagiUntrustedError extends Schema.TaggedError<NagiUntrustedError>()(
++  "NagiUntrustedError",
++  {},
++) {
++  override get message(): string {
++    return "This project isn't trusted, so nothing runs in it. Trust it in Nagi, then try again.";
++  }
++}
++
++/** This server's own names. Any other `Host` is a website that points its own name at 127.0.0.1. */
++export function isOwnHost(host: string | undefined, port: number): boolean {
++  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
++}
++
++/** A page of another site always names itself in `Origin`; our own page names this server. */
++export function isOwnOrigin(origin: string | undefined, port: number): boolean {
++  if (origin === undefined) return true;
++  return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
++}
+diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c3831d31a195b532a8f4abdb08d864ecf2b421e
+--- /dev/null
++++ b/apps/server/src/nagi/http.ts
+@@ -0,0 +1,472 @@
++/**
++ * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
++ * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
++ * Nagi made for this start, which no page ever sees.
++ */
++import * as NodeCrypto from "node:crypto";
++
++import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import { ChatAttachmentId, type ChatAttachment } from "@t3tools/contracts/chatAttachment";
++import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import type { ModelSelection } from "@t3tools/contracts/modelSelection";
++import {
++  isListedThreadLineage,
++  type OrchestrationV2ThreadShell,
++} from "@t3tools/contracts/orchestrationV2";
++import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
++import * as DateTime from "effect/DateTime";
++import * as Effect from "effect/Effect";
++import * as FileSystem from "effect/FileSystem";
++import * as Layer from "effect/Layer";
++import * as Option from "effect/Option";
++import * as Path from "effect/Path";
++import * as Schema from "effect/Schema";
++import * as HttpRouter from "effect/http/HttpRouter";
++import * as HttpServerRequest from "effect/http/HttpServerRequest";
++import * as HttpServerResponse from "effect/http/HttpServerResponse";
++
++import { attachmentFileExtension, createAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
++import * as ServerConfig from "../config.ts";
++import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
++import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
++import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
++import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
++import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
++import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
++import * as ProjectService from "../project/ProjectService.ts";
++import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
++import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
++import * as ServerSettings from "../serverSettings.ts";
++import * as Host from "./host.ts";
++
++/** How long a request for changes waits before it answers that there are none. */
++const HOLD_MS = 25_000;
++const LOOK_EVERY = "400 millis";
++
++const digestOf = (value: string) =>
++  NodeCrypto.createHash("sha256").update(value).digest("base64url").slice(0, 22);
++
++function known(given: string | undefined): boolean {
++  if (Host.secret === undefined || given === undefined) return false;
++  const [left, right] = [given, Host.secret].map((value) =>
++    NodeCrypto.createHash("sha256").update(value).digest(),
++  );
++  return NodeCrypto.timingSafeEqual(left!, right!);
++}
++
++/** States in which an agent has the turn, also while it waits for an answer. */
++const WORKS: ReadonlySet<string> = new Set(["working", "permission", "question"]);
++
++type State = "idle" | "working" | "permission" | "question" | "failed" | "done";
++
++/** The one word Nagi shows for a thread. What waits for the person comes before what works. */
++export function stateOf(
++  thread: Pick<OrchestrationV2ThreadShell, "status" | "pendingRuntimeRequest">,
++): State {
++  if (thread.pendingRuntimeRequest !== null) {
++    return thread.pendingRuntimeRequest.kind === "user_input" ? "question" : "permission";
++  }
++  switch (thread.status) {
++    case "preparing":
++    case "queued":
++    case "starting":
++    case "running":
++    case "waiting":
++      return "working";
++    case "failed":
++      return "failed";
++    case "completed":
++      return "done";
++    default:
++      return "idle";
++  }
++}
++
++const millis = (at: DateTime.Utc | null | undefined) =>
++  at === null || at === undefined ? null : DateTime.toEpochMillis(at);
++
++function threadRow(thread: OrchestrationV2ThreadShell) {
++  const state = stateOf(thread);
++  const finished = millis(thread.latestRunCompletedAt);
++  const visited = millis(thread.lastVisitedAt);
++  return {
++    id: thread.id,
++    projectId: thread.projectId,
++    title: thread.title,
++    state,
++    unread:
++      (state === "done" || state === "failed") &&
++      finished !== null &&
++      (visited === null || finished > visited),
++    settled: thread.settledOverride === "settled",
++    createdAt: millis(thread.createdAt),
++    updatedAt: millis(thread.latestUserMessageAt) ?? millis(thread.createdAt),
++    finishedAt: finished,
++  };
++}
++
++const readState = Effect.fn("nagi.readState")(function* () {
++  const projects = yield* ProjectService.ProjectService;
++  const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
++  const threads = yield* ThreadManagementService.ThreadManagementService;
++  const all = (yield* projects.snapshot).projects.filter((project) => project.deletedAt === null);
++  const own = yield* Effect.filter(all, (project) =>
++    Effect.map(folders.isScratchProject(project.id), (scratch) => !scratch),
++  );
++  const shell = yield* yield* threads.readShellSnapshot({ location: "active" });
++  return {
++    projects: own.map(({ id, title, workspaceRoot }) => ({ id, title, path: workspaceRoot })),
++    threads: shell.threads
++      .filter((thread) => isListedThreadLineage(thread.lineage))
++      .map(threadRow),
++  };
++});
++
++/** Answers at once when something differs from what the caller knows, else when it does. */
++const state = Effect.fn("nagi.state")(function* (knows: string | null) {
++  const events = yield* OrchestrationEventStore.OrchestrationEventStore;
++  const until = Date.now() + HOLD_MS;
++  let read = -1;
++  while (true) {
++    const sequence = yield* events.latestApplicationSequence;
++    if (sequence !== read) {
++      read = sequence;
++      const body = yield* readState();
++      const digest = digestOf(JSON.stringify(body));
++      if (digest !== knows) return { digest, ...body };
++    }
++    if (Date.now() >= until) return { digest: knows };
++    yield* Effect.sleep(LOOK_EVERY);
++  }
++});
++
++const ProjectChange = Schema.Union([
++  Schema.Struct({
++    type: Schema.Literal("save"),
++    id: ProjectId,
++    title: Schema.String,
++    path: Schema.String,
++  }),
++  Schema.Struct({ type: Schema.Literal("remove"), id: ProjectId }),
++  Schema.Struct({ type: Schema.Literal("rest"), id: ProjectId }),
++]);
++
++const changeProject = Effect.fn("nagi.changeProject")(function* (
++  change: typeof ProjectChange.Type,
++) {
++  const projects = yield* ProjectService.ProjectService;
++  const current = yield* projects.getById(change.id);
++  const commandId = CommandId.make(`nagi:${NodeCrypto.randomUUID()}`);
++  if (change.type === "rest") {
++    if (Host.untrusted.has(change.id)) return { id: change.id };
++    Host.untrusted.add(change.id);
++    const threads = yield* ThreadManagementService.ThreadManagementService;
++    const shell = yield* yield* threads.readShellSnapshot({ location: "active" });
++    yield* Effect.forEach(
++      shell.threads.filter((one) => one.projectId === change.id && WORKS.has(stateOf(one))),
++      ({ id }) =>
++        threads
++          .interruptThread({
++            projectId: change.id,
++            threadId: id,
++            commandId: CommandId.make(`nagi:${NodeCrypto.randomUUID()}`),
++          })
++          // One that has just ended needs no stopping.
++          .pipe(Effect.ignore),
++      { concurrency: 4, discard: true },
++    );
++    return { id: change.id };
++  }
++  Host.untrusted.delete(change.id);
++  if (change.type === "remove") {
++    if (Option.isSome(current)) {
++      yield* projects.delete({ commandId, projectId: change.id, force: true });
++    }
++    return { id: change.id };
++  }
++  if (Option.isSome(current)) {
++    if (current.value.title !== change.title) {
++      yield* projects.update({ commandId, projectId: change.id, title: change.title });
++    }
++    return { id: change.id };
++  }
++  // The same folder may be here already, from an import: that project is the one to use.
++  const there = yield* projects.getByWorkspaceRoot(change.path);
++  if (Option.isSome(there)) return { id: there.value.id };
++  const made = yield* projects.create({
++    commandId,
++    projectId: change.id,
++    title: change.title,
++    workspaceRoot: change.path,
++  });
++  return { id: made.id };
++});
++
++const Attachment = Schema.Struct({
++  name: Schema.String,
++  mime: Schema.String,
++  text: Schema.optional(Schema.String),
++  data: Schema.optional(Schema.String),
++});
++
++const Launch = Schema.Struct({
++  projectId: ProjectId,
++  title: Schema.NullOr(Schema.String),
++  message: Schema.String,
++  attachments: Schema.Array(Attachment),
++  model: Schema.NullOr(
++    Schema.Struct({ provider: Schema.String, model: Schema.NullOr(Schema.String) }),
++  ),
++  permissions: Schema.NullOr(Schema.Literals(["ask", "edits", "full"])),
++  place: Schema.NullOr(Schema.Literals(["project", "worktree"])),
++});
++
++/**
++ * The agent the caller asks for, with its default model if none is named. When it is not there or
++ * not signed in, or none was asked for: the project's own, then the first one that is ready.
++ */
++const chooseModel = Effect.fn("nagi.chooseModel")(function* (
++  asked: { readonly provider: string; readonly model: string | null } | null,
++  projectId: ProjectId,
++) {
++  const registry = yield* ProviderRegistry.ProviderRegistry;
++  const usable = (yield* registry.getProviders)
++    .filter(
++      (provider) =>
++        provider.enabled &&
++        provider.installed &&
++        provider.auth.status !== "unauthenticated" &&
++        provider.models.length > 0,
++    )
++    .toSorted((left, right) => Number(right.status === "ready") - Number(left.status === "ready"));
++  const usual = (provider: (typeof usable)[number]): ModelSelection => ({
++    instanceId: provider.instanceId,
++    model: (provider.models.find((model) => model.isDefault) ?? provider.models[0]!).slug,
++  });
++  if (asked !== null) {
++    const provider =
++      usable.find((one) => one.instanceId === asked.provider) ??
++      usable.find((one) => one.driver === asked.provider);
++    if (provider !== undefined) {
++      return asked.model === null
++        ? usual(provider)
++        : { instanceId: provider.instanceId, model: asked.model };
++    }
++  }
++  const projects = yield* ProjectService.ProjectService;
++  const project = yield* projects.getById(projectId);
++  if (Option.isSome(project) && project.value.defaultModelSelection !== null) {
++    return project.value.defaultModelSelection;
++  }
++  return usable[0] === undefined ? null : usual(usable[0]);
++});
++
++const storeAttachments = Effect.fn("nagi.storeAttachments")(function* (
++  threadId: ThreadId,
++  given: ReadonlyArray<typeof Attachment.Type>,
++) {
++  const config = yield* ServerConfig.ServerConfig;
++  const files = yield* FileSystem.FileSystem;
++  const path = yield* Path.Path;
++  return yield* Effect.forEach(given, (one) =>
++    Effect.gen(function* () {
++      const bytes =
++        one.data === undefined
++          ? new TextEncoder().encode(one.text ?? "")
++          : new Uint8Array(Buffer.from(one.data, "base64"));
++      const image = /^image\/(?:png|jpeg|gif|webp)$/i.test(one.mime);
++      const attachment: ChatAttachment = {
++        type: image ? "image" : "file",
++        id: ChatAttachmentId.make(
++          createAttachmentId(threadId, image ? undefined : attachmentFileExtension(one.name))!,
++        ),
++        name: one.name.trim().slice(0, 255) || "Attachment",
++        mimeType: one.mime.toLowerCase(),
++        sizeBytes: bytes.byteLength,
++      };
++      const target = resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment })!;
++      yield* files.makeDirectory(path.dirname(target), { recursive: true });
++      yield* files.writeFile(target, bytes);
++      return attachment;
++    }),
++  );
++});
++
++const PERMISSIONS: Record<"ask" | "edits" | "full", RuntimeMode> = {
++  ask: "approval-required",
++  edits: "auto-accept-edits",
++  full: "full-access",
++};
++
++const launch = Effect.fn("nagi.launch")(function* (input: typeof Launch.Type) {
++  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
++  const launches = yield* ThreadLaunchService.ThreadLaunchService;
++  const modelSelection = yield* chooseModel(input.model, input.projectId);
++  if (modelSelection === null) return { problem: "no-agent" as const };
++  const threadId = ThreadId.make(NodeCrypto.randomUUID());
++  const commandId = CommandId.make(`nagi:${threadId}`);
++  const place =
++    input.place ?? (settings.defaultThreadEnvMode === "worktree" ? "worktree" : "project");
++  const workspaceStrategy = yield* launches.resolveClientWorkspaceStrategy({
++    projectId: input.projectId,
++    workspaceStrategy: place === "worktree" ? { type: "worktree" } : { type: "root" },
++  });
++  yield* launches.checkWorktreeBase({ commandId, projectId: input.projectId, workspaceStrategy });
++  const line = input.message.trim().split(/\r?\n/, 1)[0]!.trim();
++  yield* ThreadMessageIntake.launchThread({
++    commandId,
++    threadId,
++    projectId: input.projectId,
++    title: (input.title ?? line).slice(0, 200) || "New thread",
++    generateTitle: input.title === null,
++    modelSelection,
++    runtimeMode: input.permissions === null ? "approval-required" : PERMISSIONS[input.permissions],
++    interactionMode: "default",
++    workspaceStrategy,
++    initialMessage: {
++      messageId: MessageId.make(NodeCrypto.randomUUID()),
++      text: input.message,
++      attachments: yield* storeAttachments(threadId, input.attachments),
++    },
++    createdBy: "user",
++    creationSource: "web",
++  });
++  return { threadId };
++});
++
++const OnThread = Schema.Union([
++  Schema.Struct({ type: Schema.Literal("stop"), threadId: ThreadId }),
++  Schema.Struct({
++    type: Schema.Literal("add"),
++    threadId: ThreadId,
++    message: Schema.String,
++    attachments: Schema.Array(Attachment),
++  }),
++]);
++
++/** What Nagi does in a conversation that is there already. */
++const onThread = Effect.fn("nagi.onThread")(function* (input: typeof OnThread.Type) {
++  const threads = yield* ThreadManagementService.ThreadManagementService;
++  const shell = yield* yield* threads.readShellSnapshot({ location: "active" });
++  const thread = shell.threads.find((one) => one.id === input.threadId);
++  if (thread === undefined) return { problem: "gone" as const };
++  const about = {
++    projectId: thread.projectId,
++    threadId: thread.id,
++    commandId: CommandId.make(`nagi:${NodeCrypto.randomUUID()}`),
++  };
++  if (input.type === "stop") {
++    // One that has ended meanwhile is as stopped as it was asked to be.
++    if (WORKS.has(stateOf(thread))) yield* threads.interruptThread(about);
++    return { threadId: thread.id };
++  }
++  yield* threads.sendToThread({
++    ...about,
++    messageId: MessageId.make(NodeCrypto.randomUUID()),
++    text: input.message,
++    attachments: yield* storeAttachments(thread.id, input.attachments),
++    mode: "auto",
++    createdBy: "user",
++    creationSource: "web",
++  });
++  return { threadId: thread.id };
++});
++
++const Import = Schema.Struct({
++  /** Names the conversation, so bringing it in twice leaves one. */
++  source: Schema.String,
++  projectId: ProjectId,
++  title: Schema.String,
++  provider: Schema.String,
++  model: Schema.String,
++  worktreePath: Schema.NullOr(Schema.String),
++  branch: Schema.NullOr(Schema.String),
++  messages: Schema.Array(
++    Schema.Struct({
++      role: Schema.Literals(["user", "assistant"]),
++      text: Schema.String,
++      at: Schema.Number,
++    }),
++  ),
++});
++
++const bringIn = Effect.fn("nagi.import")(function* (input: typeof Import.Type) {
++  const imports = yield* ThreadImportService.ThreadImportService;
++  const { threadId, created } = yield* imports.importThread({
++    source: {
++      environmentId: EnvironmentId.make("nagi"),
++      threadId: ThreadId.make(input.source),
++      handoffId: "import",
++    },
++    projectId: input.projectId,
++    title: input.title.trim().slice(0, 500) || "Conversation",
++    modelSelection: {
++      instanceId: ProviderInstanceId.make(input.provider),
++      model: input.model,
++    },
++    runtimeMode: "approval-required",
++    interactionMode: "default",
++    linkOrigin: undefined,
++    ...(input.worktreePath === null ? {} : { worktreePath: input.worktreePath }),
++    ...(input.branch === null ? {} : { branch: input.branch }),
++    messages: input.messages.map(({ role, text, at }) => ({
++      role,
++      text,
++      createdAt: new Date(at).toISOString(),
++    })),
++  });
++  return { threadId, created };
++});
++
++const failed = (cause: { readonly message: string }) =>
++  Effect.logWarning("nagi request failed", { cause }).pipe(
++    Effect.as(HttpServerResponse.jsonUnsafe({ error: cause.message }, { status: 422 })),
++  );
++
++/** One route: the secret first, then the input, then the work once the server takes commands. */
++const post = <A, B, E extends { readonly message: string }, R>(
++  path: `/${string}`,
++  schema: Schema.Codec<A, unknown>,
++  work: (input: A) => Effect.Effect<B, E, R>,
++) =>
++  Layer.unwrap(
++    Effect.gen(function* () {
++      const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
++      const services = yield* Effect.context<R>();
++      return HttpRouter.add(
++        "POST",
++        path,
++        Effect.gen(function* () {
++          const request = yield* HttpServerRequest.HttpServerRequest;
++          if (!known(request.headers["x-nagi-secret"])) {
++            return HttpServerResponse.empty({ status: 404 });
++          }
++          const input = yield* Schema.decodeUnknownEffect(schema)(yield* request.json);
++          const done = yield* startup.enqueueCommand(
++            Effect.provideContext(work(input), services),
++          );
++          return HttpServerResponse.jsonUnsafe(done);
++        }).pipe(Effect.catch(failed)),
++      );
++    }),
++  );
++
++const stateRoute = HttpRouter.add(
++  "GET",
++  "/api/nagi/state",
++  Effect.gen(function* () {
++    const request = yield* HttpServerRequest.HttpServerRequest;
++    if (!known(request.headers["x-nagi-secret"])) return HttpServerResponse.empty({ status: 404 });
++    const knows = new URL(request.url, "http://127.0.0.1").searchParams.get("knows");
++    return HttpServerResponse.jsonUnsafe(yield* state(knows));
++  }).pipe(Effect.catch(failed)),
++);
++
++export const layer = Layer.mergeAll(
++  stateRoute,
++  post("/api/nagi/project", ProjectChange, changeProject),
++  post("/api/nagi/launch", Launch, launch),
++  post("/api/nagi/thread", OnThread, onThread),
++  post("/api/nagi/import", Import, bringIn),
++);
+diff --git a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
+index 291010d9bc3583dc3c0a550163a6d940ed81a83c..d3be6dd1cc8a60cc497391341da9d228544eaebf 100644
+--- a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
++++ b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
+@@ -50,6 +50,7 @@ import * as Semaphore from "effect/Semaphore";
+ import * as Struct from "effect/Struct";
+ import * as EffectAcpErrors from "effect-acp/errors";
+ 
++import * as Nagi from "../nagi/host.ts";
+ import * as ServerConfig from "../config.ts";
+ import {
+   CLAUDE_PROVIDER,
+@@ -1699,8 +1700,16 @@ export const layer: Layer.Layer<
+         brokenNativeThread &&
+         providerThread.nativeThreadRef !== null &&
+         !(yield* providerSessions.isLive(providerSessionId));
++      const openSession = Effect.fn("nagi.openSession")(function* (
++        input: Parameters<typeof providerSessions.open>[0],
++      ) {
++        if (Nagi.untrusted.has(projection.thread.projectId)) {
++          return yield* new Nagi.NagiUntrustedError();
++        }
++        return yield* providerSessions.open(input);
++      });
+       const sessionResult = yield* Effect.result(
+-        providerSessions.open({
++        openSession({
+           threadId: projection.thread.id,
+           initialTurnAllowsPromptSuggestions: canSuggestPrompt({
+             appThread: projection.thread,
+@@ -1732,14 +1741,18 @@ export const layer: Layer.Layer<
+           isProviderAdapterOpenSessionError(failure.cause) &&
+           failure.cause.requiresSignIn === true;
+         const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
+-        if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
++        const untrusted = failure._tag === "NagiUntrustedError";
++        if (input.willRetry === true && !requiresSignIn && !workspaceMissing && !untrusted)
++          return yield* failure;
+         yield* settleStartFailure({
+           signal: "provider-session-open-failure",
+           title: "Provider session failed to open",
+           error: failure,
+           ...(workspaceMissing
+             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
+-            : {}),
++            : untrusted
++              ? { message: failure.message }
++              : {}),
+         });
+         return;
+       }
+diff --git a/apps/server/src/server.ts b/apps/server/src/server.ts
+index cd17c37a8d02bac6cc8a720b42907b906ab51e7d..de963ab34cd8997b63a35e2b26cc63e3152c812e 100644
+--- a/apps/server/src/server.ts
++++ b/apps/server/src/server.ts
+@@ -226,6 +226,8 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+ import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
+ import * as CloudHttp from "./cloud/http.ts";
+ import * as GuestHttp from "./guest/http.ts";
++import * as NagiGuard from "./nagi/guard.ts";
++import * as NagiHttp from "./nagi/http.ts";
+ import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
+ import * as CloudLink from "./cloud/CloudLink.ts";
+ import * as HostEnrollment from "./cloud/HostEnrollment.ts";
+@@ -1055,6 +1057,7 @@ const layerMakeRoutes = Layer.mergeAll(
+     ServerHttp.layerAssetRoute,
+     ServerHttp.layerAttachmentUploadRoute,
+     GuestHttp.layer,
++    NagiHttp.layer,
+     LinkThreadHttp.layer,
+     DeviceHubProxy.layer,
+     ServerBrowserStream.routeLayer,
+@@ -1157,6 +1160,7 @@ const layerMakeRoutes = Layer.mergeAll(
+   Layer.provide(layerCommandReadiness),
+   Layer.provide(ServerHttp.layerBrowserApiCors),
+   Layer.provide(ServerHttp.layerHttpCompression),
++  Layer.provide(NagiGuard.layer),
+ );
+ 
+ /** `serverStartup.ts` provides the ownership and prepares the environment these services copy. */

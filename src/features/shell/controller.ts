@@ -1,9 +1,25 @@
 import { createEffect, createMemo, createSignal, on } from "solid-js";
-import { runtime, saveSession, session, setSession, tabs, workspace } from "../../lib/app-state";
+import {
+  runtime,
+  saveSession,
+  session,
+  setSession,
+  settings,
+  tabs,
+  workspace,
+} from "../../lib/app-state";
 import type { Shortcut, Workspace } from "../../lib/contracts";
 import { movedOn } from "../../ui";
 import { focusComposer, newThread, takePrepared } from "../conversation";
-import { attempt, bookmarks, patchPanels, pickFolder, refreshBookmarks } from "./data";
+import {
+  attempt,
+  bookmarks,
+  openSample as openSampleWorkspace,
+  patchPanels,
+  pickFolder,
+  refreshBookmarks,
+  saveSection,
+} from "./data";
 import { askProjectForBuild } from "./move";
 import { goToBuild } from "./navigate";
 import { createPageActions } from "./page-actions";
@@ -164,6 +180,9 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
 
   /** Brings the conversation forward with the message box ready. */
   const askNagi = () => {
+    if (settings() && !settings()?.general.askHintSeen) {
+      void saveSection("general", { askHintSeen: true });
+    }
     if (building()) showTalk();
     else showPanel("agent");
     focusComposer();
@@ -186,6 +205,9 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (picked) {
       await attempt(`Couldn't open ${picked.name}`, () => props.actions.openWorkspace(picked));
     }
+  };
+  const openSample = async () => {
+    await openSampleWorkspace(props.actions);
   };
   const closeProject = () =>
     void attempt("Couldn't close the project", () => props.actions.closeWorkspace());
@@ -236,11 +258,13 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     page: createPageActions({
       ...{ actions: () => props.actions, askNagi, trust: setTrusting },
       openFolder: () => void openFolder(),
+      openSample: () => void openSample(),
     }),
     /** For something that is already prepared. Without a project it asks for one first. */
     continueInBuild: () =>
       isBrowsing(workspace()) ? askProjectForBuild(takePrepared()) : goToBuild(focusComposer),
     openFolder,
+    openSample,
     closeProject,
     split,
     side,

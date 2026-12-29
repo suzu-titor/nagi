@@ -597,7 +597,7 @@ mod handed {
             kind: "research".into(),
             from_thread_id: Some("asks".into()),
             workspace_id: "w".into(),
-            thread_id: "works".into(),
+            thread_id: Some("works".into()),
             research_id: Some(research.id),
             text: "Look into tides".into(),
             state: "working".into(),
@@ -641,6 +641,11 @@ mod handed {
             ..item.clone()
         };
         assert!(keep_handoff(&store, &long).is_err());
+        let nowhere = Handoff {
+            thread_id: None,
+            ..item.clone()
+        };
+        assert!(keep_handoff(&store, &nowhere).is_err());
         assert!(handed_on(&store).unwrap().is_empty());
 
         keep_handoff(&store, &item).unwrap();
@@ -652,5 +657,16 @@ mod handed {
         assert_eq!(handed_on(&store).unwrap()[0].from_thread_id, None);
         remove("works");
         assert!(handed_on(&store).unwrap().is_empty());
+
+        // The Build service keeps its conversations itself.
+        let build = Handoff {
+            kind: "build".into(),
+            from_thread_id: None,
+            thread_id: None,
+            research_id: None,
+            ..item
+        };
+        keep_handoff(&store, &build).unwrap();
+        assert_eq!(handed_on(&store).unwrap(), [build]);
     }
 }

@@ -23,6 +23,7 @@ import type { SettingsCommands } from "./commands/settings";
 import type { SpaceCommands } from "./commands/spaces";
 import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
+import type { T3Commands, T3Events } from "./commands/t3";
 import type { TaskCommands, TaskEvents } from "./commands/tasks";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
@@ -288,6 +289,11 @@ export interface Notebook {
   picture: string | null;
   pages: number;
   favorite: boolean;
+  pinned?: boolean;
+  archived?: boolean;
+  position?: number | null;
+  sources?: number;
+  researchCount?: number;
   createdAt: number;
   updatedAt: number;
   /** What every page in it has a value for. */
@@ -568,6 +574,8 @@ export interface AgentModel {
   /** A faster way that uses more of the plan. `usual` when the person's own set-up asks for it. */
   fast?: { note: string; usual: boolean } | null;
 }
+export type ProviderConnectionState = "connected" | "connect" | "setup_required" | "unavailable";
+
 export interface AgentProvider {
   id: "claude" | "codex" | "grok" | "gemini" | "kimi";
   name: string;
@@ -586,6 +594,18 @@ export interface AgentProvider {
   efforts: string[];
   /** Choices besides the account's own default. */
   models: AgentModel[];
+  /** Connection state reported by the tool's own status command. */
+  state?: ProviderConnectionState;
+  /** Account or plan reported by the tool's own status command, never read from secret files. */
+  account?: string | null;
+  /** Whether the program was found on this computer. */
+  installed?: boolean;
+  /** Official user-level installer command (no administrator rights), shown before running. */
+  installCommand?: string | null;
+  /** Official sign-in command run inside Nagi's setup terminal. */
+  loginCommand?: string | null;
+  /** Note about subscription vs separate API key billing. */
+  billingNote?: string | null;
 }
 
 /**
@@ -852,6 +872,7 @@ export interface Commands
     PageToolCommands,
     WindowCommands,
     BuildCommands,
+    T3Commands,
     DictationCommands,
     SpaceCommands,
     StickyCommands {
@@ -1004,6 +1025,13 @@ export interface Commands
   /** One for each notebook with something in it, changed last first. */
   notebook_previews: [{ workspaceId: string }, NotebookPreview[]];
   notebook_set_favorite: [{ workspaceId: string; id: string; favorite: boolean }, null];
+  notebook_set_pinned: [{ workspaceId: string; id: string; pinned: boolean }, Notebook];
+  notebook_set_archived: [{ workspaceId: string; id: string; archived: boolean }, Notebook];
+  notebook_reorder: [{ workspaceId: string; ids: string[] }, null];
+  notebook_transfer: [
+    { workspaceId: string; id: string; toWorkspaceId: string; mode: "move" | "copy" },
+    Notebook,
+  ];
 
   /** All pages of a project when notebookId is null, newest first. Otherwise in page order. */
   note_list: [{ workspaceId: string; notebookId: string | null }, Note[]];
@@ -1118,6 +1146,14 @@ export interface Commands
   thread_move: [{ threadId: string; workspaceId: string }, Thread];
 
   agent_providers: [undefined, AgentProvider[]];
+  provider_setup_start: [
+    { provider: string; action: "install" | "login"; cols: number; rows: number },
+    { sessionId: string; command: string },
+  ];
+  provider_setup_write: [{ sessionId: string; data: string }, null];
+  provider_setup_resize: [{ sessionId: string; cols: number; rows: number }, null];
+  provider_setup_cancel: [{ sessionId: string }, null];
+  provider_open_url: [{ provider: string; url: string }, null];
   /** The fixed instructions Nagi sends with every message like this, for showing to the person. */
   run_rules: [
     {
@@ -1235,6 +1271,7 @@ export interface Events
     ResearchEvents,
     ThreadEvents,
     BuildEvents,
+    T3Events,
     NewTabEvents,
     SystemEvents,
     UpdateEvents,
@@ -1265,6 +1302,9 @@ export interface Events
   "terminal:taken": { id: string };
   "terminal:exit": { id: string; code: number | null };
   "agent:event": AgentEvent;
+  "provider-setup:data": { sessionId: string; data: string };
+  "provider-setup:url": { sessionId: string; url: string };
+  "provider-setup:exit": { sessionId: string; code: number | null; ok: boolean };
   /** An agent that builds in this project wants something looked up. */
   "research:asked": { id: string; workspaceId: string; question: string };
   /** A run or helper was added, or a review was decided. Load the thread again. */

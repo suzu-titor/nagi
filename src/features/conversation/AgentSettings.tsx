@@ -1,12 +1,10 @@
-import { createSignal, For, onMount, Show } from "solid-js";
+import { onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
-import type { AgentProvider, RunMode } from "../../lib/contracts";
-import { AppError } from "../../lib/ipc";
+import type { RunMode } from "../../lib/contracts";
 import { AI, type Ai, HELPER_LIMITS, MOST_BUILDS } from "../../lib/prefs/ai";
-import { Button } from "../../ui";
-import { Choice, Group, Row, Toggle } from "../settings/parts";
+import { ProvidersList } from "../providers";
+import { Choice, Group, Toggle } from "../settings/parts";
 import { saveSection } from "../shell/data";
-import { ProviderMark } from "./ProviderMark";
 import { PLACES, placeWords } from "./place";
 import { effortsOf, fullName, loadProviders, providers, whyNot } from "./state";
 import { EFFORT } from "./words";
@@ -65,42 +63,12 @@ function Who(props: {
   );
 }
 
-function ProviderRow(props: { provider: AgentProvider }) {
-  const p = () => props.provider;
-  const said = () => {
-    if (!p().available) return p().reason ?? "Not ready.";
-    const limits = [p().readingReason, whyNot(p(), "build"), p().helpersReason].filter(Boolean);
-    return limits.length > 0 ? limits.join(" ") : "Can answer, build and lead helpers.";
-  };
-  return (
-    <Row label={p().name} note={said()} also="installed version ready">
-      <span class="ag-ready">
-        <ProviderMark id={p().id} />
-        {p().available ? (p().version ?? "Ready") : "Not available"}
-      </span>
-    </Row>
-  );
-}
-
 /** Who answers and builds, how much may happen at once, and what waits for the person. */
 export function AgentSettings() {
   const ai = (): Ai => settings()?.ai ?? AI;
   const save = (patch: Partial<Ai>) => void saveSection("ai", patch);
-  const [checking, setChecking] = createSignal(false);
-  const [problem, setProblem] = createSignal<string | null>(null);
-  const check = async () => {
-    setChecking(true);
-    setProblem(null);
-    try {
-      await loadProviders();
-    } catch (e) {
-      setProblem(e instanceof AppError ? e.message : "Couldn't look for assistants. Try again.");
-    } finally {
-      setChecking(false);
-    }
-  };
   onMount(() => {
-    if (!providers()) void check();
+    if (!providers()) void loadProviders().catch(() => {});
   });
   /** Every level any of them knows. One that a model lacks is left out when it answers. */
   const efforts = () => {
@@ -115,15 +83,7 @@ export function AgentSettings() {
   return (
     <>
       <Group title="Assistants on this computer">
-        <For each={providers() ?? []}>{(p) => <ProviderRow provider={p} />}</For>
-        <Row
-          label="Installed or signed in just now?"
-          note={problem() ?? "Nagi uses the sign-in you already have in each of them."}
-        >
-          <Button disabled={checking()} onClick={() => void check()}>
-            {checking() ? "Checking…" : "Check again"}
-          </Button>
-        </Row>
+        <ProvidersList noteFor={(p) => whyNot(p, "build")} />
       </Group>
       <Group title="New messages start with">
         <Who

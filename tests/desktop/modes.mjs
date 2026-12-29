@@ -201,28 +201,18 @@ part("modes", async ({ run, docs, ui, step }) => {
   await step("a research becomes a Build task that is not sent", async () => {
     const started = run.agent("run").length;
     const before = (await list()).length;
-    const earlier = (await ui.thread(project.id, "build"))?.thread.id;
     await ui.talkDo("Make a Build task");
-    await ui.box("Build").waitFor();
-    await ui
-      .context()
-      .getByText(/^Brief: /)
-      .waitFor();
+    const sheet = page().getByRole("dialog", { name: "Start a build" });
+    await sheet.getByRole("button", { name: /^Brief: / }).click();
+    const brief = await sheet.getByRole("textbox", { name: /^The words of Brief: / }).inputValue();
+    assert.ok(brief.includes(ASKED));
+    const sent = await sheet.locator(".ho-exact pre").textContent();
+    assert.ok(sent.includes(docs.guide), "its source is not named");
     assert.equal(run.agent("run").length, started);
-    await until(async () => (await list()).length === before + 1, "a conversation of its own");
-    const made = await until(async () => {
-      const open = await ui.thread(project.id, "build");
-      return open && open.thread.id !== earlier && open;
-    }, "Build's new conversation to be saved");
-    assert.equal(made.thread.origin, "build");
-    assert.equal(made.runs.length, 0);
-    const brief = await until(
-      async () => (await ui.thread(project.id, "build")).draft.attachments[0],
-      "the brief to be saved",
-    );
-    assert.ok(brief.content.includes(ASKED));
-    assert.ok(brief.sources.some((s) => s.url === docs.guide));
+    assert.equal((await list()).length, before);
     await run.shot("a task from a research");
+    await button("Cancel", sheet).click();
+    await goes("Build");
     // Build's earlier conversation is as it was.
     await ui.railRow(BUILT).waitFor();
     assert.equal((await named(BUILT)).state, "done");

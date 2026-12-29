@@ -1,0 +1,538 @@
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d5709540f 100644
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -23,7 +23,6 @@ import {
+   isRichTextBoldShortcut,
+   isSidebarToggleShortcut,
+   resolveShortcutCommand,
+-  shortcutLabelForCommand,
+ } from "../keybindings";
+ import { isEditableFocused } from "../lib/editableFocus";
+ import { isPreviewFocused } from "../lib/previewFocus";
+@@ -34,7 +33,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
+ import { cn, isMacPlatform } from "../lib/utils";
+ import { readPagePanelRef } from "../state/pagePanel";
+ import { primaryServerKeybindingsAtom } from "../state/server";
+-import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
++import { useClientSettings } from "../hooks/useSettings";
+ import {
+   PanelAnimationSuppressionProvider,
+   usePanelAnimationSettings,
+@@ -47,7 +46,6 @@ import ThreadSidebar from "./Sidebar";
+ import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+ import { isAppModalPage } from "./sidebar/mainAppLocation";
+ import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+-import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+ import {
+   clampThreadSidebarWidth,
+   resolveInitialThreadSidebarWidth,
+@@ -60,15 +58,13 @@ import {
+   Sidebar,
+   SidebarProvider,
+   SidebarRail,
+-  SidebarTrigger,
+   useMobileSidebarSheetMounted,
+   useSidebar,
+-  useSidebarVisibility,
+ } from "./ui/sidebar";
++import { NAGI_SIDEBAR } from "../nagi/nagi";
+ import { appAtomRegistry } from "../rpc/atomRegistry";
+ import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
+ import { resolveThreadRouteRef } from "../threadRoutes";
+-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+ 
+ const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+ 
+@@ -323,7 +319,6 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+ }
+ 
+ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+-  const gt = useGT();
+   const router = useRouter();
+   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
+   // Wrapped fills the window under the dialogs, where this control would sit on top of it.
+@@ -331,12 +326,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+   const { toggleSidebar } = useSidebar();
+   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
+-  const isSidebarVisible = useSidebarVisibility();
+-  const environmentIdentificationMode = useEnvironmentIdentificationMode();
+-  const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
+-  const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
+-    context: { usagePageOpen },
+-  });
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
+   useEffect(() => {
+@@ -380,8 +369,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+     const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
+       if (action === "sidebar.toggle") toggleSidebar();
+     });
++    // The button for it is in Nagi's own bar, above this page.
++    window.addEventListener(NAGI_SIDEBAR, toggleSidebar);
+     return () => {
+       window.removeEventListener("keydown", onKeyDown, true);
++      window.removeEventListener(NAGI_SIDEBAR, toggleSidebar);
+       unsubscribe?.();
+     };
+   }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
+@@ -402,26 +394,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+       )}
+       data-sidebar-control=""
+     >
+-      {showSidebar ? (
+-        <SharedTooltipTrigger
+-          render={
+-            <SidebarTrigger
+-              variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
+-              className={cn(
+-                "pointer-events-auto",
+-                isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
+-              )}
+-              aria-label={gt`Toggle main sidebar`}
+-            />
+-          }
+-          label={
+-            shortcutLabel
+-              ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
+-              : gt`Toggle main sidebar`
+-          }
+-          side="bottom"
+-        />
+-      ) : null}
+     </div>
+   );
+ }
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 51e109708f545aa6c362b861cf95a3241b1f0706..48fbaa26f052768f96e17a8069d0ac90f1dac1b6 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -272,7 +272,7 @@ import {
+   SidebarThreadGroup,
+   useSidebarOutlines,
+ } from "./sidebar/SidebarThreadGroup";
+-import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
++import { SidebarChromeFooter } from "./sidebar/SidebarChrome";
+ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+ import { onNavigationBlocked } from "../lib/navigationBlockers";
+ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+@@ -3783,7 +3783,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+   return (
+     <SidebarFolderDrop>
+-      <SidebarChromeHeader isElectron={isElectron} />
+       <SidebarContent
+         ref={sidebarContentRef}
+         className={cn(
+diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
+index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..88c163047f4e825b413c2a1cd0585502e1797de8 100644
+--- a/apps/web/src/components/settings/SettingsPanels.tsx
++++ b/apps/web/src/components/settings/SettingsPanels.tsx
+@@ -3,7 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ 
+ import { useAtomValue } from "@effect/atom-react";
+ import { NotificationSettings } from "./NotificationSettings";
+-import { TelemetrySettings } from "./TelemetrySettings";
++import { AboutBuild } from "../../nagi/AboutBuild";
+ import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
+ import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+ import {
+@@ -1323,9 +1323,6 @@ export function GeneralSettingsPanel() {
+         />
+       </SettingsSection>
+ 
+-      <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
+-        <TelemetrySettings />
+-      </SettingsSection>
+     </SettingsPageContainer>
+   );
+ }
+@@ -2790,97 +2787,5 @@ export function MaintenanceSettingsPanel() {
+ }
+ 
+ export function AboutSettingsPanel() {
+-  const setting = useSearchableSetting();
+-  const gt = useGT();
+-  const messages = useMessages();
+-  const primaryPolicy = usePrimaryManagedPolicy();
+-  // The Welcome page sets up this computer, so it needs one.
+-  const primaryEnvironmentId = usePrimaryEnvironmentId();
+-  const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
+-  return (
+-    <SettingsPageContainer>
+-      <SettingsSection id="about" title={gt`App`}>
+-        {primaryPolicy ? (
+-          <SettingsRow
+-            title={gt`Organization`}
+-            description={gt`This environment is managed by ${{ organization: primaryPolicy.organization }}. Some settings and features follow its policy.`}
+-            control={
+-              primaryPolicy.supportUrl ? (
+-                <Button
+-                  render={
+-                    <a href={primaryPolicy.supportUrl} target="_blank" rel="noreferrer noopener" />
+-                  }
+-                  size="sm"
+-                  variant="outline"
+-                >
+-                  <T>Get help</T>
+-                </Button>
+-              ) : null
+-            }
+-          />
+-        ) : null}
+-        {isElectron || HOSTED_APP_CHANNEL ? (
+-          <AboutVersionSection />
+-        ) : (
+-          <>
+-            <SettingsRow
+-              id={setting("app-version").id}
+-              title={<AboutVersionTitle />}
+-              description={gt`Current version of the application.`}
+-            />
+-          </>
+-        )}
+-        <MobileAppSettingsRow />
+-        {primaryEnvironmentId === null ? null : (
+-          <SettingsRow
+-            {...setting("welcome-page")}
+-            description={gt`See your agents, import projects, and set up your phone.`}
+-            control={
+-              // The agents hash opens setup itself, past the first-run sign-in step.
+-              <Button
+-                size="sm"
+-                variant="outline"
+-                render={<Link to="/welcome" hash={`agents:${primaryEnvironmentId}`} />}
+-              >
+-                <T context="verb, opens a page">Open</T>
+-              </Button>
+-            }
+-          />
+-        )}
+-      </SettingsSection>
+-
+-      <SettingsSection id="legal" title={gt`Legal`}>
+-        <SettingsRow
+-          {...setting("privacy-policy")}
+-          description={
+-            telemetryOff === undefined
+-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
+-              : gt`How we handle your data. ${{ telemetryOff }}`
+-          }
+-          control={
+-            <Button
+-              render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
+-              size="sm"
+-              variant="outline"
+-            >
+-              <T>View policy</T>
+-            </Button>
+-          }
+-        />
+-        <SettingsRow
+-          {...setting("open-source-licenses")}
+-          description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}
+-          control={
+-            <Button
+-              render={<Link to="/settings/open-source-licenses" />}
+-              size="sm"
+-              variant="outline"
+-            >
+-              <T>View licenses</T>
+-            </Button>
+-          }
+-        />
+-      </SettingsSection>
+-    </SettingsPageContainer>
+-  );
++  return <AboutBuild />;
+ }
+diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
+index a00f440cc9a659b4c2a72018a9041e0d98541dce..51ee077987fb574b79b131bcff256e047d1a2422 100644
+--- a/apps/web/src/components/settings/settingsSearch.ts
++++ b/apps/web/src/components/settings/settingsSearch.ts
+@@ -16,6 +16,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
+ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
+ import { SUPPORTED_LOCALES } from "../../i18n/locales";
+ import type { MessageResolver } from "../../i18n/messages";
++import { isElsewhere } from "../../nagi/elsewhere";
+ import { commandLabel } from "./KeybindingsSettings.logic";
+ import type { ResolvedSettingsScope } from "./settingsScope";
+ 
+@@ -146,7 +147,7 @@ type SettingsNavGroup = {
+ };
+ 
+ /** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
+-const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
++const UPSTREAM_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+   {
+     heading: msg("Preferences"),
+     headingHidden: true,
+@@ -186,6 +187,11 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+   },
+ ];
+ 
++const ALL_SETTINGS_NAV_GROUPS = UPSTREAM_SETTINGS_NAV_GROUPS.map((group) => ({
++  ...group,
++  paths: group.paths.filter((path) => !isElsewhere(path)),
++})).filter((group) => group.paths.length > 0);
++
+ /** Built once, so the sidebar gets a stable list. */
+ const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+   ...group,
+@@ -1973,6 +1979,7 @@ export function filterAvailableSettingsSearchItems(
+   const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
+   return items.filter(
+     (item) =>
++      !isElsewhere(item.to, item.id) &&
+       (!item.cloudOnly || availability.hasCloudPublicConfig) &&
+       (!item.environmentOnly || availability.hasEnvironment) &&
+       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..e0b2a83d87e299658de26a2649d8f7e01f272936 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -3,7 +3,6 @@ import {
+   ArrowRightIcon,
+   ChartNoAxesColumnIcon,
+   SettingsIcon,
+-  GiftIcon,
+ } from "lucide-react";
+ import type { ReactNode } from "react";
+ import { T, useGT } from "gt-react";
+@@ -22,10 +21,9 @@ import {
+ } from "../../navigationHistory";
+ import { hasMcpFailuresAtom } from "../../state/presentation";
+ import { primaryServerKeybindingsAtom } from "../../state/server";
+-import { useWrappedUnopened } from "../../state/wrappedNotice";
++import { NagiModes } from "../../nagi/NagiModes";
+ import { cn } from "../../lib/utils";
+ import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+-import { T3Wordmark } from "../T3Wordmark";
+ import {
+   resolveEnvironmentIdentificationPillLabel,
+   resolveSidebarStageBackdropVariant,
+@@ -49,7 +47,6 @@ import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
+ import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+-import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
+ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+ import { observeResize } from "~/lib/observeResize";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+@@ -184,7 +181,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+   const router = useRouter();
+   return (
+     <Link
+-      aria-label={gt`T3 Code home`}
++      aria-label={gt`Build home`}
+       className={cn(
+         "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
+         onBackdrop ? "text-white" : "text-foreground",
+@@ -205,15 +202,14 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+   return (
+     <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
+-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
+       <span
+         className={cn(
+           "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+-          onBackdrop ? "text-white/70" : "text-muted-foreground",
++          onBackdrop ? "text-white/70" : "text-foreground",
+         )}
+       >
+         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-        {"Code"}
++        {"Build"}
+       </span>
+     </span>
+   );
+@@ -252,7 +248,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+     select: (location) => isSidebarUtilityPage(location.pathname),
+   });
+   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
+-  const isWrappedUnopened = useWrappedUnopened();
+   const pullRequestsSupported = usePullRequestsSupported();
+   const issuesSupported = useIssuesSupported();
+   const [hiddenEntries] = useHiddenNavigationEntries();
+@@ -284,11 +279,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+     void navigate({ to: "/usage" });
+   };
+ 
+-  const handleWrappedClick = () => {
+-    closeMobileSidebar();
+-    void navigate({ to: "/wrapped" });
+-  };
+-
+   const handleBackClick = () => {
+     closeMobileSidebar();
+     void navigateToMainApp();
+@@ -344,26 +334,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+               onClick={handleUsageClick}
+             />
+           ) : null}
+-          <SidebarUtilityItem
+-            icon={
+-              <>
+-                <GiftIcon />
+-                {isWrappedUnopened ? (
+-                  <span
+-                    aria-hidden
+-                    className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+-                  />
+-                ) : null}
+-              </>
+-            }
+-            label={gt`Wrapped 2026`}
+-            onClick={handleWrappedClick}
+-          />
+         </>
+       )}
+       <SidebarThreadUndoNotice />
+       <SidebarHostPressureWarning />
+-      <SidebarUpdatePill />
+     </SidebarMenu>
+   );
+ });
+@@ -378,11 +352,11 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
+       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
+       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
+         <SidebarProviderUpdatePill />
+-        <SidebarUpdateArchitectureWarning />
+       </div>
+       <div className={cn(isElectron && "drag-region")}>
+         <SidebarUtilityMenu />
+       </div>
++      <NagiModes />
+     </SidebarFooter>
+   );
+ });
+diff --git a/apps/web/src/nagi/AboutBuild.tsx b/apps/web/src/nagi/AboutBuild.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..587c706167a0f05815033109a05c645198e4d44e
+--- /dev/null
++++ b/apps/web/src/nagi/AboutBuild.tsx
+@@ -0,0 +1,26 @@
++import { Link } from "@tanstack/react-router";
++
++import { SettingsPageContainer, SettingsRow, SettingsSection } from "../components/settings/settingsLayout";
++import { useSearchableSetting } from "../components/settings/settingsSearch";
++import { Button } from "../components/ui/button";
++
++/** Whose work Build is. The sentence is the one Nagi's own licence page has. */
++export function AboutBuild() {
++  const setting = useSearchableSetting();
++  return (
++    <SettingsPageContainer>
++      <SettingsSection id="about" title="Build">
++        <SettingsRow
++          {...setting("open-source-licenses")}
++          title="Open source"
++          description="Build is based on the open source T3 Code by T3 Tools Inc. (MIT). Nagi is unofficial and not affiliated with or endorsed by them."
++          control={
++            <Button render={<Link to="/settings/open-source-licenses" />} size="sm" variant="outline">
++              View licenses
++            </Button>
++          }
++        />
++      </SettingsSection>
++    </SettingsPageContainer>
++  );
++}
+diff --git a/apps/web/src/nagi/NagiModes.tsx b/apps/web/src/nagi/NagiModes.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2dbf2098e139e6d236fe195c24fa5709eb48fcc
+--- /dev/null
++++ b/apps/web/src/nagi/NagiModes.tsx
+@@ -0,0 +1,31 @@
++import { useSyncExternalStore } from "react";
++
++import { nagiModes, toNagiMode } from "./nagi";
++
++const NAMES = { browse: "Browse", research: "Research" } as const;
++
++/** Nagi's switch between its modes, in the corner where it is in all of them. */
++export function NagiModes() {
++  const modes = useSyncExternalStore(nagiModes.watch, nagiModes.read);
++  if (modes.length === 0) return null;
++  return (
++    <div className="nagi-modes" role="radiogroup" aria-label="Layout">
++      {modes.map(({ name, waits }) => (
++        <button
++          key={name}
++          type="button"
++          role="radio"
++          aria-checked={false}
++          aria-label={waits ? `${NAMES[name]}, needs you` : NAMES[name]}
++          onClick={() => toNagiMode(name)}
++        >
++          {NAMES[name]}
++          {waits ? <span aria-hidden="true" /> : null}
++        </button>
++      ))}
++      <button type="button" role="radio" aria-checked={true}>
++        Build
++      </button>
++    </div>
++  );
++}
+diff --git a/apps/web/src/nagi/elsewhere.ts b/apps/web/src/nagi/elsewhere.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ab6b774d2e6148d2fd62b65c1e33c3e5a5f0f02
+--- /dev/null
++++ b/apps/web/src/nagi/elsewhere.ts
+@@ -0,0 +1,28 @@
++import type { SettingsPath } from "../components/settings/settingsSearch";
++
++/**
++ * Settings of things Nagi does itself or that are not part of it: other machines and who may reach
++ * this one, captures of the desktop, phones, voice models that are not shipped, and trials of
++ * upstream's own services.
++ */
++const PAGES: ReadonlySet<SettingsPath> = new Set([
++  "/settings/connections",
++  "/settings/access",
++  "/settings/snap-shot",
++  "/settings/devices",
++  "/settings/voice",
++  "/settings/labs",
++]);
++
++/** Single settings of the same kind on pages that stay. */
++const SETTINGS: ReadonlySet<string> = new Set([
++  "telemetry",
++  "app-version",
++  "update-track",
++  "mobile-app",
++  "welcome-page",
++  "privacy-policy",
++]);
++
++export const isElsewhere = (path: SettingsPath, id?: string): boolean =>
++  PAGES.has(path) || (id !== undefined && SETTINGS.has(id));
+diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
+index ba416ab79af48d99df9d43ead32acf3d2030ff5d..943f598bb39b2da51e16b00241320c73be379f2f 100644
+--- a/apps/web/src/routes/__root.tsx
++++ b/apps/web/src/routes/__root.tsx
+@@ -255,7 +255,7 @@ function RootRouteBranch() {
+         </>
+       ) : (
+         <FirstRunGate
+-          enabled={primaryEnvironmentAuthenticated}
++          enabled={false}
+           hostedStatic={authGateState.status === "hosted-static"}
+         >
+           {appHosts}
+diff --git a/packages/contracts/src/settings.ts b/packages/contracts/src/settings.ts
+index b71087de55dc21e5129a6f182d199d71254d5f77..2624754bb1f7210078112933cdc58a13d536a047 100644
+--- a/packages/contracts/src/settings.ts
++++ b/packages/contracts/src/settings.ts
+@@ -607,7 +607,7 @@ export const ClientSettingsSchema = Schema.Struct({
+   ),
+   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+-  boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
++  boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+   boringSidebarMultilineRows: Schema.Boolean.pipe(
+     Schema.withDecodingDefault(Effect.succeed(false)),
+   ),

@@ -250,6 +250,20 @@ export function buildFrom(
     },
   });
 }
+/** The same for a whole conversation, for the Build service, which has conversations of its own. */
+export async function buildFromTalk(talk: { id: string; workspaceId: string }): Promise<void> {
+  const here = conversation.open?.thread.id === talk.id ? conversation.open : null;
+  const { thread, runs: said } =
+    here ?? (await call("thread_open", { workspaceId: talk.workspaceId, threadId: talk.id }));
+  const { note, pages } = cameBefore(
+    thread.id,
+    thread.title,
+    structuredClone(unwrap(said)),
+    [],
+    [],
+  );
+  buildFrom([...(note ? [note] : []), ...pages], thread.id);
+}
 const whoAsks = (): Handoff["detail"]["who"] | null => {
   const using = chosenProvider();
   return using && whyNot(using, "ask") === null

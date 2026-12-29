@@ -33,6 +33,7 @@ pub mod shield;
 pub mod site;
 mod spaces;
 pub mod store;
+mod t3;
 pub mod terminal;
 pub mod themes;
 pub mod update;
@@ -156,6 +157,8 @@ fn shut(app: &AppHandle) {
     }
     app.state::<preview::Previews>().stop_all();
     app.state::<terminal::Terminals>().close_all();
+    t3::close(app);
+    app.state::<agent::setup::ProviderSetups>().close_all();
 }
 
 /// Called by the interface once everything is saved.
@@ -217,6 +220,7 @@ pub fn run() {
         .manage(apps::SideApps::default())
         .manage(terminal::Terminals::default())
         .manage(preview::Previews::default())
+        .manage(agent::setup::ProviderSetups::default())
         .invoke_handler(guarded(tauri::generate_handler![
             app_ready,
             users::user_change,
@@ -380,6 +384,11 @@ pub fn run() {
             agent::thread_delete,
             agent::thread_move,
             agent::agent_providers,
+            agent::setup::provider_setup_start,
+            agent::setup::provider_setup_write,
+            agent::setup::provider_setup_resize,
+            agent::setup::provider_setup_cancel,
+            agent::setup::provider_open_url,
             agent::run_rules,
             agent::run_prompt,
             agent::ask_start,
@@ -417,6 +426,10 @@ pub fn run() {
             notes::notebook_restore,
             notes::notebook_previews,
             notes::notebook_set_favorite,
+            notes::notebook_set_pinned,
+            notes::notebook_set_archived,
+            notes::notebook_reorder,
+            notes::notebook_transfer,
             notes::note_list,
             notes::note_search,
             notes::note_create,
@@ -587,6 +600,24 @@ pub fn run() {
             bring::t3::bring_t3_here,
             bring::t3::bring_t3_look,
             bring::t3::bring_t3_take,
+            // Build.
+            t3::t3_here,
+            t3::t3_status,
+            t3::t3_ensure,
+            t3::t3_project,
+            t3::t3_start,
+            t3::t3_stop,
+            t3::t3_add,
+            t3::t3_threads,
+            t3::t3_go,
+            t3::t3_show,
+            t3::t3_bounds,
+            t3::t3_hide,
+            t3::t3_sidebar,
+            t3::t3_snapshot,
+            t3::t3_reload,
+            t3::t3_focus,
+            t3::t3_look,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -636,6 +667,8 @@ pub fn run() {
             app.manage(agents);
             app.manage(shield);
             findings::start(app.handle())?;
+            app.manage(t3::Server::default());
+            app.manage(t3::View::default());
             shield::start(app.handle().clone());
             agent::timed::follow(app.handle().clone());
             app.manage(passwords::Passwords::default());

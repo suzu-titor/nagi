@@ -10,7 +10,8 @@
   /* Equal sides keep the address in the middle of the window, whatever the sides hold. */
   --more: 0px;
   --keeper: 0px;
-  --side: calc(var(--caption-room) + 125px + var(--more) + var(--keeper));
+  --ask-word: 34px;
+  --side: calc(var(--caption-room) + 125px + var(--more) + var(--keeper) + var(--ask-word));
   position: absolute;
   inset: 0 0 auto;
   display: grid;
@@ -20,6 +21,31 @@
   height: var(--toolbar);
   /* The icons sit on the same line as the marks in the sidebar below. */
   padding: 0 9px;
+}
+.sh-ask-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 10px 0 8px;
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.sh-ask-label {
+  white-space: nowrap;
+}
+@media (max-width: 979px) {
+  .sh-toolbar {
+    --ask-word: 0px;
+  }
+  .sh-ask-btn {
+    width: var(--control);
+    padding: 0;
+  }
+  .sh-ask-label {
+    display: none;
+  }
 }
 /* The downloads button joins the end only while there is something to show. */
 .sh-toolbar:has(.dl-button) {
@@ -46,7 +72,7 @@
 }
 /* With the sidebar on the right, its button joins the others at that end. */
 .sh[data-sidebar="right"] .sh-toolbar {
-  --side: calc(var(--caption-room) + 157px + var(--more) + var(--keeper));
+  --side: calc(var(--caption-room) + 157px + var(--more) + var(--keeper) + var(--ask-word));
 }
 /* Equal sides would push the buttons under the window's own while that button is there. */
 @media (max-width: 1180px) {
@@ -255,6 +281,54 @@
 }
 .sh-gate p {
   max-width: 46ch;
+}
+.sh-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* One-line discovery hint above the first real loaded web page (never overlays native WebView2). */
+.sh-ask-hint {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 36px;
+  padding: 4px 8px 4px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.sh-ask-hint strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.sh-ask-hint kbd {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--track);
+  color: var(--ink);
+  font: 500 11px / 1.4 var(--font-ui);
+}
+.sh-ask-hint-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sh-ask-hint-actions .ui-button {
+  height: 26px;
+  padding: 0 9px;
+  font-size: var(--text-s);
+}
+.sh-ask-hint-actions .ui-icon-button {
+  width: 24px;
+  height: 24px;
 }
 
 /* Address field */

@@ -23,6 +23,7 @@ import {
   setNotice,
 } from "../conversation";
 import { openPage } from "../notebook";
+import { openThread } from "../t3";
 import { continueIn, enterProject, openTalk, openTalkOf } from "./between";
 import { attempt } from "./data";
 import { askProjectForBuild } from "./move";
@@ -50,6 +51,7 @@ export function createPageActions(shell: {
   /** Asks whether a project may run things. */
   trust: (project: Workspace) => void;
   openFolder: () => void;
+  openSample: () => void;
 }) {
   const [choosing, setChoosing] = createSignal(false);
 
@@ -115,6 +117,14 @@ export function createPageActions(shell: {
 
   /** Where the work is: its research, with the report once there is one, or its Build conversation. */
   const openHandoff = (item: Handoff) => {
+    const { serviceId } = item.detail;
+    if (item.kind === "build" && serviceId) {
+      return void attempt("Couldn't open the build", async () => {
+        await enterProject({ id: serviceId, workspaceId: item.workspaceId }, shell.actions());
+        if (goToLayout("build")) await openThread(serviceId);
+      });
+    }
+    if (!item.threadId) return;
     const talk = { id: item.threadId, workspaceId: item.workspaceId };
     if (item.kind === "build") return void continueIn(talk, "build", shell.actions());
     const { researchId, workspaceId, detail } = item;
@@ -138,6 +148,7 @@ export function createPageActions(shell: {
     openProject: (project) =>
       attempt(`Couldn't open ${project.name}`, () => shell.actions().openWorkspace(project)),
     openFolder: shell.openFolder,
+    openSample: shell.openSample,
     others,
     chooseTabs: () => setChoosing(true),
     continueInBuild: buildFromAnswer,

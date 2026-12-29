@@ -20,6 +20,7 @@ const source = (key: string, title: string, url: string, excerpt: string): PageS
 export function notebookHandlers(workspaces: string[]): Handlers {
   const [tide, lantern] = workspaces;
   const empty = start.get("notebooks") === "none";
+  const wantedCount = Number(start.get("notebooks") ?? 0);
   const book = (
     workspaceId: string,
     title: string,
@@ -35,6 +36,11 @@ export function notebookHandlers(workspaces: string[]): Handlers {
     texture: "cloth" as Notebook["texture"],
     picture: null as string | null,
     favorite: ago === 3,
+    pinned: ago === 3,
+    archived: false,
+    position: null as number | null,
+    sources: ago === 3 ? 4 : ago === 26 ? 1 : 0,
+    researchCount: ago === 3 || ago === 26 || ago === 160 ? 1 : 0,
     createdAt: now - (ago + 200) * HOUR,
     updatedAt: now - ago * HOUR,
     fields: [] as Field[],
@@ -44,7 +50,7 @@ export function notebookHandlers(workspaces: string[]): Handlers {
     sticky: false,
     deleted: false,
   });
-  const books =
+  const baseBooks =
     tide && lantern && !empty
       ? [
           book(tide, "Learning tides", "blue", "wave", 3),
@@ -54,6 +60,64 @@ export function notebookHandlers(workspaces: string[]): Handlers {
           book(lantern, "Dimmer notes", "slate", "gear", 31),
         ]
       : [];
+  const books = [...baseBooks];
+  if (tide && wantedCount === 1 && baseBooks.length > 0) {
+    // Keep only 1 notebook in tide for testing the 1-notebook direct-entry state.
+    const first = baseBooks[0];
+    const fifth = baseBooks[4];
+    books.splice(0, books.length, ...(first ? [first] : []), ...(lantern && fifth ? [fifth] : []));
+  } else if (tide && wantedCount > 4) {
+    const colors: Notebook["color"][] = [
+      "sand",
+      "blue",
+      "rose",
+      "green",
+      "violet",
+      "amber",
+      "slate",
+      "teal",
+    ];
+    const symbols: Notebook["symbol"][] = [
+      "wave",
+      "leaf",
+      "lamp",
+      "compass",
+      "flask",
+      "book",
+      "gear",
+      "star",
+      "pencil",
+      "globe",
+    ];
+    const topics = [
+      "Estuary soundings",
+      "Breakwater concrete",
+      "Winter storm surges",
+      "Navigation buoys",
+      "Harbour pilot notes",
+      "Spring tide records",
+      "Barometer logs",
+      "Beacon optics",
+      "Mooring chains",
+      "Coastal winds",
+    ];
+    const currentTideCount = books.filter((b) => b.workspaceId === tide).length;
+    for (let i = currentTideCount; i < wantedCount; i += 1) {
+      const color = colors[i % colors.length] ?? "sand";
+      const symbol = symbols[i % symbols.length] ?? "book";
+      const extra = book(
+        tide,
+        `${topics[i % topics.length]} ${Math.floor(i / topics.length) + 1}`,
+        color,
+        symbol,
+        200 + i * 6,
+      );
+      extra.texture = i % 3 === 0 ? "paper" : "cloth";
+      extra.sources = i % 4;
+      if (i === 5) extra.pinned = true;
+      books.push(extra);
+    }
+  }
   const page = (
     notebook: number,
     title: string,
@@ -100,23 +164,27 @@ export function notebookHandlers(workspaces: string[]): Handlers {
         ),
         page(0, "Stations to test with", "One mixed, one diurnal, one with a gap.", [], 1, 22),
         page(0, "Rounding high water", "Round to the nearest minute, not down.", [], 2, 30),
-        page(
-          1,
-          "Colour at night",
-          "Red keeps night vision. White does not.\n\n> A white light seen for one second costs the eye twenty minutes.\n\n## On the water\n\nGreen reads as land from far away, and amber reads as a road. Only the rhythm says which light it is.\n\n- Count the dark, not the flashes\n- Say the period out loud",
-          [],
-          0,
-          26,
-        ),
-        page(
-          2,
-          "What to bring",
-          "## Always\n\n- [x] Boots and the tide table\n- [ ] Spare battery\n- [ ] A pencil, because pens stop in the cold\n\n## For the estuary\n\nLeave two hours before low water. The way back is shorter than it looks and wetter than it was.",
-          [],
-          0,
-          90,
-        ),
-        page(4, "Dimmer curve", "Linear looks wrong below 20%.", [], 0, 31),
+        ...(books.length > 2
+          ? [
+              page(
+                1,
+                "Colour at night",
+                "Red keeps night vision. White does not.\n\n> A white light seen for one second costs the eye twenty minutes.\n\n## On the water\n\nGreen reads as land from far away, and amber reads as a road. Only the rhythm says which light it is.\n\n- Count the dark, not the flashes\n- Say the period out loud",
+                [],
+                0,
+                26,
+              ),
+              page(
+                2,
+                "What to bring",
+                "## Always\n\n- [x] Boots and the tide table\n- [ ] Spare battery\n- [ ] A pencil, because pens stop in the cold\n\n## For the estuary\n\nLeave two hours before low water. The way back is shorter than it looks and wetter than it was.",
+                [],
+                0,
+                90,
+              ),
+              page(4, "Dimmer curve", "Linear looks wrong below 20%.", [], 0, 31),
+            ]
+          : []),
       ]
     : [];
 
@@ -300,10 +368,22 @@ export function notebookHandlers(workspaces: string[]): Handlers {
     notebook_list: ({ workspaceId }) =>
       live(books)
         .filter((b) => b.workspaceId === workspaceId && !b.sticky)
-        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .sort((a, b) => {
+          if (a.archived !== b.archived) return a.archived ? 1 : -1;
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          const ap = a.position ?? Number.MAX_SAFE_INTEGER;
+          const bp = b.position ?? Number.MAX_SAFE_INTEGER;
+          if (ap !== bp) return ap - bp;
+          return b.updatedAt - a.updatedAt;
+        })
         .map(shownBook),
     notebook_create: ({ workspaceId, title, color, symbol, texture }) => {
-      const added = { ...book(workspaceId, title, color, symbol, 0), texture };
+      const added = {
+        ...book(workspaceId, title, color, symbol, 0),
+        texture,
+        favorite: false,
+        pinned: false,
+      };
       books.push(added);
       return shownBook(added);
     },
@@ -323,8 +403,60 @@ export function notebookHandlers(workspaces: string[]): Handlers {
     },
     notebook_restore: ({ id }) => shownBook(Object.assign(theBook(id), { deleted: false })),
     notebook_set_favorite: ({ id, favorite }) => {
-      theBook(id).favorite = favorite;
+      const target = theBook(id);
+      target.favorite = favorite;
+      target.pinned = favorite;
       return null;
+    },
+    notebook_set_pinned: ({ id, pinned }) => {
+      const target = theBook(id);
+      target.pinned = pinned;
+      target.favorite = pinned;
+      return shownBook(target);
+    },
+    notebook_set_archived: ({ id, archived }) => {
+      const target = theBook(id);
+      target.archived = archived;
+      return shownBook(target);
+    },
+    notebook_reorder: ({ ids }) => {
+      ids.forEach((wanted, i) => {
+        const b = books.find((x) => x.id === wanted);
+        if (b) b.position = i;
+      });
+      return null;
+    },
+    notebook_transfer: ({ id: wanted, toWorkspaceId, mode }) => {
+      const src = theBook(wanted);
+      if (mode === "move") {
+        src.workspaceId = toWorkspaceId;
+        src.position = null;
+        for (const n of notes) {
+          if (n.notebookId === src.id) n.workspaceId = toWorkspaceId;
+        }
+        return shownBook(src);
+      }
+      const copy = {
+        ...structuredClone(src),
+        id: id("notebook"),
+        workspaceId: toWorkspaceId,
+        title: src.workspaceId === toWorkspaceId ? `${src.title} (copy)` : src.title,
+        pinned: false,
+        favorite: false,
+        archived: false,
+        position: null,
+        updatedAt: Date.now(),
+      };
+      books.push(copy);
+      for (const n of inBook(src.id)) {
+        notes.push({
+          ...structuredClone(n),
+          id: id("note"),
+          workspaceId: toWorkspaceId,
+          notebookId: copy.id,
+        });
+      }
+      return shownBook(copy);
     },
     notebook_previews: ({ workspaceId }) =>
       live(books)

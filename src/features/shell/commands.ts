@@ -378,6 +378,13 @@ const projectCommands: Source = (shell) => [
     icon: "folder",
     run: () => void shell.openFolder(),
   },
+  {
+    id: "sample",
+    group: "Projects",
+    label: "Try a sample project",
+    icon: "research",
+    run: () => void shell.openSample(),
+  },
   ...(isMain()
     ? [
         {

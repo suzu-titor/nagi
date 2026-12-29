@@ -193,7 +193,7 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
   // A research ends some time after its last reply, or without one.
   createEffect((before: string[]) => {
     const working = handoffs.filter((h) => h.kind === "research" && h.state === "working");
-    const now = working.map((h) => h.threadId);
+    const now = working.flatMap((h) => h.threadId ?? []);
     const over = before.filter((id) => !now.includes(id));
     for (const id of over) ended.add(id);
     if (over.length) lookSoon();

@@ -61,6 +61,7 @@ const text = (words: string) => ({
 });
 const saved = new Map<string, Handoff>();
 const last = () => handoffs.at(-1) as Handoff;
+const talk = () => last().threadId ?? "";
 const sent = () => core.named("ask_start") as unknown as { text: string; prompt: string }[];
 const button = (name: string | RegExp) => screen.findByRole("button", { name });
 
@@ -145,9 +146,9 @@ describe("a research from its home", () => {
   it("resumes with the plan's own attachments after another message", async () => {
     await open("research");
     await lookItUp("What causes a storm surge?");
-    core.answer(last().threadId, "Which storm?");
+    core.answer(talk(), "Which storm?");
     await waitFor(() => expect(last().state).toBe("failed"));
-    const runs = core.entry(last().threadId).runs;
+    const runs = core.entry(talk()).runs;
     const plan = runs[0];
     if (!plan) throw new Error("Missing plan");
     const note = (content: string) => ({
@@ -171,7 +172,7 @@ describe("a research from its home", () => {
     await open("research");
     core.refuse.lookup_read = "Offline.";
     await lookItUp("What causes a storm surge?");
-    core.answer(last().threadId, PLAN);
+    core.answer(talk(), PLAN);
     await waitFor(() => expect(last().state).toBe("failed"));
     delete core.refuse.lookup_read;
     fireEvent.click(await button("Try again"));
@@ -185,13 +186,13 @@ describe("a research from its home", () => {
     await lookItUp("Why does the sill dry later in a storm?");
     expect(sent()[0]?.text).toBe("Why does the sill dry later in a storm?");
     expect(sent()[0]?.prompt).toContain("only plan the searches");
-    core.answer(last().threadId, PLAN);
+    core.answer(talk(), PLAN);
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect(core.named("lookup_search")).toEqual([
       { address: "https://find.example/?q=storm%20surge" },
     ]);
     expect(sent()[1]?.prompt).toContain("Wind pushes the water up.");
-    core.answer(last().threadId, "The wind holds the water up [S1.p1].");
+    core.answer(talk(), "The wind holds the water up [S1.p1].");
     await waitFor(() => expect(last().state).toBe("done"));
     expect(last().detail).toMatchObject({ title: "The sill in a storm", problem: null });
     const notes = store.handlers.note_list?.({
@@ -215,7 +216,7 @@ describe("a research from its home", () => {
     core.refuse.lookup_search = "Offline.";
     vi.spyOn(console, "error").mockImplementation(() => {});
     await lookItUp("Why does the sill dry later in a storm?");
-    core.answer(last().threadId, PLAN);
+    core.answer(talk(), PLAN);
     await waitFor(() => expect(last().state).toBe("failed"));
     await screen.findAllByText(/The search engine could not be reached/);
     delete core.refuse.lookup_search;
@@ -232,7 +233,7 @@ describe("a research from its home", () => {
         ? [{ url: "https://a.example/surge", title: "Storm surge" }]
         : []) as (args: never) => unknown;
     await lookItUp("Why does the sill dry later in a storm?");
-    core.answer(last().threadId, PLAN);
+    core.answer(talk(), PLAN);
     await waitFor(() => expect(sent()).toHaveLength(2));
     const asked = core.named("lookup_search") as unknown as { address: string }[];
     expect(asked.map((a) => new URL(a.address).host)).toEqual([
@@ -245,7 +246,7 @@ describe("a research from its home", () => {
   it("asks back when it is not clear what to look for", async () => {
     await open("research");
     await lookItUp("that thing");
-    core.answer(last().threadId, "Which harbour do you mean?");
+    core.answer(talk(), "Which harbour do you mean?");
     await waitFor(() => expect(last().state).toBe("failed"));
     expect(last().detail.problem).toBe("Which harbour do you mean?");
     expect(core.named("lookup_search")).toHaveLength(0);
@@ -257,7 +258,7 @@ describe("a research from its home", () => {
     fireEvent.click(await button("Stop"));
     await waitFor(() => expect(last().state).toBe("stopped"));
     expect(core.named("agent_cancel")).toHaveLength(1);
-    core.answer(last().threadId, PLAN);
+    core.answer(talk(), PLAN);
     await new Promise((done) => setTimeout(done, 100));
     expect(core.named("lookup_search")).toHaveLength(0);
     await button("Go on");
@@ -308,7 +309,7 @@ describe("a message in Browse", () => {
     await waitFor(() => expect(runs()).toHaveLength(1));
     const first = runs()[0];
     if (!first) throw new Error("Missing question");
-    core.answer(first.threadId, "Private answer");
+    core.answer(first.threadId ?? "", "Private answer");
     await waitFor(() => expect(runs()[0]?.state).toBe("done"));
     removeContext(first.id);
     await say("start a research from this conversation about storms");
@@ -427,9 +428,9 @@ describe("a message in Browse", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     const { id, threadId } = last();
     expect(core.named("agent_start")).toHaveLength(0);
-    core.answer(threadId, "**Storm surges**\n\n- Search: storm surge");
+    core.answer(threadId ?? "", "**Storm surges**\n\n- Search: storm surge");
     await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 5000 });
-    core.answer(threadId, "Wind pushes the water up [S1.p1].");
+    core.answer(threadId ?? "", "Wind pushes the water up [S1.p1].");
     await waitFor(() => expect(core.named("agent_start")).toHaveLength(1), { timeout: 5000 });
     const { text, prompt } = core.named("agent_start")[0] as unknown as {
       text: string;

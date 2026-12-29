@@ -1,29 +1,31 @@
 /**
  * The first minute with Nagi. A day passes over it: each step moves the sun on, and the last
- * one has the sky that is outside now. The words lie on the sky and the choices on paper.
+ * one has the sky that is outside now. Five short steps, each skippable, "Skip all" always there.
  */
 import { createSignal, type JSX, Match, onMount, Show, Switch } from "solid-js";
 import type { Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { after, Button, play, reducedMotion } from "../../ui";
 import { managerName } from "../passwords/manager";
+import { connectedProviders, ProvidersList } from "../providers";
 import { Wordmark } from "../shell/Brand";
 import { FullscreenNotice } from "../shell/CaptionButtons";
-import { attempt, pickFolder } from "../shell/data";
+import { attempt, createSample, openSample, pickFolder } from "../shell/data";
 import { hello } from "../shell/sites";
 import type { ShellActions } from "../shell/types";
 import { Sky, underSky, useSky, wearSky } from "../sky";
 import { createBring } from "./bring";
 import { STEPS, type Step, SUNS, sayBrought } from "./model";
-import { BringSheet, LookSheet, PasswordsSheet, RestSheet } from "./Sheets";
+import { BringAllSheet, LookSheet, ModesSheet } from "./Sheets";
 import { endWelcome } from "./state";
+import { WelcomeDemo } from "./WelcomeDemo";
 import "../themes/themes.css";
 import "./welcome.css";
 
 /** Between one part coming in and the next, in milliseconds. */
 const BEAT = 70;
 
-export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace"> }) {
+export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "newTab"> }) {
   const [step, setStep] = createSignal<Step>("hello");
   /** The sky is ahead of the words, which wait for the old ones to go. */
   const [hour, setHour] = createSignal<Step>("hello");
@@ -60,11 +62,6 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace"> })
     });
     if (!sheet) return;
     rise(sheet, 1, 36);
-    sheet
-      .querySelectorAll(":scope li, :scope .st-row, :scope > :not(ul, .wl-rows)")
-      .forEach((el, i) => {
-        rise(el, 3 + i * 0.6, 10);
-      });
   };
 
   let turning = false;
@@ -95,19 +92,23 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace"> })
   const next = () => go(STEPS[STEPS.indexOf(step()) + 1] ?? "done");
   const back = () => go(STEPS[STEPS.indexOf(step()) - 1] ?? "hello");
 
-  const enter = async (get: () => Promise<Workspace | undefined>) => {
+  const enter = async (get: () => Promise<Workspace | undefined>, isSample = false) => {
     if (busy()) return;
     setBusy(true);
-    await attempt("Couldn't open that", async () => {
-      const target = await get();
-      if (!target) return;
-      await endWelcome();
-      await props.actions.openWorkspace(target);
-    });
+    if (isSample) {
+      await openSample(props.actions, endWelcome);
+    } else {
+      await attempt("Couldn't open that", async () => {
+        const target = await get();
+        if (!target) return;
+        await endWelcome();
+        await props.actions.openWorkspace(target);
+      });
+    }
     setBusy(false);
   };
 
-  onMount(() => arrive(reducedMotion() ? 0 : 350));
+  onMount(() => arrive(reducedMotion() ? 0 : 250));
 
   const quiet = () => {
     const [box, from] = [words.getBoundingClientRect(), screen.getBoundingClientRect()];
@@ -132,6 +133,8 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace"> })
     </>
   );
 
+  const stepIndex = () => STEPS.indexOf(step()) + 1;
+
   return (
     <main
       ref={screen}
@@ -147,20 +150,44 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace"> })
         <Sky live={live} words={quiet} />
       </div>
       <div class="wl-page">
-        <header class="gr-top">
+        <header class="gr-top wl-top">
           <Wordmark height={34} />
+          <div class="wl-top-end">
+            <span class="wl-step-count">
+              <span class="ui-hidden">Step </span>
+              {stepIndex()} of {STEPS.length}
+            </span>
+            <Button kind="quiet" disabled={busy()} onClick={() => void endWelcome()}>
+              Skip all
+            </Button>
+          </div>
         </header>
+
         <div ref={words} class="wl-words">
           <Switch>
             <Match when={step() === "hello"}>
               {page({
-                title: "Welcome to Nagi",
-                text: "Nagi is the calm that comes when the wind drops at sea. Make it yours in about a minute, and change any of it later.",
+                title: "Ask, research and build in one place",
+                text: (
+                  <>
+                    Ask about the page you are reading, let Nagi research a question into a
+                    notebook, or have something built beside its preview.
+                    <span class="wl-name-line">
+                      Nagi is the calm that comes when the wind drops at sea.
+                    </span>
+                  </>
+                ),
+              })}
+            </Match>
+            <Match when={step() === "providers"}>
+              {page({
+                title: "Connect an assistant",
+                text: "Use the subscriptions you already have. Connect one or several, or skip this and use Nagi as a browser.",
               })}
             </Match>
             <Match when={step() === "bring"}>
               {page({
-                title: "Bring your things over",
+                title: "Bring things along",
                 text: (
                   <span aria-live="polite">
                     {bring.problem() ??
@@ -168,35 +195,24 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace"> })
                         ? sayBrought(
                             bring.brought() as NonNullable<ReturnType<typeof bring.brought>>,
                           )
-                        : bring.sources()?.length === 0
-                          ? "Any browser can save its bookmarks to a file for you."
-                          : "Nagi copies them from your other browser, which keeps its own. Nothing leaves this computer.")}
+                        : "Everything here is optional. Nagi copies from this computer and never sends your data anywhere.")}
                   </span>
                 ),
               })}
             </Match>
-            <Match when={step() === "passwords"}>
+            <Match when={step() === "modes"}>
               {page({
-                title: "Where do your passwords live?",
-                text: "Use the manager you have, or let Nagi keep them. Those in your old browser stay there.",
+                title: "Your modes",
+                text: "A mode keeps its own projects, tabs, notebooks and conversations separate, so Study, Work and everyday browsing stay tidy. You stay signed in to the same sites in every mode.",
               })}
-            </Match>
-            <Match when={step() === "look"}>
-              {page({
-                title: "Pick a look you like",
-                text: "The window changes as you choose. You can make a theme of your own later, in Settings.",
-              })}
-            </Match>
-            <Match when={step() === "rest"}>
-              {page({ title: "A few last things", text: "These are fine as they are, too." })}
             </Match>
             <Match when={step() === "done"}>
               {page({
                 title: hello(new Date().getHours()),
                 text: (
                   <>
-                    That's everything. From here on the sky keeps your hours, and this is the one
-                    you have now.
+                    You are ready. Open the harbour sample project to see a live page, a finished
+                    research notebook and a question to try, or start browsing right away.
                     <Show when={managerName()}>
                       {(name) => <> {name()} asks you to sign in when your first page opens.</>}
                     </Show>
@@ -206,24 +222,27 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace"> })
             </Match>
           </Switch>
         </div>
-        <Show when={step() !== "hello" && step() !== "done"}>
-          <div ref={(el) => (sheet = el)} class="wl-sheet">
-            <Switch>
-              <Match when={step() === "bring"}>
-                <BringSheet bring={bring} />
-              </Match>
-              <Match when={step() === "passwords"}>
-                <PasswordsSheet />
-              </Match>
-              <Match when={step() === "look"}>
-                <LookSheet />
-              </Match>
-              <Match when={step() === "rest"}>
-                <RestSheet />
-              </Match>
-            </Switch>
-          </div>
-        </Show>
+
+        <div ref={(el) => (sheet = el)} class="wl-sheet">
+          <Switch>
+            <Match when={step() === "hello"}>
+              <WelcomeDemo />
+            </Match>
+            <Match when={step() === "providers"}>
+              <ProvidersList compact />
+            </Match>
+            <Match when={step() === "bring"}>
+              <BringAllSheet bring={bring} />
+            </Match>
+            <Match when={step() === "modes"}>
+              <ModesSheet />
+            </Match>
+            <Match when={step() === "done"}>
+              <LookSheet />
+            </Match>
+          </Switch>
+        </div>
+
         <div ref={foot} class="gr-buttons wl-buttons">
           <Switch
             fallback={
@@ -239,9 +258,15 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace"> })
               <Button kind="primary" onClick={next}>
                 Begin
               </Button>
-              <Button kind="quiet" onClick={() => void endWelcome()}>
-                Skip setup
+              <Button disabled={busy()} onClick={() => void enter(createSample, true)}>
+                Try the sample project
               </Button>
+            </Match>
+            <Match when={step() === "providers"}>
+              <Button kind="primary" onClick={next}>
+                {connectedProviders().length > 0 ? "Continue" : "Skip for now"}
+              </Button>
+              <Back />
             </Match>
             <Match when={step() === "bring" && !bring.brought() && bring.sources()?.length}>
               <Button
@@ -256,16 +281,31 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace"> })
               </Button>
               <Back />
             </Match>
+            <Match when={step() === "modes"}>
+              <Button kind="primary" onClick={next}>
+                Continue
+              </Button>
+              <Button kind="quiet" onClick={next}>
+                Skip
+              </Button>
+              <Back />
+            </Match>
             <Match when={step() === "done"}>
               <Button
                 kind="primary"
+                disabled={busy()}
+                onClick={() => void enter(createSample, true)}
+              >
+                Try the sample project
+              </Button>
+              <Button
                 disabled={busy()}
                 onClick={() => void enter(() => call("workspace_browsing"))}
               >
                 Start browsing
               </Button>
-              <Button disabled={busy()} onClick={() => void enter(pickFolder)}>
-                Open a project folder
+              <Button kind="quiet" disabled={busy()} onClick={() => void enter(pickFolder)}>
+                Open a folder
               </Button>
               <Back />
             </Match>

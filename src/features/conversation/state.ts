@@ -31,6 +31,7 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { say } from "../../lib/windows";
+import { loadProviders, providers, setProviders } from "../providers/state";
 import { withAttachment } from "./attachments";
 import { applyBuild, endBuild } from "./build-events";
 import { withoutCover } from "./cover-line";
@@ -90,7 +91,7 @@ export const [conversation, setConversation] = createStore<{
   aside: AgentRun[];
 }>({ mode: session.layout, open: null, loose: eachMode(emptyDraft), list: [], aside: [] });
 
-export const [providers, setProviders] = createSignal<AgentProvider[] | null>(null);
+export { loadProviders, providers, setProviders };
 export const [sending, setSending] = createSignal(false);
 
 export interface NoticeAction {
@@ -784,10 +785,6 @@ export function newRecipient(): { provider: AgentProvider; keys: string[] } | un
 /** The person agreed that this provider gets these parts of this conversation. */
 export function share(provider: string, keys: string[]): void {
   setAgreed((now) => new Set([...now, ...keys.map((key) => agreement(provider, key))]));
-}
-
-export async function loadProviders(): Promise<void> {
-  setProviders(await call("agent_providers"));
 }
 
 /** Takes off what was sent. Anything written or added since stays. */

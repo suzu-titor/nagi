@@ -861,7 +861,7 @@ fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn script_with_limit(
+pub(crate) fn script_with_limit(
     w: &Webview,
     js: &str,
     timeout: Duration,

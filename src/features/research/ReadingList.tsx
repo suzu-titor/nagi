@@ -1,8 +1,9 @@
 import { createEffect, createResource, createSignal, For, on, onCleanup, Show } from "solid-js";
-import { session } from "../../lib/app-state";
+import { session, workspace } from "../../lib/app-state";
 import type { ResearchFolder, ResearchSource, SourceMatch } from "../../lib/commands/research";
 import { call } from "../../lib/ipc";
 import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { writeSourceDrag } from "../conversation";
 import { SiteMark } from "../shell/SiteDialog";
 import { askAcross } from "./ask";
 import { many, reading } from "./collect";
@@ -94,6 +95,7 @@ export function ReadingList() {
     else if (e.key === "Home") all[0]?.focus();
     else if (e.key === "End") all.at(-1)?.focus();
     else if (e.key === "x") choose(source.id);
+    else if (e.key === "a" && source.characters > 0) void askAcross([source]);
     else return;
     e.preventDefault();
   };
@@ -168,12 +170,16 @@ export function ReadingList() {
           class="rs-row-main"
           data-source={s().id}
           aria-current={current() ? "page" : undefined}
-          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown X"
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown X A"
           title={s().title}
           draggable={true}
           onDragStart={(e) => {
             e.dataTransfer?.setData(DRAG, s().id);
-            if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+            const workspaceId = workspace()?.id;
+            if (workspaceId && s().characters > 0) {
+              writeSourceDrag(e, { workspaceId, sourceId: s().id, title: s().title });
+            }
+            if (e.dataTransfer) e.dataTransfer.effectAllowed = "copyMove";
           }}
           onDragEnd={() => setTarget(null)}
           onClick={() => openSource(s().id)}
@@ -387,4 +393,4 @@ export function ReadingList() {
 }
 
 const from = (s: ResearchSource) =>
-  reading[s.id] ? "Reading…" : s.characters ? originOf(s) : `${originOf(s)}, not read yet`;
+  reading[s.id] ? "Reading page…" : s.characters ? originOf(s) : `${originOf(s)}, no text saved`;

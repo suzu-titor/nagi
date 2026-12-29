@@ -1,0 +1,176 @@
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { session, workspace } from "../../lib/app-state";
+import { call } from "../../lib/ipc";
+import { isAway, isMain } from "../../lib/windows";
+import { Button, IconButton, type MenuItem, openMenu } from "../../ui";
+import { apps, setShown } from "../apps";
+import { BrowserPane, type Surface } from "../browser";
+import { DownloadsButton } from "../settings/downloads/DownloadsButton";
+import { BackgroundButton } from "../shell/BackgroundButton";
+import type { ShellController } from "../shell/controller";
+import { LAYOUTS } from "../shell/layouts";
+import { NoteButton, noteItem } from "../shell/NoteButton";
+import { goToLayout } from "../shell/navigate";
+import { keysOf } from "../shell/shortcuts";
+import { isBrowsing } from "../shell/workspaces";
+import { userMenu } from "../users/state";
+import { modeItems } from "../windows/ModeSwitch";
+import { ensureRunning, newThread, status, viewReady } from "./state";
+import "./t3.css";
+
+/** The name the core and the window's frame know the page of Build by. */
+const VIEW = "build-view";
+
+const PAGE: Surface = {
+  show: (_, bounds, under) => call("t3_show", { bounds, under }),
+  move: (_, bounds) => call("t3_bounds", { bounds }),
+  hide: () => call("t3_hide"),
+  snapshot: async () => (viewReady() ? call("t3_snapshot") : null),
+  reload: () => call("t3_reload"),
+  page: () => ({ url: "", ready: viewReady(), drawn: viewReady() }),
+};
+
+/** The project Build was last sent to, so that a look into Browse changes nothing there. */
+let sentTo: string | null = null;
+
+/** Build: the page of the service in `src-tauri/src/t3`, under a bar of Nagi's own. */
+export function T3Shell(props: { shell: ShellController; shown: boolean }) {
+  const [asked, setAsked] = createSignal(false);
+  const start = () => {
+    setAsked(true);
+    // What went wrong is in the status, which the pane shows.
+    void ensureRunning().catch(() => {});
+  };
+  createEffect(() => {
+    if (props.shown && !asked()) start();
+  });
+  createEffect(() => {
+    const here = workspace();
+    if (!props.shown || status().state !== "ready" || !here?.path || !here.trusted) return;
+    if (sentTo === here.id) return;
+    sentTo = here.id;
+    void newThread(here.id).catch(() => {});
+  });
+
+  // The page has a keyboard of its own, so coming here hands it over.
+  onMount(() => {
+    const focus = () => {
+      if (props.shown && viewReady()) void call("t3_focus").catch(() => {});
+    };
+    addEventListener("nagi:focus-build", focus);
+    onCleanup(() => removeEventListener("nagi:focus-build", focus));
+  });
+  createEffect(() => {
+    if (props.shown && viewReady() && document.activeElement === document.body) {
+      void call("t3_focus").catch(() => {});
+    }
+  });
+
+  const more = (e: MouseEvent & { currentTarget: HTMLElement }) => {
+    const items: MenuItem[] = [
+      {
+        label: "Search commands",
+        icon: "search",
+        hint: keysOf("palette"),
+        onSelect: () => props.shell.setPalette(true),
+      },
+      noteItem(),
+      "separator",
+      { heading: "Layout" },
+      ...LAYOUTS.map((l) => ({
+        label: l.label,
+        icon: l.icon,
+        checked: l.value === session.layout,
+        hint: isAway(l.value) && isMain() ? "In its own window" : undefined,
+        onSelect: () => void goToLayout(l.value),
+      })),
+      ...modeItems("build"),
+      "separator",
+      {
+        label: "Load Build again",
+        icon: "reload",
+        disabled: status().state !== "ready",
+        onSelect: () => void PAGE.reload(VIEW).catch(() => {}),
+      },
+      {
+        label: isBrowsing(workspace()) ? "Go to the start screen" : "Close project",
+        icon: "home",
+        onSelect: props.shell.closeProject,
+      },
+      {
+        label: apps().shown ? "Hide app rail" : "Show app rail",
+        icon: "rail",
+        hint: "Ctrl+Alt+0",
+        onSelect: () => setShown(!apps().shown),
+      },
+      ...userMenu(),
+      { label: "Settings", icon: "settings", onSelect: props.shell.openSettings },
+    ];
+    openMenu(e.currentTarget, "More", items, "end");
+  };
+
+  const untrusted = () => {
+    const here = workspace();
+    return here?.path && !here.trusted ? here : null;
+  };
+
+  return (
+    <div class="bw t3">
+      <Show when={props.shown}>
+        <header class="bw-head" data-region="toolbar">
+          <IconButton
+            icon="rail"
+            label="Show or hide sidebar"
+            hidden={!viewReady()}
+            onClick={() => void call("t3_sidebar").catch(() => {})}
+          />
+          <BackgroundButton actions={props.shell.actions} />
+          <h1 class="ui-hidden">Build</h1>
+          <div class="bw-end">
+            <DownloadsButton />
+            <NoteButton />
+            <IconButton icon="more" label="More" aria-haspopup="menu" onClick={more} />
+          </div>
+        </header>
+        <Show when={untrusted()}>
+          {(project) => (
+            <div class="t3-trust" role="status">
+              <p>{project().name} isn't trusted yet, so no agent works in it.</p>
+              <Button onClick={props.shell.askTrust}>Trust this project…</Button>
+            </div>
+          )}
+        </Show>
+        <section class="t3-page" data-region="document" aria-label="Build" tabIndex={-1}>
+          <Show when={status().state === "ready"} fallback={<Waiting onRetry={start} />}>
+            <BrowserPane tabId={VIEW} surface={PAGE}>
+              <Show when={!viewReady()}>
+                <Waiting onRetry={start} />
+              </Show>
+            </BrowserPane>
+          </Show>
+        </section>
+      </Show>
+    </div>
+  );
+}
+
+function Waiting(props: { onRetry: () => void }) {
+  return (
+    <Show
+      when={status().state === "failed"}
+      fallback={
+        <div class="t3-wait" role="status">
+          <span class="sb-loading" aria-hidden="true" />
+          <p>{status().message ?? "Starting Build"}</p>
+        </div>
+      }
+    >
+      <div class="t3-wait" role="alert">
+        <p>{status().message ?? "Build could not start."}</p>
+        <Button kind="primary" onClick={props.onRetry}>
+          Try again
+        </Button>
+      </div>
+    </Show>
+  );
+}

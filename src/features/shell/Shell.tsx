@@ -13,6 +13,8 @@ import { runById } from "../conversation";
 import { newIncognito, onBookmarks } from "../incognito/open";
 import { preparePages } from "../notebook";
 import { StickyNote, toggleNote } from "../sticky";
+import { newBuild } from "../t3";
+import { T3Shell } from "../t3/T3Shell";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
 import { starting } from "./between";
@@ -255,7 +257,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     <div
       ref={root}
       class="sh"
-      data-layout={session.layout}
+      data-layout={shell.building() && newBuild() ? "build-page" : session.layout}
       data-narrow={narrow() ? "" : undefined}
       data-sidebar={sidebarSide(arrangement())}
       data-compact-tabs={arrangement().compactTabs ? "" : undefined}
@@ -272,7 +274,12 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />
         </Keep>
         <Keep when={shell.building()} class="sh-layout">
-          <BuildShell shell={shell} panes={props.panes} shown={shell.building()} />
+          <Show
+            when={newBuild()}
+            fallback={<BuildShell shell={shell} panes={props.panes} shown={shell.building()} />}
+          >
+            <T3Shell shell={shell} shown={shell.building()} />
+          </Show>
         </Keep>
       </div>
 

@@ -277,8 +277,8 @@ say or somewhere to go back to.
 ## Modes and projects
 
 The person has modes, a mode has projects, and a project can be used in Browse, Research and
-Build. In the code a mode is a *space* (`spaces.rs`, `features/spaces`), a project is a workspace
-with a folder, and Browse, Research and Build are *layouts*.
+Build. In the code a mode is a _space_ (`spaces.rs`, `features/spaces`), a project is a workspace
+with a folder, and Browse, Research and Build are _layouts_.
 
 Every mode has a home: a workspace without a folder, with the tabs, notes and conversations that
 belong to no project. It is made when the mode is first opened. The home of Internet is the
