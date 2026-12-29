@@ -1,0 +1,203 @@
+/*
+ * Makes Nagi's Build space from upstream T3 Code: gets the pinned commit, applies our patches,
+ * builds its client and server, and lays out what ships in one folder.
+ *
+ *   node vendor/t3code/build.mjs [--work <folder>] [--out <folder>] [--from <step>] [--only <step>]
+ *
+ * Needs git, and the Node and pnpm versions of source.json: `--node <node.exe>` and
+ * `--pnpm <pnpm.mjs>`, or NAGI_NODE and NAGI_PNPM. See README.md.
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { rename } from "./names.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const source = JSON.parse(readFileSync(join(here, "source.json"), "utf8"));
+
+const given = (name, otherwise) => {
+  const at = process.argv.indexOf(`--${name}`);
+  return at < 0 ? otherwise : process.argv[at + 1];
+};
+const work = resolve(given("work", join(root, ".local/t3code")));
+const out = resolve(given("out", join(root, "src-tauri/t3code")));
+const node = resolve(given("node", process.env.NAGI_NODE ?? process.execPath));
+const pnpm = given("pnpm", process.env.NAGI_PNPM);
+const memory = "--max-old-space-size=3072";
+
+/*
+ * What upstream loads from node_modules at run time and Nagi does not ship: voice models, reading
+ * aloud and the sign-in keys of its desktop app. Each is imported only when it is used.
+ */
+const LEFT_OUT = [
+  "transcribe-cpp",
+  "onnxruntime-node",
+  "onnxruntime-common",
+  "@breezystack/lamejs",
+  "speech-rule-engine",
+  "@clerk/electron-passkeys",
+];
+
+function run(program, args, cwd, env = {}) {
+  console.log(`> ${[program, ...args].join(" ").slice(0, 160)}`);
+  const result = spawnSync(program, args, {
+    cwd,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      // Its scripts start `node` by name: this one, not whichever is installed.
+      PATH: `${dirname(node)};${process.env.PATH}`,
+      NODE_OPTIONS: memory,
+      CI: "1",
+      ...env,
+    },
+  });
+  if (result.status !== 0) throw new Error(`${program} ended with ${result.status}`);
+}
+const git = (...args) =>
+  execFileSync("git", ["-C", work, ...args], { encoding: "utf8", maxBuffer: 1 << 28 }).trim();
+
+const steps = {
+  /** The pinned commit and nothing else, so what we build is what was read. */
+  get() {
+    if (!existsSync(join(work, ".git"))) {
+      mkdirSync(work, { recursive: true });
+      execFileSync("git", ["init", "-q", work]);
+      git("remote", "add", "origin", source.repository);
+      git("config", "core.autocrlf", "false");
+      git("config", "core.longpaths", "true");
+    }
+    try {
+      git("cat-file", "-e", `${source.commit}^{commit}`);
+    } catch {
+      run("git", ["-C", work, "fetch", "--depth", "1", "origin", source.commit]);
+    }
+    git("checkout", "-q", "--force", "--detach", source.commit);
+    git("clean", "-fdq", "--", "apps", "packages", "scripts");
+    if (git("rev-parse", "HEAD") !== source.commit) throw new Error("not the pinned commit");
+  },
+
+  patch() {
+    for (const name of readdirSync(join(here, "patches")).sort()) {
+      if (!name.endsWith(".patch")) continue;
+      console.log(`patch ${name}`);
+      git("apply", "--whitespace=nowarn", join(here, "patches", name));
+    }
+    console.log(`${rename(work)} files say Nagi`);
+  },
+
+  install() {
+    const version = execFileSync(node, ["--version"], { encoding: "utf8" }).trim();
+    if (version !== `v${source.node.version}`) {
+      throw new Error(`needs Node ${source.node.version}, this is ${version}`);
+    }
+    if (!pnpm) throw new Error("say where pnpm is with --pnpm or NAGI_PNPM");
+    const wanted = ["t3...", "@t3tools/web...", "@t3tools/monorepo", "@t3tools/scripts..."];
+    const args = ["install", "--frozen-lockfile", "--ignore-scripts", "--os=win32", "--cpu=x64"];
+    run(node, [pnpm, ...args, ...wanted.flatMap((name) => ["--filter", name])], work);
+  },
+
+  web() {
+    // Not through pnpm, which would first install everything again if its store has moved.
+    run(node, ["--run", "build"], join(work, "apps/web"), { T3CODE_WEB_SOURCEMAP: "0" });
+  },
+
+  server() {
+    run(node, ["scripts/cli.ts", "build"], join(work, "apps/server"));
+  },
+
+  /** node.exe, the built server with its client, and the few packages it loads from disk. */
+  bundle() {
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(join(out, "node_modules"), { recursive: true });
+    cpSync(node, join(out, "node.exe"));
+    cpSync(join(work, "apps/server/dist"), join(out, "dist"), {
+      recursive: true,
+      filter: (path) => !path.endsWith(".map"),
+    });
+    const server = JSON.parse(readFileSync(join(work, "apps/server/package.json"), "utf8"));
+    // The server reads its own name and version from here.
+    const { name, version, type } = server;
+    writeFileSync(join(out, "package.json"), JSON.stringify({ name, version, type }));
+    const packages = externals(server);
+    for (const [name, from] of packages) copyPackage(name, from);
+    cpSync(join(work, "LICENSE"), join(out, "LICENSE"));
+    writeFileSync(join(out, "source.json"), JSON.stringify(source, null, 2));
+    console.log(`${packages.size} packages, ${Math.round(size(out) / 1e6)} MB in ${out}`);
+  },
+};
+
+const own = (name) => LEFT_OUT.some((left) => name === left || name.startsWith(`@${left}/`));
+
+/** A package as Node finds it from the one that needs it, with all it needs in turn. */
+function externals(server) {
+  const prefixes = readFileSync(join(work, "scripts/lib/cli-external-packages.ts"), "utf8");
+  const listed = [...prefixes.matchAll(/^ {2}"([^"]+)",$/gm)].map((match) => match[1]);
+  const found = new Map();
+  const add = (name, from) => {
+    if (found.has(name) || own(name)) return;
+    const folder = locate(name, from);
+    if (folder === null) return;
+    found.set(name, folder);
+    const { dependencies = {}, optionalDependencies = {} } = JSON.parse(
+      readFileSync(join(folder, "package.json"), "utf8"),
+    );
+    for (const next of Object.keys({ ...dependencies, ...optionalDependencies })) add(next, folder);
+  };
+  for (const name of Object.keys(server.dependencies)) {
+    if (listed.some((prefix) => name.startsWith(prefix))) add(name, join(work, "apps/server"));
+  }
+  return found;
+}
+
+function locate(name, from) {
+  for (let at = realpathSync(from); ; at = dirname(at)) {
+    const folder = join(at, "node_modules", name);
+    if (existsSync(join(folder, "package.json"))) return realpathSync(folder);
+    if (at === dirname(at)) return null;
+  }
+}
+
+/** Without what only its makers need, and without the binaries of other systems. */
+function copyPackage(name, from) {
+  const skip =
+    /(?:^|[\\/])(?:node_modules|src|test|tests|docs|doc|examples|deps|third_party|\.github)(?:[\\/]|$)|\.(?:map|md|markdown|ts|cts|mts|pdb|lib|exp|obj|c|cc|cpp|h|hpp|gyp|gypi)$/i;
+  const other = /(?:darwin|linux|freebsd|openbsd|android|musl|win32[-_](?:arm64|ia32))/i;
+  cpSync(from, join(out, "node_modules", name), {
+    recursive: true,
+    dereference: true,
+    filter: (path) => {
+      const inside = path.slice(from.length);
+      if (/licen[cs]e|notice/i.test(inside)) return true;
+      return !skip.test(inside) && !(other.test(inside) && !/\.(?:js|cjs|mjs|json)$/.test(inside));
+    },
+  });
+}
+
+function size(path) {
+  const info = statSync(path);
+  if (!info.isDirectory()) return info.size;
+  return readdirSync(path).reduce((sum, name) => sum + size(join(path, name)), 0);
+}
+
+const order = Object.keys(steps);
+const only = given("only");
+const first = given("from", order[0]);
+for (const step of only ? [only] : order.slice(order.indexOf(first))) {
+  const began = Date.now();
+  console.log(`\n== ${step}`);
+  steps[step]();
+  console.log(`== ${step}: ${Math.round((Date.now() - began) / 1000)} s`);
+}

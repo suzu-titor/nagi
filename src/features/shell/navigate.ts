@@ -4,6 +4,7 @@ import { elsewhere, isAway, say } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { previewFrom } from "../build";
 import { type RevealProblem, setNotice, startTask, takePrepared, threadId } from "../conversation";
+import { newBuild } from "../t3";
 import type { ShellActions } from "./types";
 import {
   type NarrowPane,
@@ -41,6 +42,8 @@ export async function showPage(
   tabId: string | null,
   actions: Pick<ShellActions, "newTab" | "selectTab">,
 ): Promise<void> {
+  // The new Build has no page beside it, so there a page is shown in Browse.
+  if (session.layout === "build" && newBuild()) goToLayout("browse");
   const building = session.layout === "build";
   if (building) openTool("browser");
   else {
