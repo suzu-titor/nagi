@@ -45,7 +45,10 @@ export function sheetAround(pane: Element): Sheet | null {
   };
 }
 
-/** What the core was last told of each page. It keeps that while the page is away. */
+/**
+ * What the core was last told of each page. It keeps that while the page is away, and also when
+ * this interface starts anew, so a page not in here yet is told even that it is square.
+ */
 const told = new Map<string, string>();
 /** What it is to be told, of pages that are being told something. One at a time and in order. */
 const next = new Map<string, Sheet | null>();
@@ -53,7 +56,7 @@ const next = new Map<string, Sheet | null>();
 /** Tells the core how a page's sheet is rounded, when that has changed. */
 export async function roundPage(id: string, sheet: Sheet | null): Promise<void> {
   const busy = next.has(id);
-  if (!busy && (told.get(id) ?? "null") === JSON.stringify(sheet)) return;
+  if (!busy && told.get(id) === JSON.stringify(sheet)) return;
   next.set(id, sheet);
   if (busy) return;
   try {
@@ -62,8 +65,7 @@ export async function roundPage(id: string, sheet: Sheet | null): Promise<void> 
       const saying = JSON.stringify(now);
       if (saying === said) break;
       await call("frame_corners", { id, sheet: now });
-      if (now === null) told.delete(id);
-      else told.set(id, saying);
+      told.set(id, saying);
       said = saying;
     }
   } catch {

@@ -148,7 +148,11 @@ function measure() {
     bars: seen(".sh-toolbar, .bw-head, .sh-strip, .ap-panel[data-alone] .ap-bar").map(box),
     rails: seen(".ap-rail").map(box),
     beside: seen(".sh .sb").map(box),
-    below: seen(".sh-switcher > *, .sh-foot > *").map(box),
+    below: [
+      ...seen(".sh-switcher > *").map(box),
+      // As wide as the window, with room above what stands in it.
+      ...seen(".sh-foot").map((el) => ({ ...box(el), top: box(el.firstElementChild).top })),
+    ],
     pages: seen(".browser-pane").map((el) => ({ at: box(el), sheet: box(el.closest(".sheet")) })),
     names: seen(".bw-title").map((el) => box(el).left + px(6)),
     talks: seen(".bw-talk").map((el) => box(el).left + px(24)),

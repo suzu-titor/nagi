@@ -80,6 +80,13 @@ describe("roundPage", () => {
     expect(core.call).toHaveBeenCalledTimes(2);
   });
 
+  it("says once that a page is square, which may have been round before this start", async () => {
+    core.call.mockReset().mockResolvedValue(null);
+    await roundPage("c", null);
+    await roundPage("c", null);
+    expect(core.call.mock.calls).toEqual([["frame_corners", { id: "c", sheet: null }]]);
+  });
+
   it("tries again after a failure", async () => {
     core.call.mockReset().mockRejectedValueOnce(new Error("busy")).mockResolvedValue(null);
     await roundPage("b", round);
