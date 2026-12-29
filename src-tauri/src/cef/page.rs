@@ -59,6 +59,36 @@ pub(super) fn call_cdp(
     view::call(w, method, params, deadline, max_bytes)
 }
 
+pub(super) fn in_documents(
+    w: &Webview,
+    _id: &str,
+    _instance: u64,
+    js: String,
+    only: Option<usize>,
+    timeout: Duration,
+) -> Result<Vec<(usize, String)>> {
+    let (tx, rx) = mpsc::channel();
+    let end = Instant::now() + timeout;
+    view::run(w, move |browser| frames::media(browser, &js, only, tx))?;
+    let next = || {
+        rx.recv_timeout(end.saturating_duration_since(Instant::now()))
+            .ok()
+    };
+    Ok(std::iter::from_fn(next).collect())
+}
+
+pub(super) fn pressed(w: &Webview, js: &str, timeout: Duration) -> Result<()> {
+    let params = json!({ "expression": js, "userGesture": true, "timeout": 500 });
+    call_cdp(
+        w,
+        "Runtime.evaluate",
+        &params,
+        Instant::now() + timeout,
+        64 * 1024,
+    )
+    .map(drop)
+}
+
 /// Returns whether the sound the page makes could be reached.
 pub(super) fn set_sound(w: &Webview, t: &Tab, instance: u64) -> Result<bool> {
     let level = (t.volume, t.muted);
@@ -402,6 +432,7 @@ impl PageClient for Page {
         sound::watch(&self.app, browser, move |audible| {
             update_instance(&app, &id, instance, |p| p.audible = audible);
         });
+        frames::add(browser, "media", media::MEDIA_JS.to_owned());
         sound::prepare(browser, instance, self.sound.0, self.sound.1);
         let binding = json!({ "name": SCROLL_BINDING, "executionContextName": SCROLL_WORLD });
         view::tell(browser, "", "Runtime.addBinding", binding);

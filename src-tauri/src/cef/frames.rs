@@ -5,7 +5,7 @@ use super::view;
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     rc::Rc,
 };
 use tauri_runtime_cef::cef::*;
@@ -22,7 +22,7 @@ struct Script {
 #[derive(Default)]
 struct Session {
     /// The documents, by the number of the world the page's own scripts run in.
-    worlds: HashSet<i64>,
+    worlds: HashMap<i64, usize>,
     /// The names DevTools gave the scripts here.
     named: HashMap<u64, String>,
 }
@@ -216,7 +216,7 @@ pub(crate) fn clear(browser: &Browser, group: &'static str) {
 pub(crate) fn everywhere(browser: &Browser, js: &str, each: impl Fn(Value) + Clone + 'static) {
     let worlds = with(browser, |page| {
         let all = page.sessions.iter();
-        all.flat_map(|(name, session)| session.worlds.iter().map(|w| (name.clone(), *w)))
+        all.flat_map(|(name, session)| session.worlds.keys().map(|w| (name.clone(), *w)))
             .collect::<Vec<_>>()
     });
     for (session, world) in worlds.unwrap_or_default() {
@@ -226,6 +226,52 @@ pub(crate) fn everywhere(browser: &Browser, js: &str, each: impl Fn(Value) + Clo
             let mut answer = view::read(raw).unwrap_or_default();
             each(answer["result"]["value"].take());
         });
+    }
+}
+
+/// Document zero is always the main document. Use its default context directly and skip
+/// it in the enumeration below so a button press reaches it only once.
+pub(crate) fn media(
+    browser: &Browser,
+    js: &str,
+    only: Option<usize>,
+    tx: std::sync::mpsc::Sender<(usize, String)>,
+) {
+    let ask = |session: &str, at: usize, params: Value| {
+        if only.is_some_and(|n| n != at) {
+            return;
+        }
+        let tx = tx.clone();
+        view::ask(browser, session, "Runtime.evaluate", params, move |raw| {
+            let Some(answer) = view::read(raw.filter(|bytes| bytes.len() < 20 * 1024)) else {
+                return;
+            };
+            let _ = tx.send((at, answer["result"]["value"].to_string()));
+        });
+    };
+    ask(
+        "",
+        0,
+        json!({"expression":js, "returnByValue":true, "timeout":500}),
+    );
+    let worlds = with(browser, |page| {
+        page.sessions
+            .iter()
+            .flat_map(|(name, session)| {
+                session
+                    .worlds
+                    .iter()
+                    .map(|(&id, &at)| (name.clone(), id, at))
+            })
+            .collect::<Vec<_>>()
+    });
+    let expression = format!("window === top ? null : ({js})");
+    for (session, id, at) in worlds.unwrap_or_default() {
+        ask(
+            &session,
+            at,
+            json!({"expression":expression, "contextId":id, "returnByValue":true, "timeout":500}),
+        );
     }
 }
 
@@ -266,7 +312,11 @@ fn event(browser: &Browser, message: &[u8]) {
             if context["auxData"]["isDefault"] == true {
                 if let Some(id) = context["id"].as_i64() {
                     in_session(&|s| {
-                        s.worlds.insert(id);
+                        // Context numbers repeat between renderer processes and navigations.
+                        static NEXT: std::sync::atomic::AtomicUsize =
+                            std::sync::atomic::AtomicUsize::new(1);
+                        s.worlds
+                            .insert(id, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
                     });
                 }
             }

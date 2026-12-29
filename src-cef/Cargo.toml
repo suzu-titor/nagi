@@ -2,7 +2,7 @@
 # See docs/CEF.md. Its dependencies follow src-tauri/Cargo.toml.
 [package]
 name = "nagi-cef"
-version = "0.9.0"
+version = "0.10.0"
 description = "Nagi with its own Chromium"
 license = "MIT"
 edition = "2021"
