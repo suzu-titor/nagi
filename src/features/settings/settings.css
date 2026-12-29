@@ -581,9 +581,13 @@
   }
   .se-column .st-row:has(> .st-control > .ui-switch:only-child) {
     flex-direction: row;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+  }
+  .se-column .user-row {
+    flex: 0 1 auto;
   }
   .se-column .st-name {
     overflow-wrap: anywhere;
