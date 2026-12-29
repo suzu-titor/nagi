@@ -28,7 +28,7 @@ const AGENTS: Record<Request["who"]["provider"], string | null> = {
 };
 const agentOf = (who: Request["who"]): T3Model | undefined => {
   const provider = AGENTS[who.provider];
-  return provider ? { provider, model: who.model } : undefined;
+  return provider && who.model ? { provider, model: who.model } : undefined;
 };
 
 const fileName = (title: string, taken: Set<string>): string => {
