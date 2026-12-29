@@ -148,7 +148,7 @@ function measure() {
     bars: seen(".sh-toolbar, .bw-head, .sh-strip, .ap-panel[data-alone] .ap-bar").map(box),
     rails: seen(".ap-rail").map(box),
     beside: seen(".sh .sb").map(box),
-    below: seen(".sh-switcher > *").map(box),
+    below: seen(".sh-switcher > *, .sh-foot > *").map(box),
     pages: seen(".browser-pane").map((el) => ({ at: box(el), sheet: box(el.closest(".sheet")) })),
     names: seen(".bw-title").map((el) => box(el).left + px(6)),
     talks: seen(".bw-talk").map((el) => box(el).left + px(24)),
@@ -185,6 +185,11 @@ function checkBench(seen, dpr) {
   for (const { name, at, radii } of seen.sheets) {
     for (const side of ["left", "right", "bottom"]) {
       const { kind, gap } = gapAt(side, at, seen);
+      // Without room for both, the tools lie over the conversation and end in the middle of it.
+      const over = seen.sheets.some(
+        (s) => s.at[side] < at[side] && s.at[OPPOSITE[side]] >= at[OPPOSITE[side]],
+      );
+      if (side === "left" && over) continue;
       // A line, or nothing. Only the bar for panes of a small window floats.
       const floats = kind === "panes" && Math.abs(gap - DESK * dpr) <= 1;
       if (!floats && (gap < -1 || gap > Math.ceil(dpr) + 1))
