@@ -199,16 +199,14 @@ part("herbs", async ({ run, ui, step }) => {
   });
 
   await doing("8 the page it made", async () => {
-    await press("Open in Build", named("Open in Build"), async () => {
-      const built = await b.shown();
-      await shows(built.getByText("1 file changed"));
-    });
-    const built = await b.shown();
-    await press("Open page", named("Open page", built), () => herbs(3));
+    // Straight from the card in the conversation. Nobody has to know Build for it.
+    await press("Open page", named("Open page"), () => herbs(3));
   });
 
   await doing("9 what it changed, and keeping it", async () => {
-    await press("Build", ui.layout("Build"), () => b.shown());
+    await press("Build", ui.layout("Build"), async () =>
+      shows((await b.shown()).getByText("1 file changed")),
+    );
     const built = await b.shown();
     await press("See changes", named("See changes", built), () =>
       shows(built.getByText("herbs.html")),

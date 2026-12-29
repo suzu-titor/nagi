@@ -8,6 +8,7 @@ import { shell } from "../conversation/page";
 import { Reply } from "../conversation/Reply";
 import { SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
+import { listThreads, openPageOf } from "../t3";
 import { many, saying } from "./words";
 import { writtenIn } from "./written";
 import "./handoff.css";
@@ -104,8 +105,24 @@ export function Actions(props: { item: Handoff; inPlace?: boolean }) {
     setBusy(true);
     void work.catch(tell).finally(() => setBusy(false));
   };
+  /** What a build made to look at, once there is something. */
+  const made = () => {
+    const thread = h().state === "done" && listThreads().find((t) => t.id === h().detail.serviceId);
+    return thread && thread.page ? { id: thread.id, page: thread.page } : null;
+  };
   return (
     <div class="ho-do">
+      <Show when={made()}>
+        {(at) => (
+          <Button
+            icon="preview"
+            disabled={busy()}
+            onClick={() => run(openPageOf(at().id, at().page))}
+          >
+            Open page
+          </Button>
+        )}
+      </Show>
       <Show when={!props.inPlace}>
         <Button icon={h().kind} onClick={() => shell().openHandoff(h())}>
           {h().kind === "build" ? "Open in Build" : "Open in Research"}

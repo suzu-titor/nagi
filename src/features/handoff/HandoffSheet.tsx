@@ -10,7 +10,7 @@ import { chosenProvider, emptyDraft } from "../conversation/state";
 import { isSource, nextTurn } from "../conversation/turn";
 import { firstLine } from "../conversation/words";
 import { SiteMark } from "../shell/SiteDialog";
-import { newBuild, getReady } from "../t3";
+import { getReady, newBuild } from "../t3";
 import { promptFor } from "./build";
 import { type Looking, looking, setLooking } from "./looking";
 import { planPrompt } from "./plan";
