@@ -62,6 +62,7 @@ describe("a build that needs nothing from here", () => {
     ["Please make a website for my bakery", "Website"],
     ["create a small game where a cat jumps", "Small game"],
     ["code a pomodoro timer", "Pomodoro timer"],
+    ["build me a web page with a packing list for my trip", "Packing list"],
   ])("%s", (text, name) => {
     expect(uses(text)).toBe("build");
     expect(nameOfBuild(text)).toBe(name);

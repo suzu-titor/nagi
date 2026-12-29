@@ -19,6 +19,7 @@ import {
   homeOf,
   isInternet,
   lastIn,
+  loadSpaces,
   lookOf,
   orderModes,
   orderProjects,
@@ -49,6 +50,8 @@ const shop = place("shop", "C:/shop", 2);
 let asked: [string, unknown][] = [];
 let stored: Space[] = [];
 let refuses: string[] = [];
+/** Holds back the next answer with the modes. */
+let late: Promise<void> | null = null;
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -69,7 +72,11 @@ beforeEach(() => {
   setWorkspace(null);
   mockIPC((command, args) => {
     asked.push([command, args]);
-    if (command === "space_list") return stored;
+    if (command === "space_list") {
+      const [old, wait] = [stored, late];
+      late = null;
+      return wait ? wait.then(() => old) : stored;
+    }
     if (command === "workspace_list") return workspaces();
     if (refuses.includes(command)) throw { code: "internal", message: "No." };
     if (command === "space_open") {
@@ -187,6 +194,22 @@ describe("the order and the look of things", () => {
     expect(ids()).toEqual(["thesis", "shop"]);
     await expect(foldProject("shop", false)).rejects.toBeTruthy();
     expect(lookOf("shop").folded).toBe(true);
+  });
+
+  it("keeps a change that is made while the modes are still being loaded", async () => {
+    stored = [space("work", null, two())];
+    setSpaces(stored);
+    let answer = () => {};
+    late = new Promise((done) => {
+      answer = done;
+    });
+    const loading = loadSpaces();
+    await waitFor(() => expect(late).toBeNull());
+    await foldProject("shop", false);
+    stored = structuredClone(allSpaces());
+    answer();
+    await loading;
+    expect(lookOf("shop").folded).toBe(false);
   });
 
   it("leaves a hidden mode in its place when the others are ordered", async () => {

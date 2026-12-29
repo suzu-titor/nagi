@@ -57,7 +57,7 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
     setWaiting(false);
   };
   onCleanup(cancel);
-  const canWait = () => !building() && !handing() && !providers();
+  const canWait = () => (!building() || !!handing()) && !providers();
   const lookAgain = { label: "Check again", run: () => void loadProviders().catch(() => {}) };
 
   /** Why Send is off, when the reason is not simply an empty box. */
@@ -145,6 +145,7 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
           session.splitTabId,
           draft().mode,
           draft().text,
+          handing()?.kind,
         ]);
       const original = context();
       const from = currentPlace();
@@ -159,7 +160,7 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
           "Something changed before this could be sent. Send it when it is right.",
         );
       }
-      if (handing() || !ready() || activeRun()) return;
+      if (!ready() || activeRun()) return;
     }
     // What the page says now goes along, or nothing is sent and its line says why.
     const whole = await at.page.prepare();

@@ -45,11 +45,16 @@ export function useAnswers(waiting: Accessor<readonly Asked[]>) {
   );
   const [problem, setProblem] = createSignal<{ id: string; text: string } | null>(null);
   const [answering, setAnswering] = createSignal<ReadonlySet<string>>(new Set());
-  const locked = (id: string) => !settled() || answering().has(id);
+  const sending = (id: string) => answering().has(id);
+  const locked = (id: string) => !settled() || sending(id);
 
   /** True once the answer has arrived. */
-  const send = async (id: string, work: () => Promise<unknown>): Promise<boolean> => {
-    if (locked(id)) return false;
+  const send = async (
+    id: string,
+    work: () => Promise<unknown>,
+    held = locked(id),
+  ): Promise<boolean> => {
+    if (held) return false;
     setAnswering((now) => new Set(now).add(id));
     setProblem(null);
     try {
@@ -66,17 +71,23 @@ export function useAnswers(waiting: Accessor<readonly Asked[]>) {
   const inService = (id: string) => waiting().some((q) => q.requestId === id && q.service);
   return {
     locked,
+    sending,
     problem: (id: string) => (problem()?.id === id ? problem()?.text : undefined),
     /** Words go with a no: they are what to do instead. */
     answer: (runId: string, id: string, allow: boolean, said?: string) =>
-      send(id, async () => {
-        if (inService(id)) {
-          const about = { threadId: runId, requestId: id, answers: null };
-          return call("t3_answer", { ...about, allow, said: said ?? null });
-        }
-        await call("agent_respond", { runId, requestId: id, allow, ...(said ? { said } : {}) });
-        setAnswer(runId, id, allow ? "allowed" : "refused", said ?? null);
-      }),
+      send(
+        id,
+        async () => {
+          if (inService(id)) {
+            const about = { threadId: runId, requestId: id, answers: null };
+            return call("t3_answer", { ...about, allow, said: said ?? null });
+          }
+          await call("agent_respond", { runId, requestId: id, allow, ...(said ? { said } : {}) });
+          setAnswer(runId, id, allow ? "allowed" : "refused", said ?? null);
+        },
+        // Whoever wrote it meant this request, also when another one arrives just now.
+        said ? sending(id) : locked(id),
+      ),
     /** What was chosen, by question. */
     choose: (threadId: string, requestId: string, answers: Record<string, string | string[]>) =>
       send(requestId, () =>
@@ -234,7 +245,11 @@ export function RequestCard(props: {
                   }}
                 />
                 <div class="cv-actions">
-                  <Button kind="primary" disabled={locked() || !said().trim()} onClick={tell}>
+                  <Button
+                    kind="primary"
+                    disabled={props.answers.sending(id()) || !said().trim()}
+                    onClick={tell}
+                  >
                     Send
                   </Button>
                   <Button kind="quiet" onClick={() => setWriting(false)}>
@@ -316,7 +331,11 @@ export function RequestCard(props: {
             <Button kind="quiet" onClick={() => setWriting(false)}>
               Back
             </Button>
-            <Button kind="primary" disabled={locked() || !said().trim()} onClick={tell}>
+            <Button
+              kind="primary"
+              disabled={props.answers.sending(id()) || !said().trim()}
+              onClick={tell}
+            >
               Decline and redirect
             </Button>
           </div>

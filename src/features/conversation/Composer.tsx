@@ -292,7 +292,7 @@ function PlainComposer(props: ComposerProps) {
           ref={box}
           rows={props.compact ? 2 : 3}
           aria-label={building() ? "What should change?" : "Ask a question"}
-          placeholder={building() ? "Describe the change" : "Ask a question"}
+          placeholder={building() ? "Describe what to build or change" : "Ask a question"}
           readOnly={page.sending() || starting()}
           onInput={(e) => patchDraft({ text: e.currentTarget.value })}
           onBlur={() => setSendNext(false)}

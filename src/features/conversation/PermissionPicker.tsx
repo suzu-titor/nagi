@@ -2,6 +2,7 @@ import { createSignal, Show } from "solid-js";
 import { session } from "../../lib/app-state";
 import type { Permission } from "../../lib/contracts";
 import { Icon, Popover, Segmented } from "../../ui";
+import { newBuild } from "../t3";
 import { AFTERWARDS, asks, PERMISSIONS, permissionSays, permissionWords } from "./permission";
 import { placeNow } from "./place";
 import { activeRun, chosenProvider, draft, permission, providers, setPermission } from "./state";
@@ -13,8 +14,11 @@ const working = () => {
   const run = activeRun();
   return run?.mode === "build" ? run : undefined;
 };
+/** What a build in the new Build may do is chosen there, in its own conversation. */
+const chosenThere = () => newBuild() && session.layout !== "build" && !working();
 /** Whether there is something to choose, or a choice to leave that this assistant can't keep. */
 export const choosesPermission = () => {
+  if (chosenThere()) return false;
   const at = working()?.provider;
   const who = at ? providers()?.find((p) => p.id === at) : chosenProvider();
   // While the list is still being fetched, the name alone says enough.
