@@ -272,6 +272,9 @@ class Core {
       case "browser_focus_ui":
         this.keyboard = null;
         return null;
+      case "t3_status":
+      case "t3_ensure":
+        return { state: "ready", message: null };
       case "t3_threads":
         return [];
       case "notebook_list":

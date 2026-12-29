@@ -10,8 +10,11 @@ import { call, on as hear } from "../../lib/ipc";
 import { shell } from "../conversation/page";
 import { stepWords } from "../conversation/steps";
 import { spaceOf } from "../spaces/state";
-import { continueIn } from "./between";
+import { buildWork, isInBuild, openThread } from "../t3";
+import { continueIn, enterProject } from "./between";
+import { attempt } from "./data";
 import { lookupIn, workState } from "./lookups";
+import { goToLayout } from "./navigate";
 import { rail, useRail } from "./rail";
 import { isWorking, STATE_WORD, type ThreadState, threadState } from "./threads";
 import type { ShellActions } from "./types";
@@ -36,7 +39,7 @@ const [loose, setLoose] = createStore<{ threads: ThreadSummary[] }>({ threads: [
  * Every conversation that could be at work. Everything that shows or counts work asks here, so
  * work that is kept elsewhere only has to be added to this.
  */
-export const atWork = (): ThreadSummary[] => [...rail.threads, ...loose.threads];
+export const atWork = (): ThreadSummary[] => [...rail.threads, ...loose.threads, ...buildWork()];
 
 const TOGETHER = 80;
 /** Keeps `atWork` right for as long as something shows it. Returns the time, for "5m". */
@@ -143,6 +146,15 @@ const placeOf = (t: ThreadSummary): Origin => t.origin ?? (t.mode === "build" ? 
 
 /** Goes to a conversation where it belongs. From another project there is a way back. */
 export function goTo(t: ThreadSummary, actions: Opens): void {
+  if (isInBuild(t.id)) {
+    return void attempt("Couldn't open that conversation", async () => {
+      if (t.workspaceId) {
+        visit(t.workspaceId);
+        await enterProject(t, actions);
+      }
+      if (goToLayout("build")) await openThread(t.id);
+    });
+  }
   visit(t.workspaceId);
   const lookup = lookupIn(t.id);
   if (lookup) shell().openHandoff(lookup);
