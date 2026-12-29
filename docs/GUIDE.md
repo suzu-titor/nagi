@@ -52,7 +52,7 @@ The numbers stay on this computer and say nothing about the pages you opened. Cl
 
 ## Ask about the page
 
-Press **Ctrl+J** to open Ask Nagi, or **Ctrl+K** and choose **Ask about this page**. The line above the message shows what will be sent. Take off anything you do not want to share, then send. A numbered mark in the answer takes you back to the passage. This needs Claude Code or Grok, installed and signed in.
+Press **Ctrl+J** to open Ask Nagi, or **Ctrl+K** and choose **Ask about this page**. Just ask: when your question is about the page beside it, the page goes along. The line above the message shows what will be sent. Take off anything you do not want to share, then send. A numbered mark in the answer takes you back to the passage. This needs Claude Code or Grok, installed and signed in.
 
 The microphone in the message box, or **Ctrl+Shift+M**, turns speech into text on this PC. Nothing is sent until you send it. The first time, Nagi asks before it fetches the speech model.
 

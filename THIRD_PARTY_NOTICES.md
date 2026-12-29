@@ -487,7 +487,7 @@ packages above.
 | Name | Version | Licence | Project |
 | --- | --- | --- | --- |
 | Newsreader letterforms, redrawn as the nagi wordmark and icon |  | OFL-1.1 | <https://github.com/productiontype/Newsreader> |
-| App marks from Simple Icons (15.22.0), copied as paths; the marks belong to their owners |  | CC0-1.0 | <https://github.com/simple-icons/simple-icons> |
+| App marks from Simple Icons (15.22.0 and 16.42.0), copied as paths; the marks belong to their owners |  | CC0-1.0 | <https://github.com/simple-icons/simple-icons> |
 | Logos of AI assistants from Lobe Icons (1.107.0), copied as paths; the logos belong to their owners |  | MIT | <https://github.com/lobehub/lobe-icons> |
 | Microsoft Edge WebView2 loader, linked in by webview2-com-sys |  | BSD-3-Clause | <https://www.nuget.org/packages/Microsoft.Web.WebView2> |
 | SQLite, compiled in by libsqlite3-sys |  | Public domain | <https://sqlite.org/copyright.html> |
@@ -13113,7 +13113,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 226
 
-Used by: App marks from Simple Icons (15.22.0), copied as paths; the marks belong to their owners
+Used by: App marks from Simple Icons (15.22.0 and 16.42.0), copied as paths; the marks belong to their owners
 
 ```text
 # CC0 1.0 Universal
