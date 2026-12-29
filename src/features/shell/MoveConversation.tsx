@@ -5,7 +5,7 @@ import { AppError } from "../../lib/ipc";
 import { Button, Dialog } from "../../ui";
 import { conversation } from "../conversation/state";
 import { homeOf, INTERNET, spaces } from "../spaces/state";
-import { pickFolder } from "./data";
+import { makeProject, pickFolder } from "./data";
 import { type Move, moveTo, moving, setMoving, threadOf } from "./move";
 import { rail } from "./rail";
 import type { ShellActions } from "./types";
@@ -18,6 +18,8 @@ interface Choice {
   detail: string;
   get: () => Workspace | Promise<Workspace>;
 }
+
+const NEW_PROJECT = "__new_project__";
 
 const projects = (excludeId?: string | null): Choice[] =>
   workspaces()
@@ -33,9 +35,7 @@ const homes = (excludeId?: string | null): Choice[] =>
 
 function Choose(props: { move: Move; actions: ShellActions }) {
   const form = createUniqueId();
-  const [chosen, setChosen] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
+  let newNameInput: HTMLInputElement | undefined;
   const fromProjectId = () => {
     const id = threadOf(props.move);
     if (!id || props.move.copy) return null;
@@ -52,11 +52,40 @@ function Choose(props: { move: Move; actions: ShellActions }) {
     ...(needsFolder() ? [] : homes(fromProjectId())),
     ...projects(fromProjectId()),
   ];
+  const [chosen, setChosen] = createSignal<string | null>(
+    choices().length === 0 ? NEW_PROJECT : null,
+  );
+  const [newName, setNewName] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+  const makingNew = () => chosen() === NEW_PROJECT;
   const target = () => choices().find((p) => p.id === chosen());
+  const ready = () => (makingNew() ? newName().trim().length > 0 : !!target());
   const close = () => setMoving(null);
 
-  const go = async (to: Choice | undefined) => {
-    if (!to || busy()) return;
+  const go = async () => {
+    if (busy()) return;
+    if (makingNew()) {
+      const clean = newName().trim();
+      if (!clean) {
+        setError("Give the project a name.");
+        newNameInput?.focus();
+        return;
+      }
+      setBusy(true);
+      setError(null);
+      try {
+        const made = await makeProject(clean);
+        await moveTo(made, props.move, props.actions);
+        close();
+      } catch (e) {
+        setError(e instanceof AppError ? e.message : "That did not work. Try again.");
+        setBusy(false);
+      }
+      return;
+    }
+    const to = target();
+    if (!to) return;
     setBusy(true);
     setError(null);
     try {
@@ -103,12 +132,12 @@ function Choose(props: { move: Move; actions: ShellActions }) {
       footer={
         <>
           <Button class="pa-start" icon="folder" kind="quiet" onClick={() => void folder()}>
-            Open folder…
+            Choose a folder…
           </Button>
           <Button kind="quiet" onClick={close}>
             Cancel
           </Button>
-          <Button kind="primary" type="submit" form={form} disabled={!target() || busy()}>
+          <Button kind="primary" type="submit" form={form} disabled={!ready() || busy()}>
             {verb()}
           </Button>
         </>
@@ -119,30 +148,63 @@ function Choose(props: { move: Move; actions: ShellActions }) {
         class="pa-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void go(target());
+          void go();
         }}
       >
         <p>{said()}</p>
-        <Show when={choices().length > 0} fallback={<p>There are no other projects yet.</p>}>
-          <fieldset class="pa-rows">
-            <legend class="ui-hidden">Project</legend>
-            <For each={choices()}>
-              {(p, i) => (
-                <label class="pa-row">
-                  <input
-                    type="radio"
-                    name={`${form}-project`}
-                    autofocus={i() === 0}
-                    checked={chosen() === p.id}
-                    onChange={() => setChosen(p.id)}
-                  />
-                  <span>{p.name}</span>
-                  <small>{p.detail}</small>
-                </label>
-              )}
-            </For>
-          </fieldset>
-        </Show>
+        <fieldset class="pa-rows">
+          <legend class="ui-hidden">Project</legend>
+          <For each={choices()}>
+            {(p, i) => (
+              <label class="pa-row">
+                <input
+                  type="radio"
+                  name={`${form}-project`}
+                  autofocus={i() === 0}
+                  checked={chosen() === p.id}
+                  onChange={() => {
+                    setChosen(p.id);
+                    setError(null);
+                  }}
+                />
+                <span>{p.name}</span>
+                <small>{p.detail}</small>
+              </label>
+            )}
+          </For>
+          <label class="pa-row">
+            <input
+              type="radio"
+              name={`${form}-project`}
+              checked={makingNew()}
+              onChange={() => {
+                setChosen(NEW_PROJECT);
+                setError(null);
+                queueMicrotask(() => newNameInput?.focus());
+              }}
+            />
+            <span>New project</span>
+            <small>In Nagi's projects folder</small>
+          </label>
+          <Show when={makingNew()}>
+            <div class="pa-new-name">
+              <input
+                ref={newNameInput}
+                type="text"
+                autofocus={choices().length === 0}
+                aria-label="Name of the new project"
+                placeholder="Tide tables"
+                autocomplete="off"
+                maxLength={60}
+                value={newName()}
+                onInput={(e) => {
+                  setNewName(e.currentTarget.value);
+                  setError(null);
+                }}
+              />
+            </div>
+          </Show>
+        </fieldset>
         <Show when={error()}>
           <p class="pa-problem" role="alert">
             {error()}

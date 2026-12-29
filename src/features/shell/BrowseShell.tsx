@@ -707,7 +707,8 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         </For>
       </div>
 
-      <Show when={props.shown && !narrow() && !tabsOnly() && !showRail()}>
+      {/* A compact sidebar brings them along when it comes out, and leaves the page all the room. */}
+      <Show when={props.shown && !narrow() && !tabsOnly() && !compact() && !showRail()}>
         <div class="sh-foot" data-region="switcher">
           <ModeSwitch />
           <Player actions={props.shell.actions} onSelectTab={props.shell.selectTab} />

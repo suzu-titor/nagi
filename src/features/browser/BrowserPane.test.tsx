@@ -93,11 +93,11 @@ it("keeps the page before until the next one has drawn", async () => {
     setId("next");
     await waitFor(() => expect(said()).toContain("browser_show next"));
     await new Promise((r) => setTimeout(r, 60));
-    expect(said()).toEqual(["browser_show next"]);
+    expect(said()).toEqual(["frame_corners next", "browser_show next"]);
     setRuntime("next", page("next", true));
     await waitFor(() => expect(said()).toContain("browser_hide first"));
     expect(said()).toEqual([
-      "browser_show next",
+      ...["frame_corners next", "browser_show next"],
       ...["browser_show next", "browser_snapshot next", "frame_under next up"],
       ...["frame_under first down", "browser_keepsake first", "browser_hide first"],
     ]);

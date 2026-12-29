@@ -33,6 +33,8 @@ sentence that stands for the rest.
 
 - Build is now T3 Code, the open source workspace for coding agents, built into Nagi. Its conversations are part of your projects.
 - See what a turn changed, keep it, or undo only its files. Your conversation stays, and so do lines you changed since.
+- A page a build made keeps its address. Its tab works after a restart, remembers what you ticked, and shows an undo at once.
+- Fewer questions. A build you start from Browse changes the files of its own project by itself, and asks before it runs anything.
 - Folders without Git work too. There is nothing to set up and no first commit to make.
 - Answer from anywhere. When a build asks for something, the card in the corner lets you allow it, refuse it or say something else.
 - A build that wants to search the web asks you first, unless you gave it full access.

@@ -4,6 +4,7 @@ import type { Research, ResearchSource } from "../../lib/commands/research";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu } from "../../ui";
 import { InquiryPart } from "../handoff/HandoffCard";
+import { unclearThis } from "../handoff/plan";
 import { handoffs, lastFor } from "../handoff/state";
 import { NotebookCover } from "../notebook/library";
 import {
@@ -109,6 +110,14 @@ export function Overview(props: { research: Research }) {
     await lookInto(r()).finally(() => setLooking(false));
   };
   const build = () => void attempt("Couldn't start a build", () => turnIntoTask(meant(), paper()));
+  /** The words as the person wrote them, from the hand-off when there is one. */
+  const asked = () => (lastFor(r().id)?.text || r().question).trim();
+  const about = () => {
+    const kept = lastFor(r().id)?.detail.about;
+    if (kept) return kept;
+    const first = sources[0];
+    return first?.url ? { title: first.title, url: first.url } : null;
+  };
 
   return (
     <section class="rs-scroll" aria-label="Overview">
@@ -117,7 +126,7 @@ export function Overview(props: { research: Research }) {
           <div>
             <h1>{r().title}</h1>
             <Show
-              when={r().question}
+              when={asked()}
               fallback={
                 <button type="button" class="rs-ask" onClick={() => setEditing({ ...r() })}>
                   Write down the question
@@ -125,8 +134,11 @@ export function Overview(props: { research: Research }) {
               }
             >
               {/* A research begun from its question is named after it. Once is enough. */}
-              <Show when={r().question !== r().title}>
-                <p class="rs-question">{r().question}</p>
+              <Show when={asked() !== r().title}>
+                <p class="rs-question">{asked()}</p>
+              </Show>
+              <Show when={unclearThis(asked()) && about()}>
+                {(page) => <p class="rs-about">{page().title}</p>}
               </Show>
             </Show>
             {/* While Nagi searches and reads, InquiryPart below reports live progress. */}

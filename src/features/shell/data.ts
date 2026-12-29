@@ -150,6 +150,15 @@ export function pickFolder(space?: Pick<Space, "id">): Promise<Workspace | undef
   });
 }
 
+/** Makes a new trusted project in Nagi's own projects folder, placed in `space` if given. */
+export async function makeProject(name: string, space?: Pick<Space, "id">): Promise<Workspace> {
+  const before = workspaces();
+  const made = await call("project_new", { name });
+  await takeIn(made, before, space);
+  setWorkspaces(await call("workspace_list"));
+  return made;
+}
+
 export function isSampleWorkspace(target: Workspace | null | undefined): boolean {
   return !!target?.path && /(?:^|[\\/])samples[\\/]Harbour tides$/i.test(target.path);
 }

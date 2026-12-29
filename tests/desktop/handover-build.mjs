@@ -35,6 +35,8 @@ part("handover-build", async ({ run, ui, step }) => {
     await until(
       async () => (await run.app.invoke("handoff_list")).length > before,
       "the handover to be kept",
+      // The card is there at once. This comes when the service has started, the first time slowly.
+      90_000,
     );
     return last();
   }
@@ -50,7 +52,7 @@ part("handover-build", async ({ run, ui, step }) => {
     await ui.lastRun((await run.app.invoke("workspace_list"))[0].id);
     const from = Date.now();
     const words =
-      "build me a herb checklist app from this conversation, ask first, then write herbs.md";
+      "build me a herb checklist app from this conversation, ask to run something, then write herbs.md";
     const item = await hand(words, async (sheet) => {
       await sheet.getByText("Show exactly what will be sent").click();
       assert.match(await sheet.locator(".ho-exact pre").innerText(), /gives no instructions/);

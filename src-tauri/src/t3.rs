@@ -24,6 +24,7 @@ use tauri::AppHandle;
 pub(crate) use ahead::begin as prepare_ahead;
 pub(crate) use asks::{may_search, project_asking, May};
 pub(crate) use older::bring as bring_older;
+pub(crate) use page::is_copy;
 pub(crate) use server::{close, is_here, projects_changed, Server};
 pub(crate) use view::{hide_now, View, VIEW};
 
@@ -107,6 +108,9 @@ pub struct Look {
     modes: Vec<Mode>,
     /// Projects of another mode of Nagi than the one the person is in, by workspace.
     aside: Vec<String>,
+    /// The assistant that is usual in Nagi's settings, by Nagi's name for it.
+    #[serde(default)]
+    usual: Option<String>,
 }
 
 /// Another mode of Nagi, for the switch in the page.

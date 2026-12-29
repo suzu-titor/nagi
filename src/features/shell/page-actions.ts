@@ -22,6 +22,7 @@ import {
   samePage,
   setNotice,
 } from "../conversation";
+import { handoffs } from "../handoff/state";
 import { openPage } from "../notebook";
 import { openThread } from "../t3";
 import { continueIn, enterProject, openTalk, openTalkOf } from "./between";
@@ -31,7 +32,14 @@ import { goToBuild, goToLayout } from "./navigate";
 import { sortTabs } from "./reorder";
 import { NEW_TAB } from "./sites";
 import type { ShellActions } from "./types";
-import { focusedTabId, setFocusedSide, showNotebook, showPanel } from "./view";
+import {
+  focusedTabId,
+  openPanels,
+  setFocusedSide,
+  setPanelOpen,
+  showNotebook,
+  showPanel,
+} from "./view";
 import { isBrowsing } from "./workspaces";
 
 const urlOf = (t: Tab) => runtime[t.id]?.url ?? t.url;
@@ -137,6 +145,14 @@ export function createPageActions(shell: {
       if (session.layout !== "research") goToLayout("research");
       await openResearch(item.researchId);
       if (!item.detail.noteId) return showPanel("agent");
+      // Overview already renders the latest report page in the middle; do not repeat it beside it.
+      const shownInOverview =
+        handoffs.findLast((h) => h.researchId === item.researchId && h.detail.noteId)?.detail
+          .noteId === item.detail.noteId;
+      if (shownInOverview) {
+        if (openPanels().includes("notebook")) setPanelOpen("notebook", false);
+        return;
+      }
       openPage(session.openNotebookId, item.detail.noteId);
       showPanel("notebook");
     });

@@ -115,8 +115,8 @@ part("providers", async ({ run, ui, step }) => {
       20_000,
     );
     await codex.getByText("codex@example.invalid", { exact: false }).waitFor();
-    // Now two assistants are connected: choose Codex as usual.
-    await codex.getByRole("button", { name: "Set as usual", exact: true }).click();
+    // Now two assistants are connected: choose Codex as default.
+    await codex.getByRole("button", { name: "Set as default", exact: true }).click();
     await until(
       async () => (await run.app.invoke("settings_load")).ai?.buildProvider === "codex",
       "usual assistant saved as codex",

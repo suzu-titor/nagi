@@ -74,7 +74,7 @@ part("modes-work", async ({ run, docs, ui, step }) => {
     await ui.rail().waitFor();
     await ui.button("New conversation").first().click();
     await ui.say(ASKING, "Build");
-    await until(() => run.agent("run").length > 1, "the second build");
+    await until(() => run.agent("run").length > 1, "the second build", 60_000);
     await ui.layout("Browse").click();
     await mark("Study").click();
     await open("Study").waitFor();

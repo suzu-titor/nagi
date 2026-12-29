@@ -92,6 +92,7 @@ class Core {
   spaces: Space[] = [];
   notes: Note[] = [];
   threads: Entry[] = [];
+  extraWorkspaces: Workspace[] = [];
   /** Commands that fail, with what the core says. */
   refuse: Record<string, string> = {};
   /** What a command says, for those that need no more than that here. */
@@ -110,6 +111,7 @@ class Core {
     this.shown.clear();
     this.keyboard = null;
     this.books = [];
+    this.extraWorkspaces = [];
     this.spaces = [
       mode("internet", "Internet", "browsing", []),
       mode("study", "Study", "desk", []),
@@ -219,7 +221,14 @@ class Core {
           ai: this.ai,
         };
       case "workspace_list":
-        return [harbour, lights, browsing, desk, bench];
+        return [harbour, lights, browsing, desk, bench, ...this.extraWorkspaces];
+      case "project_new": {
+        this.made += 1;
+        const name = String(args.name ?? "New project");
+        const made = project(`made-${this.made}`, name, `C:/Nagi/${name}`);
+        this.extraWorkspaces.push(made);
+        return made;
+      }
       case "space_list":
         return this.spaces;
       case "space_open":
@@ -240,7 +249,9 @@ class Core {
       case "workspace_browsing":
         return browsing;
       case "workspace_touch":
-        return [harbour, lights, browsing, desk, bench].find((w) => w.id === args.id);
+        return [harbour, lights, browsing, desk, bench, ...this.extraWorkspaces].find(
+          (w) => w.id === args.id,
+        );
       case "session_load": {
         const first = this.tabs.find((t) => t.workspaceId === args.workspaceId);
         return { ...defaultSession(), activeTabId: first?.id ?? null };

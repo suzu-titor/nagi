@@ -18,6 +18,7 @@ import {
   whyNot,
 } from "../conversation";
 import { coverIn, NAME_IT } from "../conversation/cover-line";
+import { labeled, pageIn, wordsAbout } from "../handoff/plan";
 import { ended } from "../handoff/run";
 import { handoffOf } from "../handoff/state";
 import { freshCover } from "../notebook/library";
@@ -167,7 +168,12 @@ export async function begin(): Promise<boolean> {
     if (!whole) return true;
     clearQuestion();
     const book = await bookOf(research).catch(() => undefined);
-    const run = await send(NAME_IT);
+    const attached = fitted.map((c, i) => ({
+      ...{ kind: c.scope, id: c.id, title: c.source.title, label: `S${i + 1}` },
+      ...{ source: c.source, tabId: "", blocks: c.blocks, omitted: c.omitted },
+    }));
+    const page = labeled(attached, pageIn(attached));
+    const run = await send(page ? `${NAME_IT}\n${wordsAbout(page)}` : NAME_IT);
     if (run) void nameFrom(research, thread.id, run, text, book).catch(() => {});
     if (said) setNotice(said);
     return true;

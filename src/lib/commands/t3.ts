@@ -106,6 +106,8 @@ export interface T3Look {
   modes: { name: "browse" | "research"; waits: boolean }[];
   /** Projects of Nagi's other modes and archived ones, by workspace. They are listed last. */
   aside: string[];
+  /** Who answers a new conversation until the person chooses there. Null leaves it to Build. */
+  usual: string | null;
 }
 
 export interface T3Commands {

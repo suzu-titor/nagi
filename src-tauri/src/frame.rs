@@ -352,6 +352,25 @@ pub struct Sheet {
 struct Sheets {
     of: HashMap<String, Sheet>,
     shown: HashSet<String>,
+    turns: u64,
+    /// The newest turn whose corners were laid, by page.
+    laid: HashMap<String, u64>,
+}
+
+impl Sheets {
+    fn turn(&mut self) -> u64 {
+        self.turns += 1;
+        self.turns
+    }
+
+    /// Corners are worked out on many threads and laid on one, where an older answer can arrive
+    /// after a newer one. It is left out then.
+    fn is_newest(&mut self, id: &str, turn: u64) -> bool {
+        let last = self.laid.entry(id.to_owned()).or_default();
+        let newest = turn > *last;
+        *last = turn.max(*last);
+        newest
+    }
 }
 
 static SHEETS: LazyLock<Mutex<Sheets>> = LazyLock::new(Mutex::default);
@@ -438,10 +457,10 @@ pub fn frame_corners(app: AppHandle, id: String, sheet: Option<Sheet>) {
 /// Lays a page's corners where the page now is. Whoever moves a page calls this right after, so
 /// the two arrive together and a page that is being resized keeps its shape.
 pub(crate) fn fit_corners(app: &AppHandle, id: &str) {
-    let sheet = {
+    let (sheet, turn) = {
         let mut sheets = sheets();
         sheets.shown.insert(id.to_owned());
-        sheets.of.get(id).cloned()
+        (sheets.of.get(id).cloned(), sheets.turn())
     };
     let window = window_with(app, id);
     let places = window
@@ -461,7 +480,11 @@ pub(crate) fn fit_corners(app: &AppHandle, id: &str) {
     {
         let id = id.to_owned();
         if let Some(window) = window {
-            on_window(&window, move |hwnd| corners::set(hwnd, id, &places));
+            on_window(&window, move |hwnd| {
+                if sheets().is_newest(&id, turn) {
+                    corners::set(hwnd, id, &places);
+                }
+            });
         }
     }
     if !lock_hole().open.is_empty() {
@@ -592,8 +615,8 @@ fn cut(app: &AppHandle, id: &str) {
 pub fn frame_under(app: AppHandle, id: String, under: bool) -> bool {
     #[cfg(windows)]
     if let (Some(page), Some(window)) = (native_page(&app, &id), window_with(&app, &id)) {
-        // One that was placed under the interface has no corners yet.
-        if !under && !sheets().shown.contains(&id) {
+        // It may have been placed or moved while it was under the interface.
+        if !under {
             fit_corners(&app, &id);
         }
         // Answers once it is done, because the interface changes its own picture next.
@@ -637,13 +660,21 @@ pub fn frame_under(app: AppHandle, id: String, under: bool) -> bool {
 
 /// Takes a page's corners away with the page.
 pub(crate) fn drop_corners(app: &AppHandle, id: &str) {
-    if !sheets().shown.remove(id) {
-        return;
-    }
+    let turn = {
+        let mut sheets = sheets();
+        if !sheets.shown.remove(id) {
+            return;
+        }
+        sheets.turn()
+    };
     #[cfg(windows)]
     {
         let id = id.to_owned();
-        let _ = app.run_on_main_thread(move || corners::set(Default::default(), id, &[]));
+        let _ = app.run_on_main_thread(move || {
+            if sheets().is_newest(&id, turn) {
+                corners::set(Default::default(), id, &[]);
+            }
+        });
     }
 }
 
@@ -793,6 +824,16 @@ mod tests {
                 "{scale}"
             );
         }
+    }
+
+    #[test]
+    fn corners_that_arrive_late_are_left_out() {
+        let mut sheets = Sheets::default();
+        let (rounded, square, other) = (sheets.turn(), sheets.turn(), sheets.turn());
+        assert!(sheets.is_newest("page", square));
+        assert!(!sheets.is_newest("page", rounded));
+        assert!(sheets.is_newest("another", rounded));
+        assert!(sheets.is_newest("page", other));
     }
 
     #[test]

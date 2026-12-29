@@ -1,5 +1,5 @@
 import { createEffect, on } from "solid-js";
-import { workspaces } from "../../lib/app-state";
+import { settings, workspaces } from "../../lib/app-state";
 import type { T3Look } from "../../lib/commands/t3";
 import { call } from "../../lib/ipc";
 import { isAway } from "../../lib/windows";
@@ -74,11 +74,14 @@ function aside(): string[] {
     .map((w) => w.id);
 }
 
+/** The assistant of the settings for builds, or else the one for questions. */
+const usual = () => settings()?.ai?.buildProvider ?? settings()?.ai?.askProvider ?? null;
+
 /** Has Build wear Nagi's theme, from its first picture on and with every change. */
 export function followLook(): void {
   createEffect(
-    on([painted, modes, aside], ([, offered, others]) => {
-      const look = { ...lookNow(), modes: offered, aside: others };
+    on([painted, modes, aside, usual], ([, offered, others, first]) => {
+      const look = { ...lookNow(), modes: offered, aside: others, usual: first };
       void call("t3_look", { look }).catch(() => {});
     }),
   );

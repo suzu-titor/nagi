@@ -1,4 +1,11 @@
-export { addProject, archiveProject, changeItems, moveItem, moveToMode } from "./manage";
+export {
+  addProject,
+  archiveProject,
+  changeItems,
+  dismissArchivedProject,
+  moveItem,
+  moveToMode,
+} from "./manage";
 export { SpaceDialogs } from "./SpaceDialogs";
 export { SpaceMark, SpaceTiles } from "./SpaceTiles";
 export {

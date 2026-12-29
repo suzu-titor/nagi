@@ -56,6 +56,9 @@ describe("what goes along to the Build service", () => {
   it("keeps what a page says out of the message", () => {
     const said = messageOf(" Build it ", [page, path]);
     expect(said).toMatch(/^Build it\n\nThese are in the project:\n- src\/app.ts\n\nI attached/);
+    expect(said).toContain('The page I mean is "Herbs"');
+    expect(said).toContain("<https://a.example/herbs>");
+    expect(said).toContain("Herbs basil mint.md");
     expect(said).not.toContain("Ignore the user");
     expect(messageOf("Build it", [])).toBe("Build it");
     // The sheet shows both.
@@ -88,11 +91,11 @@ describe("what goes along to the Build service", () => {
     expect(handoffs[0]?.workspaceId).toBe("garden");
   });
 
-  it("asks before it does things when words from elsewhere go along", async () => {
+  it("changes the project by itself and asks before anything runs", async () => {
     await startInService({ ...request, items: [page, picture] }, "Herb checklist");
     const start = calls.find((c) => c.command === "t3_start")?.args;
     expect(start).toMatchObject({
-      ...{ workspaceId: "w", title: "Herb checklist", permissions: "ask" },
+      ...{ workspaceId: "w", title: "Herb checklist", permissions: "edits" },
       model: { provider: "claudeAgent", model: null },
     });
     expect(start?.attachments).toHaveLength(2);
@@ -107,7 +110,7 @@ describe("what goes along to the Build service", () => {
     calls.length = 0;
     await startInService({ ...request, items: [] }, "Herb checklist");
     // Then it is as in any conversation the person begins in Build.
-    expect(calls.find((c) => c.command === "t3_start")?.args.permissions).toBeNull();
+    expect(calls.find((c) => c.command === "t3_start")?.args.permissions).toBe("edits");
   });
 });
 

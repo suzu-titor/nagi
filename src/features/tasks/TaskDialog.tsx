@@ -242,7 +242,7 @@ function Form(props: { plan: TaskPlan }) {
             label="Permission"
             value={plan().permission ?? ""}
             options={[
-              { value: "", label: `As usual: ${permissionWords(usualMay())?.label}` },
+              { value: "", label: `Default: ${permissionWords(usualMay())?.label}` },
               ...PERMISSIONS,
             ]}
             set={(permission) => patch({ permission: permission || null })}
@@ -258,10 +258,7 @@ function Form(props: { plan: TaskPlan }) {
         <Pick<Kind | "">
           label="Works in"
           value={plan().place?.kind ?? ""}
-          options={[
-            { value: "", label: `As usual: ${placeWords(usualPlace())?.label}` },
-            ...PLACES,
-          ]}
+          options={[{ value: "", label: `Default: ${placeWords(usualPlace())?.label}` }, ...PLACES]}
           set={(kind) =>
             patch({
               place: !kind

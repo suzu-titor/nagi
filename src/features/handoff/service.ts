@@ -9,9 +9,11 @@ import type { ContextAttachment } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { exactText } from "../conversation/exact";
+import { isSource } from "../conversation/turn";
 import { isUpload } from "../conversation/uploads";
 import { listThreads, newBuild, startThread } from "../t3";
 import type { Request, Starting } from "./build";
+import { pageIn, unclearThis } from "./plan";
 import { handoffs, save, setHandoffs, update } from "./state";
 
 /** Above the words of each file. An agent reads the file by itself, away from the message. */
@@ -77,6 +79,17 @@ export function messageOf(text: string, items: ContextAttachment[]): string {
       "I attached what this refers to. Work out from it what to build. If it leaves open what I want, ask me instead of guessing.",
     );
   }
+  // With several pages, only words such as "this article" mean the first of them.
+  const pages = new Set(items.filter(isSource).map((item) => item.source.url));
+  const page = pages.size === 1 || unclearThis(text) ? pageIn(items) : null;
+  if (page) {
+    const kept = items.filter((item) => item.kind !== "path" && !isUpload(item));
+    const at = kept.findIndex((item) => isSource(item) && item.source.url === page.url);
+    const file = at >= 0 ? filesOf(items)[at] : undefined;
+    parts.push(
+      `The page I mean is ${JSON.stringify(page.title)} <${page.url}>.${file ? ` Its text is in ${file.name}.` : ""}`,
+    );
+  }
   return parts.join("\n\n");
 }
 
@@ -113,8 +126,9 @@ export async function startInService(r: Starting, title: string): Promise<string
       ...{ workspaceId, title, message: messageOf(r.text, r.items) },
       attachments: [...filesOf(r.items), ...(await uploadsOf(r.items))],
       model: agentOf(r.who),
-      // Words from the web go along, so nothing runs before the person has seen it.
-      permissions: r.items.length > 0 ? "ask" : undefined,
+      // The files of its project it may change, since every change can be undone there. Words from
+      // the web may go along, so nothing runs before the person has seen it.
+      permissions: "edits",
       send: true,
     });
     setHandoffs((h) => h.id === id, "detail", "serviceId", threadId);
