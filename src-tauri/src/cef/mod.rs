@@ -223,6 +223,7 @@ pub unsafe extern "C" fn RunWinMain(
     };
     if !helper {
         once::end_at_once_on_exit();
+        once::let_nothing_starve();
     }
     with_windows_bootstrap(sandbox, || {
         if helper {

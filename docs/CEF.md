@@ -33,13 +33,17 @@ Everything else is meant to be the same, and the desktop tests of `tests/desktop
   same name and calls `RunWinMain`. A normal Rust program cannot create that sandbox. Nagi ignores
   Chromium's switches on its command line, and every process of it ends at once when something asks
   for `--no-sandbox`.
-- The interface and web pages have separate profiles inside one browser. Pages have no Tauri
+- The interface, web pages and Build have separate profiles inside one browser. Pages have no Tauri
   capability, and the core refuses every command that does not come from the interface.
 - Freezing, pictures, page scripts and reading a selection use Chromium's DevTools messages inside
   the program. No debugging port is open. Reading a selection runs in an isolated world, beside the
   page's own scripts.
 - Nagi shuts Chromium down before its process ends or starts the next Nagi, because Chromium holds
-  on to the folder of its profiles until then.
+  on to the folder of its profiles until then. The windows are gone at once and the cookies are written
+  down; Chromium then has five seconds, after which the process is ended. A Nagi that is opened meanwhile
+  waits for it.
+- Chromium looks through other programs' shell extensions on threads that Windows lets read last. On a busy
+  disk such a read kept a closed Nagi alive for minutes, so `cef/once.rs` gives these threads the usual turn.
 - Windows that Chromium wants to open by itself are never shown. When one was meant for a web
   address, it opens as a tab. An extension's own page, such as its welcome page, is dropped.
 
@@ -73,7 +77,24 @@ without Nagi. Here a fix reaches people only when
 4. a new Nagi Chromium is published and installed.
 
 Chromium publishes security fixes about every week, often for faults that are already being used
-against people. Whoever publishes this edition has to be ready to do those steps each time, within
+against people. How long a fix takes today, seen on 29 December 2026: Chrome published 156.0.8078.149 on
+8 December and CEF had it on the 14th. Chrome's 156.0.8078.157 of 15 December and .159 of the 17th were
+not in any CEF two weeks later, so nobody could have shipped them without patching CEF's branch
+themselves. Then come our own build, a night on a strong computer, and the tests, a few hours.
+
+`node src-cef/behind.mjs` says where we stand. It asks Chrome's and CEF's public lists, ends with 1 when
+a fix is missing, and names the CEF to take. Whoever keeps this edition runs it daily, for example as a
+scheduled task, since nothing else tells them. When it says so:
+
+1. put the CEF it names into `src-cef/versions.mjs`, and build it with the arguments below;
+2. check the line for Manifest V2, run `sdk.mjs`, `setup.mjs` and `build.mjs`;
+3. run the desktop tests, `chromium.mjs` and `engine-parts.mjs` first;
+4. package, sign with the update key and publish. `latest-chromium.json` then offers it to everybody.
+
+Chrome mends a branch for only a few weeks, or months on its extended channel, so about every eight weeks
+the step is to a new branch, where the Rust binding and our patch have to follow. That takes days.
+
+Whoever publishes this edition has to be ready to do those steps each time, within
 days. Without that, WebView2 is the safer choice, and the edition should say so where it is offered.
 
 ## Video, and the question of a licence
@@ -89,12 +110,35 @@ symbol_level=0 use_thin_lto=false chrome_pgo_phase=0
 It takes about 200 GB, Visual Studio 2022 with C++ ATL and MFC, and many hours. `chrome_pgo_phase=0`
 leaves out an optimisation that Chrome itself is built with, so scripts run somewhat slower.
 
-**Not settled:** both formats are covered by patents. Building it for oneself is one thing. Whether
-giving such a build to others needs a licence, and from whom, has to be answered before this edition
-is published. With WebView2 the question does not come up, because Windows brings the decoders.
+**Not settled, and Nagi's owner has to decide it:** both formats are covered by patents, and whoever gives
+decoders to others is the one who needs the licence, also when the program is free. What is known, from
+public pages read on 29 December 2026 (this is no legal advice, and only the agreements themselves count):
 
-Protected video (Widevine, PlayReady) does not play. It needs a signed module that its makers give
-only to browsers they have an agreement with, and Nagi does not try to get around that.
+- **H.264**: licensed by Via LA. Its list asks nothing for the first 100,000 units a year, then $0.20 each
+  up to 5 million and $0.10 beyond. The free part still takes a signed agreement and a yearly report.
+  <https://www.via-la.com/licensing-2/avc-h-264/avc-h-264-license-fees>
+- **AAC**: licensed by Via LA as well, for each encoder or decoder. Its list begins at $0.98 a unit, with a
+  price for software on PCs that has to be asked for. No free part was found.
+  <https://www.via-la.com/licensing-2/aac/>
+- The ways out: sign both, or publish a build without them, in which many videos do not play.
+
+With WebView2 the question does not come up, because Microsoft brings the decoders.
+
+## Protected video
+
+Netflix, Spotify, Disney+ and the like do not play here. They need Widevine, which Google gives only to
+those it has an agreement with, and the big services also ask that the program itself is signed for it
+(VMP). Nagi has neither. Copying the module out of Chrome, or claiming to be Chrome, would break the
+licence and is not done. A page that asks for it is told truthfully that it is not there.
+
+What is legitimately possible, in this order:
+
+1. Use Nagi with WebView2 for such sites. It plays them, as Windows brings the licensed module.
+2. Ask Google for the agreement (<https://developers.google.com/widevine>), and for signing. Small browsers
+   have waited long and been turned down.
+3. Show such a site with WebView2 inside this edition. `engine.rs` is the place for it: a second host beside
+   CEF's, chosen for each site by the person, with a mark that says which engine draws. Sign-ins are not
+   shared between the two, and Mist, keys and downloads have to be connected again. Not built.
 
 ## Manifest V2
 

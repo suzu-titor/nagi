@@ -12,7 +12,7 @@ use std::{
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::{
-    Foundation::{CloseHandle, HWND, LPARAM, WPARAM},
+    Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WPARAM},
     System::{
         DataExchange::COPYDATASTRUCT,
         Threading::{
@@ -81,6 +81,58 @@ pub(crate) fn no_longer_than_this() {
     std::thread::spawn(|| {
         std::thread::sleep(PUT_AWAY);
         end()
+    });
+}
+
+/// Chromium does its lesser work, such as looking through the shell extensions of other programs, on
+/// threads whose reading and writing Windows puts behind everybody else's. While something keeps the
+/// disk busy that is never their turn, and neither Chromium's end nor that of the process gets past a
+/// read that has begun: Nagi was seen to stay for minutes. So they read as any other thread does.
+pub(super) fn let_nothing_starve() {
+    const IO_PRIORITY: i32 = 22;
+    const NORMAL: u32 = 2;
+    const ACCESS: u32 = 0x0020 | 0x0040; // to set, and to ask
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn NtGetNextThread(
+            process: HANDLE,
+            after: HANDLE,
+            access: u32,
+            attributes: u32,
+            flags: u32,
+            next: *mut HANDLE,
+        ) -> i32;
+        fn NtQueryInformationThread(
+            thread: HANDLE,
+            what: i32,
+            value: *mut u32,
+            size: u32,
+            needed: *mut u32,
+        ) -> i32;
+        fn NtSetInformationThread(thread: HANDLE, what: i32, value: *const u32, size: u32) -> i32;
+    }
+    std::thread::spawn(|| loop {
+        let mut at = HANDLE::default();
+        loop {
+            let mut next = HANDLE::default();
+            unsafe {
+                let found = NtGetNextThread(GetCurrentProcess(), at, ACCESS, 0, 0, &mut next) >= 0;
+                if !at.is_invalid() {
+                    let _ = CloseHandle(at);
+                }
+                if !found {
+                    break;
+                }
+                let mut now = NORMAL;
+                let _ =
+                    NtQueryInformationThread(next, IO_PRIORITY, &mut now, 4, std::ptr::null_mut());
+                if now < NORMAL {
+                    let _ = NtSetInformationThread(next, IO_PRIORITY, &NORMAL, 4);
+                }
+            }
+            at = next;
+        }
+        std::thread::sleep(Duration::from_millis(500));
     });
 }
 

@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -46,6 +47,11 @@ for (const name of PARTS) copyFileSync(join(cef, name), join(files, name));
 for (const [from, to] of Object.entries(NOTICES)) copyFileSync(join(cef, from), join(files, to));
 // Chromium speaks the language of Windows in its own dialogs.
 cpSync(join(cef, "locales"), join(files, "locales"), { recursive: true });
+// Build's service, which vendor/t3code/build.mjs makes. Without it Nagi has its earlier Build.
+const service = process.env.NAGI_BUILD_DIR ?? join(here, "../src-tauri/t3code");
+if (existsSync(join(service, "node.exe"))) {
+  cpSync(service, join(files, "t3code"), { recursive: true });
+} else console.log("This package comes without the service of Build.");
 // CEF's program loads the library that has its own name, and that is what puts Chromium's
 // sandbox around the pages.
 copyFileSync(join(release, "nagi.dll"), join(files, `${NAME}.dll`));
