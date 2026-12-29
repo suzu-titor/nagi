@@ -34,6 +34,9 @@ Everything else is meant to be the same, and the desktop tests of `tests/desktop
   same name and calls `RunWinMain`. A normal Rust program cannot create that sandbox. Nagi ignores
   Chromium's switches on its command line, and every process of it ends at once when something asks
   for `--no-sandbox`.
+- The bootstrap also moves every start into the program's own folder. What a second copy of Nagi has to
+  know about the folder it was started from must come another way: the tool server of Research goes by the
+  conversation that asks. A relative path given to `nagi.exe` on a command line is not found.
 - The interface, web pages and Build have separate profiles inside one browser. Pages have no Tauri
   capability, and the core refuses every command that does not come from the interface.
 - Freezing, pictures, page scripts and reading a selection use Chromium's DevTools messages inside
