@@ -272,9 +272,14 @@ part(
       await press("Start building", named("Start building", sheet), () =>
         shows(page().getByRole("region", { name: /^Build: / })),
       );
-      const item = (await run.app.invoke("handoff_list")).at(-1);
-      buildId = item.detail.serviceId;
+      // The person walks off while the build is still being started.
       await press("Study", mark("Study"), () => shows(openMode("Study")));
+      const item = await until(
+        async () => (await run.app.invoke("handoff_list")).find((h) => h.detail.serviceId),
+        "the conversation in Build",
+        90_000,
+      );
+      buildId = item.detail.serviceId;
       await b.thread(buildId, (one) => one.state === "permission", 90_000);
       const card = page().getByRole("dialog", { name: "A build needs you" });
       const pill = page().getByRole("button", { name: /^In the background: / });
