@@ -158,6 +158,7 @@ fn shut(app: &AppHandle) {
     app.state::<preview::Previews>().stop_all();
     app.state::<terminal::Terminals>().close_all();
     t3::close(app);
+    app.state::<agent::setup::ProviderSetups>().close_all();
 }
 
 /// Called by the interface once everything is saved.
@@ -219,6 +220,7 @@ pub fn run() {
         .manage(apps::SideApps::default())
         .manage(terminal::Terminals::default())
         .manage(preview::Previews::default())
+        .manage(agent::setup::ProviderSetups::default())
         .invoke_handler(guarded(tauri::generate_handler![
             app_ready,
             users::user_change,
@@ -371,6 +373,11 @@ pub fn run() {
             agent::thread_delete,
             agent::thread_move,
             agent::agent_providers,
+            agent::setup::provider_setup_start,
+            agent::setup::provider_setup_write,
+            agent::setup::provider_setup_resize,
+            agent::setup::provider_setup_cancel,
+            agent::setup::provider_open_url,
             agent::run_rules,
             agent::run_prompt,
             agent::ask_start,

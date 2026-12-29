@@ -6,8 +6,7 @@ import { join } from "node:path";
 import { until } from "./app.mjs";
 import { part } from "./part.mjs";
 
-const made =
-  process.env.NAGI_BUILD_DIR ?? join(import.meta.dirname, "../../src-tauri/t3code");
+const made = process.env.NAGI_BUILD_DIR ?? join(import.meta.dirname, "../../src-tauri/t3code");
 if (!existsSync(join(made, "node.exe"))) {
   console.log("Skipped: the Build service has not been made here.");
   process.exit(0);

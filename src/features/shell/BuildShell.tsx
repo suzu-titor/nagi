@@ -398,7 +398,13 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
         <BrowserTool shell={props.shell} panes={props.panes} />
       </Show>
       <Show when={tool === "preview"}>
-        <Guarded what="the preview" pane={props.panes.preview} onTrust={props.shell.askTrust} />
+        <Guarded
+          what="the preview"
+          pane={props.panes.preview}
+          onTrust={props.shell.askTrust}
+          onOpenFolder={() => void props.shell.openFolder()}
+          onOpenSample={() => void props.shell.openSample()}
+        />
       </Show>
       <Show when={tool === "files" || tool === "editor"}>
         <CodeTool
@@ -409,10 +415,22 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
         />
       </Show>
       <Show when={tool === "changes"}>
-        <Guarded what="Changes" pane={props.panes.changes} onTrust={props.shell.askTrust} />
+        <Guarded
+          what="Changes"
+          pane={props.panes.changes}
+          onTrust={props.shell.askTrust}
+          onOpenFolder={() => void props.shell.openFolder()}
+          onOpenSample={() => void props.shell.openSample()}
+        />
       </Show>
       <Show when={tool === "terminal"}>
-        <Guarded what="the terminal" pane={props.panes.terminal} onTrust={props.shell.askTrust} />
+        <Guarded
+          what="the terminal"
+          pane={props.panes.terminal}
+          onTrust={props.shell.askTrust}
+          onOpenFolder={() => void props.shell.openFolder()}
+          onOpenSample={() => void props.shell.openSample()}
+        />
       </Show>
     </div>
   );
@@ -537,6 +555,8 @@ export function BuildShell(props: { shell: ShellController; panes: ShellPanes; s
                     what="the terminal"
                     pane={props.panes.terminal}
                     onTrust={props.shell.askTrust}
+                    onOpenFolder={() => void props.shell.openFolder()}
+                    onOpenSample={() => void props.shell.openSample()}
                   />
                 </section>
               </Keep>

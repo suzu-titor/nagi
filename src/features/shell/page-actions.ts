@@ -51,6 +51,7 @@ export function createPageActions(shell: {
   /** Asks whether a project may run things. */
   trust: (project: Workspace) => void;
   openFolder: () => void;
+  openSample: () => void;
 }) {
   const [choosing, setChoosing] = createSignal(false);
 
@@ -147,6 +148,7 @@ export function createPageActions(shell: {
     openProject: (project) =>
       attempt(`Couldn't open ${project.name}`, () => shell.actions().openWorkspace(project)),
     openFolder: shell.openFolder,
+    openSample: shell.openSample,
     others,
     chooseTabs: () => setChoosing(true),
     continueInBuild: buildFromAnswer,

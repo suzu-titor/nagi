@@ -440,37 +440,45 @@ struct ThreadThere {
 }
 
 fn request(live: &Live, path: &str, body: Option<&Value>, limit: Duration) -> Result<Value> {
-    let url = format!("{}{path}", live.origin());
-    tauri::async_runtime::block_on(async {
-        let client = reqwest::Client::builder()
-            // A proxy has no business with this PC's own address, nor with the secret.
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(limit)
-            .build()
-            .map_err(|_| silent())?;
-        let asked = match body {
-            None => client.get(url),
-            Some(body) => client
-                .post(url)
-                .header("content-type", "application/json")
-                .body(body.to_string()),
-        };
-        let answer = asked
-            .header("x-nagi-secret", &live.secret)
-            .send()
-            .await
-            .map_err(|_| silent())?;
-        let fine = answer.status().is_success();
-        let refused = answer.status().as_u16() == 422;
-        let text = answer.text().await.map_err(|_| silent())?;
-        let value: Value = serde_json::from_str(&text).map_err(|_| silent())?;
-        match value["error"].as_str() {
-            _ if fine => Ok(value),
-            Some(why) if refused => Err(AppError::Unavailable(why.chars().take(400).collect())),
-            _ => Err(silent()),
-        }
+    // Commands run on threads of the runtime, where nothing may wait for it.
+    std::thread::scope(|threads| {
+        threads
+            .spawn(|| tauri::async_runtime::block_on(ask(live, path, body, limit)))
+            .join()
+            .unwrap_or_else(|_| Err(silent()))
     })
+}
+
+async fn ask(live: &Live, path: &str, body: Option<&Value>, limit: Duration) -> Result<Value> {
+    let url = format!("{}{path}", live.origin());
+    let client = reqwest::Client::builder()
+        // A proxy has no business with this PC's own address, nor with the secret.
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(limit)
+        .build()
+        .map_err(|_| silent())?;
+    let asked = match body {
+        None => client.get(url),
+        Some(body) => client
+            .post(url)
+            .header("content-type", "application/json")
+            .body(body.to_string()),
+    };
+    let answer = asked
+        .header("x-nagi-secret", &live.secret)
+        .send()
+        .await
+        .map_err(|_| silent())?;
+    let fine = answer.status().is_success();
+    let refused = answer.status().as_u16() == 422;
+    let text = answer.text().await.map_err(|_| silent())?;
+    let value: Value = serde_json::from_str(&text).map_err(|_| silent())?;
+    match value["error"].as_str() {
+        _ if fine => Ok(value),
+        Some(why) if refused => Err(AppError::Unavailable(why.chars().take(400).collect())),
+        _ => Err(silent()),
+    }
 }
 
 fn get_state(live: &Live, knows: Option<&str>, limit: Duration) -> Result<Answer> {

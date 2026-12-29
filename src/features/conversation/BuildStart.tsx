@@ -1,6 +1,6 @@
 import { Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
-import { openMenu } from "../../ui";
+import { Button, openMenu } from "../../ui";
 import { projects } from "./handing";
 import { shell } from "./page";
 import { draft, focusComposer, newThread, patchDraft } from "./state";
@@ -32,6 +32,7 @@ export function BuildStart() {
       })),
       ...(projects().length ? ["separator" as const] : []),
       { label: "Open a folder…", icon: "folderPlus", onSelect: () => shell().openFolder() },
+      { label: "Try a sample project", icon: "research", onSelect: () => shell().openSample() },
     ]);
   const button = (name: string) => (
     <button type="button" aria-haspopup="menu" title="Choose another project" onClick={choose}>
@@ -39,10 +40,22 @@ export function BuildStart() {
     </button>
   );
   return (
-    <h2 class="bc-start">
-      <Show when={here()} fallback={<>Build in {button("a project of yours")}</>}>
-        {(p) => <>What should we build in {button(p().name)}?</>}
+    <div class="bc-start-wrap">
+      <h2 class="bc-start">
+        <Show when={here()} fallback={<>Build in {button("a project of yours")}</>}>
+          {(p) => <>What should we build in {button(p().name)}?</>}
+        </Show>
+      </h2>
+      <Show when={!here()}>
+        <div class="bc-start-actions">
+          <Button icon="folderPlus" onClick={() => shell().openFolder()}>
+            Open a folder
+          </Button>
+          <Button kind="quiet" icon="research" onClick={() => shell().openSample()}>
+            Try a sample project
+          </Button>
+        </div>
       </Show>
-    </h2>
+    </div>
   );
 }

@@ -42,7 +42,13 @@ export function useSize(get: () => HTMLElement) {
 }
 
 /** Shown in place of a tool that could run project code before it is trusted. */
-export function Guarded(props: { what: string; pane: Component; onTrust: () => void }) {
+export function Guarded(props: {
+  what: string;
+  pane: Component;
+  onTrust: () => void;
+  onOpenFolder?: () => void;
+  onOpenSample?: () => void;
+}) {
   return (
     <Show
       when={workspace()?.trusted}
@@ -51,7 +57,27 @@ export function Guarded(props: { what: string; pane: Component; onTrust: () => v
           <Show
             when={workspace()?.path}
             fallback={
-              <p>There is no project folder here, so {props.what} has nothing to work with.</p>
+              <>
+                <p>There is no project folder here, so {props.what} has nothing to work with.</p>
+                <Show when={props.onOpenFolder || props.onOpenSample}>
+                  <div class="sh-gate-actions">
+                    <Show when={props.onOpenFolder}>
+                      {(openFolder) => (
+                        <Button icon="folder" onClick={() => openFolder()()}>
+                          Open a folder
+                        </Button>
+                      )}
+                    </Show>
+                    <Show when={props.onOpenSample}>
+                      {(openSample) => (
+                        <Button kind="quiet" icon="research" onClick={() => openSample()()}>
+                          Try a sample project
+                        </Button>
+                      )}
+                    </Show>
+                  </div>
+                </Show>
+              </>
             }
           >
             <p>{`Trust this project to use ${props.what}. It can run code from the project's folder.`}</p>
