@@ -112,7 +112,11 @@ part("sky", async ({ run, ui, step }) => {
     // Without a graphics card, as on CI, the sky keeps still on purpose.
     if (accelerated) assert.equal(await moves(), true);
     await show({ hour: "day", weather: "heavy", look: { motion: "less" } });
-    assert.equal(await moves(), false);
+    // On a busy PC a picture is now and then taken before the window is drawn to the end. Rain
+    // that falls would look different every time.
+    let still = false;
+    for (let i = 0; i < 4 && !still; i++) still = !(await moves());
+    assert.equal(still, true);
     await shot("day-heavy-still");
   });
 

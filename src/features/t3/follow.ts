@@ -63,12 +63,21 @@ export function useBuild(options: Options): void {
   followLook();
   openPagesWith((asked) => showPageOf(asked, options));
   onCleanup(() => openPagesWith(null));
+  /** Loads the pages of this address again if their files are not what they show. */
+  const freshen = (url: string) =>
+    void call("preview_changed", { url }).then(
+      (changed) => changed && options.refreshPages(new URL(url).origin),
+      () => {},
+    );
   createEffect(
     on(listThreads, (now, before) => {
-      const worked = new Set(before?.filter((one) => one.state === "working").map((one) => one.id));
-      for (const { id, state } of now) {
-        const origin = state !== "working" && worked.has(id) && opened.get(id);
-        if (origin) options.refreshPages(origin);
+      const was = new Map(before?.map((one) => [one.id, one]));
+      for (const { id, state, updatedAt } of now) {
+        const origin = opened.get(id);
+        const then = was.get(id);
+        // A quick turn has ended before anyone saw it work, so its time says it too.
+        const moved = then?.state !== state || then.updatedAt !== updatedAt;
+        if (origin && state !== "working" && moved) freshen(origin);
       }
     }),
   );
@@ -76,11 +85,7 @@ export function useBuild(options: Options): void {
   createEffect(
     on([() => session.layout, () => session.activeTabId], ([layout, id]) => {
       const url = tabs.find((tab) => tab.id === id)?.url;
-      if (layout !== "browse" || !url?.startsWith("http://127.0.0.1:")) return;
-      void call("preview_changed", { url }).then(
-        (changed) => changed && options.refreshPages(new URL(url).origin),
-        () => {},
-      );
+      if (layout === "browse" && url?.startsWith("http://127.0.0.1:")) freshen(url);
     }),
   );
   // Someone who went there without the button has no use for it any more.
