@@ -18,6 +18,7 @@ sentence that stands for the rest.
 ### 🛠️ More for Build
 
 - Builds on a schedule. Say what should be done and when, and Nagi does it while it is open.
+- Each assistant wears its real logo. Claude, OpenAI, Grok, Gemini and Kimi are told apart at a glance.
 - Usage at a glance. See how much of each plan is used and when it starts anew.
 - Tools for your builds. Give them servers of your own, and type $ for skills.
 - Groups for conversations, and Ctrl with 1 to 9 to jump to one.

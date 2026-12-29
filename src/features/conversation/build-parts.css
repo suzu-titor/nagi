@@ -109,10 +109,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bc-row .cv-mark {
-  flex: none;
-  color: var(--ink-3);
-}
 .bc-row > .ui-icon-button {
   width: 28px;
   height: 28px;

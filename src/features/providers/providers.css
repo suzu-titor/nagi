@@ -48,7 +48,10 @@
   margin-top: 1px;
   border-radius: var(--radius-s);
   background: var(--field);
-  color: var(--ink-2);
+}
+.pr-mark .cv-mark {
+  width: 18px;
+  height: 18px;
 }
 
 .pr-info {

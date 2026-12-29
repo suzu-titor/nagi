@@ -524,15 +524,13 @@ button.bw-title:hover {
   align-items: center;
   gap: 4px;
 }
+/* A company's logo keeps its colours. One that is a single colour is drawn in the ink of text. */
 .cv-mark {
   flex: none;
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  width: 14px;
+  height: 14px;
+  color: var(--ink);
+  fill: currentcolor;
 }
 
 /* The state, as a sign: a dot needs the person, an arc works, a ring is news */
