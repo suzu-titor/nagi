@@ -136,7 +136,7 @@ export function HomeSide() {
               onClick={openNotebookSwitcher}
             >
               <MiniCover notebook={book()} width={16} />
-              <span>{nameOf(book())}</span>
+              <span class="rs-switcher-title">{nameOf(book())}</span>
               <Icon name="down" size={12} />
             </button>
           </div>

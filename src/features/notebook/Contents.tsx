@@ -32,6 +32,7 @@ export function Contents(props: {
   book: Notebook;
   current: string | null;
   backLabel?: string;
+  hideBack?: boolean;
   onOpen: (id: string) => void;
   onNew: (from: PageCard | null) => void;
   onBack: () => void;
@@ -148,10 +149,12 @@ export function Contents(props: {
   const choice = () => templatesIn(props.book.id).length > 0;
   return (
     <nav ref={nav} class="nb-contents" aria-label="Pages">
-      <button type="button" class="nb-back" onClick={() => props.onBack()}>
-        <Icon name="back" />
-        {props.backLabel ?? "Notebooks"}
-      </button>
+      <Show when={!props.hideBack}>
+        <button type="button" class="nb-back" onClick={() => props.onBack()}>
+          <Icon name="back" />
+          {props.backLabel ?? "Notebooks"}
+        </button>
+      </Show>
       <MiniCover notebook={props.book} width={56} />
       <h2>{nameOf(props.book)}</h2>
       <button

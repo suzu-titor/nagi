@@ -159,6 +159,7 @@ export function PageView(props: PageViewProps) {
         book={props.book}
         current={props.noteId}
         backLabel={inResearch() && props.full ? "Bag" : "Notebooks"}
+        hideBack={inResearch() && props.full}
         onOpen={open}
         onNew={add}
         onBack={back}

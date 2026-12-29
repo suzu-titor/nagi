@@ -42,9 +42,9 @@
   justify-content: space-between;
   gap: 10px 16px;
 }
-.bag-search {
+.bag-bar .bag-search {
   flex: 1 1 240px;
-  max-width: 420px;
+  max-width: 380px;
 }
 .bag-search .ui-icon-button {
   width: 22px;
@@ -137,12 +137,13 @@
 .bag-books {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
-  gap: 32px 28px;
-  align-items: end;
+  gap: 28px 26px;
+  align-items: start;
 }
 .bag-books-pinned {
-  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
-  gap: 32px 32px;
+  grid-template-columns: repeat(auto-fill, minmax(332px, 1fr));
+  gap: 18px 28px;
+  align-items: start;
 }
 
 .bag-item {
@@ -171,12 +172,22 @@
   border-radius: var(--radius-s);
   outline-offset: 8px;
 }
+.bag-item[data-featured] .bag-book {
+  grid-template-columns: 184px minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+}
 .bag-art {
-  display: block;
+  display: flex;
+  align-items: flex-end;
   width: 100%;
+  aspect-ratio: 100 / 82;
   transition: transform var(--t-tab) var(--ease);
 }
-.bag-item:not([data-featured]) .bag-art > .book {
+.bag-art > .out {
+  width: 100%;
+}
+.bag-art > .book {
   width: 64%;
 }
 .bag-book:hover .bag-art,
@@ -195,6 +206,9 @@
   gap: 3px;
   min-width: 0;
   padding-right: 26px;
+}
+.bag-item[data-featured] .bag-meta {
+  gap: 5px;
 }
 .bag-title {
   display: flex;
@@ -223,6 +237,14 @@
   font-size: var(--text-s);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.bag-item[data-featured] .bag-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  line-height: 1.4;
 }
 .bag-counts {
   color: var(--ink-3);
@@ -510,8 +532,12 @@
 .rs-switcher:hover {
   background: var(--hover);
 }
-.rs-switcher > span {
+.rs-switcher .nb-mini {
+  flex: none;
+}
+.rs-switcher-title {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -542,10 +568,13 @@
   .bag-well {
     padding: 20px 18px 24px;
   }
-  .bag-books,
-  .bag-books-pinned {
-    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  .bag-books {
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
     gap: 24px 18px;
+  }
+  .bag-books-pinned {
+    grid-template-columns: 1fr;
+    gap: 16px;
   }
   .bag-invite {
     flex-direction: column;
@@ -569,7 +598,7 @@
   }
 }
 
-@container research (max-width: 440px) {
+@container research (max-width: 480px) {
   .bag {
     padding: 16px 14px 48px;
     gap: 14px;
@@ -583,10 +612,29 @@
   }
   .bag-books,
   .bag-books-pinned {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px 14px;
+    grid-template-columns: 1fr;
+    gap: 16px;
   }
-  .bag-search {
+  .bag-book,
+  .bag-item[data-featured] .bag-book {
+    grid-template-columns: 144px minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+  }
+  .bag-art .book-title {
+    font-size: 11px;
+    line-height: 1.15;
+    overflow-wrap: normal;
+  }
+  .bag-item .bag-excerpt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    line-height: 1.38;
+  }
+  .bag-bar .bag-search {
     max-width: none;
   }
   .bag-hit {

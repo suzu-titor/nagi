@@ -52,7 +52,7 @@ export function ResearchSide() {
                     onClick={openNotebookSwitcher}
                   >
                     <MiniCover notebook={b()} width={16} />
-                    <span>{nameOf(b())}</span>
+                    <span class="rs-switcher-title">{nameOf(b())}</span>
                     <Icon name="down" size={12} />
                   </button>
                   <IconButton
