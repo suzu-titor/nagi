@@ -394,6 +394,7 @@ pub fn run() {
             agent::rail::project_set_icon,
             agent::rail::project_set_settings,
             agent::rail::project_create,
+            agent::rail::project_new,
             agent::rail::project_clone,
             agent::rail::github_repos,
             agent::groups::thread_group_create,

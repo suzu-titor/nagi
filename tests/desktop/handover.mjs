@@ -162,6 +162,53 @@ part("handover", async ({ run, docs, ui, step }) => {
     await run.shot("started from the home");
   });
 
+  await step("a build without a project gets one, with what was changed in the sheet", async () => {
+    await ui.layout("Browse").click();
+    await ui.showConversation();
+    await ui.newConversation();
+    await ui.box().fill("build me a herb checklist app");
+    await line().getByRole("button", { name: "See what goes along" }).click();
+    const sheet = page().getByRole("dialog", { name: "Start a build" });
+    await sheet.getByLabel("Build in").selectOption({ label: "A new project" });
+    const name = sheet.getByLabel("Name of the new project");
+    assert.equal(await name.inputValue(), "Herb checklist app");
+    await sheet.getByLabel("What to build").fill("Build a checklist of twelve herbs");
+    await run.shot("what goes along");
+    await sheet.getByRole("button", { name: "Start building" }).click();
+    await sheet.waitFor({ state: "hidden" });
+    await card("Build").first().waitFor();
+    const item = (await all()).at(-1);
+    assert.equal(item.text, "Build a checklist of twelve herbs");
+    const made = (await run.app.invoke("workspace_list")).find((w) => w.id === item.workspaceId);
+    assert.equal(made.name, "Herb checklist app");
+    assert.equal(made.trusted, true);
+    assert.match(made.path, /projects[\\/]Herb checklist app$/, "it is outside the test's folder");
+  });
+
+  await step("a research goes on to the build that was asked for with it", async () => {
+    await ui.newConversation();
+    const before = (await all()).length;
+    await ui.box().fill("research the harbour sill, then build me a tide clock app");
+    await line().getByText("Send starts a research, then a build").waitFor();
+    await ui.send().click();
+    const research = await ended(before);
+    assert.equal(research.state, "done", research.detail.problem);
+    const build = await until(async () => (await all())[before + 1], "the build to start");
+    assert.equal(build.kind, "build");
+    assert.equal(build.text, "build me a tide clock app");
+    assert.equal(build.workspaceId, project.id);
+    const { runs } = await run.app.invoke("thread_open", {
+      ...{ workspaceId: project.id, threadId: build.threadId },
+    });
+    const notes = await run.app.invoke("note_list", {
+      ...{ workspaceId: project.id, notebookId: null },
+    });
+    const report = notes.find((n) => n.id === research.detail.noteId);
+    const prompt = await ui.prompt(runs[0]);
+    assert.ok(prompt.includes(`Title: ${report.title}`), "the report did not go along");
+    await run.shot("researched, then built");
+  });
+
   await step("a build started from the conversation works in Build, and asks first", async () => {
     // Nagi's own sample is trusted from the start. A folder of the person's is not.
     await run.app.invoke("workspace_set_trusted", { id: project.id, trusted: false });

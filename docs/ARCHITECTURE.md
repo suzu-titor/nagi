@@ -227,6 +227,20 @@ sends an ordinary message. Nothing starts before Send.
 A build started this way is an ordinary build in a conversation of its own: in a copy, in a
 trusted project, asking before it does things.
 
+**See what goes along** opens a sheet with everything the research or build starts from
+(`handoff/HandoffSheet.tsx`): the person's words, each page, note and the conversation. Every
+item can be read and left out, notes and the conversation can be rewritten, and the exact text
+that is sent is there as well. **Build from this**, on a reply, a page of the notebook, a
+research or its card, opens the same sheet (`buildFrom` in `handoff/start.ts`).
+
+"Research herbs, then build a planner" is one request. The research carries what comes next in
+its detail (`next`), and the build starts by itself with the finished report once it is written.
+The person agreed to both when they pressed Send. Nothing in a page or a report can add a build.
+
+Without an open project, Nagi makes one (`project_new`): a folder named after what is to be
+built, under `Nagi` in the person's home folder. It holds a README and nothing else, so it is
+trusted. An existing folder is never used for this.
+
 A research started this way has four steps (`handoff/inquiry.ts`):
 
 1. An Ask run without tools turns the message into two to four searches.

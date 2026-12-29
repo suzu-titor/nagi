@@ -80,6 +80,8 @@ export interface ThreadCommands {
   project_set_settings: [{ workspaceId: string; defaults: ProjectDefaults }, null];
   /** Creates a new folder, runs `git init`, writes README.md, and makes the first commit. */
   project_create: [{ parentPath: string; name: string }, Workspace];
+  /** Makes a project in Nagi's own folder, with a free name like this one. */
+  project_new: [{ name: string }, Workspace];
   /** Clones an https or ssh repository in the background without trusting or running hooks. */
   project_clone: [{ url: string; parentPath: string; name?: string | null }, Workspace];
   /** Lists signed-in GitHub repositories via `gh`, when installed. */
