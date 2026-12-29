@@ -67,11 +67,16 @@ pub fn workspace_touch(
     // Set by a window that goes along with another one, which must not lead the others back.
     follows: Option<bool>,
 ) -> Result<Workspace> {
-    let w = store.conn().query_row(
-        "UPDATE workspaces SET last_opened_at=? WHERE id=? RETURNING *",
-        params![now_ms(), id],
-        row,
-    )?;
+    let w = {
+        let conn = store.conn();
+        let w = conn.query_row(
+            "UPDATE workspaces SET last_opened_at=? WHERE id=? RETURNING *",
+            params![now_ms(), id],
+            row,
+        )?;
+        crate::spaces::entered(&conn, &id)?;
+        w
+    };
     crate::browser::activate(&app, window.label(), Some(id.clone()))?;
     crate::windowing::project_changed(&window, &id, follows == Some(true));
     // A window that had a terminal may have closed before it could end it.

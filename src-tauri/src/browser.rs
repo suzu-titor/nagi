@@ -959,9 +959,12 @@ fn in_window(app: &AppHandle, window: &str) -> Vec<String> {
     ids.retain(|id| window_of(app, id) == window);
     ids
 }
-/// Hides every page of a window. The caller holds the gate.
+/// Hides every page of a window that is not hidden yet. The caller holds the gate.
 pub(crate) fn hide_in(app: &AppHandle, window: &str) -> Result<()> {
-    for id in in_window(app, window) {
+    let mut ids = in_window(app, window);
+    let b = app.state::<Browser>();
+    ids.retain(|id| b.pages().get(id).is_some_and(|p| p.hidden.is_none()));
+    for id in ids {
         hide(app, &id)?
     }
     Ok(())
@@ -1519,6 +1522,13 @@ fn suspend_policy(minutes: u64, env_seconds: Option<&str>) -> (Duration, Option<
     (Duration::from_secs(15), threshold)
 }
 
+/// How long a page of a project that no window shows stays awake: long enough to go there and
+/// back again, and never longer than the person lets any other page.
+const AWAY: Duration = Duration::from_secs(5 * 60);
+fn sleeps_after(threshold: Option<Duration>, shown: bool) -> Option<Duration> {
+    threshold.map(|limit| if shown { limit } else { limit.min(AWAY) })
+}
+
 pub fn start(app: AppHandle) {
     tabs::forget_previews(&app.state::<Store>());
     tools::start_zoom(&app);
@@ -1544,8 +1554,10 @@ pub fn start(app: AppHandle) {
             }
             let minutes = prefs.suspend_after_minutes;
             let (_, threshold) = suspend_policy(minutes, env_seconds.as_deref());
+            let shown = b.gate().shown();
             for page in pages {
                 let id = page.id.clone();
+                let threshold = sleeps_after(threshold, shown.contains(&page.workspace_id));
                 if page.hidden.is_none() {
                     if page.live {
                         save_scroll(&app, &id);
@@ -1658,6 +1670,16 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn pages_of_projects_out_of_sight_sleep_sooner() {
+        let half_an_hour = Some(Duration::from_secs(1_800));
+        assert_eq!(sleeps_after(half_an_hour, true), half_an_hour);
+        assert_eq!(sleeps_after(half_an_hour, false), Some(AWAY));
+        let minute = Some(Duration::from_secs(60));
+        assert_eq!(sleeps_after(minute, false), minute);
+        assert_eq!(sleeps_after(None, false), None, "never means never");
     }
 
     #[test]
