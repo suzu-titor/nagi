@@ -79,7 +79,7 @@ part("bag", async ({ run, ui, step }) => {
 
       // Pin a notebook by menu.
       await button("More for Storm surges").click();
-      await ui.menu("Pin to front").click();
+      await page().getByRole("menuitem", { name: /^Pin to front/ }).click();
       const pinned = page().getByRole("region", { name: "Pinned notebooks" });
       await pinned.getByRole("button", { name: /^Storm surges/ }).waitFor();
 
@@ -143,7 +143,7 @@ part("bag", async ({ run, ui, step }) => {
 
       // Add notebook to conversation and check it appears before sending.
       await button("More for Storm surges").click();
-      await ui.menu("Add to conversation").click();
+      await page().getByRole("menuitem", { name: /^Add to conversation/ }).click();
       await ui.context().getByText("Notebook: Storm surges").waitFor();
       assert.equal(run.agent("run").length, 0);
 
@@ -170,7 +170,7 @@ part("bag", async ({ run, ui, step }) => {
 
       // Delete a notebook with Undo and verify persistence across restart.
       await button("More for Charts").click();
-      await ui.menu("Delete notebook").click();
+      await page().getByRole("menuitem", { name: /^Delete notebook/ }).click();
       const confirm = page().getByRole("dialog", { name: "Delete this notebook?" });
       await button("Delete notebook", confirm).click();
       await button("Undo").click();
