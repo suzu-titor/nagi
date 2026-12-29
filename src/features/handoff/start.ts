@@ -240,7 +240,7 @@ export function lookOver(): void {
   // What to build has a place of its own there.
   const at = now.next === null ? -1 : now.text.lastIndexOf(now.next);
   const text = at > 0 ? now.text.slice(0, at).replace(JOINS, "") : now.text;
-  setLooking({ ...now, text, start: handOver });
+  setLooking({ ...now, text, inConversation: true, start: handOver });
 }
 
 /** Opens the same sheet for something that is not a message, such as a research or a page. */
