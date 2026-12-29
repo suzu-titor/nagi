@@ -57,10 +57,14 @@ part("home", async ({ run, docs, ui, step }) => {
       30_000,
     );
 
+  /** Opens the QuestionBox inside the Bag. */
+  const openAsk = async () => {
+    await page().locator(".bag").getByRole("button", { name: "Ask", exact: true }).click();
+  };
   /** From a research to the empty field for the next question. */
   const toAsk = async () => {
     await button("Bag").click();
-    await button("Ask").click();
+    await openAsk();
   };
   await step("a plain question becomes a research with an answer on its way", async () => {
     await run.start();
@@ -136,7 +140,7 @@ part("home", async ({ run, docs, ui, step }) => {
     await page().locator(".gr").waitFor();
     await ui.openProject(project.name);
     await bag().waitFor();
-    await button("Ask").click();
+    await openAsk();
     await field().waitFor();
     await add("File from this project…");
     await button("README.md", page().getByRole("dialog")).click();
@@ -212,7 +216,7 @@ part("home", async ({ run, docs, ui, step }) => {
   );
 
   await step("an unsent question is there after a restart, with what goes along", async () => {
-    await button("Ask").click();
+    await openAsk();
     await field().waitFor();
     await add("Open tabs…");
     const dialog = page().getByRole("dialog");
