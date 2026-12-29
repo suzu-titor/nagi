@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "./app.mjs";
-import { connect } from "./engine.mjs";
+import { CHROMIUM, connect } from "./engine.mjs";
 
 /** The Build service, made by `vendor/t3code/build.mjs`. */
 export const made =
@@ -66,12 +66,24 @@ export function build(run) {
     },
     /** The page of Build, once it is there. */
     async page() {
-      if (!browser?.isConnected()) {
-        browser = await connect(join(run.data, "build-view"));
-        run.app.keep(browser);
-      }
+      // One Chromium has all of Nagi's pages, and says which there are when a connection starts.
+      const { port } = JSON.parse(readFileSync(join(run.data, "build/nagi.json"), "utf8"));
+      const own = (one) => !CHROMIUM || one.url().startsWith(`http://127.0.0.1:${port}/`);
+      const there = () =>
+        browser?.isConnected() &&
+        browser
+          .contexts()
+          .flatMap((context) => context.pages())
+          .find(own);
       const page = await until(
-        () => browser.contexts()[0]?.pages()[0],
+        async () => {
+          if (there()) return there();
+          if (CHROMIUM || !browser?.isConnected()) {
+            browser = await connect(join(run.data, "build-view"));
+            run.app.keep(browser);
+          }
+          return there();
+        },
         "the page of Build",
         60_000,
       );
