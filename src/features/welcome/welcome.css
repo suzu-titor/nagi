@@ -77,13 +77,20 @@
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 156px);
-  overflow: auto;
-  padding: 18px 22px;
+  overflow: hidden;
   border-radius: var(--radius-dialog);
   corner-shape: var(--curve);
   background: var(--sheet);
   color: var(--ink);
   box-shadow: var(--sheet-edge), var(--sheet-shadow);
+}
+.wl-sheet-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 22px;
 }
 /* Like a dialog, fields on dark paper lift above the sheet instead of sinking into it. */
 :root[data-theme="dark"] .wl-sheet {
@@ -486,7 +493,7 @@
 .wl-foot {
   padding: 8px 0;
 }
-.wl-sheet > .ui-segmented {
+.wl-sheet-scroll > .ui-segmented {
   align-self: flex-start;
   margin: 8px 0 14px;
 }
@@ -498,6 +505,9 @@
 .wl-themes button {
   align-items: center;
   padding: 8px 4px;
+}
+.wl-themes .th-label {
+  text-align: center;
 }
 
 /* Too narrow for both side by side: the words, the paper, then the buttons. */
@@ -532,7 +542,7 @@
   .wl[data-step="done"] .wl-words h1 {
     font-size: 30px;
   }
-  .wl-sheet {
+  .wl-sheet-scroll {
     padding: 14px 16px;
   }
   .wl-demo-ask {

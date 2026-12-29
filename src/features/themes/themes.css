@@ -217,8 +217,9 @@
   outline: 1px dashed var(--control-line);
 }
 .th-label {
-  max-width: 108px;
+  max-width: 92px;
   line-height: 1.25;
+  text-align: left;
   text-wrap: balance;
 }
 

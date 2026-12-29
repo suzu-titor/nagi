@@ -25,7 +25,7 @@ export const TITLES: Record<WidgetKind, string> = {
   tasks: "Tasks",
   notebooks: "Recent notebooks",
   projects: "Recent projects",
-  agents: "Coding agents",
+  agents: "Builds",
   bookmarks: "Bookmarks",
   timer: "Focus timer",
   closed: "Recently closed",

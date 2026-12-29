@@ -226,23 +226,25 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "
         </div>
 
         <div ref={(el) => (sheet = el)} class="wl-sheet">
-          <Switch>
-            <Match when={step() === "hello"}>
-              <WelcomeDemo />
-            </Match>
-            <Match when={step() === "providers"}>
-              <ProvidersList compact />
-            </Match>
-            <Match when={step() === "bring"}>
-              <BringAllSheet bring={bring} />
-            </Match>
-            <Match when={step() === "modes"}>
-              <ModesSheet />
-            </Match>
-            <Match when={step() === "done"}>
-              <LookSheet />
-            </Match>
-          </Switch>
+          <div class="wl-sheet-scroll">
+            <Switch>
+              <Match when={step() === "hello"}>
+                <WelcomeDemo />
+              </Match>
+              <Match when={step() === "providers"}>
+                <ProvidersList compact />
+              </Match>
+              <Match when={step() === "bring"}>
+                <BringAllSheet bring={bring} />
+              </Match>
+              <Match when={step() === "modes"}>
+                <ModesSheet />
+              </Match>
+              <Match when={step() === "done"}>
+                <LookSheet />
+              </Match>
+            </Switch>
+          </div>
         </div>
 
         <div ref={foot} class="gr-buttons wl-buttons">

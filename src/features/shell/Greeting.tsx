@@ -205,11 +205,8 @@ export function Greeting(props: {
                   for when you come back.
                 </p>
                 <div class="gr-buttons">
-                  <Button disabled={busy()} onClick={() => void enter(() => pickFolder())}>
-                    Open folder
-                  </Button>
                   <Button
-                    kind="quiet"
+                    kind="primary"
                     disabled={busy()}
                     onClick={() =>
                       void enter(async () => {
@@ -219,6 +216,9 @@ export function Greeting(props: {
                     }
                   >
                     Try a sample project
+                  </Button>
+                  <Button disabled={busy()} onClick={() => void enter(() => pickFolder())}>
+                    Open folder
                   </Button>
                 </div>
               </>

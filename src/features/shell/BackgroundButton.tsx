@@ -179,7 +179,7 @@ export function BackgroundButton(props: { actions: ShellActions }) {
           </button>
         </Show>
         <Show when={came()}>
-          <Popover quiet anchor={anchor} label={waiting()} onClose={putOff}>
+          <Popover quiet size="narrow" anchor={anchor} label={waiting()} onClose={putOff}>
             <header class="aw-came">
               <h2>{waiting()}</h2>
               <IconButton icon="close" size={14} label="Answer later" onClick={putOff} />
