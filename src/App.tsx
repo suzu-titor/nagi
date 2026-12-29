@@ -32,6 +32,7 @@ import {
 } from "./features/build";
 import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
+import { followAsked } from "./features/handoff/asked";
 import { loadHandoffs } from "./features/handoff/state";
 import { News, tellNews } from "./features/news";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
@@ -207,6 +208,10 @@ const realPanes: ShellPanes = {
   terminal: TerminalPane,
 };
 
+const HandoffSheet = lazy(async () => ({
+  default: (await import("./features/handoff/HandoffSheet")).HandoffSheet,
+}));
+
 /** `panes` replaces some of the real ones, for the browser-only preview of the interface. */
 export default function App(props: {
   panes?: Partial<ShellPanes>;
@@ -263,6 +268,7 @@ export default function App(props: {
       attachConversationEvents(),
       attachFind(),
       attachPlayer(),
+      followAsked(),
       attachSiteIcons(),
       on("browser:shortcut", ({ combo, tabId }) => void runCombo(combo, tabId)),
       on("browser:action", runPageAction),
@@ -342,6 +348,7 @@ export default function App(props: {
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
           <ResearchDialogs />
+          <HandoffSheet />
         </Show>
       </Show>
       <Dialog

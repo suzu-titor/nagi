@@ -262,10 +262,11 @@ part("research", async ({ run, docs, ui, step }) => {
     await page().getByRole("button", { name: "Open", exact: true }).click();
     const runs = run.agent("run").length;
     await button(/^Turn into a Build task/).click();
-    await ui.box("Build").waitFor();
-    await ui.context().getByText(`Brief: ${TITLE}`).waitFor();
+    const sheet = page().getByRole("dialog", { name: "Start a build" });
+    await sheet.locator(".ho-title", { hasText: `Brief: ${TITLE}` }).waitFor();
     assert.equal(run.agent("run").length, runs);
-    await run.shot("brief in Build");
+    await run.shot("a brief to build from");
+    await sheet.getByRole("button", { name: "Cancel" }).click();
     noProblems(run);
   });
 

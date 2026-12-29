@@ -17,7 +17,6 @@ import {
   focusComposer,
   onPages,
   type PageQuestion,
-  prepareBuild,
   replyText,
   runs,
   samePage,
@@ -110,8 +109,8 @@ export function createPageActions(shell: {
     const last = runs().at(-1);
     const answer = last?.mode === "ask" && last.state === "done" && !last.target && last;
     const items = answer && replyText(answer) ? [briefFrom(answer)] : [];
+    if (items.length) return void import("../handoff/start").then((s) => s.buildFrom(items));
     if (isBrowsing(workspace())) return askProjectForBuild(items);
-    if (items.length) prepareBuild(items);
     goToBuild(focusComposer);
   };
 

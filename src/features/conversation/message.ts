@@ -5,7 +5,7 @@
 import { type Accessor, createSignal } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import { AppError } from "../../lib/ipc";
-import { builder, buildsIn, handing, projects, usesPage, usesTalk } from "./handing";
+import { builder, buildsIn, handing, usesPage, usesTalk, willBuild } from "./handing";
 import { type createPage, shell } from "./page";
 import {
   activeRun,
@@ -57,31 +57,18 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
     if (wish && !wish.topic && !usesTalk() && !usesPage() && !draft().attachments.length) {
       return { text: "There is nothing here to start from yet. Say what it should be about." };
     }
-    if (wish?.kind === "build") {
+    if (wish && willBuild()) {
       const into = buildsIn();
-      if (!into) {
-        return projects().length
-          ? { text: "Choose the project to build in." }
-          : {
-              text: "Building needs a project folder.",
-              actions: [
-                { label: "Open one", run: () => shell().openFolder() },
-                { label: "Try a sample project", run: () => shell().openSample() },
-              ],
-            };
-      }
-      if (!into.trusted) {
+      if (into && !into.trusted) {
         return {
           text: `Building can run code from ${into.name}. Trust the project first.`,
           action: { label: "Review and trust…", run: () => shell().trust(into) },
         };
       }
       const who = builder();
-      if (who && whyNot(who, "build") === null) return null;
-      return {
-        text: who ? (whyNot(who, "build") as string) : unready("build"),
-        action: lookAgain,
-      };
+      const why = who ? whyNot(who, "build") : unready("build");
+      if (why) return { text: why, action: lookAgain };
+      if (wish.kind === "build") return null;
     }
     if (building() && !here?.path) {
       return {
@@ -120,6 +107,13 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
     !sending() &&
     !at.page.sending();
 
+  /** Shows everything that goes along with a research or a build, to read and to change. */
+  const look = async (): Promise<void> => {
+    if (starting() || at.page.sending() || !(await at.page.prepare()) || !handing()) return;
+    const { lookOver } = await import("../handoff/start");
+    lookOver();
+  };
+
   /** Sends what stands there, once the page beside it was read again. */
   const go = async (): Promise<void> => {
     if (!ready() || activeRun()) return;
@@ -135,5 +129,5 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
     await handOver().finally(() => setStarting(false));
   };
 
-  return { blocked, stranger, ready, starting, go };
+  return { blocked, stranger, ready, starting, look, go };
 }

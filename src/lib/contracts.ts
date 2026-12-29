@@ -1292,6 +1292,8 @@ export interface Events
   "provider-setup:data": { sessionId: string; data: string };
   "provider-setup:url": { sessionId: string; url: string };
   "provider-setup:exit": { sessionId: string; code: number | null; ok: boolean };
+  /** An agent that builds in this project wants something looked up. */
+  "research:asked": { id: string; workspaceId: string; question: string };
   /** A run or helper was added, or a review was decided. Load the thread again. */
   "thread:changed": { workspaceId: string; threadId: string };
   "file:changed": { workspaceId: string; path: string };

@@ -81,7 +81,7 @@ pub(super) fn keep_handoff(store: &Store, item: &Handoff) -> Result<()> {
 }
 
 /// The newest ones, oldest first.
-pub(super) fn handed_on(store: &Store) -> Result<Vec<Handoff>> {
+pub(crate) fn handed_on(store: &Store) -> Result<Vec<Handoff>> {
     let conn = store.conn();
     let mut ask = conn.prepare(
         "SELECT h.* FROM handoffs h LEFT JOIN research r ON r.id = h.research_id

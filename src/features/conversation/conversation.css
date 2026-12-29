@@ -292,7 +292,7 @@
   margin: 0;
   color: var(--ink-2);
 }
-.cv-offer /* On their own these are buttons, not words in a sentence. */
+/* On their own these are buttons, not words in a sentence. */
 .cv-after .cv-link {
   min-height: 28px;
   padding: 0 9px;

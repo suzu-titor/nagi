@@ -27,13 +27,7 @@ export function showPane(books: Book[], notes: Note[], open: { book?: string; no
   const [id, setId] = createSignal("w1");
   const { unmount } = render(() => (
     <>
-      <Notebook
-        workspaceId={id()}
-        full={true}
-        onFull={() => {}}
-        onOpenUrl={() => {}}
-        onBuild={() => {}}
-      />
+      <Notebook workspaceId={id()} full={true} onFull={() => {}} onOpenUrl={() => {}} />
       <SaveToNotebook />
       <MenuHost />
       <ToastHost />

@@ -9,7 +9,7 @@ import { current, loaded, sourceOf } from "./state";
 import "./research.css";
 
 /** What Research shows where the page would be. */
-export function Research(props: { onBuild: () => void }) {
+export function Research() {
   useResearch();
   const ready = () => loaded() === session.research.id && current();
   const beside = () => session.research.beside.flatMap((id) => sourceOf(id) ?? []);
@@ -29,9 +29,7 @@ export function Research(props: { onBuild: () => void }) {
         <Match when={ready() && session.research.view === "compare" && beside().length > 1}>
           <Compare sources={beside()} />
         </Match>
-        <Match when={ready()}>
-          {(research) => <Overview research={research()} onBuild={props.onBuild} />}
-        </Match>
+        <Match when={ready()}>{(research) => <Overview research={research()} />}</Match>
       </Switch>
     </div>
   );
