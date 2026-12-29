@@ -110,6 +110,28 @@ describe("a request from elsewhere", () => {
     );
   });
 
+  it("takes a written answer also when another request arrives just then", async () => {
+    arrive(ask("a"));
+    await card(/A build needs you/);
+    await settled();
+    fireEvent.click(screen.getByRole("button", { name: "Say something else" }));
+    const box = screen.getByRole("textbox", { name: "What it should do instead" });
+    fireEvent.input(box, { target: { value: "Use pnpm." } });
+    arrive(ask("b"));
+    await card(/2 requests need you/);
+    // A plain yes still waits, as it could be meant for what stood there before.
+    const allow = screen.getAllByRole("button", { name: /^Allow/ })[0] as HTMLButtonElement;
+    expect(allow.disabled || allow.getAttribute("aria-disabled") === "true").toBe(true);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "What it should do instead" }), {
+      key: "Enter",
+    });
+    await waitFor(() =>
+      expect(core.named("agent_respond")).toEqual([
+        { runId: "run-a", requestId: "a", allow: false, said: "Use pnpm." },
+      ]),
+    );
+  });
+
   it("can let the whole build go on alone", async () => {
     arrive(ask("a"));
     await card(/A build needs you/);

@@ -838,7 +838,17 @@ export function returnMessage(id: string, sent: ThreadDraft): void {
   }
   const now = draft();
   const text = [sent.text, now.text].filter((t) => t.trim()).join("\n");
-  patchDraft({ text, attachments: [...sent.attachments, ...now.attachments] });
+  patchDraft({
+    text,
+    attachments: [...sent.attachments, ...now.attachments],
+    // It was to be built, by whoever was picked for it.
+    ...(sent.mode === "build" && !now.text.trim()
+      ? {
+          ...{ mode: sent.mode, provider: sent.provider, model: sent.model },
+          ...{ effort: sent.effort, fast: sent.fast },
+        }
+      : {}),
+  });
 }
 
 /** Shows a run that was just started. It runs whether or not this works. */

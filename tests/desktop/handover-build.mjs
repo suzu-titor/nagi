@@ -95,13 +95,44 @@ part("handover-build", async ({ run, ui, step }) => {
     await until(async () => (await last()).state === "done", "the card to say it is done");
   });
 
+  await step("Build beside Ask starts one there too, and never in the earlier Build", async () => {
+    const build = await b.page();
+    await build.getByRole("radio", { name: "Browse" }).click();
+    await ui.showConversation();
+    const before = (await run.app.invoke("handoff_list")).length;
+    const told = b.agent("prompt").length;
+    await ui.composer().getByRole("radio", { name: "Build", exact: true }).click();
+    await ui.composer().getByRole("textbox").fill("write mint.md");
+    await line().getByText("Send starts a build").waitFor();
+    assert.equal(
+      await ui
+        .composer()
+        .getByRole("button", { name: /^Permissions/ })
+        .count(),
+      0,
+    );
+    await run.shot("Build beside Ask");
+    await ui.composer().getByRole("button", { name: "Send", exact: true }).click();
+    await until(
+      async () => (await run.app.invoke("handoff_list")).length > before,
+      "the handover to be kept",
+      60_000,
+    );
+    const item = await last();
+    await b.thread(item.detail.serviceId, (one) => one.state === "done");
+    assert.equal(b.agent("prompt").length, told + 1);
+    assert.equal(existsSync(join(await folder(item), "mint.md")), true);
+    assert.equal(await ui.composer().getByRole("radio", { name: "Ask" }).isChecked(), true);
+    await ui.layout("Build").click();
+  });
+
   await step("Stop on the card stops the agent", async () => {
     const build = await b.page();
     await build.getByRole("radio", { name: "Browse" }).click();
     await ui.showConversation();
     const item = await hand("build me a tide clock and hold");
     await b.thread(item.detail.serviceId, (one) => one.state === "working");
-    await until(() => b.agent("prompt").length === 2, "the agent to have it");
+    await until(() => b.agent("prompt").length === 3, "the agent to have it");
     await ui.button("Stop", card()).click();
     await until(() => b.agent("stopped").length === 1, "the agent to be stopped");
     await until(async () => (await last()).state === "stopped", "the card to say so");

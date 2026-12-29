@@ -21,6 +21,7 @@ sentence that stands for the rest.
 - Ask for research and read the answer right there, with its sources. The conversation knows it from then on.
 - Then say "build me…". What you read, asked and found goes along, and you can look at it and change it first.
 - A build is there at once. Its card appears the moment you ask, and says what the agent is doing.
+- Choose Build beside Ask and the same happens: a new build of its own, with who builds it chosen right there.
 - See what was built. Open page shows it in a tab, and it follows when you ask for a change.
 
 ### 🎒 The Bag
@@ -62,6 +63,7 @@ sentence that stands for the rest.
 - Password managers see the page in front of you, so 1Password can fill it. Their window opens at once the second time.
 - 1Password, Bitwarden and Proton Pass also work in the pages that open with Nagi. They were started twice and lost the pages in between.
 - Nagi no longer freezes for good when a page moves on in the very moment it is being read.
+- An answer you wrote to a build arrives also when another request comes at that moment.
 - An update of Nagi's data happens whole or not at all, also when the PC goes off in the middle.
 
 ## 0.9.0, 28 December 2026

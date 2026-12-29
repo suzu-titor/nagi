@@ -19,6 +19,7 @@ import { from as handedFrom } from "../handoff/state";
 import { loadWritten } from "../handoff/written";
 import { bindShortcuts } from "../shell/shortcuts";
 import { openTool } from "../shell/view";
+import { newBuild } from "../t3";
 import { Activity } from "./Activity";
 import { BuildStart } from "./BuildStart";
 import { Composer } from "./Composer";
@@ -399,7 +400,9 @@ export function Conversation(props: ConversationProps) {
             <Show when={!inBuild} fallback={<BuildStart />}>
               <h2 class="cv-empty">
                 {draft().mode === "build"
-                  ? "What should change?"
+                  ? newBuild()
+                    ? "What do you want to build?"
+                    : "What should change?"
                   : props.pageId
                     ? "What do you want to know?"
                     : "What are you working on?"}
