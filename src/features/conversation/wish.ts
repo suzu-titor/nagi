@@ -102,6 +102,17 @@ const unquoted = (text: string) =>
     .replace(/`[^`\n]*`|"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/g, (words) => " ".repeat(words.length))
     .replace(/[’‘]/g, "'");
 
+/** The same for words that are to be built because the person chose Build, whatever they say. */
+export function buildWish(words: string): Wish {
+  const found = wishIn(words);
+  if (found?.kind === "build") return found;
+  const said = unquoted(words);
+  const all = ALL.test(said);
+  const page = PAGE.test(said) || all;
+  const talk = TALK.test(said) || all;
+  return { kind: "build", page, talk, topic: words.trim().slice(0, 200), next: null };
+}
+
 export function wishIn(whole: string): Wish | null {
   // The same length as the message, so that the topic can be cut out of what was typed.
   const said = unquoted(whole);
@@ -167,6 +178,11 @@ const thingIn = (words: string) =>
 /** A short name for what is to be built: "a herb planner like this one" is "Herb planner". */
 export function nameOfBuild(words: string): string {
   const thing = thingIn(unquoted(words))
+    // "A page with a checklist" is about the checklist.
+    .replace(
+      /^(?:\w+ )?(?:page|website|site|app|tool|program) with (?:an? |my |our |some |the )?/i,
+      "",
+    )
     .split(
       /[.,;:!?()\n]|\s(?:that|which|where|for|with|about|like|from|using|based|so|out|showing|and|to|in|on)\s/i,
     )[0]

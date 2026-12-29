@@ -76,7 +76,7 @@ export function messageOf(text: string, items: ContextAttachment[]): string {
   if (paths.length) parts.push(`These are in the project:\n${paths.join("\n")}`);
   if (paths.length < items.length) {
     parts.push(
-      "I attached what this refers to. Work out from it what to build. If it leaves open what I want, ask me instead of guessing.",
+      "I attached what this refers to. Work out from it what to build. If it leaves open what I want, ask me instead of guessing. Change files with your file tools, not with shell commands.",
     );
   }
   const page = pageMeant(text, items);

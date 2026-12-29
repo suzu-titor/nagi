@@ -17,12 +17,14 @@ import {
 } from "../conversation/handing";
 import { shell } from "../conversation/page";
 import {
+  canUse,
   chosenEffort,
   chosenModel,
   chosenProvider,
   conversation,
   draft,
   filed,
+  patchDraft,
   refreshList,
   returnMessage,
   runs,
@@ -152,6 +154,10 @@ function whoBuilds(): Handoff["detail"]["who"] {
   const using = builder();
   const why = using ? whyNot(using, "build") : unready("build");
   if (!using || why) throw new AppError("unavailable", why ?? unready("build"));
+  // Whoever was picked for this very message.
+  if (draft().mode === "build") {
+    return { provider: using.id, model: chosenModel(), effort: chosenEffort() };
+  }
   const set = usual("build");
   const own = set.provider === using.id && using.models.some((m) => m.id === set.model);
   return { provider: using.id, model: own ? set.model : null, effort: null };
@@ -177,9 +183,10 @@ async function begin(
   chosen: Chosen,
   asks: Handoff["detail"]["who"] | null,
   helpers: boolean,
+  picked: Handoff["detail"]["who"] | null = null,
 ): Promise<string> {
   const { kind, text, topic, items, next } = chosen;
-  const builds = kind === "build" || next !== null ? whoBuilds() : null;
+  const builds = kind === "build" || next !== null ? (picked ?? whoBuilds()) : null;
   if (kind === "build") {
     const { startBuild } = await import("./build");
     const workspaceId = placeFor(chosen);
@@ -294,6 +301,15 @@ export async function handOver(changed?: Chosen): Promise<boolean> {
   const talk = talkNow();
   const using = builder();
   setNotice(null);
+  // The box forgets who was picked for a build once the message has left it.
+  let picked: Handoff["detail"]["who"] | null = null;
+  try {
+    if (draft().mode === "build") picked = whoBuilds();
+  } catch (cause) {
+    if (changed) throw cause;
+    setNotice(saidOf(cause, "That could not be started. Try again."));
+    return false;
+  }
   // What the words mean is asked before they leave the box.
   const planned = changed ?? chosenNow(threadIdNow(), structuredClone(unwrap(draft())), talk);
   if (!planned) return false;
@@ -304,6 +320,10 @@ export async function handOver(changed?: Chosen): Promise<boolean> {
   });
   if (!sent) return false;
   const { threadId, draft: message } = sent;
+  // One that can only build would leave the next question here without an answer.
+  if (picked && using && !canUse(using, "ask") && conversation.open?.thread.id === threadId) {
+    patchDraft({ provider: null, model: null, effort: null, fast: null });
+  }
   try {
     if (!runs().length && conversation.open?.thread.id === threadId) {
       // Without a message of its own it would have no name in the list.
@@ -313,7 +333,7 @@ export async function handOver(changed?: Chosen): Promise<boolean> {
         .catch(() => {});
       void refreshList().catch(() => {});
     }
-    await begin(threadId, planned, asks, message.helpers && using?.helpersReason === null);
+    await begin(threadId, planned, asks, message.helpers && using?.helpersReason === null, picked);
     return true;
   } catch (cause) {
     returnMessage(threadId, message);

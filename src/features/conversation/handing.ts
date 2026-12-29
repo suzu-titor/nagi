@@ -6,9 +6,19 @@ import { createEffect, createMemo, createRoot, createSignal, on } from "solid-js
 import { session, workspace, workspaces } from "../../lib/app-state";
 import type { AgentProvider, Workspace } from "../../lib/contracts";
 import { writtenFor } from "../handoff/written";
-import { canUse, chosenProvider, conversation, draft, providers, runs, usual } from "./state";
+import { newBuild } from "../t3";
+import {
+  canUse,
+  chosenProvider,
+  conversation,
+  draft,
+  patchDraft,
+  providers,
+  runs,
+  usual,
+} from "./state";
 import { contextKey, isSource, replyText } from "./turn";
-import { nameOfBuild, type Wish, wishIn } from "./wish";
+import { buildWish, nameOfBuild, type Wish, wishIn } from "./wish";
 
 /** The person wants an ordinary answer to these words. */
 const [declined, setDeclined] = createSignal(false);
@@ -25,7 +35,10 @@ export { NEW, pageChoice, setNextChoice, setPageChoice, setProjectChoice, setTal
 export const handing = createRoot(() => {
   const wish = createMemo((): Wish | null => {
     const { text, mode } = draft();
-    if (mode !== "ask") return null;
+    // The new Build has its own conversations, so what is to be built from here starts one there.
+    if (mode === "build") {
+      return newBuild() && session.layout !== "build" && text.trim() ? buildWish(text) : null;
+    }
     const found = wishIn(text);
     // In Build the message box itself is the place to build.
     return found?.kind === "build" && session.layout === "build" ? null : found;
@@ -52,7 +65,10 @@ export const handing = createRoot(() => {
   );
   return () => (declined() ? null : wish());
 });
-export const justAsk = () => setDeclined(true);
+export const justAsk = () => {
+  if (draft().mode === "build") patchDraft({ mode: "ask" });
+  setDeclined(true);
+};
 
 /** Something was said here that can go along. */
 const hasWritten = () => writtenFor(conversation.open?.thread.id).length > 0;
@@ -116,6 +132,8 @@ export function newName(words: string, about: string): string {
 
 /** Who builds: the one from the settings, or else the one that answers here. */
 export function builder(): AgentProvider | undefined {
+  // The picker below says who builds then.
+  if (draft().mode === "build") return chosenProvider();
   const all = providers() ?? [];
   const set = usual("build").provider;
   if (set) return all.find((p) => p.id === set);

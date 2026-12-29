@@ -50,8 +50,17 @@ export const TINTS: readonly { id: string; label: string }[] = [
 export const iconOf = (thing: Pick<Space, "icon">): IconName =>
   SPACE_ICONS.find((i) => i.id === thing.icon)?.id ?? "folder";
 
+/** Counts the changes made here, and ends when all of them are kept. */
+let changes = 0;
+let kept: Promise<unknown> = Promise.resolve();
 export async function loadSpaces(): Promise<void> {
-  setSpaces((await call("space_list")) ?? []);
+  for (;;) {
+    await kept;
+    const asked = changes;
+    const all = (await call("space_list")) ?? [];
+    // A list from before a change would undo it on screen.
+    if (asked === changes) return void setSpaces(all);
+  }
 }
 /** Modes and projects together, as they change together. */
 export async function reload(): Promise<void> {
@@ -129,9 +138,12 @@ export async function change(
   save: () => Promise<unknown>,
 ): Promise<void> {
   const before = allSpaces();
+  changes += 1;
   setSpaces(next(before));
+  const saving = save();
+  kept = Promise.allSettled([kept, saving]);
   try {
-    await save();
+    await saving;
   } catch (cause) {
     setSpaces(before);
     throw cause;
