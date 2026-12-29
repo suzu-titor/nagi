@@ -197,7 +197,13 @@ fn answer(app: &AppHandle, asked: &Asked) -> Result<String> {
         thread,
     } = *asked;
     let store = app.state::<Store>();
-    let project = project_of(&store, folder)?;
+    // The conversation says it best: on Chromium a second copy of Nagi starts in Nagi's own folder,
+    // wherever the agent is at work.
+    let known = thread.map(|thread| t3::project_asking(app, thread));
+    let project = match known.transpose()?.flatten() {
+        Some(id) => files::require_trusted(&store, &id).map(|()| id)?,
+        None => project_of(&store, folder)?,
+    };
     let id = input["research_id"].as_str().unwrap_or_default();
     match kind {
         "research" => {

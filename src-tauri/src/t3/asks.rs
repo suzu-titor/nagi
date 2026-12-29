@@ -2,7 +2,7 @@
 //! go back to it. A search on the web by Nagi's Research waits here: where a conversation asks
 //! before it does things, words from a page must not start one by themselves, and whether an agent
 //! asks for a tool differs from agent to agent.
-use super::{server, ThreadState};
+use super::{server, Thread, ThreadState};
 use crate::{
     error::{AppError, Result},
     store::{new_id, now_ms},
@@ -111,22 +111,31 @@ impl Searches {
     }
 }
 
-/// Whether an agent of this conversation may search the web now. Waits for the person where the
-/// conversation is one that asks. Never says yes by itself there.
-pub fn may_search(app: &AppHandle, thread: &str, question: &str) -> Result<May> {
+/// The conversation an agent asks from.
+fn asking(app: &AppHandle, thread: &str) -> Result<Thread> {
     // The agent of a new conversation can be quicker than the news of it.
     let soon = Instant::now() + HEARD_WITHIN;
-    let known = loop {
+    loop {
         match server::thread(app, thread) {
-            Some(known) => break known,
+            Some(known) => return Ok(known),
             None if thread.is_empty() || Instant::now() >= soon => {
                 let unknown = "Nagi doesn't know which conversation asks. Try again.";
                 return Err(AppError::Invalid(unknown.into()));
             }
             None => std::thread::sleep(Duration::from_millis(150)),
         }
-    };
-    if known.full {
+    }
+}
+
+/// The project of the conversation an agent asks from, where Nagi has it.
+pub fn project_asking(app: &AppHandle, thread: &str) -> Result<Option<String>> {
+    Ok(asking(app, thread)?.workspace_id)
+}
+
+/// Whether an agent of this conversation may search the web now. Waits for the person where the
+/// conversation is one that asks. Never says yes by itself there.
+pub fn may_search(app: &AppHandle, thread: &str, question: &str) -> Result<May> {
+    if asking(app, thread)?.full {
         return Ok(May::Yes);
     }
     let searches = server::searches(app);

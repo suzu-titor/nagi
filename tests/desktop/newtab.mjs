@@ -46,7 +46,7 @@ part("new tab page", async ({ run, ui, step }) => {
 
   await step("widgets are added and the clock changes style and font", async () => {
     await page().getByRole("button", { name: "Customize new tab" }).click();
-    for (const name of ["Focus timer", "Recent projects", "Coding agents"]) {
+    for (const name of ["Focus timer", "Recent projects", "Builds"]) {
       await tray()
         .getByRole("button", { name: `Add ${name}` })
         .click();

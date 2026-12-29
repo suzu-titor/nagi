@@ -270,7 +270,9 @@ public static class NagiFrame {
       for (var child = GetWindow(window, 5); child != IntPtr.Zero; child = GetWindow(child, 2)) {
         if (!IsWindowVisible(child)) continue;
         var name = ClassName(child);
-        if (name != "NAGI_CORNER" && name != "WRY_WEBVIEW") continue;
+        // A page is a window of WebView2's, or of Nagi's own Chromium.
+        var page = name == "WRY_WEBVIEW" || name.StartsWith("Cef") || name.StartsWith("Chrome_WidgetWin");
+        if (name != "NAGI_CORNER" && !page) continue;
         Rect r;
         GetWindowRect(child, out r);
         if (name == "NAGI_CORNER") corners.Add(r);
