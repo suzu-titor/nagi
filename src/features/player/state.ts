@@ -142,7 +142,7 @@ function heard(page: TabRuntime): void {
   else audible.delete(id);
   const card = now();
   if (card?.page.id === id) {
-    if (!page.live) return replaceCard(id);
+    if (!page.live) return void replaceCard(id);
     setNow({ ...card, page: about });
     if (was !== page.audible) void refresh();
   } else if (page.audible && !was) void began(id);

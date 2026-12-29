@@ -151,12 +151,14 @@ it("returns to the other playing tab when the latest one closes", async () => {
 });
 
 it("ignores a reply from a tab that has closed", async () => {
-  const reply = Promise.withResolvers<PlayingMedia>();
-  core.plays.radio = reply.promise;
+  let reply!: (media: PlayingMedia) => void;
+  core.plays.radio = new Promise<PlayingMedia>((resolve) => {
+    reply = resolve;
+  });
   tell("radio", true);
   await waitFor(() => expect(core.calls.some(([name]) => name === "tab_media")).toBe(true));
   core.heard?.({ ...page("radio", false), live: false });
-  reply.resolve(song("Too late"));
+  reply(song("Too late"));
   await new Promise((done) => setTimeout(done, 10));
   expect(now()).toBeNull();
 });
