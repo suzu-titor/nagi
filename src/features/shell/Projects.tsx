@@ -373,6 +373,9 @@ export function Projects(props: {
           />
         )}
       </Show>
+      <Show when={space()?.id === INTERNET}>
+        <p class="pj-note">Conversations here are kept until Nagi closes.</p>
+      </Show>
       <p class="ui-hidden" role="status">
         {said()}
       </p>

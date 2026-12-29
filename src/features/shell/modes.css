@@ -252,6 +252,10 @@
   background: var(--raised);
   box-shadow: var(--lift), var(--float-shadow-small);
 }
+/* The name of the place it would go to can be read through it. */
+.sb-places:has(.pj[data-over]) .sb-list[data-dragging] :is(.sb-row, .sb-group)[data-lifted] {
+  opacity: 0.55;
+}
 .pj[data-lifted] > .pj-head {
   background: none;
 }
@@ -271,6 +275,12 @@
 }
 .pj[data-after]::after {
   bottom: -2px;
+}
+.pj-note {
+  flex: none;
+  margin: 8px 8px 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
 }
 .pj-add {
   flex: none;

@@ -105,6 +105,39 @@ it("keeps the page before until the next one has drawn", async () => {
   }
 });
 
+it("comes back at once, even while the picture of it is still being taken", async () => {
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 400, 300));
+  vi.mocked(call).mockImplementation((async (cmd: string) => {
+    if (cmd === "browser_keepsake") return new Promise(() => {});
+    return cmd === "browser_show" ? true : null;
+  }) as never);
+  setRuntime("one", page("one", true));
+  setRuntime("two", page("two", true));
+  const [id, setId] = createSignal("one");
+  const shows = (of: string) =>
+    vi
+      .mocked(call)
+      .mock.calls.filter(([c, a]) => c === "browser_show" && (a as { id: string }).id === of)
+      .length;
+  const mounted = render(() => <BrowserPane tabId={id()} />);
+  try {
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("frame_under", { id: "one", under: false }),
+    );
+    const before = shows("one");
+    setId("two");
+    await waitFor(() => expect(call).toHaveBeenCalledWith("browser_keepsake", { id: "one" }));
+    setId("one");
+    await waitFor(() => expect(shows("one")).toBeGreaterThan(before));
+    expect(call).not.toHaveBeenCalledWith("browser_hide", { id: "one" });
+  } finally {
+    mounted.unmount();
+    rect.mockRestore();
+  }
+});
+
 it("lets what floats wait until the page's picture has been painted", async () => {
   const rect = vi
     .spyOn(HTMLElement.prototype, "getBoundingClientRect")

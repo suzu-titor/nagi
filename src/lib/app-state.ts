@@ -116,10 +116,11 @@ export function openWorkspace(
     const early = here && here.id !== target.id ? load(target.id) : null;
     early?.catch(() => {});
     if (here) await flushSession();
-    const [touched] = await Promise.all([
-      call("workspace_touch", { id: target.id, ...(follows ? { follows } : {}) }),
-      here ? call("browser_hide_all") : null,
-    ]);
+    // This also hides the pages of the project that was open here.
+    const touched = await call("workspace_touch", {
+      id: target.id,
+      ...(follows ? { follows } : {}),
+    });
     const [saved, savedTabs, savedGroups] = await (early ?? load(target.id));
     const next = normalizeSession(state ?? saved);
     if (at?.layout) next.layout = at.layout;

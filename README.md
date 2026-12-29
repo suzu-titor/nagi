@@ -31,9 +31,16 @@ You do not need an assistant or an account to browse with it.
 
 ## Begin with what you are here for
 
-The start screen opens on **spaces**. **Internet** is for just browsing, **Study** and **Work** are
-there from the first day, and you make the others, each with a name, an icon and a colour. A space
+The start screen opens on **modes**. **Internet** is for just browsing, **Study** and **Work** are
+there from the first day, and you make the others, each with a name, an icon and a colour. A mode
 keeps its own tabs, notes and conversations, and holds the projects you put in it.
+
+They stand at the top of the sidebar, one press or one key apart, and each comes back as you left
+it. What an agent was doing goes on while you are in another one. The corner of the window says who
+is at work and who needs you, lets you answer there, and leads to the work and back.
+
+Your projects lie below as containers that fold, each with its tabs. Drag a tab from one to
+another. A project that is folded takes no memory for its pages.
 
 ## Browse
 
@@ -60,14 +67,6 @@ keeps its own tabs, notes and conversations, and holds the projects you put in i
   Drop it back to put it away.
 - **Your layout.** Tabs left, right or on top, apps in a rail on either side, two pages side
   by side, and themes you can make and share as plain files.
-
-## You Time
-
-![A recipe open in You Time, and in the corner a list of the two agents still at work](docs/readme/you-time.webp)
-
-Browse apart from your work, with tabs of its own. Agents and research go on in the
-background. The corner says how many are running, and opens to show what each one is doing
-and which one needs you. One click takes you back to where you were.
 
 ## Research
 

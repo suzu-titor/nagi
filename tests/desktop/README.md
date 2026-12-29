@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,you-time,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,modes-places,modes-projects,modes-work}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -42,7 +42,6 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `page-tools.mjs`     | Finding words on a page, in a split and in a PDF; a size per site, after a restart, by default and cleared            | no runs           |
 | `sky.mjs`            | The start screen at every hour and in every weather, less motion, the Christmas themes, and its choice in Settings    | no runs           |
 | `shield.mjs`         | Ads and trackers stopped, the report on them, a listed host as the page, per-site off, and the switch after a save    | no runs           |
-| `you-time.mjs`       | You Time over work that goes on: tabs of its own, the corner list, a restart, and the way back                        | simulated         |
 | `threads.mjs`        | threads from a made-up T3 Code: chosen in Settings, read in Build, carried on with, and not brought twice             | simulated         |
 | `handover.mjs`       | A research and a build started by a message in Browse: searches and pages read without sign-in, a report, a restart   | yes               |
 | `users.mjs`          | Users with projects, sign-ins and notes of their own: switching, a damaged list, who is here, links, deleting         | no runs           |
@@ -60,7 +59,9 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `sessions.mjs`       | Build conversations in one process: resumed after a restart, steered, in line, stopped, choices, crash, flood, files  | simulated         |
 | `tools.mjs`          | Tool servers for builds: added, tested and handed over, and the skills and commands an agent brings along             | simulated         |
 | `player.mjs`         | The player for what plays out of sight, in a page, a frame and a floating video, and sites as tiles over the tabs     | no runs           |
-| `spaces.mjs`         | Spaces on the start screen: opening, making, changing, filling and removing one, and what each keeps                  | no runs           |
+| `modes-places.mjs`   | Modes: opening, making, a key for each, their order, what each keeps, archiving, removing and undoing it              | no runs           |
+| `modes-projects.mjs` | Eight projects with sixty tabs in the sidebar: folded, loaded only when shown, tabs and projects moved by hand        | no runs           |
+| `modes-work.mjs`     | Work behind another mode: seen, answered and visited from there, the way back, and what a restart cut off             | simulated         |
 | `tasks.mjs`          | Scheduled builds: by hand, at their time, missed while closed, waiting for a yes and for the plan's limit             | simulated         |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                       | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged    | no runs           |

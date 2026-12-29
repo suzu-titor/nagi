@@ -17,9 +17,15 @@ export function markUp(id: string, on: boolean): void {
 
 /** How many panes want each page on screen. In a split, two halves can trade theirs. */
 const wanted = new Map<string, number>();
+const returns = new Map<string, () => void>();
+/** Resolves when a page that is let go of is wanted after all, so that nothing holds it up. */
+export const wantedAgain = (id: string) =>
+  isWanted(id) ? Promise.resolve() : new Promise<void>((done) => returns.set(id, done));
 export const isWanted = (id: string) => wanted.has(id);
 export function want(id: string): () => void {
   wanted.set(id, (wanted.get(id) ?? 0) + 1);
+  returns.get(id)?.();
+  returns.delete(id);
   return () => {
     const left = (wanted.get(id) ?? 1) - 1;
     if (left) wanted.set(id, left);

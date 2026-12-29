@@ -326,6 +326,12 @@ pub fn put(store: &Store, space_id: &str, project_id: &str) -> Result<()> {
             "That mode or project no longer exists.".into(),
         ));
     }
+    // The one that is open goes on being what its mode was left with.
+    conn.execute(
+        "UPDATE spaces SET last_id = ?2 WHERE id = ?1
+         AND ?2 = (SELECT id FROM workspaces ORDER BY last_opened_at DESC LIMIT 1)",
+        params![space_id, project_id],
+    )?;
     Ok(())
 }
 
@@ -609,11 +615,21 @@ mod tests {
         enter(&store, &project.id);
         enter(&store, &study.id);
         assert_eq!(space(&store, WORK).last_id, Some(project.id.clone()));
-        assert_eq!(space(&store, "study").last_id, Some(study.id));
-        // Moved away, it is not where Work was left any more.
+        assert_eq!(space(&store, "study").last_id, Some(study.id.clone()));
+        let opened = |id: &str, at: i64| {
+            let sql = "UPDATE workspaces SET last_opened_at = ?2 WHERE id = ?1";
+            store.conn().execute(sql, params![id, at]).unwrap();
+        };
+        // Moved away, it is not where Work was left any more. Study was left at its own tabs.
+        opened(&project.id, 1);
+        opened(&study.id, 2);
         put(&store, "study", &project.id).unwrap();
         assert_eq!(space(&store, WORK).last_id, None);
-        enter(&store, &project.id);
+        assert_eq!(space(&store, "study").last_id, Some(study.id));
+        // Moved while it is open, it is what the mode comes back to.
+        put(&store, WORK, &project.id).unwrap();
+        opened(&project.id, 3);
+        put(&store, "study", &project.id).unwrap();
         assert_eq!(space(&store, "study").last_id, Some(project.id));
     }
 
