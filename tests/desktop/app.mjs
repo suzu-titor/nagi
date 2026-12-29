@@ -135,9 +135,11 @@ async function answers(folder) {
     .catch(() => false);
 }
 
+const PROFILES = ["ui", "pages", "build-view"];
+
 /** WebView2 holds a lock on its folder until its last process has gone. */
 function released(data) {
-  return ["ui", "pages"].every((profile) => {
+  return PROFILES.every((profile) => {
     try {
       rmSync(join(data, profile, "EBWebView", "lockfile"), { force: true });
       return true;
@@ -179,13 +181,15 @@ export async function launch({
     throw new Error("No app to test. Build it with `pnpm build`, or set NAGI_EXE to a built one.");
   }
   await until(() => released(data), "the last run's WebView2 to exit", 240_000);
-  for (const profile of ["ui", "pages"]) {
+  for (const profile of PROFILES) {
     rmSync(join(data, profile, "EBWebView", "DevToolsActivePort"), { force: true });
   }
 
   const log = openSync(join(output, "app.log"), "a");
   const child = spawn(exe, args, {
     env: environment(path, {
+      // The other tests are about Nagi's own Build. Those of the service say where it is.
+      ...(env.NAGI_BUILD_DIR ? {} : { NAGI_OLD_BUILD: "1" }),
       ...env,
       NAGI_DATA_DIR: data,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:

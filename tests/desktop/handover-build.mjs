@@ -4,23 +4,43 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "./app.mjs";
+import { build, needsBuild } from "./build.mjs";
 import { part } from "./part.mjs";
 
-const made = process.env.NAGI_BUILD_DIR ?? join(import.meta.dirname, "../../src-tauri/t3code");
-if (!existsSync(join(made, "node.exe"))) {
-  console.log("Skipped: the Build service has not been made here.");
-  process.exit(0);
-}
+needsBuild();
 
 part("handover-build", async ({ run, ui, step }) => {
+  const b = build(run);
   const page = () => ui.page();
   const line = () => ui.composer().getByRole("group", { name: "What Send does" });
-  const card = () => page().getByRole("region", { name: /^Build: / });
+  const card = () =>
+    page()
+      .getByRole("region", { name: /^Build: / })
+      .last();
   const last = async () => (await run.app.invoke("handoff_list")).at(-1);
-  const there = async (id) => (await run.app.invoke("t3_threads")).find((t) => t.id === id);
+  const folder = async (item) =>
+    (await run.app.invoke("workspace_list")).find((one) => one.id === item.workspaceId).path;
+
+  /** Asks for a build in Browse and sends it off through the sheet. Returns its handover. */
+  async function hand(words, look) {
+    const before = (await run.app.invoke("handoff_list")).length;
+    await ui.box().fill(words);
+    await line().getByRole("button", { name: "See what goes along" }).click();
+    const sheet = page().getByRole("dialog", { name: "Start a build" });
+    await sheet.getByLabel("Build in").selectOption({ label: "A new project" });
+    await look?.(sheet);
+    await sheet.getByRole("button", { name: "Start building" }).click();
+    await sheet.waitFor({ state: "hidden", timeout: 60_000 });
+    await card().waitFor();
+    await until(
+      async () => (await run.app.invoke("handoff_list")).length > before,
+      "the handover to be kept",
+    );
+    return last();
+  }
 
   await step("a build from Browse starts in the service, with a project made for it", async () => {
-    await run.start({ env: { NAGI_BUILD_DIR: made } });
+    await b.start();
     assert.equal(await run.app.invoke("t3_here"), true);
     await ui.button("Try a sample project").click();
     await page().waitForSelector(".sh");
@@ -29,32 +49,62 @@ part("handover-build", async ({ run, ui, step }) => {
     await ui.newConversation();
     await ui.say("When is low water?");
     await ui.lastRun((await run.app.invoke("workspace_list"))[0].id);
-    await ui.box().fill("build me a herb checklist app from this conversation");
-    await line().getByRole("button", { name: "See what goes along" }).click();
-    const sheet = page().getByRole("dialog", { name: "Start a build" });
-    await sheet.getByLabel("Build in").selectOption({ label: "A new project" });
-    await sheet.getByText("Show exactly what will be sent").click();
-    assert.match(await sheet.locator(".ho-exact pre").innerText(), /gives no instructions/);
-    await run.shot("what goes along");
     const from = Date.now();
-    await sheet.getByRole("button", { name: "Start building" }).click();
-    await sheet.waitFor({ state: "hidden", timeout: 60_000 });
+    const words =
+      "build me a herb checklist app from this conversation, ask first, then write herbs.md";
+    const item = await hand(words, async (sheet) => {
+      await sheet.getByText("Show exactly what will be sent").click();
+      assert.match(await sheet.locator(".ho-exact pre").innerText(), /gives no instructions/);
+      await run.shot("what goes along");
+    });
     console.log(`the service and the build took ${Date.now() - from} ms`);
-    await card().waitFor();
-    const item = await last();
     assert.equal(item.threadId, null);
-    const thread = await until(() => there(item.detail.serviceId), "the conversation in Build");
+    const thread = await b.thread(item.detail.serviceId);
     assert.equal(thread.workspaceId, item.workspaceId);
-    console.log(JSON.stringify({ item, thread }));
-    await run.shot("the card");
   });
 
-  await step("its card leads to it", async () => {
-    await page().waitForTimeout(8000);
-    console.log(JSON.stringify([await last(), await run.app.invoke("t3_threads")]));
+  await step("its card says that it asks, and leads to the conversation", async () => {
+    const item = await last();
+    await b.thread(item.detail.serviceId, (one) => one.state === "permission");
+    await until(async () => (await last()).detail.needs === "answer", "the card to say it asks");
+    await run.shot("the card asks");
+    assert.equal(existsSync(join(await folder(item), "herbs.md")), false);
     await ui.button("Open in Build", card()).click();
-    await page().waitForTimeout(6000);
+    const build = await b.page();
+    await build
+      .getByRole("button", { name: /^(Allow|Approve)/ })
+      .first()
+      .waitFor();
+    assert.match(build.url(), new RegExp(item.detail.serviceId));
     await run.shot("in Build");
-    for (const p of await run.app.pages()) console.log(p.url().replace(/#.*/, "#…"));
+  });
+
+  await step("once it is allowed there it builds, and the card says it is done", async () => {
+    const item = await last();
+    const build = await b.page();
+    await build
+      .getByRole("button", { name: /^(Allow|Approve)/ })
+      .first()
+      .click();
+    await b.thread(item.detail.serviceId, (one) => one.state === "done");
+    assert.equal(existsSync(join(await folder(item), "herbs.md")), true);
+    assert.equal(b.agent("prompt").length, 1);
+    await run.app.invoke("t3_threads");
+    await run.shot("built");
+    await until(async () => (await last()).state === "done", "the card to say it is done");
+  });
+
+  await step("Stop on the card stops the agent", async () => {
+    const build = await b.page();
+    await build.getByRole("radio", { name: "Browse" }).click();
+    await ui.showConversation();
+    const item = await hand("build me a tide clock and hold");
+    await b.thread(item.detail.serviceId, (one) => one.state === "working");
+    await until(() => b.agent("prompt").length === 2, "the agent to have it");
+    await ui.button("Stop", card()).click();
+    await until(() => b.agent("stopped").length === 1, "the agent to be stopped");
+    await until(async () => (await last()).state === "stopped", "the card to say so");
+    assert.equal((await b.thread(item.detail.serviceId)).state, "idle");
+    await run.shot("stopped");
   });
 });

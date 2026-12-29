@@ -76,10 +76,10 @@ index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25
  import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 diff --git a/apps/web/src/nagi/look.css b/apps/web/src/nagi/look.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..29ecb313b6810550521899fbf9f473fcb28c5cdf
+index 0000000000000000000000000000000000000000..479143a6b6997106b3136fee279baf8c200b8f17
 --- /dev/null
 +++ b/apps/web/src/nagi/look.css
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,175 @@
 +/*
 + * Nagi's look on this client. Nagi hands over the values of its own tokens as --nagi-*, again
 + * whenever its theme changes; the ones written here are its light and dark, for the first frame.
@@ -193,8 +193,13 @@ index 0000000000000000000000000000000000000000..29ecb313b6810550521899fbf9f473fc
 +  --radius: 0.625rem;
 +}
 +
++/* Nagi's fonts, until the person picks others in Build's settings. */
++:root:root {
++  --font-sans: var(--nagi-font-ui, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif);
++  --font-mono: var(--nagi-font-code, "Cascadia Code", Consolas, monospace);
++}
 +
-+/* The desk around a sheet, as in the other modes. Nagi's bar and margin are outside this page. */
++/* The desk around a sheet, as in the other modes. Nagi's bar is above this page. */
 +body {
 +  background: var(--nagi-chrome);
 +}
@@ -203,6 +208,10 @@ index 0000000000000000000000000000000000000000..29ecb313b6810550521899fbf9f473fc
 +  corner-shape: superellipse(1.4);
 +  box-shadow: var(--nagi-lift-small);
 +  overflow: clip;
++  margin-bottom: 8px;
++}
++[data-sidebar-state="collapsed"] [data-slot="sidebar-inset"] {
++  margin-left: 8px;
 +}
 +[data-slot="sidebar-wrapper"] {
 +  background: var(--nagi-chrome);
@@ -248,10 +257,10 @@ index 0000000000000000000000000000000000000000..29ecb313b6810550521899fbf9f473fc
 +}
 diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..b3bc2ebab546613caea703c8f198f8f920b1fedb
+index 0000000000000000000000000000000000000000..3bfea1ed2a14c2df10184b9f95bb666e40f5bb6a
 --- /dev/null
 +++ b/apps/web/src/nagi/nagi.ts
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,168 @@
 +/**
 + * What this client is to Nagi, the browser it is the Build space of. Nagi's core calls the
 + * functions here. The other way the page can ask for one thing only: another mode of Nagi.
@@ -337,9 +346,7 @@ index 0000000000000000000000000000000000000000..b3bc2ebab546613caea703c8f198f8f9
 +  const { style } = document.documentElement;
 +  for (const [name, value] of Object.entries(tokens)) {
 +    if (!TOKEN.test(name)) continue;
-+    if (name === "font-ui") style.setProperty("--font-sans", value);
-+    else if (name === "font-code") style.setProperty("--font-mono", value);
-+    else style.setProperty(`--nagi-${name}`, value);
++    style.setProperty(`--nagi-${name}`, value);
 +  }
 +  setAppearanceMode(dark ? "dark" : "light");
 +}

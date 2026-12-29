@@ -1,3 +1,71 @@
+diff --git a/apps/server/src/project/ManagedProjectFolders.ts b/apps/server/src/project/ManagedProjectFolders.ts
+index 050e0e01e9d48a77652af8b7e42026561430bf45..3af0deafb16b1ff3611bc859d1bf215aee342ffd 100644
+--- a/apps/server/src/project/ManagedProjectFolders.ts
++++ b/apps/server/src/project/ManagedProjectFolders.ts
+@@ -213,7 +213,7 @@ function namedProjectReadme(name: string): string {
+     "",
+     `# ${name}`,
+     "",
+-    "Created in [T3 Code](https://t3.codes).",
++    "Created in T3 Code.",
+     "",
+   ].join("\n");
+ }
+diff --git a/apps/web/index.html b/apps/web/index.html
+index 1a4a0e5f780a9d679cf5b0c129f30d43a067f678..a1f8d5a110d92393a6af43bce2de3d56689a676e 100644
+--- a/apps/web/index.html
++++ b/apps/web/index.html
+@@ -12,8 +12,8 @@
+     <link rel="manifest" href="/manifest.webmanifest" />
+     <script>
+       (() => {
+-        const LIGHT_BACKGROUND = "#ffffff";
+-        const DARK_BACKGROUND = "#000000";
++        const LIGHT_BACKGROUND = "#e4e4e2";
++        const DARK_BACKGROUND = "#212120";
+         const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
+         const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
+         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
+@@ -402,14 +402,14 @@
+       }
+ 
+       body {
+-        background: #ffffff;
++        background: #e4e4e2;
+         color: #262626;
+         font-family:
+           -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+       }
+ 
+       html.dark body {
+-        background: #000000;
++        background: #212120;
+         color: #f5f5f5;
+       }
+ 
+@@ -439,12 +439,6 @@
+         height: 96px;
+       }
+ 
+-      #boot-shell-logo {
+-        width: 64px;
+-        height: 64px;
+-        object-fit: contain;
+-      }
+-
+       #boot-shell-progress {
+         position: absolute;
+         top: calc(100% + 8px);
+@@ -740,8 +734,7 @@
+   <body>
+     <div id="root">
+       <div id="boot-shell">
+-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
+-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
++        <div id="boot-shell-card">
+           <div id="boot-shell-progress" hidden>
+             <p id="boot-shell-progress-title">Finishing update</p>
+             <div id="boot-shell-progress-track" aria-hidden="true">
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
 index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d5709540f 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
@@ -105,10 +173,18 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
    );
  }
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 176267c239a9329c67f58084a113a23511113a96..c4dcb8e8916eb775c0fc8b5a5e991b0f073b634a 100644
+index 176267c239a9329c67f58084a113a23511113a96..36421f07677b559a5a86f57fb8b5bf4ad3b7461d 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
-@@ -660,7 +660,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -66,7 +66,6 @@ import {
+   BotIcon,
+   BugIcon,
+   ChartNoAxesColumnIcon,
+-  GiftIcon,
+   CheckIcon,
+   ChevronRightIcon,
+   CornerLeftUpIcon,
+@@ -660,7 +659,7 @@ function OpenCommandPaletteDialog(props: {
    const activeThreadHasSubagents = useThreadHasSubagents(
      activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
    );
@@ -117,7 +193,7 @@ index 176267c239a9329c67f58084a113a23511113a96..c4dcb8e8916eb775c0fc8b5a5e991b0f
    const portForwardItem = useCommandPalettePortForwardItem({
      activeThread: activeThread ?? null,
      query: deferredQuery,
-@@ -1669,18 +1669,6 @@ function OpenCommandPaletteDialog(props: {
+@@ -1669,18 +1668,6 @@ function OpenCommandPaletteDialog(props: {
      });
    }
  
@@ -136,7 +212,7 @@ index 176267c239a9329c67f58084a113a23511113a96..c4dcb8e8916eb775c0fc8b5a5e991b0f
    const desktopBridge = window.desktopBridge;
    if (desktopBridge?.chooseCustomFrontend && desktopBridge.restoreBundledFrontend) {
      const { chooseCustomFrontend, restoreBundledFrontend } = desktopBridge;
-@@ -2024,10 +2012,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -2024,10 +2011,7 @@ function OpenCommandPaletteDialog(props: {
      });
    }
  
@@ -147,6 +223,24 @@ index 176267c239a9329c67f58084a113a23511113a96..c4dcb8e8916eb775c0fc8b5a5e991b0f
  
    actionItems.push({
      kind: "action",
+@@ -2141,17 +2125,6 @@ function OpenCommandPaletteDialog(props: {
+     },
+   });
+ 
+-  actionItems.push({
+-    kind: "action",
+-    value: "action:wrapped",
+-    searchTerms: ["wrapped", "year", "recap", "review", "2026", "stats", "share"],
+-    title: gt`Open Wrapped 2026`,
+-    icon: <GiftIcon className={ITEM_ICON_CLASS} />,
+-    run: async () => {
+-      await navigate({ to: "/wrapped" });
+-    },
+-  });
+-
+   for (const direction of [1, -1] as const) {
+     const title =
+       direction === 1 ? gt`Focus Next Workspace Area` : gt`Focus Previous Workspace Area`;
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
 index 51e109708f545aa6c362b861cf95a3241b1f0706..48fbaa26f052768f96e17a8069d0ac90f1dac1b6 100644
 --- a/apps/web/src/components/Sidebar.tsx
@@ -168,6 +262,63 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..48fbaa26f052768f96e17a8069d0ac90
        <SidebarContent
          ref={sidebarContentRef}
          className={cn(
+diff --git a/apps/web/src/components/T3Wordmark.tsx b/apps/web/src/components/T3Wordmark.tsx
+index b70b60826ea8083a05d0b3c3af53f259b7f5b042..cb172975c5c7ce32bf038d6e83f815fdb7722502 100644
+--- a/apps/web/src/components/T3Wordmark.tsx
++++ b/apps/web/src/components/T3Wordmark.tsx
+@@ -1,11 +1,9 @@
+ import type { SVGProps } from "react";
+ 
+-import { T3_WORDMARK_PATH } from "./t3WordmarkPath";
+-
+ export function T3Wordmark(props: SVGProps<SVGSVGElement>) {
+   return (
+-    <svg {...props} viewBox="15.5309 37 94.3941 56.96" xmlns="http://www.w3.org/2000/svg">
+-      <path d={T3_WORDMARK_PATH} fill="currentColor" />
++    <svg {...props} viewBox="36 54 184 152" xmlns="http://www.w3.org/2000/svg">
++      <path d="M138.3 185.8L138.3 190L209 190L209 185.8L187.1 180.6L187.1 111.6Q187.1 90.3 177.8 80.4Q168.5 70.6 148.6 70.6Q141.1 70.6 134.4 71.8Q127.7 73 120.8 75.8Q114 78.7 106.2 83.7Q101.2 86.9 95.4 91.2L92.8 70L90.4 70L47.1 82.7L47.1 85.6Q56.9 89.5 61.6 91.8Q66.2 94 68.7 96L68.7 180.6L47 185.8L47 190L117.5 190L117.5 185.8L95.7 180.6L95.7 97.9Q100.6 94.9 108.4 92.5Q118.4 89.3 129.9 89.3Q140 89.3 146.7 92Q153.4 94.6 156.7 99.8Q160.1 104.9 160.1 112.2L160.1 180.6Z" fill="currentColor" />
+     </svg>
+   );
+ }
+diff --git a/apps/web/src/components/chat/threadDetailsItems.ts b/apps/web/src/components/chat/threadDetailsItems.ts
+index 60c2b6d19a3fad78c0aaf1411b9fd2a205e17f4f..c5b4f69ab59a335e7d70ae0d0bf3c0846ae678e0 100644
+--- a/apps/web/src/components/chat/threadDetailsItems.ts
++++ b/apps/web/src/components/chat/threadDetailsItems.ts
+@@ -4,7 +4,7 @@ import { msg } from "gt-react";
+ 
+ // Ids are stored in client settings, so never rename one.
+ export const THREAD_DETAILS_ITEMS = [
+-  { id: "environment", label: msg("Environment"), defaultVisible: true },
++  { id: "environment", label: msg("Environment"), defaultVisible: false },
+   { id: "workspace", label: msg("Local checkout or worktree"), defaultVisible: true },
+   { id: "openIn", label: msg("Open in editor"), defaultVisible: true },
+   { id: "scripts", label: msg("Project scripts"), defaultVisible: true },
+diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
+index c5ed19bce0f0c20dfd506c2cfc9f68d2f7cb2b54..04fc879aab704ebf04a4a131a6628c35f42ac587 100644
+--- a/apps/web/src/components/chat/useComposerMenuItems.ts
++++ b/apps/web/src/components/chat/useComposerMenuItems.ts
+@@ -67,7 +67,6 @@ const SIDE_COMMAND_DESCRIPTION = msg("Ask a side question in a new side chat");
+ const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
+ const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
+ const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
+-const WRAPPED_COMMAND_DESCRIPTION = msg("Open your T3 Code Wrapped 2026");
+ const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
+   [];
+ 
+@@ -290,13 +289,6 @@ export function useComposerMenuItems({
+           label: "/model",
+           description: messages(MODEL_COMMAND_DESCRIPTION),
+         },
+-        {
+-          id: "slash:wrapped",
+-          type: "slash-command",
+-          command: "wrapped",
+-          label: "/wrapped",
+-          description: messages(WRAPPED_COMMAND_DESCRIPTION),
+-        },
+         ...(secretAvailable
+           ? ([
+               {
 diff --git a/apps/web/src/components/preview/openDiscoveredPort.ts b/apps/web/src/components/preview/openDiscoveredPort.ts
 index 2928601fd5c47a75e7da9cdd26c9fb89b8b075a4..5bc70abe669ab2db6d19026ebe769d4f1c040dad 100644
 --- a/apps/web/src/components/preview/openDiscoveredPort.ts
@@ -212,6 +363,32 @@ index 2928601fd5c47a75e7da9cdd26c9fb89b8b075a4..5bc70abe669ab2db6d19026ebe769d4f
 +  window.open(input.port.url);
 +  return AsyncResult.success(undefined);
  }
+diff --git a/apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx b/apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx
+index cabbfce8031195f85b5f012f3b97e6ee28e55820..5e7355125960522144c5f7c2a114a4731adfa056 100644
+--- a/apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx
++++ b/apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx
+@@ -130,7 +130,6 @@ import { PullRequestBaseBranch } from "./PullRequestBaseBranch";
+ import { PullRequestDetailCrumbs } from "./PullRequestDetailCrumbs";
+ import { PullRequestTitleEditor } from "./PullRequestTitleEditor";
+ import { PullRequestActivityUnavailableState } from "./PullRequestActivityUnavailableState";
+-import { SourceControlAppAccessNotice } from "../SourceControlAppAccessNotice";
+ import { DiffPanelLoadingState } from "../DiffPanelShell";
+ import { PullRequestsUnavailableState } from "./PullRequestsUnavailableState";
+ import type { PullRequestAgentSelectionInput } from "./PullRequestCodeTab";
+@@ -2350,13 +2349,6 @@ export function PullRequestDetailPanel({
+         ) : null}
+       </div>
+ 
+-      <SourceControlAppAccessNotice
+-        environmentId={environmentId}
+-        provider={detail?.provider ?? referenceHost.provider}
+-        host={reference.host}
+-        repository={reference.repository}
+-        className="border-b border-border/60"
+-      />
+       <div
+         className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+         onScrollCapture={(event) => {
 diff --git a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx b/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
 index 76633d97bb6f7fbbfc4398c6c193379fc6c1d1c3..87d62faf88ecb3b468f402b030e4660af08d8405 100644
 --- a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
@@ -376,6 +553,63 @@ index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..88c163047f4e825b413c2a1cd0585502
 -  );
 +  return <AboutBuild />;
  }
+diff --git a/apps/web/src/components/settings/SettingsScopeSentence.tsx b/apps/web/src/components/settings/SettingsScopeSentence.tsx
+index 358fca93082dccb058ee6209406011e733a14d1a..f8efa6ea680dcc1391243ff0c106fa847eabe3d8 100644
+--- a/apps/web/src/components/settings/SettingsScopeSentence.tsx
++++ b/apps/web/src/components/settings/SettingsScopeSentence.tsx
+@@ -101,6 +101,16 @@ export function SettingsScopeSentence() {
+   const project = <ProjectScopeMenu {...props} />;
+   const environment = <EnvironmentScopeMenu {...props} />;
+   const checkout = <CheckoutScopeMenu {...props} />;
++  if (scope.singleEnvironment) {
++    return (
++      <p className="flex min-w-0 flex-wrap items-center gap-1.5 px-3 text-sm text-muted-foreground sm:px-4">
++        <T context="settings scope sentence; each variable is a menu">
++          Applying settings for <Var>{project}</Var>
++        </T>
++        {hasCheckouts ? checkout : null}
++      </p>
++    );
++  }
+   const onEnvironment = scope.search.machine || scope.scope.kind === "checkout";
+   return (
+     <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
+diff --git a/apps/web/src/components/settings/SourceControlSettings.tsx b/apps/web/src/components/settings/SourceControlSettings.tsx
+index 62ff041b95f10cfe6cbc34076524fbb904ad9d67..65ff21f592ef90b4e78a458b1ad11f193ff4ffa0 100644
+--- a/apps/web/src/components/settings/SourceControlSettings.tsx
++++ b/apps/web/src/components/settings/SourceControlSettings.tsx
+@@ -39,7 +39,6 @@ import { GitIcon, JujutsuIcon, type Icon } from "../Icons";
+ import { IssueTrackerSettings } from "./IssueTrackerSettings";
+ import { SourceControlHostSettings } from "./SourceControlHostSettings";
+ import { SourceControlAccountSettings } from "./SourceControlAccountSettings";
+-import { SourceControlAppSignInSettings } from "./SourceControlAppSignInSettings";
+ import { SourceControlTokenSettings } from "./SourceControlTokenSettings";
+ import { RedactedSensitiveText } from "./RedactedSensitiveText";
+ import { SourceControlWritingSettingsSection } from "./SourceControlWritingSettings";
+@@ -515,23 +514,6 @@ export function SourceControlSettingsPanel() {
+       return (
+         <SettingsSearchTarget id={sourceControlHostSettingsSearchId(item.kind)}>
+           <div className="grid gap-6">
+-            {credentials.appSignIn && item.appSignIn === true ? (
+-              <SourceControlAppSignInSettings
+-                key={`sign-in-${environmentId}`}
+-                environmentId={environmentId}
+-                definition={definition}
+-                appSignIn={credentials.appSignIn}
+-                account={Option.getOrNull(item.auth.account)}
+-                onChanged={handleScan}
+-              />
+-            ) : null}
+-            {credentials.appSignIn && item.appSignIn === true ? (
+-              <div className="flex items-center gap-3 text-2xs text-muted-foreground">
+-                <span aria-hidden className="h-px flex-1 bg-border" />
+-                <T>Or use your own credentials</T>
+-                <span aria-hidden className="h-px flex-1 bg-border" />
+-              </div>
+-            ) : null}
+             <SourceControlTokenSettings
+               key={`token-${environmentId}`}
+               environmentId={environmentId}
 diff --git a/apps/web/src/components/settings/settingsLayout.tsx b/apps/web/src/components/settings/settingsLayout.tsx
 index dab39e4939485f9b1732efaa73dd2b595ed93870..978a787a53f970dfd5d258a8a50049969328e530 100644
 --- a/apps/web/src/components/settings/settingsLayout.tsx
@@ -559,6 +793,28 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..e0b2a83d87e299658de26a2649d8f7e0
      </SidebarFooter>
    );
  });
+diff --git a/apps/web/src/components/ui/standalone-page.tsx b/apps/web/src/components/ui/standalone-page.tsx
+index 987c4c09a91156d50d6cf1396f20cfc88adf4ad3..901ba6ef9633ed6946aefe52f17eee30bea9f6d0 100644
+--- a/apps/web/src/components/ui/standalone-page.tsx
++++ b/apps/web/src/components/ui/standalone-page.tsx
+@@ -1,6 +1,5 @@
+ import type { ReactNode } from "react";
+ 
+-import { T3Wordmark } from "../T3Wordmark";
+ 
+ export function StandalonePage({ children }: { readonly children: ReactNode }) {
+   return (
+@@ -24,9 +23,7 @@ export function StandalonePageHeader({
+     <>
+       <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
+         <span className="flex items-baseline gap-1.5" role="img" aria-label="T3 Code">
+-          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
+-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-          <span className="text-lg font-medium tracking-tight">Code</span>
++          <span className="text-lg font-medium tracking-tight">T3 Code</span>
+         </span>
+         {context ? <span className="text-sm">{context}</span> : null}
+       </div>
 diff --git a/apps/web/src/i18n/runtime.ts b/apps/web/src/i18n/runtime.ts
 index 533c493d90349873ac6dd4ce46d5658444d450e8..4e765fe73771901f1d73af4bed66b54d0feafcc4 100644
 --- a/apps/web/src/i18n/runtime.ts
@@ -588,6 +844,114 @@ index 533c493d90349873ac6dd4ce46d5658444d450e8..4e765fe73771901f1d73af4bed66b54d
    if (
      requested?.catalogLocale === selection.catalogLocale &&
      requested.formattingLocale === selection.formattingLocale
+diff --git a/apps/web/src/lib/bootError.ts b/apps/web/src/lib/bootError.ts
+index 8a566402e191fa877b7d887b19e2a60a310b91b4..57ff605efab2498826b90ecbae50437f6799a3cf 100644
+--- a/apps/web/src/lib/bootError.ts
++++ b/apps/web/src/lib/bootError.ts
+@@ -1,8 +1,6 @@
+ import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
+ 
+ const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
+-const DOWNLOAD_URL = "https://t3.codes/download";
+-const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
+ const LAST_FAILURE_KEY = "t3code:boot-failed-at";
+ const REPEAT_FAILURE_MS = 5 * 60_000;
+ const MAX_CAUSES = 3;
+@@ -157,12 +155,6 @@ function isRepeatFailure(now: number) {
+   }
+ }
+ 
+-const icon = (paths: string) =>
+-  `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+-const COPY_ICON = icon(
+-  '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+-);
+-const CHECK_ICON = icon('<path d="M20 6 9 17l-5-5"/>');
+ 
+ function element<K extends keyof HTMLElementTagNameMap>(
+   tag: K,
+@@ -299,37 +291,6 @@ export function showBootError(error: unknown) {
+   const updateNote = element("p", { id: "boot-error-update-note", hidden: true });
+   if (bridge) mountUpdateButton(bridge, update, updateNote, announce);
+ 
+-  const command = element("code", { textContent: FALLBACK_TRIAGE_COMMAND });
+-  const copyCommand = element("button", {
+-    className: "boot-error-icon",
+-    type: "button",
+-    // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
+-    title: "Copy command",
+-    innerHTML: COPY_ICON,
+-  });
+-  // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
+-  copyCommand.setAttribute("aria-label", "Copy command");
+-  copyCommand.addEventListener("click", () =>
+-    copyText(
+-      command,
+-      () => {
+-        copyCommand.innerHTML = CHECK_ICON;
+-        copyCommand.title = "Copied";
+-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
+-        copyCommand.setAttribute("aria-label", "Copied");
+-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
+-        announce("Copied to clipboard.");
+-      },
+-      (hint) => {
+-        copyCommand.textContent = hint;
+-        copyCommand.title = hint;
+-        copyCommand.setAttribute("aria-label", hint);
+-        announce(COPY_BLOCKED);
+-      },
+-    ),
+-  );
+-  void resolveTriageCommand(bridge).then((value) => (command.textContent = value));
+-
+   let report = "(no error message)";
+   try {
+     report = buildErrorReport(error, environment);
+@@ -353,35 +314,8 @@ export function showBootError(error: unknown) {
+     ),
+   );
+ 
+-  const issue = new URL(ISSUE_URL);
+-  issue.searchParams.set("template", "bug_report.yml");
+-  issue.searchParams.set("title", "T3 Code failed to start");
+-  issue.searchParams.set("area", "apps/web");
+-  issue.searchParams.set("version", `${environment.version} (${environment.channel})`);
+-  issue.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
+-  const link = (href: string, textContent: string) =>
+-    element("a", { href, textContent, target: "_blank", rel: "noreferrer" });
+-  const nightly = environment.channel === "nightly";
+-
+   const more = element("details", { open: isRepeatFailure(Date.now()) }, [
+     element("summary", { textContent: "More options if it keeps failing" }),
+-    ...(bridge
+-      ? [
+-          link(
+-            nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL,
+-            nightly
+-              ? "Download and reinstall the latest nightly build"
+-              : "Download and reinstall T3 Code",
+-          ),
+-        ]
+-      : []),
+-    element("div", {}, [
+-      element("p", {
+-        textContent:
+-          "Run this on the computer that runs T3 Code. Your agent can check the local logs and help you file a bug report.",
+-      }),
+-      element("div", { id: "boot-error-command" }, [command, copyCommand]),
+-    ]),
+     element("div", {}, [
+       details,
+       element("p", {
+@@ -389,7 +323,6 @@ export function showBootError(error: unknown) {
+       }),
+       element("div", { id: "boot-error-report" }, [
+         copyDetails,
+-        link(issue.href, "File a bug report on GitHub"),
+       ]),
+     ]),
+   ]);
 diff --git a/apps/web/src/nagi/AboutBuild.tsx b/apps/web/src/nagi/AboutBuild.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..587c706167a0f05815033109a05c645198e4d44e
@@ -659,10 +1023,10 @@ index 0000000000000000000000000000000000000000..a2dbf2098e139e6d236fe195c24fa570
 +}
 diff --git a/apps/web/src/nagi/elsewhere.ts b/apps/web/src/nagi/elsewhere.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..3b887a9434499413c525eb3125d443b1d7c86d01
+index 0000000000000000000000000000000000000000..ac2e89b486ad8e54ef74617d4602feb002d93f9c
 --- /dev/null
 +++ b/apps/web/src/nagi/elsewhere.ts
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,51 @@
 +import type { SettingsPath } from "../components/settings/settingsSearch";
 +
 +/**
@@ -693,6 +1057,7 @@ index 0000000000000000000000000000000000000000..3b887a9434499413c525eb3125d443b1
 +  "theme",
 +  "language",
 +  "thread-notifications",
++  "notifications-only-when-needed",
 +  "environment-identification",
 +  // Belongs to the other sidebar, the one without projects.
 +  "working-shelf",
@@ -726,6 +1091,27 @@ index ba416ab79af48d99df9d43ead32acf3d2030ff5d..943f598bb39b2da51e16b00241320c73
            hostedStatic={authGateState.status === "hosted-static"}
          >
            {appHosts}
+diff --git a/apps/web/src/state/threadHandoff.ts b/apps/web/src/state/threadHandoff.ts
+index 6d7f13d185d3cb2fb86c2cd55042ad27132caf92..cdacbd548c3596c3cf1e9a6a978b9727e8497000 100644
+--- a/apps/web/src/state/threadHandoff.ts
++++ b/apps/web/src/state/threadHandoff.ts
+@@ -10,14 +10,9 @@ import { environmentPresentations } from "./presentation";
+ 
+ export const threadHandoffEnvironment = createThreadHandoffEnvironmentAtoms(connectionAtomRuntime);
+ 
+-/** Whether `environmentId` offers links and this client may move its threads over one. */
++/** Nagi has no links to other machines, so a thread stays where it is. */
+ export const canMoveThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
+-  Atom.make(
+-    (get) =>
+-      offersLinkedEnvironments(
+-        get(environmentPresentations.serverConfigsAtom).get(environmentId),
+-      ) && get(threadHandoffEnvironment.start.permissionAtom(environmentId)),
+-  ).pipe(Atom.withLabel(`thread-handoff:available:${environmentId}`)),
++  Atom.make(false).pipe(Atom.withLabel(`thread-handoff:available:${environmentId}`)),
+ );
+ 
+ export function readCanMoveThreads(environmentId: EnvironmentId): boolean {
 diff --git a/packages/contracts/src/settings.ts b/packages/contracts/src/settings.ts
 index b71087de55dc21e5129a6f182d199d71254d5f77..d99383afc11d2e57c506069e513fc17572b9cf98 100644
 --- a/packages/contracts/src/settings.ts
