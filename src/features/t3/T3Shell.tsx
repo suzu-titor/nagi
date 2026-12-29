@@ -14,7 +14,7 @@ import { goToLayout } from "../shell/navigate";
 import { keysOf } from "../shell/shortcuts";
 import { isBrowsing } from "../shell/workspaces";
 import { userMenu } from "../users/state";
-import { modeItems } from "../windows/ModeSwitch";
+import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
 import { ensureRunning, newThread, status, viewReady } from "./state";
 import "./t3.css";
 
@@ -154,23 +154,27 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
   );
 }
 
+/** The frame of the page, before it is there: the switch of modes is where it is going to be. */
 function Waiting(props: { onRetry: () => void }) {
+  const failed = () => status().state === "failed";
   return (
-    <Show
-      when={status().state === "failed"}
-      fallback={
-        <div class="t3-wait" role="status">
-          <span class="sb-loading" aria-hidden="true" />
-          <p>{status().message ?? "Starting Build"}</p>
-        </div>
-      }
-    >
-      <div class="t3-wait" role="alert">
-        <p>{status().message ?? "Build could not start."}</p>
-        <Button kind="primary" onClick={props.onRetry}>
-          Try again
-        </Button>
+    <div class="t3-frame">
+      <div class="t3-side">
+        <ModeSwitch />
       </div>
-    </Show>
+      <div class="t3-sheet">
+        <div class="t3-wait" role={failed() ? "alert" : "status"}>
+          <Show when={!failed()}>
+            <span class="sb-loading" aria-hidden="true" />
+          </Show>
+          <p>{status().message ?? (failed() ? "Build could not start." : "Getting Build ready")}</p>
+          <Show when={failed()}>
+            <Button kind="primary" onClick={props.onRetry}>
+              Try again
+            </Button>
+          </Show>
+        </div>
+      </div>
+    </div>
   );
 }

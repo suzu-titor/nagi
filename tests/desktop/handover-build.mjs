@@ -103,7 +103,7 @@ part("handover-build", async ({ run, ui, step }) => {
     await ui.button("Stop", card()).click();
     await until(() => b.agent("stopped").length === 1, "the agent to be stopped");
     await until(async () => (await last()).state === "stopped", "the card to say so");
-    assert.equal((await b.thread(item.detail.serviceId)).state, "idle");
+    await b.thread(item.detail.serviceId, (one) => one.state === "idle");
     await run.shot("stopped");
   });
 });
