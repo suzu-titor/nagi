@@ -22,9 +22,15 @@ export interface PageAbout {
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** A page of the web. Files and notes have an address of Nagi's own, which means nothing outside. */
+export const isWebPage = (
+  item: ContextAttachment,
+): item is Extract<ContextAttachment, { kind: "page" | "selection" }> =>
+  isSource(item) && /^https?:/i.test(item.source.url);
+
 /** The first page or passage among what goes along. Talk notes are not a page. */
 export function pageIn(items: readonly ContextAttachment[]): PageAbout | null {
-  const page = items.find(isSource);
+  const page = items.find(isWebPage);
   if (!page) return null;
   return {
     // A page writes its own title, so only a title's worth of it is let into Nagi's words.
@@ -34,12 +40,21 @@ export function pageIn(items: readonly ContextAttachment[]): PageAbout | null {
   };
 }
 
+/**
+ * The page the person's words are about: the only one there, or the first when they say "this
+ * article". A question across several pages is about none of them alone.
+ */
+export function pageMeant(text: string, items: readonly ContextAttachment[]): PageAbout | null {
+  const urls = new Set(items.filter(isWebPage).map((item) => item.source.url));
+  return urls.size === 1 || unclearThis(text) ? pageIn(items) : null;
+}
+
 /** The same page, with the source number it has in this message. */
 export function labeled(
   items: readonly ContextAttachment[],
   page: PageAbout | null,
 ): PageAbout | null {
-  if (!page) return pageIn(items);
+  if (!page) return null;
   const found = items.find((item) => isSource(item) && item.source.url === page.url);
   return found && isSource(found) ? { ...page, label: found.label } : page;
 }
@@ -56,7 +71,10 @@ export function wordsAbout(page: PageAbout | null): string {
 }
 
 /** Whether "this" in the question would be unclear without the page's name. */
-export const unclearThis = (text: string) => aboutPage(text) !== null;
+export const unclearThis = (text: string): boolean => {
+  const what = aboutPage(text)?.what;
+  return what === "page" || what === "this" || what === "passage";
+};
 
 export const planPrompt = (
   text: string,

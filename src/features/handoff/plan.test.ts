@@ -7,6 +7,7 @@ import {
   choosePages,
   labeled,
   pageIn,
+  pageMeant,
   planPrompt,
   readPlan,
   reportPrompt,
@@ -118,6 +119,21 @@ describe("the page the words were about", () => {
     expect(prompt).toContain("never a title made up for this research");
     expect(prompt).not.toMatch(/It is about:/);
     expect(wordsAbout(null)).toBe("");
+  });
+
+  it("is one only when the words point at it, or nothing else goes along", () => {
+    const at = (url: string) =>
+      ({ ...article, id: url, source: { url, title: url, capturedAt: 1 } }) as ContextAttachment;
+    const [a, b] = [at("https://a.example/"), at("https://b.example/")];
+    const kept = at("nagi:source/1");
+    expect(pageMeant("When are herbs watered?", [a])?.url).toBe("https://a.example/");
+    expect(pageMeant("When are herbs watered?", [a, b])).toBeNull();
+    expect(pageMeant("What does this article recommend?", [a, b])?.url).toBe("https://a.example/");
+    expect(pageMeant("Compare these tabs", [a, b])).toBeNull();
+    // A kept file or note is no page of the web, and its address stays inside Nagi.
+    expect(pageMeant("What does this article recommend?", [kept])).toBeNull();
+    expect(pageMeant("When are herbs watered?", [kept, a])?.url).toBe("https://a.example/");
+    expect(labeled([a], null)).toBeNull();
   });
 
   it("is named for a build that starts from a question about it", () => {

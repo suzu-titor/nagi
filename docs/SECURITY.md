@@ -201,8 +201,10 @@ The following controls describe the earlier Build when the T3 Code service is of
   it deletes again. It does not read their passwords, cookies or open tabs, and
   nothing of it is sent anywhere. From T3 Code it reads the projects, threads and
   messages, in a database that it opens for reading only, and never the tables or
-  files with logins, keys and sessions. No agent starts, and a folder that comes
-  along as a project may not run code until you allow it.
+  files with logins, keys and sessions. No agent starts. With the Build service,
+  the projects whose threads you choose to bring over are marked trusted in Nagi
+  so you can carry on in Build; without the service, new folders stay untrusted
+  until you allow them.
 - **A password manager comes from the Chrome Web Store, and only the one you
   choose.** Nagi asks `clients2.google.com` for Bitwarden, 1Password or Proton Pass,
   and once a day whether there is a newer one. Google sees your address and which one it is.
@@ -246,10 +248,12 @@ and no Tauri capability. The core handles requests to change layouts or show a
 conversation's static preview.
 
 New Build conversations default to full access. You can choose less. Sending a Build
-handoff with context selects Ask permissions. Page text and notes go in reference
-attachments, separate from your request. Review the contents and destination before
-sending. Switching layouts alone sends nothing. An agent can still misinterpret
-untrusted material. Undo may leave conflicts for you to resolve. Keep your own backups.
+handoff from Browse or Research starts with `edits` permissions, so the agent may change
+files in its own project (with file undo) and asks before running commands or searching
+the web. Page text and notes go in reference attachments, separate from your request.
+Review the contents and destination before sending. Switching layouts alone sends nothing.
+An agent can still misinterpret untrusted material. Undo may leave conflicts for you to
+resolve. Keep your own backups.
 
 ## What Nagi does not protect against
 

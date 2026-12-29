@@ -44,10 +44,17 @@ another. A project that is folded takes no memory for its pages.
 
 ## Browse
 
-![An article with a question about it beside the page, answered with numbered sources](docs/readme/browse.webp)
+![Modes and projects in the sidebar, an article in the middle, and a question about it beside the page, answered with numbered sources](docs/readme/browse.webp)
 
-- **Ask about the page.** The answer cites the passages it used, and a click takes you to
-  them. You see what will be sent before it goes, and you can take it off.
+- **Ask about the page.** Just ask: when your question is about the page beside it, the page
+  goes along by itself, and the line above the message says so. The answer cites the passages
+  it used, and a click takes you to them. Ask for research and read the answer right there
+  with its sources, then say "build me..." so what you read, asked and found goes along. You
+  see what will be sent before it goes, and you can take parts off.
+- **A player in the sidebar, and site tiles.** What plays in a tab you are not looking at
+  appears in a player in the sidebar: pause, skip, seek, change the volume, or let a video
+  float over everything. Right-click any tab and choose **Add site as a tile** to keep it at
+  the top of the sidebar.
 - **Dictation stays on this PC.** A microphone button in the message box writes what you
   say. Speech is recognised here, nothing is saved as a recording, and nothing is sent
   until you send the message.
@@ -70,30 +77,41 @@ another. A project that is folded takes no memory for its pages.
 
 ## Research
 
-![The home of Research, with a question field and three notebooks lying open beside their covers](docs/readme/research.webp)
+![The Bag in Research, showing a project's notebooks with their covers and page previews](docs/readme/research.webp)
 
-Start from a question, or say "start a research on this" while you browse. Nagi searches
-the web, reads what it finds, and writes its own answer with the passage behind every fact.
+Start from a question, or say "research..." while you browse. Nagi searches the web, reads
+what it finds, and writes its own answer with the passage behind every fact.
 
-Collect pages, PDFs and files, highlight what matters, ask across all of it, and keep the
-answers in notebooks with their sources.
+Every project has one **Bag** for its notebooks. Collect pages, PDFs and files, highlight what
+matters, ask across all of it, and keep the answers in notebooks with their sources. Pin,
+reorder, search, archive, copy or move notebooks across projects and modes, or drag a
+notebook, page or source straight into a conversation.
 
 ## Build
 
-![A finished change waiting to be added to the project](docs/readme/build.webp)
+![The new Build with a finished turn, Open page, and file changes beside the conversation](docs/readme/build.webp)
 
-Hand a task to Claude Code, Codex, Grok or Gemini and watch every step. It works in the
-project folder, a worktree or a copy, asks before it runs commands, and a checkpoint lets you
-take a message back. Files, an editor, terminals, changes and a live preview stand beside the
-conversation, and you commit, push and open a pull request from there. A build can hand work
-to as many helpers as it needs.
+Build is based on open source [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc.
+(MIT), built into Nagi so its conversations belong to your projects. Nagi is unofficial and
+not affiliated with or endorsed by them.
 
-You choose how much it may do by itself: ask for everything, ask before commands, or full
-autopilot. If it needs an answer while you browse, the request comes to you with a short
-sound. Allow it, refuse it, or tell it what to do instead, without leaving the page.
+Hand a task to Claude Code, Codex, Grok or Gemini and watch every step. Folders with or
+without Git work, with nothing to set up and no first commit to make. After a turn, see what
+changed, keep it, or undo only its files while keeping your conversation and any lines you
+changed since. **Open page** shows what a build made in a tab that keeps its address after a
+restart and follows later changes. Terminals, diffs, Git, tool servers, skills and scheduled
+builds stand beside the conversation.
 
-"Start a build from this" does the same from a page or a conversation. In every mode, the
-corner shows who is at work and who needs you.
+When a build needs permission or asks a question while you browse, the request comes to you in
+the corner of the window with a short sound. Allow it, refuse it, or tell it what to do
+instead without leaving the page. A build that wants to search the web asks first unless you
+gave it full access.
+
+"Start a build from this" (or saying "build me..." from a page, research or conversation)
+shows what goes along so you can inspect and edit it first, then starts a Build thread right
+away in the project. Its card appears at once and offers **Open page** when the result is
+ready. A build started from Browse changes files in its own project by itself and asks before
+running commands. What you did in the earlier Build is still there.
 
 Browse, Research and Build each keep their own conversations. Moving one to another place is
 always your choice, and looking at one never lets it change code.
@@ -121,13 +139,16 @@ and if you choose a place, it rains and snows when it does there.
 
 ![The first start of Nagi: a dawn sky, and a welcome](docs/readme/welcome.webp)
 
-The first start asks a few things and lets you skip any of them. Bring your bookmarks and
-history over from Chrome, Edge, Firefox and other browsers. Say where your passwords live:
-Bitwarden, 1Password and Proton Pass run as their own extensions, and Nagi can keep them
-itself. Then pick how it looks. All of it is in **Settings** later.
+The first start asks a few things and lets you skip any of them. Connect the assistants you
+already have (or skip and use Nagi as a browser), bring bookmarks and history over from
+Chrome, Edge, Firefox and other browsers, import notebooks or T3 Code threads, choose where
+your passwords live (Bitwarden, 1Password, Proton Pass, or Nagi itself), set up your modes,
+and pick how it looks. All of it is in **Settings** later.
 
-Coming from [T3 Code](https://t3.codes)? **Settings**, **General**, **From T3 Code** copies the
-threads you choose into their projects, to read or carry on with in Build.
+Coming from [T3 Code](https://t3.codes)? Choose **From T3 Code** during first start or in
+**Settings**, **General**. Nagi copies the threads you pick into their projects and trusts
+those projects so you can read or carry on with them in Build, while T3 Code keeps its own
+copy and nothing leaves this computer.
 
 ## Yours, and on your computer
 
@@ -196,21 +217,20 @@ say how it fits together, and [CONTRIBUTING.md](CONTRIBUTING.md) how to work on 
 <details>
 <summary><b>Try it with a sample project</b></summary>
 
-With Git installed, choose **Try a sample project** on the first screen. It is a
-tide timetable for an invented harbour, with one small feature left to add. The
-sample is created trusted so its preview can start; folders you open yourself
-stay untrusted until you allow them.
+Choose **Try the sample project** on the first screen. It is a tide timetable for an invented
+harbour, with a live page that opens right away and a finished research notebook already in
+Research. The sample is created trusted so its preview and builds can start; folders you open
+yourself stay untrusted until you allow them.
 
-1. Switch to **Build**, open **Preview**, leave the preview command empty and
-   choose **Start preview**.
-2. Follow **Read the harbour guide** at the foot of the page. Press **Ctrl+K**,
-   choose **Summarize this page**, check what will be sent, and choose **Send**.
-   This needs Claude Code or Grok installed and signed in.
-3. Choose **Save to notebook** under the reply to keep it with its sources. Then
-   choose **Build from this**, ask for the sill crossing times to be added, and
-   choose **Send**.
-4. Answer any permission requests, read the proposed changes, and add them to
-   your project. The preview reloads with the result.
+1. Follow **Read the harbour guide** at the foot of the timetable. Press **Ctrl+J**, ask when
+   a boat drawing 1.5 m can cross the sill, check what will be sent, and choose **Send**. This
+   needs Claude Code or Grok installed and signed in.
+2. Choose **Save to notebook** under the reply to keep it with its sources. Then say "build
+   me..." or choose **Build from this**, check what goes along, and ask for the sill crossing
+   times to be added.
+3. Watch the build card update, choose **Open page** when it finishes, then switch to
+   **Build** to inspect the diff, **Keep** it, or **Undo files** without losing the
+   conversation.
 
 To make a copy in a folder of your own, run
 `node scripts/sample.mjs <new folder>` and open it with **Open folder**.
@@ -249,18 +269,17 @@ the first start after a reboot will be slower.
   secrets, such as `.env` or `credentials.json`.
 - Mist hides and blocks by public lists. A site that sends its ads from its
   own address can still show some.
-- Asking questions needs Claude Code or Grok, and leading helpers needs Claude
-  Code. Codex and Gemini can only run builds. In a copy Codex runs commands in a
-  sandbox of its own without asking you first. Both have not been tested
-  against the real service yet.
-  Kimi Code cannot be used yet.
+- Asking questions in Browse and Research needs Claude Code or Grok. Codex and
+  Gemini work in Build. Kimi Code cannot be used for Ask yet.
 - Apps in the side rail are ordinary websites. One that needs something WebView2
   lacks, such as a sign-in that refuses embedded browsers, will not work.
-- A conversation holds up to 200 messages. After that you start a new one.
+- A Browse or Research conversation holds up to 200 messages. After that you start
+  a new one.
 - A sleeping tab with back and forward history, typed text or embedded frames
   keeps its memory.
-- Preview addresses change between runs, so a note kept from a preview cannot
-  reopen its source after a restart.
+- Pages opened with **Open page** from Build keep their address after a restart.
+  A custom dev-server preview whose address changes between runs can still break
+  a saved source link.
 - Notes, conversations and sessions are stored unencrypted in your Windows
   profile.
 - A new version is only installed when you choose it, and the agents still working then
@@ -270,5 +289,7 @@ the first start after a reboot will be slower.
 
 ## Licences
 
-Nagi is open source under the [MIT licence](LICENSE). Other people's work that ships
-in the app keeps its own licence and is listed in [the third-party notices](THIRD_PARTY_NOTICES.md).
+Nagi is open source under the [MIT licence](LICENSE). Build is based on open source
+[T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc. (MIT); Nagi is unofficial
+and not affiliated with or endorsed by them. Other people's work that ships in the app keeps
+its own licence and is listed in [the third-party notices](THIRD_PARTY_NOTICES.md).

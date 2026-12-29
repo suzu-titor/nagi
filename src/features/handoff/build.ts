@@ -14,7 +14,7 @@ import { nextTurn } from "../conversation/turn";
 import { nameOfBuild } from "../conversation/wish";
 import { firstLine } from "../conversation/words";
 import { newBuild, stopThread } from "../t3";
-import { labeled, pageIn, wordsAbout } from "./plan";
+import { labeled, pageMeant, wordsAbout } from "./plan";
 import { ended } from "./run";
 import { startInService } from "./service";
 import { addHandoff, handoffOf, update } from "./state";
@@ -54,7 +54,7 @@ export async function startBuild(r: Starting): Promise<string> {
   const workspaceId = await r.workspaceId;
   const next = nextTurn([], {
     ...{ ...emptyDraft(), mode: "build", withReading: true, attachments: r.items },
-    text: promptFor(r.text, r.items.length > 0, labeled(r.items, pageIn(r.items))),
+    text: promptFor(r.text, r.items.length > 0, labeled(r.items, pageMeant(r.text, r.items))),
   });
   if (next.problem) throw new AppError("invalid", next.problem);
   const thread = await call("thread_create", { workspaceId, origin: "build" });

@@ -186,6 +186,14 @@ pub fn follow(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         if let Some((manager, _)) = super::folder(&app) {
+            // The one of another window is ready too, and may be on screen there.
+            let kept = {
+                let whose = WHOSE.lock().unwrap_or_else(PoisonError::into_inner);
+                whose.as_ref().is_some_and(|(_, id)| *id == manager.id)
+            };
+            if kept && now(&app).is_some() {
+                return;
+            }
             if let Some(window) = app.get_window(crate::MAIN_WINDOW) {
                 let _ = ensure(&window, manager);
             }
