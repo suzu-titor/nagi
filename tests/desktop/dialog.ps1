@@ -1,7 +1,8 @@
 # Waits for a Windows file dialog of one process and prints its title. With -File it
 # writes that path into the dialog and confirms it; without, it cancels. Only windows
-# of that process are touched.
-param([Parameter(Mandatory)][int]$ProcessId, [string]$File)
+# of that process are touched. With -Below also those of the processes it started: WebView2
+# shows the dialogs of a page from a process of its own.
+param([Parameter(Mandatory)][int]$ProcessId, [string]$File, [switch]$Below)
 . (Join-Path $PSScriptRoot 'compiled.ps1')
 Add-Compiled @'
 using System;
@@ -86,10 +87,21 @@ public static class NagiDialog {
   public static void Confirm(IntPtr dialog) { PostMessage(GetDlgItem(dialog, 1), 0x00F5, IntPtr.Zero, IntPtr.Zero); }
 }
 '@
+$ids = @($ProcessId)
+if ($Below) {
+  $all = Get-CimInstance Win32_Process
+  do {
+    $count = $ids.Count
+    $ids = @($ids + ($all | Where-Object { $ids -contains $_.ParentProcessId } | ForEach-Object ProcessId) | Sort-Object -Unique)
+  } while ($ids.Count -gt $count)
+}
 $dialog = [IntPtr]::Zero
 for ($i = 0; $i -lt 150 -and $dialog -eq [IntPtr]::Zero; $i++) {
   Start-Sleep -Milliseconds 100
-  $dialog = [NagiDialog]::Find($ProcessId)
+  foreach ($id in $ids) {
+    $dialog = [NagiDialog]::Find($id)
+    if ($dialog -ne [IntPtr]::Zero) { break }
+  }
 }
 if ($dialog -eq [IntPtr]::Zero) { Write-Error 'No file dialog appeared.'; exit 1 }
 $title = [NagiDialog]::Title($dialog)
