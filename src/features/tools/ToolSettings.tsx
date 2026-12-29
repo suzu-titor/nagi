@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onMount, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { FoundTools, ToolServer } from "../../lib/commands/tools";
-import { Button, Dialog, IconButton, openMenu } from "../../ui";
+import { Button, Dialog, Icon, IconButton, openMenu } from "../../ui";
 import { ProviderMark } from "../conversation/ProviderMark";
 import { loadProviders, providers } from "../conversation/state";
 import { Choice, Group, Row } from "../settings/parts";
@@ -45,7 +45,10 @@ function Test(props: { of: ToolServer }) {
         {(tools) => (
           <Show when={tools().length > 0} fallback={<p>It works, but has no tools.</p>}>
             <details class="tool-more">
-              <summary>It works, with {count(tools().length, "tool")}</summary>
+              <summary>
+                <Icon name="right" size={12} />
+                It works, with {count(tools().length, "tool")}
+              </summary>
               <p>{tools().join(", ")}</p>
             </details>
           </Show>
@@ -128,7 +131,10 @@ function Agent(props: { of: FoundTools }) {
       </Show>
       <Show when={props.of.skills.length}>
         <details class="tool-more">
-          <summary>{count(props.of.skills.length, "skill")}</summary>
+          <summary>
+            <Icon name="right" size={12} />
+            {count(props.of.skills.length, "skill")}
+          </summary>
           <ul>
             <For each={props.of.skills}>
               {(s) => (
@@ -220,7 +226,7 @@ export function ToolSettings() {
                     : "No agent is installed on this computer.")}
             </p>
             <Button disabled={asking()} onClick={() => void ask(true)}>
-              {asking() ? "Looking…" : "Look again"}
+              {asking() ? "Checking…" : "Check again"}
             </Button>
           </div>
           <For each={found()}>{(one) => <Agent of={one} />}</For>

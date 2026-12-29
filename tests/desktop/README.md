@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,ending,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,modes-places,modes-projects,modes-work}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,ending,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,modes-places,modes-projects,modes-work,t3-busy,t3-no-copy,passwords}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -43,6 +43,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `page-tools.mjs`     | Finding words on a page, in a split and in a PDF; a size per site, after a restart, by default and cleared             | no runs           |
 | `sky.mjs`            | The start screen at every hour and in every weather, less motion, the Christmas themes, and its choice in Settings     | no runs           |
 | `shield.mjs`         | Ads and trackers stopped, the report on them, a listed host as the page, per-site off, and the switch after a save     | no runs           |
+| `passwords.mjs`      | A made-up manager: which page its background is told is in front, and how quickly its sheet opens                      | no runs           |
 | `threads.mjs`        | threads from a made-up T3 Code: chosen in Settings, read in Build, carried on with, and not brought twice              | simulated         |
 | `handover.mjs`       | A research and a build started by a message in Browse: searches and pages read without sign-in, a report, a restart    | yes               |
 | `users.mjs`          | Users with projects, sign-ins and notes of their own: switching, a damaged list, who is here, links, deleting          | no runs           |
@@ -70,9 +71,13 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `t3-busy.mjs`        | Build on a busy PC: the agent waits for the copy of the files. Started from Browse, Build never on screen before       | simulated         |
 | `t3-no-copy.mjs`     | Build: a turn whose files could not be copied before says that it can't be undone                                      | simulated         |
 | `handover-build.mjs` | A build from Browse in the service: its card, permission, Stop                                                         | simulated         |
+| `whole.mjs`          | The rest of the first day: modes, projects, the Bag, an older Build conversation, work from the corner, a restart      | simulated         |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                        | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged     | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                 | it is the subject |
+| `t3-ends.mjs`        | Build: its service and an agent at work end with Nagi                                                                  | simulated         |
+| `t3-copy.mjs`        | Build in a copy of a project: added to it, taken out again, discarded, and its page                                    | simulated         |
+| `t3-corner.mjs`      | Build: requests answered from the corner while in Browse, and a search on the web that waits for a yes                 | simulated         |
 
 Selectors for the window around the conversation are in `ui.mjs`.
 

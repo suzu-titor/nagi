@@ -39,6 +39,7 @@ async function web() {
     );
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   return { at: `http://127.0.0.1:${server.address().port}`, seen, close: () => server.close() };
 }
 

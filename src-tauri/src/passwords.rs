@@ -174,6 +174,13 @@ pub fn folder(app: &AppHandle) -> Option<(&'static PasswordManager, PathBuf)> {
     newest(&shelf(app), manager.id).map(|(_, path)| (manager, path))
 }
 
+/// Whether another password manager than Nagi itself is chosen.
+pub fn has_manager(app: &AppHandle) -> bool {
+    let passwords = app.state::<Passwords>();
+    let chosen = passwords.lock().keeper.manager();
+    chosen.is_some()
+}
+
 fn tell(app: &AppHandle, turn: u32, stage: Stage) -> bool {
     let passwords = app.state::<Passwords>();
     {
@@ -204,6 +211,8 @@ pub fn follow(app: &AppHandle, keeper: Keeper) {
     join(app);
     let Some(manager) = keeper.manager() else {
         tell(app, turn, Stage::Idle);
+        #[cfg(windows)]
+        native::destroy(app);
         return;
     };
     let shelf = shelf(app);
@@ -271,6 +280,7 @@ fn join(app: &AppHandle) {
             let handle = app.clone();
             let _ = crate::browser::with_live_pages_core(&app, move |core| {
                 native::apply(core, &handle);
+                let _ = native::prepare(&handle);
                 Ok(())
             });
         });
@@ -335,6 +345,27 @@ pub fn passwords_place(app: AppHandle, place: Place) -> Result<()> {
 pub fn passwords_close(app: AppHandle) {
     #[cfg(windows)]
     native::close(&app);
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// Makes the manager's page ready and hidden, so the sheet can open at once.
+#[tauri::command(async)]
+pub fn passwords_prepare(app: AppHandle) -> Result<()> {
+    #[cfg(windows)]
+    return native::prepare(&app);
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
+/// Wakes the manager's background when the pointer rests on its button.
+#[tauri::command(async)]
+pub fn passwords_wake(app: AppHandle) {
+    #[cfg(windows)]
+    native::wake(&app);
     #[cfg(not(windows))]
     let _ = app;
 }

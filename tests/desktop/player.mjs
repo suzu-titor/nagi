@@ -98,6 +98,7 @@ async function station() {
     res.end(`<!doctype html><title>Story with a player</title><iframe src="${other}"></iframe>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   return {
     at: (path) => `http://127.0.0.1:${server.address().port}${path}`,
     close: () => {

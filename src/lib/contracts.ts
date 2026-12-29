@@ -23,7 +23,7 @@ import type { SettingsCommands } from "./commands/settings";
 import type { SpaceCommands } from "./commands/spaces";
 import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
-import type { T3Commands, T3Events } from "./commands/t3";
+import type { T3Ask, T3Commands, T3Events } from "./commands/t3";
 import type { TaskCommands, TaskEvents } from "./commands/tasks";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
@@ -679,6 +679,8 @@ export interface OpenQuestion extends AgentQuestion {
   helper: string | null;
   /** Where its build works, as recorded when it began. */
   place?: WorkPlace | null;
+  /** Asked in Build's own service, where the answer goes. */
+  service?: T3Ask;
 }
 
 /** The part of a note a reply may replace. Nothing changes until the person says so. */

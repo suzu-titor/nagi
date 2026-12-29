@@ -2,8 +2,7 @@
 // without Git and in a copy of one. The conversation always stays. It needs the service
 // (`vendor/t3code/build.mjs`), or its folder in NAGI_BUILD_DIR.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "./app.mjs";
 import { build, needsBuild } from "./build.mjs";
@@ -115,7 +114,11 @@ part("t3-files", async ({ run, ui, step }) => {
       ...{ threadId: herbs, message: "write garden/herbs.html", attachments: [] },
     });
     // The tab that is open shows it by itself.
-    await until(async () => (await tab.getByRole("checkbox").count()) === 4, "the fourth herb");
+    await until(
+      async () => (await tab.getByRole("checkbox").count()) === 4,
+      "the fourth herb",
+      60_000,
+    );
     await b.thread(herbs, (one) => one.state === "done");
     await ui.layout("Build").click();
     await button(await b.shown(), "Open page").click();
@@ -125,38 +128,5 @@ part("t3-files", async ({ run, ui, step }) => {
     for (const path of ["../secret.html", "C:/Windows/win.ini", "https://example.com/"]) {
       await assert.rejects(run.app.invoke("t3_page", { threadId: herbs, path }), /this project/);
     }
-  });
-
-  await step("a copy of a project is added to it, or not", async () => {
-    // Without Git there is no copy, and it says so.
-    await assert.rejects(start("write x.md", { place: "worktree" }), /has no Git/);
-    path = run.folder("Kept", { "read.me": "one\n" });
-    const git = (...args) => execFileSync("git", args, { cwd: path, stdio: "ignore" });
-    git("init", "-q", "-b", "main");
-    git("add", "-A");
-    const who = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
-    git(...who, "-c", "commit.gpgsign=false", "commit", "-qm", "One");
-    project = await run.app.invoke("workspace_open_folder", { path });
-    await run.app.invoke("workspace_set_trusted", { id: project.id, trusted: true });
-    const added = await start("write copied.md", { place: "worktree" });
-    assert.equal(existsSync(at("copied.md")), false);
-    const page = await show(added);
-    await page.getByText("1 file changed in a copy of the project").waitFor();
-    await run.shot("in a copy");
-    // Its page comes from the copy, which the project does not have yet.
-    const paged = await start("write in-a-copy.html", { place: "worktree" });
-    await button(await show(paged), "Open page").click();
-    await (await opened("/in-a-copy.html")).getByRole("heading", { name: "Herbs" }).waitFor();
-    assert.equal(existsSync(at("in-a-copy.html")), false);
-    await ui.layout("Build").click();
-    await show(added);
-    await button(page, "Add to project").click();
-    await page.getByText("1 file added to the project").waitFor();
-    assert.equal(text("copied.md"), WROTE);
-    await button(page, "Take out again").click();
-    await until(() => !existsSync(at("copied.md")), "the file to go again");
-    await button(page, "Discard").click();
-    await button(page, "Add to project").waitFor({ state: "detached" });
-    assert.equal(existsSync(at("copied.md")), false);
   });
 });

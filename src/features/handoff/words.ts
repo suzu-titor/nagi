@@ -7,10 +7,14 @@ const failedPages = (h: Handoff) => h.detail.pages.filter((p) => p.state === "fa
 const readingNow = (h: Handoff) => h.detail.pages.filter((p) => p.state === "reading").length;
 const searchesDone = (h: Handoff) => h.detail.searches.filter((s) => s.found !== null).length;
 
+export const startingBuild = (h: Handoff) =>
+  h.kind === "build" && h.state === "working" && !h.threadId && !h.detail.serviceId;
+
 /** What it is doing right now, or how it ended, in one sentence. */
 export function saying(h: Handoff): string {
   const { step, needs, problem, who } = h.detail;
   const name = providers()?.find((p) => p.id === who.provider)?.name ?? "The agent";
+  if (startingBuild(h)) return "Starting Build";
   if (h.kind === "build") {
     if (h.state === "working") {
       return needs === "answer" ? `${name} waits for your answer` : `${name} is building`;

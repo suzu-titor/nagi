@@ -4,7 +4,7 @@ import { newsOf, wording } from "./news";
 
 const thread = (id: string, state: T3Thread["state"], more: Partial<T3Thread> = {}): T3Thread => ({
   ...{ id, state, workspaceId: "harbour", title: `Fix ${id}`, unread: true, settled: false },
-  ...{ page: null, createdAt: 1, updatedAt: 1, ...more },
+  ...{ page: null, asks: [], createdAt: 1, updatedAt: 1, ...more },
 });
 
 describe("news from Build", () => {

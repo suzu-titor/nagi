@@ -5,6 +5,8 @@ import { isAway, isMain } from "../../lib/windows";
 import { Button, IconButton, type MenuItem, openMenu } from "../../ui";
 import { apps, setShown } from "../apps";
 import { BrowserPane, type Surface } from "../browser";
+import { handoffs } from "../handoff/state";
+import { startingBuild } from "../handoff/words";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { BackgroundButton } from "../shell/BackgroundButton";
 import type { ShellController } from "../shell/controller";
@@ -53,12 +55,18 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
   createEffect(() => {
     const here = workspace();
     if (!props.shown || status().state !== "ready" || !here?.path || !here.trusted) return;
+    // One that was asked for a moment ago is on its way, and is what the person comes to see.
+    if (handoffs.some((h) => h.workspaceId === here.id && startingBuild(h))) return;
     if (!isNewTo(here.id)) return;
-    // What was started from elsewhere is what the person comes to see.
     const [latest] = threadsOf(here.id)
       .filter((one) => !one.settled && (one.unread || one.state === "working" || isWaiting(one)))
       .sort((a, b) => b.updatedAt - a.updatedAt);
-    void (latest ? openThread(latest.id) : newThread(here.id)).catch(() => {});
+    // Build has begun it, though its list does not tell of it yet.
+    const begun = handoffs.findLast(
+      (h) => h.kind === "build" && h.state === "working" && h.workspaceId === here.id,
+    )?.detail.serviceId;
+    const id = latest?.id ?? begun;
+    void (id ? openThread(id) : newThread(here.id)).catch(() => {});
   });
 
   // The page has a keyboard of its own, so coming here hands it over.
@@ -85,7 +93,7 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
       },
       noteItem(),
       "separator",
-      { heading: "Layout" },
+      { heading: "Spaces" },
       ...LAYOUTS.map((l) => ({
         label: l.label,
         icon: l.icon,

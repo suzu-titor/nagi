@@ -38,6 +38,7 @@ async function sites() {
       <div style="height:3000px"></div><p>Tide two, and tide three</p>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   const { port } = server.address();
   return {
     one: `http://127.0.0.1:${port}`,

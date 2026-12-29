@@ -9,7 +9,7 @@ import { Reply } from "../conversation/Reply";
 import { SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
 import { listThreads, openPageOf } from "../t3";
-import { many, saying } from "./words";
+import { many, saying, startingBuild } from "./words";
 import { writtenIn } from "./written";
 import "./handoff.css";
 
@@ -107,8 +107,9 @@ export function Actions(props: { item: Handoff; inPlace?: boolean }) {
   };
   /** What a build made to look at, once there is something. */
   const made = () => {
-    const thread = h().state === "done" && listThreads().find((t) => t.id === h().detail.serviceId);
-    return thread && thread.page ? { id: thread.id, page: thread.page } : null;
+    if (h().state !== "done") return null;
+    const thread = listThreads().find((t) => t.id === h().detail.serviceId);
+    return thread?.page ? { id: thread.id, page: thread.page } : null;
   };
   return (
     <div class="ho-do">
@@ -213,7 +214,9 @@ export function HandoffCard(props: { item: Handoff; onOpenUrl: (url: string) => 
             </div>
           )}
         </Show>
-        <Actions item={h()} />
+        <Show when={!startingBuild(h())}>
+          <Actions item={h()} />
+        </Show>
       </section>
     </article>
   );

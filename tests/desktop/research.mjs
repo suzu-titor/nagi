@@ -283,6 +283,7 @@ part("research", async ({ run, docs, ui, step }) => {
       res.end(`<!doctype html><title>Slow gate</title><p>${words}</p><img src="/never.png">`);
     });
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    server.unref();
     try {
       const at = `http://127.0.0.1:${server.address().port}/gate`;
       await ui.layout("Research").click();

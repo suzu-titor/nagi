@@ -153,3 +153,45 @@
 .mp-keys:has(.mp-sound:is(:hover, :focus-within)) > .mp-play + .ui-icon-button {
   opacity: 0;
 }
+
+/* Beside the space switch when the sidebar is away: one calm pill on the desk, covering no page. */
+.sh-foot .mp {
+  flex: 0 1 460px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  margin-bottom: 0;
+  padding: 0 4px 0 12px;
+  border-radius: 18px;
+}
+.sh-foot .mp-head {
+  display: contents;
+}
+.sh-foot .mp-what {
+  order: 1;
+  flex: 0 1 auto;
+  min-width: 72px;
+  max-width: 180px;
+}
+.sh-foot .mp-by,
+.sh-foot .mp-site {
+  display: none;
+}
+.sh-foot .mp-line {
+  order: 2;
+  flex: 1 1 90px;
+  min-width: 80px;
+  max-width: 160px;
+  padding-right: 0;
+}
+.sh-foot .mp-keys {
+  order: 3;
+  flex: none;
+  gap: 0;
+}
+.sh-foot .mp-head > .ui-icon-button {
+  order: 4;
+  margin-top: 0;
+}
