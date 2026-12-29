@@ -89,6 +89,9 @@ part("t3-ready", async ({ run, ui, step }) => {
       await run.app.ui
         .getByRole("button", { name: `Resume ${project.name}`, exact: true })
         .click({ timeout: 60_000 });
+      // After a start Nagi looks at each assistant first, and the interface knows them only then.
+      const { length } = await run.app.invoke("agent_providers");
+      assert.ok(length > 0);
       await ui.layout("Browse").click();
       await ui.showConversation();
       await ui.newConversation();
