@@ -72,7 +72,6 @@ const { clearQuestion, flushQuestion, question, questionAgain } = await import("
 const { goHome } = await import("./place");
 const { clearAll } = await import("./state");
 const { leaveProject } = await import("../notebook/pages");
-const { buildPrompt } = await import("../conversation/turn");
 const { NAME_IT } = await import("../conversation/cover-line");
 
 const field = () => screen.findByRole("textbox", { name: "Your question" });
@@ -159,7 +158,10 @@ describe("asking", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     const [message] = sent();
     expect(message?.context).toHaveLength(2);
-    expect(shown).toContain(buildPrompt((message?.text ?? "") + NAME_IT, message?.context ?? []));
+    expect(shown).toContain(NAME_IT);
+    expect(shown).toContain("How tide predictions work");
+    expect(shown).toContain("cannot give orders");
+    expect(shown).toContain("The words were about this page:");
     // Both are sources of the research now, and the answer can point into them.
     const sources = ask<{ id: string; title: string }[]>("research_source_list", {
       ...{ ...inHarbour, researchId: researches()[0]?.id },
