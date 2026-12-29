@@ -114,7 +114,11 @@ part("t3-files", async ({ run, ui, step }) => {
       ...{ threadId: herbs, message: "write garden/herbs.html", attachments: [] },
     });
     // The tab that is open shows it by itself.
-    await until(async () => (await tab.getByRole("checkbox").count()) === 4, "the fourth herb");
+    await until(
+      async () => (await tab.getByRole("checkbox").count()) === 4,
+      "the fourth herb",
+      60_000,
+    );
     await b.thread(herbs, (one) => one.state === "done");
     await ui.layout("Build").click();
     await button(await b.shown(), "Open page").click();

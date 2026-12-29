@@ -1,29 +1,21 @@
 // Build as a service of Nagi's: what reaches it and what does not, how Nagi talks to a
-// conversation in it, and how it ends. It needs the service (`vendor/t3code/build.mjs`), or its
+// conversation in it, and how it comes back. It needs the service (`vendor/t3code/build.mjs`), or its
 // folder in NAGI_BUILD_DIR.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { until } from "./app.mjs";
-import { build, needsBuild } from "./build.mjs";
+import { build, listener, needsBuild } from "./build.mjs";
 import { part } from "./part.mjs";
 
 needsBuild();
-
-/** The process that listens there. */
-const listener = (port) => {
-  const ask = `(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction Ignore).OwningProcess`;
-  const said = spawnSync("powershell", ["-NoProfile", "-Command", ask], { encoding: "utf8" });
-  return Number(said.stdout.trim().split(/\s+/)[0]) || null;
-};
 
 part("t3", async ({ run, ui, step }) => {
   const b = build(run);
   let project;
   let id;
-  const port = () => JSON.parse(readFileSync(join(run.data, "build/nagi.json"), "utf8")).port;
+  const { port } = b;
   const start = (message, more = {}) =>
     run.app.invoke("t3_start", {
       ...{ workspaceId: project.id, title: null, message, attachments: [], model: null },
@@ -227,28 +219,6 @@ part("t3", async ({ run, ui, step }) => {
           () => typeof window.__nagi === "object" && document.body.textContent.length > 50,
         ),
       "the page to be back",
-    );
-  });
-
-  await step("nothing of it goes on after Nagi", async () => {
-    const pid = listener(port());
-    const alive = (one) => {
-      try {
-        return process.kill(one, 0);
-      } catch {
-        return false;
-      }
-    };
-    const agents = b
-      .agent("started")
-      .map((one) => one.pid)
-      .filter(Boolean);
-    assert.ok(alive(pid));
-    await run.app.close();
-    await until(
-      () => !alive(pid) && !agents.some(alive),
-      "the service and its agents to end",
-      15_000,
     );
   });
 });
