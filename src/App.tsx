@@ -32,6 +32,7 @@ import {
 } from "./features/build";
 import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
+import { followAsked } from "./features/handoff/asked";
 import { loadHandoffs } from "./features/handoff/state";
 import { News, tellNews } from "./features/news";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
@@ -263,6 +264,7 @@ export default function App(props: {
       attachConversationEvents(),
       attachFind(),
       attachPlayer(),
+      followAsked(),
       attachSiteIcons(),
       on("browser:shortcut", ({ combo, tabId }) => void runCombo(combo, tabId)),
       on("browser:action", runPageAction),

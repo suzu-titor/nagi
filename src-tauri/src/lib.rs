@@ -11,6 +11,7 @@ pub mod downloads;
 pub mod error;
 pub mod files;
 pub mod find;
+pub mod findings;
 pub mod frame;
 pub mod git;
 pub mod history;
@@ -293,6 +294,7 @@ pub fn run() {
             browser::lookup_read,
             research::handoff_save,
             research::handoff_list,
+            findings::research_asked,
             files::file_list,
             files::file_read,
             files::file_read_image,
@@ -621,6 +623,7 @@ pub fn run() {
             app.manage(store);
             app.manage(agents);
             app.manage(shield);
+            findings::start(app.handle())?;
             shield::start(app.handle().clone());
             agent::timed::follow(app.handle().clone());
             app.manage(passwords::Passwords::default());

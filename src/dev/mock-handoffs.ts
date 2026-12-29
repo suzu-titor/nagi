@@ -61,6 +61,7 @@ export function handoffHandlers(): Handlers {
       all.splice(at < 0 ? all.length : at, 1, structuredClone(item));
       return null;
     },
+    research_asked: () => null,
     lookup_search: (({ address }: { address: string }) =>
       wait(500 + (address.length % 5) * 150).then(() => {
         if (how === "none") return [];

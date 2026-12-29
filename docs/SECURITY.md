@@ -215,6 +215,12 @@ agent. This page says what keeps them apart, and what does not.
   day/night flag, and five days of daily highs, lows and weather codes. Nagi
   never asks Windows or an IP address where you are.
 
+**Research for agents.** The socket behind `--research-bridge` listens on this computer only and
+wants a token that is made at each start and handed on in the environment of the agents' program. A
+web page cannot know it, and a request without it gets no reply. An agent reaches the web through it
+only as a search and as pages read without any sign-in. Its question becomes a web search, so an
+agent could put words of the project in it, as it could with any command that reaches the network.
+
 ## What Nagi does not protect against
 
 - By default, Nagi does not ask Microsoft SmartScreen about the pages you open,

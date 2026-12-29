@@ -1267,6 +1267,8 @@ export interface Events
   "terminal:taken": { id: string };
   "terminal:exit": { id: string; code: number | null };
   "agent:event": AgentEvent;
+  /** An agent that builds in this project wants something looked up. */
+  "research:asked": { id: string; workspaceId: string; question: string };
   /** A run or helper was added, or a review was decided. Load the thread again. */
   "thread:changed": { workspaceId: string; threadId: string };
   "file:changed": { workspaceId: string; path: string };

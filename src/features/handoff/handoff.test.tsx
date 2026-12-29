@@ -106,6 +106,33 @@ afterEach(async () => {
   await closeWorkspace();
 });
 
+describe("a research that an agent asks for while it builds", () => {
+  const ask = (question: string) =>
+    core.emit("research:asked", { id: "a1", workspaceId: harbour.id, question });
+  const answers = () => core.named("research_asked");
+
+  it("runs like any other and gives the agent its number", async () => {
+    await open("browse");
+    ask("How high does a storm surge get?");
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(last()).toMatchObject({ kind: "research", workspaceId: harbour.id, state: "working" });
+    expect(answers()[0]).toEqual({ id: "a1", handoffId: last().id, problem: null });
+    // It never takes the person away from where they are.
+    expect(session.layout).toBe("browse");
+  });
+
+  it("says why it could not begin", async () => {
+    await open("browse");
+    const before = handoffs.length;
+    core.refuse.research_create = "The disk is full.";
+    ask("How high does a storm surge get?");
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toEqual({ id: "a1", handoffId: null, problem: "The disk is full." });
+    expect(handoffs).toHaveLength(before);
+    delete core.refuse.research_create;
+  });
+});
+
 describe("a research from its home", () => {
   it("resumes with the plan's own attachments after another message", async () => {
     await open("research");
