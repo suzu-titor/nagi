@@ -261,7 +261,10 @@ part("research", async ({ run, docs, ui, step }) => {
       .getByRole("button", { name: new RegExp(`^${TITLE}`) })
       .first()
       .click();
-    await page().locator(".rs-side").getByRole("button", { name: TITLE }).first().click();
+    await page()
+      .getByRole("region", { name: "Research in this notebook" })
+      .getByRole("button", { name: TITLE, exact: true })
+      .click();
     const runs = run.agent("run").length;
     await button(/^Turn into a Build task/).click();
     const sheet = page().getByRole("dialog", { name: "Start a build" });

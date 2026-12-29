@@ -27,6 +27,8 @@ part("bag", async ({ run, ui, step }) => {
       const dialog = page().getByRole("dialog", { name: "New notebook" });
       await dialog.getByLabel("Title").fill("Field log");
       await button("Create notebook", dialog).click();
+      await page().getByRole("heading", { name: "This notebook has no pages yet" }).waitFor();
+      await button("New page").click();
       await page().getByRole("textbox", { name: "Page title" }).waitFor();
 
       // Write a page so the preview shows what was last written.
@@ -79,7 +81,9 @@ part("bag", async ({ run, ui, step }) => {
 
       // Pin a notebook by menu.
       await button("More for Storm surges").click();
-      await page().getByRole("menuitem", { name: /^Pin to front/ }).click();
+      await page()
+        .getByRole("menuitem", { name: /^Pin to front/ })
+        .click();
       const pinned = page().getByRole("region", { name: "Pinned notebooks" });
       await pinned.getByRole("button", { name: /^Storm surges/ }).waitFor();
 
@@ -126,13 +130,23 @@ part("bag", async ({ run, ui, step }) => {
     await page()
       .getByRole("button", { name: /^Storm surges/ })
       .click();
-    await page().getByDisplayValue("Barometer drop").waitFor();
+    await until(
+      async () =>
+        (await page().getByRole("textbox", { name: "Page title" }).inputValue()) ===
+        "Barometer drop",
+      "Barometer drop page open",
+    );
     await page().keyboard.press("Control+Shift+B");
     const switcher = page().getByRole("combobox", { name: "Switch notebook" });
     await switcher.waitFor();
     await switcher.fill("Beacon optics");
     await page().keyboard.press("Enter");
-    await page().getByDisplayValue("Fresnel lens notes").waitFor();
+    await until(
+      async () =>
+        (await page().getByRole("textbox", { name: "Page title" }).inputValue()) ===
+        "Fresnel lens notes",
+      "Fresnel lens notes page open",
+    );
   });
 
   await step(
@@ -143,7 +157,9 @@ part("bag", async ({ run, ui, step }) => {
 
       // Add notebook to conversation and check it appears before sending.
       await button("More for Storm surges").click();
-      await page().getByRole("menuitem", { name: /^Add to conversation/ }).click();
+      await page()
+        .getByRole("menuitem", { name: /^Add to conversation/ })
+        .click();
       await ui.context().getByText("Notebook: Storm surges").waitFor();
       assert.equal(run.agent("run").length, 0);
 
@@ -170,7 +186,9 @@ part("bag", async ({ run, ui, step }) => {
 
       // Delete a notebook with Undo and verify persistence across restart.
       await button("More for Charts").click();
-      await page().getByRole("menuitem", { name: /^Delete notebook/ }).click();
+      await page()
+        .getByRole("menuitem", { name: /^Delete notebook/ })
+        .click();
       const confirm = page().getByRole("dialog", { name: "Delete this notebook?" });
       await button("Delete notebook", confirm).click();
       await button("Undo").click();
