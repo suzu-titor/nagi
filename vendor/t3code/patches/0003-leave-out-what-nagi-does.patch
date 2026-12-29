@@ -480,7 +480,7 @@ index 5bbb6fe4c3de12067f7be94c3ea3aa0f804546db..789da31e5cd9cb70a77a99174bf54c00
      </div>
    );
 diff --git a/apps/web/src/components/chat/ComposerBannerStack.tsx b/apps/web/src/components/chat/ComposerBannerStack.tsx
-index 193a235f0e5acfc45908c17929a062518b280263..0136ad6746b8ca748bf5204219f143ebcf04ff4a 100644
+index 193a235f0e5acfc45908c17929a062518b280263..cbbedae877d91df7c8d8984abdf07a1d7b18f25b 100644
 --- a/apps/web/src/components/chat/ComposerBannerStack.tsx
 +++ b/apps/web/src/components/chat/ComposerBannerStack.tsx
 @@ -6,6 +6,7 @@ import { Button } from "../ui/button";
@@ -500,7 +500,28 @@ index 193a235f0e5acfc45908c17929a062518b280263..0136ad6746b8ca748bf5204219f143eb
  }
  
  const GROUPS = ["environment", "attention"] as const;
-@@ -182,7 +185,7 @@ function NoticeCard({
+@@ -66,16 +69,19 @@ function NoticeText({
+   children,
+   className,
+   detailsLabel,
++  whole = false,
+ }: {
+   readonly children: ReactNode;
+   readonly className: string;
++  /** Short enough to be read as it is, so nothing explains it and takes its room. */
++  readonly whole?: boolean;
+   readonly detailsLabel: string;
+ }) {
+   const gt = useGT();
+   const textRef = useRef<HTMLSpanElement>(null);
+   const detailsRef = useRef<HTMLButtonElement>(null);
+   const [detailsAtWidth, setDetailsAtWidth] = useState<number | null>(null);
+-  const showDetails = detailsAtWidth !== null;
++  const showDetails = detailsAtWidth !== null && !whole;
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures text overflow in the DOM via ResizeObserver and MutationObserver to show the details button
+   useLayoutEffect(() => {
+@@ -182,7 +188,7 @@ function NoticeCard({
        density="comfortable"
        data-chat-composer-collapsed-controls="true"
      >
@@ -509,7 +530,32 @@ index 193a235f0e5acfc45908c17929a062518b280263..0136ad6746b8ca748bf5204219f143eb
          <ComposerBanner.Icon className="h-(--composer-banner-icon-column) self-start">
            {item.icon}
          </ComposerBanner.Icon>
-@@ -211,7 +214,9 @@ function NoticeCard({
+@@ -193,7 +199,11 @@ function NoticeCard({
+                 ? gt`Show full title: ${{ title: item.title }}`
+                 : gt`Show title details`
+             }
+-            className="min-w-0 truncate font-medium leading-7 sm:leading-6"
++            whole={item.layout === "inline"}
++            className={cn(
++              "min-w-0 truncate font-medium leading-7 sm:leading-6",
++              item.layout === "inline" && "shrink-0",
++            )}
+           >
+             {item.title}
+           </NoticeText>
+@@ -204,14 +214,20 @@ function NoticeCard({
+                   ? gt`Show details: ${{ title: item.title }}`
+                   : gt`Show notice details`
+               }
+-              className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only"
++              whole={item.layout === "inline"}
++              className={cn(
++                "w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only",
++                item.layout === "inline" && "@max-[440px]:sr-only",
++              )}
+             >
+               {item.description}
+             </NoticeText>
            ) : null}
          </ComposerBanner.Content>
          {item.actions || item.onDismiss ? (
@@ -1478,10 +1524,10 @@ index 0000000000000000000000000000000000000000..90725275b1462aa4bb163e2f564a83fe
 +}
 diff --git a/apps/web/src/nagi/OpenPage.tsx b/apps/web/src/nagi/OpenPage.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..bf99bac26d14d4543371fcb3b1a1b1622ec2bdce
+index 0000000000000000000000000000000000000000..f59675945d1e8531ba04dfab7b0a29c8c4f1ece5
 --- /dev/null
 +++ b/apps/web/src/nagi/OpenPage.tsx
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,107 @@
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { AppWindowIcon, ChevronDownIcon } from "lucide-react";
 +import { useEffect, useState } from "react";
@@ -1506,6 +1552,8 @@ index 0000000000000000000000000000000000000000..bf99bac26d14d4543371fcb3b1a1b162
 +  readonly turn: number | null;
 +  /** New whenever the pages may be other ones. */
 +  readonly version: string;
++  /** Without its picture, where there is little room. */
++  readonly plain?: boolean;
 +}) {
 +  const { environmentId, threadId } = props.threadRef;
 +  const [server] = useThreadDiscoveredPorts({ environmentId, threadId });
@@ -1558,7 +1606,7 @@ index 0000000000000000000000000000000000000000..bf99bac26d14d4543371fcb3b1a1b162
 +  return (
 +    <span className="flex shrink-0 items-center">
 +      <Button size="xs" variant="ghost" title={server?.url ?? first} onClick={open}>
-+        <AppWindowIcon />
++        {props.plain ? null : <AppWindowIcon />}
 +        Open page
 +      </Button>
 +      {server === undefined && others.length > 0 ? (

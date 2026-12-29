@@ -1106,10 +1106,10 @@ index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..a0041e647e209319ffb28cb7193fe020
              render={
 diff --git a/apps/web/src/nagi/review.tsx b/apps/web/src/nagi/review.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..8b9ce4f1bd189bdc5c6c9c80b07cd7fe97970131
+index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00b67d3692
 --- /dev/null
 +++ b/apps/web/src/nagi/review.tsx
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,343 @@
 +import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { FileDiffIcon, Undo2Icon } from "lucide-react";
@@ -1327,6 +1327,7 @@ index 0000000000000000000000000000000000000000..8b9ce4f1bd189bdc5c6c9c80b07cd7fe
 +  );
 +  const openPage = (
 +    <OpenPage
++      plain
 +      threadRef={threadRef}
 +      turn={last.checkpointTurnCount}
 +      version={`${last.runId}:${files.map((one) => one.now).join()}`}
@@ -1392,7 +1393,17 @@ index 0000000000000000000000000000000000000000..8b9ce4f1bd189bdc5c6c9c80b07cd7fe
 +      <>
 +        {seeChanges}
 +        {openPage}
-+        {button("Undo files", "before", "ghost")}
++        <Button
++          size="xs"
++          variant="ghost"
++          disabled={busy}
++          aria-label="Undo files"
++          title="Undo files"
++          onClick={() => void want("before")}
++        >
++          <Undo2Icon className="hidden @max-[440px]:block" />
++          <span className="@max-[440px]:hidden">Undo files</span>
++        </Button>
 +        {button("Keep", "reviewed", "outline")}
 +      </>
 +    ),
@@ -1420,6 +1431,7 @@ index 0000000000000000000000000000000000000000..8b9ce4f1bd189bdc5c6c9c80b07cd7fe
 +        </span>
 +      )}
 +      <OpenPage
++        plain
 +        threadRef={props.threadRef}
 +        turn={props.turn}
 +        version={`${props.runId}:${changes.files.map((one) => one.now).join()}`}

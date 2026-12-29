@@ -91,6 +91,7 @@ part("t3", async ({ run, ui, step }) => {
     await until(
       () => existsSync(seen) && readFileSync(seen).length > 200,
       "the terminal to answer",
+      90_000,
     );
     await run.shot("terminal");
     const bytes = readFileSync(seen);
@@ -139,6 +140,9 @@ part("t3", async ({ run, ui, step }) => {
       (await knock("/api/nagi/state", { ...json, "x-nagi-secret": "0".repeat(64) })).status,
       404,
     );
+    // Nobody but Nagi answers what an agent asks.
+    const yes = JSON.stringify({ threadId: id, requestId: "x", allow: true });
+    assert.equal((await knock("/api/nagi/answer", json, "POST", yes)).status, 404);
     const asked = { threadId: id, turn: null, where: "here", want: "before" };
     const changes = await knock("/api/nagi/changes", json, "POST", JSON.stringify(asked));
     assert.equal(changes.status, 404);

@@ -1,5 +1,5 @@
 diff --git a/apps/server/src/mcp/resolveAgentTools.ts b/apps/server/src/mcp/resolveAgentTools.ts
-index 4426910b088a0ee05ab81b869c0545bbc7ff2287..77f741cb2a03e77248263d4aa1ce2e02f0756f5f 100644
+index 4426910b088a0ee05ab81b869c0545bbc7ff2287..f88b68e82c7ea00f2fb46e2f517924cef653eadc 100644
 --- a/apps/server/src/mcp/resolveAgentTools.ts
 +++ b/apps/server/src/mcp/resolveAgentTools.ts
 @@ -18,6 +18,7 @@ import {
@@ -10,20 +10,28 @@ index 4426910b088a0ee05ab81b869c0545bbc7ff2287..77f741cb2a03e77248263d4aa1ce2e02
  import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
  
  /**
-@@ -35,7 +36,7 @@ export function resolveAgentTools(
+@@ -29,13 +30,15 @@ export function resolveAgentTools(
+   settings: ServerSettings,
+   projectId: ProjectId | null,
+   threadOverrides?: ThreadToolOverrides,
++  threadId?: string,
+ ): McpProviderSessionTools {
++  const nagi = Nagi.toolsFor(threadId);
+   const effective = applyThreadToolOverrides(
+     resolveProjectSettings(settings, projectId).settings,
      threadOverrides,
    );
    const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
 -    .filter(([, server]) => server.enabled)
-+    .filter(([name, server]) => server.enabled && !Nagi.tools.some((own) => own.name === name))
++    .filter(([name, server]) => server.enabled && !nagi.some((own) => own.name === name))
      .map(([name, { transport }]) => ({
        name,
        transport,
-@@ -43,6 +44,7 @@ export function resolveAgentTools(
+@@ -43,6 +46,7 @@ export function resolveAgentTools(
          ? { eager: true }
          : {}),
      }))
-+    .concat(Nagi.tools)
++    .concat(nagi)
      .toSorted((left, right) => left.name.localeCompare(right.name));
    // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
    const agentServersOff = settings.disabledAgentMcpServers.filter(
@@ -68,6 +76,201 @@ index 3f01d1a984bcdb55b31dda241a9dd99b49a2a36c..17dd05c5052372e205ff8a704e81fc1d
    .annotate(Tool.Destructive, true)
    .annotate(Tool.OpenWorld, true);
  
+diff --git a/apps/server/src/nagi/asks.ts b/apps/server/src/nagi/asks.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1194a331d0817074a8baed6b3b89b5bafc8bf93c
+--- /dev/null
++++ b/apps/server/src/nagi/asks.ts
+@@ -0,0 +1,189 @@
++/**
++ * What an agent waits for the person to answer, told so that Nagi can show it wherever the person
++ * is, and the answer. Nothing here answers by itself.
++ */
++import * as NodeCrypto from "node:crypto";
++
++import { CommandId, MessageId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import type {
++  OrchestrationV2RuntimeRequest,
++  OrchestrationV2ThreadShell,
++  OrchestrationV2TurnItem,
++} from "@t3tools/contracts/orchestrationV2";
++import * as DateTime from "effect/DateTime";
++import * as Effect from "effect/Effect";
++import * as Schema from "effect/Schema";
++
++import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
++
++/** Far more than anybody reads, and little enough to pass on. */
++const MOST_TEXT = 60_000;
++
++export interface Ask {
++  readonly requestId: string;
++  readonly askedAt: number;
++  /** What it wants to use, by the names Nagi has words for. */
++  readonly name: string;
++  readonly detail: string;
++  /** Null for a yes or no. */
++  readonly questions: ReadonlyArray<{
++    readonly id: string;
++    readonly question: string;
++    readonly options: ReadonlyArray<{
++      readonly value: string;
++      readonly label: string;
++      readonly description: string;
++    }>;
++    readonly several: boolean;
++    /** Words of the person's own are an answer too. */
++    readonly own: boolean;
++  }> | null;
++  /** Only Build's own page can show it as it is meant: a secret, a link, or special choices. */
++  readonly there: boolean;
++}
++
++const NAMES: Readonly<Record<string, string>> = {
++  command: "Bash",
++  "file-read": "Read",
++  "file-change": "Write",
++};
++
++export function tell(
++  request: OrchestrationV2RuntimeRequest,
++  item: OrchestrationV2TurnItem | undefined,
++  userOnly: boolean,
++): Ask | null {
++  // One that nobody can answer any more is no question.
++  if (request.status !== "pending" || request.responseCapability.type === "not_resumable") {
++    return null;
++  }
++  const base = { requestId: request.id, askedAt: DateTime.toEpochMillis(request.createdAt) };
++  if (item?.type === "user_input_request") {
++    return {
++      ...base,
++      name: "question",
++      detail: "",
++      questions: item.questions.map((one) => ({
++        id: one.id,
++        question: one.question,
++        options: one.options.map(({ label, description, value }) => ({
++          value: value ?? label,
++          label,
++          description,
++        })),
++        several: one.multiSelect === true,
++        own: one.allowCustomAnswer !== false,
++      })),
++      there: userOnly,
++    };
++  }
++  if (item?.type !== "approval_request") return null;
++  const { options, prompt, reason, requestKind, appName } = item;
++  const usual = (decision: string) => options?.some((one) => one.decision === decision) ?? true;
++  const warnings = options?.flatMap((one) =>
++    one.decision === "accept" && one.warning !== undefined ? [one.warning] : [],
++  );
++  const text = [prompt, reason, ...(warnings ?? [])].filter(Boolean).join("\n\n");
++  return {
++    ...base,
++    name: NAMES[requestKind] ?? appName ?? "a tool",
++    detail:
++      text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}\n\n(Open Build to read it all.)` : text,
++    questions: null,
++    // Nobody says yes here to what is not all here.
++    there: userOnly || text.length > MOST_TEXT || !usual("accept") || !usual("decline"),
++  };
++}
++
++const pendingOf = Effect.fn("nagi.asks.pendingOf")(function* (threadId: ThreadId) {
++  const threads = yield* ThreadManagementService.ThreadManagementService;
++  const { runtimeRequests } = yield* threads.getThreadRecords(threadId, ["runtimeRequests"], {
++    runtimeRequestStatuses: ["pending"],
++  });
++  if (runtimeRequests.length === 0) return [];
++  const { turnItems } = yield* threads.getThreadRecords(threadId, ["turnItems"], {
++    turnItemRequestIds: runtimeRequests.map((one) => one.id),
++  });
++  return runtimeRequests.map((request) => ({
++    request,
++    item: turnItems.find((one) => "requestId" in one && one.requestId === request.id),
++  }));
++});
++
++export const asksOf = Effect.fn("nagi.asksOf")(function* (thread: OrchestrationV2ThreadShell) {
++  const { pendingRuntimeRequest: first } = thread;
++  if (first === null) return [];
++  const all = yield* pendingOf(thread.id);
++  return all.flatMap(({ request, item }) => {
++    const said = tell(request, item, first.userOnly === true && first.id === request.id);
++    return said === null ? [] : [said];
++  });
++});
++
++export const Answer = Schema.Struct({
++  threadId: ThreadId,
++  requestId: RuntimeRequestId,
++  /** For a yes or no. */
++  allow: Schema.NullOr(Schema.Boolean),
++  /** What the person said along with a no. */
++  said: Schema.NullOr(Schema.String),
++  /** For questions, by their ids: a choice, several, or words. */
++  answers: Schema.NullOr(
++    Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)])),
++  ),
++});
++
++class AskError extends Schema.TaggedError<AskError>()("NagiAskError", { message: Schema.String }) {}
++
++export const answer = Effect.fn("nagi.answer")(function* (input: typeof Answer.Type) {
++  const threads = yield* ThreadManagementService.ThreadManagementService;
++  const found = (yield* pendingOf(input.threadId)).find((one) => one.request.id === input.requestId);
++  const ask = found === undefined ? null : tell(found.request, found.item, false);
++  if (found === undefined || ask === null) {
++    return yield* new AskError({ message: "It does not wait for that any more." });
++  }
++  const about = {
++    type: "runtime-request.respond" as const,
++    commandId: CommandId.make(`nagi:${NodeCrypto.randomUUID()}`),
++    threadId: input.threadId,
++    requestId: input.requestId,
++    createdBy: "user" as const,
++    creationSource: "web" as const,
++  };
++  if (ask.questions !== null) {
++    const { answers } = input;
++    if (answers === null || !ask.questions.every((one) => (answers[one.id]?.length ?? 0) > 0)) {
++      return yield* new AskError({ message: "Answer every question first." });
++    }
++    yield* threads.dispatch({ ...about, answers });
++    return { done: true };
++  }
++  if (input.allow === null) return yield* new AskError({ message: "Say yes or no." });
++  const words = input.said?.trim() ?? "";
++  const { responseCapability } = found.request;
++  const withNo = responseCapability.type === "live" && responseCapability.supportsFeedback === true;
++  yield* threads.dispatch({
++    ...about,
++    decision: input.allow ? "accept" : "decline",
++    ...(words !== "" && withNo ? { feedback: words } : {}),
++  });
++  if (words !== "" && !withNo) {
++    // This agent takes no words along with a no, so they follow as a message.
++    const shell = yield* yield* threads.readShellSnapshot({ location: "active" });
++    const thread = shell.threads.find((one) => one.id === input.threadId);
++    if (thread !== undefined) {
++      yield* threads.sendToThread({
++        projectId: thread.projectId,
++        threadId: thread.id,
++        commandId: CommandId.make(`nagi:${NodeCrypto.randomUUID()}`),
++        messageId: MessageId.make(NodeCrypto.randomUUID()),
++        text: words,
++        attachments: [],
++        mode: "auto",
++        createdBy: "user",
++        creationSource: "web",
++      });
++    }
++  }
++  return { done: true };
++});
 diff --git a/apps/server/src/nagi/guard.test.ts b/apps/server/src/nagi/guard.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..e924b4c0940a9e551d6eb97075310a2ec8ce8931
@@ -146,10 +349,10 @@ index 0000000000000000000000000000000000000000..530149fcf8bb5f150f1e06ddedd6587d
 +);
 diff --git a/apps/server/src/nagi/host.test.ts b/apps/server/src/nagi/host.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..c15cd5442a75ec3d921456a54192798fa6a3e93c
+index 0000000000000000000000000000000000000000..61bb26778bb2b9b7eec330c5fa3757c09adf2ae7
 --- /dev/null
 +++ b/apps/server/src/nagi/host.test.ts
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,37 @@
 +import { describe, expect, it, vi } from "vite-plus/test";
 +
 +import { isOwnHost, isOwnOrigin } from "./host.ts";
@@ -179,16 +382,20 @@ index 0000000000000000000000000000000000000000..c15cd5442a75ec3d921456a54192798f
 +    process.env.NAGI_RESEARCH_TOKEN = "t";
 +    const host = await import("./host.ts");
 +    expect(host.secret).toBe("s");
-+    expect(host.tools[0]?.transport).toMatchObject({ args: ["--research-bridge"] });
++    expect(host.toolsFor()[0]?.transport).toMatchObject({ args: ["--research-bridge"] });
++    // Each conversation's tool says whose it is, so that Nagi can ask before a search.
++    expect(JSON.stringify(host.toolsFor("one"))).toContain(
++      '{"name":"NAGI_RESEARCH_THREAD","value":"one"',
++    );
 +    expect(Object.keys(process.env).filter((name) => name.startsWith("NAGI_"))).toEqual([]);
 +  });
 +});
 diff --git a/apps/server/src/nagi/host.ts b/apps/server/src/nagi/host.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..fde3974ce1fda1647d706c9cce58ac339dac9ffb
+index 0000000000000000000000000000000000000000..ef1c59e9010e7a038b6c90cd3db15b3ce77d34ea
 --- /dev/null
 +++ b/apps/server/src/nagi/host.ts
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,68 @@
 +/**
 + * What Nagi, the browser this server runs inside, gives it at start: a secret for the routes only
 + * Nagi calls, and the tool server its agents get. Both arrive in the environment and leave it at
@@ -215,16 +422,22 @@ index 0000000000000000000000000000000000000000..fde3974ce1fda1647d706c9cce58ac33
 +/** The name agents know the tool server by. A person's own server of this name is left out. */
 +export const TOOLS = "nagi";
 +
-+/** Lets an agent ask Nagi's Research. Not in the settings, so there it is neither shown nor off. */
-+export const tools: ReadonlyArray<ResolvedMcpServer> =
-+  program === undefined || research.length === 0
-+    ? []
-+    : [
-+        {
-+          name: TOOLS,
-+          transport: { type: "stdio", command: program, args: ["--research-bridge"], env: research },
-+        },
-+      ];
++/**
++ * Lets an agent ask Nagi's Research. Not in the settings, so there it is neither shown nor off.
++ * Nagi asks the person before a search where the conversation is one that asks, so it has to know
++ * which one it is.
++ */
++export const toolsFor = (threadId?: string): ReadonlyArray<ResolvedMcpServer> => {
++  if (program === undefined || research.length === 0) return [];
++  const thread =
++    threadId === undefined
++      ? []
++      : [{ name: "NAGI_RESEARCH_THREAD", value: threadId, sensitive: false }];
++  const env = [...research, ...thread];
++  return [
++    { name: TOOLS, transport: { type: "stdio", command: program, args: ["--research-bridge"], env } },
++  ];
++};
 +
 +/** Only for Nagi's tests: how long, in milliseconds, the copy before a turn is held back. */
 +export const holdCopies = Number(take("NAGI_HOLD_COPIES") ?? 0) || 0;
@@ -253,10 +466,10 @@ index 0000000000000000000000000000000000000000..fde3974ce1fda1647d706c9cce58ac33
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..7537387608f5d0e3b8b1f22ac5522cf46ed6c18c
+index 0000000000000000000000000000000000000000..8fefff1585d42f1969c68c017e3d8bcd59a8db96
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,568 @@
+@@ -0,0 +1,580 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -300,6 +513,7 @@ index 0000000000000000000000000000000000000000..7537387608f5d0e3b8b1f22ac5522cf4
 +import * as ServerSettings from "../serverSettings.ts";
 +import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 +import * as Apart from "./apart.ts";
++import { type Ask, Answer, answer, asksOf } from "./asks.ts";
 +import * as Host from "./host.ts";
 +import { findPages } from "./pages.ts";
 +
@@ -383,7 +597,11 @@ index 0000000000000000000000000000000000000000..7537387608f5d0e3b8b1f22ac5522cf4
 +  return page;
 +});
 +
-+function threadRow(thread: OrchestrationV2ThreadShell, page: string | null) {
++function threadRow(
++  thread: OrchestrationV2ThreadShell,
++  page: string | null,
++  asks: ReadonlyArray<Ask>,
++) {
 +  const state = stateOf(thread);
 +  const finished = millis(thread.latestRunCompletedAt);
 +  const visited = millis(thread.lastVisitedAt);
@@ -393,6 +611,9 @@ index 0000000000000000000000000000000000000000..7537387608f5d0e3b8b1f22ac5522cf4
 +    title: thread.title,
 +    state,
 +    page,
++    asks,
++    /** Nothing in it waits for a yes. */
++    full: thread.runtimeMode === "full-access",
 +    unread:
 +      (state === "done" || state === "failed") &&
 +      finished !== null &&
@@ -419,9 +640,12 @@ index 0000000000000000000000000000000000000000..7537387608f5d0e3b8b1f22ac5522cf4
 +    threads: yield* Effect.forEach(
 +      shell.threads.filter((thread) => isListedThreadLineage(thread.lineage)),
 +      (thread) =>
-+        pageOf(thread, rootOf.get(thread.projectId)).pipe(
-+          Effect.catch(() => Effect.succeed(null)),
-+          Effect.map((page) => threadRow(thread, page)),
++        Effect.map(
++          Effect.all([
++            pageOf(thread, rootOf.get(thread.projectId)).pipe(Effect.orElseSucceed(() => null)),
++            asksOf(thread).pipe(Effect.orElseSucceed(() => [])),
++          ]),
++          ([page, asks]) => threadRow(thread, page, asks),
 +        ),
 +      { concurrency: 4 },
 +    ),
@@ -823,6 +1047,7 @@ index 0000000000000000000000000000000000000000..7537387608f5d0e3b8b1f22ac5522cf4
 +  post("/api/nagi/project", ProjectChange, changeProject),
 +  post("/api/nagi/launch", Launch, launch),
 +  post("/api/nagi/thread", OnThread, onThread),
++  post("/api/nagi/answer", Answer, answer),
 +  post("/api/nagi/import", Import, bringIn),
 +);
 diff --git a/apps/server/src/nagi/pages.test.ts b/apps/server/src/nagi/pages.test.ts
@@ -954,6 +1179,42 @@ index 0000000000000000000000000000000000000000..31897184eebef3ab91e503049afe9f7a
 +    needs: text !== null && FROM_SOURCE.test(text) ? await commandIn(folder) : null,
 +  };
 +}
+diff --git a/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts b/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
+index 27a77c5d8f0428336e94ec5c575efa532b188bf9..db1a01b773247f586fea0a7bba628a55223501cf 100644
+--- a/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
++++ b/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
+@@ -3358,7 +3358,8 @@ export function claudeMcpQueryOverrides(input: {
+   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+   const mcpAllowedTools = input.readOnlySandbox
+     ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
+-    : [CLAUDE_T3_MCP_TOOL_WILDCARD];
++    : // Nagi asks for its own tools itself, the same way for every agent.
++      [CLAUDE_T3_MCP_TOOL_WILDCARD, "mcp__nagi__*"];
+   // The user's servers are not pre-approved: full access already skips the
+   // prompt, so an allow rule would only bypass the modes that ask to approve.
+   return {
+diff --git a/apps/server/src/orchestration-v2/ProviderSessionManager.ts b/apps/server/src/orchestration-v2/ProviderSessionManager.ts
+index 4bba602eb750281eb4f436802ef3cba48dac75b6..2daa6be41987f88a02083e7dd8b6fcd5ef94c6cd 100644
+--- a/apps/server/src/orchestration-v2/ProviderSessionManager.ts
++++ b/apps/server/src/orchestration-v2/ProviderSessionManager.ts
+@@ -664,7 +664,7 @@ export const layerWithOptions = (
+             const thread = yield* projectionStore.getThread(threadId);
+             const mcp = {
+               mcpProject: mcpProjectFor(settings, thread),
+-              tools: resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
++              tools: resolveAgentTools(settings, thread.projectId, thread.toolOverrides, thread.id),
+             };
+             const entries = Object.values(settings.projectSettingsOverrides);
+             const browserOverridden = entries.some(
+@@ -874,7 +874,7 @@ export const layerWithOptions = (
+               Effect.orElseSucceed(() => undefined),
+             );
+             if (!mcpGatewayEnabled || settings === undefined) return session;
+-            const configured = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
++            const configured = resolveAgentTools(settings, thread.projectId, thread.toolOverrides, thread.id);
+             // Compare before shell expansion and OAuth routing so unchanged turns do neither.
+             if (configured.fingerprint === fingerprint) return session;
+             const tools = yield* withEnvironmentReferences(threadId, configured);
 diff --git a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
 index 291010d9bc3583dc3c0a550163a6d940ed81a83c..d3be6dd1cc8a60cc497391341da9d228544eaebf 100644
 --- a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts

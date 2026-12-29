@@ -18,7 +18,8 @@ part("t3-copy", async ({ run, ui, step }) => {
   let path;
   let _id;
   const at = (name) => join(path, name);
-  const text = (name) => readFileSync(at(name), "utf8");
+  // Git writes line ends the way it is set up on this PC.
+  const text = (name) => readFileSync(at(name), "utf8").replaceAll("\r\n", "\n");
   const start = async (message, more = {}) => {
     const thread = await run.app.invoke("t3_start", {
       ...{ workspaceId: project.id, title: null, message, attachments: [], model: null },
