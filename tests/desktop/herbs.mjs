@@ -150,7 +150,12 @@ part("herbs", async ({ run, ui, step }) => {
     // The answer is read where it was asked for, and nothing covers the window to say so.
     await shows(card.getByText(/The page says/));
     await new Promise((later) => setTimeout(later, 600));
-    assert.equal(await page().getByText(/^Finished: /).count(), 0);
+    assert.equal(
+      await page()
+        .getByText(/^Finished: /)
+        .count(),
+      0,
+    );
   });
 
   await doing("5 the sources behind it", async () => {
@@ -221,9 +226,11 @@ part("herbs", async ({ run, ui, step }) => {
     await built.keyboard.type("add a fourth herb, write herbs.html");
     did.push({ part: now, kind: "write", what: "a wish", ms: 0 });
     await built.keyboard.press("Enter");
-    // The tab that is open shows it by itself.
-    await herbs(4);
     await shows(built.getByText("1 file changed"));
+    // The tab that is open shows it by itself, without being loaded again by hand.
+    await press("Browse", ui.layout("Browse"), () => herbs(4));
+    await run.shot("10 the page has it");
+    await press("Build", ui.layout("Build"), () => b.shown());
   });
 
   await doing("11 undoing that, and only that", async () => {
@@ -235,7 +242,7 @@ part("herbs", async ({ run, ui, step }) => {
   });
 
   await doing("12 after a restart", async () => {
-    await run.stop();
+    await run.close();
     await b.start();
     await page().waitForLoadState();
     const all = await b.threads();
@@ -252,5 +259,5 @@ part("herbs", async ({ run, ui, step }) => {
   const longest = presses.reduce((most, one) => (one.ms > most.ms ? one : most));
   console.log(`${presses.length} presses, ${did.length - presses.length} things written`);
   console.log(`the longest wait: ${longest.what} (${longest.part}), ${longest.ms} ms`);
-  writeFileSync(join(run.shots ?? run.root, "herbs.json"), JSON.stringify(did, null, 2));
+  writeFileSync(join(run.output, "herbs.json"), JSON.stringify(did, null, 2));
 });

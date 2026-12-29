@@ -44,6 +44,12 @@ export async function ensureRunning(): Promise<void> {
   if (now.state !== "ready") throw new Error(now.message ?? "Build could not start. Try again.");
 }
 
+/** Starts it ahead of a build that is likely to come, so that nobody waits for it then. */
+export function warmUp(): void {
+  // What goes wrong is said when the build is really started.
+  if (here() && status().state === "off") void ensureRunning().catch(() => {});
+}
+
 /** The project's id there. It has the project afterwards. Untrusted projects are refused. */
 export const projectFor = (workspaceId: string): Promise<string> =>
   call("t3_project", { workspaceId });

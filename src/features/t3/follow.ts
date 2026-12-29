@@ -1,8 +1,10 @@
 /** What the window does with what comes from Build: links, keys, projects and news. */
-import { createEffect, on, onCleanup } from "solid-js";
+import { createEffect, createSignal, on, onCleanup } from "solid-js";
 import { session, settings, setWorkspace, setWorkspaces, workspace } from "../../lib/app-state";
 import { call, on as listen } from "../../lib/ipc";
-import { showToast } from "../../ui";
+import { dismissKey, showToast } from "../../ui";
+import { conversationInSight } from "../conversation/seen";
+import { handoffs } from "../handoff/state";
 import { settingsOpen } from "../settings/state";
 import { attempt } from "../shell/data";
 import { goToLayout } from "../shell/navigate";
@@ -13,6 +15,14 @@ import { newsOf, wording } from "./news";
 import { attachT3, listThreads, newBuild, openThread } from "./state";
 
 const inSight = () => session.layout === "build" && !settingsOpen() && !!workspace();
+
+/** The card in the conversation that asked for it says how it stands. */
+const cardInSight = (threadId: string) =>
+  !settingsOpen() &&
+  handoffs.some(
+    (h) =>
+      h.detail.serviceId === threadId && !!h.fromThreadId && conversationInSight(h.fromThreadId),
+  );
 
 async function show(threadId: string) {
   if (!goToLayout("build")) return;
@@ -48,14 +58,26 @@ export function useBuild(options: Options): void {
       }
     }),
   );
+  // Someone who went there without the button has no use for it any more.
+  const [spoken, setSpoken] = createSignal<string[]>([]);
+  createEffect(() => {
+    if (!spoken().length || !(inSight() || spoken().every(cardInSight))) return;
+    setSpoken([]);
+    dismissKey("build");
+  });
   createEffect(
     on(listThreads, (now, before) => {
       const news = newsOf(before ?? [], now);
       const [first] = news;
       if (!first || !newBuild() || !settings()?.ai.notices) return;
-      const open = () => void attempt("Couldn't open that conversation", () => show(first.id));
-      if (!inSight()) {
-        showToast(wording(news), { key: "build", action: { label: "Open", run: open } });
+      const open = () =>
+        void attempt("Couldn't open that conversation", () =>
+          show((news.find((one) => !cardInSight(one.id)) ?? first).id),
+        );
+      const unseen = news.filter((one) => !cardInSight(one.id));
+      if (!inSight() && unseen.length) {
+        showToast(wording(unseen), { key: "build", action: { label: "Open", run: open } });
+        setSpoken(unseen.map((one) => one.id));
       }
       if (!nagiInFront()) void sayThroughWindows(wording(news), open);
     }),
