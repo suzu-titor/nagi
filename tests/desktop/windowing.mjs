@@ -29,7 +29,9 @@ export function windowsOf(run) {
   const other = async () => {
     const page = await until(() => app().others()[0], "another window");
     page.setDefaultTimeout(15_000);
-    await page.waitForSelector(".sh");
+    // The debugging port can say nothing for many seconds while a new engine joins it, though
+    // both windows go on drawing and answering all that time.
+    await page.waitForSelector(".sh", { timeout: 45_000 });
     return page;
   };
   /** An interface is exactly as large as its window, also when that is not what was asked for. */
