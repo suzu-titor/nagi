@@ -31,11 +31,12 @@ import {
   isReport,
   labeled,
   type PageAbout,
-  pageIn,
+  pageMeant,
   planPrompt,
   REPORT_TEXT,
   readPlan,
   reportPrompt,
+  unclearThis,
   waiting,
 } from "./plan";
 import { ended } from "./run";
@@ -121,7 +122,7 @@ export async function startInquiry(r: Request): Promise<string> {
         // Pages come back as its sources. What was said and noted would be lost on the way.
         next: r.next ? { ...r.next, items: keptFor(r.items) } : null,
         pages: addressesIn(r.text).map(waiting),
-        about: pageIn(r.items),
+        about: pageMeant(r.text, r.items),
       },
     });
     given.set(id, r.items);
@@ -338,7 +339,11 @@ async function plan(id: string): Promise<void> {
   const run = await ask(
     id,
     item.text,
-    planPrompt(item.text, runs.length > 0, labeled(attached, item.detail.about ?? pageIn(items))),
+    planPrompt(
+      item.text,
+      runs.length > 0,
+      labeled(attached, item.detail.about ?? pageMeant(item.text, items)),
+    ),
     attached,
   );
   const made = readPlan(replyText(run));
@@ -535,10 +540,12 @@ async function write(id: string): Promise<void> {
   const { title } = item.detail;
   const goingAlong = relabel(attached, runs);
   const found = new Set(item.detail.pages.flatMap((p) => p.sourceId ?? []));
-  const original = all.find((s) => s.url && !found.has(s.id));
+  // One begun before pages were kept with it still has its first source.
+  const original = all.find((s) => /^https?:/i.test(s.url ?? "") && !found.has(s.id));
+  const begun = unclearThis(item.text) && original?.url;
   const about: PageAbout | null = labeled(
     goingAlong,
-    item.detail.about ?? (original?.url ? { title: original.title, url: original.url } : null),
+    item.detail.about ?? (begun ? { title: original.title, url: begun } : null),
   );
   const run = await ask(id, REPORT_TEXT, reportPrompt(item.text, about), goingAlong);
   const notebook = await call("research_notebook", { workspaceId, id: researchId });

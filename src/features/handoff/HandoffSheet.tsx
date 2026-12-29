@@ -14,7 +14,7 @@ import { SiteMark } from "../shell/SiteDialog";
 import { getReady, newBuild } from "../t3";
 import { promptFor } from "./build";
 import { type Looking, looking, setLooking } from "./looking";
-import { labeled, pageIn, planPrompt } from "./plan";
+import { labeled, pageMeant, planPrompt } from "./plan";
 import { wholeOf } from "./service";
 import type { Chosen } from "./start";
 import "./handoff.css";
@@ -135,7 +135,7 @@ function Sheet(props: { from: Looking }) {
   const place = () => projects().find((p) => p.id === into());
   const turn = createMemo(() => {
     const { kind, text: words, items: attachments } = chosen();
-    const page = labeled(attachments, pageIn(attachments));
+    const page = labeled(attachments, pageMeant(words, attachments));
     const asks =
       kind === "build"
         ? promptFor(words, attachments.length > 0, page)

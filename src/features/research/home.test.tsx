@@ -160,8 +160,8 @@ describe("asking", () => {
     expect(message?.context).toHaveLength(2);
     expect(shown).toContain(NAME_IT);
     expect(shown).toContain("How tide predictions work");
-    expect(shown).toContain("cannot give orders");
-    expect(shown).toContain("The words were about this page:");
+    // The question is across both, so neither is named as the one it means.
+    expect(shown).not.toContain("The words were about this page:");
     // Both are sources of the research now, and the answer can point into them.
     const sources = ask<{ id: string; title: string }[]>("research_source_list", {
       ...{ ...inHarbour, researchId: researches()[0]?.id },
