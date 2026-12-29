@@ -155,7 +155,9 @@ fn shut(app: &AppHandle) {
     if let Some(agents) = app.try_state::<agent::Agents>() {
         agents.close(&app.state::<Store>());
     }
-    app.state::<preview::Previews>().stop_all();
+    if let Some(previews) = app.try_state::<preview::Previews>() {
+        previews.stop_all();
+    }
     app.state::<terminal::Terminals>().close_all();
     t3::close(app);
     app.state::<agent::setup::ProviderSetups>().close_all();
@@ -219,7 +221,6 @@ pub fn run() {
         .manage(keys::Forwarded::default())
         .manage(apps::SideApps::default())
         .manage(terminal::Terminals::default())
-        .manage(preview::Previews::default())
         .manage(agent::setup::ProviderSetups::default())
         .invoke_handler(guarded(tauri::generate_handler![
             app_ready,
@@ -344,6 +345,7 @@ pub fn run() {
             scripts::script_list,
             scripts::script_save,
             preview::preview_start,
+            preview::preview_changed,
             preview::preview_stop,
             agent::place::thread_set_place,
             agent::session::run_steer,
@@ -660,6 +662,7 @@ pub fn run() {
             }
             let keeper = prefs_state.get().privacy.passwords;
             app.manage(prefs_state);
+            app.manage(preview::Previews::remembered(&data));
             let agents = agent::Agents::new(
                 app.state::<preview::Previews>().inner().clone(),
                 agent::tell_interface(app.handle().clone()),

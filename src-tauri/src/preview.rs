@@ -7,6 +7,7 @@ use crate::{
     files::{plain, project_root, require_trusted, resolve},
     store::Store,
 };
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fs,
@@ -18,15 +19,27 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc, Mutex, MutexGuard,
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 const START_LIMIT: Duration = Duration::from_secs(45);
 const MAX_OUTPUT_LINE: usize = 16 * 1024;
+const MOST_GIVEN: usize = 500;
+
+/// The files a server gave out, as old as they were then.
+type Given = Arc<Mutex<HashMap<PathBuf, Option<SystemTime>>>>;
+
+fn age(file: &Path) -> Option<SystemTime> {
+    fs::metadata(file).and_then(|m| m.modified()).ok()
+}
 
 enum Running {
-    Static { stop: Arc<AtomicBool>, port: u16 },
+    Static {
+        stop: Arc<AtomicBool>,
+        port: u16,
+        given: Given,
+    },
     Command(Arc<Tree>),
 }
 
@@ -41,9 +54,75 @@ const FOLDER: char = '\n';
 
 /// At most one preview for each project, and one server for each folder that Build made pages in.
 #[derive(Clone, Default)]
-pub struct Previews(Arc<Mutex<HashMap<String, Preview>>>);
+pub struct Previews(Arc<Mutex<HashMap<String, Preview>>>, Arc<Mutex<Book>>);
+
+/// A folder that Build made pages in, and the port it is served on. The same after a restart, or
+/// a tab with its page would lead nowhere and forget what the person ticked there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Kept {
+    workspace: String,
+    root: PathBuf,
+    port: u16,
+}
+
+/// The folders served before, the latest last.
+#[derive(Default)]
+struct Book {
+    file: Option<PathBuf>,
+    kept: Vec<Kept>,
+}
+
+const MOST_KEPT: usize = 200;
+
+impl Book {
+    fn port(&self, workspace: &str, root: &Path) -> Option<u16> {
+        let mut all = self.kept.iter();
+        all.find(|k| k.workspace == workspace && k.root == root)
+            .map(|k| k.port)
+    }
+
+    fn keep(&mut self, now: Kept) {
+        if self.kept.last() == Some(&now) {
+            return;
+        }
+        self.kept
+            .retain(|k| k.port != now.port && (k.workspace != now.workspace || k.root != now.root));
+        self.kept.push(now);
+        let over = self.kept.len().saturating_sub(MOST_KEPT);
+        self.kept.drain(..over);
+        // Without it a page only gets another address the next time.
+        if let (Some(file), Ok(text)) = (&self.file, serde_json::to_vec(&self.kept)) {
+            let _ = fs::write(file, text);
+        }
+    }
+}
 
 impl Previews {
+    /// As new, with the addresses of before.
+    pub fn remembered(data: &Path) -> Self {
+        let file = data.join("previews.json");
+        let kept = fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        let file = Some(file);
+        Self(Arc::default(), Arc::new(Mutex::new(Book { file, kept })))
+    }
+
+    fn book(&self) -> MutexGuard<'_, Book> {
+        self.1.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The project and folder of an address that Nagi gave to a page before.
+    fn known(&self, url: &str) -> Option<Kept> {
+        let url = url::Url::parse(url).ok()?;
+        if url.scheme() != "http" || url.host_str() != Some("127.0.0.1") {
+            return None;
+        }
+        let port = url.port()?;
+        self.book().kept.iter().find(|k| k.port == port).cloned()
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Preview>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -68,10 +147,39 @@ impl Previews {
         if let Some(Running::Static { port, .. }) = all.get(&name).map(|p| &p.running) {
             return Ok(format!("http://127.0.0.1:{port}/"));
         }
-        let (running, url) = serve(root)?;
+        let before = self.book().port(workspace_id, root);
+        let (running, port, url) = serve(root, before)?;
         let run_id = None;
         all.insert(name, Preview { running, run_id });
+        self.book().keep(Kept {
+            workspace: workspace_id.into(),
+            root: root.into(),
+            port,
+        });
         Ok(url)
+    }
+
+    /// Whether a file behind this address changed since it was given out, such as by an undo. Says
+    /// so once, until the page has been loaded again.
+    fn changed(&self, url: &str) -> bool {
+        let Some(asked) = url::Url::parse(url).ok().and_then(|url| url.port()) else {
+            return false;
+        };
+        let all = self.lock();
+        let given = all.values().find_map(|p| match &p.running {
+            Running::Static { port, given, .. } if *port == asked => Some(given.clone()),
+            _ => None,
+        });
+        drop(all);
+        let Some(given) = given else {
+            return false;
+        };
+        let mut given = given.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = given.iter().any(|(file, then)| age(file) != *then);
+        if changed {
+            given.clear();
+        }
+        changed
     }
 
     /// Stops the preview of a run's files, before those files go away.
@@ -104,7 +212,7 @@ impl Previews {
         self.stop_where(|name, _| name == workspace_id);
         let (running, started) = match command.filter(|c| !c.trim().is_empty()) {
             None => {
-                let (running, url) = serve(root)?;
+                let (running, _, url) = serve(root, None)?;
                 (running, Started::Ready(url))
             }
             Some(line) => {
@@ -144,7 +252,7 @@ enum Started {
 
 fn end(running: Running) {
     match running {
-        Running::Static { stop, port } => {
+        Running::Static { stop, port, .. } => {
             stop.store(true, Ordering::Relaxed);
             // Wakes the blocked accept call so the thread can end.
             let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
@@ -190,7 +298,7 @@ fn percent_decode(text: &str) -> Option<String> {
 }
 
 /// Opens one file for the preview. Dotfiles such as `.env` are never served.
-fn load(root: &Path, target: &str) -> Option<(fs::File, &'static str)> {
+fn load(root: &Path, target: &str) -> Option<(fs::File, PathBuf)> {
     let path = percent_decode(target.split(['?', '#']).next()?)?;
     let relative = path.trim_matches('/');
     if relative.split(['/', '\\']).any(|p| p.starts_with('.')) {
@@ -211,10 +319,10 @@ fn load(root: &Path, target: &str) -> Option<(fs::File, &'static str)> {
     }) {
         return None;
     }
-    Some((fs::File::open(&file).ok()?, mime(&file)))
+    Some((fs::File::open(&file).ok()?, file))
 }
 
-fn respond(mut stream: TcpStream, root: &Path, port: u16) -> std::io::Result<()> {
+fn respond(mut stream: TcpStream, root: &Path, port: u16, given: &Given) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     let mut head = BufReader::new((&stream).take(16 * 1024));
@@ -245,11 +353,14 @@ fn respond(mut stream: TcpStream, root: &Path, port: u16) -> std::io::Result<()>
     } else {
         match load(root, target) {
             // Streamed, so a large video does not have to fit in memory.
-            Some((file, kind)) => (
-                "200 OK",
-                (file.metadata()?.len(), Box::new(file) as _),
-                kind,
-            ),
+            Some((file, path)) => {
+                let about = file.metadata()?;
+                let mut given = given.lock().unwrap_or_else(|e| e.into_inner());
+                if given.len() < MOST_GIVEN {
+                    given.insert(path.clone(), about.modified().ok());
+                }
+                ("200 OK", (about.len(), Box::new(file) as _), mime(&path))
+            }
             None => ("404 Not Found", text("Not found"), "text/plain"),
         }
     };
@@ -265,22 +376,29 @@ fn respond(mut stream: TcpStream, root: &Path, port: u16) -> std::io::Result<()>
     stream.flush()
 }
 
-fn serve(root: &Path) -> Result<(Running, String)> {
-    let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+/// On this port if it is free, or else on any.
+fn serve(root: &Path, port: Option<u16>) -> Result<(Running, u16, String)> {
+    let on = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port));
+    let socket = match port.map(on) {
+        Some(Ok(socket)) => socket,
+        _ => on(0)?,
+    };
     let port = socket.local_addr()?.port();
     let stop = Arc::new(AtomicBool::new(false));
-    let (flag, root) = (stop.clone(), root.to_path_buf());
+    let given = Given::default();
+    let (flag, root, gives) = (stop.clone(), root.to_path_buf(), given.clone());
     std::thread::spawn(move || {
         for stream in socket.incoming().flatten() {
             if flag.load(Ordering::Relaxed) {
                 break;
             }
-            let root = root.clone();
-            std::thread::spawn(move || respond(stream, &root, port));
+            let (root, given) = (root.clone(), gives.clone());
+            std::thread::spawn(move || respond(stream, &root, port, &given));
         }
     });
     Ok((
-        Running::Static { stop, port },
+        Running::Static { stop, port, given },
+        port,
         format!("http://127.0.0.1:{port}/"),
     ))
 }
@@ -407,6 +525,21 @@ fn wait_for_url(lines: &mpsc::Receiver<String>) -> Result<String> {
     }
 }
 
+/// Serves a page that a build made once more, before a tab from the last time shows it. Only a
+/// folder that Nagi served before, and only while it still belongs to a trusted project.
+pub(crate) fn again(app: &AppHandle, url: &str) {
+    let previews = app.state::<Previews>();
+    let Some(kept) = previews.known(url) else {
+        return;
+    };
+    let store = app.state::<Store>();
+    let project = project_root(&store, &kept.workspace);
+    let own = project.is_ok_and(|root| root == kept.root) || crate::t3::is_copy(app, &kept.root);
+    if own && require_trusted(&store, &kept.workspace).is_ok() {
+        let _ = previews.folder(&kept.workspace, &kept.root);
+    }
+}
+
 /// Starts the preview of a project, or of the files a run proposes for it.
 #[cfg(test)]
 pub(crate) fn start(
@@ -465,6 +598,12 @@ pub fn preview_start(
     )
 }
 
+/// Whether an open page of a project is older than its files.
+#[tauri::command(async)]
+pub fn preview_changed(previews: State<'_, Previews>, url: String) -> bool {
+    previews.changed(&url)
+}
+
 #[tauri::command(async)]
 pub fn preview_stop(previews: State<'_, Previews>, workspace_id: String) -> Result<()> {
     previews.stop(&workspace_id);
@@ -484,6 +623,55 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_has_the_same_address_after_a_restart() {
+        let data = tempfile::tempdir().unwrap();
+        let root = data.path().join("site");
+        fs::create_dir(&root).unwrap();
+        let first = Previews::remembered(data.path());
+        let url = first.folder("a", &root).unwrap();
+        first.stop_all();
+        // The thread lets go of the port a moment after it was told to.
+        std::thread::sleep(Duration::from_millis(200));
+
+        let second = Previews::remembered(data.path());
+        let kept = second.known(&format!("{url}sub/page.html")).unwrap();
+        assert_eq!((kept.workspace.as_str(), &kept.root), ("a", &root));
+        assert_eq!(second.folder("a", &root).unwrap(), url);
+        assert_ne!(second.folder("b", &root).unwrap(), url);
+        for other in [
+            "http://127.0.0.1:1/",
+            "http://localhost/",
+            "https://example.com/",
+        ] {
+            assert!(second.known(other).is_none(), "{other}");
+        }
+        second.stop_all();
+    }
+
+    #[test]
+    fn a_page_is_old_once_its_file_was_changed() {
+        let data = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(data.path()).unwrap();
+        let file = root.join("page.html");
+        fs::write(&file, "four herbs").unwrap();
+        let previews = Previews::default();
+        let url = format!("{}page.html", previews.folder("a", &root).unwrap());
+        assert!(!previews.changed(&url), "nobody has seen it yet");
+        let port = url::Url::parse(&url).unwrap().port().unwrap();
+        let get = format!("GET /page.html HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+        assert!(request(port, &get).ends_with("four herbs"));
+        assert!(!previews.changed(&url));
+        fs::write(&file, "three herbs").unwrap();
+        let later = SystemTime::now() + Duration::from_secs(2);
+        let open = fs::File::options().write(true).open(&file).unwrap();
+        open.set_modified(later).unwrap();
+        assert!(previews.changed(&url));
+        assert!(!previews.changed(&url), "said once");
+        assert!(!previews.changed("https://example.com/"));
+        previews.stop_all();
+    }
+
+    #[test]
     fn serves_the_project_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join("app/sub dir")).unwrap();
@@ -492,7 +680,7 @@ mod tests {
         fs::write(root.join("index.html"), "<h1>home</h1>").unwrap();
         fs::write(root.join("sub dir/index.html"), "sub").unwrap();
         fs::write(root.join(".env"), "KEY=1").unwrap();
-        let (running, url) = serve(&root).unwrap();
+        let (running, _, url) = serve(&root, None).unwrap();
         let Running::Static { port, .. } = running else {
             unreachable!()
         };

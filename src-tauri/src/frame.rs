@@ -593,8 +593,8 @@ fn cut(app: &AppHandle, id: &str) {
 pub fn frame_under(app: AppHandle, id: String, under: bool) -> bool {
     #[cfg(windows)]
     if let (Some(page), Some(window)) = (native_page(&app, &id), window_with(&app, &id)) {
-        // One that was placed under the interface has no corners yet.
-        if !under && !sheets().shown.contains(&id) {
+        // It may have been placed or moved while it was under the interface.
+        if !under {
             fit_corners(&app, &id);
         }
         // Answers once it is done, because the interface changes its own picture next.
