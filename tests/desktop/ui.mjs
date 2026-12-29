@@ -243,8 +243,7 @@ export function screen(run) {
         const ai = { ...settings.ai, place: "copy" };
         await run.app.invoke("settings_save", { settings: { ...settings, ai } });
       }
-      await button("Try a sample project").click();
-      await page().waitForSelector(".sh");
+      await run.app.openSample();
       const [project] = await run.app.invoke("workspace_list");
       return project;
     },

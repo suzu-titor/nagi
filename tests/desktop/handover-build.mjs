@@ -22,8 +22,7 @@ part("handover-build", async ({ run, ui, step }) => {
   await step("a build from Browse starts in the service, with a project made for it", async () => {
     await run.start({ env: { NAGI_BUILD_DIR: made } });
     assert.equal(await run.app.invoke("t3_here"), true);
-    await ui.button("Try a sample project").click();
-    await page().waitForSelector(".sh");
+    await run.app.openSample();
     await ui.layout("Browse").click();
     await ui.showConversation();
     await ui.newConversation();
