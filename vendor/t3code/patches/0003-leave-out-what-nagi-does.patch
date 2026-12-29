@@ -866,6 +866,37 @@ index 5f0f1b5f39ccc338bf5c878ab293c9b813efc22e..979257290fc1e7586f69572bd77c8975
          />
        }
      >
+diff --git a/apps/web/src/components/settings/ProviderInstanceParts.tsx b/apps/web/src/components/settings/ProviderInstanceParts.tsx
+index 3b3372bf2baae08c02faaf0ba60fa91b40adb95f..1c5279f508bef4454b750104ae3151200f8269d1 100644
+--- a/apps/web/src/components/settings/ProviderInstanceParts.tsx
++++ b/apps/web/src/components/settings/ProviderInstanceParts.tsx
+@@ -33,6 +33,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { Spinner } from "../ui/spinner";
+ import { Switch } from "../ui/switch";
+ import { SettingResetButton } from "./settingsLayout";
++import { hasOfficialLogo } from "../../nagi/OfficialLogo";
+ 
+ export interface ProjectOverrideControl {
+   readonly overridden: boolean;
+@@ -80,6 +81,7 @@ export function providerInstanceView(
+ export function ProviderTitleIcon({ instance }: { readonly instance: ProviderInstanceConfig }) {
+   const accentColor = normalizeProviderAccentColor(instance.accentColor);
+   const local = readProviderConfigText(instance.config, "source") === "local";
++  const icon = readProviderConfigText(instance.config, "registryIconUrl");
+   return (
+     <ProviderInstanceIcon
+       driverKind={instance.driver}
+@@ -89,9 +91,7 @@ export function ProviderTitleIcon({ instance }: { readonly instance: ProviderIns
+         local ? undefined : (readProviderConfigText(instance.config, "agentId") ?? undefined)
+       }
+       acpRegistryIconUrl={
+-        local
+-          ? undefined
+-          : (readProviderConfigText(instance.config, "registryIconUrl") ?? undefined)
++        local && hasOfficialLogo(icon ?? null) === null ? undefined : (icon ?? undefined)
+       }
+       showBadge={Boolean(accentColor)}
+       className="h-5 min-w-5"
 diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
 index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..bf619e6370c6d541c9be77900a07c4f90bd95a5f 100644
 --- a/apps/web/src/components/settings/SettingsPanels.tsx
@@ -1822,16 +1853,20 @@ index 0000000000000000000000000000000000000000..3314aa171d13b8890b74e7c97cf815d6
 +}
 diff --git a/apps/web/src/nagi/usual.test.ts b/apps/web/src/nagi/usual.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..dfc1a49820fd9b79bddd592b3df5d411e9be3fd4
+index 0000000000000000000000000000000000000000..144e57e2362f9ac7f85b407fabc492ae76c6ce70
 --- /dev/null
 +++ b/apps/web/src/nagi/usual.test.ts
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,63 @@
 +import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 +import type { ServerProvider } from "@t3tools/contracts/server";
 +import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 +import { afterEach, expect, it } from "vite-plus/test";
 +
-+import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
++import {
++  providerInstanceEntriesFor,
++  resolveProjectDefaultProviderModelSelection,
++  shouldShowInstanceBadge,
++} from "../providerInstances";
 +import { nagiUsual } from "./usual";
 +
 +const assistant = (name: string, status: ServerProvider["status"] = "ready"): ServerProvider => ({
@@ -1864,6 +1899,26 @@ index 0000000000000000000000000000000000000000..dfc1a49820fd9b79bddd592b3df5d411
 +  expect(chosen(assistant("codex"), assistant("claudeAgent", "error"))).toBe("codex");
 +  nagiUsual.set("kimi");
 +  expect(chosen(assistant("codex"))).toBe("codex");
++});
++
++it("shows the logo of a Grok that Nagi added, and no letters beside it", () => {
++  const icon = "https://cdn.agentclientprotocol.com/registry/v1/latest/grok-build.svg";
++  const local = (name: string, more: object) => ({
++    ...assistant(name),
++    driver: ProviderDriverKind.make("acpRegistry"),
++    config: { source: "local", ...more },
++  });
++  const all = [local("grok", { registryIconUrl: icon }), local("other", {})];
++  const settings = {
++    ...DEFAULT_SERVER_SETTINGS,
++    providerInstances: Object.fromEntries(
++      all.map(({ instanceId, driver, config }) => [instanceId, { driver, enabled: true, config }]),
++    ),
++  } as typeof DEFAULT_SERVER_SETTINGS;
++  const entries = providerInstanceEntriesFor(all, settings, null);
++  const grok = entries.find((one) => one.instanceId === "grok")!;
++  expect(grok.acpRegistryIconUrl).toBe(icon);
++  expect(entries.filter((one) => shouldShowInstanceBadge(one, entries))).toEqual([]);
 +});
 diff --git a/apps/web/src/nagi/usual.ts b/apps/web/src/nagi/usual.ts
 new file mode 100644
@@ -1910,18 +1965,35 @@ index c5e93c90b186138566dd411bf19ba2bf399c1723..96814abbe1e09ba338161f40137b27b3
      tintClassName: "before:bg-gray-500/8 dark:before:bg-gray-400/10",
    },
 diff --git a/apps/web/src/providerInstances.ts b/apps/web/src/providerInstances.ts
-index be7dacecc42c77f67bca2ec643785b9e55ab58c7..ce99c665fefb816214585588b5f26d3f7f5b15fd 100644
+index be7dacecc42c77f67bca2ec643785b9e55ab58c7..af1ca4c76aa7e8eacf9154a26ec62ac4be53cf48 100644
 --- a/apps/web/src/providerInstances.ts
 +++ b/apps/web/src/providerInstances.ts
-@@ -21,6 +21,7 @@ import {
+@@ -21,6 +21,8 @@ import {
    resolveProviderInstanceInitials,
    shouldShowInstanceBadge,
  } from "@t3tools/client-runtime/state/provider-instance-display";
++import { hasOfficialLogo } from "./nagi/OfficialLogo";
 +import { nagiUsual } from "./nagi/usual";
  
  export { normalizeProviderAccentColor, resolveProviderInstanceInitials, shouldShowInstanceBadge };
  
-@@ -275,7 +276,13 @@ export function resolveProjectDefaultProviderModelSelection(
+@@ -160,7 +162,14 @@ function applyProviderInstanceBranding(
+       ? (explicitInstance.config as Readonly<Record<string, unknown>>)
+       : null;
+   if (config?.source === "local") {
+-    return { ...entry, acpRegistryAgentId: undefined, acpRegistryIconUrl: undefined };
++    // One that Nagi added is a known one, and has its maker's logo.
++    const icon = typeof config.registryIconUrl === "string" ? config.registryIconUrl : null;
++    const logo = hasOfficialLogo(icon);
++    return {
++      ...entry,
++      acpRegistryAgentId: logo ?? undefined,
++      acpRegistryIconUrl: logo === null ? undefined : (icon ?? undefined),
++    };
+   }
+   const agentId = config?.agentId;
+   const iconUrl = config?.registryIconUrl;
+@@ -275,7 +284,13 @@ export function resolveProjectDefaultProviderModelSelection(
  ): ModelSelection | null {
    const entries = providerInstanceEntriesFor(providers, settings, projectId);
    // Matches resolveComposerProviderSelection: the first driver group wins before any other.
