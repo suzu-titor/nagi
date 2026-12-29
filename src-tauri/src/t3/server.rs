@@ -2,6 +2,7 @@
 //! and ended with Nagi. It keeps its data inside Nagi's and is asked with a secret made anew at
 //! every start, which no page ever sees.
 use super::{
+    asks,
     sync::{self, Here, Pair, Step, There},
     view, Thread, ThreadState,
 };
@@ -110,6 +111,7 @@ pub struct Server {
     pub(super) ending: AtomicBool,
     /// Held by what may change the database, until its process runs or has ended.
     pub(super) database: Mutex<()>,
+    searches: asks::Searches,
     /// Held while older conversations come in.
     pub(super) bringing: Mutex<()>,
     /// Held while projects are compared, so that two never act on the same difference.
@@ -188,7 +190,23 @@ fn save(app: &AppHandle, inner: &Inner) {
 }
 
 pub fn threads(app: &AppHandle) -> Vec<Thread> {
-    recall(app).saved.threads.clone()
+    let mut own = searches(app).told();
+    let mut all = recall(app).saved.threads.clone();
+    for thread in &mut all {
+        let waits = own.remove(&thread.id).unwrap_or_default();
+        thread.state = asks::state_with(thread.state, !waits.is_empty());
+        thread.asks.extend(waits);
+    }
+    all
+}
+
+pub(super) fn thread(app: &AppHandle, id: &str) -> Option<Thread> {
+    let inner = recall(app);
+    inner.saved.threads.iter().find(|t| t.id == id).cloned()
+}
+
+pub(super) fn searches(app: &AppHandle) -> &asks::Searches {
+    &app.state::<Server>().inner().searches
 }
 
 /// The conversation a scheduled task last worked in, while Build still has it.
@@ -367,7 +385,7 @@ fn start(app: &AppHandle, bundle: &Path) -> Result<(Child, job::Tied, Live)> {
     command
         .args(["--bootstrap-fd", "0"])
         .env("NAGI_BUILD_SECRET", &live.secret)
-        .envs(app.state::<Findings>().env())
+        .envs(app.state::<Findings>().env_for_build())
         .stdin(Stdio::piped())
         .stdout(log.try_clone()?)
         .stderr(log);
@@ -521,6 +539,10 @@ struct ThreadThere {
     state: ThreadState,
     #[serde(default)]
     page: Option<String>,
+    #[serde(default)]
+    asks: Vec<Value>,
+    #[serde(default)]
+    full: bool,
     unread: bool,
     settled: bool,
     created_at: i64,
@@ -619,6 +641,8 @@ fn heard(app: &AppHandle, answer: Answer) {
                 title: t.title,
                 state: t.state,
                 page: t.page,
+                asks: t.asks,
+                full: t.full,
                 unread: t.unread,
                 settled: t.settled,
                 created_at: t.created_at,
@@ -632,12 +656,18 @@ fn heard(app: &AppHandle, answer: Answer) {
         }
         changed
     };
-    if changed {
+    let works = |id: &str| {
+        thread(app, id).is_some_and(|t| {
+            use ThreadState::*;
+            matches!(t.state, Working | Permission | Question)
+        })
+    };
+    if searches(app).keep(works) || changed {
         tell_threads(app);
     }
 }
 
-fn tell_threads(app: &AppHandle) {
+pub(super) fn tell_threads(app: &AppHandle) {
     let _ = app.emit("t3:threads", threads(app));
 }
 
@@ -647,7 +677,9 @@ fn settle_threads(app: &AppHandle) {
         if !matches!(thread.state, ThreadState::Failed | ThreadState::Done) {
             thread.state = ThreadState::Idle;
         }
+        thread.asks.clear();
     }
+    searches(app).keep(|_| false);
     tell_threads(app);
 }
 

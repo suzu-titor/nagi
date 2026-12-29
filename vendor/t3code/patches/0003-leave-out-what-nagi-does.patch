@@ -480,7 +480,7 @@ index 5bbb6fe4c3de12067f7be94c3ea3aa0f804546db..789da31e5cd9cb70a77a99174bf54c00
      </div>
    );
 diff --git a/apps/web/src/components/chat/ComposerBannerStack.tsx b/apps/web/src/components/chat/ComposerBannerStack.tsx
-index 193a235f0e5acfc45908c17929a062518b280263..0136ad6746b8ca748bf5204219f143ebcf04ff4a 100644
+index 193a235f0e5acfc45908c17929a062518b280263..cbbedae877d91df7c8d8984abdf07a1d7b18f25b 100644
 --- a/apps/web/src/components/chat/ComposerBannerStack.tsx
 +++ b/apps/web/src/components/chat/ComposerBannerStack.tsx
 @@ -6,6 +6,7 @@ import { Button } from "../ui/button";
@@ -500,7 +500,28 @@ index 193a235f0e5acfc45908c17929a062518b280263..0136ad6746b8ca748bf5204219f143eb
  }
  
  const GROUPS = ["environment", "attention"] as const;
-@@ -182,7 +185,7 @@ function NoticeCard({
+@@ -66,16 +69,19 @@ function NoticeText({
+   children,
+   className,
+   detailsLabel,
++  whole = false,
+ }: {
+   readonly children: ReactNode;
+   readonly className: string;
++  /** Short enough to be read as it is, so nothing explains it and takes its room. */
++  readonly whole?: boolean;
+   readonly detailsLabel: string;
+ }) {
+   const gt = useGT();
+   const textRef = useRef<HTMLSpanElement>(null);
+   const detailsRef = useRef<HTMLButtonElement>(null);
+   const [detailsAtWidth, setDetailsAtWidth] = useState<number | null>(null);
+-  const showDetails = detailsAtWidth !== null;
++  const showDetails = detailsAtWidth !== null && !whole;
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures text overflow in the DOM via ResizeObserver and MutationObserver to show the details button
+   useLayoutEffect(() => {
+@@ -182,7 +188,7 @@ function NoticeCard({
        density="comfortable"
        data-chat-composer-collapsed-controls="true"
      >
@@ -509,7 +530,32 @@ index 193a235f0e5acfc45908c17929a062518b280263..0136ad6746b8ca748bf5204219f143eb
          <ComposerBanner.Icon className="h-(--composer-banner-icon-column) self-start">
            {item.icon}
          </ComposerBanner.Icon>
-@@ -211,7 +214,9 @@ function NoticeCard({
+@@ -193,7 +199,11 @@ function NoticeCard({
+                 ? gt`Show full title: ${{ title: item.title }}`
+                 : gt`Show title details`
+             }
+-            className="min-w-0 truncate font-medium leading-7 sm:leading-6"
++            whole={item.layout === "inline"}
++            className={cn(
++              "min-w-0 truncate font-medium leading-7 sm:leading-6",
++              item.layout === "inline" && "shrink-0",
++            )}
+           >
+             {item.title}
+           </NoticeText>
+@@ -204,14 +214,20 @@ function NoticeCard({
+                   ? gt`Show details: ${{ title: item.title }}`
+                   : gt`Show notice details`
+               }
+-              className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only"
++              whole={item.layout === "inline"}
++              className={cn(
++                "w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only",
++                item.layout === "inline" && "@max-[440px]:sr-only",
++              )}
+             >
+               {item.description}
+             </NoticeText>
            ) : null}
          </ComposerBanner.Content>
          {item.actions || item.onDismiss ? (
@@ -971,7 +1017,7 @@ index dab39e4939485f9b1732efaa73dd2b595ed93870..978a787a53f970dfd5d258a8a5004996
    description,
    status,
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index a00f440cc9a659b4c2a72018a9041e0d98541dce..ab69ec26d9b1c5f0fa83a205889005f9db3309bb 100644
+index a00f440cc9a659b4c2a72018a9041e0d98541dce..a460c213351a4e182349f3d3443d2cfd9bb73ba3 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
 @@ -16,6 +16,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
@@ -991,7 +1037,7 @@ index a00f440cc9a659b4c2a72018a9041e0d98541dce..ab69ec26d9b1c5f0fa83a205889005f9
    {
      heading: msg("Preferences"),
      headingHidden: true,
-@@ -186,6 +187,11 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+@@ -186,11 +187,16 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
    },
  ];
  
@@ -1003,6 +1049,12 @@ index a00f440cc9a659b4c2a72018a9041e0d98541dce..ab69ec26d9b1c5f0fa83a205889005f9
  /** Built once, so the sidebar gets a stable list. */
  const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
    ...group,
+   paths: group.paths.filter((path) => path !== "/settings/secrets"),
+-}));
++})).filter((group) => group.paths.length > 0);
+ 
+ /** Sidebar groups. Secrets shows only when some environment's server enables secret providers. */
+ export function settingsNavGroups(hasSecretProvidersEnvironment: boolean) {
 @@ -558,9 +564,9 @@ const SETTINGS_SEARCH_ITEMS = [
    },
    {
@@ -1478,10 +1530,10 @@ index 0000000000000000000000000000000000000000..90725275b1462aa4bb163e2f564a83fe
 +}
 diff --git a/apps/web/src/nagi/OpenPage.tsx b/apps/web/src/nagi/OpenPage.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..bf99bac26d14d4543371fcb3b1a1b1622ec2bdce
+index 0000000000000000000000000000000000000000..f59675945d1e8531ba04dfab7b0a29c8c4f1ece5
 --- /dev/null
 +++ b/apps/web/src/nagi/OpenPage.tsx
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,107 @@
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { AppWindowIcon, ChevronDownIcon } from "lucide-react";
 +import { useEffect, useState } from "react";
@@ -1506,6 +1558,8 @@ index 0000000000000000000000000000000000000000..bf99bac26d14d4543371fcb3b1a1b162
 +  readonly turn: number | null;
 +  /** New whenever the pages may be other ones. */
 +  readonly version: string;
++  /** Without its picture, where there is little room. */
++  readonly plain?: boolean;
 +}) {
 +  const { environmentId, threadId } = props.threadRef;
 +  const [server] = useThreadDiscoveredPorts({ environmentId, threadId });
@@ -1558,7 +1612,7 @@ index 0000000000000000000000000000000000000000..bf99bac26d14d4543371fcb3b1a1b162
 +  return (
 +    <span className="flex shrink-0 items-center">
 +      <Button size="xs" variant="ghost" title={server?.url ?? first} onClick={open}>
-+        <AppWindowIcon />
++        {props.plain ? null : <AppWindowIcon />}
 +        Open page
 +      </Button>
 +      {server === undefined && others.length > 0 ? (
@@ -1726,6 +1780,19 @@ index b71087de55dc21e5129a6f182d199d71254d5f77..d99383afc11d2e57c506069e513fc175
      ),
    }).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
    /** This host's telemetry choice. Set it through `server.setTelemetryTier`, which checks locks. */
+diff --git a/packages/shared/src/git.ts b/packages/shared/src/git.ts
+index 7418893bd56976539108291f4a70a9ef2e0f522c..b5ff8cf44d194233990babe0725debd0c5a33e67 100644
+--- a/packages/shared/src/git.ts
++++ b/packages/shared/src/git.ts
+@@ -12,7 +12,7 @@ import * as Result from "effect/Result";
+ 
+ import { foldLatinDiacritics, foldSearchText } from "./path.ts";
+ 
+-export const WORKTREE_BRANCH_PREFIX = "t3";
++export const WORKTREE_BRANCH_PREFIX = "nagi";
+ const TEMP_WORKTREE_HEX_TOKEN = "[0-9a-f]{8}";
+ const TEMP_WORKTREE_UUID_V4_TOKEN =
+   "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
 index 00b5ebb9ddbe1eeff23575ff79e0c99104efa2bd..5bb7ddf35e0d699fb45e9ab67b24fdb7334c28d1 100644
 --- a/packages/shared/src/keybindings.ts

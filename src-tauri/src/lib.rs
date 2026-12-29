@@ -610,6 +610,7 @@ pub fn run() {
             t3::t3_start,
             t3::t3_stop,
             t3::t3_add,
+            t3::t3_answer,
             t3::t3_threads,
             t3::t3_go,
             t3::t3_page,

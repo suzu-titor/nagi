@@ -74,6 +74,9 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                        | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged     | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                 | it is the subject |
+| `t3-ends.mjs`        | Build: its service and an agent at work end with Nagi                                                                  | simulated         |
+| `t3-copy.mjs`        | Build in a copy of a project: added to it, taken out again, discarded, and its page                                    | simulated         |
+| `t3-corner.mjs`      | Build: requests answered from the corner while in Browse, and a search on the web that waits for a yes                 | simulated         |
 
 Selectors for the window around the conversation are in `ui.mjs`.
 
