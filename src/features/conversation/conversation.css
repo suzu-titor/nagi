@@ -225,6 +225,13 @@
   font-size: var(--text-m);
   font-weight: 500;
 }
+.cv-sources h4 button {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.cv-sources h4 button:hover {
+  text-decoration: underline;
+}
 .cv-sources small {
   color: var(--ink-3);
   font-size: var(--text-s);

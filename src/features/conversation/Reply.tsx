@@ -128,7 +128,13 @@ function Sources(props: {
             return (
               <div>
                 <h4>
-                  <span>{page.title}</span>
+                  <button
+                    type="button"
+                    title="Show the first cited passage"
+                    onClick={() => props.onGo(page)}
+                  >
+                    {page.title}
+                  </button>
                   <small>{siteName(page.url)}</small>
                   <small>Read {when(page.capturedAt)}</small>
                 </h4>
