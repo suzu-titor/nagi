@@ -139,3 +139,26 @@ it("counts on by itself, but never past the end", () => {
   expect(placeOf({ ...playing, media: { ...playing.media, playing: false } }, 5000)).toBe(60);
   expect([clock(7.9), clock(247), clock(3729)]).toEqual(["0:07", "4:07", "1:02:09"]);
 });
+
+it("returns to the other playing tab when the latest one closes", async () => {
+  tell("radio", true);
+  await screen.findByText("Harbour song");
+  core.plays.ping = song("Second song");
+  tell("ping", true);
+  await screen.findByText("Second song");
+  core.heard?.({ ...page("ping", false), live: false });
+  await screen.findByText("Harbour song");
+});
+
+it("ignores a reply from a tab that has closed", async () => {
+  let reply!: (media: PlayingMedia) => void;
+  core.plays.radio = new Promise<PlayingMedia>((resolve) => {
+    reply = resolve;
+  });
+  tell("radio", true);
+  await waitFor(() => expect(core.calls.some(([name]) => name === "tab_media")).toBe(true));
+  core.heard?.({ ...page("radio", false), live: false });
+  reply(song("Too late"));
+  await new Promise((done) => setTimeout(done, 10));
+  expect(now()).toBeNull();
+});

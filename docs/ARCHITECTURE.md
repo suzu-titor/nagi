@@ -168,7 +168,11 @@ up to 64 KB. Seasonal holiday presets (Christmas Morning and Christmas Eve) are
 offered in the theme picker from 1 December to 6 January without switching
 anyone automatically.
 
-## One conversation, three modes
+## Conversations in Nagi and the earlier Build
+
+Browse and Research keep their threads in Nagi. The Build service keeps its own threads.
+Switching layouts never sends a message or gives an Ask thread tools. The shared conversation
+and the commands below describe the earlier Build, available when the service is off.
 
 A conversation (a thread) belongs to a project and is the same thing beside a web
 page, in the notebook and in Build. It is a list of runs. A run is one message
@@ -224,8 +228,11 @@ one. The line above the message box says what Send will do, in which project, an
 the page and the conversation go along. Each can be changed there, and **Just ask instead**
 sends an ordinary message. Nothing starts before Send.
 
-A build started this way is an ordinary build in a conversation of its own: in a copy, in a
-trusted project, asking before it does things.
+With the Build service, `handoff/service.ts` starts a separate thread in the chosen project.
+The message contains the person's request and project paths. Pages, notes and earlier answers
+are Markdown attachments marked as reference material. Uploads keep their bytes. Any attached
+context selects Ask permissions. A request without context uses the service default.
+The earlier Build starts a handoff in a copy of a trusted project.
 
 **See what goes along** opens a sheet with everything the research or build starts from
 (`handoff/HandoffSheet.tsx`): the person's words, each page, note and the conversation. Every
@@ -387,6 +394,8 @@ Build is the open source T3 Code, built from a pinned commit with the patches in
 - `server.rs` starts it when it is needed, keeps it in a job object, starts it again when it ends,
   and follows its state with one held request. `sync.rs` decides how projects stay the same on both
   sides. `ahead.rs` prepares the database once in a quiet minute.
+- Adding a folder in Build also trusts it in Nagi. A project that loses trust in Nagi keeps its
+  Build conversations but stops accepting work there.
 - `view.rs` shows its page in a webview of its own, placed like a tab. The core calls four functions
   in that page (`window.__nagi`), and the page asks back through `/nagi/…` addresses.
 - `page.rs` opens what a conversation made in a tab, through the static server of `preview.rs`.
@@ -529,9 +538,12 @@ is suspended but never closed.
 
 ## Notebooks
 
-Each project has its own notebooks, shown as a library of covers or as a list,
-and each notebook holds ordered Markdown pages. Every query is scoped to its
-project. Keeping a passage from a web page or choosing **Save to notebook** on a
+The Bag lists a project's notebooks. Each holds ordered Markdown pages.
+`notes/bag.rs` saves pins, order and archive state. Moving a notebook moves its pages
+and linked research to the chosen project. Copying gives the new pages and sources
+their own ids and rewrites links within the copy.
+
+Keeping a passage from a web page or choosing **Save to notebook** on a
 reply creates or appends to a page and stores its cited sources as `[^id]`
 records alongside the text.
 
@@ -731,11 +743,13 @@ Uninstalling leaves the data folder, unless "Delete the application data" is cho
 uninstaller, which removes it with every user in it. For a backup, copy the whole folder while
 Nagi is closed.
 
-A user's projects, tabs, notebooks and conversations live in one SQLite database in that
-folder (append-only migrations in `src-tauri/migrations/`; the
-schema version is their number). Writes made while you browse go through a
-background queue, so the interface does not wait for the disk. A damaged
-database is set aside, never deleted, and Nagi starts with a new one.
+Nagi keeps each user's projects, tabs, notebooks and native conversations in SQLite.
+The Build service keeps separate data in the user's folder. The SQLite schema version
+counts entries in `store::MIGRATIONS`, even where file numbers skip. Before upgrading
+an existing database, Nagi saves a sibling `.backup` and applies all pending migrations
+in one transaction. A newer schema is refused. If SQLite reports corruption, Nagi
+sets the damaged files aside and restores a healthy backup if available. Otherwise
+it starts empty. The backup can predate recent work and excludes project files.
 
 Set `NAGI_DATA_DIR` to run against a different folder. Tests and
 `scripts/measure.ps1` always do.
