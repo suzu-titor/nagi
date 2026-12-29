@@ -64,7 +64,8 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `modes-work.mjs`     | Work behind another mode: seen, answered and visited from there, the way back, and what a restart cut off              | simulated         |
 | `tasks.mjs`          | Scheduled builds: by hand, at their time, missed while closed, waiting for a yes and for the plan's limit              | simulated         |
 | `t3.mjs`             | Build, the service: conversations, permissions, tools, no secret for agents, nothing for websites, restart, no orphans | simulated         |
-| `t3-files.mjs`       | Build: what a turn did to the files, kept, undone, brought back, from a copy, without Git, and its page in a tab       | simulated         |
+| `t3-files.mjs`       | Build: what a turn did to the files, kept, undone, brought back, without Git, and its page in a tab                    | simulated         |
+| `t3-copy.mjs`        | Build in a copy of a project: added to it, taken out again, discarded, and its page                                    | simulated         |
 | `t3-older.mjs`       | Build: conversations from before it, scheduled tasks, and the quiet start of its database                              | simulated         |
 | `t3-busy.mjs`        | Build on a busy PC: the agent waits for the copy of the files. Started from Browse, Build never on screen before       | simulated         |
 | `t3-no-copy.mjs`     | Build: a turn whose files could not be copied before says that it can't be undone                                      | simulated         |
