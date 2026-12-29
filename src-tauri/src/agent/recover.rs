@@ -84,7 +84,13 @@ fn mark(store: &Store) -> Result<()> {
          WHERE state IN ('queued', 'running', 'waiting')",
         params![now, NEVER_STARTED, CUT_OFF],
     )?;
-    tx.execute("DELETE FROM threads WHERE temporary = 1", [])?;
+    // One that handed on a research or a build stays: that work still leads back to it.
+    tx.execute(
+        "DELETE FROM threads WHERE temporary = 1
+           AND id NOT IN (SELECT thread_id FROM handoffs WHERE thread_id IS NOT NULL)
+           AND id NOT IN (SELECT from_thread_id FROM handoffs WHERE from_thread_id IS NOT NULL)",
+        [],
+    )?;
     tx.commit()?;
     Ok(())
 }

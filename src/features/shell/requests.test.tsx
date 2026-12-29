@@ -65,7 +65,9 @@ describe("a request from elsewhere", () => {
   it("comes with one sound for several, and leaves the keyboard alone", async () => {
     const before = document.activeElement;
     arrive(ask("a"), ask("b", { helper: "Write tests" }));
-    await card(/2 requests need you/);
+    const pop = await card(/2 requests need you/);
+    expect(pop.dataset.size).toBe("narrow");
+    expect(pop.dataset.region).toBe("alert");
     expect(screen.getByRole("group", { name: "Task a asks" })).toBeTruthy();
     expect(screen.getByRole("group", { name: "Write tests asks" })).toBeTruthy();
     expect(chimed).toHaveBeenCalledTimes(1);

@@ -289,7 +289,10 @@ function Sheet(props: { from: Looking }) {
           </Show>
         </section>
         <details class="ho-exact">
-          <summary>Show exactly what will be sent</summary>
+          <summary>
+            <Icon name="right" size={12} />
+            Show exactly what will be sent
+          </summary>
           <pre>{exact()}</pre>
         </details>
         <Show when={problem() ?? why()}>

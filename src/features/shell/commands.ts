@@ -141,11 +141,18 @@ const readingCommands: Source = (shell) => {
       icon: "search",
       keys: keysOf("find"),
     }),
-    command("zoom-in", "Zoom in", () => zoomPage("in", tabId), { keys: keysOf("zoomIn") }),
-    command("zoom-out", "Zoom out", () => zoomPage("out", tabId), { keys: keysOf("zoomOut") }),
+    command("zoom-in", "Zoom in", () => zoomPage("in", tabId), {
+      icon: "plus",
+      keys: keysOf("zoomIn"),
+    }),
+    command("zoom-out", "Zoom out", () => zoomPage("out", tabId), {
+      icon: "minus",
+      keys: keysOf("zoomOut"),
+    }),
     ...(zoomed(tabId)
       ? [
           command("zoom-reset", "Reset zoom", () => zoomPage("reset", tabId), {
+            icon: "fit",
             detail: zoomOf(tabId),
             keys: keysOf("zoomReset"),
           }),

@@ -3,6 +3,7 @@ import { Icon, openMenu } from "../../ui";
 import { goesOnIn } from "../handoff/start";
 import { getReady } from "../t3";
 import {
+  alsoGoes,
   builder,
   buildsIn,
   buildsNext,
@@ -60,6 +61,21 @@ export function HandLine(props: { onDone: () => void; onLook: () => void }) {
       : `Send starts a research${then}`;
   };
 
+  /** Names what the conversation brings, since none of it stands among what was attached. */
+  const brings = () => {
+    const { pages, researches } = alsoGoes();
+    const count = (n: number, one: string, many: string) =>
+      n === 0 ? [] : [n === 1 ? `1 ${one}` : `${n} ${many}`];
+    const more = [
+      ...count(pages.length, "page", "pages"),
+      ...count(researches.length, "research", "researches"),
+    ];
+    return {
+      said: ["This conversation", ...more].join(", ").replace(/, ([^,]*)$/, " and $1"),
+      names: [...pages, ...researches].join("\n") || undefined,
+    };
+  };
+
   createEffect(() => {
     if (handing()?.kind === "build") getReady();
   });
@@ -83,10 +99,11 @@ export function HandLine(props: { onDone: () => void; onLook: () => void }) {
               type="button"
               class="cv-hand-part"
               aria-pressed={usesTalk()}
+              title={usesTalk() ? brings().names : undefined}
               onClick={press(() => setTalkChoice(!usesTalk()))}
             >
               <Icon name={usesTalk() ? "check" : "plus"} size={12} />
-              This conversation
+              {usesTalk() ? brings().said : "This conversation"}
             </button>
           </Show>
           <Show when={wish().next !== null}>

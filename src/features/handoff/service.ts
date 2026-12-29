@@ -109,8 +109,8 @@ export async function startInService(r: Request, title: string): Promise<string>
   return id;
 }
 
-/** Long enough for a conversation that was just started to be there and to begin. */
-const BEGINS = 60_000;
+/** Long enough on a slow PC, where the copy of the files alone may take a minute before it begins. */
+const BEGINS = 5 * 60_000;
 
 /**
  * What the thread there says about the card here. Null while nothing has changed. One that works

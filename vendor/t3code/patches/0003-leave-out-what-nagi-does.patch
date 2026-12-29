@@ -210,7 +210,7 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
    );
  }
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..2e2e7d8e3c77f794ce6079055350eef295407865 100644
+index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..449724cae8d76ad9fe57871b7aa9a92dc01653f4 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -264,6 +264,7 @@ import {
@@ -232,7 +232,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..2e2e7d8e3c77f794ce6079055350eef2
    // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
    const showProviderSubagentBar = isProviderSubagent;
    const composerMounted = !showProviderSubagentBar;
-@@ -3211,8 +3214,16 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3211,8 +3214,17 @@ export default function ChatView(props: ChatViewProps) {
      messages,
    );
    const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
@@ -241,6 +241,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..2e2e7d8e3c77f794ce6079055350eef2
 +    working: isWorking,
 +    copy: activeThreadWorktreePath !== null,
 +    onOpenChanges: openChangesFromThreadPanelStable,
++    changesOpen: diffOpen,
 +  });
    const composerBannerItems = (() => {
 -    const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
@@ -250,7 +251,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..2e2e7d8e3c77f794ce6079055350eef2
      const fallbackSelection = draftFallback?.selection;
      const defaultSelection =
        draftDefaultModelSelection ??
-@@ -4253,6 +4264,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4253,6 +4265,7 @@ export default function ChatView(props: ChatViewProps) {
                originThreadEnvironmentId={originRef?.environmentId}
                originThreadId={originRef?.threadId}
                rightPanelOpen={inlineRightPanelOwnsTitleBar}
@@ -478,6 +479,47 @@ index 5bbb6fe4c3de12067f7be94c3ea3aa0f804546db..789da31e5cd9cb70a77a99174bf54c00
        {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
      </div>
    );
+diff --git a/apps/web/src/components/chat/ComposerBannerStack.tsx b/apps/web/src/components/chat/ComposerBannerStack.tsx
+index 193a235f0e5acfc45908c17929a062518b280263..0136ad6746b8ca748bf5204219f143ebcf04ff4a 100644
+--- a/apps/web/src/components/chat/ComposerBannerStack.tsx
++++ b/apps/web/src/components/chat/ComposerBannerStack.tsx
+@@ -6,6 +6,7 @@ import { Button } from "../ui/button";
+ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+ import { ComposerBanner, type ComposerBannerVariant } from "./ComposerBanner";
+ import { observeResize } from "~/lib/observeResize";
++import { cn } from "~/lib/utils";
+ 
+ /**
+  * Where a notice sits in the stack. The machine comes first, then what needs you; the
+@@ -24,6 +25,8 @@ export interface ComposerBannerStackItem {
+   readonly actions?: ReactNode;
+   readonly dismissLabel?: string;
+   readonly onDismiss?: () => void;
++  /** "inline" keeps the actions beside the title, which gives way. */
++  readonly layout?: "inline" | "wrap-actions";
+ }
+ 
+ const GROUPS = ["environment", "attention"] as const;
+@@ -182,7 +185,7 @@ function NoticeCard({
+       density="comfortable"
+       data-chat-composer-collapsed-controls="true"
+     >
+-      <ComposerBanner.Row layout="wrap-actions">
++      <ComposerBanner.Row layout={item.layout ?? "wrap-actions"}>
+         <ComposerBanner.Icon className="h-(--composer-banner-icon-column) self-start">
+           {item.icon}
+         </ComposerBanner.Icon>
+@@ -211,7 +214,9 @@ function NoticeCard({
+           ) : null}
+         </ComposerBanner.Content>
+         {item.actions || item.onDismiss ? (
+-          <ComposerBanner.Actions className="min-w-14 sm:min-w-12">
++          <ComposerBanner.Actions
++            className={cn("min-w-14 sm:min-w-12", item.layout === "inline" && "flex-nowrap gap-0.5")}
++          >
+             {item.actions}
+             {item.onDismiss ? (
+               <ComposerBanner.Dismiss
 diff --git a/apps/web/src/components/chat/threadDetailsItems.ts b/apps/web/src/components/chat/threadDetailsItems.ts
 index 60c2b6d19a3fad78c0aaf1411b9fd2a205e17f4f..c5b4f69ab59a335e7d70ae0d0bf3c0846ae678e0 100644
 --- a/apps/web/src/components/chat/threadDetailsItems.ts

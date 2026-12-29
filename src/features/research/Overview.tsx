@@ -295,7 +295,7 @@ export function Overview(props: { research: Research }) {
             </section>
             <section class="rs-part" aria-labelledby="rs-documents">
               <h2 id="rs-documents">
-                Documents
+                Pages
                 <button type="button" disabled={!book()} onClick={() => void write()}>
                   New page
                 </button>

@@ -22,6 +22,21 @@ sentence that stands for the rest.
 - Then say "build me…". What you read, asked and found goes along, and you can look at it and change it first.
 - See what was built. Open page shows it in a tab, and it follows when you ask for a change.
 
+### 🎒 The Bag
+
+- Every project has one Bag for its notebooks. Notebooks hold your pages, your research and their sources.
+- Pin, reorder, archive, copy or move a notebook, also to another project or mode.
+- Drag a notebook, a page or a source into a conversation, and it goes along.
+
+### 🛠️ A new Build
+
+- Build is now T3 Code, the open source workspace for coding agents, built into Nagi. Its conversations are part of your projects.
+- See what a turn changed, keep it, or undo only its files. Your conversation stays, and so do lines you changed since.
+- Folders without Git work too. There is nothing to set up and no first commit to make.
+- Answer from anywhere. When a build asks for something, the card in the corner lets you allow it, refuse it or say something else.
+- A build that wants to search the web asks you first, unless you gave it full access.
+- What you did in the earlier Build is still there.
+
 ### 🎵 Play and keep at hand
 
 - A player in the sidebar. It shows what plays in a tab you are not looking at: pause it, skip, move along, change the volume, or let the video float over everything.
@@ -36,6 +51,12 @@ sentence that stands for the rest.
 - Groups for conversations, and Ctrl with 1 to 9 to jump to one.
 - Your messages show their headings, lists and code while you type.
 - Go on by itself after a limit. Nagi offers to resume when the plan's window opens again.
+
+### 🩹 Put right
+
+- Google Calendar connects again. Nagi waits for Google's page to open and no longer says that the tab is gone.
+- A conversation that started a research or a build is still there after you close Nagi.
+- An update of Nagi's data happens whole or not at all, also when the PC goes off in the middle.
 
 ## 0.9.0, 28 December 2026
 

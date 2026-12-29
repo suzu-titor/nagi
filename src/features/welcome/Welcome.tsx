@@ -157,9 +157,11 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "
               <span class="ui-hidden">Step </span>
               {stepIndex()} of {STEPS.length}
             </span>
-            <Button kind="quiet" disabled={busy()} onClick={() => void endWelcome()}>
-              Skip all
-            </Button>
+            <Show when={step() !== "done"}>
+              <Button kind="quiet" disabled={busy()} onClick={() => void endWelcome()}>
+                Skip all
+              </Button>
+            </Show>
           </div>
         </header>
 
@@ -224,23 +226,25 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "
         </div>
 
         <div ref={(el) => (sheet = el)} class="wl-sheet">
-          <Switch>
-            <Match when={step() === "hello"}>
-              <WelcomeDemo />
-            </Match>
-            <Match when={step() === "providers"}>
-              <ProvidersList compact />
-            </Match>
-            <Match when={step() === "bring"}>
-              <BringAllSheet bring={bring} />
-            </Match>
-            <Match when={step() === "modes"}>
-              <ModesSheet />
-            </Match>
-            <Match when={step() === "done"}>
-              <LookSheet />
-            </Match>
-          </Switch>
+          <div class="wl-sheet-scroll">
+            <Switch>
+              <Match when={step() === "hello"}>
+                <WelcomeDemo />
+              </Match>
+              <Match when={step() === "providers"}>
+                <ProvidersList compact />
+              </Match>
+              <Match when={step() === "bring"}>
+                <BringAllSheet bring={bring} />
+              </Match>
+              <Match when={step() === "modes"}>
+                <ModesSheet />
+              </Match>
+              <Match when={step() === "done"}>
+                <LookSheet />
+              </Match>
+            </Switch>
+          </div>
         </div>
 
         <div ref={foot} class="gr-buttons wl-buttons">
@@ -284,9 +288,6 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "
             <Match when={step() === "modes"}>
               <Button kind="primary" onClick={next}>
                 Continue
-              </Button>
-              <Button kind="quiet" onClick={next}>
-                Skip
               </Button>
               <Back />
             </Match>

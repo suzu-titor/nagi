@@ -15,7 +15,16 @@ import { keysOf } from "../shell/shortcuts";
 import { isBrowsing } from "../shell/workspaces";
 import { userMenu } from "../users/state";
 import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
-import { ensureRunning, isNewTo, newThread, status, viewReady } from "./state";
+import {
+  ensureRunning,
+  isNewTo,
+  isWaiting,
+  newThread,
+  openThread,
+  status,
+  threadsOf,
+  viewReady,
+} from "./state";
 import "./t3.css";
 
 /** The name the core and the window's frame know the page of Build by. */
@@ -45,7 +54,11 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
     const here = workspace();
     if (!props.shown || status().state !== "ready" || !here?.path || !here.trusted) return;
     if (!isNewTo(here.id)) return;
-    void newThread(here.id).catch(() => {});
+    // What was started from elsewhere is what the person comes to see.
+    const [latest] = threadsOf(here.id)
+      .filter((one) => !one.settled && (one.unread || one.state === "working" || isWaiting(one)))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    void (latest ? openThread(latest.id) : newThread(here.id)).catch(() => {});
   });
 
   // The page has a keyboard of its own, so coming here hands it over.
@@ -72,7 +85,7 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
       },
       noteItem(),
       "separator",
-      { heading: "Layout" },
+      { heading: "Spaces" },
       ...LAYOUTS.map((l) => ({
         label: l.label,
         icon: l.icon,

@@ -28,9 +28,10 @@ import { threadId } from "../conversation";
 import { incognitoItem } from "../incognito/open";
 import { NewTab } from "../newtab";
 import { managerName, openManager } from "../passwords/manager";
+import { Player } from "../player/Player";
 import { openSettings } from "../settings/state";
 import { userMenu } from "../users/state";
-import { modeItems } from "../windows/ModeSwitch";
+import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels, saveSection } from "./data";
 import { EdgeRail } from "./EdgeRail";
@@ -314,7 +315,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     tabsOnly()
       ? []
       : [
-          { heading: "Layout" },
+          { heading: "Spaces" },
           ...LAYOUTS.map((l) => ({
             label: l.label,
             icon: l.icon,
@@ -705,6 +706,13 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
           )}
         </For>
       </div>
+
+      <Show when={props.shown && !narrow() && !tabsOnly() && !showRail()}>
+        <div class="sh-foot" data-region="switcher">
+          <ModeSwitch />
+          <Player actions={props.shell.actions} onSelectTab={props.shell.selectTab} />
+        </div>
+      </Show>
 
       <Show when={props.shown && narrow()}>
         <nav class="sh-switcher" aria-label="Panes" data-region="switcher">
