@@ -35,7 +35,7 @@ export function stepAside(): () => void {
     stepping -= 1;
     if (stepping === 0) root.removeAttribute("data-stepping");
   };
-  const timer = setTimeout(done, 400);
+  const timer = setTimeout(done, 2000);
   return done;
 }
 

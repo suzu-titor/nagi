@@ -232,7 +232,7 @@ pub fn run() {
         }));
     }
     builder
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(FileDialogs(tauri_plugin_dialog::init()))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(browser::Browser::default())
         .manage(windowing::Windowing::default())
@@ -731,6 +731,7 @@ pub fn run() {
                 .remember_arguments(ui_browser_args.clone());
             let mut ui_builder =
                 engine::WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
+                    .on_navigation(notices::navigation(app.config()))
                     .data_directory(engine::profile(&data, "ui"))
                     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
                     // Tauri's own file-drop handler swallows HTML drag and drop.
@@ -760,6 +761,35 @@ pub fn run() {
                 shut(app);
             }
         });
+}
+
+// Keep the picker commands without injecting the plugin's async confirm and alert
+// into every document. Sites need WebView2's synchronous decisions, including in frames.
+struct FileDialogs(tauri::plugin::TauriPlugin<engine::Engine>);
+
+impl tauri::plugin::Plugin<engine::Engine> for FileDialogs {
+    fn name(&self) -> &'static str {
+        self.0.name()
+    }
+
+    fn initialize(
+        &mut self,
+        app: &AppHandle,
+        config: serde_json::Value,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.0.initialize(app, config)
+    }
+
+    #[cfg(not(feature = "cef"))]
+    fn extend_api(&mut self, invoke: tauri::ipc::Invoke<engine::Engine>) -> bool {
+        self.0.extend_api(invoke)
+    }
+
+    /// What Tauri 3 calls the same.
+    #[cfg(feature = "cef")]
+    fn run_invoke_handler(&self, invoke: tauri::ipc::Invoke<engine::Engine>) -> bool {
+        self.0.run_invoke_handler(invoke)
+    }
 }
 
 #[cfg(test)]

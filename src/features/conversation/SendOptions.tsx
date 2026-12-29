@@ -20,6 +20,7 @@ import {
   patchDraft,
   permission,
   providers,
+  providersError,
   runs,
   undecidedRun,
   whyNot,
@@ -72,7 +73,9 @@ export function ProviderPicker(props: { at?: Elsewhere }) {
             ? fullName(using() as AgentProvider, chosenModel(at().from))
             : providers()
               ? "Provider"
-              : "Checking…"}
+              : providersError()
+                ? "Unavailable"
+                : "Finding assistants…"}
         </span>
         <Icon name="down" size={12} />
       </button>

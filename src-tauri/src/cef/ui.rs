@@ -27,7 +27,7 @@ impl PageClient for Interface {
         })))
     }
     fn permission_handler(&self) -> Option<PermissionHandler> {
-        Some(Own::new(crate::notices::own_address(&self.app)))
+        Some(Own::new(crate::notices::own_address(self.app.config())))
     }
 }
 

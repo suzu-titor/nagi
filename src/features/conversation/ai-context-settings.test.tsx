@@ -17,6 +17,8 @@ globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} }) as n
 const { setSettings } = await import("../../lib/app-state");
 const { SETTINGS } = await import("../../lib/settings");
 const { AiContextSettings } = await import("./AiContextSettings");
+// Saving loads it, which takes seconds when the computer is busy.
+await import("../shell/data");
 
 vi.setConfig({ testTimeout: 20_000 });
 const last = () => saved.at(-1)?.settings.ai;

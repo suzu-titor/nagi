@@ -1,5 +1,6 @@
-// The home of Research: a question that starts a research with a tab, a file and a
-// notebook, the pictures of the notebooks, View all, and an unsent question after a restart.
+// The Bag home of Research: a question that starts a research with tabs, a file and a
+// notebook, the pictures of the notebooks, list view, pinning, search, every source of
+// the project, and an unsent question kept over a restart.
 // The assistant is SIMULATED. Its answers say nothing about a real provider.
 import assert from "node:assert/strict";
 import { until } from "./app.mjs";
@@ -16,8 +17,11 @@ part("home", async ({ run, docs, ui, step }) => {
   const button = (name, within) => (within ?? page()).getByRole("button", { name }).first();
   const question = () => page().getByRole("region", { name: "Ask a question" });
   const field = () => page().getByRole("textbox", { name: "Your question" });
-  const side = (name) => page().locator(".rs-side").getByRole("button", { name, exact: true });
-  const recent = () => page().getByRole("region", { name: "Recent notebooks" });
+  const bag = () => page().getByRole("region", { name: "Notebooks in this bag" });
+  const viewTab = (name) =>
+    page()
+      .getByRole("radiogroup", { name: "Show the bag as" })
+      .getByRole("radio", { name, exact: true });
   const chips = () =>
     page().getByRole("list", { name: "Goes with this question" }).getByRole("listitem");
   const goesAlong = (count) =>
@@ -53,10 +57,14 @@ part("home", async ({ run, docs, ui, step }) => {
       30_000,
     );
 
+  /** Opens the QuestionBox inside the Bag. */
+  const openAsk = async () => {
+    await page().locator(".bag").getByRole("button", { name: "Ask", exact: true }).click();
+  };
   /** From a research to the empty field for the next question. */
   const toAsk = async () => {
     await button("Bag").click();
-    await button("Ask").click();
+    await openAsk();
   };
   await step("a plain question becomes a research with an answer on its way", async () => {
     await run.start();
@@ -131,6 +139,8 @@ part("home", async ({ run, docs, ui, step }) => {
     await ui.command("close project");
     await page().locator(".gr").waitFor();
     await ui.openProject(project.name);
+    await bag().waitFor();
+    await openAsk();
     await field().waitFor();
     await add("File from this project…");
     await button("README.md", page().getByRole("dialog")).click();
@@ -145,11 +155,11 @@ part("home", async ({ run, docs, ui, step }) => {
     const prompt = await ui.prompt(await asked(made.threadId));
     assert.ok(prompt.includes(TIDES) && prompt.includes(WALK));
     assert.ok(!prompt.includes("nagi:source"), "an address of Nagi's own means nothing outside");
-    await toAsk();
+    await button("Bag").click();
   });
 
   await step("a notebook shows its page, opens at it and goes back", async () => {
-    const book = recent().getByRole("button", { name: /^Harbour walks/ });
+    const book = bag().getByRole("button", { name: /^Harbour walks/ });
     await book.waitFor();
     const ink = book.locator(".out-ink");
     await until(async () => (await ink.locator("b").textContent()) === "The way", "its last page");
@@ -163,33 +173,51 @@ part("home", async ({ run, docs, ui, step }) => {
     // What is written in it is on the picture right after.
     await ui.noteTitle().fill("The way out");
     await button("Hide notebook").click();
-    await field().waitFor();
+    await bag().waitFor();
     await until(async () => (await ink.locator("b").textContent()) === "The way out", "the change");
     const moving = page().locator("[data-leaving], [data-growing]");
     await until(async () => (await moving.count()) === 0, "the movement to end", 2_000);
   });
 
-  await step("View all opens the library, and a star keeps a notebook at hand", async () => {
-    await button("View all").click();
-    const library = page().getByRole("region", { name: "Notebooks", exact: true });
-    await library.getByRole("button", { name: /^Harbour walks, 2 pages/ }).waitFor();
-    await run.shot("the whole library");
-    await side("New research").click();
-    await recent()
-      .getByRole("button", { name: /^Harbour walks/ })
-      .click({ button: "right" });
-    await ui.menu("Add to favorites").click();
-    await side("Favorites").click();
-    await page().getByRole("heading", { name: "Favorites", level: 1 }).waitFor();
-    await button(/^Harbour walks/).waitFor();
-    await side("Sources").click();
-    await page().getByRole("heading", { name: "Sources", level: 1 }).waitFor();
-    await page().locator(".rs-documents").getByText("README.md").waitFor();
-    await run.shot("every source");
-  });
+  await step(
+    "list view, pinning, search and every source of the project work in the bag",
+    async () => {
+      await viewTab("List").click();
+      await bag()
+        .getByRole("button", { name: /^Harbour walks/ })
+        .waitFor();
+      await run.shot("the bag as a list");
+      await viewTab("Notebooks").click();
+
+      await bag()
+        .getByRole("button", { name: /^Harbour walks/ })
+        .click({ button: "right" });
+      await page()
+        .getByRole("menuitem", { name: /^Pin to front/ })
+        .click();
+      const pinned = page().getByRole("region", { name: "Pinned notebooks" });
+      await pinned.getByRole("button", { name: /^Harbour walks/ }).waitFor();
+
+      const search = page().getByRole("textbox", { name: "Search notebooks, pages and sources" });
+      await search.fill("north steps");
+      await page()
+        .getByRole("button", { name: /The way out/ })
+        .waitFor();
+      await search.press("Escape");
+
+      await viewTab("Sources").click();
+      const allSources = page().getByRole("region", { name: "Sources in this bag" });
+      await allSources.getByRole("button", { name: /^README\.md/ }).waitFor();
+      await allSources.getByRole("button", { name: /^Crossing the harbour sill/ }).waitFor();
+      await allSources.getByRole("button", { name: /^Ferry office/ }).waitFor();
+      await run.shot("every source");
+      await viewTab("Notebooks").click();
+    },
+  );
 
   await step("an unsent question is there after a restart, with what goes along", async () => {
-    await side("New research").click();
+    await openAsk();
+    await field().waitFor();
     await add("Open tabs…");
     const dialog = page().getByRole("dialog");
     await dialog.getByRole("checkbox", { name: /^Ferry office/ }).check();
@@ -215,10 +243,10 @@ part("home", async ({ run, docs, ui, step }) => {
     await question().getByText(PASSAGE).first().waitFor();
     await run.shot("kept over a restart");
     assert.equal(run.agent("run").length, runs, "nothing runs by itself");
-    const favorite = (await run.app.invoke("notebook_list", { workspaceId: project.id })).find(
-      (b) => b.favorite,
+    const pinnedBook = (await run.app.invoke("notebook_list", { workspaceId: project.id })).find(
+      (b) => b.pinned && b.favorite,
     );
-    assert.equal(favorite.title, "Harbour walks");
+    assert.equal(pinnedBook.title, "Harbour walks");
     noProblems(run);
   });
 });

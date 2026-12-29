@@ -56,6 +56,15 @@ part("reading", async ({ run, docs, ui, step }) => {
     );
     assert.equal(await ui.marker(1).getAttribute("aria-expanded"), "true");
     await run.shot("citation");
+    const sources = ui.page().locator(".cv-sources").first();
+    const toggle = sources.locator(":scope > button");
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await web.evaluate(() => scrollTo(0, 2000));
+    await sources.locator("h4 button").first().click();
+    await until(
+      async () => (await web.evaluate(() => scrollY)) < 400,
+      "the source title to reveal its passage",
+    );
   });
 
   await step("a changed page keeps the passage that was read", async () => {

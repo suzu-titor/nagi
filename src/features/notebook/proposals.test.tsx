@@ -264,8 +264,10 @@ describe("asking Nagi in a page", () => {
     await waitFor(() => expect(native.called("agent_providers")).toHaveLength(1));
     select(PASSAGE);
     const bar = await screen.findByRole("toolbar", { name: "Selected text" });
-    const said = bar.getAttribute("aria-describedby") ?? "";
-    expect(document.getElementById(said)?.textContent).toBe("Goes to Claude Code");
+    const said = () => bar.getAttribute("aria-describedby") ?? "";
+    await waitFor(() =>
+      expect(document.getElementById(said())?.textContent).toBe("Goes to Claude Code"),
+    );
     fireEvent.click(await button("Rewrite"));
     const reply = await screen.findByRole("region", { name: "Rewritten passage" });
     expect(reply.querySelector("header")?.textContent).toContain("Claude Code");

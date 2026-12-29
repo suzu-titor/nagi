@@ -2,22 +2,25 @@
  * The rules for sending what stands in a message box. The box of Browse and Research and the
  * one of Build look different, and what may go out, and why not, is the same for both.
  */
-import { type Accessor, createSignal } from "solid-js";
-import { workspace } from "../../lib/app-state";
+import { type Accessor, createSignal, onCleanup } from "solid-js";
+import { session, workspace } from "../../lib/app-state";
 import { AppError } from "../../lib/ipc";
 import { builder, buildsIn, handing, usesPage, usesTalk, willBuild } from "./handing";
 import { type createPage, shell } from "./page";
 import {
   activeRun,
   chosenProvider,
+  currentPlace,
   draft,
   loadProviders,
   newRecipient,
   providers,
+  providersError,
   removeContext,
   runs,
   send,
   sending,
+  threadId,
   turn,
   unready,
   whyNot,
@@ -47,11 +50,25 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
   const building = () => draft().mode === "build";
   /** A build or a research is being started from what was just sent. */
   const [starting, setStarting] = createSignal(false);
+  const [waiting, setWaiting] = createSignal(false);
+  let ticket = 0;
+  const cancel = () => {
+    ticket++;
+    setWaiting(false);
+  };
+  onCleanup(cancel);
+  const canWait = () => !building() && !handing() && !providers();
   const lookAgain = { label: "Check again", run: () => void loadProviders().catch(() => {}) };
 
   /** Why Send is off, when the reason is not simply an empty box. */
   const blocked: Accessor<Blocked | null> = () => {
-    if (!providers()) return null;
+    if (waiting())
+      return {
+        text: "Waiting to find an assistant before sending.",
+        action: { label: "Don’t send", run: cancel },
+      };
+    const error = providersError();
+    if (!providers()) return error ? { text: error, action: lookAgain } : null;
     const here = workspace();
     const wish = handing();
     if (wish && !wish.topic && !usesTalk() && !usesPage() && !draft().attachments.length) {
@@ -99,7 +116,7 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
   const hasContent = () =>
     draft().text.trim() !== "" || (building() && draft().attachments.some(isUpload));
   const ready = () =>
-    (!!chosenProvider() || handing()?.kind === "build") &&
+    (canWait() || !!chosenProvider() || handing()?.kind === "build") &&
     !blocked() &&
     !stranger() &&
     !starting() &&
@@ -117,6 +134,24 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
   /** Sends what stands there, once the page beside it was read again. */
   const go = async (): Promise<void> => {
     if (!ready() || activeRun()) return;
+    if (canWait()) {
+      const mine = ++ticket;
+      const context = () =>
+        JSON.stringify([
+          currentPlace(),
+          threadId(),
+          workspace()?.id,
+          session.activeTabId,
+          session.splitTabId,
+          draft(),
+        ]);
+      const original = context();
+      setWaiting(true);
+      await loadProviders().catch(() => {});
+      if (mine !== ticket) return;
+      setWaiting(false);
+      if (!providers() || context() !== original || handing() || !ready() || activeRun()) return;
+    }
     // What the page says now goes along, or nothing is sent and its line says why.
     const whole = await at.page.prepare();
     if (!whole || !ready()) return;

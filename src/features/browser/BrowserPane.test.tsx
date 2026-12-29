@@ -6,6 +6,7 @@ import { setOverlays, setRuntime } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { panelMotion } from "../../ui/motion";
 import { BrowserPane } from "./BrowserPane";
+import { isUp, markUp } from "./places";
 
 vi.mock("../../lib/ipc", () => ({
   call: vi.fn(async (cmd: string) =>
@@ -137,6 +138,25 @@ it("comes back at once, even while the picture of it is still being taken", asyn
     mounted.unmount();
     vi.mocked(call).mockImplementation(answers(null) as never);
     rect.mockRestore();
+  }
+});
+
+it("lowers an inherited native surface even when its snapshot stalls", async () => {
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 400, 300));
+  markUp("inherited", true);
+  setOverlays(1);
+  vi.mocked(call).mockImplementationOnce(() => new Promise(() => {}));
+  const mounted = render(() => <BrowserPane tabId="inherited" />);
+  try {
+    expect(document.documentElement.hasAttribute("data-stepping")).toBe(true);
+    await waitFor(() => expect(isUp("inherited")).toBe(false));
+    expect(call).toHaveBeenCalledWith("frame_under", { id: "inherited", under: true });
+  } finally {
+    mounted.unmount();
+    rect.mockRestore();
+    setOverlays(0);
   }
 });
 

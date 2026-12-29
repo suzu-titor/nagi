@@ -173,7 +173,7 @@
   outline-offset: 8px;
 }
 .bag-item[data-featured] .bag-book {
-  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 20px;
 }
@@ -181,14 +181,25 @@
   display: flex;
   align-items: flex-end;
   width: 100%;
-  aspect-ratio: 100 / 82;
+  aspect-ratio: 100 / 80;
   transition: transform var(--t-tab) var(--ease);
 }
 .bag-art > .out {
   width: 100%;
 }
 .bag-art > .book {
-  width: 64%;
+  width: 51%;
+}
+.bag-item[data-featured] .bag-art {
+  width: 184px;
+}
+.bag-item[data-featured] .bag-art[data-blank] {
+  width: 94px;
+  height: 147.2px;
+  aspect-ratio: auto;
+}
+.bag-item[data-featured] .bag-art[data-blank] > .book {
+  width: 100%;
 }
 .bag-book:hover .bag-art,
 .bag-book:focus-visible .bag-art {
@@ -205,7 +216,6 @@
   display: grid;
   gap: 3px;
   min-width: 0;
-  padding-right: 26px;
 }
 .bag-item[data-featured] .bag-meta {
   gap: 5px;
@@ -214,6 +224,7 @@
   display: flex;
   align-items: baseline;
   gap: 5px;
+  padding-right: 26px;
   color: var(--ink);
   font: 500 var(--serif-m) / 1.24 var(--font-serif);
   letter-spacing: -0.01em;
@@ -249,9 +260,7 @@
 .bag-counts {
   color: var(--ink-3);
   font-size: var(--text-s);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
 }
 
 .bag-more {
@@ -262,6 +271,10 @@
   height: 26px;
   opacity: 0;
   transition: opacity var(--t-hover) var(--ease);
+}
+.bag-item[data-featured] > .bag-more {
+  top: 0;
+  bottom: auto;
 }
 .bag-item:is(:hover, :focus-within) > .bag-more,
 .bag-row-item:is(:hover, :focus-within) > .bag-more {
@@ -345,6 +358,9 @@
   font-size: var(--text-s);
   white-space: nowrap;
   text-align: right;
+}
+.bag-row-item > .bag-hit {
+  padding-right: 36px;
 }
 .bag-row-item > .bag-more {
   right: 6px;
@@ -617,9 +633,29 @@
   }
   .bag-book,
   .bag-item[data-featured] .bag-book {
-    grid-template-columns: 144px minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     gap: 14px;
+  }
+  .bag-art,
+  .bag-item[data-featured] .bag-art {
+    width: 144px;
+    height: auto;
+    aspect-ratio: 100 / 80;
+  }
+  .bag-art[data-blank],
+  .bag-item[data-featured] .bag-art[data-blank] {
+    width: 74px;
+    height: auto;
+    aspect-ratio: auto;
+  }
+  .bag-art[data-blank] > .book,
+  .bag-item[data-featured] .bag-art[data-blank] > .book {
+    width: 100%;
+  }
+  .bag-item > .bag-more {
+    top: 0;
+    bottom: auto;
   }
   .bag-art .book-title {
     font-size: 11px;

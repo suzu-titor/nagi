@@ -17,7 +17,8 @@ const MAX_FILENAME: usize = 180;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 const RESERVED_STEMS: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
-    "COM8", "COM9", "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³", "COM8", "COM9", "LPT0", "LPT1", "LPT2", "LPT3",
+    "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,7 +248,10 @@ pub fn sanitize_filename(raw: &str) -> String {
     let cleaned: String = base
         .chars()
         .map(|c| {
-            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+            // Direction overrides can make a downloaded extension read backwards.
+            if c.is_control()
+                || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
                 '_'
             } else {
                 c
@@ -991,6 +995,9 @@ mod tests {
             "evil_name__.txt"
         );
         assert_eq!(sanitize_filename("CON.txt"), "file_CON.txt");
+        assert_eq!(sanitize_filename("lpt².log"), "file_lpt².log");
+        assert_eq!(sanitize_filename("note\u{202e}fdp.exe"), "note_fdp.exe");
+        assert_eq!(sanitize_filename("ملف.pdf"), "ملف.pdf");
         assert_eq!(sanitize_filename("   ...  "), "download");
         assert_eq!(sanitize_filename("C:\\temp\\notes.md"), "notes.md");
 

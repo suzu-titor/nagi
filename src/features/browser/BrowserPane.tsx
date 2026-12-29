@@ -130,6 +130,7 @@ export function BrowserPane(props: {
   const [snapshot, setSnapshot] = createSignal<string | null>(null);
   const [failure, setFailure] = createSignal<string>();
   const [attempt, setAttempt] = createSignal(0);
+  const [opening, setOpening] = createSignal(false);
   const error = () => {
     const page = surface().page(props.tabId);
     if (page?.error) return problem(page.error.code, page.url, page.error.message);
@@ -166,6 +167,11 @@ export function BrowserPane(props: {
     attempt();
     setFailure(undefined);
     const letGo = want(id);
+    setOpening(false);
+    const waiting = setTimeout(() => {
+      if (!isUp(id) && own.page(id)?.url) setOpening(true);
+    }, 500);
+    let retryUntil = 0;
     const size = `${pane.clientWidth}x${pane.clientHeight}`;
     setSnapshot(own.keepsake ? lastLook(id, size) : null);
     let come = () => {};
@@ -241,7 +247,7 @@ export function BrowserPane(props: {
       if (error()) come();
       if (show && patience > Date.now() && drawn !== true && last === key) return;
       const keep = covered && !document.hidden && !error() && width >= 1 && height >= 1;
-      if (show === visible && (show ? last === key : keep || !below)) {
+      if (show === isUp(id) && (show ? visible && last === key : keep || !below)) {
         if (!show) free();
         return;
       }
@@ -256,10 +262,11 @@ export function BrowserPane(props: {
           if (keep) {
             const still = untrack(pageStill);
             const taken = early && Date.now() - early.at < FRESH ? early.png : null;
-            const png =
+            const picture =
               still?.id === id
-                ? still.src
-                : ((await taken) ?? (await own.snapshot(id).catch(() => null)));
+                ? Promise.resolve(still.src)
+                : (taken ?? own.snapshot(id).catch(() => null));
+            const png = await Promise.race([picture, pause(250).then(() => null)]);
             early = null;
             if (disposed) return;
             // Another element for another picture, so that its own arrival is what is waited for.
@@ -271,6 +278,10 @@ export function BrowserPane(props: {
             await under(id, true);
             markUp(id, false);
             below = true;
+            if (!png)
+              void picture.then((late) => {
+                if (!disposed && below && untrack(overlays) && late) setSnapshot(late);
+              });
             restless = setTimeout(() => {
               void queue(id, async () => {
                 if (disposed || !below || resting) return;
@@ -292,6 +303,9 @@ export function BrowserPane(props: {
           if (isUp(id)) await (visible ? own.move : own.show)(id, place, false);
           else await comeUp(place, key);
           if (isUp(id)) {
+            clearTimeout(waiting);
+            setOpening(false);
+            retryUntil = 0;
             seen = `${pane.clientWidth}x${pane.clientHeight}`;
             // Windows takes a moment to bring the page up. Until then its picture is still seen.
             drop = setTimeout(() => setSnapshot(null), 300);
@@ -300,13 +314,21 @@ export function BrowserPane(props: {
         visible = show && isUp(id);
         last = key;
       })
-        .catch((e) => {
+        .catch(async (e) => {
+          // A live tab can still belong to the window it is leaving.
+          if (!disposed && show && !isUp(id) && !own.page(id)?.error) {
+            retryUntil ||= Date.now() + 4000;
+            if (Date.now() < retryUntil) {
+              await pause(200);
+              return;
+            }
+          }
           if (!disposed) setFailure(plain(e));
         })
         .finally(() => {
           busy = false;
           // Something may have opened meanwhile, and that waits for its own turn.
-          if (!visible || !untrack(overlays)) free();
+          if (!isUp(id) || !untrack(overlays)) free();
           wake();
         });
     };
@@ -327,7 +349,7 @@ export function BrowserPane(props: {
     window.addEventListener("pointerdown", press, true);
     createEffect(() => {
       // In the same moment as whatever it is that lies over the page.
-      if (overlays() > 0 && visible) aside ??= stepAside();
+      if (overlays() > 0 && (isUp(id) || busy)) aside ??= stepAside();
       settling();
       error();
       own.page(id)?.ready;
@@ -360,6 +382,7 @@ export function BrowserPane(props: {
     document.addEventListener("visibilitychange", visibility);
     onCleanup(() => {
       disposed = true;
+      clearTimeout(waiting);
       letGo();
       come();
       before = { id, own, size: seen };
@@ -401,6 +424,9 @@ export function BrowserPane(props: {
         <FindBar tabId={props.tabId} />
       </Show>
       <div ref={pane} class="browser-pane" data-page-id={props.tabId}>
+        <Show when={opening() && !error() && !snapshot() && !props.children}>
+          <p role="status">Opening page…</p>
+        </Show>
         <Show when={!error() && !snapshot()}>{props.children}</Show>
         <Show when={!error() && snapshot()}>
           {(src) => <img src={src()} alt="" decoding="sync" elementtiming="page" />}
