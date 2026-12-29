@@ -69,6 +69,8 @@ async function open() {
   render(() => <App panes={{}} />);
   await waitFor(() => expect(core.named("settings_load").length).toBeGreaterThan(0));
   await openWorkspace(harbour);
+  // A key does something once the window has drawn.
+  await screen.findByRole("button", { name: "Sticky note" });
   for (const tab of core.tabs.filter((t) => t.workspaceId === harbour.id)) core.load(tab.id);
 }
 const wall = async () => {
