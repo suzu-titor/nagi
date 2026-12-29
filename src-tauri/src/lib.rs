@@ -151,6 +151,8 @@ fn leave(app: &AppHandle) {
     for window in app.windows().values() {
         let _ = window.hide();
     }
+    #[cfg(feature = "cef")]
+    crate::cef::keep_cookies(app);
     apps::note_windows(app);
     browser::save_open(app);
     shield::tally::write_now(app);
@@ -759,6 +761,8 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 shut(app);
+                #[cfg(feature = "cef")]
+                crate::cef::no_longer_than_this();
             }
         });
 }

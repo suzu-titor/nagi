@@ -16,7 +16,7 @@ pub(crate) mod ui;
 pub(crate) mod view;
 
 pub(crate) use crate::{browser::sound, shield::webview as mist};
-pub(crate) use once::{closing, follow_me};
+pub(crate) use once::{closing, follow_me, no_longer_than_this};
 
 use crate::{prefs::Prefs, users::Users};
 use rusqlite::{Connection, OpenFlags};
@@ -80,6 +80,24 @@ fn root() -> PathBuf {
 pub(crate) fn users() -> std::io::Result<(Users, PathBuf)> {
     let opened = OPENED.lock().unwrap_or_else(PoisonError::into_inner).take();
     opened.map_or_else(|| Users::open(root()), Ok)
+}
+
+/// Has Chromium write down the cookies it would otherwise keep in memory for up to half a minute.
+pub(crate) fn keep_cookies(app: &tauri::AppHandle) {
+    use tauri_runtime_cef::cef::{
+        ImplBrowser, ImplBrowserHost, ImplCookieManager, ImplRequestContext,
+    };
+    for page in tauri::Manager::webviews(app).values() {
+        let _ = tauri_runtime_cef::WebviewCefExt::with_cef_webview(page, |view| {
+            let context = view
+                .browser()
+                .host()
+                .and_then(|host| host.request_context());
+            if let Some(cookies) = context.and_then(|context| context.cookie_manager(None)) {
+                cookies.flush_store(None);
+            }
+        });
+    }
 }
 
 /// Whether pages may be drawn by the graphics card. Chromium is only told when it starts.

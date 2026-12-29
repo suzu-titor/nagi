@@ -6,6 +6,7 @@ use std::{
     io,
     os::windows::fs::OpenOptionsExt,
     path::Path,
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -30,6 +31,9 @@ use windows_core::HSTRING;
 const ARGUMENTS: usize = 1543;
 const WAIT_MS: u32 = 10_000;
 static AGAIN: AtomicBool = AtomicBool::new(false);
+/// How long Chromium may take to put itself away. Mostly it needs one to four seconds, now and
+/// then half a minute, in which nobody could open Nagi again.
+const PUT_AWAY: Duration = Duration::from_secs(5);
 const BEFORE: &str = "NAGI_COMES_AFTER";
 /// Bound the wait even if the first process is hung.
 const END_MS: u32 = 120_000;
@@ -55,6 +59,9 @@ pub(super) fn end_at_once_on_exit() {
 /// The end of this process, after Chromium's. As Chrome does it, nothing else is taken down: a
 /// library that waits for a thread that is gone would keep it for ever.
 pub(super) fn end() -> ! {
+    // The time limit can come just as Chromium is through. Whoever is second waits for the end.
+    static ENDING: Mutex<()> = Mutex::new(());
+    let _first = ENDING.lock();
     if AGAIN.load(Ordering::Relaxed) {
         std::env::set_var(BEFORE, std::process::id().to_string());
         if let Ok(own) = std::env::current_exe() {
@@ -66,6 +73,15 @@ pub(super) fn end() -> ! {
         let _ = TerminateProcess(GetCurrentProcess(), 0);
     }
     std::process::abort()
+}
+
+/// Everything of Nagi's is done and only Chromium is left. What it keeps is safe from a sudden end,
+/// as it is when the power fails, and its cookies were written down before.
+pub(crate) fn no_longer_than_this() {
+    std::thread::spawn(|| {
+        std::thread::sleep(PUT_AWAY);
+        end()
+    });
 }
 
 /// Waits for the Nagi that started this one, which keeps Chromium's folder until its very end.
