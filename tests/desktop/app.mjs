@@ -309,8 +309,10 @@ export async function launch({
         const general = { ...settings.general, askHintSeen: true };
         await this.invoke("settings_save", { settings: { ...settings, general } });
         await ui.reload();
-        await ui.getByRole("button", { name: `Resume ${name}`, exact: true }).click();
-        await ui.waitForSelector(".sh");
+        // Several of these at once make the PC slow, and that is not what they look at.
+        const slow = { timeout: 60_000 };
+        await ui.getByRole("button", { name: `Resume ${name}`, exact: true }).click(slow);
+        await ui.waitForSelector(".sh", slow);
       },
       pid: child.pid,
       /** The window's size, in the pixels of an ordinary screen. */
