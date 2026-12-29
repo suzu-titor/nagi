@@ -90,7 +90,7 @@ part("welcome", async ({ run, docs, ui, step }) => {
     await page().getByText("Weather effects").waitFor();
     await page().getByRole("radio", { name: "Build", exact: true }).click();
     await ui.button("Accept change").click();
-    await page().getByText("Sill open 07:10 to 10:10").waitFor();
+    await page().getByText("Sill open 07:10 to 10:10", { exact: true }).waitFor();
     await run.shot("welcome-step1-demo");
     await ui.button("Begin").click();
     await title("Connect an assistant").waitFor();
@@ -144,8 +144,8 @@ part("welcome", async ({ run, docs, ui, step }) => {
 
   await step("modes step creates a custom mode and persists across restart", async () => {
     await title("Your modes").waitFor();
-    await page().getByText("Study", { exact: true }).waitFor();
-    await page().getByText("Work", { exact: true }).waitFor();
+    await page().locator(".wl-mode-name", { hasText: "Study" }).waitFor();
+    await page().locator(".wl-mode-name", { hasText: "Work" }).waitFor();
     await ui.button("+ Personal").click();
     await page().getByText("Personal", { exact: true }).waitFor();
     await run.shot("welcome-step4-modes");
@@ -187,11 +187,8 @@ part("welcome", async ({ run, docs, ui, step }) => {
       assert.equal(researches.length, 1);
       assert.equal(researches[0].status, "done");
       assert.equal(researches[0].title, "Wrenmouth Harbour sill rules");
-      const detail = await run.app.invoke("research_open", {
-        workspaceId: sample.id,
-        id: researches[0].id,
-      });
-      assert.ok(detail.sources.length >= 2, "sample research has real sources");
+      assert.ok(researches[0].sources >= 2, "sample research has real sources");
+      assert.ok(researches[0].highlights >= 1, "sample research has a highlight");
       const notes = await run.app.invoke("note_list", {
         workspaceId: sample.id,
         notebookId: researches[0].notebookId,
@@ -230,7 +227,7 @@ part("welcome", async ({ run, docs, ui, step }) => {
     await hint.waitFor({ state: "detached" });
 
     // Never comes back on another real page.
-    await ui.go(docs.long);
+    await ui.go(docs.ferry);
     assert.equal(await hint.count(), 0, "hint stays dismissed permanently");
   });
 
