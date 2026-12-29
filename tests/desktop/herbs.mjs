@@ -224,7 +224,8 @@ part("herbs", async ({ run, ui, step }) => {
     await built.keyboard.type("add a fourth herb, write herbs.html");
     did.push({ part: now, kind: "write", what: "a wish", ms: 0 });
     await built.keyboard.press("Enter");
-    await shows(built.getByText("1 file changed"));
+    // Beside the panel with the changes the bar has no room for more than its buttons.
+    await shows(named("Keep", built));
     // The tab that is open shows it by itself, without being loaded again by hand.
     await press("Browse", ui.layout("Browse"), () => herbs(4));
     await run.shot("10 the page has it");

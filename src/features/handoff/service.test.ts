@@ -108,7 +108,9 @@ describe("the card of a build there", () => {
     expect(says("idle")).toBeNull();
     expect(says("gone")).toBeNull();
     expect(says("idle", card("working"), true)).toEqual({ state: "stopped", needs: null });
-    expect(says("gone", card("working", null, 90_000))?.state).toBe("stopped");
+    // The copy of the files before a turn may take a minute by itself.
+    expect(says("idle", card("working", null, 90_000))).toBeNull();
+    expect(says("gone", card("working", null, 10 * 60_000))?.state).toBe("stopped");
     expect(says("idle", card("done"), true)).toBeNull();
   });
 });
