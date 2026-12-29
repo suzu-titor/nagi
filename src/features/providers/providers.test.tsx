@@ -64,7 +64,7 @@ beforeEach(() => {
       installed: false,
       reason: "Grok is not installed on this computer.",
       installCommand: "npm install -g @xai-org/grok-cli",
-      loginCommand: "grok auth login",
+      loginCommand: "grok login",
       billingNote: "Separate API keys are billed by xAI.",
     }),
     base({

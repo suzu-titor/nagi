@@ -521,7 +521,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
           account: mixed || none ? null : "grok.com",
           installed: !(mixed || none),
           installCommand: "npm install -g @xai-org/grok-cli",
-          loginCommand: "grok auth login",
+          loginCommand: "grok login",
           billingNote:
             "Uses your SuperGrok subscription. If you configure an xAI API key in Grok, API usage is billed separately.",
         },

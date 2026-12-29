@@ -615,6 +615,7 @@ pub fn run() {
             t3::t3_answer,
             t3::t3_threads,
             t3::t3_go,
+            t3::t3_assistant,
             t3::t3_page,
             t3::t3_show,
             t3::t3_bounds,
