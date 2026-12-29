@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 /** A research that looks things up, and a build, started in the whole window. */
-import { cleanup, configure, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import {
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Handlers } from "../../dev/mock-tools";
 import type { Handoff } from "../../lib/commands/handoffs";
@@ -104,6 +112,33 @@ afterEach(async () => {
   cleanup();
   setSession("layout", "browse");
   await closeWorkspace();
+});
+
+describe("a research that an agent asks for while it builds", () => {
+  const ask = (question: string) =>
+    core.emit("research:asked", { id: "a1", workspaceId: harbour.id, question });
+  const answers = () => core.named("research_asked");
+
+  it("runs like any other and gives the agent its number", async () => {
+    await open("browse");
+    ask("How high does a storm surge get?");
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(last()).toMatchObject({ kind: "research", workspaceId: harbour.id, state: "working" });
+    expect(answers()[0]).toEqual({ id: "a1", handoffId: last().id, problem: null });
+    // It never takes the person away from where they are.
+    expect(session.layout).toBe("browse");
+  });
+
+  it("says why it could not begin", async () => {
+    await open("browse");
+    const before = handoffs.length;
+    core.refuse.research_create = "The disk is full.";
+    ask("How high does a storm surge get?");
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toEqual({ id: "a1", handoffId: null, problem: "The disk is full." });
+    expect(handoffs).toHaveLength(before);
+    delete core.refuse.research_create;
+  });
 });
 
 describe("a research from its home", () => {
@@ -317,6 +352,95 @@ describe("a message in Browse", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(handoffs).toHaveLength(0);
     expect(core.named("agent_start")).toHaveLength(0);
+  });
+
+  it("shows what goes along, and starts it as it was changed", async () => {
+    const { addContext } = await import("../conversation/state");
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    const box = await say("build me a tide clock app");
+    const note = (id: string, title: string, content: string) =>
+      addContext({ kind: "note", id, title, content, sources: [] });
+    note("n1", "Tide times", "High at noon");
+    note("n2", "Diary", "Private words");
+    fireEvent.click(await button("See what goes along"));
+    const sheet = within(await screen.findByRole("dialog", { name: "Start a build" }));
+    fireEvent.input(sheet.getByRole("textbox", { name: "What to build" }), {
+      target: { value: "Build a big tide clock" },
+    });
+    fireEvent.click(sheet.getByRole("button", { name: "Leave out Diary" }));
+    fireEvent.click(sheet.getByRole("button", { name: /^Tide times/ }));
+    fireEvent.input(sheet.getByRole("textbox", { name: "The words of Tide times" }), {
+      target: { value: "High at one" },
+    });
+    expect(sheet.getByText(/High at one/, { selector: "pre" }).textContent).not.toContain(
+      "Private words",
+    );
+    expect(core.named("agent_start")).toHaveLength(0);
+    fireEvent.click(sheet.getByRole("button", { name: "Start building" }));
+    await waitFor(() => expect(core.named("agent_start")).toHaveLength(1));
+    const { text, prompt } = core.named("agent_start")[0] as unknown as {
+      text: string;
+      prompt: string;
+    };
+    expect(text).toBe("Build a big tide clock");
+    expect(prompt).toContain("High at one");
+    expect(prompt).not.toMatch(/High at noon|Private words/);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((box as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("makes the project for a build by itself, once, also when the build fails first", async () => {
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    const made = { ...harbour, id: "made", name: "Tide clock app", trusted: true };
+    let count = 0;
+    store.handlers = {
+      ...store.handlers,
+      project_new: () => {
+        count += 1;
+        return made;
+      },
+    } as typeof store.handlers;
+    core.refuse.agent_start = "The disk is full.";
+    await say("build me a tide clock app");
+    fireEvent.click(await button("See what goes along"));
+    const sheet = within(await screen.findByRole("dialog", { name: "Start a build" }));
+    fireEvent.change(sheet.getByRole("combobox", { name: "Build in" }), { target: { value: "" } });
+    const name = sheet.getByRole("textbox", { name: "Name of the new project" });
+    expect((name as HTMLInputElement).value).toBe("Tide clock app");
+    fireEvent.click(sheet.getByRole("button", { name: "Start building" }));
+    expect((await sheet.findByRole("alert")).textContent).toBe("The disk is full.");
+    delete core.refuse.agent_start;
+    fireEvent.click(sheet.getByRole("button", { name: "Start building" }));
+    await waitFor(() => expect(last()).toMatchObject({ kind: "build", workspaceId: "made" }));
+    expect(count).toBe(1);
+  });
+
+  it("researches first and then builds from what was written", async () => {
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    const box = await say("research storm surges, then build me a tide clock app");
+    await screen.findByText("Send starts a research, then a build");
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    const { id, threadId } = last();
+    expect(core.named("agent_start")).toHaveLength(0);
+    core.answer(threadId, "**Storm surges**\n\n- Search: storm surge");
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 5000 });
+    core.answer(threadId, "Wind pushes the water up [S1.p1].");
+    await waitFor(() => expect(core.named("agent_start")).toHaveLength(1), { timeout: 5000 });
+    const { text, prompt } = core.named("agent_start")[0] as unknown as {
+      text: string;
+      prompt: string;
+    };
+    expect(text).toBe("build me a tide clock app");
+    expect(prompt).toContain("Wind pushes the water up");
+    await waitFor(() => expect(last().kind).toBe("build"));
+    await waitFor(() =>
+      expect(handoffs.find((h) => h.id === id)?.detail.next?.startedId).toBe(last().id),
+    );
   });
 
   it("builds only in a project that is trusted", async () => {

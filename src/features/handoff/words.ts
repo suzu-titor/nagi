@@ -18,6 +18,7 @@ export function saying(h: Handoff): string {
     return problem ? `Stopped. ${problem}` : "Stopped";
   }
   if (h.state === "done") {
+    if (problem) return problem;
     return read(h) ? `Written from ${many(read(h), "source")}` : "Written from what was here";
   }
   if (h.state === "failed") return problem ?? "Something went wrong.";

@@ -412,6 +412,20 @@ fn project_defaults_create_and_clone_url_validation() {
     // Invalid names fail.
     assert!(rail::create_project(&w.store, &parent.path().to_string_lossy(), "../escape").is_err());
 
+    // One for a build finds a free name, is a plain folder in the given place, and is trusted.
+    let base = parent.path().join("Nagi");
+    let made = |name: &str| rail::new_project(&w.store, &base, name).unwrap();
+    let first = made("Herb: planner?");
+    assert_eq!((first.name.as_str(), first.trusted), ("Herb planner", true));
+    assert_eq!(made("Herb planner").name, "Herb planner 2");
+    assert_eq!(made("  ../..  ").name, "New project");
+    assert_eq!(made("con").name, "con project");
+    for w in [&first, &made("..\\escape")] {
+        let path = PathBuf::from(w.path.clone().unwrap());
+        assert_eq!(path.parent().unwrap().file_name().unwrap(), "Nagi");
+        assert!(path.join("README.md").is_file());
+    }
+
     // Clone URL validation: only https and ssh allowed.
     assert!(rail::validate_clone_url("https://github.com/owner/repo.git").is_ok());
     assert!(rail::validate_clone_url("ssh://git@github.com/owner/repo.git").is_ok());

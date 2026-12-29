@@ -17,9 +17,7 @@ vi.mock("../../lib/ipc", async (original) =>
 
 const { default: App } = await import("../../App");
 await Promise.all([import("../conversation/Conversation"), import("../notebook/Notebook")]);
-const { closeWorkspace, openWorkspace, session, setSession, settings } = await import(
-  "../../lib/app-state"
-);
+const { closeWorkspace, openWorkspace, session, settings } = await import("../../lib/app-state");
 const { draft } = await import("../conversation/state");
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -422,12 +420,11 @@ describe("what comes after the answer", () => {
     await send();
     await answer(await sent(), "First read the tables [S1.p1].");
     fireEvent.click(await screen.findByRole("button", { name: "Build from this" }));
-    await waitFor(() => expect(session.layout).toBe("build"));
-    await waitFor(() =>
-      expect(draft()).toMatchObject({ mode: "build", attachments: [{ kind: "note" }] }),
-    );
+    const sheet = within(await screen.findByRole("dialog", { name: "Start a build" }));
+    expect(sheet.getByText(/First read the tables/, { selector: "pre" })).toBeTruthy();
+    expect(session.layout).toBe("browse");
     expect(core.named("agent_start")).toEqual([]);
-    setSession("layout", "browse");
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
   });
 
   it("offers nothing after an ordinary question", async () => {

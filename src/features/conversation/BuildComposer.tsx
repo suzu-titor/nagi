@@ -92,7 +92,7 @@ export function BuildComposer(props: BuildProps) {
   const onScreen = () => root.isConnected && !root.closest("[hidden]");
   const back = () => box.focus();
   const page = createPage(() => props.pageId, onScreen);
-  const { blocked, stranger, ready, starting, go } = createMessage({
+  const { blocked, stranger, ready, starting, look, go } = createMessage({
     page,
     onTrust: () => props.onTrust(),
   });
@@ -345,7 +345,7 @@ export function BuildComposer(props: BuildProps) {
           }}
         />
       </Show>
-      <HandLine onDone={back} />
+      <HandLine onDone={back} onLook={() => void look()} />
       <PageLine
         page={page}
         open={open() !== null && open() === lineKey(page)}

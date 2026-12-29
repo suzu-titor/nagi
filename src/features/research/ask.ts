@@ -8,7 +8,6 @@ import {
   focusComposer,
   focusSend,
   nextSourceLabel,
-  prepareBuild,
   prepareCaptures,
   setNotice,
 } from "../conversation";
@@ -153,10 +152,11 @@ export const quotes = (list: Highlight[]): { body: string; sources: PageSource[]
     }),
   );
 
-/** Prepares a new Build conversation: the question, what was marked, and the sources. */
-export function turnIntoTask(chosen: ResearchSource[]): boolean {
+/** Something to build from it: the question, what was marked, and the sources. */
+export async function turnIntoTask(chosen: ResearchSource[]): Promise<void> {
   const research = current();
-  if (!research) return false;
-  prepareBuild([briefOf(research, chosen, highlights)], { fresh: true });
-  return true;
+  if (!research) return;
+  const brief = briefOf(research, chosen, highlights);
+  const { buildFrom } = await import("../handoff/start");
+  buildFrom([brief], research.threadId);
 }

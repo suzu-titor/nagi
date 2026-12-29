@@ -180,17 +180,19 @@ describe("copying, moving and starting something from it", () => {
     expect(core.named("browser_read")).toHaveLength(read);
   });
 
-  it("makes a Build task of its own from the answer, unsent", async () => {
+  it("makes a Build task of its own from the answer, after a look at what goes along", async () => {
     await open();
     const id = talk("Why tides differ", "browse");
     await beside(id);
     await chooses("Make a Build task");
-    await waitFor(() => expect(session.layout).toBe("build"));
-    await waitFor(() => expect(draft().attachments).toHaveLength(1));
-    expect(draft()).toMatchObject({ mode: "build", attachments: [{ kind: "note" }] });
-    expect(threadId()).not.toBe(id);
-    expect(core.named("thread_create")).toEqual([{ workspaceId: "harbour", origin: "build" }]);
+    const sheet = within(await screen.findByRole("dialog", { name: "Start a build" }));
+    expect(sheet.getByText(/Each harbour has its own delays/, { selector: "pre" })).toBeTruthy();
     expect(core.named("agent_start")).toEqual([]);
+    fireEvent.click(sheet.getByRole("button", { name: "Start building" }));
+    // It gets a conversation of its own, and this one stays as it is.
+    await waitFor(() => expect(core.named("agent_start")).toHaveLength(1));
+    expect(core.named("thread_create")).toEqual([{ workspaceId: "harbour", origin: "build" }]);
+    expect(core.named("agent_start")[0]?.threadId).not.toBe(id);
   });
 });
 

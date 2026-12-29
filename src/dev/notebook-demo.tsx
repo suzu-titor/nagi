@@ -35,7 +35,6 @@ function Demo() {
             full={full()}
             onFull={setFull}
             onOpenUrl={(url) => showToast(`Would open ${url}`)}
-            onBuild={() => showToast("Would go to Build")}
           />
         )}
       </Show>

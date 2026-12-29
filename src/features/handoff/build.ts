@@ -14,7 +14,7 @@ import { ended } from "./run";
 import { addHandoff, handoffOf, update } from "./state";
 
 export interface Request {
-  from: string;
+  from: string | null;
   /** The project it is built in. */
   workspaceId: string;
   text: string;
@@ -24,7 +24,7 @@ export interface Request {
   helpers: boolean;
 }
 
-const promptFor = (text: string, more: boolean) =>
+export const promptFor = (text: string, more: boolean) =>
   more
     ? `${text}
 
