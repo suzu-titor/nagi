@@ -48,7 +48,7 @@ pub fn set_favorite(store: &Store, workspace_id: &str, id: &str, favorite: bool)
     let conn = store.conn();
     load_notebook(&conn, workspace_id, id, false)?;
     conn.execute(
-        "UPDATE notebooks SET favorite = ?1 WHERE id = ?2",
+        "UPDATE notebooks SET favorite = ?1, pinned = ?1 WHERE id = ?2",
         params![favorite, id],
     )?;
     Ok(())

@@ -17,7 +17,7 @@ import { createPage, openPage } from "../notebook/pages";
 import { showPanel } from "../shell/view";
 import { listed, many, quoted } from "./collect";
 import { attempt, current, highlights, sourceOf, textOf } from "./state";
-import { addressOf, briefOf, citing, quoting } from "./task";
+import { addressOf, type BriefReport, briefOf, citing, loadSourceTexts, quoting } from "./task";
 
 export const COMPARE =
   "Compare these sources: where they agree, where they differ, and what only one of them says";
@@ -153,10 +153,14 @@ export const quotes = (list: Highlight[]): { body: string; sources: PageSource[]
     }),
   );
 
-/** Prepares a new Build conversation: the question, what was marked, and the sources. */
-export function turnIntoTask(chosen: ResearchSource[]): boolean {
+/** Prepares a new Build conversation: the question, written report, highlights, and cited source text. */
+export async function turnIntoTask(
+  chosen: ResearchSource[],
+  report?: BriefReport | null,
+): Promise<boolean> {
   const research = current();
   if (!research) return false;
-  prepareBuild([briefOf(research, chosen, highlights)], { fresh: true });
+  const texts = await loadSourceTexts(research.workspaceId, chosen);
+  prepareBuild([briefOf(research, chosen, highlights, { report, texts })], { fresh: true });
   return true;
 }

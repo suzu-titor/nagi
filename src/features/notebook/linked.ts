@@ -371,15 +371,24 @@ export async function linkMention(mention: Mention, note: Note): Promise<boolean
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-export async function importFolder(workspaceId: string): Promise<void> {
+const IMPORT_TITLES = {
+  obsidian: "Choose an Obsidian vault folder",
+  notion: "Choose an unpacked Notion export folder",
+  markdown: "Choose an Obsidian vault, an unpacked Notion export or any folder of Markdown",
+} as const;
+
+export async function importFolder(
+  workspaceId: string,
+  from: keyof typeof IMPORT_TITLES = "markdown",
+): Promise<boolean> {
   const here = session.openNotebookId;
   try {
     const directory = await chooseFolder({
       directory: true,
       multiple: false,
-      title: "Choose an Obsidian vault, an unpacked Notion export or any folder of Markdown",
+      title: IMPORT_TITLES[from],
     });
-    if (!directory || Array.isArray(directory)) return;
+    if (!directory || Array.isArray(directory)) return false;
     showToast("Bringing the pages in…", { key: "import" });
     const got = await call("note_import", { workspaceId, directory });
     await loadNotebooks(workspaceId);
@@ -397,10 +406,12 @@ export async function importFolder(workspaceId: string): Promise<void> {
     // Only for somebody who still waits for it.
     const stayed = workspace()?.id === workspaceId && session.openNotebookId === here;
     if (stayed && got.notebooks === 1 && got.notebookId) openPage(got.notebookId, null);
+    return true;
   } catch (cause) {
     // Takes the place of the message that it is on its way.
     const why = cause instanceof AppError ? cause.message : "The folder could not be brought in.";
     showToast(why, { key: "import", error: true });
+    return false;
   }
 }
 

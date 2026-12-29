@@ -34,14 +34,20 @@ export function nextToRead(list: readonly ResearchSource[]): ResearchSource | un
   return last?.openedAt ? last : (list.find((s) => !s.read) ?? list[0]);
 }
 
-/** How far a research is, as a sentence. */
-export function progress(r: Pick<Research, "status" | "sources" | "unread" | "highlights">) {
+/** How far a research is, as a sentence. Never sounds like unfinished homework while Nagi works. */
+export function progress(
+  r: Pick<Research, "status" | "sources" | "unread" | "highlights">,
+  working = false,
+) {
+  if (working) {
+    return r.sources ? `${many(r.sources, "source")} collected so far` : "Looking things up…";
+  }
   if (!r.sources) return r.status === "done" ? "Done" : "Nothing collected yet";
   const read = r.sources - r.unread;
   const every = many(r.sources, "source");
   const said =
     read === 0
-      ? `${every}, not read yet`
+      ? `${every} collected`
       : read === r.sources
         ? r.sources === 1
           ? "1 source, read"
@@ -103,7 +109,9 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
     await lookInto(r()).finally(() => setLooking(false));
   };
   const build = () => {
-    if (turnIntoTask(meant())) props.onBuild();
+    void turnIntoTask(meant(), paper()).then((ok) => {
+      if (ok) props.onBuild();
+    });
   };
 
   return (
@@ -125,28 +133,28 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
                 <p class="rs-question">{r().question}</p>
               </Show>
             </Show>
-            {/* While it looks things up, the part below says how far it is. */}
-            <Show when={sources.length > 0 || lastFor(r().id)?.state !== "working"}>
+            {/* While Nagi searches and reads, InquiryPart below reports live progress. */}
+            <Show when={!working()}>
               <p class="rs-state">
                 <Show when={r().status === "done"}>
                   <Icon name="check" size={14} /> Done.{" "}
                 </Show>
                 <Show when={r().archived}>Archived. </Show>
-                {progress({ ...r(), sources: sources.length })}
+                {progress({ ...r(), sources: sources.length }, false)}
               </p>
             </Show>
             <div class="rs-do">
-              <Show when={next()}>
+              <Show when={!working() && next()}>
                 {(source) => (
                   <Button
-                    kind={paper() || working() ? "plain" : "primary"}
+                    kind={paper() ? "plain" : "primary"}
                     onClick={() => openSource(source().id)}
                   >
                     {paper()
                       ? "Read the sources"
                       : source().openedAt
                         ? "Continue reading"
-                        : "Start reading"}
+                        : "Open sources"}
                   </Button>
                 )}
               </Show>

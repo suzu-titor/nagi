@@ -12,7 +12,9 @@ import { saved } from "./state";
 /** "saved" only for a question on the home. */
 export type AddFrom = "address" | "tabs" | "file" | "note" | "saved";
 export const [adding, setAdding] = createSignal<AddFrom | null>(null);
-export const [editing, setEditing] = createSignal<Research | "new" | null>(null);
+export const [editing, setEditing] = createSignal<Research | "new" | { notebookId: string } | null>(
+  null,
+);
 export const [editingSource, setEditingSource] = createSignal<ResearchSource | null>(null);
 /** "new" makes a folder. A source with it goes in at once. */
 export const [naming, setNaming] = createSignal<{
