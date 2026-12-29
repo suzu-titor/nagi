@@ -123,6 +123,9 @@ part("t3-ready", async ({ run, ui, step }) => {
     const page = await b.shown();
     await page.getByText("Supervised").first().waitFor();
     await run.shot("a new conversation");
+    // Each assistant is in a list of its own, beside the models of the one that is chosen.
+    await page.locator("[data-chat-provider-model-picker]").first().click();
+    await run.shot("the assistants to choose from");
   });
 
   await step("one that was taken out stays out", async () => {

@@ -257,10 +257,10 @@ index 0000000000000000000000000000000000000000..479143a6b6997106b3136fee279baf8c
 +}
 diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..98c8892f96f6c65c379ea14fe9c627f42cd851ff
+index 0000000000000000000000000000000000000000..4439824e61e5fb48e2866eabc6e463269a13deaa
 --- /dev/null
 +++ b/apps/web/src/nagi/nagi.ts
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,181 @@
 +/**
 + * What this client is to Nagi, the browser it is the Build space of. Nagi's core calls the
 + * functions here. The other way the page can ask for one thing only: another mode of Nagi.
@@ -278,7 +278,7 @@ index 0000000000000000000000000000000000000000..98c8892f96f6c65c379ea14fe9c627f4
 +import { setAppearanceMode } from "../hooks/useTheme";
 +import type { AppRouter } from "../router";
 +import { readProjects, readThreadShells } from "../state/entities";
-+import { nagiUsual } from "./usual";
++import { nagiUsual, nagiWaits } from "./usual";
 +
 +interface Look {
 +  readonly dark: boolean;
@@ -290,6 +290,8 @@ index 0000000000000000000000000000000000000000..98c8892f96f6c65c379ea14fe9c627f4
 +  readonly aside: ReadonlyArray<string>;
 +  /** The kind of assistant that is usual in Nagi. The person's own last choice here comes first. */
 +  readonly usual?: string | null;
++  /** What waits for the person in a new conversation: "all", "edits" or "auto". */
++  readonly waits?: string | null;
 +}
 +
 +export interface NagiMode {
@@ -310,6 +312,8 @@ index 0000000000000000000000000000000000000000..98c8892f96f6c65c379ea14fe9c627f4
 +}
 +
 +type Place =
++  /** A page of this client's own. */
++  | { readonly at: string }
 +  | { readonly thread: string; readonly draft?: Draft | null }
 +  | { readonly project: string; readonly draft: Draft | null };
 +
@@ -345,10 +349,11 @@ index 0000000000000000000000000000000000000000..98c8892f96f6c65c379ea14fe9c627f4
 +
 +const TOKEN = /^[a-z0-9-]{1,40}$/;
 +
-+function wear({ dark, tokens, modes: offered, aside: others, usual }: Look): void {
++function wear({ dark, tokens, modes: offered, aside: others, usual, waits }: Look): void {
 +  modes = offered;
 +  if (others.length !== aside.size || others.some((id) => !aside.has(id))) aside = new Set(others);
 +  nagiUsual.set(usual ?? null);
++  nagiWaits.set(waits ?? null);
 +  for (const changed of watching) changed();
 +  const { style } = document.documentElement;
 +  for (const [name, value] of Object.entries(tokens)) {
@@ -415,6 +420,7 @@ index 0000000000000000000000000000000000000000..98c8892f96f6c65c379ea14fe9c627f4
 +}
 +
 +async function go(router: AppRouter, place: Place): Promise<void> {
++  if ("at" in place) return router.navigate({ href: place.at });
 +  if ("project" in place) return open(router, place.project, place.draft);
 +  const thread = await arrived(() => readThreadShells().find((one) => one.id === place.thread));
 +  if (!thread) return;
