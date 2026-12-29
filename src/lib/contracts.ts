@@ -291,6 +291,11 @@ export interface Notebook {
   picture: string | null;
   pages: number;
   favorite: boolean;
+  pinned?: boolean;
+  archived?: boolean;
+  position?: number | null;
+  sources?: number;
+  researchCount?: number;
   createdAt: number;
   updatedAt: number;
   /** What every page in it has a value for. */
@@ -1022,6 +1027,13 @@ export interface Commands
   /** One for each notebook with something in it, changed last first. */
   notebook_previews: [{ workspaceId: string }, NotebookPreview[]];
   notebook_set_favorite: [{ workspaceId: string; id: string; favorite: boolean }, null];
+  notebook_set_pinned: [{ workspaceId: string; id: string; pinned: boolean }, Notebook];
+  notebook_set_archived: [{ workspaceId: string; id: string; archived: boolean }, Notebook];
+  notebook_reorder: [{ workspaceId: string; ids: string[] }, null];
+  notebook_transfer: [
+    { workspaceId: string; id: string; toWorkspaceId: string; mode: "move" | "copy" },
+    Notebook,
+  ];
 
   /** All pages of a project when notebookId is null, newest first. Otherwise in page order. */
   note_list: [{ workspaceId: string; notebookId: string | null }, Note[]];
