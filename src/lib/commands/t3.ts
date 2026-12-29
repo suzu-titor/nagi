@@ -38,9 +38,12 @@ export interface T3Thread {
 export type T3Attachment = { name: string; mime: string } & ({ text: string } | { data: string });
 
 export interface T3Model {
-  /** "claudeAgent", "codex", "antigravity", "cursor" and so on. */
+  /**
+   * "claudeAgent", "codex", "antigravity", "grok" and so on. When it is not there or not signed
+   * in, the first agent that is ready takes its place.
+   */
   provider: string;
-  /** Null takes the one that provider uses by itself. */
+  /** Null takes the agent's usual one. */
   model: string | null;
 }
 
@@ -71,6 +74,8 @@ export interface T3Draft {
 export interface T3Look {
   dark: boolean;
   tokens: Record<string, string>;
+  /** The other modes its switch offers, and whether something there waits. */
+  modes: { name: "browse" | "research"; waits: boolean }[];
 }
 
 export interface T3Commands {
@@ -94,6 +99,8 @@ export interface T3Commands {
   t3_show: [{ bounds: Bounds; under: boolean }, boolean];
   t3_bounds: [{ bounds: Bounds }, null];
   t3_hide: [undefined, null];
+  /** Opens or closes its sidebar. */
+  t3_sidebar: [undefined, null];
   t3_snapshot: [undefined, string | null];
   t3_reload: [undefined, null];
   t3_focus: [undefined, null];
@@ -106,6 +113,8 @@ export interface T3Events {
   "t3:view": { ready: boolean };
   /** Projects came or were renamed there. */
   "t3:projects": null;
+  /** Its switch was used. */
+  "t3:mode": { mode: "browse" | "research" };
   /** A link out of Build, for a tab. */
   "t3:link": { url: string };
   /** A key of Nagi's that was pressed in the page. */

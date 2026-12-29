@@ -1,5 +1,8 @@
 import { createEffect, on } from "solid-js";
+import type { T3Look } from "../../lib/commands/t3";
 import { call } from "../../lib/ipc";
+import { isAway } from "../../lib/windows";
+import { waitingModes } from "../shell/rail";
 import { painted } from "../themes";
 
 /** The tokens Build's page is drawn with, see `look.css` in `vendor/t3code/patches`. */
@@ -12,6 +15,13 @@ const TOKENS = [
   "current",
   "danger",
   "field",
+  "float-edge",
+  "float-fill",
+  "float-focus",
+  "float-ink",
+  "float-ink-2",
+  "float-raised",
+  "float-shadow-small",
   "focus",
   "font-code",
   "font-ui",
@@ -19,10 +29,12 @@ const TOKENS = [
   "ink",
   "ink-2",
   "ink-3",
+  "lift-small",
   "line",
   "on-accent",
   "press",
   "raised",
+  "radius-sheet",
   "removed",
   "said",
   "selected",
@@ -41,7 +53,18 @@ export function lookNow(root: HTMLElement = document.documentElement) {
   return { dark: root.dataset.theme === "dark", tokens };
 }
 
+/** What the switch in the page offers. In a window of its own there is nothing to switch to. */
+function modes(): T3Look["modes"] {
+  if (isAway("build")) return [];
+  const waiting = waitingModes();
+  return (["browse", "research"] as const).map((name) => ({ name, waits: !!waiting[name] }));
+}
+
 /** Has Build wear Nagi's theme, from its first picture on and with every change. */
 export function followLook(): void {
-  createEffect(on(painted, () => void call("t3_look", { look: lookNow() }).catch(() => {})));
+  createEffect(
+    on([painted, modes], ([, offered]) => {
+      void call("t3_look", { look: { ...lookNow(), modes: offered } }).catch(() => {});
+    }),
+  );
 }

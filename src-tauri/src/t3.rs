@@ -62,7 +62,8 @@ pub struct Draft {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Model {
     provider: String,
-    model: String,
+    /// None takes the agent's usual one.
+    model: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -85,6 +86,14 @@ pub enum Place {
 pub struct Look {
     dark: bool,
     tokens: BTreeMap<String, String>,
+    modes: Vec<Mode>,
+}
+
+/// Another mode of Nagi, for the switch in the page.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Mode {
+    name: String,
+    waits: bool,
 }
 
 /// More than the attachments of one message can be. The server has its own limits below this.
@@ -224,8 +233,8 @@ pub fn t3_go(
 }
 
 #[tauri::command(async)]
-pub fn t3_show(app: AppHandle, bounds: Bounds, under: bool) -> Result<bool> {
-    view::show(&app, bounds, under)
+pub fn t3_show(app: AppHandle, window: tauri::Window, bounds: Bounds, under: bool) -> Result<bool> {
+    view::show(&app, &window, bounds, under)
 }
 
 #[tauri::command(async)]
@@ -234,8 +243,13 @@ pub fn t3_bounds(app: AppHandle, bounds: Bounds) -> Result<()> {
 }
 
 #[tauri::command(async)]
-pub fn t3_hide(app: AppHandle) -> Result<()> {
-    view::hide(&app)
+pub fn t3_hide(app: AppHandle, window: tauri::Window) -> Result<()> {
+    view::hide_in(&app, &window)
+}
+
+#[tauri::command(async)]
+pub fn t3_sidebar(app: AppHandle) {
+    view::toggle_sidebar(&app);
 }
 
 #[tauri::command(async)]

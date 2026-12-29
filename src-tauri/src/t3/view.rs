@@ -59,6 +59,29 @@ fn inside(url: &Url, origin: &str) -> bool {
     url.as_str() == "about:blank" || url.origin().ascii_serialization() == origin
 }
 
+/// The one thing the page can ask of Nagi, as an address of its own that nothing answers.
+fn mode_in(url: &Url) -> Option<&'static str> {
+    match url.path() {
+        "/nagi/mode/browse" => Some("browse"),
+        "/nagi/mode/research" => Some("research"),
+        _ => None,
+    }
+}
+
+/// What asked for a window of its own. Pages of Build open in Build.
+fn window_wanted(app: &AppHandle, url: &Url) {
+    let origin = app.state::<Server>().live().map(|live| live.origin());
+    if !origin.is_some_and(|origin| inside(url, &origin)) {
+        return link(app, url);
+    }
+    if let Some(mode) = mode_in(url) {
+        let _ = app.emit_to(UI_WEBVIEW, "t3:mode", json!({ "mode": mode }));
+    } else if let Some(w) = page(app) {
+        let at = json!(&url[url::Position::BeforePath..]);
+        let _ = w.eval(format!("window.__nagi?.at({at})"));
+    }
+}
+
 /// A link out of Build. Only the web goes to a tab, never a file or another program.
 fn link(app: &AppHandle, url: &Url) {
     if web_url(url.as_str()).is_ok() {
@@ -105,7 +128,7 @@ fn create(app: &AppHandle, live: &Live) -> Result<Webview> {
         own
     })
     .on_new_window(move |url, _| {
-        link(&popup, &url);
+        window_wanted(&popup, &url);
         NewWindowResponse::Deny
     });
     if let Some(args) = browser::pages_browser_args(app) {
@@ -212,7 +235,7 @@ fn placed(bounds: Bounds, ready: bool) -> Result<Rect> {
 }
 
 /// Says whether the page has drawn.
-pub fn show(app: &AppHandle, bounds: Bounds, under: bool) -> Result<bool> {
+pub fn show(app: &AppHandle, window: &tauri::Window, bounds: Bounds, under: bool) -> Result<bool> {
     bounds.rect()?;
     let state = app.state::<View>();
     let _gate = lock(&state.gate);
@@ -230,6 +253,10 @@ pub fn show(app: &AppHandle, bounds: Bounds, under: bool) -> Result<bool> {
         inner.ready
     };
     native::save_memory(&w, false);
+    // Build may have been given a window of its own, or come back from it.
+    if w.window().label() != window.label() {
+        crate::apps::move_to(app, &w, window)?;
+    }
     w.set_bounds(placed(bounds, ready)?)?;
     if under {
         frame::frame_under(app.clone(), VIEW.into(), true);
@@ -257,7 +284,15 @@ pub fn place(app: &AppHandle, bounds: Bounds) -> Result<()> {
 }
 
 /// Off the screen. The page stays, with whatever was typed into it, and its agents go on.
-pub fn hide(app: &AppHandle) -> Result<()> {
+/// Asked by the window that had it, which may come after another one has taken it.
+pub fn hide_in(app: &AppHandle, window: &tauri::Window) -> Result<()> {
+    match page(app) {
+        Some(w) if w.window().label() != window.label() => Ok(()),
+        _ => hide(app),
+    }
+}
+
+fn hide(app: &AppHandle) -> Result<()> {
     let state = app.state::<View>();
     let _gate = lock(&state.gate);
     lock(&state.inner).shown = false;
@@ -272,6 +307,12 @@ pub fn hide(app: &AppHandle) -> Result<()> {
 /// For when the interface itself has gone and cannot ask.
 pub fn hide_now(app: &AppHandle) {
     let _ = hide(app);
+}
+
+pub fn toggle_sidebar(app: &AppHandle) {
+    if let Some(w) = page(app) {
+        let _ = w.eval("window.__nagi?.sidebar()");
+    }
 }
 
 pub fn snapshot(app: &AppHandle) -> Result<Option<String>> {
@@ -330,8 +371,11 @@ mod tests {
     fn only_the_servers_own_address_is_inside() {
         let own = "http://127.0.0.1:4100";
         let inside = |url: &str| inside(&url.parse().unwrap(), own);
+        let url = |path: &str| format!("{own}{path}").parse::<Url>().unwrap();
         assert!(inside("http://127.0.0.1:4100/settings"));
         assert!(inside("about:blank"));
+        assert_eq!(mode_in(&url("/nagi/mode/browse")), Some("browse"));
+        assert_eq!(mode_in(&url("/nagi/mode/build")), None);
         for other in [
             "http://127.0.0.1:4101/",
             "https://127.0.0.1:4100/",
