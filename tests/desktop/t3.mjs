@@ -171,6 +171,7 @@ part("t3", async ({ run, ui, step }) => {
       </script>`);
     });
     await new Promise((ready) => site.listen(0, "127.0.0.1", ready));
+    site.unref();
     try {
       const url = `http://127.0.0.1:${site.address().port}/`;
       // As a link in a conversation does: it opens in a tab.

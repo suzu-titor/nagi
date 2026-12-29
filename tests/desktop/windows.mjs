@@ -46,6 +46,7 @@ part("windows", async ({ run, docs, ui, step }) => {
       answer = () => reply.setHeader("content-type", "text/html").end("<title>Slow</title>There");
     });
     await new Promise((done) => slow.listen(0, "127.0.0.1", done));
+    slow.unref();
     const url = `http://127.0.0.1:${slow.address().port}/slow`;
     try {
       const from = inside(await other());

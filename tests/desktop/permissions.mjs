@@ -24,6 +24,7 @@ part("permissions", async ({ run, ui, step }) => {
     res.end(PAGE);
   });
   await new Promise((done) => site.listen(0, "127.0.0.1", done));
+  site.unref();
   const url = `http://127.0.0.1:${site.address().port}/`;
 
   const picker = (now) => page().getByRole("button", { name: `Permissions: ${now}`, exact: true });

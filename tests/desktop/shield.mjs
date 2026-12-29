@@ -8,6 +8,7 @@ import { part } from "./part.mjs";
 async function listen(handler) {
   const server = createServer(handler);
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   return {
     port: server.address().port,
     origin: `http://127.0.0.1:${server.address().port}`,
