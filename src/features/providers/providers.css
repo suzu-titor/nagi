@@ -1,0 +1,291 @@
+/* Shared assistant connection list for Welcome and Settings. */
+.pr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pr-empty,
+.pr-error {
+  padding: 10px 0;
+  font-size: var(--text-s);
+  color: var(--ink-3);
+}
+.pr-error {
+  color: var(--danger);
+}
+
+.pr-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-row {
+  padding: 12px 0;
+}
+.pr-row + .pr-row {
+  border-top: 1px solid var(--line);
+}
+.pr-list[data-compact] .pr-row {
+  padding: 10px 0;
+}
+
+.pr-row-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.pr-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: var(--radius-s);
+  background: var(--field);
+  color: var(--ink-2);
+}
+
+.pr-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pr-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.pr-name {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.pr-ver {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 18ch;
+}
+
+.pr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--track);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.pr-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.pr-badge[data-state="connected"] {
+  color: var(--added);
+}
+.pr-badge[data-state="connected"] .pr-dot {
+  background: var(--added);
+}
+.pr-badge[data-state="connect"] .pr-dot {
+  background: var(--cover-amber);
+}
+.pr-badge[data-state="setup_required"] .pr-dot {
+  background: var(--ink-3);
+}
+.pr-badge[data-state="unavailable"] {
+  color: var(--danger);
+}
+.pr-badge[data-state="unavailable"] .pr-dot {
+  background: var(--danger);
+}
+
+.pr-detail {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.pr-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pr-usual-tag {
+  padding: 4px 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+
+/* Official command confirmation box shown before running any installer. */
+.pr-confirm {
+  margin-top: 10px;
+  margin-left: 40px;
+  padding: 12px 14px;
+  border-radius: var(--radius-m);
+  background: var(--field);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pr-confirm p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  line-height: 1.45;
+}
+.pr-bill {
+  color: var(--ink-3);
+}
+.pr-cmd {
+  display: block;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 12px / 1.45 var(--font-code);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.pr-confirm-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+/* Embedded terminal view for official CLI sign-in / installation. */
+.pr-term {
+  margin-top: 10px;
+  margin-left: 40px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  background: var(--field);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pr-term-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.pr-term-status {
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.pr-cmd-inline {
+  font: 400 11px / 1.4 var(--font-code);
+  color: var(--ink-3);
+}
+.pr-term-url {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  font-size: var(--text-s);
+  color: var(--ink-2);
+}
+.pr-term-host {
+  height: 168px;
+  border-radius: var(--radius-s);
+  overflow: hidden;
+  padding: 4px;
+  background: var(--surface);
+}
+.pr-term-plain {
+  margin: 0;
+  max-height: 168px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 12px / 1.45 var(--font-code);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pr-term-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pr-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.pr-kind-note {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  line-height: 1.5;
+}
+.pr-privacy-note {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  line-height: 1.45;
+}
+.pr-foot-bar {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+
+@media (max-width: 520px) {
+  .pr-row-main {
+    flex-wrap: wrap;
+  }
+  .pr-actions {
+    width: 100%;
+    padding-left: 40px;
+  }
+  .pr-confirm,
+  .pr-term {
+    margin-left: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .pr-badge,
+  .pr-confirm,
+  .pr-term {
+    border: 1px solid CanvasText;
+  }
+}
