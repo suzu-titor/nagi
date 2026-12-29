@@ -135,11 +135,11 @@ export function ProvidersList(props: {
                             aria-pressed={isUsual()}
                             onClick={() => void setUsualProvider(p)}
                           >
-                            {isUsual() ? "Usual" : "Set as usual"}
+                            {isUsual() ? "Default" : "Set as default"}
                           </Button>
                         </Show>
                         <Show when={st() === "connected" && connected().length === 1}>
-                          <span class="pr-usual-tag">Usual</span>
+                          <span class="pr-usual-tag">Default</span>
                         </Show>
                         <Show when={st() === "connect" && p.loginCommand}>
                           <Button

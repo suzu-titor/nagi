@@ -1182,7 +1182,7 @@
   height: 18px;
   color: var(--ink-3);
 }
-/* The mark gives its place to the box that chooses the row. */
+/* The mark gives its place to the box only when choosing it, not when reading the row. */
 .rs-tick {
   position: absolute;
   top: 8px;
@@ -1192,11 +1192,13 @@
   margin: 0;
   opacity: 0;
 }
-.rs-row:is(:hover, :focus-within, [data-chosen]) .rs-tick,
+.rs-tick:is(:hover, :focus-visible),
+.rs-row[data-chosen] .rs-tick,
 .rs-list:has(.rs-chosen) .rs-tick {
   opacity: 1;
 }
-.rs-row:is(:hover, :focus-within, [data-chosen]) .rs-mark,
+.rs-row:has(.rs-tick:is(:hover, :focus-visible)) .rs-mark,
+.rs-row[data-chosen] .rs-mark,
 .rs-list:has(.rs-chosen) .rs-mark {
   visibility: hidden;
 }

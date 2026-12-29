@@ -6,7 +6,11 @@ import { setWorkspace, setWorkspaces, workspaces } from "../../lib/app-state";
 import type { Space, SpaceProject } from "../../lib/commands/spaces";
 import type { Workspace } from "../../lib/contracts";
 import { MenuHost, ToastHost } from "../../ui";
-import { SpaceDialogs, SpaceTiles } from ".";
+import { archiveProject, SpaceDialogs, SpaceTiles } from ".";
+
+const pick = vi.fn<() => Promise<string | null>>();
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: () => pick() }));
+
 import { daysLeft } from "./Arrange";
 import {
   allSpaces,
@@ -54,6 +58,7 @@ beforeEach(() => {
   };
   asked = [];
   refuses = [];
+  pick.mockReset();
   stored = [
     space("internet", "net"),
     space("study", "desk", [project("thesis")]),
@@ -67,10 +72,52 @@ beforeEach(() => {
     if (command === "space_list") return stored;
     if (command === "workspace_list") return workspaces();
     if (refuses.includes(command)) throw { code: "internal", message: "No." };
-    if (command === "space_open") return (args as { id: string }).id === "internet" ? net : bench;
+    if (command === "space_open") {
+      const id = (args as { id: string }).id;
+      return id === "internet" ? net : id === "new" ? place("band-home", null) : bench;
+    }
     if (command === "space_save") {
-      if (!(args as { name: string }).name) throw { code: "invalid", message: "Give it a name." };
+      const given = args as { id: string | null; name: string; icon: string; tint: string };
+      if (!given.name) throw { code: "invalid", message: "Give it a name." };
+      if (!given.id) {
+        stored = [
+          ...stored,
+          { ...space("new", null), name: given.name, icon: given.icon, tint: given.tint },
+        ];
+      }
       return "new";
+    }
+    if (command === "project_new") {
+      const { name } = args as { name: string };
+      const created = { ...place("made-1", `C:/Nagi/${name}`), name, trusted: true };
+      setWorkspaces([...workspaces(), created]);
+      return created;
+    }
+    if (command === "workspace_open_folder") {
+      const { path } = args as { path: string };
+      const opened = { ...place("picked-1", path), name: "Picked" };
+      setWorkspaces([...workspaces(), opened]);
+      return opened;
+    }
+    if (command === "space_archive") {
+      const { id } = args as { id: string };
+      stored = stored.map((s) => (s.id === id ? { ...s, archivedAt: Date.now() } : s));
+      return null;
+    }
+    if (command === "space_restore") {
+      const { id } = args as { id: string };
+      stored = stored.map((s) => (s.id === id ? { ...s, archivedAt: null, removedAt: null } : s));
+      return null;
+    }
+    if (command === "space_project_archive") {
+      const { id, archived } = args as { id: string; archived: boolean };
+      stored = stored.map((s) => ({
+        ...s,
+        projects: s.projects.map((p) =>
+          p.id === id ? { ...p, archivedAt: archived ? Date.now() : null } : p,
+        ),
+      }));
+      return null;
     }
     return null;
   });
@@ -189,8 +236,8 @@ describe("on the start screen", () => {
     expect(onOpen).toHaveBeenCalledWith(spaces()[1]);
   });
 
-  it("makes one, says what is missing, and whose sign-ins it uses", async () => {
-    show();
+  it("makes one, enters it at once, and says what is missing and whose sign-ins it uses", async () => {
+    const { actions } = show();
     press("New mode");
     const about = screen.getByRole("dialog").textContent;
     expect(about).toContain("You stay signed in to the same sites in every mode");
@@ -205,6 +252,56 @@ describe("on the start screen", () => {
     expect(calls("space_save").at(-1)).toEqual({
       ...{ id: null, name: "Band", icon: "sound", tint: "clay" },
     });
+    expect(actions.openWorkspace).toHaveBeenCalledWith(place("band-home", null));
+  });
+
+  it("adds a new project by name into that mode, or lets you choose a folder", async () => {
+    const { actions } = show();
+    press("More for study");
+    choose("Add a project…");
+    const dialog = screen.getByRole("dialog", { name: "New project" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("Give the project a name.");
+    fireEvent.input(within(dialog).getByLabelText("Name"), { target: { value: "Tide tables" } });
+    fireEvent.submit(within(dialog).getByLabelText("Name").closest("form") as HTMLFormElement);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls("project_new")).toEqual([{ name: "Tide tables" }]);
+    expect(calls("space_put")).toEqual([{ id: "study", projectId: "made-1" }]);
+    expect(actions.openWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "made-1", name: "Tide tables", trusted: true }),
+    );
+
+    pick.mockResolvedValueOnce("C:/existing");
+    press("More for study");
+    choose("Add a project…");
+    fireEvent.click(screen.getByRole("button", { name: "Choose a folder…" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls("workspace_open_folder")).toEqual([{ path: "C:/existing" }]);
+    expect(actions.openWorkspace).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "picked-1", path: "C:/existing" }),
+    );
+  });
+
+  it("dismisses an archive toast when the mode or project is brought back another way", async () => {
+    const { actions } = show();
+    press("More for study");
+    choose("Archive mode");
+    await screen.findByText("Archived study");
+    setArranging(true);
+    fireEvent.click(
+      within(screen.getByRole("list", { name: "Archived modes" })).getByRole("button", {
+        name: "Bring back",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText("Archived study")).toBeNull());
+    setArranging(false);
+
+    await archiveProject(thesis, actions);
+    await screen.findByText("Archived thesis");
+    press("More for study");
+    choose("Archived projects");
+    choose("thesis");
+    await waitFor(() => expect(screen.queryByText("Archived thesis")).toBeNull());
   });
 
   it("puts a mode away and leaves it first when it is open, with one press to undo", async () => {

@@ -549,7 +549,7 @@ fn models_of(provider: Provider, program: &Path, version: &str) -> Vec<ModelInfo
 /// Listed so that nobody wonders where it is. Nagi never starts it.
 fn kimi(installed: bool) -> ProviderInfo {
     let reason = if installed {
-        "Nagi can't turn off Kimi's tools or pass on its questions yet, so it doesn't start it."
+        "Kimi Code isn't supported in Nagi yet."
     } else {
         "Kimi Code is not installed on this computer."
     };

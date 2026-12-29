@@ -241,6 +241,28 @@ describe("the welcome", () => {
     press("Skip all");
     await waitFor(() => expect(saved.at(-1)?.welcomed).toBe(true));
   });
+
+  it("keeps step 5 paper light beside light themes even at night", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 5, 15, 23, 0, 0));
+      open();
+      press("Begin");
+      await screen.findByText("Claude Code");
+      press("Continue");
+      await waitFor(() => expect(title()).toBe("Bring things along"));
+      await screen.findByRole("checkbox", { name: /Firefox/ });
+      press("Not now");
+      await waitFor(() => expect(title()).toBe("Your modes"));
+      press("Continue");
+      await waitFor(() => expect(title()).toBe("Good evening"));
+      const sheet = document.querySelector(".wl-sheet") as HTMLElement;
+      expect(sheet.style.colorScheme).toBe("light");
+      expect(sheet.style.getPropertyValue("--sheet")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("its words", () => {
