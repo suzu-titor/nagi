@@ -515,6 +515,8 @@ struct ThreadThere {
     project_id: Option<String>,
     title: String,
     state: ThreadState,
+    #[serde(default)]
+    page: Option<String>,
     unread: bool,
     settled: bool,
     created_at: i64,
@@ -612,6 +614,7 @@ fn heard(app: &AppHandle, answer: Answer) {
                 id: t.id,
                 title: t.title,
                 state: t.state,
+                page: t.page,
                 unread: t.unread,
                 settled: t.settled,
                 created_at: t.created_at,

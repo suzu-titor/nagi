@@ -44,6 +44,11 @@ export async function ensureRunning(): Promise<void> {
   if (now.state !== "ready") throw new Error(now.message ?? "Build could not start. Try again.");
 }
 
+/** Build is about to be opened, it seems, so the seconds it needs begin now. */
+export function getReady(): void {
+  if (here() && status().state === "off") void ensureRunning().catch(() => {});
+}
+
 /** The project's id there. It has the project afterwards. Untrusted projects are refused. */
 export const projectFor = (workspaceId: string): Promise<string> =>
   call("t3_project", { workspaceId });
@@ -100,7 +105,30 @@ export async function addToThread(add: {
   else await call("t3_go", { threadId, draft: { message, attachments } });
 }
 
+type Page = { threadId: string; path: string };
+let pages: ((page: Page) => Promise<unknown>) | null = null;
+/** `follow.ts` says how, since it knows the window's tabs. */
+export const openPagesWith = (how: typeof pages): void => {
+  pages = how;
+};
+/**
+ * Opens a page that a conversation made in a tab of its project, as Build's own button does. The
+ * tab is loaded again when a later turn ends. For the main window. Throws with words for the person.
+ */
+export async function openPageOf(threadId: string, path: string): Promise<void> {
+  await pages?.({ threadId, path });
+}
+
 /** Has Build show a conversation. Bringing Build itself on screen is the caller's. */
 export const openThread = (threadId: string): Promise<null> => call("t3_go", { threadId });
+/** The project Build was last sent to, so that a look into Browse changes nothing there. */
+let sentTo: string | null = null;
+/** Says once that Build has to follow into a project. It is in this one from now on. */
+export function isNewTo(workspaceId: string): boolean {
+  const isNew = sentTo !== workspaceId;
+  sentTo = workspaceId;
+  return isNew;
+}
+
 /** Has Build show a new conversation in a project. */
 export const newThread = (workspaceId: string): Promise<null> => call("t3_go", { workspaceId });

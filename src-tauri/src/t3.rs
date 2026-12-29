@@ -41,6 +41,9 @@ pub struct Thread {
     workspace_id: Option<String>,
     title: String,
     state: ThreadState,
+    /// The file that "Open page" shows, for `t3_page`.
+    #[serde(default)]
+    page: Option<String>,
     unread: bool,
     settled: bool,
     created_at: i64,

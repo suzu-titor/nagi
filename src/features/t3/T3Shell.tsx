@@ -15,7 +15,7 @@ import { keysOf } from "../shell/shortcuts";
 import { isBrowsing } from "../shell/workspaces";
 import { userMenu } from "../users/state";
 import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
-import { ensureRunning, newThread, status, viewReady } from "./state";
+import { ensureRunning, isNewTo, newThread, status, viewReady } from "./state";
 import "./t3.css";
 
 /** The name the core and the window's frame know the page of Build by. */
@@ -29,9 +29,6 @@ const PAGE: Surface = {
   reload: () => call("t3_reload"),
   page: () => ({ url: "", ready: viewReady(), drawn: viewReady() }),
 };
-
-/** The project Build was last sent to, so that a look into Browse changes nothing there. */
-let sentTo: string | null = null;
 
 /** Build: the page of the service in `src-tauri/src/t3`, under a bar of Nagi's own. */
 export function T3Shell(props: { shell: ShellController; shown: boolean }) {
@@ -47,8 +44,7 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
   createEffect(() => {
     const here = workspace();
     if (!props.shown || status().state !== "ready" || !here?.path || !here.trusted) return;
-    if (sentTo === here.id) return;
-    sentTo = here.id;
+    if (!isNewTo(here.id)) return;
     void newThread(here.id).catch(() => {});
   });
 

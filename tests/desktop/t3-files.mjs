@@ -2,6 +2,7 @@
 // without Git and in a copy of one. The conversation always stays. It needs the service
 // (`vendor/t3code/build.mjs`), or its folder in NAGI_BUILD_DIR.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "./app.mjs";
@@ -100,6 +101,9 @@ part("t3-files", async ({ run, ui, step }) => {
   await step("Open page shows the page that was made, and what a later turn changed", async () => {
     const herbs = await start("write garden/herbs.html");
     const page = await show(herbs);
+    // The card in Browse is told as well.
+    await b.thread(herbs, (one) => one.page === "garden/herbs.html");
+    await run.shot("a page was made");
     await button(page, "Open page").click();
     const tab = await opened("/garden/herbs.html");
     await tab.getByRole("heading", { name: "Herbs" }).waitFor();
@@ -124,8 +128,16 @@ part("t3-files", async ({ run, ui, step }) => {
   });
 
   await step("a copy of a project is added to it, or not", async () => {
-    project = (await run.app.invoke("workspace_list")).find((one) => one.path && one.path !== path);
-    path = project.path;
+    // Without Git there is no copy, and it says so.
+    await assert.rejects(start("write x.md", { place: "worktree" }), /has no Git/);
+    path = run.folder("Kept", { "read.me": "one\n" });
+    const git = (...args) => execFileSync("git", args, { cwd: path, stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    const who = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+    git(...who, "-c", "commit.gpgsign=false", "commit", "-qm", "One");
+    project = await run.app.invoke("workspace_open_folder", { path });
+    await run.app.invoke("workspace_set_trusted", { id: project.id, trusted: true });
     const added = await start("write copied.md", { place: "worktree" });
     assert.equal(existsSync(at("copied.md")), false);
     const page = await show(added);

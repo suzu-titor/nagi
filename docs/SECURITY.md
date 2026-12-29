@@ -221,6 +221,18 @@ web page cannot know it, and a request without it gets no reply. An agent reache
 only as a search and as pages read without any sign-in. Its question becomes a web search, so an
 agent could put words of the project in it, as it could with any command that reaches the network.
 
+**Build.** Build's service (T3 Code, changed by the patches in `vendor/t3code`) runs as a child of
+Nagi on 127.0.0.1 and ends with it. Its secrets are made at each start and handed over on its
+standard input or in an environment that is emptied before anything else runs, so no agent, terminal
+or script can read them. A request with a foreign `Host`, `Origin` or `Sec-Fetch-Site` is refused,
+also for sockets, so a website in a tab gets nothing. The page of Build has a profile of its own and
+no access to Nagi's commands. It can ask for two things only, as addresses that Nagi catches:
+another mode, and a page that a conversation made. For such a page the core finds the folder itself,
+which is the project's own or a copy that Build made, and serves it read-only without hidden files.
+Agents in Build run as your own programs do. A new conversation there starts with full access, as in
+T3 Code, and you can choose less. What Nagi itself sends to Build with words from the web in it
+always asks first.
+
 ## What Nagi does not protect against
 
 - By default, Nagi does not ask Microsoft SmartScreen about the pages you open,

@@ -27,6 +27,11 @@ export interface T3Thread {
   workspaceId: string | null;
   title: string;
   state: T3ThreadState;
+  /**
+   * The page its last turn wrote, or the project's `index.html`, for `openPageOf`. Null when there
+   * is none, and while it only works through a server of the project's own.
+   */
+  page: string | null;
   /** Something came that the person has not looked at. */
   unread: boolean;
   settled: boolean;
