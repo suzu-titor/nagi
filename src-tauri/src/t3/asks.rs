@@ -17,6 +17,8 @@ use tauri::AppHandle;
 
 /// Many agents end a tool that has been silent for a minute.
 const PATIENCE: Duration = Duration::from_secs(45);
+/// How long the service may take to tell of a new conversation.
+const HEARD_WITHIN: Duration = Duration::from_secs(30);
 const OWN: &str = "nagi-";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,9 +114,19 @@ impl Searches {
 /// Whether an agent of this conversation may search the web now. Waits for the person where the
 /// conversation is one that asks. Never says yes by itself there.
 pub fn may_search(app: &AppHandle, thread: &str, question: &str) -> Result<May> {
-    let known = || server::thread(app, thread);
-    let gone = || AppError::Invalid("Nagi doesn't know which conversation asks.".into());
-    if known().ok_or_else(gone)?.full {
+    // The agent of a new conversation can be quicker than the news of it.
+    let soon = Instant::now() + HEARD_WITHIN;
+    let known = loop {
+        match server::thread(app, thread) {
+            Some(known) => break known,
+            None if thread.is_empty() || Instant::now() >= soon => {
+                let unknown = "Nagi doesn't know which conversation asks. Try again.";
+                return Err(AppError::Invalid(unknown.into()));
+            }
+            None => std::thread::sleep(Duration::from_millis(150)),
+        }
+    };
+    if known.full {
         return Ok(May::Yes);
     }
     let searches = server::searches(app);
