@@ -22,6 +22,7 @@ use tauri::AppHandle;
 pub(crate) use ahead::begin as prepare_ahead;
 pub(crate) use asks::{may_search, May};
 pub(crate) use older::bring as bring_older;
+pub(crate) use page::is_copy;
 pub(crate) use server::{close, is_here, projects_changed, Server};
 pub(crate) use view::{hide_now, View, VIEW};
 

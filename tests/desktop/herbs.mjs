@@ -253,9 +253,14 @@ part("herbs", async ({ run, ui, step }) => {
       until(() => boxesIn(folder) === 3, "the file to be as it was"),
     );
     await shows(built.getByText("add a fourth herb, write herbs.html"));
+    // The tab that has been open all along shows it too.
+    await press("Browse", built.getByRole("radio", { name: "Browse" }), () => herbs(3));
+    await run.shot("11 the page has it");
   });
 
   await doing("12 after a restart", async () => {
+    // What a page like this one remembers, such as what is ticked.
+    await (await herbs(3)).evaluate(() => localStorage.setItem("ticked", "basil"));
     await run.close();
     await b.start();
     await page().waitForLoadState();
@@ -268,7 +273,14 @@ part("herbs", async ({ run, ui, step }) => {
     );
     await press("Build", ui.layout("Build"), () => b.shown());
     await run.app.invoke("t3_go", { threadId: thread });
-    await shows((await b.shown()).getByText("add a fourth herb, write herbs.html"));
+    const built = await b.shown();
+    await shows(built.getByText("add a fourth herb, write herbs.html"));
+    // The tab with the page is there, though nothing served it since the start.
+    let again;
+    await press("Browse", built.getByRole("radio", { name: "Browse" }), async () => {
+      again = await herbs(3);
+    });
+    assert.equal(await again.evaluate(() => localStorage.getItem("ticked")), "basil");
     noProblems(run);
   });
 
