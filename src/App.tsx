@@ -31,7 +31,12 @@ import {
   TerminalPane,
 } from "./features/build";
 import { attachContextMenu } from "./features/context-menu";
-import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
+import {
+  attachConversationEvents,
+  loadProviders,
+  onRevealPage,
+  showWorkspace,
+} from "./features/conversation";
 import { loadHandoffs } from "./features/handoff/state";
 import { News, tellNews } from "./features/news";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
@@ -309,6 +314,7 @@ export default function App(props: {
     if (begin) await attempt("Couldn't free that tab", settleIn);
     if (!workspace()) await prepareSky();
     setReady(true);
+    if (!begin) void loadProviders().catch(() => {});
     if (!props.panes) void tellNews();
     // The window opens on this picture.
     onFirstPicture(() => void call("app_ready").catch(() => {}));

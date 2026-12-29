@@ -786,8 +786,32 @@ export function share(provider: string, keys: string[]): void {
   setAgreed((now) => new Set([...now, ...keys.map((key) => agreement(provider, key))]));
 }
 
-export async function loadProviders(): Promise<void> {
-  setProviders(await call("agent_providers"));
+let discovery: Promise<void> | undefined;
+export const [discoveryError, setDiscoveryError] = createSignal<string>();
+
+export function loadProviders(): Promise<void> {
+  if (discovery) return discovery;
+  setDiscoveryError(undefined);
+  let timer: ReturnType<typeof setTimeout>;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new AppError("timeout", "Finding assistants took too long.")),
+      20000,
+    );
+  });
+  discovery = Promise.race([call("agent_providers"), deadline])
+    .then((found) => {
+      setProviders(found);
+    })
+    .catch((error) => {
+      setDiscoveryError(error instanceof AppError ? error.message : "Couldn’t find assistants.");
+      throw error;
+    })
+    .finally(() => {
+      clearTimeout(timer);
+      discovery = undefined;
+    });
+  return discovery;
 }
 
 /** Takes off what was sent. Anything written or added since stays. */

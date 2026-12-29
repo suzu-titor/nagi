@@ -10,6 +10,7 @@ import {
   chosenModel,
   chosenProvider,
   continuedRun,
+  discoveryError,
   draft,
   effortsOf,
   fullName,
@@ -72,7 +73,9 @@ export function ProviderPicker(props: { at?: Elsewhere }) {
             ? fullName(using() as AgentProvider, chosenModel(at().from))
             : providers()
               ? "Provider"
-              : "Checking…"}
+              : discoveryError()
+                ? "Unavailable"
+                : "Finding assistants…"}
         </span>
         <Icon name="down" size={12} />
       </button>
