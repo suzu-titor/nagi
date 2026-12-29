@@ -131,7 +131,8 @@ export function suite(name) {
       await app?.kill().catch((error) => console.log(error.message));
       app = null;
       if (existsSync(agentLog)) copyFileSync(agentLog, join(output, "simulated-agent.jsonl"));
-      // Windows can take a while to put a process away that has ended, and its files with it.
+      // On a busy PC Windows keeps a process that has ended, and its folder, for minutes. The
+      // suites `ending` and `engine-parts` look for one that has not ended.
       const free = () => {
         try {
           rmSync(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
@@ -140,7 +141,9 @@ export function suite(name) {
           return false;
         }
       };
-      await until(free, "the test's folder to be free", 90_000);
+      await until(free, "Windows to let go of the test's folder", 20_000).catch((error) =>
+        console.log(error.message),
+      );
     },
     /** Folders the app holds working copies in. */
     workingCopies() {
