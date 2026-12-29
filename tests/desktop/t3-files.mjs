@@ -52,6 +52,8 @@ part("t3-files", async ({ run, ui, step }) => {
     assert.equal(text("notes.md"), `one\ntwo\n${WROTE}`);
     await run.shot("changed");
     await button(page, "See changes").click();
+    // Files are listed folded.
+    await page.getByRole("button", { name: "Expand notes.md" }).click();
     await page.getByText(WROTE.trim()).first().waitFor();
     assert.equal(await page.getByText("not a git repository").count(), 0);
     await run.shot("the changes");

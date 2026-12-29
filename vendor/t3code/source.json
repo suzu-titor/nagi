@@ -4,7 +4,10 @@
   "commit": "54edf6af83e72fefa86c2977afdd762b9075101c",
   "node": {
     "version": "26.15.1",
-    "file": "node-v26.15.1-win-x64.zip"
+    "sha256": "b1ace379282a421fdd144e7b4b6870bec23daba268f8919e3405b307d7c5500e"
   },
-  "pnpm": "12.26.0"
+  "pnpm": {
+    "version": "12.26.0",
+    "integrity": "sha512-W05eCOcD3LyL/gkedH0c9ws0Sdlto5E3sFDLSQTz6qTOPPnkX7CaMpCmTwPY6LNw+VuQ75qTf9APs5+DNINFqQ=="
+  }
 }

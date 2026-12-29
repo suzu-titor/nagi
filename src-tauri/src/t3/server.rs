@@ -16,7 +16,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     net::{Ipv4Addr, TcpListener},
@@ -88,6 +88,9 @@ struct Saved {
     /// The conversation each scheduled task of Nagi last worked in, by the task's id.
     #[serde(default)]
     tasks: BTreeMap<String, String>,
+    /// Conversations from before this Build that are in it now, by their id in Nagi.
+    #[serde(default)]
+    carried: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -107,6 +110,8 @@ pub struct Server {
     pub(super) ending: AtomicBool,
     /// Held by what may change the database, until its process runs or has ended.
     pub(super) database: Mutex<()>,
+    /// Held while older conversations come in.
+    pub(super) bringing: Mutex<()>,
     /// Held while projects are compared, so that two never act on the same difference.
     matching: Mutex<()>,
 }
@@ -452,6 +457,7 @@ fn run(app: &AppHandle, bundle: &Path) -> bool {
         prepared(app);
         heard(app, first);
         view::server_started(app, &live);
+        super::older::bring(app);
         state.turn(
             app,
             Status {
@@ -783,6 +789,16 @@ pub fn projects_of(app: &AppHandle, workspaces: &[String]) -> Vec<String> {
         .filter(|p| workspaces.contains(&p.workspace))
         .map(|p| p.project.clone())
         .collect()
+}
+
+pub(super) fn carried(app: &AppHandle) -> BTreeSet<String> {
+    recall(app).saved.carried.clone()
+}
+
+pub(super) fn remember_carried(app: &AppHandle, thread: String) {
+    let mut inner = recall(app);
+    inner.saved.carried.insert(thread);
+    save(app, &inner);
 }
 
 /// The other way round.

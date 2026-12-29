@@ -16,15 +16,15 @@ it is in the repository.
 ## Making it
 
 ```
-node vendor/t3code/build.mjs --node <node.exe> --pnpm <pnpm.mjs>
+node vendor/t3code/build.mjs
 ```
 
-It needs git, about 6 GB of disk and the two versions named in `source.json`. Node becomes a part of
-what ships, so take it from nodejs.org and compare its hash. The result is `src-tauri/t3code`. A
-debug build of Nagi finds it there; `tauri.release.json` puts it beside the program in the installer.
-Without it Nagi still builds and runs, with its earlier Build.
+It needs git and about 6 GB of disk. It fetches the Node and pnpm named in `source.json` and compares
+their hashes; `--node` and `--pnpm` take ones that are there. That Node ships too. The result is
+`src-tauri/t3code`. A debug build of Nagi finds it there; `tauri.build-space.json` puts it beside the
+program in the installer. Without it Nagi still builds and runs, with its earlier Build.
 
-`--from <step>` starts later and `--only <step>` runs one: `get`, `patch`, `install`, `web`,
+`--from <step>` starts later and `--only <step>` runs one: `tools`, `get`, `patch`, `install`, `web`,
 `server`, `bundle`.
 
 ## Changing a patch

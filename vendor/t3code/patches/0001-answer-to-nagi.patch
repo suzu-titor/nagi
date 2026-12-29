@@ -27,6 +27,47 @@ index 4426910b088a0ee05ab81b869c0545bbc7ff2287..77f741cb2a03e77248263d4aa1ce2e02
      .toSorted((left, right) => left.name.localeCompare(right.name));
    // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
    const agentServersOff = settings.disabledAgentMcpServers.filter(
+diff --git a/apps/server/src/mcp/toolkits/orchestrator/tools.ts b/apps/server/src/mcp/toolkits/orchestrator/tools.ts
+index dfe6cae6ab230414a71fd71fe60c8be71e92ac6d..2e216ead1d7f805546878211fa0317d51d404aec 100644
+--- a/apps/server/src/mcp/toolkits/orchestrator/tools.ts
++++ b/apps/server/src/mcp/toolkits/orchestrator/tools.ts
+@@ -190,6 +190,8 @@ const ScheduleTaskTool = Tool.make("schedule_task", {
+   failureMode: "return",
+   dependencies,
+ })
++  // Nagi has the scheduled tasks, and shows them. One of these would run unseen.
++  .annotate(McpSchema.EnabledWhen, () => false)
+   .annotate(Tool.Title, "Schedule a task")
+   .annotate(Tool.Destructive, true)
+   .annotate(Tool.OpenWorld, true);
+@@ -203,6 +205,7 @@ const ListScheduledTasksTool = Tool.make("list_scheduled_tasks", {
+   failureMode: "return",
+   dependencies,
+ })
++  .annotate(McpSchema.EnabledWhen, () => false)
+   .annotate(Tool.Title, "List scheduled tasks")
+   .annotate(Tool.Readonly, true)
+   .annotate(Tool.Destructive, false)
+@@ -216,6 +219,7 @@ const DeleteScheduledTaskTool = Tool.make("delete_scheduled_task", {
+   failureMode: "return",
+   dependencies,
+ })
++  .annotate(McpSchema.EnabledWhen, () => false)
+   .annotate(Tool.Title, "Delete a scheduled task")
+   .annotate(Tool.Destructive, true);
+ 
+diff --git a/apps/server/src/mcp/toolkits/thread/tools.ts b/apps/server/src/mcp/toolkits/thread/tools.ts
+index 3f01d1a984bcdb55b31dda241a9dd99b49a2a36c..17dd05c5052372e205ff8a704e81fc1dc4e3ff24 100644
+--- a/apps/server/src/mcp/toolkits/thread/tools.ts
++++ b/apps/server/src/mcp/toolkits/thread/tools.ts
+@@ -273,6 +273,7 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
+   }),
+   dependencies: [...commandTool.dependencies, ScheduledTaskService.ScheduledTaskService],
+ })
++  .annotate(McpSchema.EnabledWhen, () => false)
+   .annotate(Tool.Destructive, true)
+   .annotate(Tool.OpenWorld, true);
+ 
 diff --git a/apps/server/src/nagi/guard.test.ts b/apps/server/src/nagi/guard.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..e924b4c0940a9e551d6eb97075310a2ec8ce8931
@@ -209,10 +250,10 @@ index 0000000000000000000000000000000000000000..7cce0393c83fa8d53d6f99e3c5539470
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..a955198ebfcc41595d39ea14bf16878dd4036871
+index 0000000000000000000000000000000000000000..43e43165a9e21c28d539108c29b593e3a31e0427
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,497 @@
+@@ -0,0 +1,509 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -619,9 +660,10 @@ index 0000000000000000000000000000000000000000..a955198ebfcc41595d39ea14bf16878d
 +  projectId: ProjectId,
 +  title: Schema.String,
 +  provider: Schema.String,
-+  model: Schema.String,
-+  worktreePath: Schema.NullOr(Schema.String),
-+  branch: Schema.NullOr(Schema.String),
++  /** Null for the agent's usual one. */
++  model: Schema.NullOr(Schema.String),
++  /** It was put aside, and is not one of those being worked on. */
++  settled: Schema.Boolean,
 +  messages: Schema.Array(
 +    Schema.Struct({
 +      role: Schema.Literals(["user", "assistant"]),
@@ -641,21 +683,32 @@ index 0000000000000000000000000000000000000000..a955198ebfcc41595d39ea14bf16878d
 +    },
 +    projectId: input.projectId,
 +    title: input.title.trim().slice(0, 500) || "Conversation",
-+    modelSelection: {
-+      instanceId: ProviderInstanceId.make(input.provider),
-+      model: input.model,
++    // The agent that answered, or one that is here to go on with it.
++    modelSelection: (yield* chooseModel(
++      { provider: input.provider, model: input.model },
++      input.projectId,
++    )) ?? {
++      instanceId: ProviderInstanceId.make(input.provider || "codex"),
++      model: input.model ?? "default",
 +    },
 +    runtimeMode: "approval-required",
 +    interactionMode: "default",
 +    linkOrigin: undefined,
-+    ...(input.worktreePath === null ? {} : { worktreePath: input.worktreePath }),
-+    ...(input.branch === null ? {} : { branch: input.branch }),
 +    messages: input.messages.map(({ role, text, at }) => ({
 +      role,
 +      text,
 +      createdAt: new Date(at).toISOString(),
 +    })),
 +  });
++  if (created && input.settled) {
++    const threads = yield* ThreadManagementService.ThreadManagementService;
++    yield* threads.closeThread({
++      action: "settle",
++      threadId,
++      commandId: CommandId.make(`nagi:${NodeCrypto.randomUUID()}`),
++      byOwnAgent: false,
++    });
++  }
 +  return { threadId, created };
 +});
 +

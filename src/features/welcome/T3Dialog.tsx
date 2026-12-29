@@ -14,11 +14,13 @@ import { AppError, call } from "../../lib/ipc";
 import { Button, Dialog } from "../../ui";
 import { refreshAll } from "../shell/rail";
 import { ago } from "../shell/threads";
+import { newBuild } from "../t3";
 import { canCome, messagesOf, sayThreads, threadsOf } from "./model";
 import "./welcome.css";
 
 const PROMISE =
   "Nagi copies what you wrote, what the agents answered and the dates. T3 Code keeps its own copy, nothing leaves this computer, and no agent starts.";
+const TRUST = " The projects are trusted then, so you can go on in Build.";
 
 function Threads(props: {
   project: T3Project;
@@ -133,7 +135,7 @@ function Form(props: { onClose: () => void }) {
   };
   const status = () => {
     const done = brought();
-    return problem() ?? (done ? sayThreads(done) : PROMISE);
+    return problem() ?? (done ? sayThreads(done) : PROMISE + (newBuild() ? TRUST : ""));
   };
   const nothing = () => projects()?.length === 0;
 

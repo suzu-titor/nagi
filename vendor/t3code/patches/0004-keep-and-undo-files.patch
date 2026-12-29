@@ -49,7 +49,7 @@ index b14d6fbed51918752598ddb3b5398a8933d2af3b..a94135d3ffde8a033a88810ca5e3a608
      resolveCleanHead,
 diff --git a/apps/server/src/nagi/apart.test.ts b/apps/server/src/nagi/apart.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..ffee391bb9141af7ff9e73234dd4a02d84b42d7c
+index 0000000000000000000000000000000000000000..e922349f1afa2f9ef46788007c90280553f81ef9
 --- /dev/null
 +++ b/apps/server/src/nagi/apart.test.ts
 @@ -0,0 +1,89 @@
@@ -118,7 +118,7 @@ index 0000000000000000000000000000000000000000..ffee391bb9141af7ff9e73234dd4a02d
 +        expect(NodeFS.readFileSync(at("page.html"), "utf8")).toBe("<p>one</p>\n<p>two</p>\n");
 +        expect(NodeFS.existsSync(at("new page.css"))).toBe(false);
 +        expect(NodeFS.readFileSync(at(".env"), "utf8")).toBe("KEY=other\n");
-+        const now = yield* Effect.promise(() => look(found.turn, found.root));
++        const now = yield* Effect.promise(() => look(found.turn, found.root, scratch));
 +        expect([...now.values()]).toEqual(["before", "before"]);
 +
 +        expect(NodeFS.readdirSync(cwd).toSorted()).toEqual([".env", "page.html"]);
@@ -305,10 +305,10 @@ index 0000000000000000000000000000000000000000..966d12cf3f0150d2dd330e13055aefd0
 +  );
 diff --git a/apps/server/src/nagi/carry.test.ts b/apps/server/src/nagi/carry.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..471ce613f0c45ec1db40c6922bb94be263770e79
+index 0000000000000000000000000000000000000000..877182cd58fe8a08a6abc10fdb7349a2e692465d
 --- /dev/null
 +++ b/apps/server/src/nagi/carry.test.ts
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,100 @@
 +import * as NodeFS from "node:fs";
 +import * as NodeOS from "node:os";
 +import * as NodePath from "node:path";
@@ -350,13 +350,13 @@ index 0000000000000000000000000000000000000000..471ce613f0c45ec1db40c6922bb94be2
 +    put("here/kept.txt", text({ 0: "ONE" }));
 +    put("before/gone.txt", "was here");
 +    const all = turn("new/page.html", "kept.txt", "gone.txt");
-+    expect([...(await look(all, at("here"))).values()]).toEqual(["after", "after", "after"]);
++    expect([...(await look(all, at("here"), at("scratch"))).values()]).toEqual(["after", "after", "after"]);
 +    expect((await carry(all, at("here"), "before", at("scratch"))).stayed).toEqual([]);
 +    expect(has("here/new/page.html")).toBeNull();
 +    expect(NodeFS.existsSync(at("here/new"))).toBe(false);
 +    expect(has("here/kept.txt")).toBe(text());
 +    expect(has("here/gone.txt")).toBe("was here");
-+    expect([...(await look(all, at("here"))).values()]).toEqual(["before", "before", "before"]);
++    expect([...(await look(all, at("here"), at("scratch"))).values()]).toEqual(["before", "before", "before"]);
 +    await carry(all, at("here"), "after", at("scratch"));
 +    expect(has("here/new/page.html")).toBe("<p>");
 +    expect(has("here/gone.txt")).toBeNull();
@@ -366,10 +366,14 @@ index 0000000000000000000000000000000000000000..471ce613f0c45ec1db40c6922bb94be2
 +    put("before/a.txt", text());
 +    put("after/a.txt", text({ 0: "ONE" }));
 +    put("here/a.txt", text({ 0: "ONE", 7: "mine" }));
-+    expect((await look(turn("a.txt"), at("here"))).get("a.txt")).toBe("edited");
++    expect((await look(turn("a.txt"), at("here"), at("scratch"))).get("a.txt")).toBe("edited");
 +    const done = await carry(turn("a.txt"), at("here"), "before", at("scratch"));
 +    expect(done).toEqual({ moved: ["a.txt"], stayed: [] });
 +    expect(has("here/a.txt")).toBe(text({ 7: "mine" }));
++    // Without the agent's part, so that can be brought in again.
++    expect((await look(turn("a.txt"), at("here"), at("scratch"))).get("a.txt")).toBe("before");
++    await carry(turn("a.txt"), at("here"), "after", at("scratch"));
++    expect(has("here/a.txt")).toBe(text({ 0: "ONE", 7: "mine" }));
 +  });
 +
 +  it("leaves a file alone whose same lines, or whose whole, the person changed", async () => {
@@ -407,10 +411,10 @@ index 0000000000000000000000000000000000000000..471ce613f0c45ec1db40c6922bb94be2
 +});
 diff --git a/apps/server/src/nagi/carry.ts b/apps/server/src/nagi/carry.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..7bd4d49eac7dea09b31a5f5ec55cedef4279c0b6
+index 0000000000000000000000000000000000000000..07e938b2ade3b01fe986c09c3a40a91312ec8ab4
 --- /dev/null
 +++ b/apps/server/src/nagi/carry.ts
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,185 @@
 +/**
 + * Moves files between how they were before an agent's turn and after it, without losing what the
 + * person has changed since. A file that is as the agent left it is replaced. One that was edited
@@ -426,7 +430,7 @@ index 0000000000000000000000000000000000000000..7bd4d49eac7dea09b31a5f5ec55cedef
 +  readonly stayed: ReadonlyArray<string>;
 +}
 +
-+/** Where a file stands: as after the turn, as before it, or like neither. */
++/** Where a file stands: with the turn's part as it left it, without it, or changed since. */
 +export type Now = "after" | "before" | "edited";
 +
 +const read = (path: string) =>
@@ -513,7 +517,22 @@ index 0000000000000000000000000000000000000000..7bd4d49eac7dea09b31a5f5ec55cedef
 +  readonly paths: ReadonlyArray<string>;
 +}
 +
-+export async function look(turn: Turn, root: string): Promise<ReadonlyMap<string, Now>> {
++/**
++ * Whether a file the person changed too is without the agent's part: there is nothing to take out,
++ * and something to bring in.
++ */
++async function isWithout(scratch: string, now: Buffer, before: Buffer, after: Buffer) {
++  const out = await merged(scratch, now, after, before);
++  if (out === null || !same(out, now)) return false;
++  const back = await merged(scratch, now, before, after);
++  return back !== null && !same(back, now);
++}
++
++export async function look(
++  turn: Turn,
++  root: string,
++  scratch: string,
++): Promise<ReadonlyMap<string, Now>> {
 +  const all = new Map<string, Now>();
 +  for (const path of turn.paths) {
 +    const target = await inside(root, path);
@@ -522,10 +541,14 @@ index 0000000000000000000000000000000000000000..7bd4d49eac7dea09b31a5f5ec55cedef
 +      read(NodePath.join(turn.before, path)),
 +      read(NodePath.join(turn.after, path)),
 +    ]);
-+    all.set(
-+      path,
-+      target === null ? "edited" : same(now, after) ? "after" : same(now, before) ? "before" : "edited",
-+    );
++    if (target === null) all.set(path, "edited");
++    else if (same(now, after)) all.set(path, "after");
++    else if (same(now, before)) all.set(path, "before");
++    else {
++      const all3 = now !== null && before !== null && after !== null;
++      const without = all3 && (await isWithout(scratch, now, before, after));
++      all.set(path, without ? "before" : "edited");
++    }
 +  }
 +  return all;
 +}
@@ -579,7 +602,7 @@ index 0000000000000000000000000000000000000000..7bd4d49eac7dea09b31a5f5ec55cedef
 +}
 diff --git a/apps/server/src/nagi/changes.ts b/apps/server/src/nagi/changes.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..1ff31d3184c97954a013e9367ca98c2ff0f9aeb4
+index 0000000000000000000000000000000000000000..f8c8ff026a7bd8c7de97603b51b216f742c73b38
 --- /dev/null
 +++ b/apps/server/src/nagi/changes.ts
 @@ -0,0 +1,282 @@
@@ -780,7 +803,7 @@ index 0000000000000000000000000000000000000000..1ff31d3184c97954a013e9367ca98c2f
 +          const status = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
 +          yield* status.refreshStatus(target).pipe(Effect.ignore);
 +        }
-+        const now: ReadonlyMap<string, Now> = yield* promise(() => look(turn, target));
++        const now: ReadonlyMap<string, Now> = yield* promise(() => look(turn, target, scratch));
 +        const count = new Map(numbers.map((one) => [one.path, one]));
 +        return {
 +          turn: last.appRunOrdinal!,
@@ -962,10 +985,10 @@ index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..f18879ebe350b6450277dfa588830edd
              render={
 diff --git a/apps/web/src/nagi/review.tsx b/apps/web/src/nagi/review.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..200b91c5092c7f97f1817f10c21bca968b93068a
+index 0000000000000000000000000000000000000000..dfb21119a54f85784bd35d2cfb91e36c965277fd
 --- /dev/null
 +++ b/apps/web/src/nagi/review.tsx
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,295 @@
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { FileDiffIcon, Undo2Icon } from "lucide-react";
 +import { useCallback, useEffect, useRef, useState } from "react";
@@ -1008,6 +1031,9 @@ index 0000000000000000000000000000000000000000..200b91c5092c7f97f1817f10c21bca96
 +
 +type Want = "before" | "after" | "reviewed";
 +
++/** Said by the bar and the panel when one of them moved the files, so that the other one looks. */
++const MOVED = "nagi:files-moved";
++
 +async function ask(asked: Asked, want: Want | null, signal?: AbortSignal): Promise<Changes> {
 +  const answer = await fetch("/api/nagi/changes", {
 +    method: "POST",
@@ -1037,16 +1063,26 @@ index 0000000000000000000000000000000000000000..200b91c5092c7f97f1817f10c21bca96
 +    const stop = new AbortController();
 +    const read = () =>
 +      ask(what, null, stop.signal).then(
-+        (changes) => setSeen({ key, changes }),
++        (changes) =>
++          setSeen((before) => {
++            // What stayed is only said when files were moved, and is true until they change again.
++            const asBefore =
++              before?.key === key &&
++              JSON.stringify(before.changes.files) === JSON.stringify(changes.files);
++            const stayed = asBefore ? before.changes.stayed : changes.stayed;
++            return { key, changes: { ...changes, stayed } };
++          }),
 +        // Nothing was kept of this turn, so there is nothing to offer.
 +        () => {},
 +      );
 +    void read();
 +    // The person may have worked on the files elsewhere.
 +    window.addEventListener("focus", read);
++    window.addEventListener(MOVED, read);
 +    return () => {
 +      stop.abort();
 +      window.removeEventListener("focus", read);
++      window.removeEventListener(MOVED, read);
 +    };
 +  }, [key]);
 +
@@ -1058,6 +1094,7 @@ index 0000000000000000000000000000000000000000..200b91c5092c7f97f1817f10c21bca96
 +      try {
 +        const changes = await ask(what, next);
 +        if (latest.current === key) setSeen({ key, changes });
++        window.dispatchEvent(new Event(MOVED));
 +      } catch (cause) {
 +        toastManager.add(
 +          stackedThreadToast({

@@ -3,6 +3,7 @@
 //! has no capability and reaches nothing of Nagi. `src/features/t3` is the other half.
 mod ahead;
 mod native;
+mod older;
 mod page;
 mod server;
 mod sync;
@@ -18,6 +19,7 @@ use std::collections::BTreeMap;
 use tauri::AppHandle;
 
 pub(crate) use ahead::begin as prepare_ahead;
+pub(crate) use older::bring as bring_older;
 pub(crate) use server::{close, is_here, projects_changed, Server};
 pub(crate) use view::{hide_now, View, VIEW};
 

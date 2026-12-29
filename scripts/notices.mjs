@@ -29,6 +29,8 @@ const ordinary = new Set([
 const isUnusual = (licence) =>
   licence.split(/\s+(?:OR|AND|WITH)\s+|[()/]/).some((id) => id && !ordinary.has(id.trim()));
 
+const t3code = JSON.parse(readFileSync(join(root, "vendor/t3code/source.json"), "utf8"));
+
 const run = async (command) => {
   const options = { cwd: root, maxBuffer: 64 * 1024 * 1024 };
   return (await promisify(exec)(command, options)).stdout;
@@ -146,6 +148,18 @@ function otherMaterial() {
       texts: [asset("LobeIcons-MIT.txt")],
     },
     {
+      name: `T3 Code (${t3code.version}) by T3 Tools Inc., changed by the patches in vendor/t3code, which Build is made from`,
+      licence: "MIT",
+      url: "https://github.com/pingdotgg/t3code",
+      texts: [read(join(root, "vendor/t3code/licenses/t3code.txt"))],
+    },
+    {
+      name: `Node.js (${t3code.node.version}), which runs Build's service, with what it contains`,
+      licence: "MIT",
+      url: "https://github.com/nodejs/node",
+      texts: [read(join(root, "vendor/t3code/licenses/node.txt"))],
+    },
+    {
       name: "Microsoft Edge WebView2 loader, linked in by webview2-com-sys",
       licence: "BSD-3-Clause",
       url: "https://www.nuget.org/packages/Microsoft.Web.WebView2",
@@ -231,6 +245,13 @@ bundled material.
 
 Nagi's own code and artwork are under the MIT licence in the file LICENSE. What is
 listed here keeps its own licence. Names and marks belong to their owners.
+
+## Build
+
+Build is based on the open source T3 Code by T3 Tools Inc. (MIT). Nagi is
+unofficial and not affiliated with or endorsed by them. The packages that are
+part of it are listed with their licence texts in Build itself, under Settings,
+About, View licenses.
 
 ## Licences to look at
 
