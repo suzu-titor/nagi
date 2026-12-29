@@ -6,12 +6,12 @@ Build is based on the open source [T3 Code](https://github.com/pingdotgg/t3code)
 This folder holds what makes one out of the other. Neither upstream's source nor what is built from
 it is in the repository.
 
-| File | What it does |
-| --- | --- |
-| `source.json` | The upstream commit, and the Node and pnpm versions it is built with |
-| `patches/` | Our changes, applied in the order of their names |
-| `names.mjs` | The rule by which sentences say Nagi instead of T3 Code. Credits stay |
-| `build.mjs` | Gets the commit, applies all this, builds, and lays out `src-tauri/t3code` |
+| File          | What it does                                                               |
+| ------------- | -------------------------------------------------------------------------- |
+| `source.json` | The upstream commit, and the Node and pnpm versions it is built with       |
+| `patches/`    | Our changes, applied in the order of their names                           |
+| `names.mjs`   | The rule by which sentences say Nagi instead of T3 Code. Credits stay      |
+| `build.mjs`   | Gets the commit, applies all this, builds, and lays out `src-tauri/t3code` |
 
 ## Making it
 
