@@ -43,8 +43,10 @@ export function saying(h: Handoff): string {
     const kept = read(h);
     const failed = failedPages(h);
     const active = readingNow(h);
+    // Avoid repeating "reading" ("Reading pages, reading 3 pages") before any page finishes.
+    if (!kept && !failed && active) return `Reading ${many(active, "page")}`;
     const parts = [
-      kept ? `${many(kept, "page")} kept` : active ? `reading ${many(active, "page")}` : "",
+      kept ? `${many(kept, "page")} kept` : active ? `${many(active, "page")} in progress` : "",
       failed ? `${failed} failed` : "",
     ].filter(Boolean);
     return parts.length ? `Reading pages, ${parts.join(", ")}` : "Reading what it found";

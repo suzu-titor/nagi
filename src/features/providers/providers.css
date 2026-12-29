@@ -64,24 +64,28 @@
 
 .pr-title {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px 8px;
+  min-width: 0;
 }
 
 .pr-name {
+  flex: none;
   font-weight: 500;
   color: var(--ink);
 }
 
 .pr-ver {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--ink-3);
   font-size: var(--text-s);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 18ch;
+  max-width: 22ch;
 }
 
 .pr-badge {
