@@ -662,6 +662,7 @@ pub fn run() {
                 .remember_arguments(ui_browser_args.clone());
             let mut ui_builder =
                 WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
+                    .on_navigation(notices::navigation(app.config()))
                     .data_directory(data.join("ui"))
                     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
                     // Tauri's own file-drop handler swallows HTML drag and drop.

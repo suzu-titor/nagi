@@ -659,6 +659,7 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64, private: bool) -> Res
         .unwrap_or_else(|e| e.into_inner())
         .clone();
     let mut builder = WebviewBuilder::new(format!("ui-{n}"), WebviewUrl::App("index.html".into()))
+        .on_navigation(crate::notices::navigation(app.config()))
         .data_directory(app.state::<Store>().1.join("ui"))
         .scroll_bar_style(ScrollBarStyle::FluentOverlay)
         .disable_drag_drop_handler()
