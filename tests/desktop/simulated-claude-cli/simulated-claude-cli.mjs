@@ -71,6 +71,18 @@ if (args[0] === "--version") {
   process.exit(0);
 }
 
+if (args[0] === "auth" && args[1] === "status") {
+  record({ event: "auth-status", pid: process.pid });
+  console.log(
+    JSON.stringify({
+      loggedIn: true,
+      email: "simulated@example.invalid",
+      subscriptionType: "simulated",
+    }),
+  );
+  process.exit(0);
+}
+
 /** Loud on purpose: the simulation must stop working if Nagi changes its call. */
 function fail(why) {
   record({ event: "refused", why, args });

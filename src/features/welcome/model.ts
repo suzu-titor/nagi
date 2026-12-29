@@ -2,16 +2,15 @@
 import type { BringSource, Brought, T3Brought, T3Project } from "../../lib/commands/system";
 import type { Sun } from "../sky";
 
-export const STEPS = ["hello", "bring", "passwords", "look", "rest", "done"] as const;
+export const STEPS = ["hello", "providers", "bring", "modes", "done"] as const;
 export type Step = (typeof STEPS)[number];
 
 /** A day passes on the way: the sun over each step. The last one has the real sky. */
 export const SUNS: Record<Step, Sun | null> = {
   hello: { altitude: 0, rising: true },
-  bring: { altitude: 7, rising: true },
-  passwords: { altitude: 40, rising: true },
-  look: { altitude: 8, rising: false },
-  rest: { altitude: -1, rising: false },
+  providers: { altitude: 10, rising: true },
+  bring: { altitude: 38, rising: true },
+  modes: { altitude: 8, rising: false },
   done: null,
 };
 

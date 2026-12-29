@@ -35,6 +35,8 @@ export interface HandoffDetail {
   problem: string | null;
   /** What a research goes on to once it is written: a build with what was found. */
   next?: NextBuild | null;
+  /** The conversation in the Build service, for a build that works there. */
+  serviceId?: string | null;
   /** When the last of the work stopped. Missing while it goes on, and after Nagi was closed. */
   endedAt?: number | null;
 }
@@ -55,7 +57,8 @@ export interface Handoff {
   /** The conversation it was asked for in. Null for one begun in Research itself. */
   fromThreadId: string | null;
   workspaceId: string;
-  threadId: string;
+  /** Null for a build of the Build service, whose conversation is `detail.serviceId`. */
+  threadId: string | null;
   researchId: string | null;
   /** What the person wrote. */
   text: string;

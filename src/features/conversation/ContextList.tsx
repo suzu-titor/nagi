@@ -9,14 +9,11 @@ import type {
 import { call } from "../../lib/ipc";
 import { IconButton } from "../../ui";
 import { siteName } from "../shell/sites";
+import { exactText } from "./exact";
 import { chosenProvider, draft, permission, removeContext, turn } from "./state";
-import { contextHead, contextKey, contextText, isKept, isSource, isTalk } from "./turn";
+import { contextKey, isKept, isSource, isTalk } from "./turn";
 
 const size = (n: number) => `${n.toLocaleString()} characters`;
-
-/** Exactly what an item adds to the message, with the lines Nagi puts above it. */
-export const exactText = (item: ContextAttachment) =>
-  [...contextHead(item), "", contextText(item)].join("\n");
 
 export function missing(item: ContextAttachment): string | null {
   if (!isSource(item)) return null;

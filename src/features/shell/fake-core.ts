@@ -235,6 +235,8 @@ class Core {
       case "browser_focus_ui":
         this.keyboard = null;
         return null;
+      case "t3_threads":
+        return [];
       case "notebook_list":
         return this.books.filter((b) => b.workspaceId === args.workspaceId);
       case "note_create": {

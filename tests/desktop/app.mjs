@@ -227,7 +227,7 @@ export async function launch({
     ui.on("pageerror", (e) => errors.push(String(e)));
     await ui.waitForSelector(".gr, .sh, .user-chooser", { timeout: 45_000 });
     if (!welcome && (await ui.locator(".wl").count())) {
-      await ui.getByRole("button", { name: "Skip setup", exact: true }).click();
+      await ui.getByRole("button", { name: /^Skip (all|setup)$/ }).click();
       await ui.waitForSelector(".gr:not(.wl)");
     }
 
