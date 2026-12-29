@@ -1,3 +1,39 @@
+diff --git a/apps/server/src/mcp/mcpGatewayPolicy.ts b/apps/server/src/mcp/mcpGatewayPolicy.ts
+index 0b52a9b7cc446aa0d3a1c7ac0f56dc7843876684..678437608656dbd6dd56769e672bd2202ced3599 100644
+--- a/apps/server/src/mcp/mcpGatewayPolicy.ts
++++ b/apps/server/src/mcp/mcpGatewayPolicy.ts
+@@ -1,5 +1,5 @@
+ import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
+-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
++import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { ServerSettings } from "@t3tools/contracts/settings";
+ 
+ import type { StdioServer } from "./StdioMcp.ts";
+@@ -109,13 +109,14 @@ const expandsTo = (configured: unknown, routed: unknown): boolean => {
+ export const gatewayStillAllows = (
+   settings: ServerSettings,
+   thread: {
++    readonly id?: ThreadId | undefined;
+     readonly projectId: ProjectId | null;
+     readonly toolOverrides?: ThreadToolOverrides | undefined;
+   } | null,
+   upstream: McpGatewayUpstream | StdioServer,
+ ): boolean => {
+   if (thread === null) return false;
+-  const tools = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
++  const tools = resolveAgentTools(settings, thread.projectId, thread.toolOverrides, thread.id);
+   const server = tools.servers.find((candidate) => candidate.name === upstream.name);
+   if (!server) return false;
+   // The whole effective configuration, secrets included: a rotated or removed header or client
+@@ -135,7 +136,7 @@ export const gatewayCandidate = (
+   name: string,
+ ): McpGatewayUpstream | undefined => {
+   if (thread === null) return undefined;
+-  const server = resolveAgentTools(settings, thread.projectId, thread.toolOverrides).servers.find(
++  const server = resolveAgentTools(settings, thread.projectId, thread.toolOverrides, thread.id).servers.find(
+     (candidate) => candidate.name === name,
+   );
+   return server?.transport.type === "http"
 diff --git a/apps/server/src/mcp/resolveAgentTools.ts b/apps/server/src/mcp/resolveAgentTools.ts
 index 4426910b088a0ee05ab81b869c0545bbc7ff2287..f88b68e82c7ea00f2fb46e2f517924cef653eadc 100644
 --- a/apps/server/src/mcp/resolveAgentTools.ts
@@ -78,11 +114,13 @@ index 3f01d1a984bcdb55b31dda241a9dd99b49a2a36c..17dd05c5052372e205ff8a704e81fc1d
  
 diff --git a/apps/server/src/nagi/asks.test.ts b/apps/server/src/nagi/asks.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..a3cded3829d9433a7eb91ae6679f1c35b651f14c
+index 0000000000000000000000000000000000000000..d6379ca3cbd4fe697ed888e10bcbe14c09db3830
 --- /dev/null
 +++ b/apps/server/src/nagi/asks.test.ts
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,87 @@
 +import type { OrchestrationV2RuntimeRequest, OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
++import * as NodePath from "node:path";
++
 +import * as DateTime from "effect/DateTime";
 +import { expect, it } from "vite-plus/test";
 +
@@ -114,6 +152,15 @@ index 0000000000000000000000000000000000000000..a3cded3829d9433a7eb91ae6679f1c35
 +    questions: null,
 +    there: false,
 +  });
++});
++
++it("names a file of the project by its place in it, and nothing else", () => {
++  const folder = NodePath.resolve("garden");
++  const detail = (prompt: string) => tell(request(), approval({ prompt }), false, folder)?.detail;
++  expect(detail(NodePath.join(folder, "herbs.md"))).toBe("herbs.md");
++  for (const other of [NodePath.resolve("other/herbs.md"), "rm -rf .", `${folder}\nand more`]) {
++    expect(detail(other)).toBe(other);
++  }
 +});
 +
 +it("leaves to Build what can't be answered with a yes or no here", () => {
@@ -160,15 +207,16 @@ index 0000000000000000000000000000000000000000..a3cded3829d9433a7eb91ae6679f1c35
 +});
 diff --git a/apps/server/src/nagi/asks.ts b/apps/server/src/nagi/asks.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..1194a331d0817074a8baed6b3b89b5bafc8bf93c
+index 0000000000000000000000000000000000000000..1f5ef20cdd6a352cb0c5869ff75ded6e6d09991a
 --- /dev/null
 +++ b/apps/server/src/nagi/asks.ts
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,203 @@
 +/**
 + * What an agent waits for the person to answer, told so that Nagi can show it wherever the person
 + * is, and the answer. Nothing here answers by itself.
 + */
 +import * as NodeCrypto from "node:crypto";
++import * as NodePath from "node:path";
 +
 +import { CommandId, MessageId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import type {
@@ -208,6 +256,14 @@ index 0000000000000000000000000000000000000000..1194a331d0817074a8baed6b3b89b5ba
 +  readonly there: boolean;
 +}
 +
++/** A file of the project by its place in it. Everything else stays as it is, word for word. */
++function short(prompt: string | undefined, folder: string | null): string | undefined {
++  if (prompt === undefined || folder === null || prompt.includes("\n")) return prompt;
++  const inFolder = NodePath.relative(folder, prompt);
++  const outside = inFolder === "" || inFolder.startsWith("..") || NodePath.isAbsolute(inFolder);
++  return NodePath.isAbsolute(prompt) && !outside ? inFolder : prompt;
++}
++
 +const NAMES: Readonly<Record<string, string>> = {
 +  command: "Bash",
 +  "file-read": "Read",
@@ -218,6 +274,7 @@ index 0000000000000000000000000000000000000000..1194a331d0817074a8baed6b3b89b5ba
 +  request: OrchestrationV2RuntimeRequest,
 +  item: OrchestrationV2TurnItem | undefined,
 +  userOnly: boolean,
++  folder: string | null = null,
 +): Ask | null {
 +  // One that nobody can answer any more is no question.
 +  if (request.status !== "pending" || request.responseCapability.type === "not_resumable") {
@@ -249,7 +306,7 @@ index 0000000000000000000000000000000000000000..1194a331d0817074a8baed6b3b89b5ba
 +  const warnings = options?.flatMap((one) =>
 +    one.decision === "accept" && one.warning !== undefined ? [one.warning] : [],
 +  );
-+  const text = [prompt, reason, ...(warnings ?? [])].filter(Boolean).join("\n\n");
++  const text = [short(prompt, folder), reason, ...(warnings ?? [])].filter(Boolean).join("\n\n");
 +  return {
 +    ...base,
 +    name: NAMES[requestKind] ?? appName ?? "a tool",
@@ -276,12 +333,16 @@ index 0000000000000000000000000000000000000000..1194a331d0817074a8baed6b3b89b5ba
 +  }));
 +});
 +
-+export const asksOf = Effect.fn("nagi.asksOf")(function* (thread: OrchestrationV2ThreadShell) {
++export const asksOf = Effect.fn("nagi.asksOf")(function* (
++  thread: OrchestrationV2ThreadShell,
++  project: string | undefined,
++) {
 +  const { pendingRuntimeRequest: first } = thread;
 +  if (first === null) return [];
 +  const all = yield* pendingOf(thread.id);
 +  return all.flatMap(({ request, item }) => {
-+    const said = tell(request, item, first.userOnly === true && first.id === request.id);
++    const userOnly = first.userOnly === true && first.id === request.id;
++    const said = tell(request, item, userOnly, thread.worktreePath ?? project ?? null);
 +    return said === null ? [] : [said];
 +  });
 +});
@@ -548,7 +609,7 @@ index 0000000000000000000000000000000000000000..ef1c59e9010e7a038b6c90cd3db15b3c
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..8fefff1585d42f1969c68c017e3d8bcd59a8db96
+index 0000000000000000000000000000000000000000..bf4b5b984877dae111f1df18085b84575e7234ab
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
 @@ -0,0 +1,580 @@
@@ -725,7 +786,7 @@ index 0000000000000000000000000000000000000000..8fefff1585d42f1969c68c017e3d8bcd
 +        Effect.map(
 +          Effect.all([
 +            pageOf(thread, rootOf.get(thread.projectId)).pipe(Effect.orElseSucceed(() => null)),
-+            asksOf(thread).pipe(Effect.orElseSucceed(() => [])),
++            asksOf(thread, rootOf.get(thread.projectId)).pipe(Effect.orElseSucceed(() => [])),
 +          ]),
 +          ([page, asks]) => threadRow(thread, page, asks),
 +        ),
