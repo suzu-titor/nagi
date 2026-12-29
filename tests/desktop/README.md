@@ -65,6 +65,9 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `tasks.mjs`          | Scheduled builds: by hand, at their time, missed while closed, waiting for a yes and for the plan's limit              | simulated         |
 | `t3.mjs`             | Build, the service: conversations, permissions, tools, no secret for agents, nothing for websites, restart, no orphans | simulated         |
 | `t3-files.mjs`       | Build: what a turn did to the files, kept, undone, brought back, from a copy, without Git, and its page in a tab       | simulated         |
+| `t3-older.mjs`       | Build: conversations from before it, scheduled tasks, and the quiet start of its database                              | simulated         |
+| `t3-busy.mjs`        | Build on a busy PC: the agent waits for the copy of the files, and a turn without one says so                          | simulated         |
+| `handover-build.mjs` | A build from Browse in the service: its card, permission, Stop                                                         | simulated         |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                        | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged     | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                 | it is the subject |
