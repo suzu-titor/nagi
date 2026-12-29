@@ -86,14 +86,17 @@ part("journey", async ({ run, docs, ui, step }) => {
     await run.shot("saved to notebook");
   });
 
-  await step("Build from this prepares a draft and runs nothing", async () => {
+  await step("Build from this shows what goes along and runs nothing", async () => {
     const runs = run.agent("run").length;
     await ui.button("Build from this", ui.messages()).last().click();
-    await ui.box("Build").waitFor();
-    await ui.context().waitFor();
+    const sheet = ui.page().getByRole("dialog", { name: "Start a build" });
+    await sheet.locator(".ho-item").waitFor();
     assert.equal(run.agent("run").length, runs);
     assert.equal(run.workingCopies().length, 0);
-    await run.shot("build draft");
+    await run.shot("what goes along with a build");
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await ui.layout("Build").click();
+    await ui.box("Build").waitFor();
   });
 
   await step("the lead delegates two helpers that run at once", async () => {

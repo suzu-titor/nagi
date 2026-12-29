@@ -208,6 +208,10 @@ const realPanes: ShellPanes = {
   terminal: TerminalPane,
 };
 
+const HandoffSheet = lazy(async () => ({
+  default: (await import("./features/handoff/HandoffSheet")).HandoffSheet,
+}));
+
 /** `panes` replaces some of the real ones, for the browser-only preview of the interface. */
 export default function App(props: {
   panes?: Partial<ShellPanes>;
@@ -344,6 +348,7 @@ export default function App(props: {
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
           <ResearchDialogs />
+          <HandoffSheet />
         </Show>
       </Show>
       <Dialog

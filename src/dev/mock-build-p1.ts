@@ -330,6 +330,15 @@ export function buildP1Handlers(
       extraLooks.push({ workspaceId: created.id, branch: "main", logo: null, folded: false });
       return created;
     },
+    project_new: ({ name }) => {
+      const created: Workspace = {
+        ...{ id: id("project"), name, path: `C:\\Users\\you\\Nagi\\${name}`, trusted: true },
+        ...{ createdAt: now, lastOpenedAt: Date.now() },
+      };
+      projects.add(created);
+      extraLooks.push({ workspaceId: created.id, branch: "main", logo: null, folded: false });
+      return created;
+    },
     project_clone: (async ({
       url,
       parentPath,

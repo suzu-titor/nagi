@@ -31,8 +31,6 @@ export function Notebook(props: {
   /** Hides the notebook, where there is something behind it. */
   onClose?: () => void;
   onOpenUrl: (url: string) => void;
-  /** Goes to Build, where an unsent request is ready. */
-  onBuild: () => void;
 }) {
   const [error, setError] = createSignal<string | null>(null);
   let root!: HTMLElement;
@@ -223,7 +221,6 @@ export function Notebook(props: {
                 onFull={props.onFull}
                 onClose={props.onClose}
                 onOpenUrl={props.onOpenUrl}
-                onBuild={props.onBuild}
               />
             )}
           </Show>

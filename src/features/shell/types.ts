@@ -11,8 +11,6 @@ export interface NotebookPaneProps {
   /** Hides the notebook, where there is something behind it. */
   onClose?: () => void;
   onOpenUrl: (url: string) => void;
-  /** Continues in Build with what the notebook prepared. */
-  onBuild: () => void;
 }
 
 /** What the shell decides about a conversation. The app adds the rest. */
@@ -29,7 +27,7 @@ export interface ShellPanes {
   notebook: Component<NotebookPaneProps>;
   conversation: Component<ConversationPaneProps>;
   /** Research's home, a source or a comparison, where the page would be. */
-  research: Component<{ onBuild: () => void }>;
+  research: Component;
   /** Research's own part of the sidebar. */
   researchList: Component;
   changes: Component;

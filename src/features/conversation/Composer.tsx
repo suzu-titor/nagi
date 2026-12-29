@@ -145,7 +145,7 @@ function PlainComposer(props: ComposerProps) {
     return `${workspace()?.id} ${currentPlace()}`;
   };
   const building = () => draft().mode === "build";
-  const { blocked, stranger, ready, starting, go } = createMessage({
+  const { blocked, stranger, ready, starting, look, go } = createMessage({
     page,
     onTrust: () => props.onTrust(),
   });
@@ -200,7 +200,7 @@ function PlainComposer(props: ComposerProps) {
           }}
         />
       </Show>
-      <HandLine onDone={() => box.focus()} />
+      <HandLine onDone={() => box.focus()} onLook={() => void look()} />
       <PageLine
         page={page}
         open={open() !== null && open() === lineKey(page)}

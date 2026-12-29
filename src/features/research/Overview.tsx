@@ -51,7 +51,7 @@ export function progress(r: Pick<Research, "status" | "sources" | "unread" | "hi
 }
 
 /** The start of one research: the question, what to go on with, and what came of it so far. */
-export function Overview(props: { research: Research; onBuild: () => void }) {
+export function Overview(props: { research: Research }) {
   const r = () => props.research;
   const book = () => notebooks.find((b) => b.id === r().notebookId);
   // The notebook pane does this too, but it may be closed.
@@ -102,9 +102,7 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
     setLooking(true);
     await lookInto(r()).finally(() => setLooking(false));
   };
-  const build = () => {
-    if (turnIntoTask(meant())) props.onBuild();
-  };
+  const build = () => void attempt("Couldn't start a build", () => turnIntoTask(meant()));
 
   return (
     <section class="rs-scroll" aria-label="Overview">

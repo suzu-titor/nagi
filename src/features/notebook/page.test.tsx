@@ -34,7 +34,6 @@ function show(books: Book[], notes: Note[], open: { book?: string; note?: string
         full={true}
         onFull={() => {}}
         onOpenUrl={(url) => opened.push(url)}
-        onBuild={() => {}}
       />
       <MenuHost />
       <ToastHost />
