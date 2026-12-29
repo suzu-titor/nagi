@@ -40,6 +40,7 @@ import {
   summarizing,
 } from "./dialog-state";
 import { Finder } from "./Finder";
+import { NotebookSwitcher } from "./NotebookSwitcher";
 import { openResearch } from "./place";
 import {
   chooseAddress,
@@ -111,13 +112,15 @@ function FormDialog(props: {
   );
 }
 
-/** Title, question and cover. The cover is the one of its notebook and shows as it is chosen. */
-function ResearchDialog(props: { research?: Research }) {
-  const book = notebooks.find((b) => b.id === props.research?.notebookId);
+/** Title, question and cover. When `notebookId` is given, the research joins that notebook. */
+function ResearchDialog(props: { research?: Research; notebookId?: string }) {
+  const targetNotebookId = props.research?.notebookId ?? props.notebookId ?? null;
+  const book = notebooks.find((b) => b.id === targetNotebookId);
   const before = book && lookOf(book);
   const [title, setTitle] = createSignal(props.research?.title ?? "");
   /** A question that was begun on the home goes along, with what was chosen for it. */
-  const begun = () => !props.research && !current() && question.text.trim() !== "";
+  const begun = () =>
+    !props.research && !props.notebookId && !current() && question.text.trim() !== "";
   const [asks, setAsks] = createSignal(
     props.research?.question ?? (begun() ? question.text.trim().slice(0, 2000) : ""),
   );
@@ -133,15 +136,16 @@ function ResearchDialog(props: { research?: Research }) {
     const made = await call("research_create", {
       ...{ workspaceId, title: name, question: asks().trim() },
       ...{ color, symbol, texture },
+      ...(props.notebookId ? { notebookId: props.notebookId } : {}),
     });
-    if (picture && made.notebookId) {
+    if (!props.notebookId && picture && made.notebookId) {
       // The research is there now, so its picture alone must not make this fail.
       await attempt("The picture could not be saved.", () =>
         call("notebook_set_picture", { workspaceId, id: made.notebookId ?? "", data: picture }),
       );
     }
-    const takes = !current() && chosenSources().length > 0;
-    if (!current()) {
+    const takes = !current() && !props.notebookId && chosenSources().length > 0;
+    if (!current() && !props.notebookId) {
       await addChosen(made);
       clearQuestion();
     }
@@ -150,7 +154,11 @@ function ResearchDialog(props: { research?: Research }) {
     await openResearch(made.id);
     // A question with nothing collected yet is Nagi's to look up.
     if (made.question && !takes) {
-      const chose = look.color !== first.color || look.symbol !== first.symbol || !!picture;
+      const chose =
+        Boolean(props.notebookId) ||
+        look.color !== first.color ||
+        look.symbol !== first.symbol ||
+        !!picture;
       void lookInto(made, chose);
     }
   };
@@ -217,13 +225,15 @@ function ResearchDialog(props: { research?: Research }) {
             yourself.
           </p>
         </Show>
-        <Show
-          when={!props.research || book}
-          fallback={
-            <p class="rs-hint">Its notebook was deleted. Open the research for a new one.</p>
-          }
-        >
-          <CoverFields look={look} set={setLook} />
+        <Show when={!props.notebookId}>
+          <Show
+            when={!props.research || book}
+            fallback={
+              <p class="rs-hint">Its notebook was deleted. Open the research for a new one.</p>
+            }
+          >
+            <CoverFields look={look} set={setLook} />
+          </Show>
         </Show>
       </div>
     </FormDialog>
@@ -734,7 +744,15 @@ export function Dialogs() {
   return (
     <>
       <Show when={editing()} keyed>
-        {(what) => <ResearchDialog research={what === "new" ? undefined : { ...what }} />}
+        {(what) =>
+          what === "new" ? (
+            <ResearchDialog />
+          ) : "notebookId" in what && !("id" in what) ? (
+            <ResearchDialog notebookId={what.notebookId} />
+          ) : (
+            <ResearchDialog research={{ ...what }} />
+          )
+        }
       </Show>
       <Show when={editingSource()} keyed>
         {(source) => <SourceDialog source={{ ...source }} />}
@@ -746,6 +764,7 @@ export function Dialogs() {
         {(list) => <SummaryDialog sources={list.map((s) => ({ ...s }))} />}
       </Show>
       <Finder />
+      <NotebookSwitcher />
       <Show when={adding()}>{(from) => <AddDialog from={from()} />}</Show>
     </>
   );

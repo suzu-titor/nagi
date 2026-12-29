@@ -122,7 +122,7 @@ type InResearch = Within & { researchId: string };
 
 export interface ResearchCommands {
   research_list: [Within, Research[]];
-  /** Makes its notebook too. */
+  /** Makes its notebook too, or links into `notebookId` when given. */
   research_create: [
     Within & {
       title: string;
@@ -130,6 +130,7 @@ export interface ResearchCommands {
       color: CoverColor;
       symbol: CoverSymbol;
       texture: CoverTexture;
+      notebookId?: string | null;
     },
     Research,
   ];

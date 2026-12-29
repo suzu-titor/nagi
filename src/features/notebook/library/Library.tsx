@@ -14,7 +14,7 @@ import {
   tell,
   updateNotebook,
 } from "../pages";
-import { DeleteBook } from "./BookDialogs";
+import { DeleteBook, setTransferringBook, transferringBook } from "./BookDialogs";
 import { MapView } from "./map/MapView";
 import { NotebookDialog } from "./NotebookDialog";
 import { Results } from "./Results";
@@ -22,6 +22,7 @@ import { Shelf } from "./Shelf";
 import { createSearch } from "./search";
 import { TagPages } from "./TagPages";
 import { TagRow } from "./TagRow";
+import { TransferDialog } from "./TransferDialog";
 import "./tags.css";
 
 type View = "covers" | "list" | "map";
@@ -290,6 +291,15 @@ export function Library(props: {
             books={notebooks}
             onClose={() => setEditing(null)}
             onSave={save}
+          />
+        )}
+      </Show>
+      <Show when={transferringBook()} keyed>
+        {(req) => (
+          <TransferDialog
+            book={req.book}
+            initialMode={req.mode}
+            onClose={() => setTransferringBook(null)}
           />
         )}
       </Show>

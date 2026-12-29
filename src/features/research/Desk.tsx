@@ -49,10 +49,10 @@ function OpenBook(props: { research: Research }) {
             when={last()}
             fallback={
               <>
-                <h3>{r().sources ? "Not read yet" : "Still blank"}</h3>
+                <h3>{r().sources ? "Collected sources" : "Still blank"}</h3>
                 <p class="rs-hint">
                   {r().sources
-                    ? "Everything you collected is waiting."
+                    ? "Open it to view the collected sources."
                     : "Open it and collect the first source."}
                 </p>
               </>

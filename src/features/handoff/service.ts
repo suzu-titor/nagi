@@ -9,7 +9,7 @@ import type { ContextAttachment } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { exactText } from "../conversation/exact";
 import { isUpload } from "../conversation/uploads";
-import { listThreads, startThread } from "../t3";
+import { listThreads, newBuild, startThread } from "../t3";
 import type { Request } from "./build";
 import { addHandoff, handoffs, update } from "./state";
 
@@ -28,7 +28,7 @@ const AGENTS: Record<Request["who"]["provider"], string | null> = {
 };
 const agentOf = (who: Request["who"]): T3Model | undefined => {
   const provider = AGENTS[who.provider];
-  return provider && who.model ? { provider, model: who.model } : undefined;
+  return provider ? { provider, model: who.model } : undefined;
 };
 
 const fileName = (title: string, taken: Set<string>): string => {
@@ -135,7 +135,7 @@ export function stateFrom(
 export function followService(): void {
   const worked = new Set<string>();
   createEffect(() => {
-    const threads = listThreads();
+    const threads = newBuild() ? listThreads() : [];
     if (!threads.length) return;
     untrack(() => {
       for (const h of handoffs) {

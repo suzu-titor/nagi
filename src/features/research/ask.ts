@@ -11,12 +11,13 @@ import {
   prepareCaptures,
   setNotice,
 } from "../conversation";
+import { lastFor } from "../handoff/state";
 import { startSummary } from "../notebook/asks";
 import { createPage, openPage } from "../notebook/pages";
 import { showPanel } from "../shell/view";
 import { listed, many, quoted } from "./collect";
 import { attempt, current, highlights, sourceOf, textOf } from "./state";
-import { addressOf, briefOf, citing, quoting } from "./task";
+import { addressOf, type BriefReport, briefOf, citing, loadSourceTexts, quoting } from "./task";
 
 export const COMPARE =
   "Compare these sources: where they agree, where they differ, and what only one of them says";
@@ -152,11 +153,26 @@ export const quotes = (list: Highlight[]): { body: string; sources: PageSource[]
     }),
   );
 
-/** Something to build from it: the question, what was marked, and the sources. */
-export async function turnIntoTask(chosen: ResearchSource[]): Promise<void> {
+/** Something to build from it: the question, written report, highlights, and cited source text. */
+export async function turnIntoTask(
+  chosen: ResearchSource[],
+  report?: BriefReport | null,
+): Promise<void> {
   const research = current();
   if (!research) return;
-  const brief = briefOf(research, chosen, highlights);
+  let resolvedReport: BriefReport | null | undefined = report;
+  if (!resolvedReport) {
+    const done = lastFor(research.id);
+    if (done?.detail.noteId) {
+      const { reportOf } = await import("../handoff/inquiry");
+      const att = await reportOf(done).catch(() => null);
+      if (att?.kind === "note") {
+        resolvedReport = { title: att.title, body: att.content, sources: att.sources };
+      }
+    }
+  }
+  const texts = await loadSourceTexts(research.workspaceId, chosen);
+  const brief = briefOf(research, chosen, highlights, { report: resolvedReport, texts });
   const { buildFrom } = await import("../handoff/start");
   buildFrom([brief], research.threadId);
 }

@@ -208,9 +208,10 @@ export function researchHandlers(workspaces: string[], books: Handlers): Handler
         .filter((r) => r.workspaceId === workspaceId)
         .sort((a, b) => b.openedAt - a.openedAt)
         .map(shown),
-    research_create: ({ workspaceId, title, question, ...cover }) => {
+    research_create: ({ workspaceId, title, question, notebookId, ...cover }) => {
       const made = make(workspaceId, title, question);
-      made.notebookId = books.notebook_create?.({ workspaceId, title, ...cover }).id ?? null;
+      made.notebookId =
+        notebookId ?? books.notebook_create?.({ workspaceId, title, ...cover }).id ?? null;
       return shown(made);
     },
     research_update: ({ id, workspaceId, ...patch }) => {

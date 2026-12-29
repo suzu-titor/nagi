@@ -28,7 +28,10 @@ export async function attachT3(): Promise<() => void> {
     on("t3:view", (view) => setViewReady(view.ready)),
   ]);
   void call("t3_status").then(setStatus, () => {});
-  void call("t3_threads").then(setThreads, () => {});
+  void call("t3_threads").then(
+    (all) => setThreads(all ?? []),
+    () => {},
+  );
   return () => {
     for (const end of ends) end();
   };

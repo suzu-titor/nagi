@@ -392,6 +392,7 @@ mod tests {
         let look = Look {
             dark: true,
             tokens: [("accent".into(), "\"; alert(1); //</script>".into())].into(),
+            modes: Vec::new(),
         };
         let script = first_look(&look);
         assert!(script.contains(r#"\"; alert(1)"#), "{script}");
