@@ -433,7 +433,7 @@ export function Bag(props: { onReload?: () => void }) {
             </strong>
             <Show when={written()}>{(line) => <span class="bag-excerpt">{line()}</span>}</Show>
             <small class="bag-counts">
-              {bookCounts(b())} · {ago(b().updatedAt)}
+              {bookCounts(b())}, {ago(b().updatedAt)}
             </small>
           </span>
         </button>
