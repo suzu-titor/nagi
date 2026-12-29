@@ -10,6 +10,7 @@ const MOST_SEARCHES = 4;
 const LONGEST_SEARCH = 160;
 /** Pages of one site, so that no single one carries the whole research. */
 const PER_SITE = 2;
+const LONGEST_TITLE = 160;
 
 /** The page the person's words were about, as Nagi kept it. */
 export interface PageAbout {
@@ -26,7 +27,8 @@ export function pageIn(items: readonly ContextAttachment[]): PageAbout | null {
   const page = items.find(isSource);
   if (!page) return null;
   return {
-    title: oneLine(page.source.title || page.title) || "Untitled page",
+    // A page writes its own title, so only a title's worth of it is let into Nagi's words.
+    title: oneLine(page.source.title || page.title).slice(0, LONGEST_TITLE) || "Untitled page",
     url: oneLine(page.source.url),
     ...(page.label ? { label: page.label } : {}),
   };
