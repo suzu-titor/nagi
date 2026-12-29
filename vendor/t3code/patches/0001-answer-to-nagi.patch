@@ -209,10 +209,10 @@ index 0000000000000000000000000000000000000000..7cce0393c83fa8d53d6f99e3c5539470
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..8c3831d31a195b532a8f4abdb08d864ecf2b421e
+index 0000000000000000000000000000000000000000..adc47c13fafb65882c03ce941eb0ee64d1f5e583
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,472 @@
+@@ -0,0 +1,492 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -230,6 +230,7 @@ index 0000000000000000000000000000000000000000..8c3831d31a195b532a8f4abdb08d864e
 +} from "@t3tools/contracts/orchestrationV2";
 +import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 +import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
++import type { ServerProvider } from "@t3tools/contracts/server";
 +import * as DateTime from "effect/DateTime";
 +import * as Effect from "effect/Effect";
 +import * as FileSystem from "effect/FileSystem";
@@ -258,6 +259,8 @@ index 0000000000000000000000000000000000000000..8c3831d31a195b532a8f4abdb08d864e
 +/** How long a request for changes waits before it answers that there are none. */
 +const HOLD_MS = 25_000;
 +const LOOK_EVERY = "400 millis";
++/** How long a launch waits to learn which agents are here. */
++const PROBE_MS = 30_000;
 +
 +const digestOf = (value: string) =>
 +  NodeCrypto.createHash("sha256").update(value).digest("base64url").slice(0, 22);
@@ -437,6 +440,16 @@ index 0000000000000000000000000000000000000000..8c3831d31a195b532a8f4abdb08d864e
 +  place: Schema.NullOr(Schema.Literals(["project", "worktree"])),
 +});
 +
++const isUsable = (provider: ServerProvider) =>
++  provider.enabled &&
++  provider.installed &&
++  provider.auth.status !== "unauthenticated" &&
++  provider.models.length > 0;
++
++/** Its state is a placeholder until the first look, which says so in these words. */
++const isUnchecked = (provider: ServerProvider) =>
++  provider.message?.includes("has not been checked in this session") ?? false;
++
 +/**
 + * The agent the caller asks for, with its default model if none is named. When it is not there or
 + * not signed in, or none was asked for: the project's own, then the first one that is ready.
@@ -446,14 +459,21 @@ index 0000000000000000000000000000000000000000..8c3831d31a195b532a8f4abdb08d864e
 +  projectId: ProjectId,
 +) {
 +  const registry = yield* ProviderRegistry.ProviderRegistry;
-+  const usable = (yield* registry.getProviders)
-+    .filter(
-+      (provider) =>
-+        provider.enabled &&
-+        provider.installed &&
-+        provider.auth.status !== "unauthenticated" &&
-+        provider.models.length > 0,
-+    )
++  const until = Date.now() + PROBE_MS;
++  const wanted = (provider: ServerProvider) =>
++    asked === null || provider.instanceId === asked.provider || provider.driver === asked.provider;
++  let providers = yield* registry.getProviders;
++  // Right after the first start nobody knows yet which agents are here.
++  while (
++    Date.now() < until &&
++    !providers.some((provider) => wanted(provider) && isUsable(provider)) &&
++    (providers.length === 0 || providers.some((provider) => provider.enabled && isUnchecked(provider)))
++  ) {
++    yield* Effect.sleep(LOOK_EVERY);
++    providers = yield* registry.getProviders;
++  }
++  const usable = providers
++    .filter(isUsable)
 +    .toSorted((left, right) => Number(right.status === "ready") - Number(left.status === "ready"));
 +  const usual = (provider: (typeof usable)[number]): ModelSelection => ({
 +    instanceId: provider.instanceId,

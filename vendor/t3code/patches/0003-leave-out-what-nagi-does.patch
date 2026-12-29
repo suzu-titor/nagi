@@ -104,6 +104,49 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
      </div>
    );
  }
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index 176267c239a9329c67f58084a113a23511113a96..c4dcb8e8916eb775c0fc8b5a5e991b0f073b634a 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -660,7 +660,7 @@ function OpenCommandPaletteDialog(props: {
+   const activeThreadHasSubagents = useThreadHasSubagents(
+     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+   );
+-  const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
++  const { changeThemeItem, changeAppearanceItem } = useCommandPaletteThemeItems();
+   const portForwardItem = useCommandPalettePortForwardItem({
+     activeThread: activeThread ?? null,
+     query: deferredQuery,
+@@ -1669,18 +1669,6 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
+-  if (triageEnvironmentId !== null && canTriage) {
+-    actionItems.push({
+-      kind: "action",
+-      value: "action:triage",
+-      searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
+-      title: gt`Triage an issue`,
+-      description: gt`An agent investigates a T3 Code problem and helps file an issue`,
+-      icon: <BugIcon className={ITEM_ICON_CLASS} />,
+-      run: () => startTriage(triageEnvironmentId),
+-    });
+-  }
+-
+   const desktopBridge = window.desktopBridge;
+   if (desktopBridge?.chooseCustomFrontend && desktopBridge.restoreBundledFrontend) {
+     const { chooseCustomFrontend, restoreBundledFrontend } = desktopBridge;
+@@ -2024,10 +2012,7 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
+-  actionItems.push(changeThemeItem);
+-  actionItems.push(changeAppearanceItem);
+ 
+-  actionItems.push(themeEditorItem);
+ 
+   actionItems.push({
+     kind: "action",
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
 index 51e109708f545aa6c362b861cf95a3241b1f0706..48fbaa26f052768f96e17a8069d0ac90f1dac1b6 100644
 --- a/apps/web/src/components/Sidebar.tsx
@@ -125,6 +168,92 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..48fbaa26f052768f96e17a8069d0ac90
        <SidebarContent
          ref={sidebarContentRef}
          className={cn(
+diff --git a/apps/web/src/components/preview/openDiscoveredPort.ts b/apps/web/src/components/preview/openDiscoveredPort.ts
+index 2928601fd5c47a75e7da9cdd26c9fb89b8b075a4..5bc70abe669ab2db6d19026ebe769d4f1c040dad 100644
+--- a/apps/web/src/components/preview/openDiscoveredPort.ts
++++ b/apps/web/src/components/preview/openDiscoveredPort.ts
+@@ -1,34 +1,16 @@
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
+-import {
+-  mapAtomCommandResult,
+-  type AtomCommandResult,
+-} from "@t3tools/client-runtime/state/runtime";
++import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
++import * as AsyncResult from "effect/reactivity/AsyncResult";
+ 
+-import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
+ import type { BrowserSettingsReadError, OpenPreviewMutation } from "~/browser/openFileInPreview";
+-import { recordVisitForThread } from "~/browserHistoryStore";
+-import { startPanelOpen, useRightPanelStore } from "~/rightPanelStore";
+-import { openPreviewSession } from "./openPreviewSession";
+-import { previewRuntimeFor } from "~/browser/previewRuntime";
+ 
+ export async function openDiscoveredPort<E>(input: {
+   readonly threadRef: ScopedThreadRef;
+   readonly port: DiscoveredLocalServer;
+   readonly openPreview: OpenPreviewMutation<E>;
+ }): Promise<AtomCommandResult<void, E | BrowserSettingsReadError>> {
+-  const openPanel = startPanelOpen();
+-  const resolvedUrl =
+-    previewRuntimeFor(input.threadRef.environmentId) === "server"
+-      ? input.port.url
+-      : resolveDiscoveredServerUrl(input.threadRef.environmentId, input.port.url);
+-  const result = await openPreviewSession({
+-    openPreview: input.openPreview,
+-    threadRef: input.threadRef,
+-    url: resolvedUrl,
+-  });
+-  return mapAtomCommandResult(result, (snapshot) => {
+-    recordVisitForThread(input.threadRef, input.port.url);
+-    openPanel(() => useRightPanelStore.getState().openBrowser(input.threadRef, snapshot.tabId));
+-  });
++  // Nagi is a browser: what was built opens in a tab, with nothing to fetch first.
++  window.open(input.port.url);
++  return AsyncResult.success(undefined);
+ }
+diff --git a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx b/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
+index 76633d97bb6f7fbbfc4398c6c193379fc6c1d1c3..87d62faf88ecb3b468f402b030e4660af08d8405 100644
+--- a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
++++ b/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
+@@ -157,24 +157,6 @@ export function AppearanceSettingsPanel() {
+ 
+   return (
+     <SettingsPageContainer>
+-      <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
+-        <div id={searchableSetting("theme").id}>
+-          <ThemeLibrary
+-            appearanceMode={appearanceMode}
+-            customThemes={customThemes}
+-            initialAppearance={resolvedTheme}
+-            refreshTheme={refreshTheme}
+-            isImportOpen={isImportThemeOpen}
+-            setAppearanceMode={setAppearanceMode}
+-            setTheme={setTheme}
+-            setThemeHalf={setThemeHalf}
+-            theme={theme}
+-            themeHalves={themeHalves}
+-            onImportOpenChange={setIsImportThemeOpen}
+-          />
+-        </div>
+-      </SettingsSection>
+-
+       <SettingsSection id="appearance-interface" title={gt`Interface`}>
+         <SettingsRow
+           {...searchableSetting("setting-appearance-contrast")}
+diff --git a/apps/web/src/components/settings/IntegrationsSettings.tsx b/apps/web/src/components/settings/IntegrationsSettings.tsx
+index 7e15b6b26d6752e28fe35a2cff61fdd789057c0b..bb712cee19779aafa3e50f87e2c3cb42dcbfc949 100644
+--- a/apps/web/src/components/settings/IntegrationsSettings.tsx
++++ b/apps/web/src/components/settings/IntegrationsSettings.tsx
+@@ -696,7 +696,7 @@ function BrowserRecordingFrameRateSetting({ disabled }: { readonly disabled: boo
+ }
+ 
+ const LINK_TARGET_LABELS: Readonly<Record<BrowserLinkTarget, string>> = {
+-  system: msg("Your default browser"),
++  system: msg("A tab in Nagi"),
+   app: "T3 Code",
+ };
+ 
 diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
 index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..88c163047f4e825b413c2a1cd0585502e1797de8 100644
 --- a/apps/web/src/components/settings/SettingsPanels.tsx
@@ -247,6 +376,29 @@ index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..88c163047f4e825b413c2a1cd0585502
 -  );
 +  return <AboutBuild />;
  }
+diff --git a/apps/web/src/components/settings/settingsLayout.tsx b/apps/web/src/components/settings/settingsLayout.tsx
+index dab39e4939485f9b1732efaa73dd2b595ed93870..978a787a53f970dfd5d258a8a50049969328e530 100644
+--- a/apps/web/src/components/settings/settingsLayout.tsx
++++ b/apps/web/src/components/settings/settingsLayout.tsx
+@@ -1,4 +1,5 @@
+ import { SettingsGroup } from "./SettingsGroup";
++import { isLeftOut } from "../../nagi/elsewhere";
+ import { textDirection } from "../../textDirection";
+ import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+ import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+@@ -328,7 +329,11 @@ function projectOverrides(
+   });
+ }
+ 
+-export function SettingsRow({
++export function SettingsRow(props: ComponentPropsWithoutRef<typeof ShownSettingsRow>) {
++  return isLeftOut(props.id) ? null : <ShownSettingsRow {...props} />;
++}
++
++function ShownSettingsRow({
+   title,
+   description,
+   status,
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
 index a00f440cc9a659b4c2a72018a9041e0d98541dce..51ee077987fb574b79b131bcff256e047d1a2422 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
@@ -407,6 +559,35 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..e0b2a83d87e299658de26a2649d8f7e0
      </SidebarFooter>
    );
  });
+diff --git a/apps/web/src/i18n/runtime.ts b/apps/web/src/i18n/runtime.ts
+index 533c493d90349873ac6dd4ce46d5658444d450e8..4e765fe73771901f1d73af4bed66b54d0feafcc4 100644
+--- a/apps/web/src/i18n/runtime.ts
++++ b/apps/web/src/i18n/runtime.ts
+@@ -1,7 +1,7 @@
+ import { onLocaleChange, setLocale } from "gt-react";
+ 
+-import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
+-import { DEFAULT_LOCALE, resolveWebLocaleSelection } from "./locales";
++import { subscribeClientSettings } from "../hooks/useSettings";
++import { DEFAULT_LOCALE, type resolveWebLocaleSelection } from "./locales";
+ 
+ const listeners = new Set<() => void>();
+ let formattingLocale: string | undefined;
+@@ -33,12 +33,8 @@ function applyFormatting(next: string | undefined) {
+ }
+ 
+ function applyLanguageSetting(): void {
+-  // Not desktopBridge.getSystemLocale(): that is the regional/time locale, not the UI language.
+-  const selection = resolveWebLocaleSelection(
+-    getClientSettings().language,
+-    navigator.languages,
+-    window.desktopBridge?.getPreferredSystemLanguages(),
+-  );
++  // Nagi speaks English everywhere. Dates and numbers follow the PC.
++  const selection = { catalogLocale: DEFAULT_LOCALE, formattingLocale: undefined };
+   if (
+     requested?.catalogLocale === selection.catalogLocale &&
+     requested.formattingLocale === selection.formattingLocale
 diff --git a/apps/web/src/nagi/AboutBuild.tsx b/apps/web/src/nagi/AboutBuild.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..587c706167a0f05815033109a05c645198e4d44e
@@ -478,10 +659,10 @@ index 0000000000000000000000000000000000000000..a2dbf2098e139e6d236fe195c24fa570
 +}
 diff --git a/apps/web/src/nagi/elsewhere.ts b/apps/web/src/nagi/elsewhere.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..3ab6b774d2e6148d2fd62b65c1e33c3e5a5f0f02
+index 0000000000000000000000000000000000000000..3b887a9434499413c525eb3125d443b1d7c86d01
 --- /dev/null
 +++ b/apps/web/src/nagi/elsewhere.ts
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,50 @@
 +import type { SettingsPath } from "../components/settings/settingsSearch";
 +
 +/**
@@ -506,7 +687,29 @@ index 0000000000000000000000000000000000000000..3ab6b774d2e6148d2fd62b65c1e33c3e
 +  "mobile-app",
 +  "welcome-page",
 +  "privacy-policy",
++  "agent-feedback",
++  // Nagi has one look, one language and one place for notices.
++  "color-scheme",
++  "theme",
++  "language",
++  "thread-notifications",
++  "environment-identification",
++  // Belongs to the other sidebar, the one without projects.
++  "working-shelf",
++  "project-grouping",
++  // Only a desktop app of its own could do these.
++  "browser-default-viewport",
++  "browser-default-zoom",
++  "browser-default-appearance",
++  "browser-recording-frame-rate",
++  "browser-recording-key-presses",
++  "browser-recording-mouse-presses",
++  "thread-popout-windows",
++  "keep-running-in-tray",
++  "quit-confirmation",
 +]);
++
++export const isLeftOut = (id: string | undefined): boolean => id !== undefined && SETTINGS.has(id);
 +
 +export const isElsewhere = (path: SettingsPath, id?: string): boolean =>
 +  PAGES.has(path) || (id !== undefined && SETTINGS.has(id));
@@ -524,7 +727,7 @@ index ba416ab79af48d99df9d43ead32acf3d2030ff5d..943f598bb39b2da51e16b00241320c73
          >
            {appHosts}
 diff --git a/packages/contracts/src/settings.ts b/packages/contracts/src/settings.ts
-index b71087de55dc21e5129a6f182d199d71254d5f77..2624754bb1f7210078112933cdc58a13d536a047 100644
+index b71087de55dc21e5129a6f182d199d71254d5f77..d99383afc11d2e57c506069e513fc17572b9cf98 100644
 --- a/packages/contracts/src/settings.ts
 +++ b/packages/contracts/src/settings.ts
 @@ -607,7 +607,7 @@ export const ClientSettingsSchema = Schema.Struct({
@@ -536,3 +739,26 @@ index b71087de55dc21e5129a6f182d199d71254d5f77..2624754bb1f7210078112933cdc58a13
    boringSidebarMultilineRows: Schema.Boolean.pipe(
      Schema.withDecodingDefault(Effect.succeed(false)),
    ),
+@@ -1565,7 +1565,7 @@ export const ServerSettings = Schema.Struct({
+   ),
+   agentFeedback: Schema.Struct({
+     mode: AgentFeedbackMode.pipe(
+-      Schema.withDecodingDefaultKey(Effect.succeed("on-request" as const)),
++      Schema.withDecodingDefaultKey(Effect.succeed("off" as const)),
+     ),
+   }).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+   /** This host's telemetry choice. Set it through `server.setTelemetryTier`, which checks locks. */
+diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
+index 00b5ebb9ddbe1eeff23575ff79e0c99104efa2bd..5bb7ddf35e0d699fb45e9ab67b24fdb7334c28d1 100644
+--- a/packages/shared/src/keybindings.ts
++++ b/packages/shared/src/keybindings.ts
+@@ -96,9 +96,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+   { key: "mod+p", command: "filePicker.toggle", when: "!terminalFocus" },
+   { key: "mod+shift+f", command: "projectSearch.toggle", when: "!terminalFocus" },
+   { key: "mod+u", command: "usage.open", when: "!terminalFocus" },
+-  { key: "mod+alt+a", command: "theme.select", when: "!terminalFocus" },
+   { key: "mod+alt+shift+a", command: "appearance.cycle", when: "!terminalFocus" },
+-  { key: "mod+alt+shift+t", command: "themeEditor.toggle" },
+   { key: "mod+s", command: "composer.stash", when: "!terminalFocus" },
+   {
+     key: "escape",
