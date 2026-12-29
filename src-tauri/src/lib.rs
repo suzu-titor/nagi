@@ -96,8 +96,13 @@ impl Closing {
     fn stay(&self) {
         self.lock().1 = false;
     }
-    fn still(&self, attempt: u32) -> bool {
-        *self.lock() == (attempt, true)
+    fn finish(&self, attempt: u32) -> bool {
+        let mut now = self.lock();
+        if *now != (attempt, true) {
+            return false;
+        }
+        now.1 = false;
+        true
     }
 }
 
@@ -137,6 +142,12 @@ fn app_appearance(app: AppHandle, window: Window, dark: bool, bar: u32, ink: u32
 
 /// The last things to write down and tidy, however Nagi closes.
 fn leave(app: &AppHandle) {
+    #[cfg(feature = "cef")]
+    crate::cef::closing();
+    #[cfg(feature = "cef")]
+    for window in app.windows().values() {
+        let _ = window.hide();
+    }
     apps::note_windows(app);
     browser::save_open(app);
     shield::tally::write_now(app);
@@ -160,6 +171,8 @@ fn shut(app: &AppHandle) {
 /// Called by the interface once everything is saved.
 #[tauri::command(async)]
 fn app_quit(app: AppHandle) {
+    // Disarm the watchdog before saving. Chromium may still be draining when it fires.
+    app.state::<Closing>().stay();
     leave(&app);
     app.exit(0);
 }
@@ -629,7 +642,7 @@ pub fn run() {
                 let app = app_handle.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(CLOSE_LIMIT);
-                    if app.state::<Closing>().still(attempt) {
+                    if app.state::<Closing>().finish(attempt) {
                         leave(&app);
                         app.exit(0);
                     }
@@ -678,12 +691,12 @@ mod tests {
     fn closing_can_be_called_off_and_asked_for_again() {
         let closing = Closing::default();
         let first = closing.begin().unwrap();
-        assert!(closing.still(first));
         assert_eq!(closing.begin(), None, "one at a time");
         closing.stay();
         closing.stay();
-        assert!(!closing.still(first), "its time limit no longer counts");
+        assert!(!closing.finish(first), "its time limit no longer counts");
         let second = closing.begin().unwrap();
-        assert!(closing.still(second) && second != first);
+        assert!(closing.finish(second) && second != first);
+        assert!(!closing.finish(second));
     }
 }

@@ -16,7 +16,7 @@ pub(crate) mod ui;
 pub(crate) mod view;
 
 pub(crate) use crate::{browser::sound, shield::webview as mist};
-pub(crate) use once::follow_me;
+pub(crate) use once::{closing, follow_me};
 
 use crate::{prefs::Prefs, users::Users};
 use rusqlite::{Connection, OpenFlags};
@@ -189,11 +189,22 @@ pub unsafe extern "C" fn RunWinMain(
     };
     let helper = std::env::args().any(|a| a.starts_with("--type="));
     if !helper {
-        once::end_at_once_on_exit();
         once::wait_for_the_last();
     }
-    if !helper && std::env::var_os("NAGI_DATA_DIR").is_none() && once::told_the_other() {
-        return 0;
+    let _profile = if helper {
+        None
+    } else {
+        match once::acquire(&root()) {
+            Ok(Some(file)) => Some(file),
+            Ok(None) => return 0,
+            Err(error) => {
+                eprintln!("Could not open the Chromium profile: {error}");
+                return 1;
+            }
+        }
+    };
+    if !helper {
+        once::end_at_once_on_exit();
     }
     with_windows_bootstrap(sandbox, || {
         if helper {

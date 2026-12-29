@@ -1,6 +1,14 @@
 //! A second start tells the Nagi that is open and ends. The plugin for this only comes to it
 //! once Chromium runs, and a second Chromium cannot open the same folder.
 use super::IDENTIFIER;
+use std::{
+    fs::File,
+    io,
+    os::windows::fs::OpenOptionsExt,
+    path::Path,
+    time::{Duration, Instant},
+};
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::{
     Foundation::{CloseHandle, HWND, LPARAM, WPARAM},
@@ -23,8 +31,8 @@ const ARGUMENTS: usize = 1543;
 const WAIT_MS: u32 = 10_000;
 static AGAIN: AtomicBool = AtomicBool::new(false);
 const BEFORE: &str = "NAGI_COMES_AFTER";
-/// Longer than Chromium ever takes to end.
-const END_MS: u32 = 30_000;
+/// Bound the wait even if the first process is hung.
+const END_MS: u32 = 120_000;
 
 /// Another Nagi is started when this one is through with Chromium.
 pub(crate) fn follow_me() {
@@ -82,7 +90,7 @@ fn window() -> Option<HWND> {
 }
 
 /// Hands this start over to the Nagi that is open. False when there is none.
-pub(super) fn told_the_other() -> bool {
+fn told_the_other() -> bool {
     let mutex = HSTRING::from(format!("{IDENTIFIER}-sim"));
     let Ok(open) = (unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &mutex) }) else {
         return false;
@@ -118,4 +126,44 @@ pub(super) fn told_the_other() -> bool {
         );
     }
     true
+}
+
+/// Windows releases these handles even when the task is ended. Keep ownership through
+/// CefShutdown, long after the single-instance plugin has destroyed its message window.
+fn exclusive(root: &Path, name: &str) -> io::Result<File> {
+    File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(root.join(name))
+}
+
+pub(crate) fn closing() {
+    static DRAINING: std::sync::OnceLock<File> = std::sync::OnceLock::new();
+    if let Ok(file) = exclusive(&super::root(), "chromium.closing") {
+        let _ = DRAINING.set(file);
+    }
+}
+
+/// A launch during teardown must not send its links to a disappearing window.
+pub(super) fn acquire(root: &Path) -> io::Result<Option<File>> {
+    std::fs::create_dir_all(root)?;
+    let start = Instant::now();
+    loop {
+        match exclusive(root, "chromium.lock") {
+            Ok(file) => return Ok(Some(file)),
+            Err(error)
+                if error.raw_os_error() == Some(32)
+                    && start.elapsed() < Duration::from_millis(END_MS.into()) => {}
+            Err(error) => return Err(error),
+        }
+        if std::env::var_os("NAGI_DATA_DIR").is_none()
+            && exclusive(root, "chromium.closing").is_ok()
+            && told_the_other()
+        {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
 }
