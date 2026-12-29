@@ -60,6 +60,8 @@ sentence that stands for the rest.
 - Google Calendar connects again. Nagi waits for Google's page to open and no longer says that the tab is gone.
 - A conversation that started a research or a build is still there after you close Nagi.
 - Password managers see the page in front of you, so 1Password can fill it. Their window opens at once the second time.
+- 1Password, Bitwarden and Proton Pass also work in the pages that open with Nagi. They were started twice and lost the pages in between.
+- Nagi no longer freezes for good when a page moves on in the very moment it is being read.
 - An update of Nagi's data happens whole or not at all, also when the PC goes off in the middle.
 
 ## 0.9.0, 28 December 2026
