@@ -305,10 +305,10 @@ index 0000000000000000000000000000000000000000..966d12cf3f0150d2dd330e13055aefd0
 +  );
 diff --git a/apps/server/src/nagi/carry.test.ts b/apps/server/src/nagi/carry.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..877182cd58fe8a08a6abc10fdb7349a2e692465d
+index 0000000000000000000000000000000000000000..69f8e999c7de9574375cc3abdd959187a59f9b52
 --- /dev/null
 +++ b/apps/server/src/nagi/carry.test.ts
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,115 @@
 +import * as NodeFS from "node:fs";
 +import * as NodeOS from "node:os";
 +import * as NodePath from "node:path";
@@ -329,6 +329,10 @@ index 0000000000000000000000000000000000000000..877182cd58fe8a08a6abc10fdb7349a2
 +  before: at("before"),
 +  after: at("after"),
 +  paths,
++  holds: {
++    before: new Set(paths.filter((path) => has(`before/${path}`) !== null)),
++    after: new Set(paths.filter((path) => has(`after/${path}`) !== null)),
++  },
 +});
 +
 +beforeEach(() => {
@@ -408,13 +412,24 @@ index 0000000000000000000000000000000000000000..877182cd58fe8a08a6abc10fdb7349a2
 +    expect(done.moved).toEqual([]);
 +    expect(has("outside/a.txt")).toBe("x");
 +  });
++
++  it("leaves everything alone when a kept version has gone", async () => {
++    put("before/a.txt", text());
++    put("after/a.txt", text({ 0: "ONE" }));
++    put("here/a.txt", text({ 0: "ONE" }));
++    const kept = turn("a.txt");
++    NodeFS.rmSync(at("before/a.txt"));
++    await expect(carry(kept, at("here"), "before", at("scratch"))).rejects.toThrow("not complete");
++    await expect(look(kept, at("here"), at("scratch"))).rejects.toThrow("not complete");
++    expect(has("here/a.txt")).toBe(text({ 0: "ONE" }));
++  });
 +});
 diff --git a/apps/server/src/nagi/carry.ts b/apps/server/src/nagi/carry.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..07e938b2ade3b01fe986c09c3a40a91312ec8ab4
+index 0000000000000000000000000000000000000000..5dc76bb6e0d4d8aa90ed9e5f0a246fd96716a183
 --- /dev/null
 +++ b/apps/server/src/nagi/carry.ts
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,199 @@
 +/**
 + * Moves files between how they were before an agent's turn and after it, without losing what the
 + * person has changed since. A file that is as the agent left it is replaced. One that was edited
@@ -515,6 +530,20 @@ index 0000000000000000000000000000000000000000..07e938b2ade3b01fe986c09c3a40a913
 +  readonly before: string;
 +  readonly after: string;
 +  readonly paths: ReadonlyArray<string>;
++  /** Which of the paths each version has. */
++  readonly holds: { readonly before: ReadonlySet<string>; readonly after: ReadonlySet<string> };
++}
++
++/**
++ * A file as one version has it, or null where that version has none. One that should be there and
++ * is not is no answer: putting back "nothing" would delete what the person has.
++ */
++async function versionOf(turn: Turn, which: "before" | "after", path: string) {
++  const bytes = await read(NodePath.join(turn[which], path));
++  if ((bytes !== null) !== turn.holds[which].has(path)) {
++    throw new Error(`The kept version of ${path} is not complete.`);
++  }
++  return bytes;
 +}
 +
 +/**
@@ -538,8 +567,8 @@ index 0000000000000000000000000000000000000000..07e938b2ade3b01fe986c09c3a40a913
 +    const target = await inside(root, path);
 +    const [now, before, after] = await Promise.all([
 +      target === null ? null : read(target),
-+      read(NodePath.join(turn.before, path)),
-+      read(NodePath.join(turn.after, path)),
++      versionOf(turn, "before", path),
++      versionOf(turn, "after", path),
 +    ]);
 +    if (target === null) all.set(path, "edited");
 +    else if (same(now, after)) all.set(path, "after");
@@ -569,8 +598,8 @@ index 0000000000000000000000000000000000000000..07e938b2ade3b01fe986c09c3a40a913
 +    }
 +    const [now, before, after] = await Promise.all([
 +      read(target),
-+      read(NodePath.join(turn.before, path)),
-+      read(NodePath.join(turn.after, path)),
++      versionOf(turn, "before", path),
++      versionOf(turn, "after", path),
 +    ]);
 +    const [base, next] = to === "before" ? [after, before] : [before, after];
 +    if (same(now, next)) {
@@ -602,10 +631,10 @@ index 0000000000000000000000000000000000000000..07e938b2ade3b01fe986c09c3a40a913
 +}
 diff --git a/apps/server/src/nagi/changes.ts b/apps/server/src/nagi/changes.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..68a3ce556abe66e00ad08aaea19bbf66f3e556a6
+index 0000000000000000000000000000000000000000..5427a994a3cd7e49d9b3796260663b6d145aea53
 --- /dev/null
 +++ b/apps/server/src/nagi/changes.ts
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,350 @@
 +/**
 + * Reviewing what a turn did to the files: look at where they stand, put them back, bring them in
 + * again, or bring the work of a thread with a copy of its own into the project. The conversation
@@ -621,6 +650,7 @@ index 0000000000000000000000000000000000000000..68a3ce556abe66e00ad08aaea19bbf66
 +import * as Layer from "effect/Layer";
 +import * as Option from "effect/Option";
 +import * as Schema from "effect/Schema";
++import * as Semaphore from "effect/Semaphore";
 +import * as HttpRouter from "effect/http/HttpRouter";
 +import * as HttpServerRequest from "effect/http/HttpServerRequest";
 +import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -721,6 +751,7 @@ index 0000000000000000000000000000000000000000..68a3ce556abe66e00ad08aaea19bbf66
 +    before: yield* written("before", before),
 +    after: yield* written("after", after),
 +    paths,
++    holds: { before: new Set(versions.before), after: new Set(versions.after) },
 +  };
 +  const root = yield* git(["rev-parse", "--show-toplevel"]);
 +  return { turn, root: root.replace(/\r?\n$/, ""), numbers: parseTurnDiffFilesFromNumstat(numbers) };
@@ -739,6 +770,44 @@ index 0000000000000000000000000000000000000000..68a3ce556abe66e00ad08aaea19bbf66
 +
 +const UNCOPIED =
 +  "Nagi could not keep a copy of the files before this turn, so it can't be undone.";
++
++type Versions = Effect.Success<ReturnType<typeof between>>;
++
++/**
++ * Of the turns looked at last. Git writes them out in several steps, and what a turn that has ended
++ * did never changes, so each is asked for once. They go with the service: the next start clears them.
++ */
++const known = new Map<string, { readonly folder: string; readonly versions: Versions }>();
++const MOST_KNOWN = 6;
++let cleared = false;
++const one = Semaphore.makeUnsafe(1);
++
++const versions = <E, R>(
++  key: string,
++  stateDir: string,
++  make: (folder: string) => Effect.Effect<Versions, E, R>,
++) =>
++  Effect.gen(function* () {
++    const found = known.get(key);
++    if (found !== undefined) return found.versions;
++    const all = NodePath.join(stateDir, "nagi-versions");
++    const folder = yield* promise(async () => {
++      if (!cleared) await NodeFS.rm(all, { recursive: true, force: true });
++      cleared = true;
++      await NodeFS.mkdir(all, { recursive: true });
++      return NodeFS.mkdtemp(NodePath.join(all, "turn-"));
++    });
++    const remove = (path: string) =>
++      Effect.promise(() => NodeFS.rm(path, { recursive: true, force: true }).catch(() => {}));
++    const made = yield* make(folder).pipe(Effect.onError(() => remove(folder)));
++    known.set(key, { folder, versions: made });
++    const [oldest] = known;
++    if (known.size > MOST_KNOWN && oldest !== undefined) {
++      known.delete(oldest[0]);
++      yield* remove(oldest[1].folder);
++    }
++    return made;
++  }).pipe(one.withPermits(1));
 +
 +const WORKING: ReadonlySet<string> = new Set([
 +  "preparing",
@@ -783,11 +852,14 @@ index 0000000000000000000000000000000000000000..68a3ce556abe66e00ad08aaea19bbf66
 +    ordinalWithinScope: asked.turn === null ? 0 : last.ordinalWithinScope - 1,
 +  });
 +  const store = yield* CheckpointStore.CheckpointStore;
++  // After messages were removed another turn can have the same place, but never the same end.
++  const key = JSON.stringify([scope.cwd, before, last.ref, last.runId]);
 +  const hasBefore =
 +    last.status === "ready" &&
++    (known.has(key) ||
 +    (yield* store
 +      .hasCheckpointRef({ cwd: scope.cwd, checkpointRef: before })
-+      .pipe(Effect.orElseSucceed(() => false)));
++      .pipe(Effect.orElseSucceed(() => false))));
 +  if (!hasBefore) {
 +    // The computer was too busy, the folder is too large, or there is no Git to copy it with.
 +    if (asked.want === "before" || asked.want === "after") return yield* fail(UNCOPIED);
@@ -804,7 +876,9 @@ index 0000000000000000000000000000000000000000..68a3ce556abe66e00ad08aaea19bbf66
 +    promise(() => NodeFS.mkdtemp(NodePath.join(NodeOS.tmpdir(), "nagi-changes-"))),
 +    (scratch) =>
 +      Effect.gen(function* () {
-+        const { turn, root, numbers } = yield* between(scope.cwd, before, last.ref, scratch);
++        const { turn, root, numbers } = yield* versions(key, stateDir, (folder) =>
++          between(scope.cwd, before, last.ref, folder),
++        );
 +        let target = root;
 +        if (asked.where === "project") {
 +          const project = yield* projects.getById(thread.projectId);
@@ -822,7 +896,8 @@ index 0000000000000000000000000000000000000000..68a3ce556abe66e00ad08aaea19bbf66
 +            : null;
 +        if (done !== null) {
 +          const status = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
-+          yield* status.refreshStatus(target).pipe(Effect.ignore);
++          // Nobody waits for the numbers elsewhere on the page.
++          yield* status.refreshStatus(target).pipe(Effect.ignore, Effect.forkDetach);
 +        }
 +        const now: ReadonlyMap<string, Now> = yield* promise(() => look(turn, target, scratch));
 +        const count = new Map(numbers.map((one) => [one.path, one]));
@@ -1106,10 +1181,10 @@ index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..a0041e647e209319ffb28cb7193fe020
              render={
 diff --git a/apps/web/src/nagi/review.tsx b/apps/web/src/nagi/review.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..8b9ce4f1bd189bdc5c6c9c80b07cd7fe97970131
+index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00b67d3692
 --- /dev/null
 +++ b/apps/web/src/nagi/review.tsx
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,343 @@
 +import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { FileDiffIcon, Undo2Icon } from "lucide-react";
@@ -1327,6 +1402,7 @@ index 0000000000000000000000000000000000000000..8b9ce4f1bd189bdc5c6c9c80b07cd7fe
 +  );
 +  const openPage = (
 +    <OpenPage
++      plain
 +      threadRef={threadRef}
 +      turn={last.checkpointTurnCount}
 +      version={`${last.runId}:${files.map((one) => one.now).join()}`}
@@ -1392,7 +1468,17 @@ index 0000000000000000000000000000000000000000..8b9ce4f1bd189bdc5c6c9c80b07cd7fe
 +      <>
 +        {seeChanges}
 +        {openPage}
-+        {button("Undo files", "before", "ghost")}
++        <Button
++          size="xs"
++          variant="ghost"
++          disabled={busy}
++          aria-label="Undo files"
++          title="Undo files"
++          onClick={() => void want("before")}
++        >
++          <Undo2Icon className="hidden @max-[440px]:block" />
++          <span className="@max-[440px]:hidden">Undo files</span>
++        </Button>
 +        {button("Keep", "reviewed", "outline")}
 +      </>
 +    ),
@@ -1420,6 +1506,7 @@ index 0000000000000000000000000000000000000000..8b9ce4f1bd189bdc5c6c9c80b07cd7fe
 +        </span>
 +      )}
 +      <OpenPage
++        plain
 +        threadRef={props.threadRef}
 +        turn={props.turn}
 +        version={`${props.runId}:${changes.files.map((one) => one.now).join()}`}

@@ -260,6 +260,7 @@ test("a page's corners are rounded to its sheet", { timeout: 240_000 }, async (t
     response.end('<!doctype html><title>Red</title><body style="margin:0;background:#c33">');
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   t.after(() => server.close());
   const w = await start(t);
   const { ui } = w.app;
@@ -328,6 +329,7 @@ async function redPage(t) {
     response.end('<!doctype html><title>Red</title><body style="margin:0;background:#c33">');
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   t.after(() => server.close());
   return `http://127.0.0.1:${server.address().port}/`;
 }

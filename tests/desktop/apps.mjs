@@ -56,6 +56,7 @@ async function serve(t) {
     response.end(PAGES[new URL(request.url, "http://x").pathname] ?? "");
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   t.after(() => server.close());
   return `http://127.0.0.1:${server.address().port}`;
 }

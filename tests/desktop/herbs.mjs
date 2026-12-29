@@ -96,6 +96,7 @@ part("herbs", async ({ run, ui, step }) => {
   await doing("1 the welcome", async () => {
     // Browsers of whoever runs this are none of the test's business.
     const own = join(run.root, "person/AppData");
+    const launch = Date.now();
     await b.start({
       welcome: true,
       env: { LOCALAPPDATA: join(own, "Local"), APPDATA: join(own, "Roaming") },
@@ -107,6 +108,7 @@ part("herbs", async ({ run, ui, step }) => {
     await page().reload();
     const title = (words) => page().getByRole("heading", { level: 1, name: words });
     await shows(title("Ask, research and build in one place"));
+    did.push({ part: now, kind: "wait", what: "Welcome", ms: Date.now() - launch });
     await press("Begin", named("Begin"), () => shows(title("Connect an assistant")));
     const on = page()
       .getByRole("button", { name: /^(Continue|Skip for now)$/ })
@@ -189,15 +191,25 @@ part("herbs", async ({ run, ui, step }) => {
     const sheet = page().getByRole("dialog", { name: "Start a build" });
     await shows(sheet.getByText("Keeping kitchen herbs alive"));
     await run.shot("7 what goes along");
+    const launch = Date.now();
     await press("Start building", named("Start building", sheet), () =>
       shows(page().getByRole("region", { name: /^Build: / })),
     );
-    const item = (await run.app.invoke("handoff_list")).at(-1);
+    // The card appears while the service is still starting.
+    const item = await until(
+      async () => (await run.app.invoke("handoff_list")).find((h) => h.detail.serviceId),
+      "the conversation in Build",
+      90_000,
+    );
+    did.push({ part: now, kind: "wait", what: "Thread saved", ms: Date.now() - launch });
     thread = item.detail.serviceId;
     folder = (await run.app.invoke("workspace_list")).find((w) => w.id === item.workspaceId).path;
     // It takes the findings with it, and asks before it writes.
     await b.thread(thread, (one) => one.state === "done", 90_000);
+    const finished = Date.now();
     assert.equal(existsSync(join(folder, "herbs.html")), true);
+    await shows(named("Open page"));
+    did.push({ part: now, kind: "wait", what: "Preview ready", ms: Date.now() - finished });
   });
 
   await doing("8 the page it made", async () => {
@@ -259,7 +271,9 @@ part("herbs", async ({ run, ui, step }) => {
 
   const presses = did.filter((one) => one.kind === "press");
   const longest = presses.reduce((most, one) => (one.ms > most.ms ? one : most));
-  console.log(`${presses.length} presses, ${did.length - presses.length} things written`);
+  console.log(
+    `${presses.length} presses, ${did.filter((one) => one.kind === "write").length} things written`,
+  );
   console.log(`the longest wait: ${longest.what} (${longest.part}), ${longest.ms} ms`);
   writeFileSync(join(run.output, "herbs.json"), JSON.stringify(did, null, 2));
 });

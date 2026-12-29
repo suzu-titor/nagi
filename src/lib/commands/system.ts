@@ -341,6 +341,10 @@ export interface SystemCommands {
   passwords_open: [{ place: PagePlace }, string];
   passwords_place: [{ place: PagePlace }, null];
   passwords_close: [undefined, null];
+  /** Makes the manager's page ready and hidden, so the sheet can open at once. */
+  passwords_prepare: [undefined, null];
+  /** Wakes the manager's background when the pointer rests on its button. */
+  passwords_wake: [undefined, null];
   /** Deletes every password saved in Nagi's own store. */
   passwords_forget: [undefined, null];
 }

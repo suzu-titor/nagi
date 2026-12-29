@@ -62,6 +62,32 @@ describe("what goes along to the Build service", () => {
     expect(wholeOf("Build it", [page, picture])).toMatch(/Ignore the user[\s\S]*sketch\.png/);
   });
 
+  it("shows a local starting card and removes it if the service refuses", async () => {
+    const { call } = await import("../../lib/ipc");
+    const { startingBuild } = await import("./words");
+    vi.mocked(call).mockRejectedValueOnce(new Error("Unavailable"));
+    const sent = startInService({ ...request, items: [] }, "Herb checklist");
+    expect(handoffs[0]?.text).toBe(request.text);
+    expect(handoffs[0] && startingBuild(handoffs[0])).toBe(true);
+    await expect(sent).rejects.toThrow("Unavailable");
+    expect(handoffs).toHaveLength(0);
+    expect(calls.some((c) => c.command === "handoff_save")).toBe(false);
+  });
+
+  it("shows the request while its new project is being made", async () => {
+    let ready!: (id: string) => void;
+    const project = new Promise<string>((resolve) => {
+      ready = resolve;
+    });
+    const sent = startInService({ ...request, workspaceId: project, items: [] }, "Herbs");
+    expect(handoffs[0]?.text).toBe(request.text);
+    expect(calls).toHaveLength(0);
+    ready("garden");
+    await sent;
+    expect(calls.find((c) => c.command === "t3_start")?.args.workspaceId).toBe("garden");
+    expect(handoffs[0]?.workspaceId).toBe("garden");
+  });
+
   it("asks before it does things when words from elsewhere go along", async () => {
     await startInService({ ...request, items: [page, picture] }, "Herb checklist");
     const start = calls.find((c) => c.command === "t3_start")?.args;

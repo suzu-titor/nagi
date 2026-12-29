@@ -207,11 +207,13 @@ export function AppRail(props: { side: Side }) {
           <button
             type="button"
             class="ap-first"
+            aria-label="Add an app"
+            title="Add an app"
             aria-pressed={panel() === "add"}
             onClick={toggleAdd}
           >
             <Icon name="apps" size={20} />
-            Add an app
+            Apps
           </button>
         }
       >

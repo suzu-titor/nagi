@@ -150,7 +150,9 @@ async function prompt(id, { sessionId, prompt: parts }) {
     const server = session.servers.find((one) => one.name === "nagi");
     note("servers", { names: session.servers.map((one) => one.name) });
     const input = { question: "What does the sample say?" };
-    say(server ? await callTool(server, session.cwd, "research", input) : "I have no such tool.");
+    const got = server && (await callTool(server, session.cwd, "research", input));
+    note("called", { text: got ?? null });
+    say(got ?? "I have no such tool.");
   }
   if (/\bread files\b/.test(text)) {
     const paths = [...text.matchAll(/[A-Z]:\\[^"'\n)\]]+?\.(?:md|txt)/g)].map(([path]) => path);

@@ -1,8 +1,16 @@
 // What the tests of Build share: the service with an agent that costs nothing, and its page.
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "./app.mjs";
 import { CHROMIUM, connect } from "./engine.mjs";
+
+/** The process that listens there. */
+export const listener = (port) => {
+  const ask = `(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction Ignore).OwningProcess`;
+  const said = spawnSync("powershell", ["-NoProfile", "-Command", ask], { encoding: "utf8" });
+  return Number(said.stdout.trim().split(/\s+/)[0]) || null;
+};
 
 /** The Build service, made by `vendor/t3code/build.mjs`. */
 export const made =
@@ -105,6 +113,7 @@ export function build(run) {
       ]);
       throw new Error(`Build draws nothing: ${JSON.stringify({ state, ui })}`);
     },
+    port: () => JSON.parse(readFileSync(join(run.data, "build/nagi.json"), "utf8")).port,
     threads: () => run.app.invoke("t3_threads"),
     /** The conversation with this id, once `ready` says it is as expected. */
     thread: (id, ready = () => true, ms = 60_000) =>

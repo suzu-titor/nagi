@@ -26,6 +26,7 @@ async function localSite() {
 <p id="out"></p><a href="/file-${name}">file</a>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   const base = `http://127.0.0.1:${server.address().port}`;
   return { base, at: (name) => `${base}/${name}`, close: () => server.close() };
 }

@@ -263,6 +263,20 @@
     box-shadow: inset 0 -1px 0 var(--line);
   }
 }
+.sh-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--desk);
+  padding-top: var(--desk);
+}
+.sh[data-sidebar="right"] .sh-foot {
+  flex-direction: row-reverse;
+}
+.sh-foot > .wn-switch {
+  flex: none;
+  width: 196px;
+}
 .sh-switcher {
   flex: none;
   padding-top: var(--desk);

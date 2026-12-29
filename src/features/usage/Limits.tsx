@@ -87,7 +87,7 @@ export function PlanLimits() {
                   : "No assistant is installed on this computer.")}
           </p>
           <Button disabled={asking()} onClick={() => void load(true)}>
-            {asking() ? "Asking…" : "Ask again"}
+            {asking() ? "Checking…" : "Check again"}
           </Button>
         </div>
         <For each={limits()}>

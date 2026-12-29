@@ -2,6 +2,7 @@
 //! `vendor/t3code`. Its server runs beside Nagi and its page is shown in a view of its own, which
 //! has no capability and reaches nothing of Nagi. `src/features/t3` is the other half.
 mod ahead;
+mod asks;
 mod keys;
 #[cfg_attr(feature = "cef", path = "cef/t3.rs")]
 mod native;
@@ -21,6 +22,7 @@ use std::collections::BTreeMap;
 use tauri::AppHandle;
 
 pub(crate) use ahead::begin as prepare_ahead;
+pub(crate) use asks::{may_search, May};
 pub(crate) use older::bring as bring_older;
 pub(crate) use server::{close, is_here, projects_changed, Server};
 pub(crate) use view::{hide_now, View, VIEW};
@@ -46,6 +48,12 @@ pub struct Thread {
     /// The file that "Open page" shows, for `t3_page`.
     #[serde(default)]
     page: Option<String>,
+    /// What waits for the person. Of now only: after a start the service says it again.
+    #[serde(default, skip_deserializing)]
+    asks: Vec<Value>,
+    /// Nothing in it waits for a yes.
+    #[serde(default, skip_deserializing)]
+    full: bool,
     unread: bool,
     settled: bool,
     created_at: i64,
@@ -276,6 +284,23 @@ fn on_thread(app: &AppHandle, body: &Value) -> Result<()> {
 #[tauri::command(async)]
 pub fn t3_stop(app: AppHandle, thread_id: String) -> Result<()> {
     on_thread(&app, &json!({ "type": "stop", "threadId": thread_id }))
+}
+
+/// The person's answer to something that waits in a conversation.
+#[tauri::command(async)]
+pub fn t3_answer(
+    app: AppHandle,
+    thread_id: String,
+    request_id: String,
+    allow: Option<bool>,
+    said: Option<String>,
+    answers: Option<Value>,
+) -> Result<()> {
+    let body = json!({
+        "threadId": thread_id, "requestId": request_id, "allow": allow, "said": said,
+        "answers": answers,
+    });
+    asks::answer(&app, &body)
 }
 
 #[tauri::command(async)]

@@ -2,7 +2,8 @@ import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
 import type { ContextAttachment } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
-import { Button, Dialog, Icon, IconButton } from "../../ui";
+import { isMain } from "../../lib/windows";
+import { Button, Dialog, Icon, IconButton, showToast } from "../../ui";
 import { extent, kindOf, missing } from "../conversation/ContextList";
 import { exactText } from "../conversation/exact";
 import { builder, projects } from "../conversation/handing";
@@ -174,9 +175,16 @@ function Sheet(props: { from: Looking }) {
     const now = structuredClone(chosen());
     try {
       await props.from.start(now);
-      setLooking(null);
+      if (looking() === props.from) setLooking(null);
     } catch (cause) {
       if (!(cause instanceof AppError)) console.error(cause);
+      if (looking() !== props.from) {
+        showToast(
+          cause instanceof AppError ? cause.message : "The build could not start. Try again.",
+          { error: true },
+        );
+        return;
+      }
       // The project it made is there, so the next try goes on in it.
       setInto(now.into);
       setProblem(
@@ -187,7 +195,7 @@ function Sheet(props: { from: Looking }) {
   };
   return (
     <Dialog
-      open
+      open={!(busy() && building && !both() && props.from.inConversation && isMain() && newBuild())}
       size="medium"
       title={building ? "Start a build" : "Start a research"}
       onClose={() => setLooking(null)}

@@ -7,11 +7,12 @@ import type { Handoff, HandoffState } from "../../lib/commands/handoffs";
 import type { T3Attachment, T3Model, T3Thread } from "../../lib/commands/t3";
 import type { ContextAttachment } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
+import { showToast } from "../../ui";
 import { exactText } from "../conversation/exact";
 import { isUpload } from "../conversation/uploads";
 import { listThreads, newBuild, startThread } from "../t3";
-import type { Request } from "./build";
-import { addHandoff, handoffs, update } from "./state";
+import type { Request, Starting } from "./build";
+import { handoffs, save, setHandoffs, update } from "./state";
 
 /** Above the words of each file. An agent reads the file by itself, away from the message. */
 const REFERENCE =
@@ -88,24 +89,45 @@ export const wholeOf = (text: string, items: ContextAttachment[]): string =>
   ].join("\n\n");
 
 /** Starts it there, and keeps it among what was handed on. */
-export async function startInService(r: Request, title: string): Promise<string> {
-  const threadId = await startThread({
-    ...{ workspaceId: r.workspaceId, title, message: messageOf(r.text, r.items) },
-    attachments: [...filesOf(r.items), ...(await uploadsOf(r.items))],
-    model: agentOf(r.who),
-    // Words from the web go along, so nothing runs before the person has seen it.
-    permissions: r.items.length > 0 ? "ask" : undefined,
-    send: true,
-  });
+export async function startInService(r: Starting, title: string): Promise<string> {
   const id = crypto.randomUUID();
-  await addHandoff({
-    ...{ id, kind: "build", fromThreadId: r.from, workspaceId: r.workspaceId, threadId: null },
+  // Keep the card local until there is a real conversation to restore.
+  setHandoffs(handoffs.length, {
+    ...{
+      id,
+      kind: "build",
+      fromThreadId: r.from,
+      workspaceId: typeof r.workspaceId === "string" ? r.workspaceId : "",
+      threadId: null,
+    },
     ...{ researchId: null, text: r.text, state: "working", createdAt: Date.now() },
     detail: {
       ...{ title, step: "work", runId: null, who: r.who, searches: [], engine: null },
-      ...{ pages: [], needs: null, noteId: null, problem: null, serviceId: threadId },
+      ...{ pages: [], needs: null, noteId: null, problem: null, serviceId: null },
     },
   });
+  try {
+    const workspaceId = await r.workspaceId;
+    setHandoffs((h) => h.id === id, "workspaceId", workspaceId);
+    const threadId = await startThread({
+      ...{ workspaceId, title, message: messageOf(r.text, r.items) },
+      attachments: [...filesOf(r.items), ...(await uploadsOf(r.items))],
+      model: agentOf(r.who),
+      // Words from the web go along, so nothing runs before the person has seen it.
+      permissions: r.items.length > 0 ? "ask" : undefined,
+      send: true,
+    });
+    setHandoffs((h) => h.id === id, "detail", "serviceId", threadId);
+  } catch (cause) {
+    setHandoffs((all) => all.filter((h) => h.id !== id));
+    throw cause;
+  }
+  // The request has already been sent. Returning the draft could send it twice.
+  await save(id).catch(() =>
+    showToast("The build started, but its card could not be saved. Open Build to follow it.", {
+      error: true,
+    }),
+  );
   return id;
 }
 

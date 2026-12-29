@@ -3,6 +3,7 @@ import { createSignal } from "solid-js";
 import type { Chosen } from "./start";
 
 export interface Looking extends Chosen {
+  inConversation?: boolean;
   /** Starts it as it was changed, or throws and says why. */
   start: (chosen: Chosen) => Promise<unknown>;
 }
