@@ -14,7 +14,6 @@ import { isSource } from "../conversation/turn";
 import { isUpload } from "../conversation/uploads";
 import { listThreads, newBuild, openAssistant, startThread } from "../t3";
 import type { Request, Starting } from "./build";
-import { looking } from "./looking";
 import { pageMeant } from "./plan";
 import { handoffs, save, setHandoffs, update } from "./state";
 
@@ -111,6 +110,12 @@ export async function showAssistant(provider: string): Promise<void> {
   goToLayout("build");
 }
 
+/** The way to it, for a message that says what is in the way. */
+export const wayTo = (cause: unknown, provider: string) =>
+  isNotReady(cause)
+    ? { label: "Open in Build", run: () => void showAssistant(provider) }
+    : undefined;
+
 /** Starts it there, and keeps it among what was handed on. */
 export async function startInService(r: Starting, title: string): Promise<string> {
   const id = crypto.randomUUID();
@@ -144,11 +149,6 @@ export async function startInService(r: Starting, title: string): Promise<string
     setHandoffs((h) => h.id === id, "detail", "serviceId", threadId);
   } catch (cause) {
     setHandoffs((all) => all.filter((h) => h.id !== id));
-    // The sheet covers this and has a button of its own.
-    if (isNotReady(cause) && !looking()) {
-      const run = () => void showAssistant(r.who.provider);
-      showToast(cause.message, { error: true, action: { label: "Open in Build", run } });
-    }
     throw cause;
   }
   // The request has already been sent. Returning the draft could send it twice.

@@ -53,7 +53,11 @@ export async function loadProviders(): Promise<AgentProvider[]> {
 
 /** The core answers with what it knew of slow assistants, and says when that has changed. */
 export const followProviders = () =>
-  on("agent:providers", () => void loadProviders().catch(() => {}));
+  on("agent:providers", async () => {
+    // A look that is under way may have begun before the news.
+    await inflight?.catch(() => {});
+    await loadProviders().catch(() => {});
+  });
 
 /** Normalized connection state, compatible with older test doubles that omit `state`. */
 export function providerState(provider: AgentProvider): ProviderConnectionState {
@@ -108,6 +112,8 @@ export function stateLabel(state: ProviderConnectionState): string {
   switch (state) {
     case "connected":
       return "Connected";
+    case "checking":
+      return "Checking";
     case "connect":
       return "Not signed in";
     case "setup_required":

@@ -477,7 +477,10 @@ pub fn agent_providers(app: AppHandle) -> Vec<ProviderInfo> {
         };
         let auth = match p {
             Provider::Grok | Provider::Gemini => {
-                let (auth, words) = known::ask(&app, p, &program, &version);
+                let Some((auth, words)) = known::ask(&app, p, &program, &version) else {
+                    let reason = format!("{} has not answered yet.", p.name());
+                    return info(true, "checking", None, Some(version), Some(reason));
+                };
                 said.replace(Some(words));
                 auth
             }

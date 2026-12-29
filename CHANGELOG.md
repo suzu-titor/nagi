@@ -63,6 +63,9 @@ sentence that stands for the rest.
 - Password managers see the page in front of you, so 1Password can fill it. Their window opens at once the second time.
 - 1Password, Bitwarden and Proton Pass also work in the pages that open with Nagi. They were started twice and lost the pages in between.
 - Nagi no longer freezes for good when a page moves on in the very moment it is being read.
+- Grok works in Build with the sign-in it has. Gemini is there too, and Nagi leads you to the one sign-in it needs.
+- Your assistants are found sooner. Nagi no longer waits for the slowest one before you can ask.
+- The assistant you chose is the one that answers. Another one never takes its place without a word.
 - An answer you wrote to a build arrives also when another request comes at that moment.
 - An update of Nagi's data happens whole or not at all, also when the PC goes off in the middle.
 

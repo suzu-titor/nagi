@@ -343,15 +343,18 @@ export async function handOver(changed?: Chosen): Promise<boolean> {
     returnMessage(threadId, message);
     // The sheet is still open with what was changed in it, and says it there.
     const why = saidOf(cause, "That could not be started. Try again.");
+    const { wayTo } = await import("./service");
+    const way = using && wayTo(cause, using.id);
     // They have gone on to something else since. The conversation on screen is not the one it was.
     if (conversation.open?.thread.id !== threadId) {
       showToast(`${why} Your message is back in the conversation you wrote it in.`, {
         error: true,
+        ...(way ? { action: way } : {}),
       });
       return false;
     }
     if (changed) throw cause;
-    setNotice(why);
+    setNotice(why, false, way ? [way] : []);
     return false;
   }
 }

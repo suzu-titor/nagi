@@ -11,6 +11,7 @@ import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { allEngines, SEARCH, searchWith } from "../../lib/prefs/search";
 import { askMain, isMain } from "../../lib/windows";
+import { showToast } from "../../ui";
 import { noteToAttachment } from "../conversation/attachments";
 import { toNote } from "../conversation/citations";
 import { emptyDraft } from "../conversation/state";
@@ -188,6 +189,9 @@ async function buildNext(id: string): Promise<void> {
     update(id, (detail) => {
       detail.problem = `The build did not start. ${problemOf(cause)}`;
     });
+    const { wayTo } = await import("./service");
+    const action = wayTo(cause, next.who.provider);
+    if (action) showToast(problemOf(cause), { error: true, action });
   }
 }
 

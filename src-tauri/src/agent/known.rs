@@ -1,6 +1,7 @@
 //! What Grok and Gemini said last when they were asked for their models. They have no other way to
 //! say whether they are signed in, and take seconds for it, which nobody who uses another one
-//! should wait for. A yes from before counts at once and is looked at again behind it.
+//! should wait for. A yes from before counts at once and is looked at again behind it. Without
+//! one Nagi waits for a moment, goes on, and says when the answer has come.
 use super::{
     protocol::Provider,
     setup::{self, AuthCheck},
@@ -10,12 +11,16 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{mpsc, Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager};
 
-const PATIENCE: Duration = Duration::from_secs(12);
+const PATIENCE: Duration = Duration::from_secs(20);
+/// How long everybody else waits for it.
+const MOMENT: Duration = Duration::from_millis(2500);
+/// An answer that came late is asked for again within this.
+const FRESH: Duration = Duration::from_secs(5);
 const AGAIN_AFTER: Duration = Duration::from_secs(60);
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -28,7 +33,9 @@ struct Said {
 struct Inner {
     said: BTreeMap<String, Said>,
     looking: BTreeSet<&'static str>,
-    looked: BTreeMap<&'static str, Instant>,
+    looked: BTreeMap<&'static str, (Instant, AuthCheck)>,
+    /// Somebody was told that the answer is still to come.
+    promised: BTreeSet<&'static str>,
 }
 
 #[derive(Clone)]
@@ -64,12 +71,14 @@ impl Known {
         (said.version == version).then(|| said.words.clone())
     }
 
-    /// Keeps a yes and forgets with a no. True when that is news. No answer changes nothing: the
-    /// PC may just be offline.
+    /// Keeps a yes and forgets with a no. True when somebody should hear of it. No answer changes
+    /// nothing: the PC may just be offline.
     fn learn(&self, provider: Provider, version: &str, auth: &AuthCheck, words: String) -> bool {
         let mut inner = self.lock();
         let id = provider.id();
-        inner.looked.insert(id, Instant::now());
+        inner.looking.remove(id);
+        inner.looked.insert(id, (Instant::now(), auth.clone()));
+        let promised = inner.promised.remove(id);
         let news = match auth {
             AuthCheck::Connected(_) => {
                 let version = version.to_owned();
@@ -84,7 +93,14 @@ impl Known {
                 let _ = fs::write(&self.path, text);
             }
         }
-        news
+        news || promised
+    }
+
+    /// The answer that has just come, for those who were told to wait for it.
+    fn just_now(&self, provider: Provider) -> Option<AuthCheck> {
+        let inner = self.lock();
+        let (at, auth) = inner.looked.get(provider.id())?;
+        (at.elapsed() < FRESH).then(|| auth.clone())
     }
 
     /// True for the one that is to look now.
@@ -93,36 +109,66 @@ impl Known {
         let lately = inner
             .looked
             .get(provider.id())
-            .is_some_and(|at| at.elapsed() < AGAIN_AFTER);
+            .is_some_and(|(at, _)| at.elapsed() < AGAIN_AFTER);
         !lately && inner.looking.insert(provider.id())
     }
 }
 
-/// Whether it is signed in, and the words that list its models.
+/// Asks it, and tells the interface when the answer is news. The answer goes to `tell` as well.
+fn look(
+    app: &AppHandle,
+    provider: Provider,
+    program: &Path,
+    version: &str,
+    tell: Option<mpsc::Sender<(AuthCheck, String)>>,
+) {
+    let known = app.state::<Known>().inner().clone();
+    let (app, program, version) = (app.clone(), program.to_owned(), version.to_owned());
+    std::thread::spawn(move || {
+        let (auth, words) = setup::look(provider, &program, PATIENCE);
+        let news = known.learn(provider, &version, &auth, words.clone());
+        let waited = tell.is_some_and(|tell| tell.send((auth, words)).is_ok());
+        if news && !waited {
+            let _ = app.emit("agent:providers", ());
+        }
+    });
+}
+
+/// Whether it is signed in, and the words that list its models. None while it has not answered.
 pub fn ask(
     app: &AppHandle,
     provider: Provider,
     program: &Path,
     version: &str,
-) -> (AuthCheck, String) {
+) -> Option<(AuthCheck, String)> {
     let known = app.state::<Known>().inner().clone();
     if let Some(words) = known.recall(provider, version) {
         if known.may_look(provider) {
-            let (app, program, version) = (app.clone(), program.to_owned(), version.to_owned());
-            std::thread::spawn(move || {
-                let (auth, words) = setup::look(provider, &program, PATIENCE);
-                let news = known.learn(provider, &version, &auth, words);
-                known.lock().looking.remove(provider.id());
-                if news {
-                    let _ = app.emit("agent:providers", ());
-                }
-            });
+            look(app, provider, program, version, None);
         }
-        return (setup::read_auth(provider, true, &words), words);
+        return Some((setup::read_auth(provider, true, &words), words));
     }
-    let (auth, words) = setup::look(provider, program, PATIENCE);
-    known.learn(provider, version, &auth, words.clone());
-    (auth, words)
+    if let Some(auth) = known.just_now(provider) {
+        return Some((auth, String::new()));
+    }
+    if known.lock().looking.insert(provider.id()) {
+        let (tell, hear) = mpsc::channel();
+        look(app, provider, program, version, Some(tell));
+        if let Ok(answer) = hear.recv_timeout(MOMENT) {
+            return Some(answer);
+        }
+    }
+    {
+        let mut inner = known.lock();
+        if inner.looking.contains(provider.id()) {
+            inner.promised.insert(provider.id());
+            return None;
+        }
+    }
+    // It has come in this very moment.
+    let words = known.recall(provider, version).unwrap_or_default();
+    let auth = known.just_now(provider);
+    auth.map(|auth| (auth, words))
 }
 
 #[cfg(test)]
@@ -153,8 +199,17 @@ mod tests {
         assert!(known.may_look(Provider::Gemini));
         assert!(!known.may_look(Provider::Gemini));
         assert!(known.may_look(Provider::Grok));
-        known.lock().looking.clear();
         known.learn(Provider::Gemini, "1", &AuthCheck::TimedOut, String::new());
         assert!(!known.may_look(Provider::Gemini));
+        assert!(known.just_now(Provider::Gemini) == Some(AuthCheck::TimedOut));
+    }
+
+    #[test]
+    fn says_it_to_those_who_were_told_to_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let known = Known::new(dir.path());
+        known.lock().promised.insert(Provider::Gemini.id());
+        assert!(known.learn(Provider::Gemini, "1", &AuthCheck::SignedOut, String::new()));
+        assert!(!known.learn(Provider::Gemini, "1", &AuthCheck::SignedOut, String::new()));
     }
 }

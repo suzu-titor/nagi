@@ -97,11 +97,17 @@ part("t3-ready", async ({ run, ui, step }) => {
       await ui.newConversation();
       const words = "build me a page about herbs";
       await ui.box().fill(words);
+      // Sent as it stands, the way to it is beside the reason and stays there.
+      await ui.composer().getByRole("button", { name: "Send", exact: true }).click();
+      const said = ui.page().locator(".cv-notice").filter({ hasText: "sign in once for Build" });
+      await said.getByRole("button", { name: "Open in Build" }).waitFor({ timeout: 90_000 });
+      assert.equal(await ui.box().inputValue(), words);
+      await run.shot(`not ready beside the message ${theme}`);
       const line = ui.composer().getByRole("group", { name: "What Send does" });
       await line.getByRole("button", { name: "See what goes along" }).click();
       const sheet = ui.page().getByRole("dialog", { name: "Start a build" });
       await sheet.getByRole("button", { name: "Start building" }).click();
-      const open = ui.page().getByRole("button", { name: "Open in Build", exact: true });
+      const open = sheet.getByRole("button", { name: "Open in Build", exact: true });
       await open.waitFor({ timeout: 90_000 });
       await run.shot(`not ready ${theme}`);
       await until(async () => (await ui.box().inputValue()) === words, "the message to be back");

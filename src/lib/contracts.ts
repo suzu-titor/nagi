@@ -574,7 +574,9 @@ export interface AgentModel {
   /** A faster way that uses more of the plan. `usual` when the person's own set-up asks for it. */
   fast?: { note: string; usual: boolean } | null;
 }
-export type ProviderConnectionState = "connected" | "connect" | "setup_required" | "unavailable";
+/** "checking" is one that takes long to say it. "agent:providers" follows when it has. */
+export type ProviderConnectionState =
+  "connected" | "checking" | "connect" | "setup_required" | "unavailable";
 
 export interface AgentProvider {
   id: "claude" | "codex" | "grok" | "gemini" | "kimi";

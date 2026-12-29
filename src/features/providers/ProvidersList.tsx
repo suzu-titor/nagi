@@ -57,9 +57,9 @@ export function ProvidersList(props: {
         const updated = list.find((p) => p.id === provider.id);
         if (!updated) return;
         const st = providerState(updated);
-        if (action === "login" && st === "connected") {
+        if (action === "login" && (st === "connected" || st === "checking")) {
           setActive(null);
-        } else if (action === "install" && ok && (st === "connect" || st === "connected")) {
+        } else if (action === "install" && ok && st !== "setup_required" && st !== "unavailable") {
           setActive(null);
         }
       })

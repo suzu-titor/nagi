@@ -8,6 +8,7 @@ import { setSettings } from "../../lib/app-state";
 import type { AgentProvider, Settings } from "../../lib/contracts";
 import { normalizeSettings } from "../../lib/settings";
 import { ProvidersList, setProviders } from "./index";
+import { followProviders } from "./state";
 
 const base = (patch: Partial<AgentProvider>): AgentProvider => ({
   id: "claude",
@@ -117,6 +118,23 @@ describe("ProvidersList", () => {
     expect(screen.getByText("npm install -g @xai-org/grok-cli")).toBeTruthy();
     expect(screen.getByText(/without administrator rights/i)).toBeTruthy();
     expect(calls.filter((c) => c.command === "provider_setup_start")).toHaveLength(0);
+  });
+
+  it("shows one that takes long as checking, and what it said when it has answered", async () => {
+    const answered = list;
+    list = list.map((p) =>
+      p.id === "gemini" ? { ...p, state: "checking", reason: "Gemini has not answered yet." } : p,
+    );
+    const stop = await followProviders();
+    render(() => <ProvidersList />);
+    expect(await screen.findByText("Checking")).toBeTruthy();
+    list = answered.map((p) =>
+      p.id === "gemini" ? { ...p, available: true, state: "connected", reason: null } : p,
+    );
+    await emit("agent:providers", null);
+    await waitFor(() => expect(screen.getAllByText("Connected")).toHaveLength(2));
+    expect(screen.queryByText("Checking")).toBeNull();
+    stop();
   });
 
   it("runs official sign-in inside the terminal view and re-probes on completion", async () => {
