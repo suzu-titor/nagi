@@ -71,12 +71,12 @@ part("dictation", async ({ run, docs, ui, step }) => {
     });
 
     // The first words make the conversation, which must not end the dictation.
-    for (const place of ["Browse", "Build", "You Time"]) {
+    for (const place of ["Browse", "Build", "another mode"]) {
       await step(`goes on from phrase to phrase in ${place}`, async () => {
-        if (place === "You Time") {
+        if (place === "another mode") {
           await ui.layout("Browse").click();
-          await ui.button("You Time").click();
-          await page().getByRole("heading", { name: "You Time", exact: true }).waitFor();
+          await page().locator('[data-mode-name="Study"]').click();
+          await page().locator('[data-mode-name="Study"][aria-current]').waitFor();
         } else await ui.layout(place).click();
         await ui.showConversation();
         const box = ui.composer().locator("textarea").last();

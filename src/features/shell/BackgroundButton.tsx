@@ -1,30 +1,32 @@
 /**
- * Who is at work and how it is going, in the corner of the window in every mode. In You Time
- * it is always there. Anywhere else it comes when there is something to say.
+ * Who is at work and how it is going, in every mode, in the corner of the window. It comes when
+ * there is something to say, or somewhere to go back to.
  */
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { workspaces } from "../../lib/app-state";
 import type { OpenQuestion, ThreadSummary } from "../../lib/contracts";
-import { Button, IconButton, Popover } from "../../ui";
+import { Button, Icon, IconButton, Popover } from "../../ui";
 import { RequestCard, useAnswers } from "../conversation/RequestCard";
 import { saying } from "../handoff/words";
+import { SpaceMark, spaceHere, spaceOf } from "../spaces";
+import {
+  atWork,
+  type Background,
+  background,
+  goTo,
+  inShort,
+  mostPressing,
+  SIGN,
+  useAtWork,
+  useSteps,
+} from "./at-work";
 import { lookupIn, workState } from "./lookups";
-import { rail, useRail } from "./rail";
 import { arriving, putOff, requests, useCorner } from "./requests";
 import { StateGlyph } from "./StateGlyph";
 import { OriginMark } from "./ThreadRow";
-import { ago, type ThreadState, threadState } from "./threads";
+import { ago, threadState } from "./threads";
 import type { ShellActions } from "./types";
-import {
-  type Background,
-  background,
-  cameFrom,
-  goTo,
-  inShort,
-  inYouTime,
-  leaveYouTime,
-  useSteps,
-} from "./you-time";
+import { cameFrom, goBack, visitFrom } from "./way-back";
 
 const PARTS: { key: keyof Background; title: string }[] = [
   { key: "needs", title: "Needs you" },
@@ -32,12 +34,6 @@ const PARTS: { key: keyof Background; title: string }[] = [
   { key: "stopped", title: "Stopped" },
   { key: "finished", title: "Finished" },
 ];
-const SIGN: Record<keyof Background, ThreadState> = {
-  needs: "approval",
-  running: "working",
-  stopped: "failed",
-  finished: "done",
-};
 
 /** What waits for a yes or no, wherever it is. The name leads to its conversation. */
 function Requests(props: { all: readonly OpenQuestion[]; onGo: (t: ThreadSummary) => void }) {
@@ -46,7 +42,7 @@ function Requests(props: { all: readonly OpenQuestion[]; onGo: (t: ThreadSummary
     <For each={props.all}>
       {(q) => {
         const asker = () => q.helper ?? q.title;
-        const thread = () => rail.threads.find((t) => t.id === q.threadId);
+        const thread = () => atWork().find((t) => t.id === q.threadId);
         return (
           <RequestCard
             question={q}
@@ -59,7 +55,7 @@ function Requests(props: { all: readonly OpenQuestion[]; onGo: (t: ThreadSummary
                 {(t) => (
                   <button
                     type="button"
-                    class="yt-asker"
+                    class="aw-asker"
                     dir="auto"
                     title={q.helper ? `Open ${q.title}` : "Open this conversation"}
                     onClick={() => props.onGo(t())}
@@ -78,7 +74,7 @@ function Requests(props: { all: readonly OpenQuestion[]; onGo: (t: ThreadSummary
 
 export function BackgroundButton(props: { actions: ShellActions }) {
   let anchor!: HTMLSpanElement;
-  const now = useRail();
+  const now = useAtWork();
   const steps = useSteps();
   const stepOf = (t: ThreadSummary) => {
     const lookup = lookupIn(t.id);
@@ -87,9 +83,16 @@ export function BackgroundButton(props: { actions: ShellActions }) {
     return speaks ? saying(lookup) : steps(t);
   };
   const [open, setOpen] = createSignal(false);
-  const all = createMemo(() => background(rail.threads));
-  const most = () => PARTS.find(({ key }) => all()[key].length > 0)?.key;
-  const projectOf = (t: ThreadSummary) => workspaces().find((w) => w.id === t.workspaceId)?.name;
+  const all = createMemo(() => background(atWork()));
+  const most = () => mostPressing(all());
+  const placeOf = (t: ThreadSummary) => workspaces().find((w) => w.id === t.workspaceId);
+  /** The mode it belongs to, when that is not the one on screen. */
+  const elsewhere = (t: ThreadSummary) => {
+    const space = spaceOf(placeOf(t));
+    return space?.id === spaceHere()?.id ? undefined : space;
+  };
+  /** Back is all there is to press while nothing goes on. */
+  const onlyBack = () => (most() || open() || came() ? null : visitFrom());
 
   useCorner();
   const came = () => !open() && arriving().length > 0;
@@ -111,19 +114,22 @@ export function BackgroundButton(props: { actions: ShellActions }) {
 
   const Row = (p: { thread: ThreadSummary }) => (
     <li>
-      <button type="button" class="yt-row" onClick={() => go(p.thread)}>
+      <button type="button" class="aw-row" onClick={() => go(p.thread)}>
         <StateGlyph state={workState(p.thread)} unread={p.thread.unread} />
-        <span class="yt-name" dir="auto">
+        <span class="aw-name" dir="auto">
           {p.thread.title}
         </span>
-        <span class="yt-end">
+        <span class="aw-end">
           <Show when={p.thread.origin}>{(origin) => <OriginMark origin={origin()} />}</Show>
           <span title={ago(p.thread.activeAt, now()).long}>
             {ago(p.thread.activeAt, now()).short}
           </span>
         </span>
-        <span class="yt-about" dir="auto">
-          {projectOf(p.thread) ? `${projectOf(p.thread)}: ` : ""}
+        <span class="aw-about" dir="auto">
+          <Show when={elsewhere(p.thread)}>
+            {(space) => <SpaceMark space={space()} size={11} />}
+          </Show>
+          {placeOf(p.thread) ? `${placeOf(p.thread)?.name}: ` : ""}
           {stepOf(p.thread)}
           <Show when={p.thread.helpersActive > 0}>
             {`, with ${p.thread.helpersActive} ${p.thread.helpersActive === 1 ? "helper" : "helpers"}`}
@@ -134,36 +140,51 @@ export function BackgroundButton(props: { actions: ShellActions }) {
   );
 
   return (
-    <Show when={inYouTime() || open() || came() || most()}>
-      <span ref={anchor} class="yt-button">
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          aria-expanded={open()}
-          aria-label={`In the background: ${inShort(all())}`}
-          title="What runs in the background"
-          onClick={() => {
-            putOff();
-            setOpen((v) => !v);
-          }}
+    <Show when={open() || came() || most() || onlyBack()}>
+      <span ref={anchor} class="aw-button">
+        <Show
+          when={!onlyBack()}
+          fallback={
+            <button
+              type="button"
+              class="aw-back"
+              title={`Back to ${onlyBack()?.name}`}
+              onClick={() => void goBack(props.actions)}
+            >
+              <Icon name="undo" size={13} />
+              <span class="sb-label" dir="auto">{`Back to ${onlyBack()?.name}`}</span>
+            </button>
+          }
         >
-          <Show when={most()}>
-            {(key) => (
-              <StateGlyph
-                state={SIGN[key()]}
-                unread={key() === "finished" || key() === "stopped"}
-              />
-            )}
-          </Show>
-          {inShort(all())}
-        </button>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={open()}
+            aria-label={`In the background: ${inShort(all())}`}
+            title="What runs in the background"
+            onClick={() => {
+              putOff();
+              setOpen((v) => !v);
+            }}
+          >
+            <Show when={most()}>
+              {(key) => (
+                <StateGlyph
+                  state={SIGN[key()]}
+                  unread={key() === "finished" || key() === "stopped"}
+                />
+              )}
+            </Show>
+            {inShort(all())}
+          </button>
+        </Show>
         <Show when={came()}>
           <Popover quiet anchor={anchor} label={waiting()} onClose={putOff}>
-            <header class="yt-came">
+            <header class="aw-came">
               <h2>{waiting()}</h2>
               <IconButton icon="close" size={14} label="Answer later" onClick={putOff} />
             </header>
-            <div class="yt-list">
+            <div class="aw-list">
               <Requests all={arriving()} onGo={go} />
             </div>
           </Popover>
@@ -171,7 +192,7 @@ export function BackgroundButton(props: { actions: ShellActions }) {
         <Show when={open()}>
           <Popover anchor={anchor} label="In the background" onClose={() => setOpen(false)}>
             <h2>In the background</h2>
-            <div class="yt-list">
+            <div class="aw-list">
               <For each={PARTS.filter(({ key }) => some(key))}>
                 {({ key, title }) => (
                   <section>
@@ -186,19 +207,28 @@ export function BackgroundButton(props: { actions: ShellActions }) {
                 )}
               </For>
               <Show when={!PARTS.some(({ key }) => some(key))}>
-                <p>Nothing is running. Work you start in a project shows here while you browse.</p>
+                <p>
+                  Nothing is running. Work you start goes on when you turn to another mode, and
+                  shows here.
+                </p>
               </Show>
             </div>
-            <Show when={inYouTime()}>
-              <footer>
-                <Button
-                  kind="quiet"
-                  data-size="small"
-                  onClick={() => void leaveYouTime(props.actions)}
-                >
-                  {cameFrom() ? `Back to ${cameFrom()?.name}` : "Leave You Time"}
-                </Button>
-              </footer>
+            <Show when={cameFrom()}>
+              {(from) => (
+                <footer>
+                  <Button
+                    kind="quiet"
+                    icon="undo"
+                    data-size="small"
+                    onClick={() => {
+                      setOpen(false);
+                      void goBack(props.actions);
+                    }}
+                  >
+                    {`Back to ${from().name}`}
+                  </Button>
+                </footer>
+              )}
             </Show>
           </Popover>
         </Show>

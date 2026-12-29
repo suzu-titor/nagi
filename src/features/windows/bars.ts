@@ -16,7 +16,8 @@ const first = (...what: string[]) =>
   what.flatMap((w) => [...document.querySelectorAll(w)]).find(visible);
 
 /** The tabs, or without any on screen the bar with the address, where a tab is just added. */
-export const tabsBar = () => first(".sh-strip", ".sb-scroll:has([data-tabs])", ".sh-toolbar");
+export const tabsBar = () =>
+  first(".sh-strip", ":is(.sb-places, .sb-scroll):has([data-tabs])", ".sh-toolbar");
 export const modesBar = () => first("[data-modes]", ".sh-toolbar, .bw-head");
 
 export function reportBars(): void {

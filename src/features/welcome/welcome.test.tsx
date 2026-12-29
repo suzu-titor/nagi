@@ -17,6 +17,7 @@ const FIREFOX = { id: "firefox:a", browser: "Firefox", profile: null, bookmarks:
 const CHROME = { id: "chrome:b", browser: "Chrome", profile: "Work", bookmarks: 9, icon: null };
 let sources: BringSource[] = [];
 let t3Here = false;
+const STANDING = { lastId: null, archivedAt: null, removedAt: null, projects: [] };
 let saved: Settings[] = [];
 let took: unknown[] = [];
 let savedSpaces: unknown[] = [];
@@ -77,16 +78,16 @@ beforeEach(() => {
             icon: "globe",
             tint: "mist",
             homeId: null,
-            projectIds: [],
+            ...STANDING,
           },
-          { id: "study", name: "Study", icon: "book", tint: "lamp", homeId: null, projectIds: [] },
+          { id: "study", name: "Study", icon: "book", tint: "lamp", homeId: null, ...STANDING },
           {
             id: "work",
             name: "Work",
             icon: "briefcase",
             tint: "slate",
             homeId: null,
-            projectIds: [],
+            ...STANDING,
           },
         ];
       }

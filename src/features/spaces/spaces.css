@@ -98,25 +98,48 @@
   color: var(--ink);
 }
 
-.sp-projects {
-  align-self: stretch;
-  margin: 0 -8px;
+.sp-arrange {
+  display: grid;
+  gap: 6px;
 }
-.sp-projects button {
+.sp-arrange h3 {
+  margin: 14px 0 0;
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.sp-arrange li {
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: var(--radius-s);
-  color: var(--ink-2);
-  font-size: var(--text-m);
-  text-align: left;
+  gap: 2px;
+  height: 38px;
 }
-.sp-projects button:hover {
-  background: var(--hover);
-  color: var(--ink);
+.sp-arrange li + li {
+  border-top: 1px solid var(--line);
+}
+.sp-row-name {
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-row-about {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-row-gap {
+  width: calc(2 * var(--control) + 2px);
+}
+.sp-arrange > .ui-button {
+  justify-self: start;
 }
 
 .sp-about {
@@ -154,6 +177,10 @@
 }
 .sp-picks label:has(:focus-visible) {
   outline: 2px solid var(--focus);
+}
+/* Two even rows, not a full one with one icon under it. */
+.sp-picks:not([data-colours]) {
+  max-width: 280px;
 }
 .sp-picks[data-colours] label::before {
   content: "";

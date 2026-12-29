@@ -1,6 +1,22 @@
 # A short guide
 
-Thirteen things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
+What people usually want first. Keys can be changed in **Settings**, **Keyboard**.
+
+## Begin with a mode
+
+A mode is a place for one part of your life. **Internet** is for just browsing, **Study** and **Work** are there from the first day, and **New mode** makes another with a name, an icon and a colour. Each keeps its own tabs, notes and conversations, and holds projects.
+
+The modes stand at the top of the sidebar. Press one to go there, or press **Ctrl+Shift** and its number. **Ctrl+Shift+`** takes you back. Everything is as you left it, and what an agent was doing goes on.
+
+Press the open mode for its menu: add a project, change its name and look, archive it or remove it. **Arrange modes** has their order and the ones you put away. Removing a mode never deletes a project. The mode itself can come back for 30 days.
+
+You stay signed in to the same sites in every mode. For separate accounts add another user in **Settings**, **Users**, and for browsing that leaves nothing behind open an incognito window.
+
+## Keep projects in the sidebar
+
+In Browse, each project is a container with its tabs. Press its name to go to it. The arrow beside the name shows its tabs without loading them. Tabs that belong to no project are at the end, under **No project**.
+
+Drag a tab onto another project to move it there, or right-click it and choose **Move to project**. Drag a project up or down to order them, or onto a mode to move it there. With the keyboard, the arrow keys go through the list, and **Alt** with an arrow moves a project.
 
 ## Open a page
 
@@ -14,13 +30,13 @@ Right-click a tab and choose **Add to new group**, then give it a name. Drag tab
 
 The same menu on a tab has a **Volume** slider and **Mute tab**. The volume belongs to that tab, and stays with it from page to page.
 
-## Take a tab, or a whole mode, out of the window
+## Take a tab, or all of Build, out of the window
 
 Drag a tab away from the others and let go. It becomes a window of its own, on any screen, and the page goes on as it was. Drag it back onto the other tabs to put it back. Closing that window closes the tabs in it.
 
-Hold **Browse**, **Research** or **Build** for a moment, then drag the button to wherever you want it. It opens up into a window with that mode in it, and what is running there goes along, a terminal too. To bring it back, drop the button on the others, press the button beside it, or close the window. The main window always keeps one of the three.
+Hold **Browse**, **Research** or **Build** for a moment, then drag the button to wherever you want it. It opens up into a window of its own, and what is running there goes along, a terminal too. To bring it back, drop the button on the others, press the button beside it, or close the window. The main window always keeps one of the three.
 
-Without the mouse, right-click a tab or a mode, or press **Ctrl+K** and type "window".
+Without the mouse, right-click a tab or one of the three, or press **Ctrl+K** and type "window".
 
 ## Browse without leaving a trace here
 
@@ -80,11 +96,7 @@ When a build needs an answer while you are somewhere else, Nagi plays a short so
 
 ## See who is at work
 
-When a conversation is working, waiting, or needs you, the corner of the window says so in every mode. Open it to see what each one is doing, and go there.
-
-## Take You Time
-
-In Browse, choose **You Time** in the sidebar, or **Ctrl+K** and **You Time**. Work goes on behind it, with tabs of its own. The corner still says who is at work. One click takes you back.
+When a conversation is working, waiting, or needs you, the corner of the window says so in every mode. A mode or a project where something works has a sign too. Open the corner to see what each one is doing, answer it, or go there. A button there takes you back.
 
 ## Change how the window is laid out
 

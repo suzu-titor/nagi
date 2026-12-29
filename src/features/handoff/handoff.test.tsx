@@ -111,7 +111,7 @@ afterEach(async () => {
   await flushQuestion();
   dismissToast();
   cleanup();
-  setSession({ layout: "browse", youTime: null });
+  setSession("layout", "browse");
   await closeWorkspace();
 });
 

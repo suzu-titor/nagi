@@ -155,8 +155,6 @@ export interface SessionState {
   buildTool: BuildTool | null;
   /** What stood open in Build beside each conversation. The empty key is a new one's. */
   buildFrames: Record<string, KeptFrame>;
-  /** Set while browsing apart from any work. `from` is the project to go back to. */
-  youTime: { from: string | null } | null;
   panels: Record<Layout, PanelState>;
 }
 

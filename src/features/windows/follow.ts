@@ -39,6 +39,7 @@ import { forgetSaved, loadedNotebook, loadNotebooks, loadPages } from "../notebo
 import { refreshBookmarks } from "../shell/data";
 import { layoutOf } from "../shell/layouts";
 import { goToLayout } from "../shell/navigate";
+import { refreshPlaces } from "../shell/places";
 import { refreshRail } from "../shell/rail";
 import { tabTitle } from "../shell/tab-title";
 import { rereadBuildFrames } from "../shell/tools";
@@ -67,11 +68,8 @@ const CHANGES: [RegExp, Area][] = [
     /^research_(?!list|open|draft|save_draft|folder_list|highlight_list|source_(list|search|text))/,
     "research",
   ],
-  [
-    /^(workspace_(create_sample|forget|open_folder|set_trusted)|space_(open|save|put|remove))$/,
-    "projects",
-  ],
-  [/^(tab_group_(?!list)|tab_reorder$)/, "groups"],
+  [/^(workspace_(create_sample|forget|open_folder|set_trusted)$|space_(?!list))/, "projects"],
+  [/^(tab_group_(?!list)|tab_(reorder|move)$)/, "groups"],
 ];
 export const areaOf = (command: string): Area | undefined =>
   CHANGES.find(([names]) => names.test(command))?.[1];
@@ -87,7 +85,7 @@ async function refresh(area: Area): Promise<void> {
   }
   if (!id) return;
   if (area === "bookmarks") return refreshBookmarks();
-  if (area === "groups") return syncTabs();
+  if (area === "groups") return void (await Promise.all([syncTabs(), refreshPlaces()]));
   if (area === "threads") return void (await Promise.all([refreshList(), refreshRail()]));
   if (area === "research" && !isAway("research")) {
     const { loadAll } = await import("../research/state");
