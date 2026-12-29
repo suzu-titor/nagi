@@ -1,6 +1,6 @@
 /** What Build's own service has going, told the way Nagi tells of every other conversation. */
 import type { T3Thread, T3ThreadState } from "../../lib/commands/t3";
-import type { ThreadSummary } from "../../lib/contracts";
+import type { OpenQuestion, ThreadSummary } from "../../lib/contracts";
 import { listThreads, newBuild } from "./state";
 
 const STATE: Record<T3ThreadState, ThreadSummary["state"]> = {
@@ -45,6 +45,17 @@ export function asWork(t: T3Thread): ThreadSummary {
 
 /** Empty in copies of Nagi with the earlier Build, whose conversations are in the store. */
 export const buildWork = (): ThreadSummary[] => (newBuild() ? listThreads().map(asWork) : []);
+/** What waits there for the person, as everything else that waits is told. */
+export const buildAsks = (): OpenQuestion[] =>
+  !newBuild()
+    ? []
+    : listThreads().flatMap((t) =>
+        (t.asks ?? []).map((ask) => ({
+          ...{ requestId: ask.requestId, askedAt: ask.askedAt, name: ask.name, detail: ask.detail },
+          ...{ runId: t.id, threadId: t.id, workspaceId: t.workspaceId ?? "", title: t.title },
+          ...{ helper: null, service: ask },
+        })),
+      );
 /** Whether a conversation is one of the service's, which only Build itself can show. */
 export const isInBuild = (threadId: string): boolean =>
   newBuild() && listThreads().some((t) => t.id === threadId);

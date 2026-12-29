@@ -50,6 +50,10 @@ function Requests(props: { all: readonly OpenQuestion[]; onGo: (t: ThreadSummary
             project={workspaces().find((w) => w.id === q.workspaceId)?.name}
             place={q.place}
             answers={answers}
+            onOpen={() => {
+              const its = thread();
+              if (its) props.onGo(its);
+            }}
             name={
               <Show when={thread()} fallback={<strong dir="auto">{asker()}</strong>}>
                 {(t) => (

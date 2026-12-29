@@ -1726,6 +1726,19 @@ index b71087de55dc21e5129a6f182d199d71254d5f77..d99383afc11d2e57c506069e513fc175
      ),
    }).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
    /** This host's telemetry choice. Set it through `server.setTelemetryTier`, which checks locks. */
+diff --git a/packages/shared/src/git.ts b/packages/shared/src/git.ts
+index 7418893bd56976539108291f4a70a9ef2e0f522c..b5ff8cf44d194233990babe0725debd0c5a33e67 100644
+--- a/packages/shared/src/git.ts
++++ b/packages/shared/src/git.ts
+@@ -12,7 +12,7 @@ import * as Result from "effect/Result";
+ 
+ import { foldLatinDiacritics, foldSearchText } from "./path.ts";
+ 
+-export const WORKTREE_BRANCH_PREFIX = "t3";
++export const WORKTREE_BRANCH_PREFIX = "nagi";
+ const TEMP_WORKTREE_HEX_TOKEN = "[0-9a-f]{8}";
+ const TEMP_WORKTREE_UUID_V4_TOKEN =
+   "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
 index 00b5ebb9ddbe1eeff23575ff79e0c99104efa2bd..5bb7ddf35e0d699fb45e9ab67b24fdb7334c28d1 100644
 --- a/packages/shared/src/keybindings.ts

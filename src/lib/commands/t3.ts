@@ -21,6 +21,28 @@ export type T3ThreadState =
   | "failed"
   | "done";
 
+/** A question an agent asks in words, with what can be chosen. */
+export interface T3Question {
+  id: string;
+  question: string;
+  options: { value: string; label: string; description: string }[];
+  several: boolean;
+  /** Words of the person's own are an answer too. */
+  own: boolean;
+}
+
+/** Something that waits for the person in a conversation of Build. */
+export interface T3Ask {
+  requestId: string;
+  askedAt: number;
+  name: string;
+  detail: string;
+  /** Null for a yes or no. */
+  questions: T3Question[] | null;
+  /** Only Build's own page can show it as it is meant. */
+  there: boolean;
+}
+
 export interface T3Thread {
   id: string;
   /** The project of Nagi. Null when it has none, or one that Nagi no longer has. */
@@ -32,6 +54,7 @@ export interface T3Thread {
    * is none, and while it only works through a server of the project's own.
    */
   page: string | null;
+  asks: T3Ask[];
   /** Something came that the person has not looked at. */
   unread: boolean;
   settled: boolean;
@@ -100,6 +123,17 @@ export interface T3Commands {
   t3_stop: [{ threadId: string }, null];
   /** Sends a message in a conversation that is there. */
   t3_add: [{ threadId: string; message: string; attachments: T3Attachment[] }, null];
+  /** The person's answer: a yes or no, with words along a no, or what was chosen by question. */
+  t3_answer: [
+    {
+      threadId: string;
+      requestId: string;
+      allow: boolean | null;
+      said: string | null;
+      answers: Record<string, string | string[]> | null;
+    },
+    null,
+  ];
   t3_threads: [undefined, T3Thread[]];
   /** Where the view goes: a conversation, a new one in a project, or where it was. */
   t3_go: [{ threadId?: string; workspaceId?: string; draft?: T3Draft }, null];
