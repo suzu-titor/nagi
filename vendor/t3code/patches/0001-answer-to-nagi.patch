@@ -76,6 +76,88 @@ index 3f01d1a984bcdb55b31dda241a9dd99b49a2a36c..17dd05c5052372e205ff8a704e81fc1d
    .annotate(Tool.Destructive, true)
    .annotate(Tool.OpenWorld, true);
  
+diff --git a/apps/server/src/nagi/asks.test.ts b/apps/server/src/nagi/asks.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a3cded3829d9433a7eb91ae6679f1c35b651f14c
+--- /dev/null
++++ b/apps/server/src/nagi/asks.test.ts
+@@ -0,0 +1,76 @@
++import type { OrchestrationV2RuntimeRequest, OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
++import * as DateTime from "effect/DateTime";
++import { expect, it } from "vite-plus/test";
++
++import { tell } from "./asks.ts";
++
++const request = (more: object = {}) =>
++  ({
++    id: "r",
++    status: "pending",
++    createdAt: DateTime.makeUnsafe(5),
++    responseCapability: { type: "live", providerSessionId: "s" },
++    ...more,
++  }) as unknown as OrchestrationV2RuntimeRequest;
++const approval = (more: object = {}) =>
++  ({
++    type: "approval_request",
++    requestId: "r",
++    requestKind: "command",
++    prompt: "rm notes.md",
++    ...more,
++  }) as unknown as OrchestrationV2TurnItem;
++
++it("says what an agent wants to do, in full", () => {
++  expect(tell(request(), approval({ reason: "Outside the project" }), false)).toEqual({
++    requestId: "r",
++    askedAt: 5,
++    name: "Bash",
++    detail: "rm notes.md\n\nOutside the project",
++    questions: null,
++    there: false,
++  });
++});
++
++it("leaves to Build what can't be answered with a yes or no here", () => {
++  const choices = [{ decision: "acceptAlways", label: "Always" }];
++  expect(tell(request(), approval({ options: choices }), false)?.there).toBe(true);
++  expect(tell(request(), approval(), true)?.there).toBe(true);
++  // Nobody allows what was cut.
++  const long = tell(request(), approval({ prompt: "x".repeat(70_000) }), false);
++  expect(long?.there).toBe(true);
++  const both = ["accept", "decline"].map((decision) => ({ decision, label: decision }));
++  expect(tell(request(), approval({ options: both }), false)?.there).toBe(false);
++});
++
++it("tells of nothing that nobody can answer any more", () => {
++  const gone = { type: "not_resumable", reason: "ended" };
++  expect(tell(request({ responseCapability: gone }), approval(), false)).toBeNull();
++  expect(tell(request({ status: "resolved" }), approval(), false)).toBeNull();
++  expect(tell(request(), undefined, false)).toBeNull();
++});
++
++it("passes on questions with their choices", () => {
++  const item = {
++    type: "user_input_request",
++    requestId: "r",
++    questions: [
++      {
++        id: "q",
++        header: "Herb",
++        question: "Which one?",
++        options: [{ label: "Mint", description: "Grows fast", value: "mint" }],
++        allowCustomAnswer: false,
++      },
++    ],
++  } as unknown as OrchestrationV2TurnItem;
++  expect(tell(request(), item, false)?.questions).toEqual([
++    {
++      id: "q",
++      question: "Which one?",
++      options: [{ value: "mint", label: "Mint", description: "Grows fast" }],
++      several: false,
++      own: false,
++    },
++  ]);
++});
 diff --git a/apps/server/src/nagi/asks.ts b/apps/server/src/nagi/asks.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..1194a331d0817074a8baed6b3b89b5bafc8bf93c
