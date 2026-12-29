@@ -248,6 +248,9 @@ pub struct ThreadDraft {
     // Drafts from before these two do not have them.
     #[serde(default)]
     pub effort: Option<String>,
+    /// None leaves it to the provider's own set-up.
+    #[serde(default)]
+    pub fast: Option<bool>,
     pub helpers: bool,
     /// None is as many as the settings allow.
     #[serde(default)]
@@ -271,6 +274,7 @@ impl ThreadDraft {
             provider: None,
             model: None,
             effort: None,
+            fast: None,
             helpers: true,
             helpers_at_once: None,
             permission: None,
@@ -360,6 +364,8 @@ pub struct ThreadSummary {
     pub working_started_at: Option<i64>,
     /// First non-empty line of the unsent draft, if any.
     pub draft_text: Option<String>,
+    /// Optional conversation group ID.
+    pub group_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -396,6 +402,17 @@ pub struct ModelInfo {
     pub id: String,
     pub name: String,
     pub efforts: &'static [&'static str],
+    /// Only where its own list says that it can be faster.
+    pub fast: Option<Fast>,
+}
+
+/// A faster way to answer, which uses more of the plan.
+#[derive(Debug, Clone, Serialize)]
+pub struct Fast {
+    /// What the provider says about it.
+    pub note: String,
+    /// Whether the person's own set-up already asks for it.
+    pub usual: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -591,6 +608,7 @@ pub fn parse_draft(raw: &str, default_mode: &str) -> ThreadDraft {
         provider,
         model,
         effort: None,
+        fast: None,
         helpers,
         helpers_at_once: None,
         permission: None,
@@ -650,6 +668,15 @@ fn folder_of(conn: &Connection, workspace_id: &str) -> Result<Option<String>> {
     .ok_or_else(|| AppError::NotFound("That project no longer exists.".into()))
 }
 
+/// Whether a conversation can be brought there: one of Build needs a folder, any other a place
+/// that keeps it.
+fn can_hold(conn: &Connection, workspace_id: &str, origin: Option<Origin>) -> Result<bool> {
+    Ok(match origin {
+        Some(Origin::Browse | Origin::Research) => crate::spaces::keeps(conn, workspace_id)?,
+        _ => folder_of(conn, workspace_id)?.is_some(),
+    })
+}
+
 fn insert_thread(
     conn: &Connection,
     workspace_id: &str,
@@ -657,7 +684,7 @@ fn insert_thread(
     title: &str,
     branched_from: Option<&str>,
 ) -> Result<Thread> {
-    let temporary = folder_of(conn, workspace_id)?.is_none();
+    let temporary = !crate::spaces::keeps(conn, workspace_id)?;
     // Always Ask, wherever it is made. Building is the person's choice for a message.
     let draft = serde_json::to_string(&ThreadDraft::empty("ask"))?;
     let now = now_ms();
@@ -728,7 +755,7 @@ pub(super) fn copy_through(
         ));
     }
     let target = workspace_id.unwrap_or(&from.workspace_id);
-    if target != from.workspace_id && folder_of(&conn, target)?.is_none() {
+    if target != from.workspace_id && !can_hold(&conn, target, Some(origin))? {
         return Err(AppError::Invalid(
             "Choose a project with a folder to keep this conversation.".into(),
         ));
@@ -983,6 +1010,7 @@ pub(super) fn summaries(
             auto_settle: r.get::<_, i64>("auto_settle")? != 0,
             working_started_at,
             draft_text,
+            group_id: r.get("group_id")?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1295,7 +1323,7 @@ pub fn move_thread(
         ));
     }
     require_quiet(&conn, agents, thread_id)?;
-    if folder_of(&conn, workspace_id)?.is_none() {
+    if !can_hold(&conn, workspace_id, thread.origin)? {
         return Err(AppError::Invalid(
             "Choose a project with a folder to keep this conversation.".into(),
         ));

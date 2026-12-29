@@ -1,21 +1,29 @@
 import { Show } from "solid-js";
-import { session, workspace, workspaces } from "../../lib/app-state";
-import { Button, Icon, IconButton, openMenu } from "../../ui";
+import { session, workspace } from "../../lib/app-state";
+import type { Space } from "../../lib/commands/spaces";
+import { Icon, IconButton, openMenu } from "../../ui";
+import {
+  changeItems,
+  HomeProjects,
+  homeOf,
+  iconOf,
+  moveItem,
+  projectsOf,
+  SpaceMark,
+  setEditing,
+  spaceOf,
+  spaces,
+} from "../spaces";
 import { attempt, pickFolder, setTrusted } from "./data";
 import type { ShellActions } from "./types";
 import { isBrowsing } from "./workspaces";
 import { inYouTime, toggleYouTime } from "./you-time";
 
-/** Other projects, most recently used first. Browsing is never one of them. */
-export const otherProjects = () =>
-  workspaces()
-    .filter((w) => w.id !== workspace()?.id && !isBrowsing(w))
-    .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
-    .slice(0, 8);
+const MOST = 8;
 
 /**
- * The top of a rail: the project's name with its menu. Browsing without a
- * project says what is kept, and offers a project.
+ * The top of a rail: the name of the project or space, with the way to every other one. A
+ * space without a project open says what is kept, and offers its projects.
  */
 export function ProjectHead(props: {
   actions: ShellActions;
@@ -27,23 +35,50 @@ export function ProjectHead(props: {
     if (!here) return;
     const go = (target = here) =>
       void attempt(`Couldn't open ${target.name}`, () => props.actions.openWorkspace(target));
-    const others = otherProjects();
-    openMenu(e.currentTarget, "Projects", [
-      ...(others.length > 0
+    const space = spaceOf(here);
+    const enter = (to: Space) =>
+      void attempt(`Couldn't open ${to.name}`, async () =>
+        props.actions.openWorkspace(await homeOf(to)),
+      );
+    const projects = space ? projectsOf(space).filter((w) => w.id !== here.id) : [];
+    openMenu(e.currentTarget, "Go to", [
+      ...(space && (here.path || projects.length > 0)
         ? [
-            { heading: "Switch to" },
-            ...others.map((w) => ({ label: w.name, onSelect: () => go(w) })),
+            { heading: space.name },
+            ...(here.path
+              ? [
+                  {
+                    label: "No project",
+                    icon: iconOf(space),
+                    onSelect: () => enter(space),
+                  },
+                ]
+              : []),
+            ...projects
+              .slice(0, MOST)
+              .map((w) => ({ label: w.name, icon: "folder" as const, onSelect: () => go(w) })),
             "separator" as const,
           ]
         : []),
-      {
-        label: "Open folder…",
-        icon: "folder",
-        onSelect: async () => {
-          const picked = await pickFolder();
-          if (picked) go(picked);
-        },
-      },
+      { heading: "Spaces" },
+      ...spaces()
+        .filter((s) => s.id !== space?.id)
+        .map((s) => ({ label: s.name, icon: iconOf(s), onSelect: () => enter(s) })),
+      { label: "New space…", icon: "plus", onSelect: () => setEditing("new") },
+      "separator",
+      ...(space && !here.path
+        ? changeItems(space, go)
+        : [
+            {
+              label: "Add a project…",
+              icon: "folder" as const,
+              onSelect: async () => {
+                const picked = await pickFolder();
+                if (picked) go(picked);
+              },
+            },
+            moveItem(here),
+          ]),
       ...(here.path
         ? [
             here.trusted
@@ -73,6 +108,7 @@ export function ProjectHead(props: {
       <div class="sb-top">
         <Show when={!inYouTime()} fallback={<h2 class="sb-project">You Time</h2>}>
           <button type="button" class="sb-project" aria-haspopup="menu" onClick={menu}>
+            <Show when={spaceOf(workspace())}>{(space) => <SpaceMark space={space()} />}</Show>
             <span class="sb-label" dir="auto">
               {workspace()?.name}
             </span>
@@ -89,12 +125,14 @@ export function ProjectHead(props: {
         </Show>
       </div>
       <Show when={isBrowsing(workspace()) && !inYouTime()}>
-        <div class="sb-browsing">
-          <p>Conversations here are kept until Nagi closes.</p>
-          <Button icon="folder" onClick={() => props.onOpenProject()}>
-            Open a project
-          </Button>
-        </div>
+        <HomeProjects
+          onAdd={() => props.onOpenProject()}
+          onOpen={(project) =>
+            void attempt(`Couldn't open ${project.name}`, () =>
+              props.actions.openWorkspace(project),
+            )
+          }
+        />
       </Show>
     </>
   );

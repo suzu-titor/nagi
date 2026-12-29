@@ -4,6 +4,7 @@ use crate::{
     error::{AppError, Result},
     store::Store,
 };
+use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::OptionalExtension;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -15,8 +16,17 @@ use std::{
 use tauri::State;
 
 const MAX_TEXT: u64 = 4 * 1024 * 1024;
+const MAX_IMAGE: u64 = 10 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5_000;
 const HIDDEN: &[&str] = &[".git", "node_modules", "target", "dist", ".venv"];
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileImage {
+    pub path: String,
+    pub data_url: String,
+    pub bytes: u64,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -287,6 +297,54 @@ pub fn file_list(
     path: String,
 ) -> Result<Vec<FileEntry>> {
     list(&project_root(&store, &workspace_id)?, &path)
+}
+
+fn image_mime(relative: &str) -> Option<&'static str> {
+    let ext = Path::new(relative)
+        .extension()?
+        .to_str()?
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        _ => None,
+    }
+}
+
+/// Reads an allowlisted raster image inside the project as a `data:` URI for preview.
+pub fn read_image(root: &Path, relative: &str) -> Result<FileImage> {
+    let mime = image_mime(relative).ok_or_else(|| {
+        AppError::Invalid("That file type cannot be previewed as an image.".into())
+    })?;
+    let path = resolve(root, relative)?;
+    let meta = fs::metadata(&path)
+        .map_err(|_| AppError::NotFound("That file no longer exists.".into()))?;
+    if !meta.is_file() {
+        return Err(AppError::Invalid("That is not a file.".into()));
+    }
+    if meta.len() > MAX_IMAGE {
+        return Err(AppError::Invalid("This image is larger than 10 MB.".into()));
+    }
+    let bytes = fs::read(&path)?;
+    let len = bytes.len() as u64;
+    Ok(FileImage {
+        path: relative.into(),
+        data_url: format!("data:{mime};base64,{}", STANDARD.encode(bytes)),
+        bytes: len,
+    })
+}
+
+#[tauri::command(async)]
+pub fn file_read_image(
+    store: State<'_, Store>,
+    workspace_id: String,
+    path: String,
+) -> Result<FileImage> {
+    read_image(&project_root(&store, &workspace_id)?, &path)
 }
 
 #[tauri::command(async)]
@@ -598,6 +656,18 @@ mod tests {
         let (_dir, root) = project();
         fs::write(root.join("x.bin"), [0xff, 0xfe, 0x00]).unwrap();
         assert!(matches!(read(&root, "x.bin"), Err(AppError::Invalid(_))));
+    }
+
+    #[test]
+    fn reads_allowlisted_images_and_refuses_svg_or_escape() {
+        let (_dir, root) = project();
+        fs::write(root.join("icon.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        fs::write(root.join("vec.svg"), "<svg/>").unwrap();
+        let img = read_image(&root, "icon.png").unwrap();
+        assert!(img.data_url.starts_with("data:image/png;base64,"));
+        assert_eq!(img.bytes, 8);
+        assert!(read_image(&root, "vec.svg").is_err());
+        assert!(read_image(&root, "../secret.png").is_err());
     }
 
     #[test]

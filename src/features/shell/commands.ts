@@ -23,7 +23,9 @@ import {
 import { managerName, openManager } from "../passwords/manager";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
+import { homeOf, iconOf, setEditing, spaceOf, spaces } from "../spaces/state";
 import { newNote, openNote, openWall } from "../sticky";
+import { showTasks, write } from "../tasks/state";
 import { openAside } from "../windows/carry";
 import { modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
@@ -336,6 +338,10 @@ const appCommands: Source = (shell) => [
     icon: "settings",
     keys: keysOf("settings"),
   }),
+  action("tasks", "Scheduled tasks", showTasks, { icon: "clock" }),
+  action("task-new", "New scheduled task", () => write(), { icon: "clock" }),
+  action("tools", "Tools for builds", () => openSettings("tools"), { icon: "tool" }),
+  action("usage", "Usage and limits", () => openSettings("usage"), { icon: "clock" }),
   action("history", "Open history", () => openSettings("privacy", "history"), {
     icon: "history",
     keys: keysOf("history"),
@@ -399,6 +405,28 @@ const projectCommands: Source = (shell) => [
     })),
 ];
 
+const spaceCommands: Source = (shell) => [
+  ...spaces()
+    .filter((s) => shell.project()?.path !== null || spaceOf(shell.project())?.id !== s.id)
+    .map((s) => ({
+      id: `space-${s.id}`,
+      group: "Spaces",
+      label: s.name,
+      icon: iconOf(s),
+      run: () =>
+        void attempt(`Couldn't open ${s.name}`, async () =>
+          shell.actions.openWorkspace(await homeOf(s)),
+        ),
+    })),
+  {
+    id: "space-new",
+    group: "Spaces",
+    label: "New space…",
+    icon: "plus" as const,
+    run: () => void setEditing("new"),
+  },
+];
+
 const bookmarkCommands: Source = (shell) =>
   bookmarks().map((b) => ({
     id: b.id,
@@ -441,6 +469,7 @@ export function shellCommands(shell: ShellController): Command[] {
     appCommands,
     ...(isMain() ? [railCommands] : []),
     layoutCommands,
+    spaceCommands,
     projectCommands,
     bookmarkCommands,
     notePageCommands,

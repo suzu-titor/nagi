@@ -153,7 +153,7 @@ part("welcome", async ({ run, docs, ui, step }) => {
   });
 
   await step("what came over is there to open, in folders", async () => {
-    await ui.button("Browse without a project").click();
+    await ui.button("Internet").click();
     await page().locator(".sh").waitFor();
     await page().keyboard.press("Control+Shift+O");
     await page().getByRole("heading", { name: "Kitchen", exact: true }).waitFor();
@@ -167,7 +167,7 @@ part("welcome", async ({ run, docs, ui, step }) => {
     await ui.button("Show it again").click();
     await title("Welcome to Nagi").waitFor();
     await ui.button("Skip setup").click();
-    await ui.button("Browse without a project").waitFor();
+    await ui.button("Internet").waitFor();
     noProblems(run);
   });
 });

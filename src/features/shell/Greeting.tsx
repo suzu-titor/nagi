@@ -1,9 +1,11 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { saveSession, setSession, setWorkspaces, workspaces } from "../../lib/app-state";
+import type { Space } from "../../lib/commands/spaces";
 import type { Bookmark, Note, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu, showToast } from "../../ui";
 import { Offer, Sky, Sprig, underSky, useSky, wearSky } from "../sky";
+import { homeOf, isInternet, moveItem, SpaceMark, SpaceTiles, spaceOf } from "../spaces";
 import { UserMark } from "../users/Users";
 import { Wordmark } from "./Brand";
 import { FullscreenNotice } from "./CaptionButtons";
@@ -35,7 +37,8 @@ export function Greeting(props: {
     [...workspaces()].sort((a, b) => b.lastOpenedAt - a.lastOpenedAt),
   );
   const last = () => recent()[0];
-  const shown = () => (all() ? recent() : recent().slice(0, PROJECTS));
+  const projects = () => recent().filter((w) => w.path !== null);
+  const shown = () => (all() ? projects() : projects().slice(0, PROJECTS));
 
   createEffect(() => {
     const from = recent().slice(0, RECENT_FOR_NOTES);
@@ -101,8 +104,8 @@ export function Greeting(props: {
       return undefined;
     });
 
-  /** The one place for reading and asking that belongs to no project. */
-  const browse = () => enter(() => call("workspace_browsing"));
+  const goInto = (space: Space) =>
+    enter(() => attempt(`Couldn't open ${space.name}`, () => homeOf(space)));
 
   const forget = async (target: Workspace) => {
     const done = await attempt(`Couldn't remove ${target.name}`, async () => {
@@ -115,6 +118,7 @@ export function Greeting(props: {
   const projectMenu = (at: MouseEvent, target: Workspace) =>
     openMenu(at, target.name, [
       { label: "Open", icon: "folder", onSelect: () => void enter(() => target) },
+      moveItem(target),
       ...(target.trusted
         ? [
             {
@@ -180,18 +184,15 @@ export function Greeting(props: {
             fallback={
               <>
                 <p>
-                  Open a project folder and Nagi keeps its tabs, notes, code and conversations
-                  together, ready for when you come back.
+                  Choose a space to begin. Each keeps its own tabs, notes and conversations, ready
+                  for when you come back.
                 </p>
                 <div class="gr-buttons">
-                  <Button kind="primary" disabled={busy()} onClick={() => void enter(pickFolder)}>
+                  <Button disabled={busy()} onClick={() => void enter(() => pickFolder())}>
                     Open folder
                   </Button>
-                  <Button disabled={busy()} onClick={() => void enter(createSample)}>
+                  <Button kind="quiet" disabled={busy()} onClick={() => void enter(createSample)}>
                     Try a sample project
-                  </Button>
-                  <Button kind="quiet" disabled={busy()} onClick={() => void browse()}>
-                    Browse without a project
                   </Button>
                 </div>
               </>
@@ -200,61 +201,87 @@ export function Greeting(props: {
             {(project) => (
               <>
                 <p>
-                  You last had {project().name} open {when(project().lastOpenedAt)}.
+                  {isInternet(project())
+                    ? `You were last browsing ${when(project().lastOpenedAt)}.`
+                    : `You last had ${project().name} open ${when(project().lastOpenedAt)}.`}
                 </p>
                 <div class="gr-buttons">
                   <Button kind="primary" disabled={busy()} onClick={() => void enter(project)}>
-                    Resume {project().name}
+                    {isInternet(project()) ? "Go on browsing" : `Resume ${project().name}`}
                   </Button>
-                  <Button disabled={busy()} onClick={() => void enter(pickFolder)}>
+                  <Button disabled={busy()} onClick={() => void enter(() => pickFolder())}>
                     Open folder
                   </Button>
-                  <Button kind="quiet" disabled={busy()} onClick={() => void browse()}>
-                    Browse without a project
-                  </Button>
+                  <Show when={projects().length === 0}>
+                    <Button kind="quiet" disabled={busy()} onClick={() => void enter(createSample)}>
+                      Try a sample project
+                    </Button>
+                  </Show>
                 </div>
               </>
             )}
           </Show>
           <Offer />
         </div>
+        <SpaceTiles
+          busy={busy()}
+          onOpen={(space) => void goInto(space)}
+          onProject={(project) => void enter(() => project)}
+        />
         <Show when={!first()}>
-          <div class="gr-lists" data-one={notes().length + marks().length === 0 ? "" : undefined}>
-            <section aria-labelledby="gr-projects">
-              <h2 id="gr-projects">Projects</h2>
-              <ul>
-                <For each={shown()}>
-                  {(project) => (
-                    <li class="gr-project">
-                      <button
-                        type="button"
-                        class="gr-row"
-                        onClick={() => void enter(() => project)}
-                        onContextMenu={(e) => projectMenu(e, project)}
-                      >
-                        <span class="gr-name">{project.name}</span>
-                        <span class="gr-path" title={project.path ?? undefined}>
-                          {/* Isolated so the front of a long path is what gets cut. */}
-                          <bdi>{project.path ?? "No folder"}</bdi>
-                        </span>
-                        <span class="gr-when">{when(project.lastOpenedAt)}</span>
-                      </button>
-                      <IconButton
-                        icon="more"
-                        label={`More for ${project.name}`}
-                        aria-haspopup="menu"
-                        onClick={(e) => projectMenu(e, project)}
-                      />
-                    </li>
-                  )}
-                </For>
-              </ul>
-              <Show when={recent().length > PROJECTS}>
-                <Button kind="quiet" onClick={() => setAll((v) => !v)}>
-                  {all() ? "Show fewer" : `Show all ${recent().length} projects`}
-                </Button>
-              </Show>
-            </section>
+          <div
+            class="gr-lists"
+            data-one={
+              projects().length === 0 || notes().length + marks().length === 0 ? "" : undefined
+            }
+          >
+            <Show when={projects().length > 0}>
+              <section aria-labelledby="gr-projects">
+                <h2 id="gr-projects">Projects</h2>
+                <ul>
+                  <For each={shown()}>
+                    {(project) => (
+                      <li class="gr-project">
+                        <button
+                          type="button"
+                          class="gr-row"
+                          onClick={() => void enter(() => project)}
+                          onContextMenu={(e) => projectMenu(e, project)}
+                        >
+                          <span class="gr-name">
+                            <Show when={spaceOf(project)}>
+                              {(space) => (
+                                <span class="gr-space" title={space().name}>
+                                  <SpaceMark space={space()} size={13} />
+                                  <span class="ui-hidden">{`${space().name}: `}</span>
+                                </span>
+                              )}
+                            </Show>
+                            <span class="sb-label">{project.name}</span>
+                          </span>
+                          <span class="gr-path" title={project.path ?? undefined}>
+                            {/* Isolated so the front of a long path is what gets cut. */}
+                            <bdi>{project.path ?? "No folder"}</bdi>
+                          </span>
+                          <span class="gr-when">{when(project.lastOpenedAt)}</span>
+                        </button>
+                        <IconButton
+                          icon="more"
+                          label={`More for ${project.name}`}
+                          aria-haspopup="menu"
+                          onClick={(e) => projectMenu(e, project)}
+                        />
+                      </li>
+                    )}
+                  </For>
+                </ul>
+                <Show when={projects().length > PROJECTS}>
+                  <Button kind="quiet" onClick={() => setAll((v) => !v)}>
+                    {all() ? "Show fewer" : `Show all ${projects().length} projects`}
+                  </Button>
+                </Show>
+              </section>
+            </Show>
             <div class="gr-side">
               <Show when={notes().length > 0}>
                 <section aria-labelledby="gr-notes">

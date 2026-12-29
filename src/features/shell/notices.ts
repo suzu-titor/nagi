@@ -81,13 +81,18 @@ const worthALook = (e: AgentEvent) =>
 
 /** The conversations of every project, and those outside of one. */
 async function everyThread(): Promise<ThreadSummary[]> {
-  const outside = workspaces().find(isBrowsing) ?? workspace();
-  const [projects, others] = await Promise.all([
+  const here = workspace();
+  const outside = new Set(
+    workspaces()
+      .filter(isBrowsing)
+      .map((w) => w.id),
+  );
+  if (here && isBrowsing(here)) outside.add(here.id);
+  const [projects, ...others] = await Promise.all([
     call("rail_load"),
-    outside ? call("thread_list", { workspaceId: outside.id }) : [],
+    ...[...outside].map((workspaceId) => call("thread_list", { workspaceId })),
   ]);
-  const seen = new Set(projects.threads.map((t) => t.id));
-  return [...projects.threads, ...others.filter((t) => !seen.has(t.id))];
+  return [...projects.threads, ...others.flat()];
 }
 
 export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {

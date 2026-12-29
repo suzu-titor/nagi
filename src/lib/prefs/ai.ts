@@ -37,6 +37,8 @@ export interface Ai {
   sendWith: "enter" | "ctrl";
   /** Models that come first in Build, such as "claude/opus". */
   favourites: string[];
+  /** How much of a build's step log to show in the conversation. */
+  activityLog: "all" | "errors" | "none";
   /** Conversations settle by themselves after this many days without activity. 0 is never. */
   settleAfterDays: number;
   /** Says so when a conversation that is not on screen finishes, fails or needs the person. */
@@ -64,6 +66,7 @@ export const AI: Ai = {
   followUp: "queue",
   sendWith: "enter",
   favourites: [],
+  activityLog: "all",
   settleAfterDays: 0,
   notices: true,
   requests: true,
@@ -101,6 +104,7 @@ export function normalizeAi(saved: unknown): Ai {
     followUp: oneOf(["queue", "steer"], ai.followUp, AI.followUp),
     sendWith: oneOf(["enter", "ctrl"], ai.sendWith, AI.sendWith),
     favourites: ai.favourites.filter((f) => typeof f === "string").slice(0, 100),
+    activityLog: oneOf(["all", "errors", "none"], ai.activityLog, AI.activityLog),
     settleAfterDays: Math.min(365, Math.max(0, Math.round(ai.settleAfterDays))),
   };
 }

@@ -45,13 +45,16 @@ import { buildP2Handlers } from "./mock-build-p2";
 import { buildP3Handlers } from "./mock-build-p3";
 import { buildP4Handlers } from "./mock-build-p4";
 import { buildP6Handlers } from "./mock-build-p6";
+import { buildP7Handlers } from "./mock-build-p7";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
 import { handoffHandlers } from "./mock-handoffs";
 import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
+import { song } from "./mock-player";
 import { researchHandlers } from "./mock-research";
 import { settingsHandlers } from "./mock-settings";
+import { spaceHandlers } from "./mock-spaces";
 import { systemHandlers } from "./mock-system";
 import { themeHandlers } from "./mock-themes";
 import { threadHandlers } from "./mock-threads";
@@ -255,7 +258,7 @@ for (const t of tabs) titles.set(t.url, t.title);
 
 const browsing: Workspace = {
   id: "browsing",
-  name: "Browsing",
+  name: "Internet",
   path: null,
   trusted: false,
   createdAt: now,
@@ -288,6 +291,7 @@ const handlers: Handlers = {
   ...buildP2Handlers(p1Threads),
   ...p3.handlers,
   ...buildP6Handlers,
+  ...buildP7Handlers(tide?.id),
   ...pages.handlers,
   ...buildP4Handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
@@ -296,6 +300,13 @@ const handlers: Handlers = {
   ...newtabHandlers(closed),
   ...windowHandlers(),
   ...appHandlers(),
+  ...spaceHandlers(
+    browsing,
+    () => projects,
+    (home) => {
+      projects = [...projects, home];
+    },
+  ),
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {
@@ -372,6 +383,8 @@ const handlers: Handlers = {
     Object.assign(find(tabs, id), { volume, muted });
     return true;
   },
+  tab_media: () => song(),
+  tab_media_act: ({ act, to }) => song(act, to),
   tab_group_list: ({ workspaceId }) => tabGroups.filter((g) => g.workspaceId === workspaceId),
   tab_group_create: ({ workspaceId, color }) => {
     const made: TabGroup = { id: id("group"), workspaceId, name: "", color, collapsed: false };

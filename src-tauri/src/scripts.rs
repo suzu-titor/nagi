@@ -2,16 +2,19 @@
 //! Scripts never run until the project is trusted.
 use crate::{
     error::{AppError, Result},
+    files,
     store::{new_id, Store},
 };
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::{fs, path::Path};
 use tauri::State;
 
 const MAX_SCRIPTS: usize = 50;
 const MAX_NAME: usize = 120;
 const MAX_COMMAND: usize = 2_000;
 const MAX_URL: usize = 500;
+const MAX_REPO_CONFIG: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,6 +24,71 @@ pub struct ProjectScript {
     pub command: String,
     pub on_worktree: bool,
     pub url: Option<String>,
+    /// True when loaded from the repository's shared `nagi.json` file.
+    #[serde(default)]
+    pub shared: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RepoConfig {
+    #[serde(default)]
+    scripts: Vec<RepoScript>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RepoScript {
+    name: String,
+    command: String,
+    #[serde(default)]
+    on_worktree: bool,
+    url: Option<String>,
+}
+
+/// Reads shared scripts from `<project>/nagi.json` if present and valid.
+/// Never executes anything; scripts remain subject to project trust.
+fn read_repo_scripts(root: &Path) -> Vec<ProjectScript> {
+    let Ok(path) = files::resolve(root, "nagi.json") else {
+        return Vec::new();
+    };
+    let Ok(meta) = fs::metadata(&path) else {
+        return Vec::new();
+    };
+    if !meta.is_file() || meta.len() > MAX_REPO_CONFIG {
+        return Vec::new();
+    }
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Ok(cfg) = serde_json::from_str::<RepoConfig>(&raw) else {
+        return Vec::new();
+    };
+    cfg.scripts
+        .into_iter()
+        .take(MAX_SCRIPTS)
+        .enumerate()
+        .filter_map(|(i, s)| {
+            let name = s.name.trim().to_string();
+            let command = s.command.trim().to_string();
+            if name.is_empty()
+                || name.len() > MAX_NAME
+                || command.is_empty()
+                || command.len() > MAX_COMMAND
+            {
+                return None;
+            }
+            let url = clean_url(s.url.as_deref()).ok()?;
+            Some(ProjectScript {
+                id: format!("shared:{i}"),
+                name,
+                command,
+                on_worktree: s.on_worktree,
+                url,
+                shared: true,
+            })
+        })
+        .collect()
 }
 
 fn require_workspace(store: &Store, workspace_id: &str) -> Result<()> {
@@ -60,24 +128,31 @@ fn clean_url(raw: Option<&str>) -> Result<Option<String>> {
 
 pub fn list(store: &Store, workspace_id: &str) -> Result<Vec<ProjectScript>> {
     require_workspace(store, workspace_id)?;
-    let conn = store.conn();
-    let mut stmt = conn.prepare(
-        "SELECT id, name, command, on_worktree, url
-         FROM project_scripts
-         WHERE workspace_id = ?1
-         ORDER BY position ASC, id ASC",
-    )?;
-    let rows = stmt
-        .query_map([workspace_id], |r| {
-            Ok(ProjectScript {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                command: r.get(2)?,
-                on_worktree: r.get::<_, i64>(3)? != 0,
-                url: r.get(4)?,
-            })
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut rows = {
+        let conn = store.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, command, on_worktree, url
+             FROM project_scripts
+             WHERE workspace_id = ?1
+             ORDER BY position ASC, id ASC",
+        )?;
+        let collected = stmt
+            .query_map([workspace_id], |r| {
+                Ok(ProjectScript {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    command: r.get(2)?,
+                    on_worktree: r.get::<_, i64>(3)? != 0,
+                    url: r.get(4)?,
+                    shared: false,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        collected
+    };
+    if let Ok(root) = files::project_root(store, workspace_id) {
+        rows.extend(read_repo_scripts(&root));
+    }
     Ok(rows)
 }
 
@@ -87,13 +162,14 @@ pub fn save(
     scripts: Vec<ProjectScript>,
 ) -> Result<Vec<ProjectScript>> {
     require_workspace(store, workspace_id)?;
-    if scripts.len() > MAX_SCRIPTS {
+    let local: Vec<ProjectScript> = scripts.into_iter().filter(|s| !s.shared).collect();
+    if local.len() > MAX_SCRIPTS {
         return Err(AppError::Invalid(format!(
             "A project can have at most {MAX_SCRIPTS} scripts."
         )));
     }
-    let mut cleaned = Vec::with_capacity(scripts.len());
-    for s in scripts {
+    let mut cleaned = Vec::with_capacity(local.len());
+    for s in local {
         let name = s.name.trim().to_string();
         let command = s.command.trim().to_string();
         if name.is_empty() {
@@ -122,6 +198,7 @@ pub fn save(
             command,
             on_worktree: s.on_worktree,
             url,
+            shared: false,
         });
     }
     let mut conn = store.conn();
@@ -146,6 +223,10 @@ pub fn save(
         )?;
     }
     tx.commit()?;
+    drop(conn);
+    if let Ok(root) = files::project_root(store, workspace_id) {
+        cleaned.extend(read_repo_scripts(&root));
+    }
     Ok(cleaned)
 }
 
@@ -196,6 +277,7 @@ mod tests {
                     command: "npm run dev".into(),
                     on_worktree: false,
                     url: Some("http://localhost:5173".into()),
+                    shared: false,
                 },
                 ProjectScript {
                     id: "s2".into(),
@@ -203,6 +285,7 @@ mod tests {
                     command: "npm install".into(),
                     on_worktree: true,
                     url: None,
+                    shared: false,
                 },
             ],
         )
@@ -227,6 +310,7 @@ mod tests {
                 command: "echo hi".into(),
                 on_worktree: false,
                 url: None,
+                shared: false,
             }]
         )
         .is_err());
@@ -239,8 +323,33 @@ mod tests {
                 command: "echo hi".into(),
                 on_worktree: false,
                 url: Some("javascript:alert(1)".into()),
+                shared: false,
             }]
         )
         .is_err());
+    }
+
+    #[test]
+    fn loads_shared_scripts_from_nagi_json_without_overwriting_on_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        fs::write(
+            root.join("nagi.json"),
+            r#"{"scripts":[{"name":"Repo dev","command":"pnpm dev","url":"http://localhost:3000","onWorktree":false},{"name":"Bad","command":"echo hi","url":"javascript:alert(1)"}]}"#,
+        )
+        .unwrap();
+        let store = Store::in_memory().unwrap();
+        store
+            .conn()
+            .execute(
+                "INSERT INTO workspaces (id, name, path, trusted, created_at, last_opened_at)
+                 VALUES ('w2', 'Shared', ?1, 1, 1, 1)",
+                [root.to_string_lossy().as_ref()],
+            )
+            .unwrap();
+        let listed = list(&store, "w2").unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "Repo dev");
+        assert!(listed[0].shared);
     }
 }

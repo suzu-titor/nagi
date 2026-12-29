@@ -34,7 +34,10 @@ mod reviewing;
 mod saving;
 mod server;
 mod sessions;
+mod timing;
+mod tooling;
 mod uploading;
+mod using;
 mod working;
 
 const LINES: &str = "1\n2\n3\n4\n5\n6\n7\n8\n";
@@ -363,6 +366,7 @@ impl World {
         Message {
             model: None,
             effort: None,
+            fast: None,
             text: text.into(),
             prompt: text.into(),
             context: vec![],

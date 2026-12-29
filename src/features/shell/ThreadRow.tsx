@@ -2,6 +2,7 @@ import { createSignal, createUniqueId, type JSX, Show } from "solid-js";
 import type { AgentProvider, Origin, ThreadSummary, Workspace } from "../../lib/contracts";
 import { Icon, IconButton, type IconName, openMenu } from "../../ui";
 import { modelName, ProviderMark } from "../conversation";
+import { jumpHintsVisible } from "./jump-hints";
 import { layoutOf } from "./layouts";
 import { ProjectTile } from "./ProjectTile";
 import { RenameField } from "./RenameField";
@@ -89,6 +90,8 @@ export function ThreadRow(props: {
   onRowPointerDown?: (e: PointerEvent) => void;
   /** File drop onto a row opens it and attaches files. */
   onFileDrop?: (files: File[]) => void;
+  /** Number 1–9 shown while Ctrl is held in Build. */
+  jumpHint?: number | null;
   /** Sidebar side for positioning the hover card. */
   hoverSide?: "left" | "right";
 }): JSX.Element {
@@ -430,27 +433,35 @@ export function ThreadRow(props: {
 
             <span class="rl-top-right">
               <Show
-                when={!props.badge}
-                fallback={<span class="rl-sweep-badge">{props.badge}</span>}
+                when={!(jumpHintsVisible() && props.jumpHint)}
+                fallback={<kbd class="rl-jump-hint">{props.jumpHint}</kbd>}
               >
                 <Show
-                  when={snoozed() && t().snoozedUntil != null}
-                  fallback={
-                    <Show when={topStatus()} fallback={<span class="rl-time">{age().short}</span>}>
-                      {(status) => (
-                        <StatusBadge
-                          status={status()}
-                          startedAt={t().workingStartedAt}
-                          now={clockNow()}
-                        />
-                      )}
-                    </Show>
-                  }
+                  when={!props.badge}
+                  fallback={<span class="rl-sweep-badge">{props.badge}</span>}
                 >
-                  <span class="rl-snooze-when">
-                    <Icon name="clock" size={11} />
-                    <span>{formatSnoozeWake(t().snoozedUntil as number, props.now)}</span>
-                  </span>
+                  <Show
+                    when={snoozed() && t().snoozedUntil != null}
+                    fallback={
+                      <Show
+                        when={topStatus()}
+                        fallback={<span class="rl-time">{age().short}</span>}
+                      >
+                        {(status) => (
+                          <StatusBadge
+                            status={status()}
+                            startedAt={t().workingStartedAt}
+                            now={clockNow()}
+                          />
+                        )}
+                      </Show>
+                    }
+                  >
+                    <span class="rl-snooze-when">
+                      <Icon name="clock" size={11} />
+                      <span>{formatSnoozeWake(t().snoozedUntil as number, props.now)}</span>
+                    </span>
+                  </Show>
                 </Show>
               </Show>
             </span>

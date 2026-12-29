@@ -30,6 +30,9 @@
 //   [simulate: flood]             (build) write far more than Nagi keeps
 //   [simulate: title]             give the conversation this title when asked: Simulated title
 //
+// Asked about itself, it says how much of a made-up plan is used. The file "usage.json" beside
+// the stop file replaces that.
+//
 // Nagi also asks for titles and commit messages, with every tool off. Those are recorded
 // as "title" and "commit". Without the word above a title is refused, so names stay put.
 //
@@ -134,6 +137,40 @@ const COMMON = {
   "--no-session-persistence": true,
 };
 
+/** A skill of the person, a command of the program, and one that Nagi has no use for. */
+const OWN = [
+  { name: "tide-check", description: "Compares tide tables", source: "user" },
+  { name: "code-review", description: "Reviews the changes", argumentHint: "", builtin: true },
+  { name: "color", description: "Colours the terminal", builtin: true },
+];
+
+/** Questions about the program itself. No conversation starts, so no model would be called. */
+if (args.includes("--input-format") && !args.includes("--permission-prompt-tool")) {
+  await aboutItself();
+  process.exit(0);
+}
+async function aboutItself() {
+  const inHours = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const file = join(dirname(stopFile), "usage.json");
+  const limits = existsSync(file)
+    ? JSON.parse(readFileSync(file, "utf8"))
+    : [
+        { group: "session", percent: 12, resets_at: inHours(3), scope: null },
+        { group: "weekly", percent: 34, resets_at: inHours(80), scope: null },
+      ];
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { type, request_id, request } = JSON.parse(line);
+    if (type !== "control_request") fail("a message was sent where only questions belong.");
+    record({ event: "about", subject: request.subtype, args });
+    const response =
+      request.subtype === "initialize"
+        ? { commands: OWN }
+        : { subscription_type: "simulated", rate_limits: { limits } };
+    const said = { subtype: "success", request_id, response };
+    process.stdout.write(`${JSON.stringify({ type: "control_response", response: said })}\n`);
+  }
+}
+
 // Any one of these marks a question, so a half-right call cannot pass as a build.
 const asking =
   args.includes("--system-prompt") ||
@@ -196,6 +233,14 @@ if (asking) {
 } else {
   for await (const line of input) {
     const frame = JSON.parse(line);
+    if (frame.request?.subtype === "mcp_set_servers") {
+      // What they are told stays in this disposable folder, and holds no real key.
+      record({ event: "tools", servers: frame.request.servers });
+      const response = { added: Object.keys(frame.request.servers), removed: [], errors: {} };
+      const said = { subtype: "success", request_id: frame.request_id, response };
+      process.stdout.write(`${JSON.stringify({ type: "control_response", response: said })}\n`);
+      continue;
+    }
     if (frame.type !== "user") fail("Expected a user frame");
     replay(frame);
     prompt = frame.message.content;

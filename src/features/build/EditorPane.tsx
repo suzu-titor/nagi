@@ -11,8 +11,19 @@ import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { session } from "../../lib/app-state";
+import {
+  createEffect,
+  createResource,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
+import { session, workspace } from "../../lib/app-state";
+import { call } from "../../lib/ipc";
+import { Button, Icon } from "../../ui";
+import { MarkdownText } from "../markdown";
 import {
   buffers,
   closeFile,
@@ -26,6 +37,17 @@ import {
   setJumpTarget,
   settleConflict,
 } from "./editor-state";
+
+const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|ico)$/i;
+const MARKDOWN_RE = /\.(md|markdown|mdx)$/i;
+const isImageFile = (path: string | null | undefined) => Boolean(path && IMAGE_RE.test(path));
+const isMarkdownFile = (path: string | null | undefined) => Boolean(path && MARKDOWN_RE.test(path));
+const formatBytes = (bytes: number) =>
+  bytes < 1024
+    ? `${bytes} B`
+    : bytes < 1024 * 1024
+      ? `${(bytes / 1024).toFixed(1)} KB`
+      : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 const highlight = HighlightStyle.define([
   { tag: [t.keyword, t.operatorKeyword, t.modifier], color: "var(--code-keyword)" },
@@ -77,6 +99,27 @@ export function EditorPane() {
   const states = new Map<string, EditorState>();
   const wrap = new Compartment();
   const [closing, setClosing] = createSignal<string | null>(null);
+  const [mdPreview, setMdPreview] = createSignal(false);
+  const [wrapping, setWrapping] = createSignal(false);
+  const [imgActual, setImgActual] = createSignal(false);
+  const [imgDims, setImgDims] = createSignal<{ w: number; h: number } | null>(null);
+
+  const [imageData] = createResource(
+    () => {
+      const path = session.activeFile;
+      const wid = workspace()?.id;
+      return wid && path && isImageFile(path) ? { workspaceId: wid, path } : null;
+    },
+    async ({ workspaceId, path }) => call("file_read_image", { workspaceId, path }),
+  );
+
+  const toggleWrap = () => {
+    const next = !wrapping();
+    setWrapping(next);
+    if (view) {
+      view.dispatch({ effects: wrap.reconfigure(next ? EditorView.lineWrapping : []) });
+    }
+  };
 
   const create = (path: string, text: string) =>
     EditorState.create({
@@ -94,10 +137,18 @@ export function EditorPane() {
               return true;
             },
           },
+          {
+            key: "Alt-z",
+            preventDefault: true,
+            run: () => {
+              toggleWrap();
+              return true;
+            },
+          },
         ]),
         language(path),
         syntaxHighlighting(highlight),
-        wrap.of(path.endsWith(".md") ? EditorView.lineWrapping : []),
+        wrap.of(isMarkdownFile(path) || wrapping() ? EditorView.lineWrapping : []),
         EditorView.contentAttributes.of({ "aria-label": `Editing ${path}` }),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) edit(path, u.state.doc.toString());
@@ -116,16 +167,22 @@ export function EditorPane() {
 
   createEffect(() => {
     const path = session.activeFile;
-    if (path) void loadFile(path);
+    setImgDims(null);
+    setImgActual(false);
+    if (!isMarkdownFile(path)) setMdPreview(false);
+    if (path && !isImageFile(path)) void loadFile(path);
   });
   createEffect(() => {
     const path = session.activeFile;
-    const buffer = path ? buffers[path] : undefined;
-    if (!view || !path || !buffer) return;
+    if (!path || isImageFile(path)) return;
+    const buffer = buffers[path];
+    if (!view || !buffer) return;
     const text = buffer.text;
     if (shown !== path) {
       if (shown && buffers[shown]) states.set(shown, view.state);
       shown = path;
+      const shouldWrap = isMarkdownFile(path) || wrapping();
+      setWrapping(shouldWrap);
       view.setState(states.get(path) ?? create(path, text));
     }
     if (view.state.doc.toString() !== text) {
@@ -184,6 +241,30 @@ export function EditorPane() {
             </div>
           )}
         </For>
+        <span class="build-tabs-grow" />
+        <Show when={isMarkdownFile(session.activeFile) && active()}>
+          <Button
+            kind="quiet"
+            data-size="small"
+            icon={mdPreview() ? "edit" : "eye"}
+            onClick={() => setMdPreview((v) => !v)}
+          >
+            {mdPreview() ? "Edit" : "Preview"}
+          </Button>
+        </Show>
+        <Show
+          when={session.activeFile && !isImageFile(session.activeFile) && !mdPreview() && active()}
+        >
+          <Button
+            kind="quiet"
+            data-size="small"
+            icon="wrap"
+            title="Toggle word wrap (Alt+Z)"
+            onClick={toggleWrap}
+          >
+            {wrapping() ? "No wrap" : "Wrap"}
+          </Button>
+        </Show>
       </div>
       <Show when={closing()}>
         {(path) => (
@@ -233,12 +314,83 @@ export function EditorPane() {
           </button>
         </div>
       </Show>
-      <Show when={openError()}>
+      <Show when={openError() && !isImageFile(session.activeFile)}>
         <div class="build-notice" role="alert">
           {openError()}
         </div>
       </Show>
-      <div ref={host} class="build-code" hidden={!active()} />
+      <Show when={isImageFile(session.activeFile)}>
+        <div class="build-image-pane">
+          <Show
+            when={!imageData.loading}
+            fallback={<div class="build-empty">Loading picture…</div>}
+          >
+            <Show
+              when={!imageData.error && imageData()}
+              fallback={
+                <div class="build-notice" role="alert">
+                  {imageData.error instanceof Error
+                    ? imageData.error.message
+                    : "Could not load this image."}
+                </div>
+              }
+            >
+              {(img) => (
+                <>
+                  <div class="build-image-bar">
+                    <span class="build-image-meta">
+                      <Icon name="file" size={13} />
+                      <span>{name(img().path)}</span>
+                      <Show when={imgDims()}>
+                        {(d) => (
+                          <span>
+                            {d().w} × {d().h}
+                          </span>
+                        )}
+                      </Show>
+                      <span>{formatBytes(img().bytes)}</span>
+                    </span>
+                    <Button kind="quiet" data-size="small" onClick={() => setImgActual((v) => !v)}>
+                      {imgActual() ? "Fit to pane" : "Actual size"}
+                    </Button>
+                  </div>
+                  <div class="build-image-stage" data-actual={imgActual() ? "" : undefined}>
+                    <img
+                      src={img().dataUrl}
+                      alt={img().path}
+                      onLoad={(e) =>
+                        setImgDims({
+                          w: e.currentTarget.naturalWidth,
+                          h: e.currentTarget.naturalHeight,
+                        })
+                      }
+                    />
+                  </div>
+                </>
+              )}
+            </Show>
+          </Show>
+        </div>
+      </Show>
+      <Show when={mdPreview() && active()}>
+        {(buf) => (
+          <div class="build-md-preview">
+            <MarkdownText
+              class="build-md-body"
+              source={buf().text}
+              code
+              onOpenUrl={(url) =>
+                window.dispatchEvent(new CustomEvent("nagi:build-open-url", { detail: { url } }))
+              }
+            />
+          </div>
+        )}
+      </Show>
+      <div
+        ref={host}
+        class="build-code"
+        hidden={!active() || isImageFile(session.activeFile) || mdPreview()}
+      />
       <Show when={!session.activeFile}>
         <div class="build-empty">Choose a file to start editing.</div>
       </Show>

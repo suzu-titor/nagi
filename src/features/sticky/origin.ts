@@ -4,7 +4,7 @@ import type { Sticky } from "../../lib/commands/sticky";
 import type { PageSource } from "../../lib/contracts";
 import { sourceId } from "../conversation";
 import { focusedTabId } from "../shell/view";
-import { isBrowsing } from "../shell/workspaces";
+import { isInternet } from "../spaces/state";
 
 /** A window that keeps nothing. A note written there is kept, but not where. */
 export const keepsNothing = (): boolean => "__NAGI_INCOGNITO__" in window;
@@ -42,5 +42,5 @@ export function iconOf(url: string): string | null {
 /** The project a note was written in. Null when that was browsing without one. */
 export function projectOf(note: Pick<Sticky, "workspaceId">): string | null {
   const found = workspaces().find((w) => w.id === note.workspaceId);
-  return found && !isBrowsing(found) ? found.name : null;
+  return found && !isInternet(found) ? found.name : null;
 }

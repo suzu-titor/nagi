@@ -3,6 +3,7 @@ pub mod incognito;
 #[cfg(not(feature = "cef"))]
 pub(crate) mod links;
 mod lookup;
+mod media;
 #[cfg_attr(feature = "cef", path = "cef/page.rs")]
 mod native;
 pub mod outside;
@@ -24,6 +25,7 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 pub use lookup::*;
+pub use media::*;
 #[cfg(feature = "cef")]
 pub(crate) use native::settle_profile;
 /// What the application rail and other `pages` webviews share with tabs.

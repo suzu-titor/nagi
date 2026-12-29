@@ -37,7 +37,7 @@
 .bc-start > button {
   border-radius: var(--radius-s);
   font: inherit;
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: underline transparent;
   text-decoration-thickness: 1px;
   text-underline-offset: 6px;
@@ -73,7 +73,7 @@
   grid-area: 1 / 1;
   box-sizing: border-box;
   width: 100%;
-  min-height: 62px;
+  min-height: 64px;
   max-height: 280px;
   padding: 16px 16px 0;
   border: 0;
@@ -87,11 +87,20 @@
   display: block;
   outline: 0;
   background: none;
+  color: transparent;
+  caret-color: var(--ink);
   resize: none;
+}
+.bc-text > textarea::placeholder {
+  color: var(--ink-3);
+}
+.bc-text > textarea::selection {
+  background: var(--selection);
+  color: transparent;
 }
 .bc-mirror {
   overflow: hidden;
-  color: transparent;
+  color: var(--ink);
   pointer-events: none;
 }
 .bc-mirror > [data-named] {
@@ -99,12 +108,40 @@
   background: var(--track);
   box-shadow: 0 0 0 2px var(--track);
 }
+/* Live Markdown emphasis without shifting horizontal character widths against the textarea. */
+.bc-mirror > [data-md="heading"],
+.bc-mirror > [data-md="bold"] {
+  text-shadow: 0.35px 0 0 currentcolor;
+}
+.bc-mirror > [data-md="italic"] {
+  font-style: italic;
+}
+.bc-mirror > [data-md="code"] {
+  border-radius: 3px;
+  background: var(--track);
+  box-shadow: 0 0 0 1px var(--track);
+}
+.bc-mirror > [data-md="codeblock"] {
+  background: color-mix(in srgb, var(--track) 55%, transparent);
+  color: var(--ink-2);
+}
+.bc-mirror > [data-md="fence"],
+.bc-mirror > [data-md="marker"] {
+  color: var(--ink-3);
+}
+.bc-mirror > [data-md="quote"] {
+  color: var(--ink-2);
+}
+.cv-box.bc-box[data-thread-drop] {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
 .bc-bar {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  padding: 8px 8px 8px 7px;
+  padding: 8px 10px 8px 8px;
 }
 .bc-gap {
   flex: 1;
@@ -116,8 +153,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 32px;
-  height: 32px;
+  min-width: 28px;
+  height: 28px;
   padding: 0 8px;
   border-radius: 8px;
   color: var(--ink-2);
@@ -290,12 +327,20 @@
 }
 
 /* Drawers */
-.bc-menu,
-.bc-drawer {
+.bc-menu {
   margin: 0 22px;
   border-radius: 14px 14px 0 0;
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--line);
+}
+.bc-drawer {
+  position: relative;
+  z-index: 1;
+  margin: 0 22px -1px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--surface);
 }
 .bc-menu {
   position: absolute;

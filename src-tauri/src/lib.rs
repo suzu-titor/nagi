@@ -14,6 +14,7 @@ mod engine;
 pub mod error;
 pub mod files;
 pub mod find;
+pub mod findings;
 pub mod frame;
 pub mod git;
 pub mod history;
@@ -33,6 +34,7 @@ pub mod research;
 pub mod scripts;
 pub mod shield;
 pub mod site;
+mod spaces;
 pub mod store;
 pub mod terminal;
 pub mod themes;
@@ -258,6 +260,11 @@ pub fn run() {
             workspace::workspace_set_trusted,
             workspace::workspace_forget,
             workspace::workspace_browsing,
+            spaces::space_list,
+            spaces::space_open,
+            spaces::space_save,
+            spaces::space_put,
+            spaces::space_remove,
             workspace::session_load,
             workspace::session_save,
             workspace::settings_load,
@@ -269,6 +276,8 @@ pub fn run() {
             browser::tab_reorder,
             browser::tab_set_pinned,
             browser::tab_set_sound,
+            browser::tab_media,
+            browser::tab_media_act,
             browser::tab_group_list,
             browser::tab_group_create,
             browser::tab_group_save,
@@ -305,8 +314,10 @@ pub fn run() {
             browser::lookup_read,
             research::handoff_save,
             research::handoff_list,
+            findings::research_asked,
             files::file_list,
             files::file_read,
+            files::file_read_image,
             files::file_write,
             files::file_create,
             files::file_rename,
@@ -351,6 +362,20 @@ pub fn run() {
             uploads::upload_keep,
             uploads::upload_show,
             agent::quick::thread_retitle,
+            agent::limits::usage_limits,
+            agent::usage::usage_counts,
+            agent::timed::task_list,
+            agent::timed::task_save,
+            agent::timed::task_pause,
+            agent::timed::task_run,
+            agent::timed::task_skip,
+            agent::timed::task_delete,
+            agent::tools::tools_list,
+            agent::tools::tools_save,
+            agent::tools::tools_use,
+            agent::tools::tools_remove,
+            agent::tools::tools_test,
+            agent::found::tools_found,
             agent::history::thread_fork,
             agent::history::thread_rewind,
             agent::thread_list,
@@ -384,9 +409,15 @@ pub fn run() {
             agent::rail::thread_set_auto_settle,
             agent::rail::project_fold,
             agent::rail::project_set_logo,
+            agent::rail::project_set_icon,
             agent::rail::project_set_settings,
             agent::rail::project_create,
             agent::rail::project_clone,
+            agent::rail::github_repos,
+            agent::groups::thread_group_create,
+            agent::groups::thread_group_update,
+            agent::groups::thread_group_delete,
+            agent::groups::thread_set_group,
             notes::notebook_list,
             notes::notebook_create,
             notes::notebook_update,
@@ -612,7 +643,9 @@ pub fn run() {
             app.manage(store);
             app.manage(agents);
             app.manage(shield);
+            findings::start(app.handle())?;
             shield::start(app.handle().clone());
+            agent::timed::follow(app.handle().clone());
             app.manage(passwords::Passwords::default());
             passwords::follow(app.handle(), keeper);
 

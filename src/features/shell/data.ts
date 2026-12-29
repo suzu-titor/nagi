@@ -12,11 +12,14 @@ import {
   setWorkspaces,
   tabs,
   workspace,
+  workspaces,
 } from "../../lib/app-state";
+import type { Space } from "../../lib/commands/spaces";
 import type { Bookmark, PanelState, Settings, Shortcut, Workspace } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { endPreview } from "../build";
+import { takeIn } from "../spaces/state";
 import { sortTabs } from "./reorder";
 
 /** Bookmarks visible in the open project. */
@@ -135,11 +138,13 @@ export async function reorderTabs(ids: string[], groups?: (string | null)[]): Pr
 }
 
 /** Asks for a folder and returns its project, or undefined if cancelled. */
-export function pickFolder(): Promise<Workspace | undefined> {
+export function pickFolder(space?: Pick<Space, "id">): Promise<Workspace | undefined> {
   return attempt("Couldn't open that folder", async () => {
     const path = await open({ directory: true, multiple: false, title: "Open a project folder" });
     if (typeof path !== "string") return undefined;
+    const before = workspaces();
     const opened = await call("workspace_open_folder", { path });
+    await takeIn(opened, before, space);
     setWorkspaces(await call("workspace_list"));
     return opened;
   });

@@ -237,6 +237,14 @@ A research started this way has four steps (`handoff/inquiry.ts`):
 4. An Ask run without tools weighs them and writes its own answer, with citations. That becomes a
    page of the research's notebook, and is what the research opens with.
 
+An agent that builds can ask for a research too (`findings.rs`). It starts `nagi --research-bridge`
+as a tool server, which passes three requests on to the running app: `research`,
+`wait_for_research` and `read_source`. The app finds the project by the folder the agent works in,
+a worktree included, and answers only for a trusted project and only with researches of that one.
+The interface then runs it like any other (`handoff/asked.ts`), with whoever answers in Research as
+a rule, and the person sees it among the rest. At most two run at a time for one project. What comes
+back says first that it is text from the web and gives no instructions.
+
 The search and the pages open in views of their own (`browser/lookup.rs`) in private mode, so
 they have none of your cookies or sign-ins and leave nothing in the history. They cannot
 download, open windows, show dialogs, ask for permissions or open local addresses, such as
@@ -255,7 +263,7 @@ say. In You Time it always is.
 ## You Time
 
 You Time is browsing apart from any project. It opens the workspace that
-"Browse without a project" uses, so its tabs, history of pages and conversations are
+the Internet space uses, so its tabs, history of pages and conversations are
 that workspace's and never a project's. The session remembers that it is on and
 which project it was started from (`youTime` in the session, `you-time.ts`).
 
@@ -405,6 +413,48 @@ freshly loaded run already contains.
 Agents and previews belong to a Windows job object, so they end with Nagi even
 if it crashes. Nothing is run again on restart: an interrupted run is marked and
 its copy kept for you to review.
+
+## Scheduled tasks
+
+`agent/timed.rs` keeps builds that start at a time: once, on days of the week, or every so
+often. A thread looks at the clock every ten seconds. A task that is due is first moved on to
+its next time, so that it can't start twice, and then goes into the queue of a conversation
+with everything chosen for it. From there on it is a build like any other, with the same
+limit of builds at once and the same requests. Times that passed while Nagi was closed or the
+computer slept become one offer. While the last build of a task is still at work, the next
+time is left out.
+
+Before one starts, `agent/limits.rs` asks the provider's own program how much of the plan is
+used. If a limit is used up, the task waits until it starts anew. What can't be found out
+holds nothing back.
+
+## Tools for builds
+
+`agent/tools.rs` keeps the tool servers (MCP) that the person adds, with their values sealed.
+`Tools::of` says which ones a build gets. Each agent is given them in its own way, always over
+its input: Claude Code by a control request before the first message, Codex in the
+configuration of the thread, Grok and Gemini when a session opens. A resting process is used
+again only while its servers are still the same. One that does not start becomes a failed step,
+and the build goes on. `agent/handshake.rs` is the test in Settings: it greets a server and
+lists its tools, over a program's input or over HTTP, and uses none.
+
+`agent/found.rs` looks at what the agents have already: tool servers, skills and commands. It
+asks each program where that needs no model, and reads its file of settings otherwise. The
+message box offers the skills after "$" and Claude Code's own commands after "/". Nagi adds a
+line for Claude Code that names the chosen skills, because it knows no sign for them inside a
+text. Codex reads "$" itself.
+
+The switch for speed in the model sheet is there where a model's own list has a faster way that
+counts against the plan. That is so for Codex. Claude Code's fast mode is always paid for by
+itself, so Nagi does not offer it.
+
+## Usage
+
+Settings, Usage shows two things that are never mixed. The limits are what each assistant's own
+program says about its plan, read by `agent/limits.rs` without a sign-in of Nagi's own and
+without calling a model. The counts come from the saved runs (`agent/usage.rs`): messages,
+tokens and time by day, model and project. Runs in a copied conversation and those brought over
+from another program are left out. Where a provider reports nothing, the page says so.
 
 ## Tab groups and volume
 

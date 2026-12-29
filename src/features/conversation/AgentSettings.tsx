@@ -202,6 +202,18 @@ export function AgentSettings() {
           set={(sendWith) => save({ sendWith })}
         />
         <Choice
+          label="Steps shown during a build"
+          note="Hide routine tool calls or keep only the final reply."
+          also="activity log verbosity zen tool calls steps"
+          value={ai().activityLog}
+          options={[
+            { value: "all", label: "All steps" },
+            { value: "errors", label: "Hide successful steps" },
+            { value: "none", label: "Hide all steps" },
+          ]}
+          set={(activityLog) => save({ activityLog })}
+        />
+        <Choice
           label="Builds at once"
           note="More wait for a free place."
           also="parallel limit"

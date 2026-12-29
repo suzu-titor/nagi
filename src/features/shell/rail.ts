@@ -1,12 +1,13 @@
 import { batch, on as changes, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { saveSession, session, setSession, setWorkspaces, workspaces } from "../../lib/app-state";
-import type { ProjectDefaults, ProjectLook } from "../../lib/commands/threads";
+import type { ProjectDefaults, ProjectLook, ThreadGroup } from "../../lib/commands/threads";
 import type { Layout, TalkFilter, ThreadSummary, Workspace } from "../../lib/contracts";
 import { AppError, call, on } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { conversation, refreshList, threadId } from "../conversation";
 import { setProjectDefaults } from "../conversation/project-defaults";
+import { takeIn } from "../spaces/state";
 import { attempt } from "./data";
 import { needsYou, threadState } from "./threads";
 import { isBrowsing } from "./workspaces";
@@ -24,8 +25,9 @@ const GROUPED_KEY = "nagi.build.railGrouped";
 export const [rail, setRail] = createStore<{
   looks: ProjectLook[];
   threads: ThreadSummary[];
+  groups: ThreadGroup[];
   ready: boolean;
-}>({ looks: [], threads: [], ready: false });
+}>({ looks: [], threads: [], groups: [], ready: false });
 
 /** The order projects had when Nagi opened. A list that jumps after each click is hard to use. */
 const [order, setOrder] = createSignal<string[]>([]);
@@ -84,6 +86,7 @@ export function refreshRail(): Promise<void> {
         setRail("looks", reconcile(now.projects, { key: "workspaceId" }));
         setProjectDefaults(Object.fromEntries(now.projects.map((p) => [p.workspaceId, p])));
         setRail("threads", reconcile(now.threads, { key: "id" }));
+        setRail("groups", reconcile(now.groups ?? [], { key: "id" }));
         setRail("ready", true);
       });
     } while (again);
@@ -245,6 +248,7 @@ export interface CloneJob {
   url: string;
   parentPath: string;
   name: string;
+  firstMessage?: string;
   status: "cloning" | "failed";
   error?: string;
 }
@@ -263,24 +267,35 @@ export function startClone(
   url: string,
   parentPath: string,
   name: string | undefined,
-  onReady?: (workspace: Workspace) => void,
+  onReady?: (workspace: Workspace, firstMessage?: string) => void,
+  firstMessage?: string,
 ): void {
   const jobId = `clone-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const label = deriveRepoName(url, name);
-  const job: CloneJob = { id: jobId, url, parentPath, name: label, status: "cloning" };
+  const job: CloneJob = {
+    id: jobId,
+    url,
+    parentPath,
+    name: label,
+    firstMessage: firstMessage?.trim() || undefined,
+    status: "cloning",
+  };
   setCloneJobs((all) => [job, ...all]);
   void (async () => {
     try {
+      const before = workspaces();
       const opened = await call("project_clone", {
         url,
         parentPath,
         name: name?.trim() || null,
       });
+      const draftMsg = cloneJobs().find((c) => c.id === jobId)?.firstMessage;
       setCloneJobs((all) => all.filter((c) => c.id !== jobId));
+      await takeIn(opened, before);
       setWorkspaces(await call("workspace_list"));
       await refreshRail();
       showToast(`Cloned “${opened.name}”`);
-      onReady?.(opened);
+      onReady?.(opened, draftMsg);
     } catch (cause) {
       const reason = cause instanceof AppError ? cause.message : "Could not clone repository.";
       setCloneJobs((all) =>
@@ -290,15 +305,24 @@ export function startClone(
   })();
 }
 
+export function setCloneMessage(jobId: string, text: string): void {
+  setCloneJobs((all) =>
+    all.map((c) => (c.id === jobId ? { ...c, firstMessage: text.trim() || undefined } : c)),
+  );
+}
+
 export function dismissClone(jobId: string): void {
   setCloneJobs((all) => all.filter((c) => c.id !== jobId));
 }
 
-export function retryClone(jobId: string, onReady?: (workspace: Workspace) => void): void {
+export function retryClone(
+  jobId: string,
+  onReady?: (workspace: Workspace, firstMessage?: string) => void,
+): void {
   const job = cloneJobs().find((c) => c.id === jobId);
   if (!job) return;
   dismissClone(jobId);
-  startClone(job.url, job.parentPath, job.name, onReady);
+  startClone(job.url, job.parentPath, job.name, onReady, job.firstMessage);
 }
 
 /** "All conversations" shows them once. The filter the person chose is still there afterwards. */
@@ -377,7 +401,9 @@ export async function createProjectFolder(
   name: string,
 ): Promise<Workspace | undefined> {
   return attempt("Couldn't create the project", async () => {
+    const before = workspaces();
     const created = await call("project_create", { parentPath, name });
+    await takeIn(created, before);
     setWorkspaces(await call("workspace_list"));
     await refreshRail();
     return created;
@@ -414,6 +440,51 @@ export async function setLogo(project: Workspace, file: Blob | null): Promise<vo
     const png = file && (await smallSquare(file).catch(() => ""));
     await call("project_set_logo", { workspaceId: project.id, png });
     await refreshRail();
+  });
+}
+
+export async function setProjectIcon(project: Workspace, icon: string | null): Promise<void> {
+  await attempt(`Couldn't change the icon of ${project.name}`, async () => {
+    if (icon && lookOf(project.id)?.logo) {
+      await call("project_set_logo", { workspaceId: project.id, png: null });
+    }
+    await call("project_set_icon", { workspaceId: project.id, icon });
+    await refreshRail();
+  });
+}
+
+export async function createGroup(name: string, icon: string): Promise<ThreadGroup | undefined> {
+  return attempt("Couldn't create that group", async () => {
+    const created = await call("thread_group_create", { name, icon });
+    await refreshRail();
+    return created;
+  });
+}
+
+export async function updateGroup(
+  groupId: string,
+  patch: { name?: string | null; icon?: string | null; collapsed?: boolean | null },
+): Promise<void> {
+  await attempt("Couldn't update that group", async () => {
+    await call("thread_group_update", { groupId, ...patch });
+    await refreshRail();
+  });
+}
+
+export async function deleteGroup(groupId: string): Promise<void> {
+  await attempt("Couldn't remove that group", async () => {
+    await call("thread_group_delete", { groupId });
+    await refreshAll();
+  });
+}
+
+export async function assignThreadGroup(
+  threadIds: string[],
+  groupId: string | null,
+): Promise<void> {
+  await attempt("Couldn't move to that group", async () => {
+    await Promise.all(threadIds.map((id) => call("thread_set_group", { threadId: id, groupId })));
+    await refreshAll();
   });
 }
 

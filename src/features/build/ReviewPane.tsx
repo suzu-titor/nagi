@@ -1,15 +1,29 @@
-import { createEffect, createResource, createSignal, on, onCleanup, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { DiffSource, WorkState } from "../../lib/commands/build";
 import { call, on as hear } from "../../lib/ipc";
-import { Button, Segmented, showToast } from "../../ui";
+import { Button, IconButton, Segmented, showToast } from "../../ui";
 import { addContext, threadId } from "../conversation";
 import { BranchMenu } from "./BranchMenu";
 import { CommitDialog } from "./CommitDialog";
 import { DiffComments, pickLine } from "./DiffComments";
 import { DiffSources } from "./DiffSources";
 import { DiffView } from "./DiffView";
-import { commentsAsAttachments, type DiffLine, type LineComment, parseDiff } from "./diff";
+import {
+  commentsAsAttachments,
+  type DiffLine,
+  findInDiff,
+  type LineComment,
+  parseDiff,
+} from "./diff";
 import { PullRequestDialog } from "./PullRequest";
 import { reviewTick, setWantedDiff, wantedDiff } from "./review-state";
 import "./git.css";
@@ -38,6 +52,10 @@ export function ReviewPane() {
   const [commitOpen, setCommitOpen] = createSignal(false);
   const [prOpen, setPrOpen] = createSignal(false);
   const [hook, setHook] = createSignal<string | null>(null);
+  const [findOpen, setFindOpen] = createSignal(false);
+  const [findQuery, setFindQuery] = createSignal("");
+  const [findIdx, setFindIdx] = createSignal(0);
+  let findInput: HTMLInputElement | undefined;
 
   const load = async () => {
     const w = trusted();
@@ -99,6 +117,30 @@ export function ReviewPane() {
     return w ? `${w.id}:${threadId() ?? ""}:${JSON.stringify(source())}:${ignoreSpace()}` : null;
   }, load);
   const latest = () => (data.error ? undefined : data.latest);
+  const parsedFiles = createMemo(() => parseDiff(latest()?.diff ?? ""));
+  const findHits = createMemo(() => (findOpen() ? findInDiff(parsedFiles(), findQuery()) : []));
+  const activeHit = () => {
+    const hits = findHits();
+    if (!hits.length) return null;
+    return hits[((findIdx() % hits.length) + hits.length) % hits.length] ?? null;
+  };
+  const openFind = () => {
+    setFindOpen(true);
+    requestAnimationFrame(() => {
+      findInput?.focus();
+      findInput?.select();
+    });
+  };
+  const closeFind = () => {
+    setFindOpen(false);
+    setFindQuery("");
+    setFindIdx(0);
+  };
+  const stepFind = (dir: 1 | -1) => {
+    const len = findHits().length;
+    if (!len) return;
+    setFindIdx((i) => (i + dir + len) % len);
+  };
   const refresh = () => void refetch();
   createEffect(() => {
     const next = wantedDiff();
@@ -165,7 +207,18 @@ export function ReviewPane() {
   };
 
   return (
-    <section class="build-fill" aria-label="Changes" ref={measure}>
+    <section
+      class="build-fill"
+      aria-label="Changes"
+      ref={measure}
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+          e.preventDefault();
+          e.stopPropagation();
+          openFind();
+        }
+      }}
+    >
       <header class="build-head git-head">
         <Show when={trusted()}>
           {(w) => (
@@ -248,7 +301,61 @@ export function ReviewPane() {
         <Button kind="quiet" data-size="small" onClick={() => setWrap((v) => !v)}>
           {wrap() ? "Don't wrap" : "Wrap"}
         </Button>
+        <IconButton
+          icon="search"
+          size={14}
+          label="Find in diff"
+          keys="Ctrl+F"
+          onClick={() => (findOpen() ? closeFind() : openFind())}
+        />
       </div>
+      <Show when={findOpen()}>
+        <search class="diff-find" aria-label="Find in diff">
+          <input
+            ref={findInput}
+            type="text"
+            class="diff-find-input"
+            placeholder="Find in diff"
+            value={findQuery()}
+            onInput={(e) => {
+              setFindQuery(e.currentTarget.value);
+              setFindIdx(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                closeFind();
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                stepFind(e.shiftKey ? -1 : 1);
+              }
+            }}
+          />
+          <span class="diff-find-count">
+            {findQuery().trim()
+              ? findHits().length
+                ? `${(findIdx() % findHits().length) + 1} of ${findHits().length}`
+                : "0 matches"
+              : ""}
+          </span>
+          <IconButton
+            icon="up"
+            size={13}
+            label="Previous match"
+            disabled={findHits().length === 0}
+            onClick={() => stepFind(-1)}
+          />
+          <IconButton
+            icon="down"
+            size={13}
+            label="Next match"
+            disabled={findHits().length === 0}
+            onClick={() => stepFind(1)}
+          />
+          <IconButton icon="close" size={13} label="Close find" onClick={closeFind} />
+        </search>
+      </Show>
       <Show when={data.error}>
         <p role="alert" class="build-notice">
           {fail(data.error)}
@@ -282,6 +389,8 @@ export function ReviewPane() {
                   comments={comments()}
                   picked={picked()}
                   onComment={onComment}
+                  findQuery={findOpen() ? findQuery() : ""}
+                  activeHit={activeHit()}
                 />
               </Show>
             </Show>

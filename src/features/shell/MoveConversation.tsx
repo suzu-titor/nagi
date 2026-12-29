@@ -3,31 +3,64 @@ import { workspaces } from "../../lib/app-state";
 import type { Workspace } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
 import { Button, Dialog } from "../../ui";
+import { conversation } from "../conversation/state";
+import { homeOf, INTERNET, spaces } from "../spaces/state";
 import { pickFolder } from "./data";
 import { type Move, moveTo, moving, setMoving, threadOf } from "./move";
+import { rail } from "./rail";
 import type { ShellActions } from "./types";
 import { isBrowsing } from "./workspaces";
 import "./page-actions.css";
 
-const projects = () =>
+interface Choice {
+  id: string;
+  name: string;
+  detail: string;
+  get: () => Workspace | Promise<Workspace>;
+}
+
+const projects = (excludeId?: string | null): Choice[] =>
   workspaces()
-    .filter((w) => !isBrowsing(w))
-    .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt);
+    .filter((w) => !isBrowsing(w) && w.id !== excludeId)
+    .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
+    .map((w) => ({ id: w.id, name: w.name, detail: w.path ?? "", get: () => w }));
+
+/** A space keeps a conversation without a project as well. */
+const homes = (excludeId?: string | null): Choice[] =>
+  spaces()
+    .filter((s) => s.id !== INTERNET && (s.homeId === null || s.homeId !== excludeId))
+    .map((s) => ({ id: s.id, name: s.name, detail: "Space", get: () => homeOf(s) }));
 
 function Choose(props: { move: Move; actions: ShellActions }) {
   const form = createUniqueId();
   const [chosen, setChosen] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const target = () => projects().find((p) => p.id === chosen());
+  const fromProjectId = () => {
+    const id = threadOf(props.move);
+    if (!id || props.move.copy) return null;
+    const listed = [...rail.threads, ...conversation.list].find((t) => t.id === id);
+    return listed?.workspaceId ?? null;
+  };
+  /** Building needs a folder, now and later. */
+  const needsFolder = () => {
+    const id = threadOf(props.move);
+    const listed = [...rail.threads, ...conversation.list].find((t) => t.id === id);
+    return !!props.move.build || (listed?.origin ?? "browse") === "build";
+  };
+  const choices = () => [
+    ...(needsFolder() ? [] : homes(fromProjectId())),
+    ...projects(fromProjectId()),
+  ];
+  const target = () => choices().find((p) => p.id === chosen());
   const close = () => setMoving(null);
 
-  const go = async (to: Workspace | undefined) => {
+  const go = async (to: Choice | undefined) => {
     if (!to || busy()) return;
     setBusy(true);
     setError(null);
     try {
-      await moveTo(to, props.move, props.actions);
+      await moveTo(await to.get(), props.move, props.actions);
       close();
     } catch (e) {
       setError(e instanceof AppError ? e.message : "That did not work. Try again.");
@@ -58,7 +91,9 @@ function Choose(props: { move: Move; actions: ShellActions }) {
   const title = () =>
     !threadOf(props.move)
       ? "Choose a project"
-      : `${props.move.copy ? "Copy" : "Move"} this conversation to a project`;
+      : props.move.copy
+        ? "Copy this conversation to a project"
+        : "Move this conversation";
 
   return (
     <Dialog
@@ -88,10 +123,10 @@ function Choose(props: { move: Move; actions: ShellActions }) {
         }}
       >
         <p>{said()}</p>
-        <Show when={projects().length > 0} fallback={<p>There are no projects yet.</p>}>
+        <Show when={choices().length > 0} fallback={<p>There are no other projects yet.</p>}>
           <fieldset class="pa-rows">
             <legend class="ui-hidden">Project</legend>
-            <For each={projects()}>
+            <For each={choices()}>
               {(p, i) => (
                 <label class="pa-row">
                   <input
@@ -102,7 +137,7 @@ function Choose(props: { move: Move; actions: ShellActions }) {
                     onChange={() => setChosen(p.id)}
                   />
                   <span>{p.name}</span>
-                  <small>{p.path}</small>
+                  <small>{p.detail}</small>
                 </label>
               )}
             </For>

@@ -1,7 +1,8 @@
 import { For, type JSX, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { ThreadSummary, Workspace } from "../../lib/contracts";
-import { Button, Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { HomeProjects, iconOf, spaceOf } from "../spaces";
 import { attempt, setTrusted } from "./data";
 import { ProjectTile } from "./ProjectTile";
 import { chooseLogo, fold, lookOf, setLogo } from "./rail";
@@ -45,6 +46,11 @@ export function ProjectGroup(props: {
   const working = () => count(isWorking);
   const needs = () => (props.open ? 0 : count(needsYou));
   const hidden = () => props.group.threads.length - props.rows.length;
+
+  const spaceIcon = () => {
+    const space = spaceOf(project());
+    return space ? iconOf(space) : "browse";
+  };
 
   const menu = (at: MouseEvent | HTMLElement) => {
     const w = project();
@@ -124,7 +130,7 @@ export function ProjectGroup(props: {
           onKeyDown={headKey}
           onFocus={() => props.onFocus(`project:${project().id}`)}
         >
-          <Show when={!isBrowsing(project())} fallback={<Icon name="browse" />}>
+          <Show when={!isBrowsing(project())} fallback={<Icon name={spaceIcon()} />}>
             <ProjectTile project={project()} small />
           </Show>
           <span class="bw-project-text">
@@ -175,12 +181,7 @@ export function ProjectGroup(props: {
       </header>
       <Show when={props.open}>
         <Show when={isBrowsing(project())}>
-          <div class="sb-browsing">
-            <p>Conversations here are kept until Nagi closes.</p>
-            <Button icon="folder" onClick={() => props.onOpenProject()}>
-              Open a project
-            </Button>
-          </div>
+          <HomeProjects brief onAdd={() => props.onOpenProject()} />
         </Show>
         <ul class="bw-threads rl-list" aria-label={`Conversations in ${project().name}`}>
           <For each={props.rows} fallback={<li class="sb-empty">{props.nothing}</li>}>

@@ -477,7 +477,12 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
         helpersReason: "Only Claude Code can start helpers by itself for now.",
         asksEdits: false,
         efforts: [],
-        models: [],
+        models: [
+          {
+            ...{ id: "tide", name: "Tide", efforts: ["low", "medium", "high"] },
+            fast: { note: "2x speed, increased usage", usual: false },
+          },
+        ],
       },
       {
         id: "grok",

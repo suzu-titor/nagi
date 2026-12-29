@@ -1,0 +1,155 @@
+/* The same graphite glass as the mode switch it stands on, in light and dark alike. */
+.mp {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 9px 8px 6px 12px;
+  border-radius: 16px;
+  background: var(--float-fill);
+  box-shadow: var(--float-edge), var(--float-shadow-small);
+  color: var(--float-ink);
+}
+.mp :focus-visible {
+  outline-color: var(--float-focus);
+}
+.mp .ui-icon-button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 10px;
+  color: var(--float-ink-2);
+}
+.mp .ui-icon-button:is(:hover, [aria-pressed="true"]):not(:disabled) {
+  background: var(--float-hover);
+  color: var(--float-ink);
+}
+.mp .ui-icon-button:disabled {
+  background: none;
+  opacity: 0.5;
+}
+.mp-head {
+  display: flex;
+  align-items: flex-start;
+}
+.mp-head .ui-icon-button {
+  width: 24px;
+  height: 24px;
+  margin-top: -2px;
+  border-radius: 8px;
+}
+.mp-what {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 6px;
+  text-align: left;
+}
+.mp-what > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mp-title {
+  font-weight: 600;
+}
+.mp-what:hover .mp-title {
+  text-decoration: underline;
+  text-decoration-color: var(--float-focus);
+  text-underline-offset: 3px;
+}
+.mp-by {
+  color: var(--float-ink-2);
+  font-size: var(--text-s);
+}
+.mp-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  margin: 0;
+  padding-right: 4px;
+  color: var(--float-ink-2);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.mp input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  border-radius: 9px;
+  background: none;
+  appearance: none;
+}
+.mp input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--float-ink) var(--at),
+    color-mix(in srgb, var(--float-ink) 26%, transparent) var(--at)
+  );
+}
+/* The line is enough to read. The handle comes with the hand. */
+.mp input::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--float-ink);
+  scale: 0;
+  transition: scale var(--t-fade) var(--ease);
+  appearance: none;
+}
+.mp input:is(:hover, :active, :focus-visible)::-webkit-slider-thumb {
+  scale: 1;
+}
+.mp-keys {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mp-site {
+  display: grid;
+  place-items: center start;
+  width: 28px;
+  height: 28px;
+}
+.mp-site .sh-mark {
+  background: var(--float-raised);
+  color: var(--float-ink);
+}
+/* The volume opens to the left of its button, over the empty end of the row. */
+.mp-sound {
+  position: relative;
+  display: flex;
+}
+.mp-sound input {
+  position: absolute;
+  right: 28px;
+  width: 0;
+  height: 28px;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    width var(--t-tab) var(--ease),
+    opacity var(--t-fade) var(--ease);
+}
+.mp-sound:is(:hover, :focus-within) input {
+  width: 64px;
+  padding: 0 6px 0 8px;
+  opacity: 1;
+  pointer-events: auto;
+}
+.mp-keys > .ui-icon-button {
+  transition: opacity var(--t-fade) var(--ease);
+}
+.mp-keys:has(.mp-sound:is(:hover, :focus-within)) > .mp-play + .ui-icon-button {
+  opacity: 0;
+}

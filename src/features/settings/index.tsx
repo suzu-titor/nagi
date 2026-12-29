@@ -5,6 +5,7 @@ import { call } from "../../lib/ipc";
 import { attempt } from "../shell/data";
 import { bindShortcuts, keymap, PAGE_TOOLS, WINDOW_KEYS } from "../shell/shortcuts";
 import { focusedTabId } from "../shell/view";
+import { TaskLayers } from "../tasks/TaskLayers";
 import { followDownloads } from "./downloads/store";
 import { followPermissions, PermissionPrompt } from "./PermissionPrompt";
 import { SettingsScreen } from "./Screen";
@@ -65,6 +66,7 @@ export function SettingsLayers(props: { actions: Opener }) {
         }}
       />
       <PermissionPrompt />
+      <TaskLayers actions={props.actions} />
     </>
   );
 }

@@ -14,6 +14,7 @@ export {
 export type { ConversationProps } from "./Conversation";
 export { briefFrom, sourceId, toNote } from "./citations";
 export { composerKey } from "./composer-keys";
+export { nameOf, talkItem } from "./mentions";
 export { ProviderMark } from "./ProviderMark";
 export { onPages } from "./page";
 export {
@@ -75,3 +76,4 @@ export {
   withChoice,
 } from "./state";
 export { isActive, nextTurn, replyText } from "./turn";
+export { addFiles } from "./uploads";

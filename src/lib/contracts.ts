@@ -20,11 +20,15 @@ import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
 import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
 import type { SettingsCommands } from "./commands/settings";
+import type { SpaceCommands } from "./commands/spaces";
 import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
+import type { TaskCommands, TaskEvents } from "./commands/tasks";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
+import type { ToolCommands } from "./commands/tools";
 import type { UpdateCommands, UpdateEvents } from "./commands/update";
+import type { UsageCommands } from "./commands/usage";
 import type { WindowCommands, WindowEvents } from "./commands/windows";
 import type { Ai } from "./prefs/ai";
 import type { Apps } from "./prefs/apps";
@@ -103,6 +107,8 @@ export interface TalkState {
   provider: AgentProvider["id"] | null;
   model: string | null;
   effort: string | null;
+  /** Null leaves it to the provider's own set-up. */
+  fast?: boolean | null;
 }
 
 /** A message put aside before it was sent. */
@@ -151,6 +157,25 @@ export interface SessionState {
   /** Set while browsing apart from any work. `from` is the project to go back to. */
   youTime: { from: string | null } | null;
   panels: Record<Layout, PanelState>;
+}
+
+export type MediaAct = "play" | "pause" | "next" | "previous" | "seek" | "float";
+/** The words in it are the page's own. */
+export interface PlayingMedia {
+  playing: boolean;
+  /** In seconds. */
+  at: number;
+  /** Null for a broadcast. */
+  length: number | null;
+  title: string;
+  artist: string;
+  /** Whether the page can go to another one. */
+  next: boolean;
+  previous: boolean;
+  /** Whether it is a video that can leave its page, and whether it has. */
+  floats: boolean;
+  floating: boolean;
+  workspaceId: string;
 }
 
 export interface Tab {
@@ -538,6 +563,13 @@ export interface GitStatus {
   files: GitFile[];
 }
 
+export interface AgentModel {
+  id: string;
+  name: string;
+  efforts: string[];
+  /** A faster way that uses more of the plan. `usual` when the person's own set-up asks for it. */
+  fast?: { note: string; usual: boolean } | null;
+}
 export interface AgentProvider {
   id: "claude" | "codex" | "grok" | "gemini" | "kimi";
   name: string;
@@ -555,7 +587,7 @@ export interface AgentProvider {
   /** How hard it can be told to think with its own default model. Empty when it can't be told. */
   efforts: string[];
   /** Choices besides the account's own default. */
-  models: { id: string; name: string; efforts: string[] }[];
+  models: AgentModel[];
 }
 
 /**
@@ -686,6 +718,8 @@ export interface ThreadDraft {
   provider: AgentProvider["id"] | null;
   model: string | null;
   effort: string | null;
+  /** Null leaves it to the provider's own set-up. */
+  fast?: boolean | null;
   /** Lets the lead hand work to helpers. */
   helpers: boolean;
   /** Null is as many as the settings allow. */
@@ -758,6 +792,8 @@ export interface ThreadSummary extends Thread {
   workingStartedAt?: number | null;
   /** First non-empty line of an unsent draft, if any. */
   draftText?: string | null;
+  /** Optional named conversation group. */
+  groupId?: string | null;
   /** Worktree folder path when this conversation works in a dedicated worktree. */
   worktreePath?: string | null;
   /** Linked pull request summary, when known. */
@@ -803,6 +839,9 @@ export interface AppErrorShape {
 /** Command name -> [arguments, result]. */
 export interface Commands
   extends AppCommands,
+    TaskCommands,
+    ToolCommands,
+    UsageCommands,
     HandoffCommands,
     ResearchCommands,
     ThreadCommands,
@@ -816,6 +855,7 @@ export interface Commands
     WindowCommands,
     BuildCommands,
     DictationCommands,
+    SpaceCommands,
     StickyCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
@@ -853,6 +893,10 @@ export interface Commands
   tab_reorder: [{ workspaceId: string; ids: string[]; groups?: (string | null)[] }, null];
   /** False when the page made a sound that cannot be turned down until it is loaded again. */
   tab_set_sound: [{ id: string; volume: number; muted: boolean }, boolean];
+  /** What the tab plays or has paused, as its page says. */
+  tab_media: [{ id: string }, PlayingMedia | null];
+  /** Answers with what is so after it. `to` is for seeking, in seconds. */
+  tab_media_act: [{ id: string; act: MediaAct; to?: number }, PlayingMedia | null];
   tab_group_list: [{ workspaceId: string }, TabGroup[]];
   tab_group_create: [{ workspaceId: string; color: GroupColor }, TabGroup];
   tab_group_save: [{ id: string; name: string; color: GroupColor; collapsed: boolean }, null];
@@ -1023,6 +1067,11 @@ export interface Commands
 
   file_list: [{ workspaceId: string; path: string }, FileEntry[]];
   file_read: [{ workspaceId: string; path: string }, FileContent];
+  /** Reads an allowlisted raster image inside the project as a data URL for preview. */
+  file_read_image: [
+    { workspaceId: string; path: string },
+    { path: string; dataUrl: string; bytes: number },
+  ];
   /** Fails with code "changed_on_disk" when baseHash is stale. */
   file_write: [
     { workspaceId: string; path: string; text: string; baseHash: string | null },
@@ -1106,6 +1155,7 @@ export interface Commands
       provider: AgentProvider["id"];
       model: string | null;
       effort?: string | null;
+      fast?: boolean | null;
       text: string;
       prompt: string;
       context: ContextAttachment[];
@@ -1183,6 +1233,7 @@ export interface NativeMenu {
 /** Events emitted only to the trusted UI webview. */
 export interface Events
   extends AppEvents,
+    TaskEvents,
     ResearchEvents,
     ThreadEvents,
     BuildEvents,
@@ -1216,6 +1267,8 @@ export interface Events
   "terminal:taken": { id: string };
   "terminal:exit": { id: string; code: number | null };
   "agent:event": AgentEvent;
+  /** An agent that builds in this project wants something looked up. */
+  "research:asked": { id: string; workspaceId: string; question: string };
   /** A run or helper was added, or a review was decided. Load the thread again. */
   "thread:changed": { workspaceId: string; threadId: string };
   "file:changed": { workspaceId: string; path: string };

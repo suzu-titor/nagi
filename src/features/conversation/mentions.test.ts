@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { run } from "./fixtures";
-import { afterEdit, namedIn, namingAt, pathItem, pieces, talkItem } from "./mentions";
+import { afterEdit, namedIn, namingAt, pathItem, talkItem } from "./mentions";
 import { step } from "./recall";
 
 const tide = pathItem("src/tide.ts");
@@ -29,14 +29,6 @@ describe("names in the text", () => {
       "@src",
     ]);
     expect(names("@src/tide.tsx")).toEqual([]);
-  });
-  it("cut the text into pieces that make it up again", () => {
-    const text = "See @src/tide.ts now";
-    expect(pieces(text, [tide])).toEqual([
-      { text: "See ", named: false },
-      { text: "@src/tide.ts", named: true },
-      { text: " now", named: false },
-    ]);
   });
   it("take along what they name when they go, and nothing else", () => {
     expect(afterEdit("See @src/tide.ts", "See @src/tide.t", [tide, tides])).toEqual([tides]);

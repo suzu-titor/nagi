@@ -90,6 +90,31 @@ pub(super) fn set_sound(w: &Webview, t: &Tab, instance: u64) -> Result<bool> {
     }
     Ok(false)
 }
+/// What the documents of a tab answer to a script, see `sound::run`. One that does not answer
+/// in time is left out.
+pub(super) fn in_documents(
+    w: &Webview,
+    id: &str,
+    instance: u64,
+    js: String,
+    only: Option<usize>,
+    timeout: Duration,
+) -> Result<Vec<(usize, String)>> {
+    let id = id.to_owned();
+    let (tx, rx) = mpsc::channel();
+    dispatch(w, move |_, core| unsafe {
+        sound::run(&core, (&id, instance), &js, only, &tx)
+    })?;
+    let end = Instant::now() + timeout;
+    let next = || rx.recv_timeout(end.saturating_duration_since(Instant::now()));
+    Ok(std::iter::from_fn(|| next().ok()).collect())
+}
+/// Runs a script in the page itself as part of a press by the person.
+pub(super) fn pressed(w: &Webview, js: &str, timeout: Duration) -> Result<()> {
+    let params = json!({ "expression": js, "userGesture": true, "timeout": 500 });
+    let end = Instant::now() + timeout;
+    call_cdp(w, "Runtime.evaluate", &params, end, 64 * 1024).map(drop)
+}
 pub(super) enum Action {
     Back,
     Forward,

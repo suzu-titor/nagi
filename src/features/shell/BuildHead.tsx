@@ -4,7 +4,7 @@ import { sidebarSide } from "../../lib/prefs/frame";
 import { isAway, isMain } from "../../lib/windows";
 import { Button, IconButton, type MenuItem, openMenu } from "../../ui";
 import { apps, setShown } from "../apps";
-import { conversation, threadId } from "../conversation";
+import { conversation, newThread, patchDraft, threadId } from "../conversation";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { userMenu } from "../users/state";
 import { modeItems } from "../windows/ModeSwitch";
@@ -14,6 +14,7 @@ import { LAYOUTS, layoutOf } from "./layouts";
 import { NoteButton, noteItem } from "./NoteButton";
 import { goToLayout } from "./navigate";
 import { ProjectTile } from "./ProjectTile";
+import { ProjectSettingsDialog } from "./RailDialogs";
 import { RenameField } from "./RenameField";
 import { openSummary } from "./rail";
 import { keysOf } from "./shortcuts";
@@ -126,11 +127,48 @@ export function BuildHead(props: {
     openMenu(e.currentTarget, "More", items, "end");
   };
 
+  const [projectSettings, setProjectSettings] = createSignal(false);
+
   const openThreadMenu = (e: MouseEvent & { currentTarget: HTMLElement }) => {
     const summary = openSummary();
     if (!summary) return;
     e.preventDefault();
-    actions.menu(e.currentTarget, summary);
+    const branch = summary.branch ?? props.git?.branch ?? null;
+    const headerItems: MenuItem[] = [
+      {
+        label: "Find in conversation",
+        icon: "search",
+        hint: keysOf("buildFindThread"),
+        onSelect: () => {
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true }));
+        },
+      },
+      ...(branch
+        ? [
+            {
+              label: `New conversation on ${branch}`,
+              icon: "branch" as const,
+              onSelect: () => {
+                void newThread().then(() =>
+                  patchDraft({
+                    place: { kind: "worktree", branch: null, base: branch, path: null },
+                  }),
+                );
+              },
+            },
+          ]
+        : []),
+      ...(workspace()?.path
+        ? [
+            {
+              label: "Project settings…",
+              icon: "settings" as const,
+              onSelect: () => setProjectSettings(true),
+            },
+          ]
+        : []),
+    ];
+    actions.menu(e.currentTarget, summary, headerItems);
   };
 
   const mirrored = () => sidebarSide(arrangement()) === "right";
@@ -312,6 +350,10 @@ export function BuildHead(props: {
         </Show>
       </div>
       <actions.Confirm />
+      <ProjectSettingsDialog
+        project={projectSettings() ? (workspace() ?? null) : null}
+        onClose={() => setProjectSettings(false)}
+      />
     </header>
   );
 }

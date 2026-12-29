@@ -55,6 +55,8 @@ export interface HandoffCommands {
   handoff_save: [{ item: Handoff }, null];
   /** Oldest first. */
   handoff_list: [undefined, Handoff[]];
+  /** Tells an agent that asked for a research that it is under way, or why it is not. */
+  research_asked: [{ id: string; handoffId: string | null; problem: string | null }, null];
   /** Asks a search engine, whose address already has the words in it, without any sign-in. */
   lookup_search: [{ address: string }, { url: string; title: string }[]];
   /** Reads one page of the web in a view of its own, without any sign-in. */
