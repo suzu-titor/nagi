@@ -24,9 +24,10 @@ import { keysOf, type ShortcutId } from "./shortcuts";
 import type { ShellActions } from "./types";
 import { enterMode } from "./way-back";
 
-/** The room the open mode needs for its name, and each of the others with the space before it. */
-const NAMED = 120;
+/** The room each of the others needs with the space before it. */
 const MARK = 30;
+/** What the open mode takes for its icon, its name and the arrow. A long name is cut short. */
+const named = (name = "") => Math.min(120, 50 + 7 * name.length);
 
 /** In the order they stand in, the keys that open a mode. */
 const keysFor = (space: Space) => {
@@ -41,7 +42,7 @@ export function ModeStrip(props: { actions: ShellActions }) {
   const others = () => spaces().filter((s) => s.id !== here()?.id);
   /** What there is room for. The rest is in the menu at the end. */
   const shown = createMemo(() => {
-    const room = Math.max(1, Math.floor((size().width - NAMED - MARK) / MARK));
+    const room = Math.max(1, Math.floor((size().width - named(here()?.name) - MARK) / MARK));
     const near = new Set(
       others()
         .slice(0, room)
