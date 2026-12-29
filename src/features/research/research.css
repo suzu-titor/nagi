@@ -1082,11 +1082,16 @@
   line-height: 28px;
 }
 .rs-side > .ui-segmented {
+  display: flex;
+  width: 100%;
   margin: 8px 0 4px;
 }
 .rs-side > .ui-segmented button {
   flex: 1 1 auto;
-  padding: 0 7px;
+  min-width: 0;
+  padding: 0 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rs-list {
   flex: 1;

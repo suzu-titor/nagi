@@ -602,10 +602,10 @@ index 0000000000000000000000000000000000000000..07e938b2ade3b01fe986c09c3a40a913
 +}
 diff --git a/apps/server/src/nagi/changes.ts b/apps/server/src/nagi/changes.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..f8c8ff026a7bd8c7de97603b51b216f742c73b38
+index 0000000000000000000000000000000000000000..68a3ce556abe66e00ad08aaea19bbf66f3e556a6
 --- /dev/null
 +++ b/apps/server/src/nagi/changes.ts
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,304 @@
 +/**
 + * Reviewing what a turn did to the files: look at where they stand, put them back, bring them in
 + * again, or bring the work of a thread with a copy of its own into the project. The conversation
@@ -737,6 +737,9 @@ index 0000000000000000000000000000000000000000..f8c8ff026a7bd8c7de97603b51b216f7
 +      ),
 +  );
 +
++const UNCOPIED =
++  "Nagi could not keep a copy of the files before this turn, so it can't be undone.";
++
 +const WORKING: ReadonlySet<string> = new Set([
 +  "preparing",
 +  "queued",
@@ -757,10 +760,10 @@ index 0000000000000000000000000000000000000000..f8c8ff026a7bd8c7de97603b51b216f7
 +    context: threads.getCheckpointContext(asked.threadId),
 +  });
 +  if (thread === undefined) return yield* fail("That conversation is no longer here.");
-+  const kept = context.checkpoints
-+    .filter((one) => one.status === "ready" && one.runId !== null && one.appRunOrdinal !== null)
++  const turns = context.checkpoints
++    .filter((one) => one.status !== "stale" && one.runId !== null && one.appRunOrdinal !== null)
 +    .toSorted((left, right) => left.appRunOrdinal! - right.appRunOrdinal!);
-+  const last = asked.turn === null ? kept.at(-1) : kept.find((one) => one.appRunOrdinal === asked.turn);
++  const last = asked.turn === null ? turns.at(-1) : turns.find((one) => one.appRunOrdinal === asked.turn);
 +  const scope = context.checkpointScopes.find((one) => one.id === last?.scopeId);
 +  if (last === undefined || scope === undefined) {
 +    return yield* fail("Nothing was kept of the files of this turn.");
@@ -779,6 +782,24 @@ index 0000000000000000000000000000000000000000..f8c8ff026a7bd8c7de97603b51b216f7
 +    scopeId: scope.id,
 +    ordinalWithinScope: asked.turn === null ? 0 : last.ordinalWithinScope - 1,
 +  });
++  const store = yield* CheckpointStore.CheckpointStore;
++  const hasBefore =
++    last.status === "ready" &&
++    (yield* store
++      .hasCheckpointRef({ cwd: scope.cwd, checkpointRef: before })
++      .pipe(Effect.orElseSucceed(() => false)));
++  if (!hasBefore) {
++    // The computer was too busy, the folder is too large, or there is no Git to copy it with.
++    if (asked.want === "before" || asked.want === "after") return yield* fail(UNCOPIED);
++    return {
++      turn: last.appRunOrdinal!,
++      copy: thread.worktreePath !== null,
++      uncopied: true,
++      reviewed: ((yield* readReviewed(stateDir))[asked.threadId] ?? 0) >= last.appRunOrdinal!,
++      stayed: [],
++      files: [],
++    };
++  }
 +  return yield* Effect.acquireUseRelease(
 +    promise(() => NodeFS.mkdtemp(NodePath.join(NodeOS.tmpdir(), "nagi-changes-"))),
 +    (scratch) =>
@@ -808,6 +829,7 @@ index 0000000000000000000000000000000000000000..f8c8ff026a7bd8c7de97603b51b216f7
 +        return {
 +          turn: last.appRunOrdinal!,
 +          copy: thread.worktreePath !== null,
++          uncopied: false,
 +          reviewed: ((yield* readReviewed(stateDir))[asked.threadId] ?? 0) >= last.appRunOrdinal!,
 +          stayed: done?.stayed ?? [],
 +          files: turn.paths.map((path) => ({
@@ -888,11 +910,85 @@ index 0000000000000000000000000000000000000000..f8c8ff026a7bd8c7de97603b51b216f7
 +  route("/api/nagi/changes", Asked, changes),
 +  route("/api/nagi/pages", AskedPages, pages),
 +);
+diff --git a/apps/server/src/orchestration-v2/CheckpointService.test.ts b/apps/server/src/orchestration-v2/CheckpointService.test.ts
+index 67c3bd76df067c25a638f8eed540bafe6b0e97de..291c0b35425b369d5c5a3d43b5b3de741e3a05a2 100644
+--- a/apps/server/src/orchestration-v2/CheckpointService.test.ts
++++ b/apps/server/src/orchestration-v2/CheckpointService.test.ts
+@@ -212,7 +212,7 @@ it.effect(
+                 Effect.gen(function* () {
+                   yield* Ref.update(snapshots, (count) => count + 1);
+                   yield* Deferred.succeed(firstSnapshotStarted, undefined);
+-                  yield* Effect.sleep("10 seconds");
++                  yield* Effect.sleep("90 seconds");
+                   yield* Ref.update(refs, (current) => new Set([...current, checkpointRef]));
+                   return null;
+                 }),
+@@ -239,7 +239,7 @@ it.effect(
+         const waitingBaseline = yield* checkpoints
+           .captureBaseline({ scope, ordinalWithinScope: 1 })
+           .pipe(Effect.result, Effect.forkChild);
+-        yield* TestClock.adjust("10 seconds");
++        yield* TestClock.adjust("90 seconds");
+         assert.strictEqual((yield* Fiber.join(postTurn)).status, "ready");
+         assert.strictEqual((yield* Fiber.join(waitingBaseline))._tag, "Success");
+ 
+@@ -247,7 +247,7 @@ it.effect(
+           const slowBaseline = yield* checkpoints
+             .captureBaseline({ scope, ordinalWithinScope })
+             .pipe(Effect.result, Effect.forkChild);
+-          yield* TestClock.adjust("5 seconds");
++          yield* TestClock.adjust("60 seconds");
+           const result = yield* Fiber.join(slowBaseline);
+           assert.strictEqual(result._tag, "Failure");
+           if (result._tag === "Failure") {
+@@ -257,7 +257,7 @@ it.effect(
+         const backedOffBaseline = yield* checkpoints
+           .captureBaseline({ scope, ordinalWithinScope: 4 })
+           .pipe(Effect.result, Effect.forkChild);
+-        yield* TestClock.adjust("5 seconds");
++        yield* TestClock.adjust("60 seconds");
+         assert.strictEqual((yield* Fiber.join(backedOffBaseline))._tag, "Success");
+         assert.strictEqual(yield* Ref.get(snapshots), 3);
+         assert.strictEqual((yield* Ref.get(refs)).size, 1);
+@@ -294,7 +294,7 @@ it.effect.each([
+       const baseline = yield* checkpoints
+         .captureBaseline({ scope, ordinalWithinScope: 4, sourceOrdinalWithinScope: row.source })
+         .pipe(Effect.forkChild);
+-      yield* TestClock.adjust("5 seconds");
++      yield* TestClock.adjust("60 seconds");
+       yield* Fiber.join(baseline);
+       assert.deepEqual(yield* Ref.get(calls), row.calls);
+     }).pipe(Effect.provide(layerTest));
+@@ -414,7 +414,7 @@ it.effect(
+           .pipe(Effect.forkChild);
+         yield* Deferred.await(slowStarted);
+         yield* Deferred.await(othersSeen);
+-        yield* TestClock.adjust("5 seconds");
++        yield* TestClock.adjust("60 seconds");
+         yield* Fiber.join(firstTurn);
+         yield* Ref.set(slow, false);
+ 
 diff --git a/apps/server/src/orchestration-v2/CheckpointService.ts b/apps/server/src/orchestration-v2/CheckpointService.ts
-index 85b4fbbc3ff0a1c3bb407d5094c252a489d1b30e..1f2e8c3438ca81920dcea36e1410956c0f0372dd 100644
+index 85b4fbbc3ff0a1c3bb407d5094c252a489d1b30e..ca16398c40d23de73204f452941b0b053e982620 100644
 --- a/apps/server/src/orchestration-v2/CheckpointService.ts
 +++ b/apps/server/src/orchestration-v2/CheckpointService.ts
-@@ -392,6 +392,7 @@ export const layer: Layer.Layer<
+@@ -39,11 +39,14 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+ import { CHECKPOINT_REFS_PREFIX } from "../vcs/VcsDriver.ts";
+ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+ import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
++import * as Host from "../nagi/host.ts";
+ 
+ const ROOT_CHECKPOINT_SCOPE_NAME = "root";
+ // The provider turn waits on the baseline, so a workspace too slow for this starts without one.
+ // It bounds a copy and the snapshot each; waiting on the lock lets a capture finish the same ref.
+-const BASELINE_CAPTURE_BUDGET = "5 seconds";
++// Nagi gives it a minute: without the baseline a turn can't be undone, and a busy computer takes
++// longer than the five seconds this was. `nagi/changes.ts` says it when there is none all the same.
++const BASELINE_CAPTURE_BUDGET = "60 seconds";
+ // Git processes are already capped server-wide; this keeps one thread from taking every slot.
+ const REPOSITORY_SCOPE_CONCURRENCY = 6;
+ 
+@@ -392,6 +395,7 @@ export const layer: Layer.Layer<
    CheckpointServiceV2,
    Effect.gen(function* () {
      const checkpointStore = yield* CheckpointStore.CheckpointStore;
@@ -900,7 +996,21 @@ index 85b4fbbc3ff0a1c3bb407d5094c252a489d1b30e..1f2e8c3438ca81920dcea36e1410956c
      const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
      const fileSystem = yield* FileSystem.FileSystem;
      const path = yield* Path.Path;
-@@ -499,7 +500,7 @@ export const layer: Layer.Layer<
+@@ -471,7 +475,12 @@ export const layer: Layer.Layer<
+         const bounded: Effect.Effect<
+           CheckpointStore.CheckpointRange | null,
+           CheckpointStoreError | Cause.TimeoutError
+-        > = baseline ? capture.pipe(Effect.timeout(BASELINE_CAPTURE_BUDGET)) : capture;
++        > = baseline
++          ? Effect.sleep(Host.holdCopies).pipe(
++              Effect.andThen(capture),
++              Effect.timeout(BASELINE_CAPTURE_BUDGET),
++            )
++          : capture;
+         return yield* bounded.pipe(
+           Effect.tap(() =>
+             Effect.gen(function* () {
+@@ -499,7 +508,7 @@ export const layer: Layer.Layer<
  
      // A failed probe is an operational error, not proof that the workspace has no repository.
      const probeRepository = (scope: OrchestrationV2CheckpointScope) =>
@@ -909,7 +1019,7 @@ index 85b4fbbc3ff0a1c3bb407d5094c252a489d1b30e..1f2e8c3438ca81920dcea36e1410956c
          Effect.map((isRepository) =>
            isRepository ? ("repository" as const) : ("missing" as const),
          ),
-@@ -554,7 +555,7 @@ export const layer: Layer.Layer<
+@@ -554,7 +563,7 @@ export const layer: Layer.Layer<
        withWorkspaceLock(
          input.scope.cwd,
          Effect.gen(function* () {
@@ -948,7 +1058,7 @@ index 34a7930e7140d4054f881c0d4225f02131798624..2d8cfb802a7c113f9536c7df40ab878c
  });
  
 diff --git a/apps/web/src/components/DiffPanel.tsx b/apps/web/src/components/DiffPanel.tsx
-index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..f18879ebe350b6450277dfa588830eddc3edb456 100644
+index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..a0041e647e209319ffb28cb7193fe020ea119301 100644
 --- a/apps/web/src/components/DiffPanel.tsx
 +++ b/apps/web/src/components/DiffPanel.tsx
 @@ -96,6 +96,7 @@ import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
@@ -969,7 +1079,18 @@ index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..f18879ebe350b6450277dfa588830edd
    );
    // A plain folder holding tracked repositories has no branch or working tree of its own; every
    // way into the panel lands on its latest turn.
-@@ -1817,6 +1819,13 @@ export default function DiffPanel({
+@@ -1332,8 +1334,9 @@ export default function DiffPanel({
+           );
+       }
+     } else if (value === "latest") {
+-      if (latestTurn) selectTurn(latestTurn.runId);
++      // Not the turn that is the latest now: the panel goes on to the next one with it.
+       useDiffPanelStore.getState().setDefaultScope("latest-turn");
++      if (threadRef) useDiffPanelStore.getState().selectDefaultScope(threadRef);
+     } else {
+       const turn = orderedTurnDiffSummaries.find((summary) => `turn:${summary.runId}` === value);
+       if (turn) selectTurn(turn.runId);
+@@ -1817,6 +1820,13 @@ export default function DiffPanel({
              />
            </span>
          ) : null}
@@ -985,10 +1106,11 @@ index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..f18879ebe350b6450277dfa588830edd
              render={
 diff --git a/apps/web/src/nagi/review.tsx b/apps/web/src/nagi/review.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..dfb21119a54f85784bd35d2cfb91e36c965277fd
+index 0000000000000000000000000000000000000000..8b9ce4f1bd189bdc5c6c9c80b07cd7fe97970131
 --- /dev/null
 +++ b/apps/web/src/nagi/review.tsx
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,331 @@
++import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { FileDiffIcon, Undo2Icon } from "lucide-react";
 +import { useCallback, useEffect, useRef, useState } from "react";
@@ -1012,6 +1134,8 @@ index 0000000000000000000000000000000000000000..dfb21119a54f85784bd35d2cfb91e36c
 +  /** The thread works in a copy of the project, so nothing is in the project yet. */
 +  readonly copy: boolean;
 +  readonly reviewed: boolean;
++  /** There is no copy of the files from before the turn, so nothing can be said or undone. */
++  readonly uncopied: boolean;
 +  /** Changed since in the same place, so they were left alone. */
 +  readonly stayed: ReadonlyArray<string>;
 +  readonly files: ReadonlyArray<{
@@ -1129,16 +1253,30 @@ index 0000000000000000000000000000000000000000..dfb21119a54f85784bd35d2cfb91e36c
 +  readonly copy: boolean;
 +  /** Opens the panel with the changes. */
 +  readonly onOpenChanges: () => void;
++  /** The panel with the changes is open. */
++  readonly changesOpen: boolean;
 +}): ComposerBannerStackItem | null {
-+  const { threadRef, working, copy, onOpenChanges } = input;
++  const { threadRef, working, copy, onOpenChanges, changesOpen } = input;
++  const selection = useDiffPanelStore((state) =>
++    threadRef === null ? undefined : state.byThreadKey[scopedThreadKey(threadRef)],
++  );
 +  const summaries = useThreadCheckpointSummaries(threadRef);
-+  const last = summaries
-+    .filter((one) => one.status === "ready" && one.files.length > 0)
-+    .reduce<(typeof summaries)[number] | null>(
++  const newestOf = (some: typeof summaries) =>
++    some.reduce<(typeof summaries)[number] | null>(
 +      (newest, one) =>
 +        newest === null || one.checkpointTurnCount > newest.checkpointTurnCount ? one : newest,
 +      null,
 +    );
++  const last = newestOf(summaries.filter((one) => one.status === "ready" && one.files.length > 0));
++  // One without files changed nothing, or nobody could tell since the copy before it is missing.
++  const newest = newestOf(summaries);
++  const silent = newest !== null && newest.files.length === 0 ? newest : null;
++  const about = useChanges(
++    threadRef === null || silent === null || working
++      ? null
++      : { threadId: threadRef.threadId, turn: silent.checkpointTurnCount, where: "here" },
++    silent?.runId ?? "",
++  );
 +  const { changes, busy, want } = useChanges(
 +    threadRef === null || last === null || working
 +      ? null
@@ -1149,6 +1287,20 @@ index 0000000000000000000000000000000000000000..dfb21119a54f85784bd35d2cfb91e36c
 +        },
 +    last?.runId ?? "",
 +  );
++  if (threadRef !== null && silent !== null && about.changes?.uncopied && !about.changes.reviewed) {
++    return {
++      id: `nagi-uncopied:${threadRef.threadId}:${silent.runId}`,
++      variant: "default",
++      icon: <FileDiffIcon />,
++      title: "This turn can't be undone",
++      description: "Nagi could not keep a copy of the files before it.",
++      actions: (
++        <OpenPage threadRef={threadRef} turn={silent.checkpointTurnCount} version={silent.runId} />
++      ),
++      dismissLabel: "Close",
++      onDismiss: () => void about.want("reviewed"),
++    };
++  }
 +  if (threadRef === null || last === null || changes === null) return null;
 +  if (changes.reviewed || changes.files.length === 0) return null;
 +
@@ -1156,13 +1308,18 @@ index 0000000000000000000000000000000000000000..dfb21119a54f85784bd35d2cfb91e36c
 +  const out = files.filter((one) => one.now === "before").length;
 +  const isOut = out === files.length;
 +  const stayed = stayedText(changes.stayed);
-+  const seeChanges = (
++  const seesThem =
++    changesOpen &&
++    (selection?.kind === "latest-turn" ||
++      (selection?.kind === "turn" && selection.turnId === last.runId));
++  const seeChanges = seesThem ? null : (
 +    <Button
 +      size="xs"
 +      variant="ghost"
 +      onClick={() => {
++        // The panel goes on to the next turn when there is one.
++        useDiffPanelStore.getState().setDefaultScope("latest-turn");
 +        onOpenChanges();
-+        useDiffPanelStore.getState().selectTurn(threadRef, last.runId);
 +      }}
 +    >
 +      See changes
@@ -1186,7 +1343,7 @@ index 0000000000000000000000000000000000000000..dfb21119a54f85784bd35d2cfb91e36c
 +      deletions={files.reduce((sum, one) => sum + one.removed, 0)}
 +    />
 +  );
-+  const base = { id: `nagi-review:${threadRef.threadId}:${last.runId}`, variant: "default" } as const;
++  const base = { id: `nagi-review:${threadRef.threadId}:${last.runId}`, variant: "default", layout: "inline" } as const;
 +
 +  if (copy) {
 +    return {

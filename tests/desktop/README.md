@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,modes-places,modes-projects,modes-work}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,ending,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,modes-places,modes-projects,modes-work}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -33,6 +33,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `delegation.mjs`     | Simultaneous permission questions, cancelled helpers, one helper at a time, approving every change to a file           | yes               |
 | `review.mjs`         | Stale and overlapping changes, the project left alone                                                                  | yes               |
 | `restart.mjs`        | A CLI that reports tools, noise, crashes, sign-out, a killed app, settled and archived conversations                   | yes               |
+| `ending.mjs`         | Closing in the middle of an answer, a crash of the interface and a killed app leave no process of Nagi's behind        | yes               |
 | `upgrade.mjs`        | An old database keeps notes and runs, and files nothing by itself (`NAGI_OLD_DB`, or `.local/fixtures/cycle1.db`)      | no runs           |
 | `keyboard.mjs`       | Keyboard-only use and accessible names at two widths                                                                   | yes               |
 | `failures.mjs`       | Offline, a password prompt, refused addresses, no assistant, damaged data                                              | no runs           |
@@ -65,6 +66,10 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `tasks.mjs`          | Scheduled builds: by hand, at their time, missed while closed, waiting for a yes and for the plan's limit              | simulated         |
 | `t3.mjs`             | Build, the service: conversations, permissions, tools, no secret for agents, nothing for websites, restart, no orphans | simulated         |
 | `t3-files.mjs`       | Build: what a turn did to the files, kept, undone, brought back, from a copy, without Git, and its page in a tab       | simulated         |
+| `t3-older.mjs`       | Build: conversations from before it, scheduled tasks, and the quiet start of its database                              | simulated         |
+| `t3-busy.mjs`        | Build on a busy PC: the agent waits for the copy of the files. Started from Browse, Build never on screen before       | simulated         |
+| `t3-no-copy.mjs`     | Build: a turn whose files could not be copied before says that it can't be undone                                      | simulated         |
+| `handover-build.mjs` | A build from Browse in the service: its card, permission, Stop                                                         | simulated         |
 | `frame.mjs`          | The window's frame: hit testing at four interface scales, maximize, minimize, fullscreen, close                        | no runs           |
 | `sheets.mjs`         | Equal gaps and corners in 36 arrangements, pages cut to their sheets at four scales, also while a panel is dragged     | no runs           |
 | `check-cli.mjs`      | The simulated CLI itself. Needs no app                                                                                 | it is the subject |

@@ -7,7 +7,7 @@ import { session, workspace, workspaces } from "../../lib/app-state";
 import type { AgentProvider, Workspace } from "../../lib/contracts";
 import { writtenFor } from "../handoff/written";
 import { canUse, chosenProvider, conversation, draft, providers, runs, usual } from "./state";
-import { replyText } from "./turn";
+import { contextKey, isSource, replyText } from "./turn";
 import { nameOfBuild, type Wish, wishIn } from "./wish";
 
 /** The person wants an ordinary answer to these words. */
@@ -20,7 +20,7 @@ const [projectChoice, setProjectChoice] = createSignal<string | null>(null);
 /** Whether a research goes on to a build. */
 const [nextChoice, setNextChoice] = createSignal<boolean | null>(null);
 
-export { NEW, setNextChoice, setPageChoice, setProjectChoice, setTalkChoice };
+export { NEW, pageChoice, setNextChoice, setPageChoice, setProjectChoice, setTalkChoice };
 
 export const handing = createRoot(() => {
   const wish = createMemo((): Wish | null => {
@@ -58,6 +58,23 @@ export const justAsk = () => setDeclined(true);
 const hasWritten = () => writtenFor(conversation.open?.thread.id).length > 0;
 export const hasTalk = () => runs().some((r) => replyText(r)) || hasWritten();
 export const usesPage = () => pageChoice() ?? handing()?.page ?? false;
+/** What this conversation takes along beside its words, by name, so nothing goes unseen. */
+export const alsoGoes = (): { pages: string[]; researches: string[] } => {
+  const { left, attachments } = draft();
+  const known = new Set([
+    ...left,
+    ...attachments.filter(isSource).flatMap((a) => [contextKey(a), a.source.url]),
+  ]);
+  const pages = runs()
+    .filter((r) => !known.has(r.id))
+    .flatMap((r) => r.context)
+    .filter(isSource)
+    .filter(
+      (a) => !known.has(contextKey(a)) && !known.has(a.source.url) && known.add(a.source.url),
+    );
+  const found = writtenFor(conversation.open?.thread.id).filter((a) => !known.has(contextKey(a)));
+  return { pages: pages.map((a) => a.title), researches: found.map((a) => a.title) };
+};
 /** What was just looked up here is what a build here is about, also when nobody says so. */
 export const usesTalk = () => hasTalk() && (talkChoice() ?? (handing()?.talk || hasWritten()));
 

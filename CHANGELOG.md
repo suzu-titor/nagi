@@ -37,6 +37,10 @@ sentence that stands for the rest.
 - Your messages show their headings, lists and code while you type.
 - Go on by itself after a limit. Nagi offers to resume when the plan's window opens again.
 
+### 🩹 Put right
+
+- Google Calendar connects again. Nagi waits for Google's page to open and no longer says that the tab is gone.
+
 ## 0.9.0, 28 December 2026
 
 ### 🛠️ The new Build

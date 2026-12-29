@@ -688,6 +688,18 @@
   max-width: min(560px, calc(100vw - 24px));
   transform: translateX(-50%);
 }
+/* Stay clear of the right-hand controls and window buttons on ordinary windows. */
+@media (min-width: 720px) {
+  .ui-toast-host {
+    max-width: min(440px, calc(100vw - 440px));
+  }
+}
+/* Settings covers any native page, so a message moves to the foot instead of covering search. */
+body:has(.se) .ui-toast-host {
+  top: auto;
+  bottom: 16px;
+  max-width: min(520px, calc(100vw - 32px));
+}
 .ui-toast {
   display: flex;
   align-items: center;

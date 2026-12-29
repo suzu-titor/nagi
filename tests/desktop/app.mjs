@@ -282,8 +282,10 @@ export async function launch({
             () => false,
           );
         if (CHROMIUM && !(await seen())) await ui.reload();
-        await resume.click();
-        await ui.waitForSelector(".sh");
+        // Several of these at once make the PC slow, and that is not what they look at.
+        const slow = { timeout: 60_000 };
+        await resume.click(slow);
+        await ui.waitForSelector(".sh", slow);
       },
       pid: child.pid,
       /** The window's size, in the pixels of an ordinary screen. */

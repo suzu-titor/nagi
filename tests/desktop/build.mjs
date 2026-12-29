@@ -76,18 +76,20 @@ export function build(run) {
           .flatMap((context) => context.pages())
           .find(own);
       const page = await until(
+        // It is empty until the service gives it its address, and loads once more then.
         async () => {
-          if (there()) return there();
-          if (CHROMIUM || !browser?.isConnected()) {
+          if (!there() && (CHROMIUM || !browser?.isConnected())) {
             browser = await connect(join(run.data, "build-view"));
             run.app.keep(browser);
           }
-          return there();
+          const one = there();
+          return (await one?.evaluate(() => !!window.__nagi).catch(() => false)) && one;
         },
         "the page of Build",
         60_000,
       );
-      page.setDefaultTimeout(20_000);
+      // On a busy PC what the service does takes long, and that is no fault.
+      page.setDefaultTimeout(60_000);
       return page;
     },
     /** As `page`, once it is on screen. One that draws nothing says how it stands. */

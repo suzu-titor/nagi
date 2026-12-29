@@ -20,7 +20,7 @@ import {
   type Vocabulary,
   vocabulary,
 } from "./about";
-import { handing, setPageChoice, usesPage } from "./handing";
+import { handing, pageChoice, setPageChoice, usesPage } from "./handing";
 import {
   allRead,
   clearPlaced,
@@ -154,7 +154,10 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
     const { text, mode, attachments } = draft();
     // A research or a build takes the page as a whole, or not at all.
     if (handing()) {
-      return usesPage() && here() ? { what: "page", all: false, gist: false, asked: true } : null;
+      const at = here();
+      // Mail, a bank or a sign-in page goes there only when the person adds it.
+      if (at && pageChoice() !== true && isPersonal(hostOf(at.url))) return null;
+      return usesPage() && at ? { what: "page", all: false, gist: false, asked: true } : null;
     }
     const about = aboutPage(text, mode === "build");
     const chosen = attachments.some((a) => !own.has(contextKey(a)) && !(isSource(a) && isHere(a)));

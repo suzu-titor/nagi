@@ -22,7 +22,15 @@
 .wl-top-end {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  padding: 2px 4px 2px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--page) 48%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.wl-top-end:not(:has(button)) {
+  padding-right: 12px;
 }
 .wl-step-count {
   font-size: var(--text-s);
@@ -76,6 +84,11 @@
   background: var(--sheet);
   color: var(--ink);
   box-shadow: var(--sheet-edge), var(--sheet-shadow);
+}
+/* Like a dialog, fields on dark paper lift above the sheet instead of sinking into it. */
+:root[data-theme="dark"] .wl-sheet {
+  --field: var(--dialog-field);
+  --raised: var(--dialog-raised);
 }
 .wl-empty {
   padding: 12px 0;
@@ -378,25 +391,7 @@
   height: 18px;
   border-radius: 50%;
   border: 2px solid transparent;
-  background: var(--track);
-}
-.wl-tint[data-tint="mist"] {
-  background: #8ea0b2;
-}
-.wl-tint[data-tint="lamp"] {
-  background: #c99a4a;
-}
-.wl-tint[data-tint="dusk"] {
-  background: #8b7ba8;
-}
-.wl-tint[data-tint="moss"] {
-  background: #5d8d6c;
-}
-.wl-tint[data-tint="clay"] {
-  background: #b8745e;
-}
-.wl-tint[data-tint="slate"] {
-  background: #647180;
+  background: var(--tint, var(--track));
 }
 .wl-tint[aria-pressed="true"] {
   outline: 2px solid var(--ink);
@@ -510,10 +505,10 @@
   .wl-page {
     grid-template: "top" auto "words" auto "sheet" auto "foot" 1fr / minmax(0, 1fr);
     width: calc(100% - 40px);
-    padding-bottom: 32px;
+    padding-bottom: 24px;
   }
   .wl-words {
-    margin-top: 5vh;
+    margin-top: 16px;
   }
   .wl-words h1,
   .wl[data-step="done"] .wl-words h1 {
@@ -522,8 +517,11 @@
   .wl-sheet {
     align-self: start;
     max-width: 560px;
-    max-height: none;
-    margin-top: 22px;
+    max-height: calc(100vh - 280px);
+    margin-top: 16px;
+  }
+  .wl-buttons {
+    margin-top: 16px;
   }
 }
 @media (max-width: 520px) {

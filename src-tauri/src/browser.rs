@@ -842,9 +842,12 @@ fn view(app: &AppHandle, id: &str) -> Result<Webview> {
     app.get_webview(&format!("tab-{id}")).ok_or_else(missing)
 }
 /// What a script finds in a tab's page, when that page is really this site's. It runs in a world
-/// of its own that the page cannot reach. Nothing while the page loads or another is open.
+/// of its own that the page cannot reach. Nothing while the page loads or another is open, nor
+/// before the tab has a page at all, which is a moment after it was made, and while it sleeps.
 pub(crate) fn look(app: &AppHandle, id: &str, host: &str, script: &str) -> Result<Vec<String>> {
-    let w = view(app, id)?;
+    let Ok(w) = view(app, id) else {
+        return Ok(Vec::new());
+    };
     let here = w.url()?;
     if here.scheme() != "https" || here.host_str() != Some(host) {
         return Ok(Vec::new());

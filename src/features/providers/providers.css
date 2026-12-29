@@ -267,6 +267,9 @@
   justify-content: flex-start;
   padding-top: 2px;
 }
+.pr-foot-bar > .ui-button[data-kind="quiet"] {
+  margin-left: -14px;
+}
 
 @media (max-width: 520px) {
   .pr-row-main {

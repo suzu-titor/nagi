@@ -38,6 +38,8 @@ async function web() {
     response.end(`<!doctype html><title>${title}</title><h1>${title}</h1><main>${text}</main>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  // A step that fails must not leave the whole run waiting for this.
+  server.unref();
   return { at: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
 
@@ -224,9 +226,11 @@ part("herbs", async ({ run, ui, step }) => {
     await built.keyboard.type("add a fourth herb, write herbs.html");
     did.push({ part: now, kind: "write", what: "a wish", ms: 0 });
     await built.keyboard.press("Enter");
-    await shows(built.getByText("1 file changed"));
+    // Beside the panel with the changes the bar has no room for more than its buttons.
+    await shows(named("Keep", built));
     // The tab that is open shows it by itself, without being loaded again by hand.
-    await press("Browse", ui.layout("Browse"), () => herbs(4));
+    // While Build is open the switch between the three is drawn by Build's own page.
+    await press("Browse", built.getByRole("radio", { name: "Browse" }), () => herbs(4));
     await run.shot("10 the page has it");
     await press("Build", ui.layout("Build"), () => b.shown());
   });
