@@ -212,7 +212,8 @@ pub fn home(store: &Store, id: &str) -> Result<Workspace> {
             let made = new_id();
             tx.execute(
                 "INSERT INTO workspaces (id, name, path, trusted, created_at, last_opened_at)
-                 VALUES (?1, ?2, NULL, 0, ?3, ?3)",
+                 VALUES (?1, ?2, NULL, 0, ?3, 0)",
+                // Made is not yet opened: nobody was in it last.
                 params![made, name, now_ms()],
             )?;
             tx.execute(

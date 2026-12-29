@@ -23,7 +23,15 @@ import {
 import { managerName, openManager } from "../passwords/manager";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
-import { homeOf, iconOf, setEditing, spaceOf, spaces } from "../spaces/state";
+import {
+  iconOf,
+  lookOf,
+  setArranging,
+  setEditing,
+  spaceHere,
+  spaceOf,
+  spaces,
+} from "../spaces/state";
 import { newNote, openNote, openWall } from "../sticky";
 import { showTasks, write } from "../tasks/state";
 import { openAside } from "../windows/carry";
@@ -58,8 +66,8 @@ import {
   showNotebook,
   showPanel,
 } from "./view";
+import { cameFrom, enterMode, enterProject, goBack } from "./way-back";
 import { isBrowsing } from "./workspaces";
-import { inYouTime, toggleYouTime } from "./you-time";
 
 type Source = (shell: ShellController) => Command[];
 
@@ -311,25 +319,13 @@ const appCommands: Source = (shell) => [
   ...LAYOUTS.filter((l) => l.value !== session.layout).map((l) =>
     action(l.value, `Switch to ${l.label}`, () => void goToLayout(l.value), { icon: l.icon }),
   ),
-  ...(isMain()
-    ? [
-        action(
-          "you-time",
-          inYouTime() ? "Leave You Time" : "You Time",
-          () => void toggleYouTime(shell.actions),
-          { icon: "calm" },
-        ),
-      ]
-    : []),
-  ...(inYouTime()
-    ? []
-    : MODES.flatMap((mode) =>
-        modeItems(mode).flatMap((item) =>
-          typeof item === "object" && "label" in item && item.onSelect
-            ? [action(`window-${mode}`, item.label, item.onSelect, { icon: item.icon })]
-            : [],
-        ),
-      )),
+  ...MODES.flatMap((mode) =>
+    modeItems(mode).flatMap((item) =>
+      typeof item === "object" && "label" in item && item.onSelect
+        ? [action(`window-${mode}`, item.label, item.onSelect, { icon: item.icon })]
+        : [],
+    ),
+  ),
   action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
     icon: "rail",
     keys: shell.building() || arrangement().compact ? keysOf("rail") : undefined,
@@ -399,33 +395,43 @@ const projectCommands: Source = (shell) => [
       id: w.id,
       group: "Projects",
       label: w.name,
-      detail: w.path ?? undefined,
-      icon: "folder" as const,
-      run: () => void attempt(`Couldn't open ${w.name}`, () => shell.actions.openWorkspace(w)),
+      detail: [spaceOf(w)?.name, w.path].filter(Boolean).join(", "),
+      icon: iconOf(lookOf(w.id)),
+      run: () => void enterProject(w, shell.actions),
     })),
 ];
 
-const spaceCommands: Source = (shell) => [
-  ...spaces()
-    .filter((s) => shell.project()?.path !== null || spaceOf(shell.project())?.id !== s.id)
-    .map((s) => ({
-      id: `space-${s.id}`,
-      group: "Spaces",
-      label: s.name,
-      icon: iconOf(s),
-      run: () =>
-        void attempt(`Couldn't open ${s.name}`, async () =>
-          shell.actions.openWorkspace(await homeOf(s)),
-        ),
-    })),
-  {
-    id: "space-new",
-    group: "Spaces",
-    label: "New space…",
-    icon: "plus" as const,
-    run: () => void setEditing("new"),
-  },
-];
+const modeCommands: Source = (shell) => {
+  const before = cameFrom();
+  return [
+    ...(before
+      ? [
+          {
+            ...{ id: "mode-before", group: "Modes", label: `Back to ${before.name}` },
+            ...{ icon: "undo" as const, keys: keysOf("modeBefore") },
+            run: () => void goBack(shell.actions),
+          },
+        ]
+      : []),
+    ...spaces().flatMap((s, i) =>
+      s.id === spaceHere()?.id
+        ? []
+        : {
+            ...{ id: `space-${s.id}`, group: "Modes", label: s.name, icon: iconOf(s) },
+            keys: i < 9 ? keysOf(`mode${i + 1}` as ShortcutId) : undefined,
+            run: () => void enterMode(s, shell.actions),
+          },
+    ),
+    {
+      ...{ id: "space-new", group: "Modes", label: "New mode…", icon: "plus" as const },
+      run: () => void setEditing("new"),
+    },
+    {
+      ...{ id: "space-arrange", group: "Modes", label: "Arrange modes…", icon: "layers" as const },
+      run: () => void setArranging(true),
+    },
+  ];
+};
 
 const bookmarkCommands: Source = (shell) =>
   bookmarks().map((b) => ({
@@ -469,7 +475,7 @@ export function shellCommands(shell: ShellController): Command[] {
     appCommands,
     ...(isMain() ? [railCommands] : []),
     layoutCommands,
-    spaceCommands,
+    modeCommands,
     projectCommands,
     bookmarkCommands,
     notePageCommands,

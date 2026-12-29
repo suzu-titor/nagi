@@ -466,7 +466,11 @@ export function useThreadActions(list: {
             groupSubmenu([t]),
           ]
         : []),
-      ...between(at, t, list.actions?.() ?? { openWorkspace }),
+      ...between(
+        at,
+        t,
+        list.actions?.() ?? { openWorkspace: (to, at) => openWorkspace(to, { at }) },
+      ),
       ...(!t.parentThreadId
         ? [
             {

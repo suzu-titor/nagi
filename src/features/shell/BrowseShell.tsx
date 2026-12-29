@@ -52,7 +52,7 @@ import { Keep, useSize } from "./parts";
 import { Sidebar } from "./Sidebar";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
-import { TabStrip } from "./TabList";
+import { TabStrip } from "./TabStrip";
 import { TalkHead } from "./TalkHead";
 import { Toolbar } from "./Toolbar";
 import { tabTitle } from "./tab-title";
@@ -77,7 +77,6 @@ import {
 } from "./view";
 import { pageFullscreen } from "./window-frame";
 import { isBrowsing } from "./workspaces";
-import { inYouTime, toggleYouTime } from "./you-time";
 
 const DEFAULTS = defaultSession().panels;
 const PANELS: PanelName[] = ["agent", "notebook"];
@@ -309,7 +308,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     ];
   };
 
-  /** The three modes, and what the one on screen can do about its window. */
+  /** Browse, Research and Build, and what the one on screen can do about its window. */
   const layoutItems = (): MenuItem[] =>
     tabsOnly()
       ? []
@@ -322,7 +321,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             hint: isAway(l.value) && isMain() ? "In its own window" : undefined,
             onSelect: () => void goToLayout(l.value),
           })),
-          ...(inYouTime() ? [] : modeItems(layout())),
+          ...modeItems(layout()),
         ];
   const openUrl = (url: string) =>
     void attempt("Couldn't open that page", () => showPage(url, null, props.shell.actions));
@@ -352,13 +351,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       ...layoutItems(),
       ...(isMain()
         ? [
-            {
-              label: "You Time",
-              icon: "calm" as const,
-              checked: inYouTime(),
-              onSelect: () => void toggleYouTime(props.shell.actions),
-            },
-            "separator" as const,
             {
               label: isBrowsing(props.shell.project()) ? "Go to the start screen" : "Close project",
               icon: "home" as const,
@@ -545,6 +537,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         <TabStrip
           onSelect={props.shell.selectTab}
           onNewTab={() => void props.shell.newTab()}
+          onTrust={props.shell.askTrust}
           actions={props.shell.actions}
         />
       </Show>
@@ -570,7 +563,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                 props.shell.openSite(site);
               }}
               onTrust={props.shell.askTrust}
-              onOpenProject={() => void props.shell.openFolder()}
               research={layout() === "research" ? props.panes.researchList : undefined}
             />
           </EdgeRail>
@@ -584,7 +576,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             onNewTab={() => void props.shell.newTab()}
             onOpenSite={props.shell.openSite}
             onTrust={props.shell.askTrust}
-            onOpenProject={() => void props.shell.openFolder()}
             research={layout() === "research" ? props.panes.researchList : undefined}
           />
         </Show>

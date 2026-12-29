@@ -39,7 +39,7 @@
   min-width: 0;
 }
 /* Over the list, where no notice covers it. */
-.bw-lead:has(.yt-button) {
+.bw-lead:has(.aw-button) {
   min-width: max-content;
 }
 .bw-head > .ui-icon-button + .bw-lead {

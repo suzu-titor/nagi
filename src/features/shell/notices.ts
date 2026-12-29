@@ -12,7 +12,9 @@ import { conversationInSight, focusComposer, openThread } from "../conversation"
 import { shell } from "../conversation/page";
 import { handoffs } from "../handoff/state";
 import { closeSettings, settingsOpen } from "../settings/state";
+import { spaceHere, spaceOf } from "../spaces/state";
 import { nagiInFront, seenElsewhere } from "../windows/sight";
+import { looseThreads } from "./at-work";
 import { attempt } from "./data";
 import { lookupIn, workState } from "./lookups";
 import { goToBuild } from "./navigate";
@@ -20,8 +22,7 @@ import { comesToCorner } from "./requests";
 import { isWorking, STATE_WORD, type ThreadState } from "./threads";
 import type { ShellActions } from "./types";
 import { showPanel, showTalk } from "./view";
-import { isBrowsing } from "./workspaces";
-import { inYouTime } from "./you-time";
+import { visit } from "./way-back";
 
 export interface Notice {
   thread: ThreadSummary;
@@ -81,19 +82,15 @@ const worthALook = (e: AgentEvent) =>
 
 /** The conversations of every project, and those outside of one. */
 async function everyThread(): Promise<ThreadSummary[]> {
-  const here = workspace();
-  const outside = new Set(
-    workspaces()
-      .filter(isBrowsing)
-      .map((w) => w.id),
-  );
-  if (here && isBrowsing(here)) outside.add(here.id);
-  const [projects, ...others] = await Promise.all([
-    call("rail_load"),
-    ...[...outside].map((workspaceId) => call("thread_list", { workspaceId })),
-  ]);
-  return [...projects.threads, ...others.flat()];
+  const [projects, loose] = await Promise.all([call("rail_load"), looseThreads()]);
+  return [...projects.threads, ...loose];
 }
+const placeOf = (t: ThreadSummary) => workspaces().find((w) => w.id === t.workspaceId);
+/** In another mode the person is at something else, so the corner is enough. */
+const inThisMode = (t: ThreadSummary) => {
+  const there = spaceOf(placeOf(t));
+  return !there || !workspace() || there.id === spaceHere()?.id;
+};
 
 export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
   const ended = new Set<string>();
@@ -121,9 +118,8 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
       const mode = homeOf(thread);
       if (elsewhere(mode, { kind: "conversation", mode, threadId, workspaceId })) return;
       if (workspace()?.id !== thread.workspaceId) {
-        const target =
-          workspaces().find((w) => w.id === thread.workspaceId) ??
-          (await call("workspace_browsing"));
+        const target = placeOf(thread) ?? (await call("workspace_browsing"));
+        visit(target.id);
         await actions.openWorkspace(target);
       }
       await openThread(thread.id);
@@ -176,10 +172,7 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
     for (const n of said.values()) {
       if (n.state === "approval" && comesToCorner()) said.delete(n.thread.id);
     }
-    // In You Time the button in the corner says it. Only what was asked there speaks up.
-    for (const { thread } of said.values()) {
-      if (inYouTime() && thread.workspaceId !== workspace()?.id) said.delete(thread.id);
-    }
+    for (const { thread } of said.values()) if (!inThisMode(thread)) said.delete(thread.id);
     if (said.size > 0 && unseen.length > 0) say();
     if (away && news.length > 0) {
       const all = new Map([...said, ...news.map((n) => [n.thread.id, n] as const)]);

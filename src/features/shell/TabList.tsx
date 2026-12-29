@@ -1,25 +1,15 @@
-import {
-  type Accessor,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js";
-import { runtime, session, tabs } from "../../lib/app-state";
+import { type Accessor, createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { runtime, session, tabs, workspace } from "../../lib/app-state";
 import type { Tab, TabGroup } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { tabsOnly } from "../../lib/windows";
 import { Icon, IconButton, type MenuItem, openMenu, useGlide, useListMotion } from "../../ui";
 import { closeItems, duplicateItem } from "../browser/trail";
-import { newTabMenu } from "../incognito/open";
 import { type Carry, openAside } from "../windows/carry";
 import { arrivals, carryTab, tabOver } from "../windows/tab";
 import { attempt } from "./data";
 import { tileItem } from "./PinnedTiles";
+import { moveGroupTo, moveTabs, moveToItems, setTarget, target, under } from "./places";
 import { RenameField } from "./RenameField";
 import {
   type Arrangement,
@@ -46,29 +36,27 @@ import {
   openGroupMenu,
   saveGroup,
   setNaming,
-  shownTabs,
 } from "./tab-groups";
 import { silent, soundItems } from "./tab-sound";
 import { tabTitle } from "./tab-title";
 import type { ShellActions } from "./types";
-import { arrangement, focusedTabId } from "./view";
-import { movesWindow } from "./window-frame";
+import { focusedTabId } from "./view";
 
 /** Between two tabs along the top. */
-const GAP = 4;
+export const GAP = 4;
 const DRAG_START = 5;
 /** This far beside the list a tab comes out of the window. */
 const TEAR = 30;
 /** The least a tab along the top keeps its title in, as arrangement.css draws it. */
-const NARROWEST = 120;
-/** The strip's own padding and the two buttons after the tabs. */
-const BESIDE_TABS = 18 + 2 * 34;
+export const NARROWEST = 120;
 
 /** The project's tabs: down the sidebar, or with `across` along the top. */
 export function TabList(props: {
   onSelect: (id: string) => void;
   actions: ShellActions;
   across?: boolean;
+  /** An arrow key went past an end of the list. */
+  onBeyond?: (by: 1 | -1) => void;
 }) {
   const sorted = createMemo(() => sortTabs(tabs));
   const lines = createMemo(() => linesOf(sorted(), foldedGroups()));
@@ -208,6 +196,7 @@ export function TabList(props: {
         extents = extentsNow();
       }
       dragged = true;
+      if (overPlace(m)) return;
       if (carried) {
         if (pulled > TEAR / 2) return carried.move(m);
         // Back over the list it is one of its rows again.
@@ -225,14 +214,37 @@ export function TabList(props: {
       const at = keys().indexOf(key);
       setDrag({ key, drop: dropAt(sorted(), lines(), extents, foldedGroups(), at, by) });
     };
+    /** Over another project it goes there, and nothing makes room for it here. */
+    const overPlace = (m: PointerEvent): boolean => {
+      const here = workspace()?.id;
+      const to = here && !tabsOnly() ? under(m, "tab", here) : null;
+      setTarget(to);
+      if (!to) return false;
+      carried?.cancel();
+      carried = null;
+      setOut(null);
+      const at = keys().indexOf(key);
+      const shifts = lines().map((_, i) => (i === at ? m[axis] - from : 0));
+      setDrag({ key, drop: { shifts, group: null, result: null } });
+      return true;
+    };
     const end = (m: PointerEvent | null) => {
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", end);
       removeEventListener("pointercancel", end);
       removeEventListener("keydown", giveUp, true);
       const drop = drag()?.drop;
+      const [to, here] = [target(), workspace()?.id];
       setDrag(null);
-      if (carried) {
+      setTarget(null);
+      // The click that ends this comes first, and is not one.
+      setTimeout(() => {
+        dragged = false;
+      });
+      if (to && here && m?.type === "pointerup") {
+        if (key.startsWith("group ")) void moveGroupTo(key.slice(6), here, to, props.actions);
+        else void moveTabs([key], here, to, props.actions);
+      } else if (carried) {
         if (m?.type === "pointerup") void carried.drop(m).finally(() => setOut(null));
         else {
           carried.cancel();
@@ -257,7 +269,9 @@ export function TabList(props: {
   const walk = (e: KeyboardEvent, key: string): boolean => {
     const all = keys();
     const by = e.key === way().on ? 1 : e.key === way().back ? -1 : 0;
-    if (by) focusRow(all[Math.min(all.length - 1, Math.max(0, all.indexOf(key) + by))]);
+    const to = all.indexOf(key) + by;
+    if (by && !all[to]) props.onBeyond?.(by);
+    else if (by) focusRow(all[to]);
     else if (e.key === "Home") focusRow(all[0]);
     else if (e.key === "End") focusRow(all.at(-1));
     else return false;
@@ -299,6 +313,10 @@ export function TabList(props: {
       ...(tabsOnly() ? [] : tileItem(runtime[tab.id]?.url ?? tab.url, runtime[tab.id]?.favicon)),
       ...(tabsOnly() ? [] : [duplicateItem(tab)]),
       ...groupItems(tab),
+      ...moveToItems(
+        tab.workspaceId,
+        (to) => void moveTabs([tab.id], tab.workspaceId, to, props.actions),
+      ),
       {
         label: way().less,
         hint: `${chord()}${way().back.slice(5)}`,
@@ -519,92 +537,5 @@ export function TabList(props: {
         {said()}
       </p>
     </>
-  );
-}
-
-/**
- * Tabs along the top, under the bar. They share the width down to a readable size, then the
- * strip scrolls and a list of them all appears at its end.
- */
-export function TabStrip(props: {
-  onSelect: (id: string) => void;
-  onNewTab: () => void;
-  actions: ShellActions;
-}) {
-  let strip!: HTMLDivElement;
-  let scroller!: HTMLDivElement;
-  const [over, setOver] = createSignal(false);
-  /** No room left to show every title, so compact tabs go down to their icons. */
-  const [full, setFull] = createSignal(false);
-  const measure = () => {
-    setFull(shownTabs().length * (NARROWEST + GAP) > strip.clientWidth - BESIDE_TABS);
-    // Once the tabs have taken the widths that follow from that.
-    requestAnimationFrame(() => setOver(scroller.scrollWidth > scroller.clientWidth + 1));
-  };
-  onMount(() => {
-    movesWindow(strip);
-    const watcher = new ResizeObserver(measure);
-    watcher.observe(strip);
-    watcher.observe(scroller);
-    onCleanup(() => watcher.disconnect());
-  });
-  const reveal = () =>
-    scroller.querySelector("[aria-current]")?.scrollIntoView?.({
-      block: "nearest",
-      inline: "nearest",
-    });
-  createEffect(
-    on([() => shownTabs().length, focusedTabId, () => arrangement().compactTabs], () =>
-      queueMicrotask(() => {
-        measure();
-        reveal();
-      }),
-    ),
-  );
-  const all = (e: MouseEvent & { currentTarget: HTMLElement }) =>
-    openMenu(
-      e.currentTarget,
-      "All tabs",
-      sortTabs(tabs).map((tab) => ({
-        label: tabTitle(tab),
-        checked: tab.id === focusedTabId(),
-        onSelect: () => {
-          props.onSelect(tab.id);
-          // Choosing the current tab changes nothing, but it may be scrolled out of sight.
-          queueMicrotask(reveal);
-        },
-      })),
-      "end",
-    );
-  return (
-    <div
-      ref={strip}
-      class="sh-strip"
-      data-region="tabs"
-      data-full={full() ? "" : undefined}
-      data-over={over() ? "" : undefined}
-      style={{ "--tabs": shownTabs().length || 1 }}
-    >
-      <div
-        ref={scroller}
-        class="sh-strip-scroll"
-        // A wheel over the strip moves along it.
-        onWheel={(e) => {
-          e.currentTarget.scrollLeft += e.deltaY;
-        }}
-      >
-        <TabList across onSelect={props.onSelect} actions={props.actions} />
-      </div>
-      <IconButton
-        icon="plus"
-        label="New tab"
-        onContextMenu={(e) => newTabMenu(e, props.onNewTab)}
-        keys={keysOf("newTab")}
-        onClick={() => props.onNewTab()}
-      />
-      <Show when={over()}>
-        <IconButton icon="down" label="All tabs" aria-haspopup="menu" onClick={all} />
-      </Show>
-    </div>
   );
 }

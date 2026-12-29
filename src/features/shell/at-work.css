@@ -1,9 +1,9 @@
 /* What runs in the background, in You Time ---------------------------- */
-.yt-button {
+.aw-button {
   display: inline-flex;
   align-items: center;
 }
-.yt-button > button {
+.aw-button > button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -16,37 +16,37 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.yt-button > button:has(.bw-glyph) {
+.aw-button > button:has(.bw-glyph) {
   padding-left: 6px;
 }
-.yt-button > button:is(:hover, [aria-expanded="true"]) {
+.aw-button > button:is(:hover, [aria-expanded="true"]) {
   background: var(--lit);
   color: var(--ink);
 }
 /* Nothing turns in the corner of the eye. The list has the moving one. */
-.yt-button > button .bw-glyph {
+.aw-button > button .bw-glyph {
   animation: none;
 }
-.yt-list {
+.aw-list {
   overflow: auto;
 }
-.yt-list h3 {
+.aw-list h3 {
   margin: 8px 8px 2px;
   color: var(--ink-3);
   font-size: var(--text-s);
   font-weight: 500;
 }
-.yt-list ul {
+.aw-list ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.yt-list > p {
+.aw-list > p {
   margin: 4px 8px 8px;
   color: var(--ink-3);
   font-size: var(--text-s);
 }
-.yt-row {
+.aw-row {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;
   gap: 1px 8px;
@@ -56,16 +56,16 @@
   border-radius: calc(var(--radius-panel) - 6px);
   text-align: left;
 }
-.yt-row:is(:hover, :focus-visible) {
+.aw-row:is(:hover, :focus-visible) {
   background: var(--lit);
 }
-.yt-name,
-.yt-about {
+.aw-name,
+.aw-about {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.yt-end {
+.aw-end {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -73,53 +73,64 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-.yt-about {
+.aw-about {
   grid-column: 2 / -1;
   color: var(--ink-3);
   font-size: var(--text-s);
 }
 @media (forced-colors: active) {
-  .yt-button > button {
+  .aw-button > button {
     border: 1px solid ButtonText;
   }
 }
-.yt-came {
+.aw-came {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin: -6px 0 4px;
 }
-.ui-pop .yt-came h2 {
+.ui-pop .aw-came h2 {
   margin-bottom: 0;
 }
 /* In the corner a request lies on the sheet itself, not on a card of its own. */
-.yt-list .cv-ask {
+.aw-list .cv-ask {
   padding: 6px 8px 10px;
   background: none;
   box-shadow: none;
 }
-.yt-list .cv-ask + .cv-ask {
+.aw-list .cv-ask + .cv-ask {
   margin-top: 6px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
   border-radius: 0;
 }
-.yt-asker {
+.aw-asker {
   font-weight: 600;
   text-align: left;
   border-radius: 4px;
 }
-.yt-asker:hover {
+.aw-asker:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 /* The three answers stay on one line. */
-.yt-list .cv-actions {
+.aw-list .cv-actions {
   gap: 6px;
 }
-.yt-list .cv-actions .ui-button {
+.aw-list .cv-actions .ui-button {
   padding-inline: 12px;
 }
-.yt-list .cv-actions [data-kind="quiet"] {
+.aw-list .cv-actions [data-kind="quiet"] {
   padding-inline: 8px;
+}
+/* The way back after looking at something elsewhere. */
+.aw-button > .aw-back {
+  max-width: 180px;
+}
+.aw-about .sp-mark {
+  width: 15px;
+  height: 15px;
+  margin-right: 5px;
+  border-radius: 4px;
+  vertical-align: -3px;
 }

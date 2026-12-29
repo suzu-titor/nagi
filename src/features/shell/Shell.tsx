@@ -31,6 +31,7 @@ import { NEW_TAB } from "./sites";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
 import { arrangement, focusedTabId, resetView } from "./view";
+import { cameFrom, goBack, nthMode } from "./way-back";
 import { pageFullscreen } from "./window-frame";
 
 /** Only for who asks for it, so the first screen does not wait for Research. */
@@ -206,6 +207,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     onCleanup(
       bindShortcuts({
         tabNumber: shell.nthTab,
+        modeNumber: (n) => (tabsOnly() ? false : nthMode(n, props.actions)),
+        modeBefore: () => (tabsOnly() || !cameFrom() ? false : goBack(props.actions)),
         address: () => {
           if (shell.building()) shell.revealBrowser();
           shell.focusAddress();
