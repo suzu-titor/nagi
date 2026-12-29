@@ -33,7 +33,7 @@ async function startOf(what: Carried): Promise<WindowStart | null> {
   } else {
     await Promise.allSettled([flushAll(), flushSession()]);
     state = structuredClone(unwrap(session));
-    Object.assign(state, { layout: what.mode, youTime: null });
+    state.layout = what.mode;
   }
   const paper = hexOf(colourOf("--ground"));
   return { workspaceId: here.id, session: state, paper, moves: !reducedMotion() };

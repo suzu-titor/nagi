@@ -1,0 +1,424 @@
+diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
+index 7d073b30d99434881a1b8c41032e26c58366aa24..0cbbc02168ca7e47f50d7c3301242f862a80ee7f 100644
+--- a/apps/web/src/appInit.tsx
++++ b/apps/web/src/appInit.tsx
+@@ -17,7 +17,6 @@ import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
+ import { startPreviewTitleRecording } from "./browserHistoryStore";
+ import { setServerRelayTelemetry } from "./cloud/publicConfig";
+ import { startClientErrorReporting } from "./lib/clientErrorReporting";
+-import { startTelemetry } from "./lib/telemetryFleet";
+ import {
+   dismissChatOverlays,
+   retainThreadOverlaysForThread,
+@@ -26,7 +25,6 @@ import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
+ import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
+ import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
+ import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
+-import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
+ import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
+ import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
+ import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
+@@ -70,6 +68,7 @@ import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state
+ import { environmentShell } from "./state/shell";
+ import { startWorkspaceFocus } from "./lib/workspaceFocus";
+ import { startI18n, whenLocaleReady } from "./i18n/runtime";
++import { startNagi } from "./nagi/nagi";
+ import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
+ import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
+ import {
+@@ -294,6 +293,7 @@ export function startAppServices(): AppRouter {
+     syncDocumentWindowControlsOverlayClass();
+   }
+ 
++  startNagi(router);
+   syncDocumentPinchZoomAttribute();
+   installDesktopPasteAsText(window.desktopBridge, window);
+   guardDomAgainstPageTranslation();
+@@ -318,14 +318,12 @@ export function startAppServices(): AppRouter {
+   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
+     immediate: true,
+   });
+-  startTelemetry();
+   startClientErrorReporting();
+   startEnvironmentThemeRepaint();
+   startThemeBackground();
+   startBrowserChromeThemeSync(router);
+   startDefaultThemeAdoption();
+   startModelPreferencesMigration();
+-  startGitHubStarPromptSync();
+   startAgentOpenedPreviews();
+   if (isElectron) startElectronBrowserHost();
+   startPreviewTitleRecording();
+diff --git a/apps/web/src/branding.ts b/apps/web/src/branding.ts
+index 2857c743ab4158d93a84fe9d6f689178bef531a5..7080683e0af57743de94ec9d905a2cfa2620e403 100644
+--- a/apps/web/src/branding.ts
++++ b/apps/web/src/branding.ts
+@@ -19,7 +19,7 @@ const hostedAppChannel = import.meta.env.VITE_HOSTED_APP_CHANNEL?.trim().toLower
+ export const HOSTED_APP_CHANNEL =
+   hostedAppChannel === "latest" || hostedAppChannel === "nightly" ? hostedAppChannel : null;
+ export const HOSTED_APP_CHANNEL_LABEL = resolveHostedAppChannelLabel(HOSTED_APP_CHANNEL);
+-export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? "T3 Code";
++export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? "Build";
+ export const APP_STAGE_LABEL =
+   injectedDesktopAppBranding?.stageLabel ??
+   resolveWebAppStageLabel({
+diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
+index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25713167c1 100644
+--- a/apps/web/src/main.tsx
++++ b/apps/web/src/main.tsx
+@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
+ 
+ import "@fontsource-variable/inter";
+ import "./index.css";
++import "./nagi/look.css";
+ 
+ import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
+ import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
+diff --git a/apps/web/src/nagi/look.css b/apps/web/src/nagi/look.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..29ecb313b6810550521899fbf9f473fcb28c5cdf
+--- /dev/null
++++ b/apps/web/src/nagi/look.css
+@@ -0,0 +1,166 @@
++/*
++ * Nagi's look on this client. Nagi hands over the values of its own tokens as --nagi-*, again
++ * whenever its theme changes; the ones written here are its light and dark, for the first frame.
++ * Only meaning is mapped. What has a colour because of what it says (added, failed) keeps one.
++ */
++:root {
++  --nagi-ink: #181818;
++  --nagi-ink-2: #444443;
++  --nagi-ink-3: #5f5f5f;
++  --nagi-chrome: #e4e4e2;
++  --nagi-surface: #fafaf9;
++  --nagi-field: #eeeeec;
++  --nagi-raised: #ffffff;
++  --nagi-current: #fbfbfa;
++  --nagi-line: rgb(24 24 24 / 0.08);
++  --nagi-control-line: #80807d;
++  --nagi-hover: rgb(24 24 24 / 0.05);
++  --nagi-press: rgb(24 24 24 / 0.09);
++  --nagi-accent: #242424;
++  --nagi-accent-hover: #3a3a3a;
++  --nagi-on-accent: #ffffff;
++  --nagi-selection: rgb(24 24 24 / 0.16);
++  --nagi-focus: rgb(24 24 24 / 0.55);
++  --nagi-said: #ececea;
++  --nagi-danger: #a3231b;
++  --nagi-added: #1d6b3a;
++  --nagi-float-fill: linear-gradient(rgb(56 56 57 / 0.92), rgb(43 43 44 / 0.92));
++  --nagi-float-raised: rgb(255 255 255 / 0.16);
++  --nagi-float-ink: #f5f5f5;
++  --nagi-float-ink-2: #c4c4c5;
++  --nagi-float-focus: rgb(255 255 255 / 0.62);
++  --nagi-float-edge: inset 0 1px 0 rgb(255 255 255 / 0.16);
++  --nagi-float-shadow-small: 0 4px 14px rgb(16 16 17 / 0.14);
++  --nagi-lift-small: 0 0 0 0.5px rgb(24 24 24 / 0.06), 0 1px 2px rgb(24 24 24 / 0.07);
++  --nagi-radius-sheet: 20px;
++}
++
++:root.dark {
++  --nagi-ink: #f5f5f5;
++  --nagi-ink-2: #c6c6c5;
++  --nagi-ink-3: #a0a0a0;
++  --nagi-chrome: #212120;
++  --nagi-surface: #181818;
++  --nagi-field: #262626;
++  --nagi-raised: #292929;
++  --nagi-current: #353534;
++  --nagi-line: rgb(255 255 255 / 0.08);
++  --nagi-control-line: #7d7d7a;
++  --nagi-hover: rgb(255 255 255 / 0.055);
++  --nagi-press: rgb(255 255 255 / 0.1);
++  --nagi-accent: #e8e8e8;
++  --nagi-accent-hover: #ffffff;
++  --nagi-on-accent: #181818;
++  --nagi-selection: rgb(255 255 255 / 0.22);
++  --nagi-focus: rgb(232 232 232 / 0.55);
++  --nagi-said: #2b2b2a;
++  --nagi-danger: #ff9a90;
++  --nagi-added: #7fd09b;
++}
++
++/* Doubled, so it wins over upstream's own values for light, dark and the sidebar. */
++:root:root,
++:root:root.dark,
++:root:root [data-app-sidebar] {
++  --background: var(--nagi-surface);
++  --foreground: var(--nagi-ink);
++  --app-chrome-background: var(--nagi-surface);
++  --surface-raised: var(--nagi-raised);
++  --card: var(--nagi-raised);
++  --card-foreground: var(--nagi-ink);
++  --popover: var(--nagi-raised);
++  --popover-foreground: var(--nagi-ink);
++  --primary: var(--nagi-accent);
++  --primary-foreground: var(--nagi-on-accent);
++  --secondary: var(--nagi-field);
++  --secondary-foreground: var(--nagi-ink-2);
++  --muted: var(--nagi-field);
++  --muted-foreground: var(--nagi-ink-3);
++  --accent: var(--nagi-hover);
++  --accent-foreground: var(--nagi-ink);
++  --border: var(--nagi-line);
++  --input: var(--nagi-line);
++  --ring: var(--nagi-focus);
++  --message-surface: var(--nagi-said);
++  --message-foreground: var(--nagi-ink);
++  --message-action: var(--nagi-accent);
++  --message-action-foreground: var(--nagi-on-accent);
++  --message-action-hover: var(--nagi-accent-hover);
++  --info: var(--nagi-ink-3);
++  --info-foreground: var(--nagi-ink-2);
++  --update: var(--nagi-accent);
++  --update-foreground: var(--nagi-ink);
++  --assistant-citation-highlight-color: var(--nagi-ink);
++  --error-foreground: var(--nagi-danger);
++  --destructive-foreground: var(--nagi-danger);
++  --success-foreground: var(--nagi-added);
++  --sidebar: var(--nagi-chrome);
++  --sidebar-foreground: var(--nagi-ink);
++  --sidebar-muted-foreground: var(--nagi-ink-3);
++  --sidebar-control-surface: var(--nagi-hover);
++  --sidebar-row-hover: var(--nagi-hover);
++  --sidebar-row-active: var(--nagi-current);
++  --sidebar-row-selected: var(--nagi-press);
++  --sidebar-border: transparent;
++  --sidebar-stage-fade: var(--nagi-chrome);
++  --code-background: var(--nagi-field);
++  --terminal-background: var(--nagi-surface);
++  --terminal-foreground: var(--nagi-ink);
++  --terminal-cursor: var(--nagi-ink);
++  --terminal-selection-background: var(--nagi-selection);
++  --radius: 0.625rem;
++}
++
++
++/* The desk around a sheet, as in the other modes. Nagi's bar and margin are outside this page. */
++body {
++  background: var(--nagi-chrome);
++}
++[data-slot="sidebar-inset"] {
++  border-radius: var(--nagi-radius-sheet);
++  corner-shape: superellipse(1.4);
++  box-shadow: var(--nagi-lift-small);
++  overflow: clip;
++}
++[data-slot="sidebar-wrapper"] {
++  background: var(--nagi-chrome);
++}
++
++/* The same switch as in the other modes, to the pixel, so it stays where the pointer is. */
++.nagi-modes {
++  display: flex;
++  flex-wrap: wrap;
++  padding: 3px;
++  border-radius: 18px;
++  background: var(--nagi-float-fill);
++  box-shadow: var(--nagi-float-edge), var(--nagi-float-shadow-small);
++}
++.nagi-modes button {
++  position: relative;
++  flex: 1 1 auto;
++  min-height: 28px;
++  padding: 0 6px;
++  border-radius: 15px;
++  color: var(--nagi-float-ink-2);
++  font-size: 12px;
++  font-weight: 500;
++  white-space: nowrap;
++}
++.nagi-modes button:hover {
++  color: var(--nagi-float-ink);
++}
++.nagi-modes [aria-checked="true"] {
++  background: var(--nagi-float-raised);
++  color: var(--nagi-float-ink);
++}
++.nagi-modes button:focus-visible {
++  outline: 2px solid var(--nagi-float-focus);
++  outline-offset: -2px;
++}
++.nagi-modes button > span {
++  position: absolute;
++  top: 4px;
++  right: 5px;
++  border: 2.5px solid;
++  border-radius: 50%;
++}
+diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b3bc2ebab546613caea703c8f198f8f920b1fedb
+--- /dev/null
++++ b/apps/web/src/nagi/nagi.ts
+@@ -0,0 +1,170 @@
++/**
++ * What this client is to Nagi, the browser it is the Build space of. Nagi's core calls the
++ * functions here. The other way the page can ask for one thing only: another mode of Nagi.
++ */
++import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
++
++import {
++  type ComposerFileAttachment,
++  type ComposerImageAttachment,
++  type ComposerThreadTarget,
++  useComposerDraftStore,
++} from "../composerDraftStore";
++import { createNewThreadHandler } from "../hooks/useHandleNewThread";
++import { setAppearanceMode } from "../hooks/useTheme";
++import type { AppRouter } from "../router";
++import { readProjects, readThreadShells } from "../state/entities";
++
++interface Look {
++  readonly dark: boolean;
++  /** Nagi's tokens by name, as computed values. */
++  readonly tokens: Readonly<Record<string, string>>;
++  /** The other modes Nagi's switch offers. Empty when Build has a window of its own. */
++  readonly modes: ReadonlyArray<NagiMode>;
++}
++
++export interface NagiMode {
++  readonly name: "browse" | "research";
++  /** Something there waits for the person. */
++  readonly waits: boolean;
++}
++
++interface Draft {
++  readonly message: string;
++  readonly attachments: ReadonlyArray<{
++    readonly name: string;
++    readonly mime: string;
++    readonly text?: string;
++    /** Base64. */
++    readonly data?: string;
++  }>;
++}
++
++type Place =
++  | { readonly thread: string; readonly draft?: Draft | null }
++  | { readonly project: string; readonly draft: Draft | null };
++
++declare global {
++  interface Window {
++    /** The look at the time the page opened, put there before any script runs. */
++    __nagiLook?: Look;
++    __nagi?: {
++      look(next: Look): void;
++      go(place: Place): void;
++      /** A page of this client's own that was asked for in a new window. */
++      at(path: string): void;
++      sidebar(): void;
++    };
++  }
++}
++
++/** Sent when Nagi's bar is asked for the sidebar. */
++export const NAGI_SIDEBAR = "nagi:sidebar";
++
++let modes: ReadonlyArray<NagiMode> = [];
++const watching = new Set<() => void>();
++export const nagiModes = {
++  read: () => modes,
++  watch: (changed: () => void) => {
++    watching.add(changed);
++    return () => watching.delete(changed);
++  },
++};
++
++/** Nagi takes this address for what it is, and opens no window. */
++export const toNagiMode = (mode: NagiMode["name"]) => void window.open(`/nagi/mode/${mode}`);
++
++const TOKEN = /^[a-z0-9-]{1,40}$/;
++
++function wear({ dark, tokens, modes: offered }: Look): void {
++  modes = offered;
++  for (const changed of watching) changed();
++  const { style } = document.documentElement;
++  for (const [name, value] of Object.entries(tokens)) {
++    if (!TOKEN.test(name)) continue;
++    if (name === "font-ui") style.setProperty("--font-sans", value);
++    else if (name === "font-code") style.setProperty("--font-mono", value);
++    else style.setProperty(`--nagi-${name}`, value);
++  }
++  setAppearanceMode(dark ? "dark" : "light");
++}
++
++/** What was asked for last. An earlier wish still waiting for its project gives up. */
++let wish = 0;
++
++/** The page may have just opened, or the project just been made: both arrive a moment later. */
++async function arrived<A>(find: () => A | undefined): Promise<A | undefined> {
++  const mine = ++wish;
++  for (let tries = 0; tries < 150 && mine === wish; tries += 1) {
++    const found = find();
++    if (found !== undefined) return found;
++    await new Promise((resolve) => setTimeout(resolve, 100));
++  }
++  return undefined;
++}
++
++function fileOf({ name, mime, text, data }: Draft["attachments"][number]): File {
++  const bytes =
++    data === undefined ? (text ?? "") : Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
++  return new File([bytes], name, { type: mime });
++}
++
++async function open(router: AppRouter, projectId: string, draft: Draft | null): Promise<void> {
++  const project = await arrived(() => readProjects().find((one) => one.id === projectId));
++  if (!project) return;
++  const ref = scopeProjectRef(project.environmentId, ProjectId.make(projectId));
++  const opened = await createNewThreadHandler(router)(
++    ref,
++    draft === null ? {} : { prompt: draft.message },
++  );
++  if (opened !== null && draft !== null) writeInto(opened.draftId, draft);
++}
++
++/** Puts a message into a message box, unsent, after whatever the person had begun to write. */
++function writeInto(box: ComposerThreadTarget, draft: Draft): void {
++  const store = useComposerDraftStore.getState();
++  const written = store.getComposerDraft(box)?.prompt ?? "";
++  if (!written.includes(draft.message)) {
++    store.setPrompt(box, [written.trimEnd(), draft.message].filter(Boolean).join("\n\n"));
++  }
++  const images: ComposerImageAttachment[] = [];
++  const files: ComposerFileAttachment[] = [];
++  for (const file of draft.attachments.map(fileOf)) {
++    const common = {
++      id: crypto.randomUUID(),
++      name: file.name,
++      mimeType: file.type || "application/octet-stream",
++      sizeBytes: file.size,
++      file,
++    };
++    if (/^image\/(?:png|jpeg|gif|webp)$/.test(file.type)) {
++      images.push({ type: "image", ...common, previewUrl: URL.createObjectURL(file) });
++    } else files.push({ type: "file", ...common });
++  }
++  if (images.length > 0) store.addImages(box, images);
++  if (files.length > 0) store.addFiles(box, files, { appendReference: true });
++}
++
++async function go(router: AppRouter, place: Place): Promise<void> {
++  if ("project" in place) return open(router, place.project, place.draft);
++  const thread = await arrived(() => readThreadShells().find((one) => one.id === place.thread));
++  if (!thread) return;
++  await router.navigate({
++    to: "/$environmentId/$threadId",
++    params: { environmentId: thread.environmentId, threadId: ThreadId.make(place.thread) },
++  });
++  if (place.draft) {
++    writeInto(scopeThreadRef(thread.environmentId, ThreadId.make(place.thread)), place.draft);
++  }
++}
++
++export function startNagi(router: AppRouter): void {
++  if (window.__nagiLook) wear(window.__nagiLook);
++  window.__nagi = {
++    look: wear,
++    go: (place) => void go(router, place),
++    at: (path) => void router.navigate({ href: path }),
++    sidebar: () => window.dispatchEvent(new Event(NAGI_SIDEBAR)),
++  };
++}

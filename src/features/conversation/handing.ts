@@ -7,15 +7,19 @@ import { session, workspace, workspaces } from "../../lib/app-state";
 import type { AgentProvider, Workspace } from "../../lib/contracts";
 import { canUse, chosenProvider, conversation, draft, providers, runs, usual } from "./state";
 import { replyText } from "./turn";
-import { type Wish, wishIn } from "./wish";
+import { nameOfBuild, type Wish, wishIn } from "./wish";
 
 /** The person wants an ordinary answer to these words. */
 const [declined, setDeclined] = createSignal(false);
 const [pageChoice, setPageChoice] = createSignal<boolean | null>(null);
 const [talkChoice, setTalkChoice] = createSignal<boolean | null>(null);
+/** The project to build in, or a new one. */
+const NEW = "new";
 const [projectChoice, setProjectChoice] = createSignal<string | null>(null);
+/** Whether a research goes on to a build. */
+const [nextChoice, setNextChoice] = createSignal<boolean | null>(null);
 
-export { setPageChoice, setProjectChoice, setTalkChoice };
+export { NEW, setNextChoice, setPageChoice, setProjectChoice, setTalkChoice };
 
 export const handing = createRoot(() => {
   const wish = createMemo((): Wish | null => {
@@ -42,6 +46,7 @@ export const handing = createRoot(() => {
       setPageChoice(null);
       setTalkChoice(null);
       setProjectChoice(null);
+      setNextChoice(null);
     }),
   );
   return () => (declined() ? null : wish());
@@ -53,6 +58,15 @@ export const hasTalk = () => runs().some((r) => replyText(r));
 export const usesPage = () => pageChoice() ?? handing()?.page ?? false;
 export const usesTalk = () => hasTalk() && (talkChoice() ?? handing()?.talk ?? false);
 
+/** What to build once the research is there, in the person's words, or null. */
+export const buildsNext = (): string | null => {
+  const wish = handing();
+  if (wish?.kind !== "research" || nextChoice() === false) return null;
+  return wish.next ?? (nextChoice() ? "Build what this research is about." : null);
+};
+/** Something is built, now or after the research. */
+export const willBuild = () => handing()?.kind === "build" || buildsNext() !== null;
+
 /** Projects a build could be in, the open one first. */
 export const projects = (): Workspace[] => {
   const here = workspace();
@@ -61,11 +75,24 @@ export const projects = (): Workspace[] => {
     .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt);
   return here?.path ? [here, ...others] : others;
 };
-/** Where the build would be. Without an open project the person chooses, never Nagi. */
+/** Where the build would be: the open project, the chosen one, or none for a new one. */
 export const buildsIn = (): Workspace | undefined => {
   const chosen = projectChoice();
   return projects().find((w) => (chosen ? w.id === chosen : w.id === workspace()?.id));
 };
+
+/** What a new project is called, from the words that ask for it. */
+export function newName(words: string, about: string): string {
+  const wish = handing();
+  const plain = about
+    .replace(/^(?:Conversation|Brief): /, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const topic = wish?.next ? wish.topic : "";
+  const name = nameOfBuild(words) || topic || plain;
+  const short = name.length > 40 ? `${name.slice(0, 41).replace(/\s+\S*$/, "")}` : name;
+  return short ? short.charAt(0).toUpperCase() + short.slice(1) : "New project";
+}
 
 /** Who builds: the one from the settings, or else the one that answers here. */
 export function builder(): AgentProvider | undefined {

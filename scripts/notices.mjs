@@ -140,6 +140,12 @@ function otherMaterial() {
       texts: [asset("SimpleIcons-CC0.txt")],
     },
     {
+      name: "Logos of AI assistants from Lobe Icons (1.107.0), copied as paths; the logos belong to their owners",
+      licence: "MIT",
+      url: "https://github.com/lobehub/lobe-icons",
+      texts: [asset("LobeIcons-MIT.txt")],
+    },
+    {
       name: "Microsoft Edge WebView2 loader, linked in by webview2-com-sys",
       licence: "BSD-3-Clause",
       url: "https://www.nuget.org/packages/Microsoft.Web.WebView2",

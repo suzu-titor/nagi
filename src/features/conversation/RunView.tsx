@@ -1,5 +1,5 @@
 import { createResource, createSignal, For, Show } from "solid-js";
-import { workspace } from "../../lib/app-state";
+import { session, workspace } from "../../lib/app-state";
 import type { AgentRun } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { Button, Dialog, Icon, IconButton, type IconName, showToast } from "../../ui";
@@ -124,8 +124,13 @@ export function RunView(props: {
     }
   };
   const build = () => {
-    prepareBuild([briefFrom(props.run)]);
-    props.surface.onBuild();
+    const brief = briefFrom(props.run);
+    if (session.layout === "build") {
+      // Here it is the next request of this very conversation.
+      prepareBuild([brief]);
+      return props.surface.onBuild();
+    }
+    void import("../handoff/start").then((s) => s.buildFrom([brief]));
   };
   const [looking, setLooking] = createSignal(false);
   const research = async () => {

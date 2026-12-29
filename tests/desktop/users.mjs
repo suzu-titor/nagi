@@ -112,7 +112,7 @@ part("users", async ({ run, docs, step, ui }) => {
     const meadow = await project("Meadow");
     assert.equal(await cookie(id, meadow.id, "avery"), "");
     assert.equal(await invoke("newtab_list_read", { kind: "notes" }), null);
-    await button("Skip setup").click();
+    await button("Skip all").click();
     await page.locator(".gr:not(.wl)").waitFor();
   });
 

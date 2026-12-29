@@ -1,0 +1,10 @@
+{
+  "repository": "https://github.com/pingdotgg/t3code.git",
+  "version": "0.1.18",
+  "commit": "54edf6af83e72fefa86c2977afdd762b9075101c",
+  "node": {
+    "version": "26.15.1",
+    "file": "node-v26.15.1-win-x64.zip"
+  },
+  "pnpm": "12.26.0"
+}

@@ -41,6 +41,17 @@ pub const DEFAULTS: &[&str] = &[
     "ctrl+7",
     "ctrl+8",
     "ctrl+9",
+    // The modes, and back to the one before.
+    "ctrl+shift+1",
+    "ctrl+shift+2",
+    "ctrl+shift+3",
+    "ctrl+shift+4",
+    "ctrl+shift+5",
+    "ctrl+shift+6",
+    "ctrl+shift+7",
+    "ctrl+shift+8",
+    "ctrl+shift+9",
+    "ctrl+shift+`",
     // The application rail.
     "ctrl+alt+0",
     "ctrl+alt+1",

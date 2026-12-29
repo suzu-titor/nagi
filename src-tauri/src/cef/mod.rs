@@ -101,7 +101,7 @@ fn accelerated(data: &Path) -> bool {
 /// Nagi too. It reads whether it may before anybody can tell it, so a profile begins with that.
 fn only_chosen_extensions(chromium: &Path) -> std::io::Result<()> {
     const NONE: &str = r#"{"extensions":{"block_external_extensions":true}}"#;
-    for name in ["Default", "pages", "ui"] {
+    for name in ["Default", "pages", "ui", "build-view"] {
         let profile = chromium.join(name);
         let file = profile.join("Preferences");
         if !file.exists() {

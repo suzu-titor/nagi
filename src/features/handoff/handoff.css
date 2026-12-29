@@ -158,6 +158,136 @@ button.ho-page:active {
 .ho-part > header > .ho-do {
   align-self: start;
 }
+
+/* What goes along, before it starts */
+.ho-sheet {
+  display: grid;
+  gap: 16px;
+}
+.ho-ask {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.ho-ask textarea {
+  color: var(--ink);
+  font-size: var(--text-m);
+  font-weight: 400;
+}
+.ho-both {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: fit-content;
+}
+.ho-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ho-place > label {
+  flex: none;
+  color: var(--ink-2);
+}
+.ho-place > input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+}
+.ho-sheet h3 {
+  margin: 0 0 4px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.ho-none {
+  margin: 0;
+  color: var(--ink-3);
+}
+.ho-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ho-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 -8px;
+}
+.ho-item > button:first-child {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  corner-shape: var(--curve);
+  text-align: left;
+}
+.ho-item > button:first-child:hover:enabled {
+  background: var(--hover);
+}
+.ho-item > button:first-child:active:enabled {
+  background: var(--press);
+}
+.ho-item > button:first-child > :first-child {
+  flex: none;
+}
+.ho-item small {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.ho-items li[data-out] .ho-title {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.ho-words {
+  padding: 2px 0 12px 26px;
+}
+.ho-words p {
+  margin: 0 0 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.ho-words pre,
+.ho-exact pre {
+  max-height: 220px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: var(--radius-m);
+  background: var(--field);
+  font: 400 12px / 1.55 var(--font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ho-exact summary {
+  width: fit-content;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.ho-exact summary:hover {
+  color: var(--ink);
+}
+.ho-exact pre {
+  margin-top: 8px;
+}
+.ho-problem {
+  margin: 0;
+  color: var(--ink);
+}
+.ho-who {
+  margin: auto auto auto 4px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
 @media (prefers-reduced-motion: reduce) {
   .ho-pages li {
     animation: none;

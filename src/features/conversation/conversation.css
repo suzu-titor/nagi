@@ -292,7 +292,7 @@
   margin: 0;
   color: var(--ink-2);
 }
-.cv-offer /* On their own these are buttons, not words in a sentence. */
+/* On their own these are buttons, not words in a sentence. */
 .cv-after .cv-link {
   min-height: 28px;
   padding: 0 9px;
@@ -1106,4 +1106,15 @@ button.cv-page-name:hover {
 .cv-hand > .cv-hand-not {
   margin-left: auto;
   padding: 0 4px;
+}
+
+.bc-start-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bc-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

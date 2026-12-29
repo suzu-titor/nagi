@@ -1,15 +1,18 @@
-export { HomeProjects } from "./HomeProjects";
+export { addProject, archiveProject, changeItems, moveItem, moveToMode } from "./manage";
 export { SpaceDialogs } from "./SpaceDialogs";
-export { changeItems, moveItem, SpaceMark, SpaceTiles } from "./SpaceTiles";
+export { SpaceMark, SpaceTiles } from "./SpaceTiles";
 export {
   homeOf,
   INTERNET,
   iconOf,
   isInternet,
+  lastIn,
   loadSpaces,
+  lookOf,
   projectsOf,
   putProject,
   setEditing,
+  spaceHere,
   spaceOf,
   spaces,
   takeIn,

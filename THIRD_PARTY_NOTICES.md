@@ -488,6 +488,7 @@ packages above.
 | --- | --- | --- | --- |
 | Newsreader letterforms, redrawn as the nagi wordmark and icon |  | OFL-1.1 | <https://github.com/productiontype/Newsreader> |
 | App marks from Simple Icons (15.22.0), copied as paths; the marks belong to their owners |  | CC0-1.0 | <https://github.com/simple-icons/simple-icons> |
+| Logos of AI assistants from Lobe Icons (1.107.0), copied as paths; the logos belong to their owners |  | MIT | <https://github.com/lobehub/lobe-icons> |
 | Microsoft Edge WebView2 loader, linked in by webview2-com-sys |  | BSD-3-Clause | <https://www.nuget.org/packages/Microsoft.Web.WebView2> |
 | SQLite, compiled in by libsqlite3-sys |  | Public domain | <https://sqlite.org/copyright.html> |
 | Rust standard library, used under Apache-2.0 (text below) |  | MIT OR Apache-2.0 | <https://github.com/rust-lang/rust> |
@@ -13149,6 +13150,34 @@ For more information, please see <https://creativecommons.org/publicdomain/zero/
 
 ### Text 227
 
+Used by: Logos of AI assistants from Lobe Icons (1.107.0), copied as paths; the logos belong to their owners
+
+```text
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Text 228
+
 Used by: Microsoft Edge WebView2 loader, linked in by webview2-com-sys
 
 ```text
@@ -13181,7 +13210,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 228
+### Text 229
 
 Used by: Vite module preload helper, added to the built interface 8.4.6
 

@@ -2,7 +2,7 @@
  * Work that a conversation handed on, and the pages a research looks up by itself.
  * Command name -> [arguments, result], as in `../contracts.ts`, which includes these.
  */
-import type { AgentProvider, PageCapture } from "../contracts";
+import type { AgentProvider, ContextAttachment, PageCapture } from "../contracts";
 
 export type HandoffKind = "research" | "build";
 export type HandoffState = "working" | "done" | "failed" | "stopped";
@@ -33,8 +33,23 @@ export interface HandoffDetail {
   noteId: string | null;
   /** Why it stopped, or what it had to do without. */
   problem: string | null;
+  /** What a research goes on to once it is written: a build with what was found. */
+  next?: NextBuild | null;
+  /** The conversation in the Build service, for a build that works there. */
+  serviceId?: string | null;
   /** When the last of the work stopped. Missing while it goes on, and after Nagi was closed. */
   endedAt?: number | null;
+}
+export interface NextBuild {
+  /** What to build, as the person said it. */
+  text: string;
+  workspaceId: string;
+  who: HandoffDetail["who"];
+  helpers: boolean;
+  /** What else goes along: what was said, and the person's notes. */
+  items: ContextAttachment[];
+  /** The build, once it was started. */
+  startedId: string | null;
 }
 export interface Handoff {
   id: string;
@@ -42,7 +57,8 @@ export interface Handoff {
   /** The conversation it was asked for in. Null for one begun in Research itself. */
   fromThreadId: string | null;
   workspaceId: string;
-  threadId: string;
+  /** Null for a build of the Build service, whose conversation is `detail.serviceId`. */
+  threadId: string | null;
   researchId: string | null;
   /** What the person wrote. */
   text: string;

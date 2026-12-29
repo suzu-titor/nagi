@@ -33,6 +33,7 @@ import {
 import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
 import { followAsked } from "./features/handoff/asked";
+import { followService } from "./features/handoff/service";
 import { loadHandoffs } from "./features/handoff/state";
 import { News, tellNews } from "./features/news";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
@@ -45,7 +46,6 @@ import {
   bookmarks,
   CaptionButtons,
   type ConversationPaneProps,
-  endYouTime,
   Greeting,
   missedPassage,
   type NotebookPaneProps,
@@ -61,10 +61,14 @@ import {
   useRequests,
   useWindowFrame,
 } from "./features/shell";
+import { keepPlace } from "./features/shell/places";
 import { attachSiteIcons } from "./features/shell/site-icons";
+import { leaving } from "./features/shell/way-back";
 import { prepareSky } from "./features/sky";
-import { isInternet, loadSpaces, SpaceDialogs } from "./features/spaces";
+import { loadSpaces, SpaceDialogs } from "./features/spaces";
 import { unkeptNotes } from "./features/sticky";
+import { askWhetherHere } from "./features/t3";
+import { useBuild } from "./features/t3/follow";
 import { useAppearance } from "./features/themes/appearance";
 import { askedAgain, Welcome, welcoming } from "./features/welcome";
 import { useWindows } from "./features/windows/follow";
@@ -152,15 +156,16 @@ const actions: ShellActions = {
     setTabs((t) => t.id === id, pinned ? { pinned, groupId: null } : { pinned });
   },
   keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
-  openWorkspace: async (target) => {
-    // Going to a project any other way ends You Time as well.
-    if (!isInternet(target)) endYouTime();
+  openWorkspace: async (target, at) => {
     await Promise.all([flushAll(), endPreview()]);
-    await openWorkspace(target);
+    keepPlace();
+    leaving(target);
+    await openWorkspace(target, { at });
     await freshStart(actions);
+    // Modes come back with what was open in them last, which is this now.
+    void loadSpaces().catch(() => {});
   },
   closeWorkspace: async () => {
-    endYouTime();
     await comeHome();
     await Promise.all([flushAll(), endPreview()]);
     await closeWorkspace();
@@ -208,6 +213,10 @@ const realPanes: ShellPanes = {
   terminal: TerminalPane,
 };
 
+const HandoffSheet = lazy(async () => ({
+  default: (await import("./features/handoff/HandoffSheet")).HandoffSheet,
+}));
+
 /** `panes` replaces some of the real ones, for the browser-only preview of the interface. */
 export default function App(props: {
   panes?: Partial<ShellPanes>;
@@ -233,7 +242,11 @@ export default function App(props: {
   useWindows(actions, setUnsaved);
   if (isMain()) {
     useNotices(actions);
+    followService();
     useApps({
+      openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
+    });
+    useBuild({
       openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
     });
   }
@@ -293,6 +306,7 @@ export default function App(props: {
         call("workspace_list"),
         call("storage_recovery"),
         loadSpaces(),
+        isMain() ? askWhetherHere() : undefined,
       ]);
       setSettings(normalizeSettings(loaded));
       setWorkspaces(projects);
@@ -340,10 +354,11 @@ export default function App(props: {
         </Show>
         <SettingsLayers actions={actions} />
         <News />
-        <SpaceDialogs onLeave={async () => void (await actions.closeWorkspace())} />
+        <SpaceDialogs actions={actions} />
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
           <ResearchDialogs />
+          <HandoffSheet />
         </Show>
       </Show>
       <Dialog

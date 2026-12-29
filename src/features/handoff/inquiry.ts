@@ -5,7 +5,7 @@
  */
 import { unwrap } from "solid-js/store";
 import { settings, workspace } from "../../lib/app-state";
-import type { FoundPage, Handoff } from "../../lib/commands/handoffs";
+import type { FoundPage, Handoff, NextBuild } from "../../lib/commands/handoffs";
 import type { NewSource, Research, ResearchSource } from "../../lib/commands/research";
 import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
@@ -66,6 +66,8 @@ export interface Request {
   into?: Research;
   /** The person chose the cover, so it stays. */
   covered?: boolean;
+  /** What is built from it once it is written. */
+  next?: Omit<NextBuild, "items">;
 }
 
 const itemOf = (id: string): Handoff => {
@@ -113,6 +115,8 @@ export async function startInquiry(r: Request): Promise<string> {
       detail: {
         ...{ title: research.title, step: "plan", runId: null, who: r.who },
         ...{ searches: [], engine: null, needs: null, noteId: null, problem: null },
+        // Pages come back as its sources. What was said and noted would be lost on the way.
+        next: r.next ? { ...r.next, items: keptFor(r.items) } : null,
         pages: addressesIn(r.text).map(waiting),
       },
     });
@@ -145,6 +149,51 @@ const covered = new Set<string>();
 const problemOf = (cause: unknown) =>
   cause instanceof AppError ? cause.message : "Something went wrong. Try again.";
 
+/** As much of it as can be saved with how far the research is. */
+const MOST_KEPT = 60_000;
+function keptFor(items: ContextAttachment[]): ContextAttachment[] {
+  let room = MOST_KEPT;
+  return items.filter((item) => {
+    if (item.kind !== "note") return false;
+    const size = JSON.stringify(item).length;
+    if (size > room) return false;
+    room -= size;
+    return true;
+  });
+}
+
+/** Goes on to the build that was asked for together with the research, once. */
+async function buildNext(id: string): Promise<void> {
+  const item = itemOf(id);
+  const next = item.detail.next && structuredClone(unwrap(item.detail.next));
+  if (!next || next.startedId) return;
+  try {
+    const report = await reportOf(item);
+    if (!report) throw new AppError("not_found", "What was written is not there any more.");
+    const { startBuild } = await import("./build");
+    const { text, workspaceId, who, helpers, items } = next;
+    const startedId = await startBuild({
+      ...{ from: item.fromThreadId, workspaceId, text, topic: "", who, helpers },
+      items: [report, ...items],
+    });
+    update(id, (detail) => {
+      if (detail.next) detail.next.startedId = startedId;
+    });
+  } catch (cause) {
+    update(id, (detail) => {
+      detail.problem = `The build did not start. ${problemOf(cause)}`;
+    });
+  }
+}
+
+/** The page it wrote, with its sources, to go along with something else. */
+export async function reportOf(item: Handoff): Promise<ContextAttachment | null> {
+  const { workspaceId, detail } = item;
+  const notes = await call("note_list", { workspaceId, notebookId: null });
+  const report = notes.find((n) => n.id === detail.noteId);
+  return report ? noteToAttachment(report) : null;
+}
+
 const going = new Set<string>();
 async function carryOn(id: string): Promise<void> {
   if (going.has(id)) return;
@@ -159,6 +208,7 @@ async function carryOn(id: string): Promise<void> {
     });
     given.delete(id);
     covered.delete(id);
+    await buildNext(id);
   } catch (cause) {
     if (cause instanceof Stopped || handoffOf(id)?.state !== "working") return;
     if (!(cause instanceof AppError)) console.error(cause);
@@ -215,8 +265,13 @@ export async function lookFurther(before: Handoff): Promise<void> {
 
 /* The four steps ------------------------------------------------------- */
 
-const runsOf = async ({ workspaceId, threadId }: Handoff): Promise<AgentRun[]> =>
-  (await call("thread_open", { workspaceId, threadId })).runs;
+/** Only a build may work without a conversation here. */
+const talkOf = ({ threadId }: Handoff): string => {
+  if (!threadId) throw new Stopped();
+  return threadId;
+};
+const runsOf = async (item: Handoff): Promise<AgentRun[]> =>
+  (await call("thread_open", { workspaceId: item.workspaceId, threadId: talkOf(item) })).runs;
 
 /** Asks in the conversation of the research and waits for the whole reply. */
 async function ask(
@@ -226,7 +281,8 @@ async function ask(
   attachments: ContextAttachment[],
 ): Promise<AgentRun> {
   const item = check(id);
-  const { threadId, workspaceId } = item;
+  const { workspaceId } = item;
+  const threadId = talkOf(item);
   const next = nextTurn([], { ...emptyDraft(), text: prompt, attachments });
   if (next.problem) throw new AppError("invalid", next.problem);
   const runId = await call("ask_start", {

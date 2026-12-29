@@ -6,7 +6,7 @@ import type { ResearchPlace } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { elsewhere, isAway } from "../../lib/windows";
 import { conversation, newThread, openThread } from "../conversation";
-import { loadNotebooks, notebooks, openPage } from "../notebook/pages";
+import { leaveProject, loadNotebooks, notebooks, openPage } from "../notebook/pages";
 import { closePanels, setNarrowPane } from "../shell/view";
 import {
   all,
@@ -43,6 +43,9 @@ function go(place: Partial<ResearchPlace>): void {
   saveSession();
 }
 
+/** The workspace where the person explicitly stepped back to the Bag (even with 1 notebook). */
+export const [bagChosen, setBagChosen] = createSignal<string | null>(null);
+
 /** What the home shows in place of itself: every source, or what was starred. */
 export const [shelf, setShelf] = createSignal<"sources" | "favorites" | null>(null);
 export function showShelf(what: "sources" | "favorites" | null): void {
@@ -56,6 +59,14 @@ export function showShelf(what: "sources" | "favorites" | null): void {
   refresh();
 }
 export const goHome = () => showShelf(null);
+
+/** Returns to the project's Bag, staying there even if the project has only one notebook. */
+export function openBag(): void {
+  const id = workspace()?.id ?? null;
+  setBagChosen(id);
+  openPage(null, null);
+  showShelf(null);
+}
 /** The start of the open research. */
 export const openStart = () => go({ view: "desk" });
 
@@ -128,9 +139,13 @@ function follow(): void {
           chooseNone();
           setSpot(null);
           setShelf(null);
+          setBagChosen(null);
           since = Date.now();
         }
-        if (!id) return;
+        if (!id) {
+          leaveProject("");
+          return;
+        }
         void attempt("Your research could not be loaded.", loadAll);
         void loadNotebooks(id).catch(() => {});
       },

@@ -100,7 +100,7 @@ test("an app has its own page, keeps its sign-in and reaches nothing of Nagi's",
   const panel = () => ui.locator(".ap-panel");
 
   await t.test("the rail appears with its list, and takes any address", async () => {
-    await ui.getByRole("button", { name: "Try a sample project" }).click();
+    await app.openSample();
     await ui.waitForSelector(".sh-toolbar");
     await ui.getByRole("button", { name: "Add an app" }).click();
     await ui.getByRole("textbox", { name: "Web address" }).fill(`${origin}/app`);

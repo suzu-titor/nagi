@@ -227,6 +227,20 @@ sends an ordinary message. Nothing starts before Send.
 A build started this way is an ordinary build in a conversation of its own: in a copy, in a
 trusted project, asking before it does things.
 
+**See what goes along** opens a sheet with everything the research or build starts from
+(`handoff/HandoffSheet.tsx`): the person's words, each page, note and the conversation. Every
+item can be read and left out, notes and the conversation can be rewritten, and the exact text
+that is sent is there as well. **Build from this**, on a reply, a page of the notebook, a
+research or its card, opens the same sheet (`buildFrom` in `handoff/start.ts`).
+
+"Research herbs, then build a planner" is one request. The research carries what comes next in
+its detail (`next`), and the build starts by itself with the finished report once it is written.
+The person agreed to both when they pressed Send. Nothing in a page or a report can add a build.
+
+Without an open project, Nagi makes one (`project_new`): a folder named after what is to be
+built, under `Nagi` in the person's home folder. It holds a README and nothing else, so it is
+trusted. An existing folder is never used for this.
+
 A research started this way has four steps (`handoff/inquiry.ts`):
 
 1. An Ask run without tools turns the message into two to four searches.
@@ -258,19 +272,37 @@ the step it stopped at. After a restart nothing goes on by itself.
 
 A button in the corner says who needs you, runs, stopped or finished, in every mode. It reads
 the same list of conversations as Build's sidebar, and is only there when it has something to
-say. In You Time it always is.
+say or somewhere to go back to.
 
-## You Time
+## Modes and projects
 
-You Time is browsing apart from any project. It opens the workspace that
-the Internet space uses, so its tabs, history of pages and conversations are
-that workspace's and never a project's. The session remembers that it is on and
-which project it was started from (`youTime` in the session, `you-time.ts`).
+The person has modes, a mode has projects, and a project can be used in Browse, Research and
+Build. In the code a mode is a _space_ (`spaces.rs`, `features/spaces`), a project is a workspace
+with a folder, and Browse, Research and Build are _layouts_.
 
-Runs belong to the core and not to the window's project, so they go on. Notices
-stay with the button in the corner instead of over the page. A live preview
-ends, as it does whenever its project is left. Opening Research, Build or a
-project ends You Time.
+Every mode has a home: a workspace without a folder, with the tabs, notes and conversations that
+belong to no project. It is made when the mode is first opened. The home of Internet is the
+workspace of browsing as usual, whose conversations are deleted when Nagi closes. A project that
+no mode has shows in Work, so a project can never get lost with a mode. Internet and Work cannot be
+put away. A mode that is removed keeps everything for 30 days and is deleted at the first start
+after that. Its projects show in Work meanwhile, and return with it.
+
+A mode is a way to keep things in order, not a border: all of them use the browser profile of the
+user, with one set of cookies and sign-ins. Users have a profile each, and incognito windows
+have one that is deleted. The dialog that makes a mode says so.
+
+A mode comes back to the project that was open in it last (`last_id`), and that project to its
+session: layout, tabs, notebook and conversation. `shell/way-back.ts` has every way from one to
+another and the way back.
+
+The sidebar of Browse shows the tabs of the open project from the live store, and those of the
+others from a list the core reads (`tab_places`, `shell/places.ts`). Showing that list makes no
+page. Moving a tab (`tab_move`) hides its page if it was on screen and hands it to the other project
+as it is.
+
+Runs belong to the core and not to the project on screen, so they go on. `atWork()` in
+`shell/at-work.ts` is the one place that says which conversations may be at work. The corner, the
+signs on modes and projects and the notices all ask it.
 
 ## The list of conversations
 

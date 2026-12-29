@@ -25,11 +25,11 @@ const projects = (excludeId?: string | null): Choice[] =>
     .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
     .map((w) => ({ id: w.id, name: w.name, detail: w.path ?? "", get: () => w }));
 
-/** A space keeps a conversation without a project as well. */
+/** A mode keeps a conversation without a project as well. */
 const homes = (excludeId?: string | null): Choice[] =>
   spaces()
     .filter((s) => s.id !== INTERNET && (s.homeId === null || s.homeId !== excludeId))
-    .map((s) => ({ id: s.id, name: s.name, detail: "Space", get: () => homeOf(s) }));
+    .map((s) => ({ id: s.id, name: s.name, detail: "No project", get: () => homeOf(s) }));
 
 function Choose(props: { move: Move; actions: ShellActions }) {
   const form = createUniqueId();

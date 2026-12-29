@@ -305,6 +305,7 @@ pub fn frame_end_page_fullscreen(app: AppHandle, id: String) {
 fn native_page(app: &AppHandle, id: &str) -> Option<tauri::Webview> {
     app.get_webview(&format!("tab-{id}"))
         .or_else(|| app.get_webview(&format!("app-{id}")))
+        .or_else(|| app.get_webview(id).filter(|_| id == crate::t3::VIEW))
         .or_else(|| keeper_page(app, id))
         .or_else(|| windowing::incognito::window_of_page(id).and_then(|_| app.get_webview(id)))
 }

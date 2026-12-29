@@ -8,7 +8,17 @@ import { pageStill, stepAside } from "../../ui/overlay";
 import "./browser.css";
 import { roundPage, sheetAround } from "./corners";
 import { FindBar } from "./FindBar";
-import { forgetLook, isUp, isWanted, lastLook, leaves, markUp, remember, want } from "./places";
+import {
+  forgetLook,
+  isUp,
+  isWanted,
+  lastLook,
+  leaves,
+  markUp,
+  remember,
+  want,
+  wantedAgain,
+} from "./places";
 import { onScreen } from "./still";
 
 /** The native page a pane places: a tab's unless told otherwise. */
@@ -139,7 +149,8 @@ export function BrowserPane(props: {
         // The keys go on to the page that took its place.
         if (typed && next && was.own === TAB && isUp(next))
           void call("browser_focus", { id: next }).catch(() => {});
-        await keepLook(was.id, was.own, was.size);
+        // Taking the picture can last longer than the person is away.
+        await Promise.race([keepLook(was.id, was.own, was.size), wantedAgain(was.id)]);
       }
       if (!isWanted(was.id)) await was.own.hide(was.id);
     }).catch(() => {});

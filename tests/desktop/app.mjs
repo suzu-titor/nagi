@@ -66,7 +66,7 @@ function environment(path, extra = {}) {
   for (const [name, value] of Object.entries(process.env)) {
     if (!/^(path$|claude|nagi_|webview2_|simulated_)/i.test(name)) env[name] = value;
   }
-  return { ...env, Path: path, ...extra };
+  return { ...env, Path: path, NAGI_PLAIN_SAMPLE: "1", ...extra };
 }
 
 /** Every app this process started and has not seen exit. */
@@ -180,7 +180,7 @@ export async function launch({
     let ui = await watch();
     await ui.waitForSelector(".gr, .sh, .user-chooser", { timeout: 45_000 });
     if (!welcome && (await ui.locator(".wl").count())) {
-      await ui.getByRole("button", { name: "Skip setup", exact: true }).click();
+      await ui.getByRole("button", { name: /^Skip (all|setup)$/ }).click();
       await ui.waitForSelector(".gr:not(.wl)");
     }
 
@@ -260,6 +260,17 @@ export async function launch({
         );
         if (result.error) throw new Error(`${command}: ${result.error}`);
         return result.value;
+      },
+      /** The sample project without what comes in it, and without its page. */
+      async openSample() {
+        const { name } = await this.invoke("workspace_create_sample");
+        const settings = await this.invoke("settings_load");
+        // The tip about Ask takes a line from the first page.
+        const general = { ...settings.general, askHintSeen: true };
+        await this.invoke("settings_save", { settings: { ...settings, general } });
+        await ui.reload();
+        await ui.getByRole("button", { name: `Resume ${name}`, exact: true }).click();
+        await ui.waitForSelector(".sh");
       },
       pid: child.pid,
       /** The window's size, in the pixels of an ordinary screen. */

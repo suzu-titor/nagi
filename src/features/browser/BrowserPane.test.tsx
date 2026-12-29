@@ -62,12 +62,13 @@ it("hides the native child for overlays and on unmount", async () => {
   await waitFor(() => expect(call).toHaveBeenLastCalledWith("browser_hide", { id: "page" }));
 });
 
+const page = (id: string, drawn: boolean) =>
+  ({ id, url: "https://example.org/", loading: !drawn, drawn, error: null }) as never;
+
 it("keeps the page before until the next one has drawn", async () => {
   const rect = vi
     .spyOn(HTMLElement.prototype, "getBoundingClientRect")
     .mockReturnValue(new DOMRect(0, 0, 400, 300));
-  const page = (id: string, drawn: boolean) =>
-    ({ id, url: "https://example.org/", loading: !drawn, drawn, error: null }) as never;
   // The second page is new and has nothing to show for a while.
   vi.mocked(call).mockImplementation((async (cmd: string, args: { id: string }) => {
     if (cmd === "browser_show") return args.id !== "next";
@@ -101,6 +102,40 @@ it("keeps the page before until the next one has drawn", async () => {
     ]);
   } finally {
     mounted.unmount();
+    rect.mockRestore();
+  }
+});
+
+it("comes back at once, even while the picture of it is still being taken", async () => {
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 400, 300));
+  const png = "data:image/png;base64,AA==";
+  const answers = (keepsake: unknown) => async (cmd: string) =>
+    cmd === "browser_keepsake" ? keepsake : cmd === "browser_snapshot" ? png : null;
+  vi.mocked(call).mockImplementation(answers(new Promise(() => {})) as never);
+  setRuntime("one", page("one", true));
+  setRuntime("two", page("two", true));
+  const [id, setId] = createSignal("one");
+  const shows = (of: string) =>
+    vi
+      .mocked(call)
+      .mock.calls.filter(([c, a]) => c === "browser_show" && (a as { id: string }).id === of)
+      .length;
+  const mounted = render(() => <BrowserPane tabId={id()} />);
+  try {
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("frame_under", { id: "one", under: false }),
+    );
+    const before = shows("one");
+    setId("two");
+    await waitFor(() => expect(call).toHaveBeenCalledWith("browser_keepsake", { id: "one" }));
+    setId("one");
+    await waitFor(() => expect(shows("one")).toBeGreaterThan(before));
+    expect(call).not.toHaveBeenCalledWith("browser_hide", { id: "one" });
+  } finally {
+    mounted.unmount();
+    vi.mocked(call).mockImplementation(answers(null) as never);
     rect.mockRestore();
   }
 });

@@ -1,20 +1,22 @@
 import { createSignal, Show } from "solid-js";
 import type { Notebook } from "../../../lib/contracts";
-import { call } from "../../../lib/ipc";
 import { Button, Dialog, type MenuItem } from "../../../ui";
 import {
+  archiveNotebook,
+  attachNotebookToConversation,
   type Cover as CoverChoice,
   createNotebook,
   deleteNotebook,
   exportPages,
   nameOf,
   notebooks,
-  setNotebooks,
+  pinNotebook,
   tell,
   updateNotebook,
 } from "../pages";
 import { count } from "./dates";
 import { NotebookDialog } from "./NotebookDialog";
+import { TransferDialog } from "./TransferDialog";
 
 export function DeleteBook(props: { book: Notebook; onClose: () => void; onDelete: () => void }) {
   return (
@@ -41,46 +43,83 @@ export function DeleteBook(props: { book: Notebook; onClose: () => void; onDelet
   );
 }
 
-/** A notebook that is being made, changed or deleted somewhere other than in the library. */
+/** A notebook that is being made, changed, transferred or deleted somewhere other than in the library. */
 const [editingBook, setEditingBook] = createSignal<Notebook | "new" | null>(null);
 const [deletingBook, setDeletingBook] = createSignal<Notebook | null>(null);
+const [transferringBook, setTransferringBook] = createSignal<{
+  book: Notebook;
+  mode: "move" | "copy";
+} | null>(null);
 
-export { setDeletingBook, setEditingBook };
+export { setDeletingBook, setEditingBook, setTransferringBook, transferringBook };
 
-/** Marks a notebook as a favourite, or no longer. */
-async function favorite(book: Notebook): Promise<void> {
-  const { id, workspaceId } = book;
-  const now = !book.favorite;
-  try {
-    await call("notebook_set_favorite", { workspaceId, id, favorite: now });
-    setNotebooks((b) => b.id === id, "favorite", now);
-  } catch (cause) {
-    tell(cause, "The notebook could not be changed.");
-  }
-}
-
-/** What can be done with a notebook on the home of Research. The library has the same words. */
-export const bookMenu = (book: Notebook, open: () => void, beside: () => void): MenuItem[] => [
-  { label: "Open", icon: "notebook", onSelect: open },
-  { label: "Open beside a page", icon: "split", onSelect: beside },
-  {
-    label: book.favorite ? "Remove from favorites" : "Add to favorites",
-    icon: "star",
-    onSelect: () => void favorite(book),
+/** What can be done with a notebook in the bag and inside Research. */
+export const bookMenu = (
+  book: Notebook,
+  open: () => void,
+  beside: () => void,
+  extra?: {
+    onMoveEarlier?: () => void;
+    onMoveLater?: () => void;
   },
-  "separator",
-  { label: "Edit title and cover", icon: "edit", onSelect: () => setEditingBook(book) },
-  { label: "Export pages…", onSelect: () => void exportPages(book.workspaceId, book.id) },
-  "separator",
-  {
-    label: "Delete notebook",
-    icon: "trash",
-    danger: true,
-    onSelect: () => (book.pages > 0 ? setDeletingBook(book) : void deleteNotebook(book)),
-  },
-];
+): MenuItem[] => {
+  const pinned = book.pinned ?? book.favorite;
+  return [
+    { label: "Open", icon: "notebook", onSelect: open },
+    { label: "Open beside a page", icon: "split", onSelect: beside },
+    {
+      label: "Add to conversation",
+      icon: "agent",
+      onSelect: () => void attachNotebookToConversation(book),
+    },
+    "separator",
+    {
+      label: pinned ? "Unpin" : "Pin to front",
+      icon: "star",
+      hint: "P",
+      onSelect: () => void pinNotebook(book, !pinned),
+    },
+    ...(extra?.onMoveEarlier ? [{ label: "Move earlier", onSelect: extra.onMoveEarlier }] : []),
+    ...(extra?.onMoveLater ? [{ label: "Move later", onSelect: extra.onMoveLater }] : []),
+    {
+      label: "Edit title and cover",
+      icon: "edit",
+      hint: "F2",
+      onSelect: () => setEditingBook(book),
+    },
+    "separator",
+    {
+      label: "Move to another project…",
+      icon: "folder",
+      onSelect: () => setTransferringBook({ book, mode: "move" }),
+    },
+    {
+      label: "Copy to another project…",
+      icon: "copy",
+      onSelect: () => setTransferringBook({ book, mode: "copy" }),
+    },
+    { label: "Export pages…", onSelect: () => void exportPages(book.workspaceId, book.id) },
+    "separator",
+    {
+      label: book.archived ? "Restore from archive" : "Archive",
+      icon: "archive",
+      onSelect: () => void archiveNotebook(book, !book.archived),
+    },
+    {
+      label: "Delete notebook",
+      icon: "trash",
+      danger: true,
+      hint: "Delete",
+      onSelect: () => (book.pages > 0 ? setDeletingBook(book) : void deleteNotebook(book)),
+    },
+  ];
+};
 
-export function BookDialogs(props: { workspaceId: string; onMade: (id: string) => void }) {
+export function BookDialogs(props: {
+  workspaceId: string;
+  onMade: (id: string) => void;
+  onTransferred?: () => void;
+}) {
   const save = async (cover: CoverChoice) => {
     const book = editingBook();
     if (!book) return false;
@@ -115,6 +154,16 @@ export function BookDialogs(props: { workspaceId: string; onMade: (id: string) =
               setDeletingBook(null);
               void deleteNotebook(book);
             }}
+          />
+        )}
+      </Show>
+      <Show when={transferringBook()} keyed>
+        {(req) => (
+          <TransferDialog
+            book={req.book}
+            initialMode={req.mode}
+            onClose={() => setTransferringBook(null)}
+            onDone={() => props.onTransferred?.()}
           />
         )}
       </Show>

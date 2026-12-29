@@ -1,8 +1,8 @@
 import { For, type JSX, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { ThreadSummary, Workspace } from "../../lib/contracts";
-import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
-import { HomeProjects, iconOf, spaceOf } from "../spaces";
+import { Button, Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { iconOf, spaceOf } from "../spaces";
 import { attempt, setTrusted } from "./data";
 import { ProjectTile } from "./ProjectTile";
 import { chooseLogo, fold, lookOf, setLogo } from "./rail";
@@ -181,7 +181,12 @@ export function ProjectGroup(props: {
       </header>
       <Show when={props.open}>
         <Show when={isBrowsing(project())}>
-          <HomeProjects brief onAdd={() => props.onOpenProject()} />
+          <div class="sb-browsing">
+            <p>Building needs a project folder.</p>
+            <Button icon="folder" onClick={() => props.onOpenProject()}>
+              Add a project
+            </Button>
+          </div>
         </Show>
         <ul class="bw-threads rl-list" aria-label={`Conversations in ${project().name}`}>
           <For each={props.rows} fallback={<li class="sb-empty">{props.nothing}</li>}>
