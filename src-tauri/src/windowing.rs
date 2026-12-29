@@ -613,6 +613,11 @@ fn open(
         middle: matches!(what, What::Mode { .. }),
         moves: begin.moves,
     });
+    // The old window can switch tabs while WebView2 starts the new interface.
+    // On failure finish() returns the tab and announces that change too.
+    if matches!(what, What::Tab { .. }) {
+        announce(app);
+    }
     let built = build(app, &label, area, n, false);
     // Its project may have been deleted meanwhile, and then nothing would ever close it.
     let wanted = all.lock().open.contains_key(&label);

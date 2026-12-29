@@ -20,10 +20,13 @@ part("dialogs", async ({ run, docs, ui, step }) => {
         return [!!confirm("Continue?"), prompt("Name")];
       });
       page.off("dialog", answer);
-      assert.deepEqual({ seen, result }, {
-        seen: ["alert", "confirm", "prompt"],
-        result: [accept, accept ? "typed" : null],
-      });
+      assert.deepEqual(
+        { seen, result },
+        {
+          seen: ["alert", "confirm", "prompt"],
+          result: [accept, accept ? "typed" : null],
+        },
+      );
     }
   });
 });
