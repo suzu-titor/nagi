@@ -316,6 +316,10 @@ button.ho-page:active {
   margin-top: 8px;
 }
 .ho-problem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
   margin: 0;
   color: var(--danger);
 }

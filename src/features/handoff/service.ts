@@ -14,6 +14,7 @@ import { isSource } from "../conversation/turn";
 import { isUpload } from "../conversation/uploads";
 import { listThreads, newBuild, openAssistant, startThread } from "../t3";
 import type { Request, Starting } from "./build";
+import { looking } from "./looking";
 import { pageMeant } from "./plan";
 import { handoffs, save, setHandoffs, update } from "./state";
 
@@ -99,8 +100,12 @@ export const wholeOf = (text: string, items: ContextAttachment[]): string =>
     ...items.filter(isUpload).map((item) => `--- ${item.title} ---\nThe file as it is.`),
   ].join("\n\n");
 
+/** The one that was asked for can't take a message in Build before the person has done something. */
+export const isNotReady = (cause: unknown): cause is AppError =>
+  cause instanceof AppError && cause.code === "assistant_not_ready";
+
 /** Leads to where an assistant is signed in to, in Build. The message waits where it was written. */
-async function showAssistant(provider: string): Promise<void> {
+export async function showAssistant(provider: string): Promise<void> {
   const { goToLayout } = await import("../shell/navigate");
   await openAssistant(provider, workspace()?.id).catch(() => {});
   goToLayout("build");
@@ -139,7 +144,8 @@ export async function startInService(r: Starting, title: string): Promise<string
     setHandoffs((h) => h.id === id, "detail", "serviceId", threadId);
   } catch (cause) {
     setHandoffs((all) => all.filter((h) => h.id !== id));
-    if (cause instanceof AppError && cause.code === "assistant_not_ready") {
+    // The sheet covers this and has a button of its own.
+    if (isNotReady(cause) && !looking()) {
       const run = () => void showAssistant(r.who.provider);
       showToast(cause.message, { error: true, action: { label: "Open in Build", run } });
     }
