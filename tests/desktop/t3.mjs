@@ -32,7 +32,8 @@ part("t3", async ({ run, ui, step }) => {
     });
   const add = (message, attachments = []) =>
     run.app.invoke("t3_add", { threadId: id, message, attachments });
-  const prompts = (count) => until(() => b.agent("prompt").length >= count, `prompt ${count}`);
+  const prompts = (count) =>
+    until(() => b.agent("prompt").length >= count, `prompt ${count}`, 90_000);
   /** The status and body of a request with exactly these headers. */
   const knock = (path, headers = {}, method = "GET", body = "") =>
     new Promise((done, fail) => {

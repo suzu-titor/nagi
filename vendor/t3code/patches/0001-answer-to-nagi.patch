@@ -253,10 +253,10 @@ index 0000000000000000000000000000000000000000..fde3974ce1fda1647d706c9cce58ac33
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..6f245df4d8d35d634b4822a063bb71ff7fc6b851
+index 0000000000000000000000000000000000000000..7537387608f5d0e3b8b1f22ac5522cf46ed6c18c
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,566 @@
+@@ -0,0 +1,568 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -649,7 +649,9 @@ index 0000000000000000000000000000000000000000..6f245df4d8d35d634b4822a063bb71ff
 +  const place = hasGit ? wanted : "project";
 +  const workspaceStrategy = yield* launches.resolveClientWorkspaceStrategy({
 +    projectId: input.projectId,
-+    workspaceStrategy: place === "worktree" ? { type: "worktree" } : { type: "root" },
++    // A copy begins with what the project has now, as its last commit has it.
++    workspaceStrategy:
++      place === "worktree" ? { type: "worktree", baseRef: "HEAD" } : { type: "root" },
 +  });
 +  yield* launches.checkWorktreeBase({ commandId, projectId: input.projectId, workspaceStrategy });
 +  const line = input.message.trim().split(/\r?\n/, 1)[0]!.trim();

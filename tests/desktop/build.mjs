@@ -70,7 +70,12 @@ export function build(run) {
         run.app.keep(browser);
       }
       const page = await until(
-        () => browser.contexts()[0]?.pages()[0],
+        // It is empty until the service gives it its address, and loads once more then.
+        async () => {
+          const one = browser.contexts()[0]?.pages()[0];
+          const there = await one?.evaluate(() => !!window.__nagi).catch(() => false);
+          return there && one;
+        },
         "the page of Build",
         60_000,
       );
