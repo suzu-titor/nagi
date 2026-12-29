@@ -1180,7 +1180,7 @@ button.sb-project:hover {
 }
 .gr-project .gr-row {
   display: grid;
-  grid-template-columns: minmax(120px, 0.65fr) minmax(0, 1.85fr) 136px;
+  grid-template-columns: minmax(160px, 1.15fr) minmax(0, 1.35fr) 128px;
   gap: 16px;
 }
 .gr-project .gr-when::first-letter {

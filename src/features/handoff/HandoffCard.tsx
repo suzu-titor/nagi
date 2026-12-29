@@ -165,7 +165,13 @@ export function Actions(props: { item: Handoff; inPlace?: boolean }) {
 export function HandoffCard(props: { item: Handoff; onOpenUrl: (url: string) => void }) {
   const h = () => props.item;
   const nameOf = (id: string) => workspaces().find((w) => w.id === id)?.name;
-  const project = () => h().kind === "build" && nameOf(h().workspaceId);
+  const project = () => {
+    if (h().kind !== "build") return false;
+    const name = nameOf(h().workspaceId);
+    // Don't repeat the title as ", in <name>" when the card is already named after the project.
+    if (!name || name.trim().toLowerCase() === h().detail.title.trim().toLowerCase()) return false;
+    return name;
+  };
   /** What it goes on to by itself. */
   const next = () => {
     const after = h().detail.next;
