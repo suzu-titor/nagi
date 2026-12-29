@@ -39,6 +39,8 @@ export interface HandoffDetail {
   serviceId?: string | null;
   /** When the last of the work stopped. Missing while it goes on, and after Nagi was closed. */
   endedAt?: number | null;
+  /** The page the person's words were about, when there was one beside the conversation. */
+  about?: { title: string; url: string } | null;
 }
 export interface NextBuild {
   /** What to build, as the person said it. */

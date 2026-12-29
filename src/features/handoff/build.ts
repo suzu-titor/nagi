@@ -14,6 +14,7 @@ import { nextTurn } from "../conversation/turn";
 import { nameOfBuild } from "../conversation/wish";
 import { firstLine } from "../conversation/words";
 import { newBuild, stopThread } from "../t3";
+import { labeled, pageIn, wordsAbout } from "./plan";
 import { ended } from "./run";
 import { startInService } from "./service";
 import { addHandoff, handoffOf, update } from "./state";
@@ -29,12 +30,16 @@ export interface Request {
   helpers: boolean;
 }
 
-export const promptFor = (text: string, more: boolean) =>
+export const promptFor = (
+  text: string,
+  more: boolean,
+  page: { title: string; url: string; label?: string } | null = null,
+) =>
   more
     ? `${text}
 
 ---
-The user wrote this while browsing in Nagi, and it started this build. What it refers to, such as a page or a conversation, is in the blocks below. Work out from them what to build, and build it in this project. If they leave open what is wanted, say what you need to know instead of guessing.`
+The user wrote this while browsing in Nagi, and it started this build. What it refers to, such as a page or a conversation, is in the blocks below. Work out from them what to build, and build it in this project. If they leave open what is wanted, say what you need to know instead of guessing.${page ? `\n${wordsAbout(page)}` : ""}`
     : text;
 
 /** A new project may still be preparing its first commit. Only its id crosses windows. */
@@ -49,7 +54,7 @@ export async function startBuild(r: Starting): Promise<string> {
   const workspaceId = await r.workspaceId;
   const next = nextTurn([], {
     ...{ ...emptyDraft(), mode: "build", withReading: true, attachments: r.items },
-    text: promptFor(r.text, r.items.length > 0),
+    text: promptFor(r.text, r.items.length > 0, labeled(r.items, pageIn(r.items))),
   });
   if (next.problem) throw new AppError("invalid", next.problem);
   const thread = await call("thread_create", { workspaceId, origin: "build" });

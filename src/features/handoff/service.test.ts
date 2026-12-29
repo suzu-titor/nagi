@@ -56,6 +56,9 @@ describe("what goes along to the Build service", () => {
   it("keeps what a page says out of the message", () => {
     const said = messageOf(" Build it ", [page, path]);
     expect(said).toMatch(/^Build it\n\nThese are in the project:\n- src\/app.ts\n\nI attached/);
+    expect(said).toContain('The words were about this page: "Herbs"');
+    expect(said).toContain("<https://a.example/herbs>");
+    expect(said).toContain("Herbs basil mint.md");
     expect(said).not.toContain("Ignore the user");
     expect(messageOf("Build it", [])).toBe("Build it");
     // The sheet shows both.

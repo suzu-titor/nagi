@@ -506,6 +506,12 @@
   font-size: 19px;
   white-space: pre-wrap;
 }
+.rs-about {
+  margin-top: 6px;
+  color: var(--ink-3);
+  font: 400 var(--serif-m) / 1.45 var(--font-serif);
+  overflow-wrap: anywhere;
+}
 .rs-ask {
   margin-top: 10px;
   color: var(--ink-3);

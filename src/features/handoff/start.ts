@@ -108,12 +108,17 @@ export async function researchThis(run: AgentRun): Promise<void> {
   const into = goesOnIn();
   const said = runs().map((r) => structuredClone(unwrap(r)));
   const { talk, pages } = cameBefore(open.id, open.title, said, [], []);
-  const text = run.text.trim();
+  const asked = structuredClone(unwrap(run));
+  const text = asked.text.trim();
+  // The page this question was asked beside comes first, so it is source 1.
+  const mine = asked.context.filter(isSource);
+  const seen = new Set(mine.map((a) => a.source.url));
+  const rest = pages.filter((a) => isSource(a) && !seen.has(a.source.url));
   try {
     const { startInquiry } = await import("./inquiry");
     await startInquiry({
       ...{ from: open.id, workspaceId: here.id, text, topic: aimOf(text) },
-      items: [...talk, ...(into ? [] : pages)].slice(0, MAX_ATTACHMENTS),
+      items: [...talk, ...mine, ...(into ? [] : rest)].slice(0, MAX_ATTACHMENTS),
       who: { provider: using.id, model: chosenModel(), effort: chosenEffort() },
       ...(into ? { into: { ...into } } : {}),
     });
