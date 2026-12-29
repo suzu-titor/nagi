@@ -53,6 +53,11 @@ part("home", async ({ run, docs, ui, step }) => {
       30_000,
     );
 
+  /** From a research to the empty field for the next question. */
+  const toAsk = async () => {
+    await button("Bag").click();
+    await button("Ask").click();
+  };
   await step("a plain question becomes a research with an answer on its way", async () => {
     await run.start();
     project = await ui.openSample();
@@ -76,7 +81,7 @@ part("home", async ({ run, docs, ui, step }) => {
     assert.equal(done.text, "Who may cross the sill at night?");
     assert.equal(run.agent("run").at(-1).mode, "ask");
     await run.shot("answered in the workspace");
-    await button("All research").click();
+    await toAsk();
     assert.equal(await field().inputValue(), "", "asked is asked");
   });
 
@@ -103,7 +108,7 @@ part("home", async ({ run, docs, ui, step }) => {
     assert.ok(prompt.includes(PASSAGE) && prompt.includes(OTHER));
     const own = shown.slice(shown.indexOf("-----BEGIN"), shown.lastIndexOf("-----END"));
     assert.ok(own.length > 200 && prompt.includes(own), "the same words, to the letter");
-    await button("All research").click();
+    await toAsk();
   });
 
   await step("a file and a whole notebook go along", async () => {
@@ -140,7 +145,7 @@ part("home", async ({ run, docs, ui, step }) => {
     const prompt = await ui.prompt(await asked(made.threadId));
     assert.ok(prompt.includes(TIDES) && prompt.includes(WALK));
     assert.ok(!prompt.includes("nagi:source"), "an address of Nagi's own means nothing outside");
-    await button("All research").click();
+    await toAsk();
   });
 
   await step("a notebook shows its page, opens at it and goes back", async () => {

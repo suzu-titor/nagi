@@ -298,6 +298,10 @@ export async function launch({
       /** The sample project without what comes in it, and without its page. */
       async openSample() {
         const { name } = await this.invoke("workspace_create_sample");
+        const settings = await this.invoke("settings_load");
+        // The tip about Ask takes a line from the first page.
+        const general = { ...settings.general, askHintSeen: true };
+        await this.invoke("settings_save", { settings: { ...settings, general } });
         await ui.reload();
         await ui.getByRole("button", { name: `Resume ${name}`, exact: true }).click();
         await ui.waitForSelector(".sh");
