@@ -75,7 +75,7 @@ part("welcome", async ({ run, docs, ui, step }) => {
   let env;
 
   await step("first start opens with the living demo, calm line, and Skip all", async () => {
-    env = madeUpBrowsers(run.root, docs);
+    env = { ...madeUpBrowsers(run.root, docs), NAGI_PLAIN_SAMPLE: "" };
     await run.start({ env, welcome: true });
     await title("Ask, research and build in one place").waitFor();
     await page().getByText("Nagi is the calm that comes when the wind drops at sea.").waitFor();

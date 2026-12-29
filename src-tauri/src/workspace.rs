@@ -511,7 +511,10 @@ fn sample_with_git(store: &Store, init_git: bool) -> Result<Workspace> {
         try_git_init(&dir);
     }
     let ws = open(store, &dir, true)?;
-    seed_sample(store, &ws)?;
+    // Most tests begin with a project that has nothing in it.
+    if std::env::var_os("NAGI_PLAIN_SAMPLE").is_none_or(|plain| plain.is_empty()) {
+        seed_sample(store, &ws)?;
+    }
     Ok(ws)
 }
 
