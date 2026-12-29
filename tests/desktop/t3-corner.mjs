@@ -83,7 +83,10 @@ part("t3-corner", async ({ run, step }) => {
 
   await step("and goes on at once where nothing has to be asked", async () => {
     const before = await researches();
+    const calls = b.agent("called").length;
     const id = await start("research", "full");
+    const { text } = await until(() => b.agent("called")[calls], "the tool to answer", 100_000);
+    assert.match(text, /^Started/);
     await until(async () => (await researches()) === before + 1, "the research to start", 60_000);
     await done(id);
     assert.equal(await card().count(), 0);
