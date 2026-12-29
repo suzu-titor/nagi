@@ -1,6 +1,7 @@
 // A made-up password manager with 1Password's id: what its background is told about
 // the page in front, and how quickly its sheet opens. No account and no internet.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import { sleep, until } from "./app.mjs";
 import { part } from "./part.mjs";
 
 const ID = "aeblfdkhhhdcdjpifhhbdiojplfjncoa";
+const BITWARDEN = "nngceckbapebfimnlniiiahkandclblb";
 const HERE = join(import.meta.dirname, "password-keeper");
 
 async function loginSite() {
@@ -24,8 +26,8 @@ async function loginSite() {
   return { origin, at: (name) => `${origin}/${name}`, close: () => server.close() };
 }
 
-function plant(data) {
-  const home = join(data, "extensions", ID);
+function plant(data, id = ID) {
+  const home = join(data, "extensions", id);
   mkdirSync(join(home, "0.0.1"), { recursive: true });
   cpSync(HERE, join(home, "0.0.1"), { recursive: true });
   writeFileSync(join(home, "asked"), "");
@@ -124,16 +126,45 @@ part("passwords", async ({ run, ui, step }) => {
     }
   };
 
-  const choose = async () => {
-    plant(run.data);
+  const save = async (passwords) => {
     const settings = await run.app.invoke("settings_load");
     await run.app.invoke("settings_save", {
-      settings: {
-        ...settings,
-        welcomed: true,
-        privacy: { ...settings.privacy, passwords: "onepassword" },
-      },
+      settings: { ...settings, welcomed: true, privacy: { ...settings.privacy, passwords } },
     });
+  };
+
+  /** Whether Nagi's round corners lie on the corners of the room its sheet has. */
+  const rounded = async () => {
+    const seen = JSON.parse(
+      execFileSync(
+        "powershell",
+        [
+          ...["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"],
+          ...["-File", join(import.meta.dirname, "frame.ps1")],
+          ...["-ProcessId", String(run.app.child.pid), "-Do", "info"],
+          ...["-With", Buffer.from("{}").toString("base64")],
+        ],
+        { encoding: "utf8", windowsHide: true },
+      ),
+    );
+    const room = await run.app.ui.locator(".pw-room").evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const px = (n) => Math.round(n * devicePixelRatio);
+      return [px(box.left), px(box.top), px(box.right), px(box.bottom)];
+    });
+    const near = (a, b) => Math.abs(a - b) <= 1;
+    const [left, top, right, bottom] = room;
+    return [
+      seen.corners.some((c) => near(c[0], left) && near(c[1], top)),
+      seen.corners.some((c) => near(c[2], right) && near(c[1], top)),
+      seen.corners.some((c) => near(c[0], left) && near(c[3], bottom)),
+      seen.corners.some((c) => near(c[2], right) && near(c[3], bottom)),
+    ].every(Boolean);
+  };
+
+  const choose = async () => {
+    plant(run.data);
+    await save("onepassword");
     await run.app.ui.reload();
     await run.app.ui.waitForSelector(".gr, .sh");
     if (await run.app.ui.locator(".gr").isVisible()) await ui.openProject(project.name);
@@ -198,6 +229,7 @@ part("passwords", async ({ run, ui, step }) => {
   await step("the sheet, with and without the keyboard, a press inside, then closed", async () => {
     const first = await openSheet();
     note("open first", { shown: first.shown, usable: first.usable, url: first.page.url() });
+    await until(rounded, "the sheet's round corners");
     await run.shot("sheet-open");
     await seen("sheet open");
     await first.page.locator("p").click();
@@ -212,6 +244,24 @@ part("passwords", async ({ run, ui, step }) => {
     const second = await openSheet();
     note("open second", { shown: second.shown, usable: second.usable });
     await closeSheet();
+  });
+
+  await step("another manager gets a page of its own", async () => {
+    const popups = async () =>
+      (await run.app.pages()).filter((page) => page.url().startsWith(`chrome-extension://${ID}/`))
+        .length;
+    assert.equal(await popups(), 1);
+    plant(run.data, BITWARDEN);
+    await save("bitwarden");
+    await until(async () => (await popups()) === 0, "the first manager's page to go");
+    await save("onepassword");
+    await openSheet();
+    await until(rounded, "the round corners of the new sheet");
+    assert.equal(await popups(), 1);
+    await closeSheet();
+    await save("none");
+    await until(async () => (await popups()) === 0, "no page without a manager");
+    await save("onepassword");
   });
 
   await step("after a restart", async () => {

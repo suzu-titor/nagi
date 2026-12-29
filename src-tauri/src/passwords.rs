@@ -212,7 +212,7 @@ pub fn follow(app: &AppHandle, keeper: Keeper) {
     let Some(manager) = keeper.manager() else {
         tell(app, turn, Stage::Idle);
         #[cfg(windows)]
-        native::destroy(app);
+        native::follow(app);
         return;
     };
     let shelf = shelf(app);
@@ -280,7 +280,7 @@ fn join(app: &AppHandle) {
             let handle = app.clone();
             let _ = crate::browser::with_live_pages_core(&app, move |core| {
                 native::apply(core, &handle);
-                let _ = native::prepare(&handle);
+                native::follow(&handle);
                 Ok(())
             });
         });
