@@ -25,7 +25,7 @@ import type { ShellActions } from "./types";
 import { enterMode } from "./way-back";
 
 /** The room the open mode needs for its name, and each of the others with the space before it. */
-const NAMED = 112;
+const NAMED = 120;
 const MARK = 30;
 
 /** In the order they stand in, the keys that open a mode. */
