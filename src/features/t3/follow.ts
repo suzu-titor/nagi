@@ -1,6 +1,13 @@
 /** What the window does with what comes from Build: links, keys, projects and news. */
 import { createEffect, createSignal, on, onCleanup } from "solid-js";
-import { session, settings, setWorkspace, setWorkspaces, workspace } from "../../lib/app-state";
+import {
+  session,
+  settings,
+  setWorkspace,
+  setWorkspaces,
+  tabs,
+  workspace,
+} from "../../lib/app-state";
 import type { T3Thread } from "../../lib/commands/t3";
 import { call, on as listen } from "../../lib/ipc";
 import { dismissKey, showToast } from "../../ui";
@@ -63,6 +70,17 @@ export function useBuild(options: Options): void {
         const origin = state !== "working" && worked.has(id) && opened.get(id);
         if (origin) options.refreshPages(origin);
       }
+    }),
+  );
+  // Back at a page whose files were changed meanwhile, such as by an undo, it is as they are now.
+  createEffect(
+    on([() => session.layout, () => session.activeTabId], ([layout, id]) => {
+      const url = tabs.find((tab) => tab.id === id)?.url;
+      if (layout !== "browse" || !url?.startsWith("http://127.0.0.1:")) return;
+      void call("preview_changed", { url }).then(
+        (changed) => changed && options.refreshPages(new URL(url).origin),
+        () => {},
+      );
     }),
   );
   // Someone who went there without the button has no use for it any more.

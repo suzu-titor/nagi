@@ -63,6 +63,11 @@ fn copy_in(own: &Path, copy: &Path) -> Result<PathBuf> {
     Ok(copy)
 }
 
+/// Whether a folder is a copy of a project that Build made.
+pub fn is_copy(app: &AppHandle, folder: &Path) -> bool {
+    copy_in(&server::copies(app), folder).is_ok_and(|copy| copy == folder)
+}
+
 fn address(origin: &str, parts: &[&str]) -> Result<String> {
     let mut url: Url = origin
         .parse()

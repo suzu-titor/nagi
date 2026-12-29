@@ -1131,6 +1131,7 @@ export interface Commands
     { workspaceId: string; command: string | null; runId: string | null; threadId?: string | null },
     string,
   ];
+  preview_changed: [{ url: string }, boolean];
   preview_stop: [{ workspaceId: string }, null];
 
   /** Newest first. Helpers' threads are left out. */
