@@ -185,10 +185,10 @@ index 0000000000000000000000000000000000000000..c15cd5442a75ec3d921456a54192798f
 +});
 diff --git a/apps/server/src/nagi/host.ts b/apps/server/src/nagi/host.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..7cce0393c83fa8d53d6f99e3c553947054fc9beb
+index 0000000000000000000000000000000000000000..fde3974ce1fda1647d706c9cce58ac339dac9ffb
 --- /dev/null
 +++ b/apps/server/src/nagi/host.ts
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,62 @@
 +/**
 + * What Nagi, the browser this server runs inside, gives it at start: a secret for the routes only
 + * Nagi calls, and the tool server its agents get. Both arrive in the environment and leave it at
@@ -226,6 +226,9 @@ index 0000000000000000000000000000000000000000..7cce0393c83fa8d53d6f99e3c5539470
 +        },
 +      ];
 +
++/** Only for Nagi's tests: how long, in milliseconds, the copy before a turn is held back. */
++export const holdCopies = Number(take("NAGI_HOLD_COPIES") ?? 0) || 0;
++
 +/** Projects the person no longer trusts in Nagi, which says so after every start. */
 +export const untrusted = new Set<string>();
 +
@@ -250,10 +253,10 @@ index 0000000000000000000000000000000000000000..7cce0393c83fa8d53d6f99e3c5539470
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..43e43165a9e21c28d539108c29b593e3a31e0427
+index 0000000000000000000000000000000000000000..7537387608f5d0e3b8b1f22ac5522cf46ed6c18c
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,509 @@
+@@ -0,0 +1,568 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -295,8 +298,10 @@ index 0000000000000000000000000000000000000000..43e43165a9e21c28d539108c29b593e3
 +import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 +import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 +import * as ServerSettings from "../serverSettings.ts";
++import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 +import * as Apart from "./apart.ts";
 +import * as Host from "./host.ts";
++import { findPages } from "./pages.ts";
 +
 +/** How long a request for changes waits before it answers that there are none. */
 +const HOLD_MS = 25_000;
@@ -346,7 +351,39 @@ index 0000000000000000000000000000000000000000..43e43165a9e21c28d539108c29b593e3
 +const millis = (at: DateTime.Utc | null | undefined) =>
 +  at === null || at === undefined ? null : DateTime.toEpochMillis(at);
 +
-+function threadRow(thread: OrchestrationV2ThreadShell) {
++/** What a thread's page was, for as long as no other turn has ended. */
++const pageKnown = new Map<string, { readonly after: string; readonly page: string | null }>();
++/** The files of a turn are recorded a moment after it ends. */
++const RECORDED_MS = 15_000;
++
++/** The page that "Open page" shows. Null when there is none, or it needs a server of its own. */
++const pageOf = Effect.fn("nagi.pageOf")(function* (
++  thread: OrchestrationV2ThreadShell,
++  project: string | undefined,
++) {
++  const known = pageKnown.get(thread.id);
++  const folder = thread.worktreePath ?? project;
++  if (folder === undefined || WORKS.has(stateOf(thread))) return known?.page ?? null;
++  const finished = millis(thread.latestRunCompletedAt);
++  const after = `${finished}:${folder}`;
++  if (known?.after === after) return known.page;
++  const threads = yield* ThreadManagementService.ThreadManagementService;
++  const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
++  const records =
++    finished === null ? null : yield* threads.getThreadRecords(thread.id, ["checkpoints"]);
++  const written = records?.checkpoints.flatMap((one) => one.files.map((file) => file.path)) ?? [];
++  const root = yield* registry.detect({ cwd: folder });
++  const { pages, needs } = yield* Effect.promise(() =>
++    findPages(folder, root?.repository.rootPath ?? folder, written),
++  );
++  const page = needs === null ? (pages[0] ?? null) : null;
++  if (finished === null || Date.now() - finished > RECORDED_MS) {
++    pageKnown.set(thread.id, { after, page });
++  }
++  return page;
++});
++
++function threadRow(thread: OrchestrationV2ThreadShell, page: string | null) {
 +  const state = stateOf(thread);
 +  const finished = millis(thread.latestRunCompletedAt);
 +  const visited = millis(thread.lastVisitedAt);
@@ -355,6 +392,7 @@ index 0000000000000000000000000000000000000000..43e43165a9e21c28d539108c29b593e3
 +    projectId: thread.projectId,
 +    title: thread.title,
 +    state,
++    page,
 +    unread:
 +      (state === "done" || state === "failed") &&
 +      finished !== null &&
@@ -375,11 +413,18 @@ index 0000000000000000000000000000000000000000..43e43165a9e21c28d539108c29b593e3
 +    Effect.map(folders.isScratchProject(project.id), (scratch) => !scratch),
 +  );
 +  const shell = yield* yield* threads.readShellSnapshot({ location: "active" });
++  const rootOf = new Map(all.map((project) => [project.id, project.workspaceRoot]));
 +  return {
 +    projects: own.map(({ id, title, workspaceRoot }) => ({ id, title, path: workspaceRoot })),
-+    threads: shell.threads
-+      .filter((thread) => isListedThreadLineage(thread.lineage))
-+      .map(threadRow),
++    threads: yield* Effect.forEach(
++      shell.threads.filter((thread) => isListedThreadLineage(thread.lineage)),
++      (thread) =>
++        pageOf(thread, rootOf.get(thread.projectId)).pipe(
++          Effect.catch(() => Effect.succeed(null)),
++          Effect.map((page) => threadRow(thread, page)),
++        ),
++      { concurrency: 4 },
++    ),
 +  };
 +});
 +
@@ -578,6 +623,12 @@ index 0000000000000000000000000000000000000000..43e43165a9e21c28d539108c29b593e3
 +  full: "full-access",
 +};
 +
++class NoCopyError extends Schema.TaggedError<NoCopyError>()("NagiNoCopyError", {}) {
++  override get message(): string {
++    return "This project has no Git, so nothing can work in a copy of it. Choose the project folder.";
++  }
++}
++
 +const launch = Effect.fn("nagi.launch")(function* (input: typeof Launch.Type) {
 +  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
 +  const launches = yield* ThreadLaunchService.ThreadLaunchService;
@@ -585,11 +636,22 @@ index 0000000000000000000000000000000000000000..43e43165a9e21c28d539108c29b593e3
 +  if (modelSelection === null) return { problem: "no-agent" as const };
 +  const threadId = ThreadId.make(NodeCrypto.randomUUID());
 +  const commandId = CommandId.make(`nagi:${threadId}`);
-+  const place =
++  const wanted =
 +    input.place ?? (settings.defaultThreadEnvMode === "worktree" ? "worktree" : "project");
++  const project = yield* (yield* ProjectService.ProjectService).getById(input.projectId);
++  const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
++  const hasGit =
++    wanted === "worktree" &&
++    Option.isSome(project) &&
++    (yield* registry.detect({ cwd: project.value.workspaceRoot })) !== null;
++  if (input.place === "worktree" && !hasGit) return yield* new NoCopyError();
++  // What is only the usual choice gives way where it can't be.
++  const place = hasGit ? wanted : "project";
 +  const workspaceStrategy = yield* launches.resolveClientWorkspaceStrategy({
 +    projectId: input.projectId,
-+    workspaceStrategy: place === "worktree" ? { type: "worktree" } : { type: "root" },
++    // A copy begins with what the project has now, as its last commit has it.
++    workspaceStrategy:
++      place === "worktree" ? { type: "worktree", baseRef: "HEAD" } : { type: "root" },
 +  });
 +  yield* launches.checkWorktreeBase({ commandId, projectId: input.projectId, workspaceStrategy });
 +  const line = input.message.trim().split(/\r?\n/, 1)[0]!.trim();

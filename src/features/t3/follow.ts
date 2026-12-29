@@ -43,8 +43,9 @@ const opened = new Map<string, string>();
 async function showPageOf(asked: { threadId: string; path: string }, options: Options) {
   const { workspaceId, url } = await call("t3_page", asked);
   opened.set(asked.threadId, new URL(url).origin);
-  // The way back leads to this conversation, not to a new one.
+  // The way to Build leads to this conversation, also when it was never on screen.
   isNewTo(workspaceId);
+  void openThread(asked.threadId).catch(() => {});
   await options.openPage(workspaceId, url);
 }
 

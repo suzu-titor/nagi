@@ -374,6 +374,10 @@ fn start(app: &AppHandle, bundle: &Path) -> Result<(Child, job::Tied, Live)> {
     if let Ok(program) = std::env::current_exe() {
         command.env("NAGI_PROGRAM", program);
     }
+    // For the test of a computer that is too busy to copy the files in time.
+    if let (true, Some(held)) = (cfg!(debug_assertions), std::env::var_os("NAGI_HOLD_COPIES")) {
+        command.env("NAGI_HOLD_COPIES", held);
+    }
     let mut child = command.spawn()?;
     // At once, so that nothing it starts can be outside.
     let tied = job::Tied::new(&child);
