@@ -598,6 +598,9 @@ pub fn apps_open(app: AppHandle, id: String, bounds: Bounds, under: Option<bool>
         crate::frame::fit_corners(&app, &id);
     }
     w.show()?;
+    if let Some(window) = app.get_window(MAIN_WINDOW) {
+        browser::take_front(&app, &window, &w);
+    }
     tell(&app, state_of(&app, &id));
     Ok(())
 }
@@ -653,6 +656,7 @@ pub fn apps_hide(app: AppHandle, id: String) -> Result<()> {
     if browser::save_memory_enabled(&app) && !audible && !background {
         native::use_less_memory(&w);
     }
+    browser::front_again(&app);
     Ok(())
 }
 

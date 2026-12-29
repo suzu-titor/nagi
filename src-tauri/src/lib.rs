@@ -593,6 +593,8 @@ pub fn run() {
             passwords::passwords_open,
             passwords::passwords_place,
             passwords::passwords_close,
+            passwords::passwords_prepare,
+            passwords::passwords_wake,
             passwords::passwords_forget,
             bring::bring_sources,
             bring::bring_take,

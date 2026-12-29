@@ -950,8 +950,97 @@ fn hide(app: &AppHandle, id: &str) -> Result<()> {
             let _ = native::set_memory_low_view(&w, true);
         }
         save_scroll(app, id);
+        // The page that is still in front should stay the one extensions see.
+        let window = window_of(app, id);
+        if let Some(next) = still_shown(app, &window, id) {
+            if let (Ok(page), Some(host)) = (view(app, &next), app.get_window(&window)) {
+                take_front(app, &host, &page);
+            }
+        }
     }
     Ok(())
+}
+
+/// A page of this window that is still on screen, other than `except`.
+fn still_shown(app: &AppHandle, window: &str, except: &str) -> Option<String> {
+    let b = app.state::<Browser>();
+    let pages = b.pages();
+    pages
+        .values()
+        .find(|page| {
+            page.hidden.is_none() && page.id != except && window_of(app, &page.id) == window
+        })
+        .map(|page| page.id.clone())
+}
+
+/// Whether Nagi's own interface has the keyboard, so a field being written in keeps it.
+fn keyboard_in_ui(app: &AppHandle, window: &Window) -> bool {
+    #[cfg(windows)]
+    {
+        let label = crate::windowing::ui_of(window.label());
+        let Some(ui) = app.get_webview(&label) else {
+            return true;
+        };
+        let (tx, rx) = mpsc::channel();
+        let _ = ui.with_webview(move |platform| {
+            let mut host = windows::Win32::Foundation::HWND::default();
+            let typed = unsafe { platform.controller().ParentWindow(&mut host) }.is_ok()
+                && crate::frame::native::has_keyboard(host);
+            let _ = tx.send(typed);
+        });
+        rx.recv_timeout(Duration::from_millis(200)).unwrap_or(true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, window);
+        true
+    }
+}
+
+/// The tab whose page was last put in front, so a sheet that closes can give it back.
+static FRONT_TAB: Mutex<Option<String>> = Mutex::new(None);
+
+/// Makes this page the one extensions see as in front. The keyboard stays in Nagi's fields
+/// when someone is writing there: the page's window is activated, then the interface takes
+/// the keys back. The pages' profile still counts that page as last focused.
+pub(crate) fn take_front(app: &AppHandle, window: &Window, page: &Webview) {
+    if let Some(id) = page.label().strip_prefix("tab-") {
+        *FRONT_TAB.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.to_owned());
+    }
+    let ui_typed = keyboard_in_ui(app, window);
+    let _ = page.set_focus();
+    if ui_typed {
+        let label = crate::windowing::ui_of(window.label());
+        if let Some(ui) = app.get_webview(&label) {
+            let _ = ui.set_focus();
+        }
+    }
+}
+
+/// The page extensions should treat as in front, after a sheet of Nagi's own has closed.
+pub(crate) fn front_again(app: &AppHandle) {
+    let window = MAIN_WINDOW;
+    let Some(host) = app.get_window(window) else {
+        return;
+    };
+    let wanted = FRONT_TAB.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let shown: Vec<String> = {
+        let b = app.state::<Browser>();
+        let pages = b.pages();
+        pages
+            .values()
+            .filter(|page| page.hidden.is_none() && window_of(app, &page.id) == window)
+            .map(|page| page.id.clone())
+            .collect()
+    };
+    let id = wanted
+        .filter(|id| shown.iter().any(|one| one == id))
+        .or_else(|| shown.into_iter().next());
+    if let Some(id) = id {
+        if let Ok(page) = view(app, &id) {
+            take_front(app, &host, &page);
+        }
+    }
 }
 /// The tabs with a page whose home is this window.
 fn in_window(app: &AppHandle, window: &str) -> Vec<String> {
@@ -1356,6 +1445,10 @@ pub fn browser_show(
             }
             Ok(w.show()?)
         });
+    if shown.is_ok() {
+        // After it is on screen, so hiding the page before does not leave that one in front.
+        take_front(&app, &window, &w);
+    }
     if let Err(e) = shown {
         if created {
             let _ = destroy(&app, &id);
