@@ -263,7 +263,7 @@ part("research", async ({ run, docs, ui, step }) => {
     const runs = run.agent("run").length;
     await button(/^Turn into a Build task/).click();
     const sheet = page().getByRole("dialog", { name: "Start a build" });
-    await sheet.getByText(`Brief: ${TITLE}`).waitFor();
+    await sheet.locator(".ho-title", { hasText: `Brief: ${TITLE}` }).waitFor();
     assert.equal(run.agent("run").length, runs);
     await run.shot("a brief to build from");
     await sheet.getByRole("button", { name: "Cancel" }).click();

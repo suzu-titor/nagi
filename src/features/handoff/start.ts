@@ -238,8 +238,9 @@ export function buildFrom(
   from: string | null = conversation.open?.thread.id ?? null,
 ): void {
   const about = items[0]?.title.replace(/^(?:Conversation|Brief): /, "") ?? "";
+  const what = /\?$/.test(about) ? `the answer to “${about}”` : `“${about}”`;
   setLooking({
-    ...{ kind: "build", text: about ? `Build what “${about}” describes.` : "", topic: about },
+    ...{ kind: "build", text: about ? `Build what ${what} describes.` : "", topic: about },
     ...{ items, next: null, into: buildsIn()?.id ?? null, name: newName("", about) },
     start: async (chosen) => {
       const id = await begin(from, chosen, whoAsks(), false);
