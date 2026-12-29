@@ -35,6 +35,8 @@ part("handover-build", async ({ run, ui, step }) => {
     await until(
       async () => (await run.app.invoke("handoff_list")).length > before,
       "the handover to be kept",
+      // The card is there at once. This comes when the service has started, the first time slowly.
+      90_000,
     );
     return last();
   }
