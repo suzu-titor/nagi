@@ -257,10 +257,10 @@ index 0000000000000000000000000000000000000000..479143a6b6997106b3136fee279baf8c
 +}
 diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..3bfea1ed2a14c2df10184b9f95bb666e40f5bb6a
+index 0000000000000000000000000000000000000000..2b1aefaa0ea6b99f0e370b7084de156abfd4ddd6
 --- /dev/null
 +++ b/apps/web/src/nagi/nagi.ts
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,171 @@
 +/**
 + * What this client is to Nagi, the browser it is the Build space of. Nagi's core calls the
 + * functions here. The other way the page can ask for one thing only: another mode of Nagi.
@@ -285,6 +285,8 @@ index 0000000000000000000000000000000000000000..3bfea1ed2a14c2df10184b9f95bb666e
 +  readonly tokens: Readonly<Record<string, string>>;
 +  /** The other modes Nagi's switch offers. Empty when Build has a window of its own. */
 +  readonly modes: ReadonlyArray<NagiMode>;
++  /** Projects that belong to another mode of Nagi than the one the person is in, or are archived. */
++  readonly aside: ReadonlyArray<string>;
 +}
 +
 +export interface NagiMode {
@@ -326,22 +328,23 @@ index 0000000000000000000000000000000000000000..3bfea1ed2a14c2df10184b9f95bb666e
 +export const NAGI_SIDEBAR = "nagi:sidebar";
 +
 +let modes: ReadonlyArray<NagiMode> = [];
++let aside: ReadonlySet<string> = new Set();
 +const watching = new Set<() => void>();
-+export const nagiModes = {
-+  read: () => modes,
-+  watch: (changed: () => void) => {
-+    watching.add(changed);
-+    return () => watching.delete(changed);
-+  },
++const watch = (changed: () => void) => {
++  watching.add(changed);
++  return () => watching.delete(changed);
 +};
++export const nagiModes = { read: () => modes, watch };
++export const nagiAside = { read: () => aside, watch };
 +
 +/** Nagi takes this address for what it is, and opens no window. */
 +export const toNagiMode = (mode: NagiMode["name"]) => void window.open(`/nagi/mode/${mode}`);
 +
 +const TOKEN = /^[a-z0-9-]{1,40}$/;
 +
-+function wear({ dark, tokens, modes: offered }: Look): void {
++function wear({ dark, tokens, modes: offered, aside: others }: Look): void {
 +  modes = offered;
++  if (others.length !== aside.size || others.some((id) => !aside.has(id))) aside = new Set(others);
 +  for (const changed of watching) changed();
 +  const { style } = document.documentElement;
 +  for (const [name, value] of Object.entries(tokens)) {

@@ -209,10 +209,10 @@ index 0000000000000000000000000000000000000000..7cce0393c83fa8d53d6f99e3c5539470
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..adc47c13fafb65882c03ce941eb0ee64d1f5e583
+index 0000000000000000000000000000000000000000..b454eebb4a7c3e857fbfb9577da4a71134faec62
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,492 @@
+@@ -0,0 +1,495 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -254,6 +254,7 @@ index 0000000000000000000000000000000000000000..adc47c13fafb65882c03ce941eb0ee64
 +import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 +import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 +import * as ServerSettings from "../serverSettings.ts";
++import * as Apart from "./apart.ts";
 +import * as Host from "./host.ts";
 +
 +/** How long a request for changes waits before it answers that there are none. */
@@ -400,6 +401,8 @@ index 0000000000000000000000000000000000000000..adc47c13fafb65882c03ce941eb0ee64
 +  if (change.type === "remove") {
 +    if (Option.isSome(current)) {
 +      yield* projects.delete({ commandId, projectId: change.id, force: true });
++      const { stateDir } = yield* ServerConfig.ServerConfig;
++      yield* Apart.forget(stateDir, current.value.workspaceRoot);
 +    }
 +    return { id: change.id };
 +  }
@@ -757,27 +760,29 @@ index 291010d9bc3583dc3c0a550163a6d940ed81a83c..d3be6dd1cc8a60cc497391341da9d228
          return;
        }
 diff --git a/apps/server/src/server.ts b/apps/server/src/server.ts
-index cd17c37a8d02bac6cc8a720b42907b906ab51e7d..de963ab34cd8997b63a35e2b26cc63e3152c812e 100644
+index cd17c37a8d02bac6cc8a720b42907b906ab51e7d..81772ea515aa08f44c1dcbef879282e775003559 100644
 --- a/apps/server/src/server.ts
 +++ b/apps/server/src/server.ts
-@@ -226,6 +226,8 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+@@ -226,6 +226,9 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
  import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
  import * as CloudHttp from "./cloud/http.ts";
  import * as GuestHttp from "./guest/http.ts";
++import * as NagiChanges from "./nagi/changes.ts";
 +import * as NagiGuard from "./nagi/guard.ts";
 +import * as NagiHttp from "./nagi/http.ts";
  import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
  import * as CloudLink from "./cloud/CloudLink.ts";
  import * as HostEnrollment from "./cloud/HostEnrollment.ts";
-@@ -1055,6 +1057,7 @@ const layerMakeRoutes = Layer.mergeAll(
+@@ -1055,6 +1058,8 @@ const layerMakeRoutes = Layer.mergeAll(
      ServerHttp.layerAssetRoute,
      ServerHttp.layerAttachmentUploadRoute,
      GuestHttp.layer,
 +    NagiHttp.layer,
++    NagiChanges.layer,
      LinkThreadHttp.layer,
      DeviceHubProxy.layer,
      ServerBrowserStream.routeLayer,
-@@ -1157,6 +1160,7 @@ const layerMakeRoutes = Layer.mergeAll(
+@@ -1157,6 +1162,7 @@ const layerMakeRoutes = Layer.mergeAll(
    Layer.provide(layerCommandReadiness),
    Layer.provide(ServerHttp.layerBrowserApiCors),
    Layer.provide(ServerHttp.layerHttpCompression),

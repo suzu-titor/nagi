@@ -110,6 +110,7 @@ const steps = {
   },
 
   web() {
+    wearIcon();
     // Not through pnpm, which would first install everything again if its store has moved.
     run(node, ["--run", "build"], join(work, "apps/web"), { T3CODE_WEB_SOURCEMAP: "0" });
   },
@@ -138,6 +139,31 @@ const steps = {
     console.log(`${packages.size} packages, ${Math.round(size(out) / 1e6)} MB in ${out}`);
   },
 };
+
+/** Nagi's icon in place of upstream's, whose name and logo are their makers' own. */
+function wearIcon() {
+  const ico = readFileSync(join(root, "src-tauri/icons/icon.ico"));
+  // Its pictures are listed at the start: their length is 8 bytes into an entry, the place 12.
+  const pictures = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => {
+    const entry = 6 + i * 16;
+    const start = ico.readUInt32LE(entry + 12);
+    return ico.subarray(start, start + ico.readUInt32LE(entry + 8));
+  }).filter((picture) => picture.subarray(1, 4).toString("latin1") === "PNG");
+  const [largest] = pictures.sort((a, b) => b.length - a.length);
+  if (!largest) throw new Error("icon.ico has no PNG in it");
+  const folder = join(work, "apps/web/public");
+  for (const name of readdirSync(folder)) {
+    if (name.endsWith(".ico")) writeFileSync(join(folder, name), ico);
+    else if (name.endsWith(".png")) writeFileSync(join(folder, name), largest);
+    else if (name.endsWith(".webmanifest")) {
+      const manifest = JSON.parse(readFileSync(join(folder, name), "utf8"));
+      writeFileSync(
+        join(folder, name),
+        JSON.stringify({ ...manifest, name: "Nagi", short_name: "Nagi" }),
+      );
+    }
+  }
+}
 
 const own = (name) => LEFT_OUT.some((left) => name === left || name.startsWith(`@${left}/`));
 

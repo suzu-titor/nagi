@@ -1,8 +1,10 @@
 import { createEffect, on } from "solid-js";
+import { workspaces } from "../../lib/app-state";
 import type { T3Look } from "../../lib/commands/t3";
 import { call } from "../../lib/ipc";
 import { isAway } from "../../lib/windows";
 import { waitingModes } from "../shell/rail";
+import { INTERNET, lookOf, spaceHere, spaceOf } from "../spaces/state";
 import { painted } from "../themes";
 
 /** The tokens Build's page is drawn with, see `look.css` in `vendor/t3code/patches`. */
@@ -60,11 +62,24 @@ function modes(): T3Look["modes"] {
   return (["browse", "research"] as const).map((name) => ({ name, waits: !!waiting[name] }));
 }
 
+/** What does not belong to the mode the person is in. Browsing as usual has no projects. */
+function aside(): string[] {
+  const here = spaceHere()?.id ?? INTERNET;
+  return workspaces()
+    .filter(
+      (w) =>
+        w.path !== null &&
+        (lookOf(w.id).archivedAt !== null || (here !== INTERNET && spaceOf(w)?.id !== here)),
+    )
+    .map((w) => w.id);
+}
+
 /** Has Build wear Nagi's theme, from its first picture on and with every change. */
 export function followLook(): void {
   createEffect(
-    on([painted, modes], ([, offered]) => {
-      void call("t3_look", { look: { ...lookNow(), modes: offered } }).catch(() => {});
+    on([painted, modes, aside], ([, offered, others]) => {
+      const look = { ...lookNow(), modes: offered, aside: others };
+      void call("t3_look", { look }).catch(() => {});
     }),
   );
 }

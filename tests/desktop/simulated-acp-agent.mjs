@@ -174,4 +174,4 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   }
 });
 process.stdin.on("end", () => process.exit(0));
-note("started");
+note("started", { pid: process.pid });

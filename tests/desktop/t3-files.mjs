@@ -1,0 +1,112 @@
+// What a turn in Build did to the files: seen, kept, put back and brought in again, in a project
+// without Git and in a copy of one. The conversation always stays. It needs the service
+// (`vendor/t3code/build.mjs`), or its folder in NAGI_BUILD_DIR.
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { until } from "./app.mjs";
+import { build, needsBuild } from "./build.mjs";
+import { part } from "./part.mjs";
+
+needsBuild();
+
+const WROTE = "Written by the simulated agent.\n";
+
+part("t3-files", async ({ run, ui, step }) => {
+  const b = build(run);
+  let project;
+  let path;
+  let id;
+  const at = (name) => join(path, name);
+  const text = (name) => readFileSync(at(name), "utf8");
+  const start = async (message, more = {}) => {
+    const thread = await run.app.invoke("t3_start", {
+      ...{ workspaceId: project.id, title: null, message, attachments: [], model: null },
+      ...{ permissions: "full", place: "project" },
+      ...more,
+    });
+    await b.thread(thread, (one) => one.state === "done");
+    return thread;
+  };
+  const show = async (thread) => {
+    await run.app.invoke("t3_go", { threadId: thread });
+    const page = await b.page();
+    await until(() => page.url().includes(thread), "the conversation on screen");
+    return page;
+  };
+  const button = (page, name) => page.getByRole("button", { name, exact: true }).first();
+
+  await step("a project without Git shows true numbers, and stays without Git", async () => {
+    await b.start();
+    await run.app.openSample();
+    path = run.folder("Plain", { "notes.md": "one\ntwo\n" });
+    project = await run.app.invoke("workspace_open_folder", { path });
+    await run.app.invoke("workspace_set_trusted", { id: project.id, trusted: true });
+    await ui.layout("Build").click();
+    id = await start("write notes.md and page.txt");
+    const page = await show(id);
+    await page.getByText("1 file changed").first().waitFor();
+    assert.equal(text("notes.md"), `one\ntwo\n${WROTE}`);
+    await run.shot("changed");
+    await button(page, "See changes").click();
+    await page.getByText(WROTE.trim()).first().waitFor();
+    assert.equal(await page.getByText("not a git repository").count(), 0);
+    await run.shot("the changes");
+    assert.deepEqual(readdirSync(path), ["notes.md"]);
+  });
+
+  await step("Undo files puts them back and keeps the conversation", async () => {
+    const page = await b.page();
+    await button(page, "Undo files").click();
+    await page.getByText("1 file is back as it was").waitFor();
+    assert.equal(text("notes.md"), "one\ntwo\n");
+    await page.getByText("I wrote notes.md.").first().waitFor();
+    await run.shot("undone");
+    await button(page, "Bring back").click();
+    await until(() => text("notes.md").endsWith(WROTE), "the change to be there again");
+  });
+
+  await step("what the person changed since stays, or is left alone and named", async () => {
+    const page = await b.page();
+    // Another line than the agent's: both stay right.
+    writeFileSync(at("notes.md"), `ONE\ntwo\n${WROTE}`);
+    await button(page, "Undo files").click();
+    await until(() => text("notes.md") === "ONE\ntwo\n", "only the agent's line to go");
+    await button(page, "Bring back").click();
+    await until(() => text("notes.md").endsWith(WROTE), "the agent's line to be back");
+    // The very line of the agent's: it is the person's now.
+    writeFileSync(at("notes.md"), "ONE\ntwo\nMy own words.\n");
+    await button(page, "Undo files").click();
+    await page.getByText("notes.md was changed since, so it stays as it is.").first().waitFor();
+    assert.equal(text("notes.md"), "ONE\ntwo\nMy own words.\n");
+    await run.shot("changed since");
+  });
+
+  await step("Keep takes the bar away, also after Build is loaded again", async () => {
+    const page = await b.page();
+    await button(page, "Keep").click();
+    await page.getByText("1 file changed").waitFor({ state: "detached" });
+    await page.reload();
+    await page.getByText("I wrote notes.md.").first().waitFor();
+    await new Promise((later) => setTimeout(later, 1_500));
+    assert.equal(await button(page, "Keep").count(), 0);
+  });
+
+  await step("a copy of a project is added to it, or not", async () => {
+    project = (await run.app.invoke("workspace_list")).find((one) => one.path && one.path !== path);
+    path = project.path;
+    const added = await start("write copied.md", { place: "worktree" });
+    assert.equal(existsSync(at("copied.md")), false);
+    const page = await show(added);
+    await page.getByText("1 file changed in a copy of the project").waitFor();
+    await run.shot("in a copy");
+    await button(page, "Add to project").click();
+    await page.getByText("1 file added to the project").waitFor();
+    assert.equal(text("copied.md"), WROTE);
+    await button(page, "Take out again").click();
+    await until(() => !existsSync(at("copied.md")), "the file to go again");
+    await button(page, "Discard").click();
+    await button(page, "Add to project").waitFor({ state: "detached" });
+    assert.equal(existsSync(at("copied.md")), false);
+  });
+});

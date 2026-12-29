@@ -172,8 +172,48 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
      </div>
    );
  }
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..11cd1aff5ec11663a514a3f3df939902614bf654 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -264,6 +264,7 @@ import {
+   threadHandoffSendBlockReason,
+   useThreadHandoffBannerItem,
+ } from "./chat/ThreadHandoffBanner";
++import { useReviewBanner } from "../nagi/review";
+ import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
+ import { ComposerContextPermissions } from "./ComposerContextPermissions";
+ import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
+@@ -2158,7 +2159,9 @@ export default function ChatView(props: ChatViewProps) {
+   const diffAvailable =
+     isGitRepo ||
+     (activeProject?.trackedFolders?.length ?? 0) > 0 ||
+-    turnDiffSummaries.some((summary) => summary.repositories !== undefined);
++    turnDiffSummaries.some(
++      (summary) => summary.repositories !== undefined || summary.status === "ready",
++    );
+   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
+   const showProviderSubagentBar = isProviderSubagent;
+   const composerMounted = !showProviderSubagentBar;
+@@ -3211,8 +3214,15 @@ export default function ChatView(props: ChatViewProps) {
+     messages,
+   );
+   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
++  const reviewBannerItem = useReviewBanner({
++    threadRef: isServerThread ? activeThreadRef : null,
++    working: isWorking,
++    copy: activeThreadWorktreePath !== null,
++  });
+   const composerBannerItems = (() => {
+-    const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
++    const handoffItems = [threadHandoffBannerItem, reviewBannerItem].filter(
++      (item) => item !== null,
++    );
+     const fallbackSelection = draftFallback?.selection;
+     const defaultSelection =
+       draftDefaultModelSelection ??
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 176267c239a9329c67f58084a113a23511113a96..36421f07677b559a5a86f57fb8b5bf4ad3b7461d 100644
+index 176267c239a9329c67f58084a113a23511113a96..3a568861c3ffd726040c4f7d0657ba95baa50254 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
 @@ -66,7 +66,6 @@ import {
@@ -212,7 +252,7 @@ index 176267c239a9329c67f58084a113a23511113a96..36421f07677b559a5a86f57fb8b5bf4a
    const desktopBridge = window.desktopBridge;
    if (desktopBridge?.chooseCustomFrontend && desktopBridge.restoreBundledFrontend) {
      const { chooseCustomFrontend, restoreBundledFrontend } = desktopBridge;
-@@ -2024,10 +2011,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -2024,20 +2011,16 @@ function OpenCommandPaletteDialog(props: {
      });
    }
  
@@ -223,7 +263,19 @@ index 176267c239a9329c67f58084a113a23511113a96..36421f07677b559a5a86f57fb8b5bf4a
  
    actionItems.push({
      kind: "action",
-@@ -2141,17 +2125,6 @@ function OpenCommandPaletteDialog(props: {
+     value: "action:toggle-boring-sidebar",
+-    title: boringSidebarEnabled ? gt`Turn off boring sidebar` : gt`Turn on boring sidebar`,
++    title: boringSidebarEnabled ? "List threads without their projects" : "List threads under their projects",
+     searchTerms: [
+-      "toggle boring sidebar",
+       "group by project",
+       "project folders",
+-      gt`Boring sidebar (group by project)`,
++      "sidebar",
+     ],
+     icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+     run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
+@@ -2141,17 +2124,6 @@ function OpenCommandPaletteDialog(props: {
      },
    });
  
@@ -242,10 +294,17 @@ index 176267c239a9329c67f58084a113a23511113a96..36421f07677b559a5a86f57fb8b5bf4a
      const title =
        direction === 1 ? gt`Focus Next Workspace Area` : gt`Focus Previous Workspace Area`;
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e109708f545aa6c362b861cf95a3241b1f0706..48fbaa26f052768f96e17a8069d0ac90f1dac1b6 100644
+index 51e109708f545aa6c362b861cf95a3241b1f0706..ae651f56eba0642696ccaa7a974dc7bbce8b4892 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -272,7 +272,7 @@ import {
+@@ -1,5 +1,6 @@
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
++import { nagiAside } from "../nagi/nagi";
+ import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+ import { attachSidebarTree } from "../lib/sidebarTree";
+ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+@@ -272,7 +273,7 @@ import {
    SidebarThreadGroup,
    useSidebarOutlines,
  } from "./sidebar/SidebarThreadGroup";
@@ -254,7 +313,38 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..48fbaa26f052768f96e17a8069d0ac90
  import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
  import { onNavigationBlocked } from "../lib/navigationBlockers";
  import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
-@@ -3783,7 +3783,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1225,6 +1226,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   // loaded. The stored keys are left alone, so the scope returns with its project.
+   // An archived project's scope reads as all projects, matching the menu.
+   const scopeGroups = pickableProjectGroups(projectGroups);
++  const aside = useSyncExternalStore(nagiAside.watch, nagiAside.read);
++  const isAside = (group: SidebarProjectSnapshot) =>
++    group.memberProjects.every((project) => aside.has(project.id));
+   const resolveProjectScope = (keys: readonly string[]) =>
+     resolveSidebarProjectScope({
+       groups: projectGroups,
+@@ -1524,12 +1528,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     departingThreadKey,
+     folderGroups: boringSidebarEnabled
+       ? scopedProjectGroups.length === 0
+-        ? // An archived project keeps a folder for its active threads, below the rest.
+-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
++        ? // An archived project keeps a folder for its active threads, below the rest. So does one
++          // of another mode of Nagi.
++          [
++            ...scopeGroups.filter((group) => !isAside(group)),
++            ...scopeGroups.filter(isAside),
++            ...projectGroups.filter((project) => project.archived),
++          ]
+         : scopedProjectGroups
+       : null,
+     keepEmptyFolders: (group) =>
+-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
++      scopedProjectGroups.length > 0 || (!group.archived && (group.pinned || !isAside(group))),
+   });
+ 
+   const setThreadGroups = useSetThreadGroups();
+@@ -3783,7 +3792,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
    return (
      <SidebarFolderDrop>
@@ -262,6 +352,18 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..48fbaa26f052768f96e17a8069d0ac90
        <SidebarContent
          ref={sidebarContentRef}
          className={cn(
+diff --git a/apps/web/src/components/T3AppIcon.tsx b/apps/web/src/components/T3AppIcon.tsx
+index 7e3ebef5692b1ae244838e6b89bcfa7c22c6b5b2..efd7311adf8beef6c1485759c57f9bcb15296504 100644
+--- a/apps/web/src/components/T3AppIcon.tsx
++++ b/apps/web/src/components/T3AppIcon.tsx
+@@ -1,6 +1,3 @@
+-// The production icon, as GitHub shows the T3 Code app, whatever this build's channel.
+-import appIconUrl from "../../../../assets/prod/t3-black-web-apple-touch-180.png";
+-
+ export function T3AppIcon(props: { readonly className?: string }) {
+-  return <img src={appIconUrl} alt="" className={props.className} />;
++  return <img src="/apple-touch-icon.png" alt="" className={props.className} />;
+ }
 diff --git a/apps/web/src/components/T3Wordmark.tsx b/apps/web/src/components/T3Wordmark.tsx
 index b70b60826ea8083a05d0b3c3af53f259b7f5b042..cb172975c5c7ce32bf038d6e83f815fdb7722502 100644
 --- a/apps/web/src/components/T3Wordmark.tsx
@@ -389,6 +491,58 @@ index cabbfce8031195f85b5f012f3b97e6ee28e55820..5e7355125960522144c5f7c2a114a473
        <div
          className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
          onScrollCapture={(event) => {
+diff --git a/apps/web/src/components/settings/AcpRegistryIcon.tsx b/apps/web/src/components/settings/AcpRegistryIcon.tsx
+index 4652ff28b8cf0d9ceac584897c5367d9e2e55480..fe30300fb7e0cda4f41e5dae5ef5aaa794edb31a 100644
+--- a/apps/web/src/components/settings/AcpRegistryIcon.tsx
++++ b/apps/web/src/components/settings/AcpRegistryIcon.tsx
+@@ -9,6 +9,7 @@ import {
+ } from "@t3tools/contracts/acpRegistry";
+ 
+ import { cn } from "../../lib/utils";
++import { hasOfficialLogo, OfficialLogo } from "../../nagi/OfficialLogo";
+ import { ACPRegistryIcon } from "../Icons";
+ 
+ const ACP_REGISTRY_ICON_CACHE = "t3-acp-registry-icons-v1";
+@@ -97,15 +98,33 @@ const acpRegistryIconSourceAtom = Atom.family((iconUrl: string) =>
+ 
+ const NO_ICON_SOURCE_ATOM = Atom.make(AsyncResult.initial<string>());
+ 
+-export function AcpRegistryAgentIcon({
+-  icon,
+-  className,
+-  fallbackClassName,
+-}: {
++interface AcpRegistryAgentIconProps {
+   readonly icon: string | null;
+   readonly className?: string;
+   readonly fallbackClassName?: string;
+-}) {
++}
++
++export function AcpRegistryAgentIcon(props: AcpRegistryAgentIconProps) {
++  const logo = hasOfficialLogo(props.icon);
++  if (logo === null) return <FetchedAcpRegistryAgentIcon {...props} />;
++  return (
++    <span
++      aria-hidden
++      className={cn(
++        "relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-foreground",
++        props.className,
++      )}
++    >
++      <OfficialLogo name={logo} />
++    </span>
++  );
++}
++
++function FetchedAcpRegistryAgentIcon({
++  icon,
++  className,
++  fallbackClassName,
++}: AcpRegistryAgentIconProps) {
+   const colorFilterId = useId();
+   const iconUrl = resolveOfficialAcpRegistryIconUrl(icon);
+   // Render only after the load pipeline resolves, so the fallback icon does
 diff --git a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx b/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
 index 76633d97bb6f7fbbfc4398c6c193379fc6c1d1c3..87d62faf88ecb3b468f402b030e4660af08d8405 100644
 --- a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
@@ -431,20 +585,52 @@ index 7e15b6b26d6752e28fe35a2cff61fdd789057c0b..bb712cee19779aafa3e50f87e2c3cb42
    app: "T3 Code",
  };
  
+diff --git a/apps/web/src/components/settings/LabsSettingsPanel.tsx b/apps/web/src/components/settings/LabsSettingsPanel.tsx
+index 5f0f1b5f39ccc338bf5c878ab293c9b813efc22e..979257290fc1e7586f69572bd77c89754ce4dfc8 100644
+--- a/apps/web/src/components/settings/LabsSettingsPanel.tsx
++++ b/apps/web/src/components/settings/LabsSettingsPanel.tsx
+@@ -95,7 +95,7 @@ function LabsNotice() {
+   );
+ }
+ 
+-function BoringSidebarRow() {
++export function BoringSidebarRow() {
+   const searchableSetting = useSearchableSetting();
+   const settings = useScopedSettings();
+   const updateSettings = useUpdateScopedSettings();
+@@ -109,7 +109,7 @@ function BoringSidebarRow() {
+         <Switch
+           checked={settings.boringSidebarEnabled}
+           onCheckedChange={(checked) => updateSettings({ boringSidebarEnabled: Boolean(checked) })}
+-          aria-label={gt`Boring sidebar (group by project)`}
++          aria-label="Threads under their projects"
+         />
+       }
+     >
 diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
-index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..88c163047f4e825b413c2a1cd0585502e1797de8 100644
+index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..bf619e6370c6d541c9be77900a07c4f90bd95a5f 100644
 --- a/apps/web/src/components/settings/SettingsPanels.tsx
 +++ b/apps/web/src/components/settings/SettingsPanels.tsx
-@@ -3,7 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+@@ -2,8 +2,9 @@ import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced"
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  
  import { useAtomValue } from "@effect/atom-react";
++import { BoringSidebarRow } from "./LabsSettingsPanel";
  import { NotificationSettings } from "./NotificationSettings";
 -import { TelemetrySettings } from "./TelemetrySettings";
 +import { AboutBuild } from "../../nagi/AboutBuild";
  import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
  import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
  import {
-@@ -1323,9 +1323,6 @@ export function GeneralSettingsPanel() {
+@@ -1024,6 +1025,7 @@ export function GeneralSettingsPanel() {
+             </Select>
+           }
+         />
++        <BoringSidebarRow />
+         <SettingsRow
+           {...setting("working-shelf")}
+           description={
+@@ -1323,9 +1325,6 @@ export function GeneralSettingsPanel() {
          />
        </SettingsSection>
  
@@ -454,7 +640,7 @@ index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..88c163047f4e825b413c2a1cd0585502
      </SettingsPageContainer>
    );
  }
-@@ -2790,97 +2787,5 @@ export function MaintenanceSettingsPanel() {
+@@ -2790,97 +2789,5 @@ export function MaintenanceSettingsPanel() {
  }
  
  export function AboutSettingsPanel() {
@@ -634,7 +820,7 @@ index dab39e4939485f9b1732efaa73dd2b595ed93870..978a787a53f970dfd5d258a8a5004996
    description,
    status,
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index a00f440cc9a659b4c2a72018a9041e0d98541dce..51ee077987fb574b79b131bcff256e047d1a2422 100644
+index a00f440cc9a659b4c2a72018a9041e0d98541dce..ab69ec26d9b1c5f0fa83a205889005f9db3309bb 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
 @@ -16,6 +16,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
@@ -666,6 +852,28 @@ index a00f440cc9a659b4c2a72018a9041e0d98541dce..51ee077987fb574b79b131bcff256e04
  /** Built once, so the sidebar gets a stable list. */
  const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
    ...group,
+@@ -558,9 +564,9 @@ const SETTINGS_SEARCH_ITEMS = [
+   },
+   {
+     id: "boring-sidebar",
+-    title: msg("Boring sidebar (group by project)"),
+-    to: "/settings/labs",
+-    searchTerms: [msg("beta folders project tree classic sidebar")],
++    title: msg("Threads under their projects"),
++    to: "/settings/general",
++    searchTerms: [msg("folders project tree classic sidebar")],
+   },
+   {
+     id: "thread-groups",
+@@ -582,7 +588,7 @@ const SETTINGS_SEARCH_ITEMS = [
+   {
+     id: "boring-sidebar-multiline",
+     title: msg("Two-line folder rows"),
+-    to: "/settings/labs",
++    to: "/settings/general",
+     // Shown inside the boring sidebar row only while it is on, so search lands on the parent.
+     targetId: "boring-sidebar",
+     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
 @@ -1973,6 +1979,7 @@ export function filterAvailableSettingsSearchItems(
    const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
    return items.filter(
@@ -1019,6 +1227,102 @@ index 0000000000000000000000000000000000000000..a2dbf2098e139e6d236fe195c24fa570
 +        Build
 +      </button>
 +    </div>
++  );
++}
+diff --git a/apps/web/src/nagi/OfficialLogo.tsx b/apps/web/src/nagi/OfficialLogo.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..90725275b1462aa4bb163e2f564a83fecd495d67
+--- /dev/null
++++ b/apps/web/src/nagi/OfficialLogo.tsx
+@@ -0,0 +1,90 @@
++import { type ReactNode, useId } from "react";
++
++import { cn } from "~/lib/utils";
++
++/**
++ * The logos of assistants that upstream takes from the ACP registry over the network. Nagi has them
++ * with it, so that a company always wears its own logo, also offline. They are unchanged, from
++ * Lobe Icons 1.107.0 (MIT), and belong to their owners: never redraw one.
++ */
++const CLAUDE =
++  "M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z";
++const OPENAI =
++  "M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z";
++const GROK =
++  "M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815";
++const GEMINI =
++  "M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z";
++const KIMI =
++  "M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z";
++const KIMI_DOT =
++  "M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z";
++
++/** Gemini's star is blue, with green, red and yellow coming in from three of its points. */
++const GEMINI_LIGHTS = [
++  { colour: "#08B962", from: [7, 15.5], to: [11, 12], end: 1 },
++  { colour: "#F94543", from: [8, 5.5], to: [11.5, 11], end: 1 },
++  { colour: "#FABC12", from: [3.5, 13.5], to: [17.5, 12], end: 0.46 },
++] as const;
++
++function Gemini() {
++  // Every star needs names of its own: a gradient inside a hidden drawing paints nothing.
++  const id = useId();
++  return (
++    <>
++      <path d={GEMINI} fill="#3186FF" />
++      {GEMINI_LIGHTS.map((light) => (
++        <g key={light.colour}>
++          <linearGradient
++            id={`${id}${light.colour}`}
++            gradientUnits="userSpaceOnUse"
++            x1={light.from[0]}
++            y1={light.from[1]}
++            x2={light.to[0]}
++            y2={light.to[1]}
++          >
++            <stop stopColor={light.colour} />
++            <stop offset={light.end} stopColor={light.colour} stopOpacity={0} />
++          </linearGradient>
++          <path d={GEMINI} fill={`url("#${id}${light.colour}")`} />
++        </g>
++      ))}
++    </>
++  );
++}
++
++const kimi = () => (
++  <>
++    <path d={KIMI} />
++    <path d={KIMI_DOT} fill="#1783FF" />
++  </>
++);
++
++/** By the agent's name in the registry. */
++const LOGOS: Readonly<Record<string, () => ReactNode>> = {
++  "claude-acp": () => <path d={CLAUDE} fill="#D97757" />,
++  "codex-acp": () => <path d={OPENAI} />,
++  gemini: () => <Gemini />,
++  "grok-build": () => <path d={GROK} />,
++  kimi,
++  "kimi-code": kimi,
++};
++
++/** The registry's address of an icon ends in the agent's name. */
++export function hasOfficialLogo(iconUrl: string | null): string | null {
++  const name = iconUrl?.match(/\/([a-z0-9._-]+)\.svg$/)?.[1];
++  return name !== undefined && Object.hasOwn(LOGOS, name) ? name : null;
++}
++
++export function OfficialLogo(props: { readonly name: string; readonly className?: string }) {
++  return (
++    <svg
++      aria-hidden
++      viewBox="0 0 24 24"
++      className={cn("size-full fill-current", props.className)}
++      data-logo={props.name}
++    >
++      {LOGOS[props.name]?.()}
++    </svg>
 +  );
 +}
 diff --git a/apps/web/src/nagi/elsewhere.ts b/apps/web/src/nagi/elsewhere.ts
