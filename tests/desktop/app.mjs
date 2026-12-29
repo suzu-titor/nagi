@@ -251,6 +251,8 @@ export async function launch({
       child,
       ui,
       errors,
+      /** Closes this connection with the app. One left open keeps the page's processes alive. */
+      keep: (browser) => browsers.push(browser),
       pages,
       /** The same, without waiting for a first one. */
       pagesNow: async () => ((await answers(join(data, "pages"))) ? pages() : []),

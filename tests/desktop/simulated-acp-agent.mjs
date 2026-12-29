@@ -3,14 +3,15 @@
 //
 // Words in a message choose what it does, in this order:
 //   ask first    asks whether it may, before it writes
-//   write <file> writes the file with the message in it, and reports the change
+//   write <file> writes a line to the file, and reports the change. A file ending in .html becomes
+//                a small page that works, and gets one more herb each time
 //   env          says which of Nagi's and Build's names it can see in its environment
 //   research     asks Nagi's Research with its tool, and says what came back
 //   hold         goes on until it is stopped
 //   read files   says what the files that go along contain
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 const log = process.env.SIMULATED_ACP_LOG ?? process.argv[2];
@@ -27,6 +28,39 @@ const ask = (method, params) =>
     waiting.set(id, done);
     send({ id, method, params });
   });
+
+const HERBS = ["Basil", "Mint", "Thyme", "Sage", "Dill", "Chives"];
+const page = (many) => {
+  const herbs = HERBS.slice(0, many).map(
+    (name) => `      <li><label><input type="checkbox"> ${name}</label></li>`,
+  );
+  return `<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>Herbs</title>
+  <body>
+    <h1>Herbs</h1>
+    <ul>
+${herbs.join("\n")}
+    </ul>
+    <p id="count">0 of ${herbs.length} watered</p>
+    <script>
+      const boxes = [...document.querySelectorAll("input")];
+      const count = document.querySelector("#count");
+      addEventListener("change", () => {
+        const done = boxes.filter((box) => box.checked).length;
+        count.textContent = \`\${done} of \${boxes.length} watered\`;
+      });
+    </script>
+  </body>
+</html>
+`;
+};
+/** What the file is after the turn. */
+const written = (file, before) =>
+  /\.html$/.test(file)
+    ? page(before === null ? 3 : (before.match(/type="checkbox"/g)?.length ?? 2) + 1)
+    : `${before ?? ""}Written by the simulated agent.\n`;
 
 const sessions = new Map();
 const MODELS = {
@@ -82,7 +116,7 @@ async function prompt(id, { sessionId, prompt: parts }) {
   if (file) {
     const path = join(session.cwd, file);
     const before = existsSync(path) ? readFileSync(path, "utf8") : null;
-    const after = `${before ?? ""}Written by the simulated agent.\n`;
+    const after = written(file, before);
     const toolCallId = `write-${Date.now()}`;
     const call = { toolCallId, title: `Write ${file}`, kind: "edit", locations: [{ path }] };
     if (text.includes("ask first")) {
@@ -101,6 +135,7 @@ async function prompt(id, { sessionId, prompt: parts }) {
       }
     }
     update({ sessionUpdate: "tool_call", ...call, status: "in_progress" });
+    mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, after);
     const content = [{ type: "diff", path, oldText: before, newText: after }];
     update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed", content });

@@ -36,7 +36,10 @@ struct Preview {
     run_id: Option<String>,
 }
 
-/// At most one preview for each project.
+/// Between a project and a folder of its, in the name of a server for that folder alone.
+const FOLDER: char = '\n';
+
+/// At most one preview for each project, and one server for each folder that Build made pages in.
 #[derive(Clone, Default)]
 pub struct Previews(Arc<Mutex<HashMap<String, Preview>>>);
 
@@ -54,7 +57,21 @@ impl Previews {
     }
 
     pub fn stop(&self, workspace_id: &str) {
-        self.stop_where(|workspace, _| workspace == workspace_id);
+        self.stop_where(|name, _| name.split(FOLDER).next() == Some(workspace_id));
+    }
+
+    /// The address where a folder's files are served, the same one as long as Nagi runs. So a page
+    /// that is open shows what changed when it is loaded again.
+    pub fn folder(&self, workspace_id: &str, root: &Path) -> Result<String> {
+        let name = format!("{workspace_id}{FOLDER}{}", root.display());
+        let mut all = self.lock();
+        if let Some(Running::Static { port, .. }) = all.get(&name).map(|p| &p.running) {
+            return Ok(format!("http://127.0.0.1:{port}/"));
+        }
+        let (running, url) = serve(root)?;
+        let run_id = None;
+        all.insert(name, Preview { running, run_id });
+        Ok(url)
     }
 
     /// Stops the preview of a run's files, before those files go away.
@@ -84,7 +101,7 @@ impl Previews {
         root: &Path,
         command: Option<&str>,
     ) -> Result<Started> {
-        self.stop(workspace_id);
+        self.stop_where(|name, _| name == workspace_id);
         let (running, started) = match command.filter(|c| !c.trim().is_empty()) {
             None => {
                 let (running, url) = serve(root)?;
@@ -152,6 +169,7 @@ fn mime(path: &Path) -> &'static str {
         "woff2" => "font/woff2",
         "wasm" => "application/wasm",
         "mp4" => "video/mp4",
+        "pdf" => "application/pdf",
         "txt" | "md" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -501,6 +519,25 @@ mod tests {
         let rebound = request(port, "GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n");
         assert!(rebound.starts_with("HTTP/1.1 403"));
         end(running);
+    }
+
+    #[test]
+    fn a_folder_keeps_its_address_until_its_project_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, two) = (dir.path().join("one"), dir.path().join("two"));
+        for folder in [&one, &two] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let previews = Previews::default();
+        let url = previews.folder("w", &one).unwrap();
+        assert_eq!(previews.folder("w", &one).unwrap(), url);
+        assert_ne!(previews.folder("w", &two).unwrap(), url);
+        previews.start("w", None, &two, None).unwrap();
+        assert_eq!(previews.folder("w", &one).unwrap(), url);
+        previews.folder("w2", &one).unwrap();
+        previews.stop("w");
+        assert_eq!(previews.lock().len(), 1);
+        previews.stop_all();
     }
 
     #[test]

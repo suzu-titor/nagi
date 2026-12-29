@@ -75,7 +75,7 @@ part("t3", async ({ run, ui, step }) => {
     assert.deepEqual(secrets, []);
     await ui.layout("Build").click();
     await run.app.invoke("t3_go", { threadId: id });
-    const page = await b.page();
+    const page = await b.shown();
     await until(() => page.url().includes(id), "the conversation on screen");
     await page
       .getByRole("button", { name: /terminal/i })
@@ -213,7 +213,7 @@ part("t3", async ({ run, ui, step }) => {
       return ![null, pid].includes(listener(port()));
     }, "the service to be back");
     await b.thread(id);
-    const page = await b.page();
+    const page = await b.shown();
     await until(
       () =>
         page.evaluate(

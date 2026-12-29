@@ -16,6 +16,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write,
     net::{Ipv4Addr, TcpListener},
@@ -84,6 +85,9 @@ struct Saved {
     /// The version of the service whose database this one's is.
     #[serde(default)]
     prepared: Option<String>,
+    /// The conversation each scheduled task of Nagi last worked in, by the task's id.
+    #[serde(default)]
+    tasks: BTreeMap<String, String>,
 }
 
 #[derive(Default)]
@@ -180,6 +184,24 @@ fn save(app: &AppHandle, inner: &Inner) {
 
 pub fn threads(app: &AppHandle) -> Vec<Thread> {
     recall(app).saved.threads.clone()
+}
+
+/// The conversation a scheduled task last worked in, while Build still has it.
+pub fn thread_of_task(app: &AppHandle, task: &str) -> Option<Thread> {
+    let inner = recall(app);
+    let id = inner.saved.tasks.get(task)?;
+    inner.saved.threads.iter().find(|t| t.id == *id).cloned()
+}
+
+/// Whether a scheduled task has ever worked here.
+pub fn knows_task(app: &AppHandle, task: &str) -> bool {
+    recall(app).saved.tasks.contains_key(task)
+}
+
+pub fn remember_task(app: &AppHandle, task: &str, thread: &str) {
+    let mut inner = recall(app);
+    inner.saved.tasks.insert(task.into(), thread.into());
+    save(app, &inner);
 }
 
 /// Comes back once the server answers or has failed. Any number may ask at the same time.
@@ -761,6 +783,24 @@ pub fn projects_of(app: &AppHandle, workspaces: &[String]) -> Vec<String> {
         .filter(|p| workspaces.contains(&p.workspace))
         .map(|p| p.project.clone())
         .collect()
+}
+
+/// The other way round.
+pub fn workspace_of(app: &AppHandle, project: &str) -> Option<String> {
+    let inner = recall(app);
+    let pair = inner.saved.pairs.iter().find(|p| p.project == project);
+    pair.map(|p| p.workspace.clone())
+}
+
+/// Where Build makes the copies that conversations work in, which its settings can change.
+pub fn copies(app: &AppHandle) -> PathBuf {
+    let home = data(app);
+    let chosen = fs::read(home.join("userdata/settings.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|all| Some(all["worktreesDirectory"].as_str()?.trim().to_owned()))
+        .filter(|folder| Path::new(folder).is_absolute());
+    chosen.map_or_else(|| home.join("worktrees"), PathBuf::from)
 }
 
 /// The project's id in Build, where it is afterwards. The server has to run.
