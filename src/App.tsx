@@ -33,6 +33,7 @@ import {
 import { attachContextMenu } from "./features/context-menu";
 import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
 import { followAsked } from "./features/handoff/asked";
+import { followService } from "./features/handoff/service";
 import { loadHandoffs } from "./features/handoff/state";
 import { News, tellNews } from "./features/news";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
@@ -239,6 +240,7 @@ export default function App(props: {
   useWindows(actions, setUnsaved);
   if (isMain()) {
     useNotices(actions);
+    followService();
     useApps({
       openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
     });

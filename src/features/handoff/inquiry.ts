@@ -265,8 +265,13 @@ export async function lookFurther(before: Handoff): Promise<void> {
 
 /* The four steps ------------------------------------------------------- */
 
-const runsOf = async ({ workspaceId, threadId }: Handoff): Promise<AgentRun[]> =>
-  (await call("thread_open", { workspaceId, threadId })).runs;
+/** Only a build may work without a conversation here. */
+const talkOf = ({ threadId }: Handoff): string => {
+  if (!threadId) throw new Stopped();
+  return threadId;
+};
+const runsOf = async (item: Handoff): Promise<AgentRun[]> =>
+  (await call("thread_open", { workspaceId: item.workspaceId, threadId: talkOf(item) })).runs;
 
 /** Asks in the conversation of the research and waits for the whole reply. */
 async function ask(
@@ -276,7 +281,8 @@ async function ask(
   attachments: ContextAttachment[],
 ): Promise<AgentRun> {
   const item = check(id);
-  const { threadId, workspaceId } = item;
+  const { workspaceId } = item;
+  const threadId = talkOf(item);
   const next = nextTurn([], { ...emptyDraft(), text: prompt, attachments });
   if (next.problem) throw new AppError("invalid", next.problem);
   const runId = await call("ask_start", {

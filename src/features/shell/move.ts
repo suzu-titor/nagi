@@ -7,6 +7,7 @@ import { AppError, call } from "../../lib/ipc";
 import { elsewhere, isAway } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { focusComposer, openThread, prepareBuild, threadId } from "../conversation";
+import { newBuild } from "../t3";
 import { goToBuild, goToLayout } from "./navigate";
 import type { ShellActions } from "./types";
 import { showPanel } from "./view";
@@ -27,8 +28,11 @@ export const [moving, setMoving] = createSignal<Move | null>(null);
 export const canMove = () => isBrowsing(workspace()) && threadId() !== null;
 
 export const askMove = (id: string | null = threadId()) => setMoving({ threadId: id, build: null });
-export const askProjectForBuild = (items: ContextAttachment[] = [], id: string | null = null) =>
+export const askProjectForBuild = (items: ContextAttachment[] = [], id: string | null = null) => {
+  // The new Build can begin in a project made for it, so nothing has to be chosen first.
+  if (newBuild()) return void import("../handoff/start").then((s) => s.buildFrom(items, id));
   setMoving({ threadId: id, build: { items } });
+};
 export const askProjectForCopy = (id: string) =>
   setMoving({ threadId: id, build: { items: [] }, copy: true });
 /** Null when nothing has been written yet, so only a project is needed. */

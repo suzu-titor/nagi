@@ -7,11 +7,15 @@ import type { Handoff } from "../../lib/commands/handoffs";
 import type { ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { askMain, isMain } from "../../lib/windows";
+import { showToast } from "../../ui";
+import { inWords } from "../conversation/message";
 import { emptyDraft, setNotice } from "../conversation/state";
 import { nextTurn } from "../conversation/turn";
 import { nameOfBuild } from "../conversation/wish";
 import { firstLine } from "../conversation/words";
+import { newBuild, stopThread } from "../t3";
 import { ended } from "./run";
+import { startInService } from "./service";
 import { addHandoff, handoffOf, update } from "./state";
 
 export interface Request {
@@ -36,13 +40,14 @@ The user wrote this while browsing in Nagi, and it started this build. What it r
 export async function startBuild(r: Request): Promise<string> {
   if (!isMain()) return askMain("startBuild", r);
   const { workspaceId } = r;
+  const about = r.items[0]?.title.replace(/^Conversation: /, "");
+  const title = firstLine(r.topic) || nameOfBuild(r.text) || about || firstLine(r.text);
+  if (newBuild()) return startInService(r, title);
   const next = nextTurn([], {
     ...{ ...emptyDraft(), mode: "build", withReading: true, attachments: r.items },
     text: promptFor(r.text, r.items.length > 0),
   });
   if (next.problem) throw new AppError("invalid", next.problem);
-  const about = r.items[0]?.title.replace(/^Conversation: /, "");
-  const title = firstLine(r.topic) || nameOfBuild(r.text) || about || firstLine(r.text);
   const thread = await call("thread_create", { workspaceId, origin: "build" });
   try {
     await call("thread_set_place", { threadId: thread.id, place: { kind: "copy" } });
@@ -81,7 +86,7 @@ export async function startBuild(r: Request): Promise<string> {
 /** Keeps an eye on it until it ends. */
 export async function follow(id: string): Promise<void> {
   const item = handoffOf(id);
-  if (!item?.detail.runId) return;
+  if (!item?.detail.runId || !item.threadId) return;
   const { workspaceId, threadId } = item;
   try {
     const run = await ended({ workspaceId, threadId }, item.detail.runId, (state) => {
@@ -104,6 +109,16 @@ export async function follow(id: string): Promise<void> {
 }
 
 export function stopBuild(id: string): void {
-  const runId = handoffOf(id)?.detail.runId;
+  const { runId, serviceId } = handoffOf(id)?.detail ?? {};
+  if (serviceId) {
+    void stopThread(serviceId).then(
+      () =>
+        update(id, (detail, h) => {
+          h.state = "stopped";
+          detail.needs = null;
+        }),
+      (cause) => showToast(inWords(cause), { error: true }),
+    );
+  }
   if (runId) void call("agent_cancel", { runId }).catch(() => {});
 }

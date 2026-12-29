@@ -101,6 +101,13 @@ export function goToBuild(focusComposer: () => void): void {
     elsewhere("build", { kind: "build", items, fresh: items.length > 0, workspaceId });
     return;
   }
+  if (newBuild()) {
+    // What was prepared is looked over first, and starts from there.
+    const items = takePrepared();
+    if (items.length) void import("../handoff/start").then((s) => s.buildFrom(items));
+    else goToLayout("build");
+    return;
+  }
   if (session.layout !== "build") goToLayout("build");
   showTalk();
   void startTask().catch(() => setNotice("The request could not be prepared. Try again."));

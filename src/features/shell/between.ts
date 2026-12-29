@@ -17,6 +17,7 @@ import {
   openThread,
   replyText,
 } from "../conversation";
+import { newBuild } from "../t3";
 import { attempt } from "./data";
 import { layoutOf } from "./layouts";
 import { askProjectForBuild, askProjectForCopy } from "./move";
@@ -59,6 +60,12 @@ export const openTalk = (talk: Talk, actions: Opens) =>
 
 /** The same conversation in another mode. A new one has nothing to bring, so it stays there. */
 export async function continueIn(talk: Talk | null, mode: Origin, actions: Opens): Promise<void> {
+  if (mode === "build" && newBuild()) {
+    if (!talk) return void goToLayout("build");
+    return void attempt("Couldn't read the conversation", async () => {
+      await (await import("../handoff/start")).buildFromTalk(talk);
+    });
+  }
   if (mode === "build" && isBrowsing(talk ? projectOf(talk) : workspace())) {
     return void askProjectForBuild([], talk?.id);
   }

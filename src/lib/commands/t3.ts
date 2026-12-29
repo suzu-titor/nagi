@@ -40,7 +40,8 @@ export type T3Attachment = { name: string; mime: string } & ({ text: string } | 
 export interface T3Model {
   /** "claudeAgent", "codex", "antigravity", "cursor" and so on. */
   provider: string;
-  model: string;
+  /** Null takes the one that provider uses by itself. */
+  model: string | null;
 }
 
 export interface T3Start {

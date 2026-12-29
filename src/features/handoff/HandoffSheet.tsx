@@ -3,15 +3,18 @@ import { createStore, unwrap } from "solid-js/store";
 import type { ContextAttachment } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
 import { Button, Dialog, Icon, IconButton } from "../../ui";
-import { exactText, extent, kindOf, missing } from "../conversation/ContextList";
+import { extent, kindOf, missing } from "../conversation/ContextList";
+import { exactText } from "../conversation/exact";
 import { builder, projects } from "../conversation/handing";
 import { chosenProvider, emptyDraft } from "../conversation/state";
 import { isSource, nextTurn } from "../conversation/turn";
 import { firstLine } from "../conversation/words";
 import { SiteMark } from "../shell/SiteDialog";
+import { newBuild } from "../t3";
 import { promptFor } from "./build";
 import { type Looking, looking, setLooking } from "./looking";
 import { planPrompt } from "./plan";
+import { wholeOf } from "./service";
 import type { Chosen } from "./start";
 import "./handoff.css";
 
@@ -137,6 +140,10 @@ function Sheet(props: { from: Looking }) {
       ...(kind === "build" ? { mode: "build" as const, withReading: true } : {}),
     });
   });
+  const exact = () => {
+    const { kind, text: words, items: along } = chosen();
+    return kind === "build" && newBuild() ? wholeOf(words, along) : turn().prompt;
+  };
   const why = () => {
     if (turn().problem) return turn().problem;
     if (builds() && place()?.trusted === false) {
@@ -282,7 +289,7 @@ function Sheet(props: { from: Looking }) {
         </section>
         <details class="ho-exact">
           <summary>Show exactly what will be sent</summary>
-          <pre>{turn().prompt}</pre>
+          <pre>{exact()}</pre>
         </details>
         <Show when={problem() ?? why()}>
           {(said) => (
