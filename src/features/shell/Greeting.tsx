@@ -9,7 +9,7 @@ import { homeOf, isInternet, moveItem, SpaceMark, SpaceTiles, spaceOf } from "..
 import { UserMark } from "../users/Users";
 import { Wordmark } from "./Brand";
 import { FullscreenNotice } from "./CaptionButtons";
-import { attempt, createSample, pickFolder, setTrusted } from "./data";
+import { attempt, isSampleWorkspace, openSample, pickFolder, setTrusted } from "./data";
 import { SiteMark } from "./SiteDialog";
 import { hello, siteName, when } from "./sites";
 import type { ShellActions } from "./types";
@@ -113,7 +113,13 @@ export function Greeting(props: {
       setWorkspaces(await call("workspace_list"));
       return true;
     });
-    if (done) showToast(`Removed ${target.name} from this list. Its folder is untouched.`);
+    if (done) {
+      showToast(
+        isSampleWorkspace(target)
+          ? "Removed the sample project."
+          : `Removed ${target.name} from this list. Its folder is untouched.`,
+      );
+    }
   };
   const projectMenu = (at: MouseEvent, target: Workspace) =>
     openMenu(at, target.name, [
@@ -191,7 +197,16 @@ export function Greeting(props: {
                   <Button disabled={busy()} onClick={() => void enter(() => pickFolder())}>
                     Open folder
                   </Button>
-                  <Button kind="quiet" disabled={busy()} onClick={() => void enter(createSample)}>
+                  <Button
+                    kind="quiet"
+                    disabled={busy()}
+                    onClick={() =>
+                      void enter(async () => {
+                        await openSample(props.actions);
+                        return undefined;
+                      })
+                    }
+                  >
                     Try a sample project
                   </Button>
                 </div>
@@ -213,7 +228,16 @@ export function Greeting(props: {
                     Open folder
                   </Button>
                   <Show when={projects().length === 0}>
-                    <Button kind="quiet" disabled={busy()} onClick={() => void enter(createSample)}>
+                    <Button
+                      kind="quiet"
+                      disabled={busy()}
+                      onClick={() =>
+                        void enter(async () => {
+                          await openSample(props.actions);
+                          return undefined;
+                        })
+                      }
+                    >
                       Try a sample project
                     </Button>
                   </Show>

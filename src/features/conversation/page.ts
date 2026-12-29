@@ -59,6 +59,8 @@ interface Shell {
   openProject: (project: Workspace) => Promise<unknown>;
   /** Lets the person choose a folder and opens it. */
   openFolder: () => void;
+  /** Opens the built-in sample project with its live page and notebook. */
+  openSample: () => void;
   /** Asks whether a project may run things, before anything is built in it. */
   trust: (project: Workspace) => void;
 }
@@ -66,7 +68,7 @@ const nothing = () => {};
 let links: Shell = {
   ...{ others: () => [], chooseTabs: nothing, continueInBuild: nothing, showNote: nothing },
   ...{ openConversation: nothing, openHandoff: nothing, trust: nothing },
-  ...{ openProject: async () => {}, openFolder: nothing },
+  ...{ openProject: async () => {}, openFolder: nothing, openSample: nothing },
 };
 /** What only the window around the conversation can do. */
 export const shell = () => links;

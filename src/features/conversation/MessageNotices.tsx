@@ -48,6 +48,13 @@ export function MessageNotices(props: {
                 </button>
               )}
             </Show>
+            <For each={why().actions}>
+              {(a) => (
+                <button type="button" class="cv-link" onClick={() => a.run()}>
+                  {a.label}
+                </button>
+              )}
+            </For>
           </p>
         )}
       </Show>

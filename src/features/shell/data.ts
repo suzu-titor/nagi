@@ -150,12 +150,51 @@ export function pickFolder(space?: Pick<Space, "id">): Promise<Workspace | undef
   });
 }
 
+export function isSampleWorkspace(target: Workspace | null | undefined): boolean {
+  return !!target?.path && /(?:^|[\\/])samples[\\/]Harbour tides$/i.test(target.path);
+}
+
 export function createSample(): Promise<Workspace | undefined> {
   return attempt("Couldn't create the sample project", async () => {
     const sample = await call("workspace_create_sample");
     setWorkspaces(await call("workspace_list"));
     return sample;
   });
+}
+
+/** Creates (or reopens) the sample project and opens its live page right away. */
+export async function openSample(
+  actions: {
+    openWorkspace: (workspace: Workspace) => unknown;
+    newTab: (url?: string) => unknown;
+  },
+  beforeOpen?: () => unknown,
+): Promise<Workspace | undefined> {
+  const sample = await createSample();
+  if (!sample) return undefined;
+  if (beforeOpen) await beforeOpen();
+  await attempt(`Couldn't open ${sample.name}`, () => actions.openWorkspace(sample));
+  const url = await call("preview_start", {
+    workspaceId: sample.id,
+    command: null,
+    runId: null,
+  }).catch(() => null);
+  if (url) {
+    await attempt("Couldn't open the sample page", () => actions.newTab(url));
+  }
+  return sample;
+}
+
+/** Removes the sample project from Nagi and deletes its temporary sample folder. */
+export async function removeSample(target: Workspace, close?: () => unknown): Promise<boolean> {
+  const done = await attempt(`Couldn't remove ${target.name}`, async () => {
+    if (workspace()?.id === target.id && close) await close();
+    await call("workspace_forget", { id: target.id });
+    setWorkspaces(await call("workspace_list"));
+    return true;
+  });
+  if (done) showToast("Removed the sample project.");
+  return !!done;
 }
 
 export async function setTrusted(target: Workspace, trusted: boolean): Promise<boolean> {

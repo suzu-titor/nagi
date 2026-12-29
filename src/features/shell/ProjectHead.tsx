@@ -14,7 +14,14 @@ import {
   spaceOf,
   spaces,
 } from "../spaces";
-import { attempt, pickFolder, setTrusted } from "./data";
+import {
+  attempt,
+  isSampleWorkspace,
+  openSample,
+  pickFolder,
+  removeSample,
+  setTrusted,
+} from "./data";
 import type { ShellActions } from "./types";
 import { isBrowsing } from "./workspaces";
 import { inYouTime, toggleYouTime } from "./you-time";
@@ -79,6 +86,15 @@ export function ProjectHead(props: {
             },
             moveItem(here),
           ]),
+      ...(!isSampleWorkspace(here)
+        ? [
+            {
+              label: "Try a sample project",
+              icon: "research" as const,
+              onSelect: () => void openSample(props.actions),
+            },
+          ]
+        : []),
       ...(here.path
         ? [
             here.trusted
@@ -92,6 +108,16 @@ export function ProjectHead(props: {
                   icon: "shield" as const,
                   onSelect: () => props.onTrust(),
                 },
+          ]
+        : []),
+      ...(isSampleWorkspace(here)
+        ? [
+            {
+              label: "Remove sample project",
+              icon: "trash" as const,
+              danger: true,
+              onSelect: () => void removeSample(here, () => props.actions.closeWorkspace()),
+            },
           ]
         : []),
       {

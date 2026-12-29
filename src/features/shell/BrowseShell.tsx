@@ -1,10 +1,11 @@
 import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js";
-import { runtime, saveSession, session, setSession, tabs } from "../../lib/app-state";
+import { runtime, saveSession, session, setSession, settings, tabs } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { type Side, sidebarSide } from "../../lib/prefs/frame";
 import { defaultSession } from "../../lib/session";
 import { isAway, isMain, tabsOnly } from "../../lib/windows";
 import {
+  Button,
   IconButton,
   type MenuItem,
   modalOpen,
@@ -31,7 +32,7 @@ import { openSettings } from "../settings/state";
 import { userMenu } from "../users/state";
 import { modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
-import { attempt, patchPanels } from "./data";
+import { attempt, patchPanels, saveSection } from "./data";
 import { EdgeRail } from "./EdgeRail";
 import { LAYOUTS } from "./layouts";
 import { noteItem } from "./NoteButton";
@@ -408,6 +409,18 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       const t = shownTab();
       return t && (runtime[t.id]?.url ?? t.url) !== NEW_TAB ? t.id : undefined;
     };
+    const showAskHint = () => {
+      if (p.side !== "main" || tabsOnly() || !showDocument() || studying() || visible("agent")) {
+        return false;
+      }
+      if (!settings() || settings()?.general.askHintSeen) return false;
+      const t = shownTab();
+      if (!t) return false;
+      const live = runtime[t.id];
+      const url = live?.url ?? t.url;
+      return /^https?:\/\//i.test(url) && !live?.loading && !live?.error && !live?.warning;
+    };
+    const dismissAskHint = () => void saveSection("general", { askHintSeen: true });
     return (
       <section
         class="sh-half sheet"
@@ -442,6 +455,19 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               />
             </Show>
           </header>
+        </Show>
+        <Show when={showAskHint()}>
+          <div class="sh-ask-hint" role="note" aria-label="Ask Nagi tip">
+            <span>
+              Ask about this page anytime with <strong>Ask</strong> <kbd>{keysOf("ask")}</kbd>
+            </span>
+            <div class="sh-ask-hint-actions">
+              <Button kind="quiet" onClick={() => props.shell.askNagi()}>
+                Try Ask
+              </Button>
+              <IconButton icon="close" size={14} label="Dismiss hint" onClick={dismissAskHint} />
+            </div>
+          </div>
         </Show>
         <div class="sh-half-body">
           {/* Native surfaces leave the page when hidden. */}

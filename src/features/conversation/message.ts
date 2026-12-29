@@ -31,6 +31,7 @@ export const inWords = (e: unknown) =>
 export interface Blocked {
   text: string;
   action?: { label: string; run: () => void };
+  actions?: { label: string; run: () => void }[];
 }
 
 /** Everything from before, not only what fits now: the rest would move up. */
@@ -61,7 +62,13 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
       if (!into) {
         return projects().length
           ? { text: "Choose the project to build in." }
-          : { text: "Building needs a project folder. Open one first, or just ask instead." };
+          : {
+              text: "Building needs a project folder.",
+              actions: [
+                { label: "Open one", run: () => shell().openFolder() },
+                { label: "Try a sample project", run: () => shell().openSample() },
+              ],
+            };
       }
       if (!into.trusted) {
         return {
@@ -77,7 +84,13 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
       };
     }
     if (building() && !here?.path) {
-      return { text: "Building needs a project folder. Open one, or ask a question instead." };
+      return {
+        text: "Building needs a project folder.",
+        actions: [
+          { label: "Open one", run: () => shell().openFolder() },
+          { label: "Try a sample project", run: () => shell().openSample() },
+        ],
+      };
     }
     if (building() && !here?.trusted) {
       return {

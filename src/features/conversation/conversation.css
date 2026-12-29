@@ -1107,3 +1107,14 @@ button.cv-page-name:hover {
   margin-left: auto;
   padding: 0 4px;
 }
+
+.bc-start-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bc-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

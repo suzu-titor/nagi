@@ -65,12 +65,19 @@
 .se-nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-height: 0;
   overflow: auto;
   padding: 6px 9px 16px;
 }
-.se-nav button {
+.se-nav-toggle {
+  display: none;
+}
+.se-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.se-nav-list button {
   flex: none;
   min-height: 34px;
   padding: 0 12px;
@@ -78,11 +85,11 @@
   color: var(--ink-2);
   text-align: left;
 }
-.se-nav button:hover {
+.se-nav-list button:hover {
   background: var(--hover);
   color: var(--ink);
 }
-.se-nav button[aria-current] {
+.se-nav-list button[aria-current] {
   background: var(--current);
   box-shadow: var(--lift-small);
   color: var(--ink);
@@ -458,7 +465,7 @@
   app-region: no-drag;
 }
 
-/* A narrow window puts the categories across the top. */
+/* A medium-narrow window wraps categories cleanly across the top instead of clipping them. */
 @media (max-width: 719px) {
   .se {
     grid-template-columns: minmax(0, 1fr);
@@ -468,26 +475,18 @@
     grid-template-columns: auto minmax(0, 1fr);
   }
   .se-nav {
-    flex-direction: row;
-    padding: 4px 9px 8px;
-    scrollbar-width: none;
-    scroll-padding-inline: 32px;
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      #000 var(--more-before),
-      #000 calc(100% - var(--more-after)),
-      transparent
-    );
-    animation-name: more-before, more-after;
-    animation-timing-function: linear;
-    animation-fill-mode: both;
-    animation-timeline: scroll(self inline);
-    animation-range:
-      0px 24px,
-      calc(100% - 24px) 100%;
+    overflow: visible;
+    padding: 4px 10px 8px;
   }
-  .se-nav button {
+  .se-nav-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .se-nav-list button {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: var(--text-s);
     white-space: nowrap;
   }
   .se-sheet {
@@ -504,6 +503,124 @@
   }
   .se-column .st-row {
     flex-wrap: wrap;
+  }
+}
+
+/* From 320 px up: stacked header so search never crowds window captions, plus a clean section menu. */
+@media (max-width: 559px) {
+  .se {
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .se-head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 6px 0 4px;
+  }
+  .se-lead {
+    min-height: calc(var(--toolbar) - 12px);
+    padding: 0 max(10px, var(--caption-room, 0px)) 0 6px;
+  }
+  .se-search {
+    grid-column: 1 / -1;
+    width: calc(100% - 20px);
+    margin: 0 10px 4px;
+  }
+  .se-nav {
+    padding: 2px 10px 8px;
+  }
+  .se-nav-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: var(--radius-m);
+    background: var(--current);
+    box-shadow: var(--lift-small);
+    color: var(--ink);
+    font-weight: 500;
+    text-align: left;
+  }
+  .se-nav-toggle:hover {
+    background: var(--hover);
+  }
+  .se-nav-list {
+    display: none;
+    margin-top: 6px;
+    padding: 6px;
+    max-height: 44vh;
+    overflow: auto;
+    border-radius: var(--radius-m);
+    background: var(--sheet);
+    box-shadow: var(--lift-small);
+  }
+  .se-nav[data-open] .se-nav-list {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .se-nav[data-open] .se-nav-list button {
+    flex: 1 1 auto;
+    min-height: 32px;
+    white-space: normal;
+  }
+  .se-sheet {
+    margin: 0 4px 4px;
+  }
+  .se-column {
+    margin: 0 14px;
+    padding: 18px 0 48px;
+  }
+  .se-column .st-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .se-column .st-row:has(> .st-control > .ui-switch:only-child) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .se-column .st-name {
+    overflow-wrap: anywhere;
+  }
+  .se-column .st-control {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .se-column .st-row:has(> .st-control > .ui-switch:only-child) > .st-control {
+    flex: none;
+  }
+  .se-column .st-control > .ui-select,
+  .se-column .st-control > input:not([type="checkbox"], [type="radio"]),
+  .se-column .st-control > .ui-button {
+    max-width: 100%;
+  }
+  .se-column .ui-slider {
+    width: min(180px, 100%);
+    flex: 1 1 120px;
+  }
+  .se-tools {
+    flex-wrap: wrap;
+  }
+  .se-day li {
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .se-entry {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+  .se-keys {
+    justify-content: flex-start;
+  }
+  .se-column .st-control > .ui-button[data-change] {
+    margin-right: 0;
   }
 }
 
