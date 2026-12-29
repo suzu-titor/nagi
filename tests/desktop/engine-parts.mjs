@@ -275,7 +275,8 @@ part(
           const ids = all.map((p) => p.id).join(",");
           const out = await powershell([
             "-Command",
-            `Get-Process -Id ${ids} -ErrorAction SilentlyContinue | ForEach-Object Id; exit 0`,
+            // Windows lists one that has ended until its last read of a busy disk is through.
+            `Get-Process -Id ${ids} -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited } | ForEach-Object Id; exit 0`,
           ]);
           return out ? out.split(/\s+/) : [];
         };

@@ -1,7 +1,8 @@
 // What the tests of Build share: the service with an agent that costs nothing, and its page.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { connect, until } from "./app.mjs";
+import { until } from "./app.mjs";
+import { connect } from "./engine.mjs";
 
 /** The Build service, made by `vendor/t3code/build.mjs`. */
 export const made =
