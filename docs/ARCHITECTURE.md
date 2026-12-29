@@ -34,8 +34,12 @@ Each area has one owner at a time. Shared files change through integration.
 | Notebook             | `src/features/notebook`                                                    | `notes/`                                                                                      |
 | Sticky notes         | `src/features/sticky`                                                      | `notes/sticky.rs`                                                                             |
 | Research             | `src/features/research`                                                    | `research/`                                                                                   |
+| Modes                | `src/features/spaces`                                                      | `spaces.rs`                                                                                   |
+| Player               | `src/features/player`                                                      | `browser/`                                                                                    |
+| Providers            | `src/features/providers`                                                   | `agent/setup.rs`                                                                              |
 | Dictation            | `src/features/dictation`                                                   | `dictation/`                                                                                  |
-| Build tools          | `src/features/build`                                                       | `files`, `git`, `checkpoint`, `worktree`, `commits`, `pulls`, `terminal`, `preview`, `job.rs` |
+| Build (T3 Code)      | `src/features/t3`                                                          | `t3/`, `vendor/t3code/`                                                                       |
+| Earlier Build tools  | `src/features/build`                                                       | `files`, `git`, `checkpoint`, `worktree`, `commits`, `pulls`, `terminal`, `preview`, `job.rs` |
 | Integration          | `src/lib`, `src/App.tsx`, manifests, CI                                    | `lib.rs`, `error.rs`, `main.rs`                                                               |
 
 `src/lib/contracts.ts` lists every command and event that crosses the boundary.
@@ -230,8 +234,9 @@ sends an ordinary message. Nothing starts before Send.
 
 With the Build service, `handoff/service.ts` starts a separate thread in the chosen project.
 The message contains the person's request and project paths. Pages, notes and earlier answers
-are Markdown attachments marked as reference material. Uploads keep their bytes. Any attached
-context selects Ask permissions. A request without context uses the service default.
+are Markdown attachments marked as reference material. Uploads keep their bytes. A handoff
+starts with `edits` permissions so the agent can edit files in its own project (with file undo)
+while still asking before running commands or searching the web.
 The earlier Build starts a handoff in a copy of a trusted project.
 
 **See what goes along** opens a sheet with everything the research or build starts from
@@ -398,7 +403,10 @@ Build is the open source T3 Code, built from a pinned commit with the patches in
   Build conversations but stops accepting work there.
 - `view.rs` shows its page in a webview of its own, placed like a tab. The core calls four functions
   in that page (`window.__nagi`), and the page asks back through `/nagi/…` addresses.
-- `page.rs` opens what a conversation made in a tab, through the static server of `preview.rs`.
+- `page.rs` opens what a conversation made in a tab, through the static server of `preview.rs`,
+  whose `previews.json` remembers the folder's port across restarts.
+- `asks.rs` holds web research requests from Build agents for your approval unless the
+  conversation has full access.
 - `older.rs` brings conversations of the earlier Build in, once each.
 - What a turn changed is kept as checkpoints. For a folder without Git they are in a repository in
   Nagi's data, never in the folder.
@@ -702,13 +710,14 @@ history out of a private copy of their files. It never opens their passwords or 
 store's signature and the extension's id (`passwords/crx.rs`), and loads it into the
 WebView2 profile of the tabs. No other extension can be added.
 
-`bring/t3.rs` brings threads over from T3 Code, from **Settings**, **General**. T3 Code may be
+`bring/t3.rs` brings threads over from T3 Code, during first start or from **Settings**, **General**. T3 Code may be
 running, so its database is opened read-only and in place, and with nothing written beside it
 when T3 Code is closed. Names of tables or columns that it does not know end it with a
 sentence, before anything is saved. A message and its answer become one finished run in mode
 `ask`, which never claims a change in the project. `threads.brought_from` keeps the same thread
-from coming twice, and the project of a folder that was not in Nagi is added without
-permission to run code.
+from coming twice. With the Build service, chosen projects are marked trusted and imported into
+Build via `t3/older.rs` so you can carry on with them; without the service, new projects stay
+untrusted until you allow them.
 
 ## The website
 
