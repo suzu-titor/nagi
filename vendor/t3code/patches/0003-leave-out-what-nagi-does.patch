@@ -1017,7 +1017,7 @@ index dab39e4939485f9b1732efaa73dd2b595ed93870..978a787a53f970dfd5d258a8a5004996
    description,
    status,
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index a00f440cc9a659b4c2a72018a9041e0d98541dce..ab69ec26d9b1c5f0fa83a205889005f9db3309bb 100644
+index a00f440cc9a659b4c2a72018a9041e0d98541dce..a460c213351a4e182349f3d3443d2cfd9bb73ba3 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
 @@ -16,6 +16,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
@@ -1037,7 +1037,7 @@ index a00f440cc9a659b4c2a72018a9041e0d98541dce..ab69ec26d9b1c5f0fa83a205889005f9
    {
      heading: msg("Preferences"),
      headingHidden: true,
-@@ -186,6 +187,11 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+@@ -186,11 +187,16 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
    },
  ];
  
@@ -1049,6 +1049,12 @@ index a00f440cc9a659b4c2a72018a9041e0d98541dce..ab69ec26d9b1c5f0fa83a205889005f9
  /** Built once, so the sidebar gets a stable list. */
  const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
    ...group,
+   paths: group.paths.filter((path) => path !== "/settings/secrets"),
+-}));
++})).filter((group) => group.paths.length > 0);
+ 
+ /** Sidebar groups. Secrets shows only when some environment's server enables secret providers. */
+ export function settingsNavGroups(hasSecretProvidersEnvironment: boolean) {
 @@ -558,9 +564,9 @@ const SETTINGS_SEARCH_ITEMS = [
    },
    {

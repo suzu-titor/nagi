@@ -138,6 +138,9 @@ const steps = {
     }
     const wanted = ["t3...", "@t3tools/web...", "@t3tools/monorepo", "@t3tools/scripts..."];
     const args = ["install", "--frozen-lockfile", "--ignore-scripts", "--os=win32", "--cpu=x64"];
+    // A store of its own, so that nothing of the person's is used or changed.
+    const store = process.env.NAGI_PNPM_STORE ?? join(tools, "store");
+    args.push(`--store-dir=${store}`);
     run(node, [pnpm, ...args, ...wanted.flatMap((name) => ["--filter", name])], work);
   },
 
