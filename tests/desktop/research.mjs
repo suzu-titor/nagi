@@ -354,15 +354,16 @@ part("research", async ({ run, docs, ui, step }) => {
         60_000,
       );
       assert.equal(done.state, "done", JSON.stringify(done.detail));
-      await ui.layout("Research").click();
       const made = (await run.app.invoke("research_list", { workspaceId: project.id })).find(
         (r) => r.question === "What does this article say about the office?",
       );
       assert.ok(made, "the research kept the person's words");
-      await page().getByRole("button", { name: made.title }).first().click();
+      await ui.layout("Browse").click();
+      await ui.showConversation();
+      await ui.button("Open in Research").click();
       const overview = page().getByRole("region", { name: "Overview" });
       await overview.getByText("What does this article say about the office?").waitFor();
-      await overview.getByText("Ferry office").waitFor();
+      await overview.locator(".rs-about").getByText("Ferry office", { exact: true }).waitFor();
       await run.shot("this article on the research");
     } finally {
       engine.close();

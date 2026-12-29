@@ -142,7 +142,7 @@ part("handover", async ({ run, docs, ui, step }) => {
     assert.ok(note.sources.length > 0, "the report cites nothing");
     const overview = page().getByRole("region", { name: "Overview" });
     await overview.getByText("start a resaerch based off this website").waitFor();
-    await overview.getByText("Ferry office").waitFor();
+    await overview.locator(".rs-about").getByText("Ferry office", { exact: true }).waitFor();
     await overview.getByText("Written from 2 sources").waitFor();
     await ui.button("Show the searches", overview).click();
     await overview.getByRole("list", { name: "Pages" }).getByText("About the sill").waitFor();
@@ -189,7 +189,7 @@ part("handover", async ({ run, docs, ui, step }) => {
     await ui.button("Open in Research", card("Research").last()).click();
     const overview = page().getByRole("region", { name: "Overview" });
     await overview.getByText("When does this page say the office opens?").waitFor();
-    await overview.getByText("Ferry office").waitFor();
+    await overview.locator(".rs-about").getByText("Ferry office", { exact: true }).waitFor();
     await run.shot("this article stays this article");
   });
 
@@ -200,8 +200,9 @@ part("handover", async ({ run, docs, ui, step }) => {
     await field.fill(
       "start a research into the sill, what makes it dry and what people say about it",
     );
+    const before = (await all()).length;
     await ui.button("Start research").click();
-    const done = await ended(2);
+    const done = await ended(before);
     assert.equal(done.state, "done", JSON.stringify(done.detail));
     assert.equal(done.detail.searches.length, 2);
     const made = (await run.app.invoke("research_list", { workspaceId: project.id })).find(
