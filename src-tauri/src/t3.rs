@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use tauri::AppHandle;
 
 pub(crate) use ahead::begin as prepare_ahead;
-pub(crate) use server::{close, projects_changed, Server};
+pub(crate) use server::{close, is_here, projects_changed, Server};
 pub(crate) use view::{hide_now, View, VIEW};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +179,77 @@ fn started(answer: &Value) -> Result<String> {
         _ => Err(AppError::Unavailable(
             "Build did not start the conversation. Try again.".into(),
         )),
+    }
+}
+
+/// A scheduled task of Nagi, as its conversation in Build is.
+pub struct TaskThread {
+    pub id: String,
+    pub workspace_id: Option<String>,
+    /// As a run of Nagi's own is called.
+    pub state: &'static str,
+}
+
+/// Where a task last worked. The inner one is None when that conversation is gone.
+pub fn task_thread(app: &AppHandle, task: &str) -> Option<Option<TaskThread>> {
+    if !server::knows_task(app, task) {
+        return None;
+    }
+    Some(server::thread_of_task(app, task).map(|thread| TaskThread {
+        state: match thread.state {
+            ThreadState::Working => "running",
+            ThreadState::Permission | ThreadState::Question => "waiting",
+            ThreadState::Failed => "failed",
+            ThreadState::Idle | ThreadState::Done => "done",
+        },
+        id: thread.id,
+        workspace_id: thread.workspace_id,
+    }))
+}
+
+/// What a scheduled task starts with. Its permission is always given: nobody is there to ask.
+pub struct TaskStart {
+    pub workspace_id: String,
+    pub title: String,
+    pub text: String,
+    pub provider: String,
+    pub model: Option<String>,
+    pub permissions: Permissions,
+    pub place: Place,
+    /// Goes on in this conversation.
+    pub thread: Option<String>,
+}
+
+pub fn start_task(app: &AppHandle, task: &str, start: TaskStart) -> Result<()> {
+    let thread = match start.thread {
+        Some(thread) => {
+            t3_add(app.clone(), thread.clone(), start.text, Vec::new())?;
+            thread
+        }
+        None => t3_start(
+            app.clone(),
+            start.workspace_id,
+            Some(start.title),
+            start.text,
+            Vec::new(),
+            Some(Model {
+                provider: agent_named(&start.provider).into(),
+                model: start.model,
+            }),
+            Some(start.permissions),
+            Some(start.place),
+        )?,
+    };
+    server::remember_task(app, task, &thread);
+    Ok(())
+}
+
+/// What Build calls an assistant of Nagi's. The same list is in `src/features/handoff/service.ts`.
+fn agent_named(provider: &str) -> &str {
+    match provider {
+        "claude" => "claudeAgent",
+        "gemini" => "antigravity",
+        other => other,
     }
 }
 

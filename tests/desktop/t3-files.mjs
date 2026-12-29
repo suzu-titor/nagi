@@ -30,7 +30,7 @@ part("t3-files", async ({ run, ui, step }) => {
   };
   const show = async (thread) => {
     await run.app.invoke("t3_go", { threadId: thread });
-    const page = await b.page();
+    const page = await b.shown();
     await until(() => page.url().includes(thread), "the conversation on screen");
     return page;
   };
@@ -56,7 +56,7 @@ part("t3-files", async ({ run, ui, step }) => {
   });
 
   await step("Undo files puts them back and keeps the conversation", async () => {
-    const page = await b.page();
+    const page = await b.shown();
     await button(page, "Undo files").click();
     await page.getByText("1 file is back as it was").waitFor();
     assert.equal(text("notes.md"), "one\ntwo\n");
@@ -67,7 +67,7 @@ part("t3-files", async ({ run, ui, step }) => {
   });
 
   await step("what the person changed since stays, or is left alone and named", async () => {
-    const page = await b.page();
+    const page = await b.shown();
     // Another line than the agent's: both stay right.
     writeFileSync(at("notes.md"), `ONE\ntwo\n${WROTE}`);
     await button(page, "Undo files").click();
@@ -83,7 +83,7 @@ part("t3-files", async ({ run, ui, step }) => {
   });
 
   await step("Keep takes the bar away, also after Build is loaded again", async () => {
-    const page = await b.page();
+    const page = await b.shown();
     await button(page, "Keep").click();
     await page.getByText("1 file changed").waitFor({ state: "detached" });
     await page.reload();

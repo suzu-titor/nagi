@@ -74,6 +74,19 @@ export function build(run) {
       page.setDefaultTimeout(20_000);
       return page;
     },
+    /** As `page`, once it is on screen. One that draws nothing says how it stands. */
+    async shown() {
+      const page = await self.page();
+      const drew = () => new Promise((done) => requestAnimationFrame(() => done(true)));
+      const soon = new Promise((done) => setTimeout(done, 40_000, false));
+      if (await Promise.race([page.evaluate(drew), soon])) return page;
+      const state = await page.evaluate(() => [document.visibilityState, innerWidth, innerHeight]);
+      const ui = await run.app.ui.evaluate(() => [
+        document.visibilityState,
+        document.querySelector(".t3-page")?.innerHTML.slice(0, 400),
+      ]);
+      throw new Error(`Build draws nothing: ${JSON.stringify({ state, ui })}`);
+    },
     threads: () => run.app.invoke("t3_threads"),
     /** The conversation with this id, once `ready` says it is as expected. */
     thread: (id, ready = () => true, ms = 60_000) =>

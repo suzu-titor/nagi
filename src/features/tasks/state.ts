@@ -99,6 +99,7 @@ export function followTasks(): () => void {
   };
   const stops = [
     on("tasks:changed", soon),
+    on("t3:threads", soon),
     // How a run went stands with its task.
     on("agent:event", (e) => {
       const told = ["state", "approval", "answered"].includes(e.kind);
