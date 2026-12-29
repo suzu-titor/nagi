@@ -785,6 +785,24 @@ pub fn projects_of(app: &AppHandle, workspaces: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The other way round.
+pub fn workspace_of(app: &AppHandle, project: &str) -> Option<String> {
+    let inner = recall(app);
+    let pair = inner.saved.pairs.iter().find(|p| p.project == project);
+    pair.map(|p| p.workspace.clone())
+}
+
+/// Where Build makes the copies that conversations work in, which its settings can change.
+pub fn copies(app: &AppHandle) -> PathBuf {
+    let home = data(app);
+    let chosen = fs::read(home.join("userdata/settings.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|all| Some(all["worktreesDirectory"].as_str()?.trim().to_owned()))
+        .filter(|folder| Path::new(folder).is_absolute());
+    chosen.map_or_else(|| home.join("worktrees"), PathBuf::from)
+}
+
 /// The project's id in Build, where it is afterwards. The server has to run.
 pub fn project_for(app: &AppHandle, workspace_id: &str) -> Result<String> {
     let ours = projects_here(app)?

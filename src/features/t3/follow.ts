@@ -19,9 +19,35 @@ async function show(threadId: string) {
   await openThread(threadId);
 }
 
+interface Options {
+  openTab: (url: string) => unknown;
+  /** Opens it in its project, or shows the tab that has it already, as it is now. */
+  openPage: (workspaceId: string, url: string) => unknown;
+  /** Loads the tabs with pages of this address again. */
+  refreshPages: (origin: string) => unknown;
+}
+
+/** Where the pages come from that were opened out of a conversation. */
+const opened = new Map<string, string>();
+
+async function showPageOf(asked: { threadId: string; path: string }, options: Options) {
+  const { workspaceId, url } = await call("t3_page", asked);
+  opened.set(asked.threadId, new URL(url).origin);
+  await options.openPage(workspaceId, url);
+}
+
 /** Call once, in the main window, which is the one with Build's page. */
-export function useBuild(options: { openTab: (url: string) => unknown }): void {
+export function useBuild(options: Options): void {
   followLook();
+  createEffect(
+    on(listThreads, (now, before) => {
+      const worked = new Set(before?.filter((one) => one.state === "working").map((one) => one.id));
+      for (const { id, state } of now) {
+        const origin = state !== "working" && worked.has(id) && opened.get(id);
+        if (origin) options.refreshPages(origin);
+      }
+    }),
+  );
   createEffect(
     on(listThreads, (now, before) => {
       const news = newsOf(before ?? [], now);
@@ -38,6 +64,10 @@ export function useBuild(options: { openTab: (url: string) => unknown }): void {
     attachT3(),
     listen("t3:mode", ({ mode }) => void goToLayout(mode)),
     listen("t3:link", ({ url }) => void options.openTab(url)),
+    listen(
+      "t3:page",
+      (asked) => void attempt("Couldn't open that page", () => showPageOf(asked, options)),
+    ),
     listen("t3:shortcut", ({ combo }) => void runCombo(combo)),
     listen("t3:projects", () => {
       void attempt("Couldn't load your projects", async () => {

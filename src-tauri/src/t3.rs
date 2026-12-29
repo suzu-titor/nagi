@@ -3,6 +3,7 @@
 //! has no capability and reaches nothing of Nagi. `src/features/t3` is the other half.
 mod ahead;
 mod native;
+mod page;
 mod server;
 mod sync;
 mod view;
@@ -305,6 +306,12 @@ pub fn t3_go(
     };
     view::go(&app, &to);
     Ok(())
+}
+
+/// Where a page that a conversation made can be seen, and in which project.
+#[tauri::command(async)]
+pub fn t3_page(app: AppHandle, thread_id: String, path: String) -> Result<page::Page> {
+    page::open(&app, &thread_id, &path)
 }
 
 #[tauri::command(async)]

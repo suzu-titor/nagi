@@ -98,6 +98,8 @@ export interface T3Commands {
   t3_threads: [undefined, T3Thread[]];
   /** Where the view goes: a conversation, a new one in a project, or where it was. */
   t3_go: [{ threadId?: string; workspaceId?: string; draft?: T3Draft }, null];
+  /** The address of a page that a conversation made. The core finds its folder itself. */
+  t3_page: [{ threadId: string; path: string }, { workspaceId: string; url: string }];
   t3_show: [{ bounds: Bounds; under: boolean }, boolean];
   t3_bounds: [{ bounds: Bounds }, null];
   t3_hide: [undefined, null];
@@ -119,6 +121,8 @@ export interface T3Events {
   "t3:mode": { mode: "browse" | "research" };
   /** A link out of Build, for a tab. */
   "t3:link": { url: string };
+  /** A page that a conversation made, for a tab. */
+  "t3:page": { threadId: string; path: string };
   /** A key of Nagi's that was pressed in the page. */
   "t3:shortcut": { combo: string };
 }

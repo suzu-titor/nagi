@@ -65,7 +65,10 @@ export function build(run) {
     },
     /** The page of Build, once it is there. */
     async page() {
-      if (!browser?.isConnected()) browser = await connect(join(run.data, "build-view"));
+      if (!browser?.isConnected()) {
+        browser = await connect(join(run.data, "build-view"));
+        run.app.keep(browser);
+      }
       const page = await until(
         () => browser.contexts()[0]?.pages()[0],
         "the page of Build",

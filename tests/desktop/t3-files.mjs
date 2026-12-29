@@ -36,6 +36,9 @@ part("t3-files", async ({ run, ui, step }) => {
   };
   const button = (page, name) => page.getByRole("button", { name, exact: true }).first();
 
+  const pagesAt = async (path) => (await run.app.pages()).filter((one) => one.url().endsWith(path));
+  const opened = (path) => until(async () => (await pagesAt(path))[0], `a tab with ${path}`);
+
   await step("a project without Git shows true numbers, and stays without Git", async () => {
     await b.start();
     await run.app.openSample();
@@ -92,6 +95,32 @@ part("t3-files", async ({ run, ui, step }) => {
     assert.equal(await button(page, "Keep").count(), 0);
   });
 
+  await step("Open page shows the page that was made, and what a later turn changed", async () => {
+    const herbs = await start("write garden/herbs.html");
+    const page = await show(herbs);
+    await button(page, "Open page").click();
+    const tab = await opened("/garden/herbs.html");
+    await tab.getByRole("heading", { name: "Herbs" }).waitFor();
+    assert.equal(await tab.getByRole("checkbox").count(), 3);
+    await tab.getByLabel("Mint").check();
+    await tab.getByText("1 of 3 watered").waitFor();
+    await run.shot("the page in a tab");
+    await run.app.invoke("t3_add", {
+      ...{ threadId: herbs, message: "write garden/herbs.html", attachments: [] },
+    });
+    // The tab that is open shows it by itself.
+    await until(async () => (await tab.getByRole("checkbox").count()) === 4, "the fourth herb");
+    await b.thread(herbs, (one) => one.state === "done");
+    await ui.layout("Build").click();
+    await button(await b.shown(), "Open page").click();
+    await until(async () => (await tab.getByText("0 of 4 watered").count()) === 1, "the same tab");
+    assert.equal((await pagesAt("/garden/herbs.html")).length, 1);
+    // Neither a way out of the project nor another conversation's folder is an address.
+    for (const path of ["../secret.html", "C:/Windows/win.ini", "https://example.com/"]) {
+      await assert.rejects(run.app.invoke("t3_page", { threadId: herbs, path }), /this project/);
+    }
+  });
+
   await step("a copy of a project is added to it, or not", async () => {
     project = (await run.app.invoke("workspace_list")).find((one) => one.path && one.path !== path);
     path = project.path;
@@ -100,6 +129,13 @@ part("t3-files", async ({ run, ui, step }) => {
     const page = await show(added);
     await page.getByText("1 file changed in a copy of the project").waitFor();
     await run.shot("in a copy");
+    // Its page comes from the copy, which the project does not have yet.
+    const paged = await start("write in-a-copy.html", { place: "worktree" });
+    await button(await show(paged), "Open page").click();
+    await (await opened("/in-a-copy.html")).getByRole("heading", { name: "Herbs" }).waitFor();
+    assert.equal(existsSync(at("in-a-copy.html")), false);
+    await ui.layout("Build").click();
+    await show(added);
     await button(page, "Add to project").click();
     await page.getByText("1 file added to the project").waitFor();
     assert.equal(text("copied.md"), WROTE);

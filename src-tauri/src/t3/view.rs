@@ -1,6 +1,6 @@
 //! The page of Build, in a webview with a profile of its own. It may show the server's own
 //! address and nothing else; whatever else it links to opens as a tab of Nagi.
-use super::{native, server, server::Live, Look, Server};
+use super::{native, page as pages, server, server::Live, Look, Server};
 use crate::{
     browser::{self, web_url, Bounds},
     error::{AppError, Result},
@@ -59,7 +59,8 @@ fn inside(url: &Url, origin: &str) -> bool {
     url.as_str() == "about:blank" || url.origin().ascii_serialization() == origin
 }
 
-/// The one thing the page can ask of Nagi, as an address of its own that nothing answers.
+/// What the page can ask of Nagi, as addresses of its own that nothing answers: another mode, and
+/// a page that a conversation made (`page.rs`).
 fn mode_in(url: &Url) -> Option<&'static str> {
     match url.path() {
         "/nagi/mode/browse" => Some("browse"),
@@ -76,6 +77,12 @@ fn window_wanted(app: &AppHandle, url: &Url) {
     }
     if let Some(mode) = mode_in(url) {
         let _ = app.emit_to(UI_WEBVIEW, "t3:mode", json!({ "mode": mode }));
+    } else if let Some((thread, path)) = pages::asked(url) {
+        let _ = app.emit_to(
+            UI_WEBVIEW,
+            "t3:page",
+            json!({ "threadId": thread, "path": path }),
+        );
     } else if let Some(w) = page(app) {
         let at = json!(&url[url::Position::BeforePath..]);
         let _ = w.eval(format!("window.__nagi?.at({at})"));
