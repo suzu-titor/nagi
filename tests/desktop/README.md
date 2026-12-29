@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,modes-places,modes-projects,modes-work}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,ending,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,modes-places,modes-projects,modes-work}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -33,6 +33,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `delegation.mjs`     | Simultaneous permission questions, cancelled helpers, one helper at a time, approving every change to a file           | yes               |
 | `review.mjs`         | Stale and overlapping changes, the project left alone                                                                  | yes               |
 | `restart.mjs`        | A CLI that reports tools, noise, crashes, sign-out, a killed app, settled and archived conversations                   | yes               |
+| `ending.mjs`         | Closing in the middle of an answer, a crash of the interface and a killed app leave no process of Nagi's behind        | yes               |
 | `upgrade.mjs`        | An old database keeps notes and runs, and files nothing by itself (`NAGI_OLD_DB`, or `.local/fixtures/cycle1.db`)      | no runs           |
 | `keyboard.mjs`       | Keyboard-only use and accessible names at two widths                                                                   | yes               |
 | `failures.mjs`       | Offline, a password prompt, refused addresses, no assistant, damaged data                                              | no runs           |
