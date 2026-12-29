@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { until } from "./app.mjs";
+import { CHROMIUM } from "./engine.mjs";
 import { part } from "./part.mjs";
 import { noProblems } from "./ui.mjs";
 import { named, windowsOf } from "./windowing.mjs";
@@ -55,18 +56,26 @@ part("windows", async ({ run, docs, ui, step }) => {
       await ui.address().fill(url);
       await ui.address().press("Enter");
       await until(() => asked === 1, "the page to be asked for");
+      const before = (await app().windowNames()).filter(Boolean).length;
       await pull(main(), main().locator("[data-tab]").last(), { x: 700, y: 300 });
       // Not after its page: that has not even begun to come.
-      const opened = await until(
-        async () => (await app().others()).find((w) => w !== page),
-        "its window",
-      );
-      await opened.getByText("Opening page…").waitFor();
+      let opened;
+      if (CHROMIUM) {
+        // Nobody can connect to a Chromium in which a page waits for its first word.
+        const many = async () => (await app().windowNames()).filter(Boolean).length;
+        await until(async () => (await many()) > before, "its window");
+      } else {
+        opened = await until(
+          async () => (await app().others()).find((w) => w !== page),
+          "its window",
+        );
+        await opened.getByText("Opening page…").waitFor();
+      }
       assert.deepEqual(await titles(main()), [first]);
       answer();
       const web = await app().page((p) => p.url() === url, "the page");
       await until(() => web.evaluate(() => document.body.textContent === "There"), "its words");
-      await opened.getByText("Opening page…").waitFor({ state: "detached" });
+      await opened?.getByText("Opening page…").waitFor({ state: "detached" });
       assert.equal(asked, 1);
       await app().closeWindow(named("Slow"));
       await windows(second);
