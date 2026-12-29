@@ -208,7 +208,7 @@ pub fn run() {
         }));
     }
     builder
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(FileDialogs(tauri_plugin_dialog::init()))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(browser::Browser::default())
         .manage(windowing::Windowing::default())
@@ -690,6 +690,28 @@ pub fn run() {
                 shut(app);
             }
         });
+}
+
+// Keep the picker commands without injecting the plugin's async confirm and alert
+// into every document. Sites need WebView2's synchronous decisions, including in frames.
+struct FileDialogs(tauri::plugin::TauriPlugin<tauri::Wry>);
+
+impl tauri::plugin::Plugin<tauri::Wry> for FileDialogs {
+    fn name(&self) -> &'static str {
+        self.0.name()
+    }
+
+    fn initialize(
+        &mut self,
+        app: &tauri::AppHandle,
+        config: serde_json::Value,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.0.initialize(app, config)
+    }
+
+    fn extend_api(&mut self, invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
+        self.0.extend_api(invoke)
+    }
 }
 
 #[cfg(test)]
