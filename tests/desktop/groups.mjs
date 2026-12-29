@@ -168,7 +168,7 @@ part("groups", async ({ run, docs, ui, step }) => {
       };
       await drag(row("Radio"), row(titles[1]));
       await shows(["# Harbour", `- ${titles[0]}`, "- Radio", `- ${titles[1]}`]);
-      await drag(row("Radio"), row(titles[1]), 40);
+      await drag(row("Radio"), row(titles[1]), 26);
       await shows(["# Harbour", `- ${titles[0]}`, `- ${titles[1]}`, "Radio"]);
     });
 

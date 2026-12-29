@@ -129,7 +129,7 @@ part("modes", async ({ run, docs, ui, step }) => {
     await until(async () => (await ui.box().inputValue()) === "Not sent yet", "the draft");
     assert.equal(run.agent("run").length, started, "nothing runs by itself");
     await goes("Build");
-    await ui.railShow("This mode");
+    await ui.railShow("This place");
   });
 
   await step("the name in the Ask panel leads to the others", async () => {

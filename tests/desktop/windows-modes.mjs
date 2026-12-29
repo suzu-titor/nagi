@@ -82,23 +82,15 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
 
   await step("another project in one is another project in both", async () => {
     const page = await other();
-    const change = async (from, to) => {
-      await main()
-        .getByRole("button", { name: new RegExp(`^${from}`) })
-        .first()
-        .click();
-      await main()
-        .getByRole("menuitem", { name: new RegExp(`^${to}`) })
-        .or(main().getByRole("menuitemradio", { name: new RegExp(`^${to}`) }))
-        .first()
-        .click();
+    const change = async (to) => {
+      await main().locator(`[data-place-name="${to}"]`).click();
       const there = async () =>
         (await page.locator(".bw-head").textContent()).includes(to) &&
         (await titles(main())).length === (to === project.name ? 1 : 0);
       await until(there, `${to} in both windows`);
     };
-    await change(project.name, "Pier gauge");
-    await change("Pier gauge", project.name);
+    await change("Pier gauge");
+    await change(project.name);
   });
 
   await step(

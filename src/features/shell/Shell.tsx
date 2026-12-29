@@ -95,7 +95,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       };
       const shown = ".sh-layout:not([hidden])";
       if (now.sidebar !== before.sidebar) come(`${shown} .sb`, now.sidebar);
-      else if (now.tabs !== before.tabs) appear(root.querySelectorAll(`${shown} .sb-section`));
+      else if (now.tabs !== before.tabs)
+        appear(root.querySelectorAll(`${shown} :is(.sb-section, .sb-places)`));
       if (now.tabs === "top" && before.tabs !== "top") appear(root.querySelectorAll(".sh-strip"));
       if (now.apps !== before.apps) come(":scope .sh-frame > [data-side]", now.apps);
       if (now.ask !== before.ask) come(`${shown} [data-panel="agent"]`, now.ask);

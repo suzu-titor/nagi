@@ -27,7 +27,7 @@ const [icons, setIcons] = createStore<Record<string, string>>({});
 export const iconIn = (tab: Tab) => icons[tab.id] ?? iconOf(tab.url);
 
 /** The projects of the mode on screen, and its home. */
-const near = (): string[] => {
+const others = (): string[] => {
   const space = spaceHere();
   if (!space) return [];
   return [...projectsOf(space).map((p) => p.id), ...(space.homeId ? [space.homeId] : [])];
@@ -35,7 +35,7 @@ const near = (): string[] => {
 
 export async function refreshPlaces(): Promise<void> {
   const here = workspace()?.id;
-  const workspaceIds = near().filter((id) => id !== here);
+  const workspaceIds = others().filter((id) => id !== here);
   if (!workspaceIds.length) return;
   for (const place of (await call("tab_places", { workspaceIds })) ?? []) {
     setPlaces(place.workspaceId, reconcile(place));
@@ -50,7 +50,7 @@ export function usePlaces(): void {
     if (space && space.homeId === null) void homeOf(space).catch(() => {});
   });
   createEffect(
-    on([() => near().join(" "), () => workspace()?.id], () => {
+    on([() => others().join(" "), () => workspace()?.id], () => {
       void refreshPlaces().catch(() => {});
     }),
   );
@@ -72,12 +72,18 @@ export type Held = "tab" | "project";
 /** The place under the pointer that would take what is held. */
 export const [target, setTarget] = createSignal<string | null>(null);
 
+/** So far past the edge of its own project a tab still belongs to it, as when it leaves a group. */
+const MARGIN = 14;
+const near = (y: number, box: DOMRect) => y > box.top - MARGIN && y < box.bottom + MARGIN;
+
 /** The place under the pointer other than `from`, if what is held can go there. */
 export function under(e: { clientX: number; clientY: number }, held: Held, from: string) {
   const name = held === "tab" ? "place" : "mode";
   const at = document.elementFromPoint?.(e.clientX, e.clientY)?.closest?.(`[data-${name}]`);
   const id = (at as HTMLElement | null | undefined)?.dataset[name] ?? null;
-  return id === from ? null : id;
+  if (id === null || id === from) return null;
+  const own = held === "tab" && document.querySelector(`[data-place="${CSS.escape(from)}"]`);
+  return own && near(e.clientY, own.getBoundingClientRect()) ? null : id;
 }
 
 const nameOf = (id: string): string => {
