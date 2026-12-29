@@ -80,7 +80,10 @@ async function openProject(mode: "empty" | "one" | "many") {
       icon: "book",
       tint: "lamp",
       homeId: null,
-      projectIds: [harbour.id],
+      lastId: null,
+      archivedAt: null,
+      removedAt: null,
+      projects: [{ id: harbour.id, icon: "folder", tint: "slate", folded: true, archivedAt: null }],
     },
     {
       id: "work",
@@ -88,7 +91,10 @@ async function openProject(mode: "empty" | "one" | "many") {
       icon: "briefcase",
       tint: "dusk",
       homeId: null,
-      projectIds: [lantern.id],
+      lastId: null,
+      archivedAt: null,
+      removedAt: null,
+      projects: [{ id: lantern.id, icon: "folder", tint: "slate", folded: true, archivedAt: null }],
     },
   ];
   store.handlers = {

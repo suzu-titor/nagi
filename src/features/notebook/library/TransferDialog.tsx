@@ -32,10 +32,19 @@ export function TransferDialog(props: {
   const groups = createMemo<Group[]>(() => {
     const data = targets();
     if (!data) return [];
-    const { allWorkspaces, spaces } = data;
+    const { allWorkspaces } = data;
+    const spaces = data.spaces.filter((s) => s.archivedAt === null && s.removedAt === null);
+    // What was put away is not offered.
+    const away = new Set([
+      ...data.spaces.filter((s) => !spaces.includes(s)).map((s) => s.homeId),
+      ...data.spaces.flatMap((s) =>
+        s.projects.filter((p) => p.archivedAt !== null || s.archivedAt !== null).map((p) => p.id),
+      ),
+    ]);
     const needle = query().trim().toLowerCase();
     const candidates = allWorkspaces.filter((w) => {
       if (mode() === "move" && w.id === props.book.workspaceId) return false;
+      if (away.has(w.id)) return false;
       if (!needle) return true;
       return w.name.toLowerCase().includes(needle);
     });
@@ -45,7 +54,7 @@ export function TransferDialog(props: {
     const placed = new Set<string>();
     const out: Group[] = [];
     for (const space of spaces) {
-      const ids = new Set([...(space.projectIds ?? []), ...(space.homeId ? [space.homeId] : [])]);
+      const ids = new Set([...space.projects.map((p) => p.id), space.homeId]);
       const list = candidates.filter((w) => ids.has(w.id));
       for (const w of list) placed.add(w.id);
       if (list.length > 0) out.push({ space: space.name, projects: list });

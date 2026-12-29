@@ -22,8 +22,7 @@ import {
  */
 export function goToLayout(layout: Layout): boolean {
   if (elsewhere(layout)) return false;
-  // Research and Build are work, so going there ends You Time.
-  setSession(layout === "browse" ? { layout } : { layout, youTime: null });
+  setSession("layout", layout);
   setNarrowPane("document");
   saveSession();
   return true;

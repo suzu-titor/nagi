@@ -598,7 +598,7 @@ export function ProjectSettingsDialog(props: { project: Workspace | null; onClos
                   <p class="rl-form-note">
                     {proj().trusted
                       ? "Builds, Git, terminal, and preview are allowed in this folder."
-                      : "This folder is not trusted yet. Only Ask mode can be used."}
+                      : "This folder is not trusted yet. Nagi can answer questions here, and build once you trust it."}
                   </p>
                 </div>
                 <Button kind="quiet" onClick={() => void setTrusted(proj(), !proj().trusted)}>

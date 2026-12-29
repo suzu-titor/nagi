@@ -74,6 +74,117 @@ fn tabs_of(store: &Store, workspace_id: &str) -> Result<Vec<Tab>> {
     let rows = q.query_map([workspace_id], read)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
+/// What a project has open, for a list that shows it while another one is on screen.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    workspace_id: String,
+    tabs: Vec<Tab>,
+    groups: Vec<TabGroup>,
+}
+#[tauri::command(async)]
+pub fn tab_places(
+    app: AppHandle,
+    window: Window,
+    store: State<'_, Store>,
+    workspace_ids: Vec<String>,
+) -> Result<Vec<Place>> {
+    let place = |workspace_id: String| {
+        let mut tabs = tabs_of(&store, &workspace_id)?;
+        tabs.retain(|t| window_of(&app, &t.id) == window.label());
+        Ok(Place {
+            groups: groups(&store, &workspace_id)?,
+            workspace_id,
+            tabs,
+        })
+    };
+    workspace_ids.into_iter().map(place).collect()
+}
+/// Moves tabs to the end of another project, or to the ones without a project. Their pages stay
+/// as they are, out of sight unless a window shows that project.
+#[tauri::command(async)]
+pub fn tab_move(
+    app: AppHandle,
+    store: State<'_, Store>,
+    ids: Vec<String>,
+    workspace_id: String,
+) -> Result<()> {
+    let b = app.state::<Browser>();
+    let gate = b.gate();
+    move_to_place(&mut store.conn(), &ids, &workspace_id)?;
+    settle_moved(&app, &gate, &ids, &workspace_id)
+}
+/// Moves a group with its tabs, closed ones as well, which open there again.
+#[tauri::command(async)]
+pub fn tab_group_move(
+    app: AppHandle,
+    store: State<'_, Store>,
+    id: String,
+    workspace_id: String,
+) -> Result<()> {
+    let b = app.state::<Browser>();
+    let gate = b.gate();
+    let ids = move_group(&mut store.conn(), &id, &workspace_id)?;
+    settle_moved(&app, &gate, &ids, &workspace_id)
+}
+/// The pages of moved tabs belong to the project they are in now.
+fn settle_moved(app: &AppHandle, gate: &Projects, ids: &[String], place: &str) -> Result<()> {
+    for id in ids {
+        if let Some(page) = app.state::<Browser>().pages().get_mut(id) {
+            page.workspace_id = place.to_owned();
+        }
+        if gate.of(&window_of(app, id)) != Some(place) {
+            hide(app, id)?;
+        }
+    }
+    Ok(())
+}
+const AT_THE_END: &str =
+    "(SELECT coalesce(max(position)+1,0) FROM tabs WHERE workspace_id=?1 AND closed_at IS NULL)";
+fn known_place(c: &rusqlite::Connection, workspace_id: &str) -> Result<()> {
+    c.query_row(
+        "SELECT 1 FROM workspaces WHERE id=?",
+        [workspace_id],
+        |_| Ok(()),
+    )
+    .optional()?
+    .ok_or_else(|| AppError::NotFound("That project no longer exists.".into()))
+}
+fn move_to_place(c: &mut rusqlite::Connection, ids: &[String], workspace_id: &str) -> Result<()> {
+    let tx = c.transaction()?;
+    known_place(&tx, workspace_id)?;
+    for id in ids {
+        let moved = tx.execute(
+            &format!("UPDATE tabs SET position={AT_THE_END},workspace_id=?1,group_id=NULL,pinned=0 WHERE id=?2 AND closed_at IS NULL AND preview=0"),
+            params![workspace_id, id],
+        )?;
+        if moved == 0 {
+            return Err(missing());
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+fn move_group(c: &mut rusqlite::Connection, id: &str, workspace_id: &str) -> Result<Vec<String>> {
+    let tx = c.transaction()?;
+    known_place(&tx, workspace_id)?;
+    let ids: Vec<String> = tx
+        .prepare("SELECT id FROM tabs WHERE group_id=? ORDER BY position,rowid")?
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    tx.execute(
+        "UPDATE tab_groups SET workspace_id=? WHERE id=?",
+        params![workspace_id, id],
+    )?;
+    for tab in &ids {
+        tx.execute(
+            &format!("UPDATE tabs SET position={AT_THE_END},workspace_id=?1 WHERE id=?2"),
+            params![workspace_id, tab],
+        )?;
+    }
+    tx.commit()?;
+    Ok(ids)
+}
 #[tauri::command(async)]
 pub fn tab_create(
     app: AppHandle,
@@ -436,6 +547,32 @@ mod tests {
         for bad in [["a", "a"], ["a", "nowhere"]] {
             assert!(reorder(&store, "w", &bad.map(String::from), None).is_err());
         }
+    }
+
+    #[test]
+    fn tabs_and_groups_move_to_another_project() {
+        let store = some_tabs();
+        let at = |id: &str| -> (String, Option<String>, i64) {
+            let sql = "SELECT workspace_id,group_id,position FROM tabs WHERE id=?";
+            let read = |r: &Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+            store.conn().query_row(sql, [id], read).unwrap()
+        };
+        let v = "v".to_owned();
+        store
+            .conn()
+            .execute_batch("UPDATE tabs SET group_id='g' WHERE id IN ('a','b'); UPDATE tabs SET closed_at=1 WHERE id='b'")
+            .unwrap();
+        move_to_place(&mut store.conn(), &["p".into(), "c".into()], "v").unwrap();
+        assert_eq!(at("p"), (v.clone(), None, 0));
+        assert_eq!(at("c"), (v.clone(), None, 1));
+        assert_eq!(move_group(&mut store.conn(), "g", "v").unwrap(), ["a", "b"]);
+        assert_eq!(at("a"), (v.clone(), Some("g".into()), 2));
+        assert_eq!(at("b").0, v, "a closed one opens there again");
+        assert_eq!(groups(&store, "v").unwrap().len(), 1);
+        // Nowhere, or one that is not there: everything stays.
+        assert!(move_to_place(&mut store.conn(), &["a".into()], "none").is_err());
+        assert!(move_to_place(&mut store.conn(), &["a".into(), "none".into()], "w").is_err());
+        assert_eq!(at("a").0, v);
     }
 
     #[test]

@@ -187,7 +187,7 @@ export const FILTERS: { heading: string; options: { value: TalkFilter; label: st
   {
     heading: "From",
     options: [
-      { value: "mode", label: "This mode" },
+      { value: "mode", label: "This place" },
       { value: "all", label: "All" },
       { value: "browse", label: "Browse" },
       { value: "research", label: "Research" },

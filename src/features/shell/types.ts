@@ -1,4 +1,5 @@
 import type { Component } from "solid-js";
+import type { Arrival } from "../../lib/app-state";
 import type { Workspace } from "../../lib/contracts";
 import type { ConversationProps } from "../conversation";
 
@@ -54,7 +55,8 @@ export interface ShellActions {
   toggleBookmark: (tabId: string) => Work;
   /** Keeps the page's selected passage in the notebook. */
   keepSelection: (tabId: string) => Work;
-  openWorkspace: (target: Workspace) => Work;
+  /** `at` is where in it to arrive. Without it everything is as it was left there. */
+  openWorkspace: (target: Workspace, at?: Arrival) => Work;
   closeWorkspace: () => Work;
   setTabPinned: (id: string, pinned: boolean) => Work;
 }

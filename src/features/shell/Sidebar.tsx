@@ -1,17 +1,19 @@
 import { type Component, createEffect, createSignal, type JSX, on, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { session } from "../../lib/app-state";
+import { session, workspace } from "../../lib/app-state";
 import type { Shortcut } from "../../lib/contracts";
-import { Button, Icon, IconButton, play } from "../../ui";
+import { Icon, IconButton, play } from "../../ui";
 import { newTabMenu } from "../incognito/open";
 import { Player } from "../player";
+import { isInternet } from "../spaces";
 import { ModeSwitch } from "../windows/ModeSwitch";
+import { ModeStrip } from "./ModeStrip";
 import { PinnedTiles } from "./PinnedTiles";
 import { ProjectHead } from "./ProjectHead";
+import { Projects } from "./Projects";
 import { keysOf } from "./shortcuts";
 import { TabList } from "./TabList";
 import type { ShellActions } from "./types";
-import { cameFrom, inYouTime, leaveYouTime } from "./you-time";
 
 function Section(props: {
   title: string;
@@ -62,7 +64,6 @@ export function Sidebar(props: {
   onNewTab: () => void;
   onOpenSite: (site: Shortcut) => void;
   onTrust: () => void;
-  onOpenProject: () => void;
   /** Research's own list, above the tabs or in their place. */
   research?: Component;
 }) {
@@ -79,50 +80,57 @@ export function Sidebar(props: {
       data-region="rail"
       style={props.width === null ? undefined : { width: `${props.width}px` }}
     >
-      <ProjectHead
-        actions={props.actions}
-        onTrust={props.onTrust}
-        onOpenProject={props.onOpenProject}
-      />
+      <ModeStrip actions={props.actions} />
+      <Show when={props.research && !isInternet(workspace())}>
+        <ProjectHead actions={props.actions} onTrust={props.onTrust} />
+      </Show>
 
       <Show when={!readingList()}>
         <PinnedTiles onOpen={props.onOpenSite} />
       </Show>
 
-      <Show when={props.research}>{(list) => <Dynamic component={list()} />}</Show>
-      <div class="sb-scroll" hidden={readingList()}>
-        <Show when={!props.tabsAbove}>
-          <Section
-            title="Tabs"
-            folded={folded()}
-            grow
-            action={
-              <IconButton
-                icon="plus"
-                label="New tab"
-                onContextMenu={(e) => newTabMenu(e, props.onNewTab)}
-                keys={keysOf("newTab")}
-                onClick={() => props.onNewTab()}
-              />
-            }
-          >
-            <TabList onSelect={props.onSelectTab} actions={props.actions} />
-          </Section>
-        </Show>
-      </div>
+      <Show
+        when={props.research}
+        fallback={
+          <Projects
+            tabsAbove={props.tabsAbove}
+            actions={props.actions}
+            onSelectTab={props.onSelectTab}
+            onNewTab={props.onNewTab}
+            onTrust={props.onTrust}
+          />
+        }
+      >
+        {(list) => (
+          <>
+            <Dynamic component={list()} />
+            <div class="sb-scroll" hidden={readingList()}>
+              <Show when={!props.tabsAbove}>
+                <Section
+                  title="Tabs"
+                  folded={folded()}
+                  grow
+                  action={
+                    <IconButton
+                      icon="plus"
+                      label="New tab"
+                      onContextMenu={(e) => newTabMenu(e, props.onNewTab)}
+                      keys={keysOf("newTab")}
+                      onClick={() => props.onNewTab()}
+                    />
+                  }
+                >
+                  <TabList onSelect={props.onSelectTab} actions={props.actions} />
+                </Section>
+              </Show>
+            </div>
+          </>
+        )}
+      </Show>
 
       <Player actions={props.actions} onSelectTab={props.onSelectTab} />
       <div class="sb-foot">
-        <Show
-          when={!inYouTime()}
-          fallback={
-            <Button kind="quiet" icon="back" onClick={() => void leaveYouTime(props.actions)}>
-              {cameFrom() ? `Back to ${cameFrom()?.name}` : "Leave You Time"}
-            </Button>
-          }
-        >
-          <ModeSwitch />
-        </Show>
+        <ModeSwitch />
       </div>
     </nav>
   );

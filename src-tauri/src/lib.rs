@@ -247,13 +247,24 @@ pub fn run() {
             spaces::space_list,
             spaces::space_open,
             spaces::space_save,
+            spaces::space_order,
             spaces::space_put,
+            spaces::space_archive,
             spaces::space_remove,
+            spaces::space_restore,
+            spaces::space_erase,
+            spaces::space_project_save,
+            spaces::space_project_fold,
+            spaces::space_project_order,
+            spaces::space_project_archive,
             workspace::session_load,
             workspace::session_save,
             workspace::settings_load,
             workspace::settings_save,
             browser::tab_list,
+            browser::tab_places,
+            browser::tab_move,
+            browser::tab_group_move,
             browser::tab_create,
             browser::tab_close,
             browser::tab_reopen,
@@ -664,6 +675,7 @@ pub fn run() {
             passwords::follow(app.handle(), keeper);
 
             browser::start(app.handle().clone());
+            spaces::sweep(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
                 .title("nagi")
                 .inner_size(1280.0, 800.0)

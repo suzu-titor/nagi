@@ -943,7 +943,7 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
           </For>
           <Show when={filter() !== "mode"}>
             <button type="button" class="rl-active-pill" onClick={() => chooseFilter("mode")}>
-              <span>{filter() === "all" ? "All modes" : filterName(filter())}</span>
+              <span>{filter() === "all" ? "All conversations" : filterName(filter())}</span>
               <Icon name="close" size={11} />
             </button>
           </Show>

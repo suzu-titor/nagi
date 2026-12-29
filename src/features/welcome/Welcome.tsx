@@ -203,7 +203,7 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "
             <Match when={step() === "modes"}>
               {page({
                 title: "Your modes",
-                text: "A mode keeps its own projects, tabs, notebooks and conversations separate, so Study, Work and everyday browsing stay tidy.",
+                text: "A mode keeps its own projects, tabs, notebooks and conversations separate, so Study, Work and everyday browsing stay tidy. You stay signed in to the same sites in every mode.",
               })}
             </Match>
             <Match when={step() === "done"}>

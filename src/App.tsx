@@ -46,7 +46,6 @@ import {
   bookmarks,
   CaptionButtons,
   type ConversationPaneProps,
-  endYouTime,
   Greeting,
   missedPassage,
   type NotebookPaneProps,
@@ -62,9 +61,11 @@ import {
   useRequests,
   useWindowFrame,
 } from "./features/shell";
+import { keepPlace } from "./features/shell/places";
 import { attachSiteIcons } from "./features/shell/site-icons";
+import { leaving } from "./features/shell/way-back";
 import { prepareSky } from "./features/sky";
-import { isInternet, loadSpaces, SpaceDialogs } from "./features/spaces";
+import { loadSpaces, SpaceDialogs } from "./features/spaces";
 import { unkeptNotes } from "./features/sticky";
 import { askWhetherHere } from "./features/t3";
 import { useBuild } from "./features/t3/follow";
@@ -155,15 +156,16 @@ const actions: ShellActions = {
     setTabs((t) => t.id === id, pinned ? { pinned, groupId: null } : { pinned });
   },
   keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
-  openWorkspace: async (target) => {
-    // Going to a project any other way ends You Time as well.
-    if (!isInternet(target)) endYouTime();
+  openWorkspace: async (target, at) => {
     await Promise.all([flushAll(), endPreview()]);
-    await openWorkspace(target);
+    keepPlace();
+    leaving(target);
+    await openWorkspace(target, { at });
     await freshStart(actions);
+    // Modes come back with what was open in them last, which is this now.
+    void loadSpaces().catch(() => {});
   },
   closeWorkspace: async () => {
-    endYouTime();
     await comeHome();
     await Promise.all([flushAll(), endPreview()]);
     await closeWorkspace();
@@ -352,7 +354,7 @@ export default function App(props: {
         </Show>
         <SettingsLayers actions={actions} />
         <News />
-        <SpaceDialogs onLeave={async () => void (await actions.closeWorkspace())} />
+        <SpaceDialogs actions={actions} />
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
           <ResearchDialogs />

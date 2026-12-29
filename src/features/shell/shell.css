@@ -52,10 +52,10 @@
   --more: 34px;
 }
 /* So does the one that says who is at work. */
-.sh-toolbar:has(.yt-button) {
+.sh-toolbar:has(.aw-button) {
   --more: 106px;
 }
-.sh-toolbar:has(.yt-button):has(.dl-button) {
+.sh-toolbar:has(.aw-button):has(.dl-button) {
   --more: 140px;
 }
 .sh-toolbar:has(.pw-button) {
@@ -76,7 +76,7 @@
 }
 /* Equal sides would push the buttons under the window's own while that button is there. */
 @media (max-width: 1180px) {
-  .sh .sh-toolbar:has(.yt-button) {
+  .sh .sh-toolbar:has(.aw-button) {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
 }
@@ -924,10 +924,10 @@ button.sb-project:hover {
   font-size: var(--text-s);
   font-variant-numeric: tabular-nums;
 }
-.sb-section .sb-row[data-color] {
+:is(.sb-section, .sb-places) .sb-row[data-color] {
   margin-left: 24px;
 }
-.sb-section .sb-row[data-color]::before {
+:is(.sb-section, .sb-places) .sb-row[data-color]::before {
   position: absolute;
   inset: 0 auto 0 -9px;
   width: 2px;
@@ -935,7 +935,7 @@ button.sb-project:hover {
   content: "";
 }
 /* The thread ends with the last of them. */
-.sb-section .sb-row[data-color]:not(:has(+ .sb-row[data-color]))::before {
+:is(.sb-section, .sb-places) .sb-row[data-color]:not(:has(+ .sb-row[data-color]))::before {
   bottom: 7px;
   border-radius: 0 0 1px 1px;
 }

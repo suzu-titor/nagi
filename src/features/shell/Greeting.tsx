@@ -5,7 +5,16 @@ import type { Bookmark, Note, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu, showToast } from "../../ui";
 import { Offer, Sky, Sprig, underSky, useSky, wearSky } from "../sky";
-import { homeOf, isInternet, moveItem, SpaceMark, SpaceTiles, spaceOf } from "../spaces";
+import {
+  isInternet,
+  lastIn,
+  lookOf,
+  moveItem,
+  SpaceMark,
+  SpaceTiles,
+  setEditing,
+  spaceOf,
+} from "../spaces";
 import { UserMark } from "../users/Users";
 import { Wordmark } from "./Brand";
 import { FullscreenNotice } from "./CaptionButtons";
@@ -37,7 +46,8 @@ export function Greeting(props: {
     [...workspaces()].sort((a, b) => b.lastOpenedAt - a.lastOpenedAt),
   );
   const last = () => recent()[0];
-  const projects = () => recent().filter((w) => w.path !== null);
+  const projects = () =>
+    recent().filter((w) => w.path !== null && lookOf(w.id).archivedAt === null);
   const shown = () => (all() ? projects() : projects().slice(0, PROJECTS));
 
   createEffect(() => {
@@ -105,7 +115,7 @@ export function Greeting(props: {
     });
 
   const goInto = (space: Space) =>
-    enter(() => attempt(`Couldn't open ${space.name}`, () => homeOf(space)));
+    enter(() => attempt(`Couldn't open ${space.name}`, () => lastIn(space)));
 
   const forget = async (target: Workspace) => {
     const done = await attempt(`Couldn't remove ${target.name}`, async () => {
@@ -124,6 +134,7 @@ export function Greeting(props: {
   const projectMenu = (at: MouseEvent, target: Workspace) =>
     openMenu(at, target.name, [
       { label: "Open", icon: "folder", onSelect: () => void enter(() => target) },
+      { label: "Name and look…", icon: "edit", onSelect: () => setEditing({ project: target }) },
       moveItem(target),
       ...(target.trusted
         ? [
@@ -190,7 +201,7 @@ export function Greeting(props: {
             fallback={
               <>
                 <p>
-                  Choose a space to begin. Each keeps its own tabs, notes and conversations, ready
+                  Choose a mode to begin. Each keeps its own tabs, notes and conversations, ready
                   for when you come back.
                 </p>
                 <div class="gr-buttons">
@@ -247,11 +258,7 @@ export function Greeting(props: {
           </Show>
           <Offer />
         </div>
-        <SpaceTiles
-          busy={busy()}
-          onOpen={(space) => void goInto(space)}
-          onProject={(project) => void enter(() => project)}
-        />
+        <SpaceTiles busy={busy()} onOpen={(space) => void goInto(space)} actions={props.actions} />
         <Show when={!first()}>
           <div
             class="gr-lists"

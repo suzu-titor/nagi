@@ -34,6 +34,8 @@ export type ShortcutId =
   | "dictate"
   | "split"
   | "rail"
+  | `mode${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
+  | "modeBefore"
   | "nextRegion"
   | "previousRegion"
   | "settings"
@@ -65,7 +67,8 @@ export type ShortcutId =
   | "buildPrevThread"
   | `buildThread${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
-export type ShortcutGroup = "Pages" | "Tabs" | "Window" | "Go to a tab" | "Apps" | "Build";
+export type ShortcutGroup =
+  "Pages" | "Tabs" | "Window" | "Go to a tab" | "Modes" | "Apps" | "Build";
 export type ShortcutScope = "global" | "build";
 
 export interface KeyAction {
@@ -123,6 +126,10 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) =>
     action(`tab${n}`, n === 9 ? "Last tab" : `Tab ${n}`, "Go to a tab", `ctrl+${n}`),
   ),
+  ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) =>
+    action(`mode${n}`, `Mode ${n} in the sidebar`, "Modes", `ctrl+shift+${n}`),
+  ),
+  action("modeBefore", "Go back to where you were", "Modes", "ctrl+shift+`"),
   action("appRail", "Show or hide the app rail", "Apps", "ctrl+alt+0"),
   ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) =>
     action(`app${n}`, `App ${n} on the rail`, "Apps", `ctrl+alt+${n}`),
@@ -181,26 +188,30 @@ export const PAGE_KEYS: Readonly<Record<string, PageTool>> = {
 };
 export type PageTool = "print" | "save" | "inspect";
 
+type Numbered = `${"tab" | "app" | "mode" | "buildThread"}${number}`;
+
 /**
  * `fromPage` is true when a web page had the keyboard, and `tabId` names it if it was a tab's.
  * Return false to leave the key alone.
  */
 export type ShortcutHandlers = Record<
-  Exclude<ShortcutId, `tab${number}` | `app${number}` | `buildThread${number}`>,
+  Exclude<ShortcutId, Numbered>,
   (from: { fromPage: boolean; tabId: string | null }) => unknown
 > & {
   /** 1 to 8 count from the first tab. 9 is always the last. */
   tabNumber: (n: number) => void;
   /** Returns false when the rail has no app at that place. */
   appNumber: (n: number) => unknown;
+  /** Returns false when there is no mode at that place. */
+  modeNumber: (n: number) => unknown;
   /** 1 to 9 jump to the first nine conversations in Build. */
   buildThreadNumber: (n: number) => unknown;
   /** Returns false when there is no page to do it with. */
   pageTool: (tool: PageTool) => unknown;
 };
 
-/** "tab3", "app3", and "buildThread3" go to one handler each, with their number. */
-const NUMBERED = /^(tab|app|buildThread)(\d)$/;
+/** "tab3", "app3", "mode3" and "buildThread3" go to one handler each, with their number. */
+const NUMBERED = /^(tab|app|mode|buildThread)(\d)$/;
 
 /** These put the keyboard in Nagi's own interface. */
 const TAKES_FOCUS = new Set<ShortcutId>([
@@ -437,7 +448,7 @@ let listeners = 0;
 function handlerFor(id: ShortcutId): Partial<ShortcutHandlers> | undefined {
   const kind = NUMBERED.exec(id)?.[1];
   const name = kind
-    ? (`${kind}Number` as "tabNumber" | "appNumber" | "buildThreadNumber")
+    ? (`${kind}Number` as "tabNumber" | "appNumber" | "modeNumber" | "buildThreadNumber")
     : (id as keyof ShortcutHandlers);
   return [...bound].reverse().find((handlers) => handlers[name]);
 }
@@ -460,12 +471,11 @@ function dispatch(id: ShortcutId, fromPage: boolean, tabId: string | null = null
   const [, kind, number] = NUMBERED.exec(id) ?? [];
   if (kind === "tab") handlers.tabNumber?.(Number(number));
   else if (kind === "app") return handlers.appNumber?.(Number(number)) !== false;
+  else if (kind === "mode") return handlers.modeNumber?.(Number(number)) !== false;
   else if (kind === "buildThread") return handlers.buildThreadNumber?.(Number(number)) !== false;
   else
     return (
-      handlers[
-        id as Exclude<ShortcutId, `tab${number}` | `app${number}` | `buildThread${number}`>
-      ]?.({
+      handlers[id as Exclude<ShortcutId, Numbered>]?.({
         fromPage,
         tabId,
       }) !== false

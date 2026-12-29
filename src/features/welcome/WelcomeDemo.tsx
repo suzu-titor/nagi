@@ -22,7 +22,7 @@ export function WelcomeDemo() {
   return (
     <section class="wl-demo" aria-label="Interactive preview of Nagi">
       <div class="wl-demo-bar">
-        <Segmented label="Preview Nagi spaces" value={tab()} options={TABS} onChange={setTab} />
+        <Segmented label="What to look at" value={tab()} options={TABS} onChange={setTab} />
       </div>
 
       <Switch>

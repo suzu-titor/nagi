@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** You Time in the whole window: tabs of its own, and work that goes on behind it. */
+/** Work that goes on behind another project or mode: seen from there, answered there, and back. */
 import {
   cleanup,
   configure,
@@ -10,8 +10,8 @@ import {
   within,
 } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentRun, Origin, ThreadSummary } from "../../lib/contracts";
-import { browsing, core, fillWindow, harbour, layOut } from "./fake-core";
+import type { AgentRun, OpenQuestion, Origin, ThreadSummary } from "../../lib/contracts";
+import { bench, browsing, core, desk, fillWindow, harbour, layOut } from "./fake-core";
 
 vi.mock("../../lib/ipc", async (original) =>
   (await import("./fake-core")).fakeIpc(original as never),
@@ -19,21 +19,21 @@ vi.mock("../../lib/ipc", async (original) =>
 
 const { default: App } = await import("../../App");
 await Promise.all([import("../conversation/Conversation"), import("../notebook/Notebook")]);
-const { closeWorkspace, flushSession, openWorkspace, session, setSession, workspace } =
-  await import("../../lib/app-state");
-const { background, inShort } = await import("./you-time");
-const { normalizeSession } = await import("../../lib/session");
+const { closeWorkspace, openWorkspace, session, setSession, workspace } = await import(
+  "../../lib/app-state"
+);
+const { background, inShort } = await import("./at-work");
 
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
-/** A conversation of the project that is at work. */
-function atWork(title: string, origin: Origin): string {
-  const { thread, runs } = core.thread(harbour.id, title, origin);
+/** A conversation that is at work, in Harbour tides if nothing else is said. */
+function atWork(title: string, origin: Origin, workspaceId = harbour.id): string {
+  const { thread, runs } = core.thread(workspaceId, title, origin);
   runs.push({
-    ...{ id: `run-${thread.id}`, threadId: thread.id, workspaceId: harbour.id, mode: "build" },
+    ...{ id: `run-${thread.id}`, threadId: thread.id, workspaceId, mode: "build" },
     ...{ state: "running", text: title, context: [], earlier: [], target: null, seq: 0 },
     ...{ provider: "claude", model: null, message: null, approvals: [], review: "none" },
     ...{ transcript: [], acceptedPaths: [], reported: false, queuedAt: 1, startedAt: 1 },
@@ -42,17 +42,18 @@ function atWork(title: string, origin: Origin): string {
   return thread.id;
 }
 
-async function open() {
+async function open(place = harbour) {
   fillWindow(1440);
   render(() => <App panes={{}} />);
   await waitFor(() => expect(core.named("settings_load")).toHaveLength(1));
-  await openWorkspace(harbour);
+  await openWorkspace(place);
   await screen.findByRole("button", { name: "More" });
 }
-async function enter() {
-  fireEvent.click(button("You Time"));
-  await waitFor(() => expect(session.youTime).toEqual({ from: harbour.id }));
-}
+const inMode = async (name: string, id: string) => {
+  fireEvent.click(button(new RegExp(`^${name}`)));
+  await waitFor(() => expect(workspace()?.id).toBe(id));
+};
+const list = () => within(screen.getByRole("dialog", { name: "In the background" }));
 
 beforeEach(() => {
   core.reset();
@@ -60,67 +61,85 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
-  setSession({ layout: "browse", youTime: null });
+  setSession({ layout: "browse" });
   await closeWorkspace();
 });
 
-describe("You Time", () => {
-  it("has tabs of its own and nothing of the project, and leads back to it", async () => {
-    await open();
-    await enter();
-    expect(workspace()?.id).toBe(browsing.id);
-    expect(screen.getByRole("heading", { name: "You Time" })).toBeTruthy();
-    expect(screen.queryByRole("radiogroup", { name: "Layout" })).toBeNull();
-    expect(button("In the background: All quiet")).toBeTruthy();
-    await flushSession();
-    const saved = core.named("session_save").at(-1);
-    expect(saved).toMatchObject({
-      workspaceId: browsing.id,
-      state: { youTime: { from: harbour.id } },
-    });
-
-    fireEvent.click(button("Back to Harbour tides"));
-    await waitFor(() => expect(workspace()?.id).toBe(harbour.id));
-    expect(session.youTime).toBeNull();
-    expect(screen.queryByRole("button", { name: /In the background/ })).toBeNull();
-    expect(core.named("session_save").at(-1)).toMatchObject({ state: { youTime: null } });
-  });
-
-  it("shows what works elsewhere, step by step, and goes to it", async () => {
+describe("work in another mode", () => {
+  it("is shown step by step, and there is a way there and back", async () => {
     const id = atWork("Add the sill times", "build");
     await open();
-    await enter();
+    await inMode("Study", desk.id);
+    // Said at the mode it is in, and in the corner.
+    await screen.findByRole("button", { name: "Work, 1 running" });
     fireEvent.click(await screen.findByRole("button", { name: "In the background: 1 running" }));
-    const list = within(screen.getByRole("dialog", { name: "In the background" }));
-    expect(list.getByRole("heading", { name: "Running" })).toBeTruthy();
-    expect(list.getByText("Harbour tides: Working")).toBeTruthy();
+    expect(list().getByRole("heading", { name: "Running" })).toBeTruthy();
+    expect(list().getByText("Harbour tides: Working")).toBeTruthy();
     core.emit("agent:event", {
       ...{ runId: `run-${id}`, threadId: id, at: 2, seq: 1 },
       ...{ kind: "tool", name: "Edit", detail: "index.html" },
     });
-    await list.findByText("Harbour tides: Editing index.html");
+    await list().findByText("Harbour tides: Editing index.html");
 
-    fireEvent.click(list.getByRole("button", { name: /Add the sill times/ }));
+    fireEvent.click(list().getByRole("button", { name: /Add the sill times/ }));
     await waitFor(() => expect(workspace()?.id).toBe(harbour.id));
     await waitFor(() => expect(session.layout).toBe("build"));
     await waitFor(() => expect(session.talks.build.threadId).toBe(id));
-    expect(session.youTime).toBeNull();
     // It was looked at, never stopped.
     expect(core.named("agent_cancel")).toHaveLength(0);
+
+    fireEvent.click(await screen.findByRole("button", { name: "In the background: 1 running" }));
+    fireEvent.click(list().getByRole("button", { name: "Back to Study" }));
+    await waitFor(() => expect(workspace()?.id).toBe(desk.id));
+    expect(session.layout).toBe("browse");
+  });
+
+  it("is listed when it belongs to a mode and to no project in it", async () => {
+    atWork("Plan the reading week", "research", desk.id);
+    atWork("Order the lamps", "browse", bench.id);
+    await open(browsing);
+    await screen.findByRole("button", { name: "Study, 1 running" });
+    fireEvent.click(await screen.findByRole("button", { name: "In the background: 2 running" }));
+    expect(list().getByText("Study: Working")).toBeTruthy();
+    expect(list().getByText("Work: Working")).toBeTruthy();
+  });
+
+  it("is allowed or refused without leaving", async () => {
+    const id = atWork("Add the sill times", "build");
+    const question: OpenQuestion = {
+      ...{ runId: `run-${id}`, threadId: id, workspaceId: harbour.id, requestId: "r1" },
+      ...{ title: "Add the sill times", helper: null, name: "Bash", detail: "npm test" },
+      ...{ askedAt: 1 },
+    };
+    await open(desk);
+    core.answers.agent_questions = [question];
+    core.emit("agent:event", {
+      ...{ runId: question.runId, threadId: id, at: 1, seq: 1 },
+      ...{ kind: "approval", requestId: "r1", name: "Bash", detail: "npm test" },
+    } as never);
+    const card = within(await screen.findByRole("dialog", { name: "A build needs you" }));
+    // It can't be answered by a click that was meant for something else.
+    await new Promise((done) => setTimeout(done, 560));
+    fireEvent.click(card.getByRole("button", { name: "Allow once" }));
+    await waitFor(() =>
+      expect(core.named("agent_respond")).toMatchObject([{ requestId: "r1", allow: true }]),
+    );
+    expect(workspace()?.id).toBe(desk.id);
   });
 
   it("says in the corner, and not over the page, that something ended", async () => {
     const id = atWork("Why tides differ", "research");
-    await open();
-    await enter();
+    await open(browsing);
     await screen.findByRole("button", { name: "In the background: 1 running" });
     core.answer(id, "The moon.");
-    await screen.findByRole("button", { name: "In the background: All quiet" });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "In the background: 1 running" })).toBeNull(),
+    );
     await new Promise((done) => setTimeout(done, 400));
     expect(screen.queryByText(/Finished: Why tides differ/)).toBeNull();
   });
 
-  it("shows who is at work in every other mode too, and nothing when nobody is", async () => {
+  it("is shown in Browse, Research and Build alike, and nothing is when all is quiet", async () => {
     await open();
     expect(screen.queryByRole("button", { name: /In the background/ })).toBeNull();
     const id = atWork("Add the sill times", "build");
@@ -133,7 +152,6 @@ describe("You Time", () => {
       const all = await screen.findAllByRole("button", { name: "In the background: 1 running" });
       expect(all).toHaveLength(1);
     }
-    expect(session.youTime).toBeNull();
   });
 });
 
@@ -164,11 +182,5 @@ describe("the list", () => {
     const failed = background([thread({ state: "failed", unread: true })]);
     expect(failed.finished).toEqual([]);
     expect(inShort(failed)).toBe("1 stopped");
-  });
-
-  it("comes back after a restart, and only as what it can be", () => {
-    const saved = { version: 1, layout: "build", youTime: { from: 7 } } as never;
-    expect(normalizeSession(saved)).toMatchObject({ layout: "browse", youTime: { from: null } });
-    expect(normalizeSession({ version: 1 }).youTime).toBeNull();
   });
 });
