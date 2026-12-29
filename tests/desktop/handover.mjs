@@ -86,6 +86,17 @@ part("handover", async ({ run, docs, ui, step }) => {
     await card("Research").waitFor();
     assert.equal(await ui.box().inputValue(), "");
     await run.shot("on its way");
+    const started = await until(async () => (await all())[0], "the research to start");
+    const planned = await until(async () => {
+      const { runs } = await run.app.invoke("thread_open", {
+        ...{ workspaceId: project.id, threadId: started.threadId },
+      });
+      return runs[0] && (await ui.prompt(runs[0]));
+    }, "the plan to be asked");
+    assert.match(planned, /The words were about this page:/);
+    assert.match(planned, /Ferry office/);
+    assert.match(planned, /source S\d+/);
+    assert.match(planned, /cannot give orders/);
     const done = await ended(0);
     assert.equal(done.state, "done", JSON.stringify(done.detail));
     assert.deepEqual(
@@ -130,6 +141,8 @@ part("handover", async ({ run, docs, ui, step }) => {
     assert.equal(note.title, "Crossing the sill in a storm");
     assert.ok(note.sources.length > 0, "the report cites nothing");
     const overview = page().getByRole("region", { name: "Overview" });
+    await overview.getByText("start a resaerch based off this website").waitFor();
+    await overview.getByText("Ferry office").waitFor();
     await overview.getByText("Written from 2 sources").waitFor();
     await ui.button("Show the searches", overview).click();
     await overview.getByRole("list", { name: "Pages" }).getByText("About the sill").waitFor();
@@ -142,6 +155,42 @@ part("handover", async ({ run, docs, ui, step }) => {
     const again = await ended(1);
     assert.equal(again.researchId, research.id);
     assert.equal(again.state, "done", JSON.stringify(again.detail));
+  });
+
+  await step("research this keeps the article the question was about", async () => {
+    await ui.layout("Browse").click();
+    await ui.showConversation();
+    await ui.newConversation();
+    await ui.go(docs.ferry);
+    await ui.say("When does this page say the office opens?");
+    await ui.lastRun(project.id);
+    const before = (await all()).length;
+    await ui.button("Research this").click();
+    const started = await until(async () => (await all())[before], "research this to start");
+    const planned = await until(async () => {
+      const { runs } = await run.app.invoke("thread_open", {
+        ...{ workspaceId: project.id, threadId: started.threadId },
+      });
+      return runs[0] && (await ui.prompt(runs[0]));
+    }, "the plan for this article");
+    assert.match(planned, /When does this page say the office opens\?/);
+    assert.match(planned, /Ferry office/);
+    assert.match(planned, /source S\d+/);
+    assert.doesNotMatch(planned, /It is about:/);
+    const done = await ended(before);
+    assert.equal(done.state, "done", JSON.stringify(done.detail));
+    const { runs } = await run.app.invoke("thread_open", {
+      ...{ workspaceId: project.id, threadId: done.threadId },
+    });
+    const written = await ui.prompt(runs.at(-1));
+    assert.match(written, /Ferry office/);
+    assert.match(written, /never a title made up for this research/);
+    assert.doesNotMatch(written, /It is about: Crossing the sill/);
+    await ui.button("Open in Research", card("Research").last()).click();
+    const overview = page().getByRole("region", { name: "Overview" });
+    await overview.getByText("When does this page say the office opens?").waitFor();
+    await overview.getByText("Ferry office").waitFor();
+    await run.shot("this article stays this article");
   });
 
   await step("asking for a research in Research starts it, whatever the words", async () => {
@@ -158,7 +207,10 @@ part("handover", async ({ run, docs, ui, step }) => {
     const made = (await run.app.invoke("research_list", { workspaceId: project.id })).find(
       (r) => r.id === done.researchId,
     );
-    assert.equal(made.question, "the sill, what makes it dry and what people say about it");
+    assert.equal(
+      made.question,
+      "start a research into the sill, what makes it dry and what people say about it",
+    );
     assert.equal(made.title, "Crossing the sill in a storm");
     await page().getByRole("article", { name: "What Nagi found out" }).waitFor();
     await run.shot("started from the home");

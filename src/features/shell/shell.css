@@ -621,6 +621,10 @@
   font-weight: 600;
   line-height: 1;
 }
+.sh-mark[data-icon]:not([data-large]) {
+  background: none;
+  color: var(--ink-2);
+}
 .sh-site-icon {
   flex: none;
   width: 16px;

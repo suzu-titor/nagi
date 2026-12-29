@@ -29,6 +29,9 @@ import {
   addressesIn,
   choosePages,
   isReport,
+  labeled,
+  type PageAbout,
+  pageIn,
   planPrompt,
   REPORT_TEXT,
   readPlan,
@@ -86,7 +89,7 @@ async function makeResearch(r: Request): Promise<Research> {
   const title = titleFrom(r.topic || r.text);
   const { color, symbol, texture } = freshCover(notebooks);
   return call("research_create", {
-    ...{ workspaceId, title, question: r.topic.slice(0, 2_000) },
+    ...{ workspaceId, title, question: r.text.slice(0, 2_000) },
     ...{ color, symbol, texture },
   });
 }
@@ -118,6 +121,7 @@ export async function startInquiry(r: Request): Promise<string> {
         // Pages come back as its sources. What was said and noted would be lost on the way.
         next: r.next ? { ...r.next, items: keptFor(r.items) } : null,
         pages: addressesIn(r.text).map(waiting),
+        about: pageIn(r.items),
       },
     });
     given.set(id, r.items);
@@ -330,11 +334,12 @@ async function plan(id: string): Promise<void> {
   // After a restart, what came along is in the message that was sent then.
   const items = given.get(id) ?? runs.find((r) => r.id === item.detail.runId)?.context ?? [];
   const before = await bookFor(item);
+  const attached = relabel(structuredClone(items), runs);
   const run = await ask(
     id,
     item.text,
-    planPrompt(item.text, runs.length > 0),
-    relabel(structuredClone(items), runs),
+    planPrompt(item.text, runs.length > 0, labeled(attached, item.detail.about ?? pageIn(items))),
+    attached,
   );
   const made = readPlan(replyText(run));
   const pages = item.detail.pages.length > 0;
@@ -528,7 +533,14 @@ async function write(id: string): Promise<void> {
   );
   const runs = await runsOf(item);
   const { title } = item.detail;
-  const run = await ask(id, REPORT_TEXT, reportPrompt(item.text, title), relabel(attached, runs));
+  const goingAlong = relabel(attached, runs);
+  const found = new Set(item.detail.pages.flatMap((p) => p.sourceId ?? []));
+  const original = all.find((s) => s.url && !found.has(s.id));
+  const about: PageAbout | null = labeled(
+    goingAlong,
+    item.detail.about ?? (original?.url ? { title: original.title, url: original.url } : null),
+  );
+  const run = await ask(id, REPORT_TEXT, reportPrompt(item.text, about), goingAlong);
   const notebook = await call("research_notebook", { workspaceId, id: researchId });
   const { body, sources } = toNote(replyText(run), run.context);
   const before = runs.some((r) => isReport(r.text) && r.state === "done");

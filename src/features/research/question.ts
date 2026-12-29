@@ -12,7 +12,7 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { type ChoicePatch, emptyDraft, nextTurn, samePage, withChoice } from "../conversation";
 import { NAME_IT } from "../conversation/cover-line";
-import { planPrompt } from "../handoff/plan";
+import { labeled, pageIn, planPrompt, wordsAbout } from "../handoff/plan";
 import { siteName, siteUrl } from "../shell/sites";
 import { tabTitle } from "../shell/tab-title";
 import { asksForResearch } from "./aim";
@@ -183,7 +183,9 @@ export const message = createRoot(() =>
       ...{ source: c.source, tabId: "", blocks: c.blocks, omitted: c.omitted },
     }));
     const typed = question.text.trim();
-    const text = !typed ? typed : looksUp() ? planPrompt(typed, false) : typed + NAME_IT;
+    const page = labeled(attachments, pageIn(attachments));
+    const naming = page ? `${NAME_IT}\n${wordsAbout(page)}` : NAME_IT;
+    const text = !typed ? typed : looksUp() ? planPrompt(typed, false, page) : typed + naming;
     return { ...nextTurn([], { ...asDraft(), text, attachments }), said };
   }),
 );

@@ -143,10 +143,11 @@ describe("ProvidersList", () => {
       const updated = document.querySelector('[data-provider="codex"]') as HTMLElement;
       expect(within(updated).getByText("Connected")).toBeTruthy();
     });
-    // Now two assistants are connected, so the user can choose the usual one.
+    // Now two assistants are connected, so the user can choose the default one.
     const codexUpdated = document.querySelector('[data-provider="codex"]') as HTMLElement;
-    fireEvent.click(within(codexUpdated).getByRole("button", { name: "Set as usual" }));
+    fireEvent.click(within(codexUpdated).getByRole("button", { name: "Set as default" }));
     await waitFor(() => expect(saved.at(-1)?.ai.buildProvider).toBe("codex"));
+    expect(within(codexUpdated).getByRole("button", { name: "Default" })).toBeTruthy();
   });
 
   it("says kindly that Nagi works as a full browser when no assistant is connected", async () => {

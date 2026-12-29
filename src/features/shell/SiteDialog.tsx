@@ -1,8 +1,8 @@
 import { createSignal, createUniqueId, Show } from "solid-js";
 import type { Shortcut } from "../../lib/contracts";
-import { Button, Dialog } from "../../ui";
+import { Button, Dialog, Icon } from "../../ui";
 import { putSite } from "./data";
-import { siteLetter, siteName, siteUrl } from "./sites";
+import { isLoopbackHttp, siteLetter, siteName, siteUrl } from "./sites";
 
 export type SiteList = "shortcuts" | "pinnedSites";
 export interface SiteEdit {
@@ -16,7 +16,7 @@ const WORDS = {
   pinnedSites: { add: "Pin a site", edit: "Edit pinned site" },
 };
 
-/** The site's own icon when the page has one, otherwise its first letter. */
+/** The site's own icon when the page has one, a page icon for local previews, otherwise its first letter. */
 export function SiteMark(props: {
   url: string;
   title: string;
@@ -28,8 +28,15 @@ export function SiteMark(props: {
     <Show
       when={props.icon && props.icon !== broken() && props.icon}
       fallback={
-        <span class="sh-mark" data-large={props.large ? "" : undefined} aria-hidden="true">
-          {siteLetter(props.url, props.title)}
+        <span
+          class="sh-mark"
+          data-large={props.large ? "" : undefined}
+          data-icon={isLoopbackHttp(props.url) ? "" : undefined}
+          aria-hidden="true"
+        >
+          <Show when={isLoopbackHttp(props.url)} fallback={siteLetter(props.url, props.title)}>
+            <Icon name="file" size={props.large ? 22 : 15} />
+          </Show>
         </span>
       }
     >

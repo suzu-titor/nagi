@@ -22,6 +22,9 @@ const { openWorkspace, session, setPreviewTabId, setRuntime, setSession, workspa
   "../../lib/app-state"
 );
 const { draft, threadId } = await import("../conversation/state");
+const { shell } = await import("../conversation/page");
+const { setHandoffs } = await import("../handoff/state");
+const { SiteMark } = await import("./SiteDialog");
 
 // The whole window is drawn here, which takes a while on a busy computer.
 vi.setConfig({ testTimeout: 30_000 });
@@ -249,6 +252,86 @@ describe("a conversation without a project", () => {
     fireEvent.click(button("Move conversation"));
     expect(await screen.findByText("Stop the reply first.")).toBeTruthy();
     expect(workspace()?.id).toBe("browsing");
+  });
+
+  it("can move into a brand-new project made by name right inside Move to", async () => {
+    const id = await talk();
+    await command("Move conversation to a project…");
+    fireEvent.click(await screen.findByRole("radio", { name: /New project/ }));
+    const input = await screen.findByLabelText("Name of the new project");
+    fireEvent.input(input, { target: { value: "Sea charts" } });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+    await waitFor(() => expect(workspace()?.name).toBe("Sea charts"));
+    expect(core.named("project_new")).toEqual([{ name: "Sea charts" }]);
+    expect(core.named("thread_move")).toEqual([{ threadId: id, workspaceId: workspace()?.id }]);
+  });
+});
+
+describe("opening a finished research and marking preview tabs", () => {
+  it("does not open the Notebook panel beside Overview when Overview already shows the report", async () => {
+    core.answers.research_open = {
+      id: "res-1",
+      workspaceId: harbour.id,
+      title: "Sill study",
+      question: "When is it open?",
+      status: "done",
+      notebookId: "book-1",
+      threadId: "thread-1",
+      sources: 1,
+      unread: 0,
+      highlights: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    core.books = [
+      {
+        id: "book-1",
+        workspaceId: harbour.id,
+        title: "Sill study",
+        color: "slate",
+        symbol: "wave",
+        texture: "paper",
+        picture: null,
+        pages: 1,
+        favorite: false,
+        createdAt: 1,
+        updatedAt: 1,
+      } as never,
+    ];
+    await open();
+    setSession("panels", "research", { rightPanel: "notebook", otherPanel: null });
+    const item = {
+      id: "ho-1",
+      workspaceId: harbour.id,
+      kind: "research" as const,
+      state: "done" as const,
+      title: "Sill study",
+      threadId: "thread-1",
+      researchId: "res-1",
+      detail: { noteId: "note-1" },
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    setHandoffs([item as never]);
+    shell().openHandoff(item as never);
+    await waitFor(() => expect(session.layout).toBe("research"));
+    await waitFor(() => expect(session.research.id).toBe("res-1"));
+    await waitFor(() => expect(session.panels.research.rightPanel).toBeNull());
+    setHandoffs([]);
+  });
+
+  it("shows a page icon for local preview URLs instead of the digit 1", () => {
+    const { container } = render(() => (
+      <>
+        <SiteMark url="http://127.0.0.1:61440/index.html" title="Clock" />
+        <SiteMark url="https://example.com/" title="Example" />
+      </>
+    ));
+    const marks = container.querySelectorAll(".sh-mark");
+    expect(marks[0]?.querySelector("svg")).toBeTruthy();
+    expect(marks[0]?.textContent?.trim()).toBe("");
+    expect(marks[1]?.querySelector("svg")).toBeNull();
+    expect(marks[1]?.textContent?.trim()).toBe("E");
   });
 });
 
