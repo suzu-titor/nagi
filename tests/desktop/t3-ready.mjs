@@ -61,7 +61,8 @@ part("t3-ready", async ({ run, ui, step }) => {
     assert.ok(existsSync(join(project.path, "grok.md")));
     const { antigravity, grok } = settingsOf().providerInstances;
     assert.equal(antigravity.driver, "antigravity");
-    assert.match(grok.config.commandPath, /grok\.cmd$/);
+    // It is a batch file, as an install with npm leaves it.
+    assert.match(grok.config.commandArgs[2], /grok\.cmd$/);
     // Words that are no command of theirs would be a first message to them.
     assert.ok(!asked().some((line) => /^(grok|agy) auth/.test(line)), asked().join());
   });

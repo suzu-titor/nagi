@@ -14,6 +14,34 @@ use std::{
 
 const ADDED: [Provider; 2] = [Provider::Gemini, Provider::Grok];
 
+const GROK: [&str; 2] = ["agent", "stdio"];
+
+/// How Build starts Grok. It takes no batch file, which is what an install with npm leaves.
+fn grok(program: &Path) -> (String, Vec<String>) {
+    let path = program.to_string_lossy().into_owned();
+    let batch = program
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    if !batch {
+        return (path, GROK.map(Into::into).into());
+    }
+    let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let mut args = vec!["/d".into(), "/c".into(), path];
+    args.extend(GROK.map(String::from));
+    (format!(r"{system}\System32\cmd.exe"), args)
+}
+
+/// The program that such settings start, if they are as Nagi writes them.
+fn grok_in(config: &Value) -> Option<&str> {
+    let args = config["commandArgs"].as_array()?;
+    let ours = args.len() >= 2 && args[args.len() - 2..] == GROK.map(Value::from);
+    match (ours, args.len()) {
+        (true, 2) => config["commandPath"].as_str(),
+        (true, 5) if args[0] == "/d" && args[1] == "/c" => args[2].as_str(),
+        _ => None,
+    }
+}
+
 /// The name Build has for it, and what its settings say about it.
 fn entry(provider: Provider, program: &Path) -> (&'static str, Value) {
     match provider {
@@ -23,17 +51,18 @@ fn entry(provider: Provider, program: &Path) -> (&'static str, Value) {
             json!({ "driver": "antigravity", "displayName": "Gemini", "enabled": true, "config": {} }),
         ),
         // The program speaks the open protocol, with the sign-in it has.
-        _ => (
-            "grok",
-            json!({
+        _ => {
+            let (command, args) = grok(program);
+            let entry = json!({
                 "driver": "acpRegistry", "displayName": "Grok", "enabled": true,
                 "config": {
                     "source": "local", "agentId": "grok",
                     "registryIconUrl": "https://cdn.agentclientprotocol.com/registry/v1/latest/grok-build.svg",
-                    "commandPath": program, "commandArgs": ["agent", "stdio"],
+                    "commandPath": command, "commandArgs": args,
                 },
-            }),
-        ),
+            });
+            ("grok", entry)
+        }
     }
 }
 
@@ -60,9 +89,11 @@ fn add_to(
             }
             // It has moved, as with an update.
             Some(there) => {
-                let path = &mut there["config"]["commandPath"];
-                if path.as_str().is_some_and(|at| !Path::new(at).exists()) {
-                    *path = json!(program);
+                let gone = grok_in(&there["config"]).is_some_and(|at| !Path::new(at).exists());
+                if gone {
+                    let (command, args) = grok(program);
+                    there["config"]["commandPath"] = json!(command);
+                    there["config"]["commandArgs"] = json!(args);
                     changed = true;
                 }
             }
@@ -176,7 +207,7 @@ mod tests {
         fs::write(&program, "").unwrap();
         let found = [(Provider::Grok, program.clone())];
         let mut known = BTreeSet::from(["grok".to_owned()]);
-        let gone = json!({ "providerInstances": { "grok": { "config": { "commandPath": "C:/gone/grok.exe" } } } });
+        let gone = json!({ "providerInstances": { "grok": { "config": { "commandPath": "C:/gone/grok.exe", "commandArgs": ["agent", "stdio"] } } } });
         let mut settings = gone.as_object().unwrap().clone();
         assert!(add_to(&mut settings, &mut known, &found));
         assert_eq!(
@@ -187,6 +218,19 @@ mod tests {
         let mut settings = own.as_object().unwrap().clone();
         assert!(!add_to(&mut settings, &mut known, &found));
         assert_eq!(settings, *own.as_object().unwrap());
+    }
+
+    #[test]
+    fn starts_a_batch_file_through_windows_and_finds_it_again() {
+        let (command, args) = grok(Path::new(r"C:\npm files\grok.cmd"));
+        assert!(command.ends_with("cmd.exe"));
+        assert_eq!(args[2..], [r"C:\npm files\grok.cmd", "agent", "stdio"]);
+        let config = json!({ "commandPath": command, "commandArgs": args });
+        assert_eq!(grok_in(&config), Some(r"C:\npm files\grok.cmd"));
+        assert_eq!(
+            grok_in(&json!({ "commandPath": "x", "commandArgs": ["acp"] })),
+            None
+        );
     }
 
     #[test]

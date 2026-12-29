@@ -609,10 +609,10 @@ index 0000000000000000000000000000000000000000..ef1c59e9010e7a038b6c90cd3db15b3c
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..7fb326c4eac6060aa5bef7efc9db25db7cc9c404
+index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f55c72bacc
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,596 @@
+@@ -0,0 +1,597 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -917,7 +917,8 @@ index 0000000000000000000000000000000000000000..7fb326c4eac6060aa5bef7efc9db25db
 +  while (
 +    Date.now() < until &&
 +    !providers.some((provider) => wanted(provider) && isUsable(provider)) &&
-+    (providers.length === 0 || providers.some((provider) => provider.enabled && isUnchecked(provider)))
++    (providers.length === 0 ||
++      providers.some((one) => wanted(one) && one.enabled && isUnchecked(one)))
 +  ) {
 +    yield* Effect.sleep(LOOK_EVERY);
 +    providers = yield* registry.getProviders;
@@ -1340,10 +1341,10 @@ index 0000000000000000000000000000000000000000..31897184eebef3ab91e503049afe9f7a
 +}
 diff --git a/apps/server/src/nagi/ready.test.ts b/apps/server/src/nagi/ready.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..9bf7ccb2d2fba1ca47b5cf555a089a75486c0d59
+index 0000000000000000000000000000000000000000..2143e088903c4f5df56d894c3ddc74249c21c602
 --- /dev/null
 +++ b/apps/server/src/nagi/ready.test.ts
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,35 @@
 +import type { ServerProvider } from "@t3tools/contracts/server";
 +import { expect, it } from "vite-plus/test";
 +
@@ -1376,13 +1377,15 @@ index 0000000000000000000000000000000000000000..9bf7ccb2d2fba1ca47b5cf555a089a75
 +  expect(why(unknown)).toBe("sign-in");
 +  expect(why({ ...unknown, message: "Checking Antigravity availability." })).toBe("silent");
 +  expect(why({ models: [] })).toBe("silent");
++  const waiting = { installed: false, message: "Checking ACP Registry agent readiness..." };
++  expect(why(waiting)).toBe("silent");
 +});
 diff --git a/apps/server/src/nagi/ready.ts b/apps/server/src/nagi/ready.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..3f25b4e9989cb30181399a9c71f2d2162cefc317
+index 0000000000000000000000000000000000000000..9dcfb26d3cdcaacf9ccb5555b75326aac7a62be6
 --- /dev/null
 +++ b/apps/server/src/nagi/ready.ts
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,35 @@
 +/** Whether an assistant can take a message, and if not, what is in the way. */
 +import type { ServerProvider } from "@t3tools/contracts/server";
 +
@@ -1394,7 +1397,7 @@ index 0000000000000000000000000000000000000000..3f25b4e9989cb30181399a9c71f2d216
 +
 +/** Its state is a placeholder until the first look, which says so in these words. */
 +export const isUnchecked = (provider: ServerProvider) =>
-+  /has not been checked in this session|^Checking .* availability/.test(provider.message ?? "");
++  /has not been checked in this session|^Checking /.test(provider.message ?? "");
 +
 +/** "off" was switched off by the person, "silent" is there and says nothing of use. */
 +export type NotReady = "missing" | "off" | "sign-in" | "silent";
@@ -1408,13 +1411,15 @@ index 0000000000000000000000000000000000000000..3f25b4e9989cb30181399a9c71f2d216
 +  if (all.some(isUsable)) return null;
 +  const on = all.filter((one) => one.enabled);
 +  if (all.length > 0 && on.length === 0) return "off";
++  // Until it was looked at it counts as not installed, which says nothing.
++  if (on.some(isUnchecked)) return "silent";
 +  const here = on.filter((one) => one.installed);
 +  if (here.length === 0) return "missing";
 +  const signsIn = (one: ServerProvider) =>
 +    one.auth.status === "unauthenticated" ||
 +    // It lists no models before the person has signed in, and does not say more than that.
 +    (one.auth.status === "unknown" && one.models.length === 0 && one.setup?.canAuthenticate === true);
-+  return here.some((one) => signsIn(one) && !isUnchecked(one)) ? "sign-in" : "silent";
++  return here.some(signsIn) ? "sign-in" : "silent";
 +}
 diff --git a/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts b/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
 index 27a77c5d8f0428336e94ec5c575efa532b188bf9..db1a01b773247f586fea0a7bba628a55223501cf 100644
