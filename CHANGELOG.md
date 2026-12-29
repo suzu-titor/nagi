@@ -20,6 +20,7 @@ sentence that stands for the rest.
 - Just ask. When your question is about the page beside it, the page goes along by itself, and the line above the message says so.
 - Ask for research and read the answer right there, with its sources. The conversation knows it from then on.
 - Then say "build me…". What you read, asked and found goes along, and you can look at it and change it first.
+- A build is there at once. Its card appears the moment you ask, and says what the agent is doing.
 - See what was built. Open page shows it in a tab, and it follows when you ask for a change.
 
 ### 🎒 The Bag
@@ -49,13 +50,14 @@ sentence that stands for the rest.
 - Usage at a glance. See how much of each plan is used and when it starts anew.
 - Tools for your builds. Give them servers of your own, and type $ for skills.
 - Groups for conversations, and Ctrl with 1 to 9 to jump to one.
-- Your messages show their headings, lists and code while you type.
+- Code in your message is set apart and coloured while you type.
 - Go on by itself after a limit. Nagi offers to resume when the plan's window opens again.
 
 ### 🩹 Put right
 
 - Google Calendar connects again. Nagi waits for Google's page to open and no longer says that the tab is gone.
 - A conversation that started a research or a build is still there after you close Nagi.
+- Password managers see the page in front of you, so 1Password can fill it. Their window opens at once the second time.
 - An update of Nagi's data happens whole or not at all, also when the PC goes off in the middle.
 
 ## 0.9.0, 28 December 2026

@@ -1,11 +1,11 @@
 // A made-up password manager with 1Password's id: what its background is told about
 // the page in front, and how quickly its sheet opens. No account and no internet.
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
 import { sleep, until } from "./app.mjs";
+import { connect } from "./engine.mjs";
 import { part } from "./part.mjs";
 
 const ID = "aeblfdkhhhdcdjpifhhbdiojplfjncoa";
@@ -31,18 +31,6 @@ function plant(data) {
   writeFileSync(join(home, "asked"), "");
 }
 
-async function pagesBrowser(data) {
-  const file = join(data, "pages", "EBWebView", "DevToolsActivePort");
-  const port = await until(() => {
-    try {
-      return readFileSync(file, "utf8").split("\n")[0];
-    } catch {
-      return "";
-    }
-  }, "the pages' debugging port");
-  return chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-}
-
 part("passwords", async ({ run, ui, step }) => {
   const web = await loginSite();
   let project;
@@ -55,7 +43,7 @@ part("passwords", async ({ run, ui, step }) => {
   };
 
   const worker = async () => {
-    pages ??= await pagesBrowser(run.data);
+    pages ??= await connect(join(run.data, "pages"));
     run.app.keep(pages);
     return until(
       () => {

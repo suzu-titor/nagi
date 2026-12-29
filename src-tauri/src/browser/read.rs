@@ -1803,6 +1803,10 @@ fn read_once(
     id: &str,
     scope: ReadScope,
 ) -> Result<Option<PageCapture>> {
+    // Asked before the list of pages is taken: the engine's thread answers, and may itself be
+    // waiting for that list to note a page that moves on. If it does so meanwhile, `verify_binding`
+    // tells.
+    let live_url = view(app, id).and_then(|w| Ok(w.url()?.to_string())).ok();
     let (before, w, _peek) = {
         let b = app.state::<Browser>();
         let gate = b.gate();
@@ -1830,7 +1834,7 @@ fn read_once(
             return Err(AppError::Unreadable);
         }
         let w = view(app, id).map_err(|_| not_live())?;
-        let url = w.url().map_or_else(|_| page.url.clone(), |u| u.to_string());
+        let url = live_url.unwrap_or_else(|| page.url.clone());
         if !reading_allowed(&crate::workspace::preferences(&app.state::<Store>())?, &url) {
             return Err(AppError::NotAllowed);
         }

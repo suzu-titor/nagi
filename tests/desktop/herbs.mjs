@@ -263,6 +263,9 @@ part("herbs", async ({ run, ui, step }) => {
     assert.ok(all.some((one) => one.id === thread));
     assert.equal(boxesIn(folder), 3);
     assert.match((await notes())[0].body, /The page says/);
+    await press("Resume", page().getByRole("button", { name: /^Resume / }), () =>
+      shows(ui.layout("Build")),
+    );
     await press("Build", ui.layout("Build"), () => b.shown());
     await run.app.invoke("t3_go", { threadId: thread });
     await shows((await b.shown()).getByText("add a fourth herb, write herbs.html"));
