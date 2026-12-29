@@ -58,10 +58,7 @@ part("windows", async ({ run, docs, ui, step }) => {
       await pull(main(), main().locator("[data-tab]").last(), { x: 700, y: 300 });
       // Not after its page: that has not even begun to come.
       const opened = await until(
-        () =>
-          app()
-            .others()
-            .find((w) => w !== page),
+        async () => (await app().others()).find((w) => w !== page),
         "its window",
       );
       await opened.getByText("Opening page…").waitFor();

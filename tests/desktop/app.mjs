@@ -273,7 +273,16 @@ export async function launch({
         const general = { ...settings.general, askHintSeen: true };
         await this.invoke("settings_save", { settings: { ...settings, general } });
         await ui.reload();
-        await ui.getByRole("button", { name: `Resume ${name}`, exact: true }).click();
+        const resume = ui.getByRole("button", { name: `Resume ${name}`, exact: true });
+        // Now and then Playwright does not get hold of Chromium's new document, though the window
+        // shows it, and sees nothing from then on. It gets the next one.
+        const seen = () =>
+          resume.waitFor({ timeout: 8_000 }).then(
+            () => true,
+            () => false,
+          );
+        if (CHROMIUM && !(await seen())) await ui.reload();
+        await resume.click();
         await ui.waitForSelector(".sh");
       },
       pid: child.pid,

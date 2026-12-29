@@ -16,8 +16,9 @@ use windows::Win32::{
     System::{
         DataExchange::COPYDATASTRUCT,
         Threading::{
-            GetCurrentProcess, OpenMutexW, OpenProcess, TerminateProcess, WaitForSingleObject,
-            PROCESS_SYNCHRONIZE, SYNCHRONIZATION_SYNCHRONIZE,
+            GetCurrentProcess, GetThreadPriority, OpenMutexW, OpenProcess, SetThreadPriority,
+            TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+            SYNCHRONIZATION_SYNCHRONIZE, THREAD_PRIORITY_NORMAL,
         },
     },
     UI::WindowsAndMessaging::{
@@ -30,6 +31,8 @@ use windows_core::HSTRING;
 /// How the plugin marks the folder and the arguments of a start, with a NUL between them.
 const ARGUMENTS: usize = 1543;
 const WAIT_MS: u32 = 10_000;
+/// Only Chromium's end is left to do.
+static LEAVING: AtomicBool = AtomicBool::new(false);
 static AGAIN: AtomicBool = AtomicBool::new(false);
 /// How long Chromium may take to put itself away. Mostly it needs one to four seconds, now and
 /// then half a minute, in which nobody could open Nagi again.
@@ -78,6 +81,7 @@ pub(super) fn end() -> ! {
 /// Everything of Nagi's is done and only Chromium is left. What it keeps is safe from a sudden end,
 /// as it is when the power fails, and its cookies were written down before.
 pub(crate) fn no_longer_than_this() {
+    LEAVING.store(true, Ordering::Relaxed);
     std::thread::spawn(|| {
         std::thread::sleep(PUT_AWAY);
         end()
@@ -88,6 +92,8 @@ pub(crate) fn no_longer_than_this() {
 /// threads whose reading and writing Windows puts behind everybody else's. While something keeps the
 /// disk busy that is never their turn, and neither Chromium's end nor that of the process gets past a
 /// read that has begun: Nagi was seen to stay for minutes. So they read as any other thread does.
+/// The end also waits for what these threads have begun, so then they get their turn on a busy
+/// processor too.
 pub(super) fn let_nothing_starve() {
     const IO_PRIORITY: i32 = 22;
     const NORMAL: u32 = 2;
@@ -112,6 +118,7 @@ pub(super) fn let_nothing_starve() {
         fn NtSetInformationThread(thread: HANDLE, what: i32, value: *const u32, size: u32) -> i32;
     }
     std::thread::spawn(|| loop {
+        let leaving = LEAVING.load(Ordering::Relaxed);
         let mut at = HANDLE::default();
         loop {
             let mut next = HANDLE::default();
@@ -129,10 +136,19 @@ pub(super) fn let_nothing_starve() {
                 if now < NORMAL {
                     let _ = NtSetInformationThread(next, IO_PRIORITY, &NORMAL, 4);
                 }
+                if leaving && GetThreadPriority(next) < THREAD_PRIORITY_NORMAL.0 {
+                    let _ = SetThreadPriority(next, THREAD_PRIORITY_NORMAL);
+                }
             }
             at = next;
         }
-        std::thread::sleep(Duration::from_millis(500));
+        // Looked at in small steps, as the end is not to wait for this either.
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(50));
+            if LEAVING.load(Ordering::Relaxed) {
+                break;
+            }
+        }
     });
 }
 
