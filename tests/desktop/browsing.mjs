@@ -22,6 +22,7 @@ async function site() {
       <script>wide.textContent = innerWidth</script>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   return {
     host: `127.0.0.1:${server.address().port}`,
     close: () => {
@@ -61,6 +62,7 @@ async function unsigned() {
       },
     );
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    server.unref();
     return {
       url: `https://localhost:${server.address().port}/`,
       close: () => {

@@ -286,6 +286,7 @@ export function site() {
   });
   return new Promise((done) => {
     server.listen(0, "127.0.0.1", () => {
+      server.unref();
       const origin = `http://127.0.0.1:${server.address().port}`;
       done({
         guide: `${origin}/guide`,

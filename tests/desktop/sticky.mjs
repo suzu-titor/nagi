@@ -24,6 +24,7 @@ async function camera() {
     res.end(RUNNING);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   return {
     url: `http://127.0.0.1:${server.address().port}/`,
     close: () => {
