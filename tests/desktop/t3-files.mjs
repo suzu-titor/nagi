@@ -52,8 +52,7 @@ part("t3-files", async ({ run, ui, step }) => {
     assert.equal(text("notes.md"), `one\ntwo\n${WROTE}`);
     await run.shot("changed");
     await button(page, "See changes").click();
-    // Files are listed folded.
-    await page.getByRole("button", { name: "Expand notes.md" }).click();
+    // The only file that changed is there to read at once.
     await page.getByText(WROTE.trim()).first().waitFor();
     assert.equal(await page.getByText("not a git repository").count(), 0);
     await run.shot("the changes");
@@ -69,6 +68,39 @@ part("t3-files", async ({ run, ui, step }) => {
     await run.shot("undone");
     await button(page, "Bring back").click();
     await until(() => text("notes.md").endsWith(WROTE), "the change to be there again");
+  });
+
+  await step("the bar and the panel agree, and say what they are doing", async () => {
+    const page = await b.shown();
+    const bar = page.locator("[data-composer-banner-stack]").first();
+    const all = (name) => page.getByRole("button", { name, exact: true });
+    // Slow enough to be seen, as on a busy PC.
+    await page.route("**/api/nagi/changes", async (route) => {
+      if (route.request().postDataJSON().want) await new Promise((on) => setTimeout(on, 2_500));
+      await route.continue();
+    });
+    const both = (count, name) => until(async () => (await all(name).count()) === count, name);
+    await both(2, "Undo files");
+    // From the bar over the message box.
+    await bar.getByRole("button", { name: "Undo files", exact: true }).click();
+    await both(2, "Undoing…");
+    await run.shot("undoing");
+    assert.equal(text("notes.md"), `one\ntwo\n${WROTE}`);
+    await both(2, "Bring back");
+    assert.equal(text("notes.md"), "one\ntwo\n");
+    // Back from the panel, and once more undone there.
+    const panel = (name) => all(name).last();
+    await panel("Bring back").click();
+    await both(2, "Bringing back…");
+    await both(2, "Undo files");
+    assert.equal(text("notes.md"), `one\ntwo\n${WROTE}`);
+    await panel("Undo files").click();
+    await both(2, "Undoing…");
+    await both(2, "Bring back");
+    await bar.getByRole("button", { name: "Bring back", exact: true }).click();
+    await both(2, "Undo files");
+    assert.equal(text("notes.md"), `one\ntwo\n${WROTE}`);
+    await page.unroute("**/api/nagi/changes");
   });
 
   await step("what the person changed since stays, or is left alone and named", async () => {

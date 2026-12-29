@@ -105,6 +105,9 @@ pub struct Look {
     modes: Vec<Mode>,
     /// Projects of another mode of Nagi than the one the person is in, by workspace.
     aside: Vec<String>,
+    /// The assistant that is usual in Nagi's settings, by Nagi's name for it.
+    #[serde(default)]
+    usual: Option<String>,
 }
 
 /// Another mode of Nagi, for the switch in the page.

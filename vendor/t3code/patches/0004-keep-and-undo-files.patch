@@ -1133,7 +1133,7 @@ index 34a7930e7140d4054f881c0d4225f02131798624..2d8cfb802a7c113f9536c7df40ab878c
  });
  
 diff --git a/apps/web/src/components/DiffPanel.tsx b/apps/web/src/components/DiffPanel.tsx
-index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..a0041e647e209319ffb28cb7193fe020ea119301 100644
+index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..12ec2eef91aeb517b6a0b4c8b59699f6f5b477d2 100644
 --- a/apps/web/src/components/DiffPanel.tsx
 +++ b/apps/web/src/components/DiffPanel.tsx
 @@ -96,6 +96,7 @@ import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
@@ -1154,7 +1154,17 @@ index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..a0041e647e209319ffb28cb7193fe020
    );
    // A plain folder holding tracked repositories has no branch or working tree of its own; every
    // way into the panel lands on its latest turn.
-@@ -1332,8 +1334,9 @@ export default function DiffPanel({
+@@ -1020,7 +1022,8 @@ export default function DiffPanel({
+   const shownFileEntries = renderableFileEntries.filter(({ fileDiff }) => isFileShown(fileDiff));
+   const shownFileKeys = shownFileEntries.map((file) => file.fileKey);
+   const defaultCollapsedDiffFileKeys =
+-    !toolCallSelection && settings.diffFilesCollapsed
++    // A single one is what the person came to see.
++    !toolCallSelection && settings.diffFilesCollapsed && diffFileKeys.length > 1
+       ? new Set(diffFileKeys)
+       : EMPTY_COLLAPSED_DIFF_FILE_KEYS;
+   const storedCollapsedDiffFileKeys = useDiffPanelSessionStore((state) =>
+@@ -1332,8 +1335,9 @@ export default function DiffPanel({
            );
        }
      } else if (value === "latest") {
@@ -1165,7 +1175,7 @@ index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..a0041e647e209319ffb28cb7193fe020
      } else {
        const turn = orderedTurnDiffSummaries.find((summary) => `turn:${summary.runId}` === value);
        if (turn) selectTurn(turn.runId);
-@@ -1817,6 +1820,13 @@ export default function DiffPanel({
+@@ -1817,6 +1821,13 @@ export default function DiffPanel({
              />
            </span>
          ) : null}
@@ -1181,14 +1191,15 @@ index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..a0041e647e209319ffb28cb7193fe020
              render={
 diff --git a/apps/web/src/nagi/review.tsx b/apps/web/src/nagi/review.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00b67d3692
+index 0000000000000000000000000000000000000000..5b6980f05be1c19231a96d350a57080bf07fa6c4
 --- /dev/null
 +++ b/apps/web/src/nagi/review.tsx
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,396 @@
 +import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { FileDiffIcon, Undo2Icon } from "lucide-react";
-+import { useCallback, useEffect, useRef, useState } from "react";
++import { useCallback, useEffect } from "react";
++import { create } from "zustand";
 +
 +import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 +import { DiffStatLabel } from "~/components/chat/DiffStatLabel";
@@ -1230,9 +1241,6 @@ index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00
 +
 +type Want = "before" | "after" | "reviewed";
 +
-+/** Said by the bar and the panel when one of them moved the files, so that the other one looks. */
-+const MOVED = "nagi:files-moved";
-+
 +async function ask(asked: Asked, want: Want | null, signal?: AbortSignal): Promise<Changes> {
 +  const answer = await fetch("/api/nagi/changes", {
 +    method: "POST",
@@ -1247,69 +1255,115 @@ index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00
 +  return said;
 +}
 +
++interface Known {
++  readonly version: string;
++  readonly changes: Changes;
++}
++
++/**
++ * Where the files of each turn stand, by what was asked. The bar over the message box and the panel
++ * with the changes both show this and nothing of their own, so they can't disagree.
++ */
++const useKnown = create<{
++  readonly known: Readonly<Record<string, Known>>;
++  /** What is being done to the files of one of them right now. */
++  readonly doing: Readonly<Record<string, Want>>;
++}>(() => ({ known: {}, doing: {} }));
++
++/** Every change of the files makes what was read before it worthless. */
++let moves = 0;
++const looking = new Map<string, () => void>();
++
++function put(key: string, version: string, changes: Changes) {
++  const before = useKnown.getState().known[key]?.changes;
++  // What stayed is only said when files were moved, and is true until they change again.
++  const asBefore =
++    before !== undefined && JSON.stringify(before.files) === JSON.stringify(changes.files);
++  const stayed = changes.stayed.length === 0 && asBefore ? before.stayed : changes.stayed;
++  useKnown.setState(({ known }) => {
++    const others = Object.entries(known).filter(([one]) => one !== key);
++    // Those looked at last are enough.
++    return {
++      known: Object.fromEntries([
++        ...others.slice(-30),
++        [key, { version, changes: { ...changes, stayed } }],
++      ]),
++    };
++  });
++}
++
++function look(key: string, version: string): void {
++  const since = moves;
++  void ask(JSON.parse(key) as Asked, null).then(
++    (changes) => {
++      if (since === moves && useKnown.getState().doing[key] === undefined) {
++        put(key, version, changes);
++      }
++    },
++    // Nothing was kept of this turn, so there is nothing to offer.
++    () => {},
++  );
++}
++
++async function change(key: string, version: string, want: Want): Promise<void> {
++  // One at a time, whichever of the two was pressed.
++  if (useKnown.getState().doing[key] !== undefined) return;
++  moves += 1;
++  useKnown.setState(({ doing }) => ({ doing: { ...doing, [key]: want } }));
++  try {
++    const changes = await ask(JSON.parse(key) as Asked, want);
++    moves += 1;
++    put(key, version, changes);
++  } catch (cause) {
++    toastManager.add(
++      stackedThreadToast({
++        type: "error",
++        title: "The files are as they were",
++        description: cause instanceof Error ? cause.message : String(cause),
++      }),
++    );
++  } finally {
++    useKnown.setState(({ doing: { [key]: _done, ...doing } }) => ({ doing }));
++    // Other turns can be about the same files.
++    for (const [one, again] of looking) if (one !== key) again();
++  }
++}
++
 +/** Where the files of a turn stand. `version` is new whenever they may have changed. */
 +function useChanges(asked: Asked | null, version: string) {
-+  const key = asked === null ? null : JSON.stringify([asked, version]);
-+  const [seen, setSeen] = useState<{ readonly key: string; readonly changes: Changes } | null>(null);
-+  const [busy, setBusy] = useState(false);
-+  const latest = useRef(key);
-+  latest.current = key;
++  const wanted = asked === null ? null : JSON.stringify(asked);
++  const known = useKnown((state) => (wanted === null ? undefined : state.known[wanted]));
++  const doing = useKnown((state) => (wanted === null ? undefined : state.doing[wanted]));
 +
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the answer comes from the server
 +  useEffect(() => {
-+    if (key === null) return;
-+    const [what] = JSON.parse(key) as [Asked];
-+    const stop = new AbortController();
-+    const read = () =>
-+      ask(what, null, stop.signal).then(
-+        (changes) =>
-+          setSeen((before) => {
-+            // What stayed is only said when files were moved, and is true until they change again.
-+            const asBefore =
-+              before?.key === key &&
-+              JSON.stringify(before.changes.files) === JSON.stringify(changes.files);
-+            const stayed = asBefore ? before.changes.stayed : changes.stayed;
-+            return { key, changes: { ...changes, stayed } };
-+          }),
-+        // Nothing was kept of this turn, so there is nothing to offer.
-+        () => {},
-+      );
-+    void read();
++    if (wanted === null) return;
++    const read = () => look(wanted, version);
++    read();
++    looking.set(wanted, read);
 +    // The person may have worked on the files elsewhere.
 +    window.addEventListener("focus", read);
-+    window.addEventListener(MOVED, read);
 +    return () => {
-+      stop.abort();
++      if (looking.get(wanted) === read) looking.delete(wanted);
 +      window.removeEventListener("focus", read);
-+      window.removeEventListener(MOVED, read);
 +    };
-+  }, [key]);
++  }, [wanted, version]);
 +
 +  const want = useCallback(
-+    async (next: Want) => {
-+      if (key === null) return;
-+      const [what] = JSON.parse(key) as [Asked];
-+      setBusy(true);
-+      try {
-+        const changes = await ask(what, next);
-+        if (latest.current === key) setSeen({ key, changes });
-+        window.dispatchEvent(new Event(MOVED));
-+      } catch (cause) {
-+        toastManager.add(
-+          stackedThreadToast({
-+            type: "error",
-+            title: "The files are as they were",
-+            description: cause instanceof Error ? cause.message : String(cause),
-+          }),
-+        );
-+      } finally {
-+        setBusy(false);
-+      }
-+    },
-+    [key],
++    (next: Want) => (wanted === null ? Promise.resolve() : change(wanted, version, next)),
++    [wanted, version],
 +  );
-+  return { changes: seen !== null && seen.key === key ? seen.changes : null, busy, want };
++  return {
++    changes: known !== undefined && known.version === version ? known.changes : null,
++    busy: doing !== undefined,
++    doing: doing ?? null,
++    want,
++  };
 +}
++
++/** What a button says while it does it. */
++const saying = (doing: Want | null, want: Want, label: string) =>
++  doing !== want || want === "reviewed" ? label : want === "before" ? "Undoing…" : "Bringing back…";
 +
 +const count = (files: number) => (files === 1 ? "1 file" : `${files} files`);
 +
@@ -1352,7 +1406,7 @@ index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00
 +      : { threadId: threadRef.threadId, turn: silent.checkpointTurnCount, where: "here" },
 +    silent?.runId ?? "",
 +  );
-+  const { changes, busy, want } = useChanges(
++  const { changes, busy, doing, want } = useChanges(
 +    threadRef === null || last === null || working
 +      ? null
 +      : {
@@ -1403,6 +1457,7 @@ index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00
 +  const openPage = (
 +    <OpenPage
 +      plain
++      waits={busy}
 +      threadRef={threadRef}
 +      turn={last.checkpointTurnCount}
 +      version={`${last.runId}:${files.map((one) => one.now).join()}`}
@@ -1410,7 +1465,7 @@ index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00
 +  );
 +  const button = (label: string, next: Want, variant: "ghost" | "outline") => (
 +    <Button size="xs" variant={variant} disabled={busy} onClick={() => void want(next)}>
-+      {label}
++      {copy ? label : saying(doing, next, label)}
 +    </Button>
 +  );
 +  const numbers = (
@@ -1472,12 +1527,17 @@ index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00
 +          size="xs"
 +          variant="ghost"
 +          disabled={busy}
-+          aria-label="Undo files"
-+          title="Undo files"
++          {...(doing === "before" ? {} : { "aria-label": "Undo files", title: "Undo files" })}
 +          onClick={() => void want("before")}
 +        >
-+          <Undo2Icon className="hidden @max-[440px]:block" />
-+          <span className="@max-[440px]:hidden">Undo files</span>
++          {doing === "before" ? (
++            "Undoing…"
++          ) : (
++            <>
++              <Undo2Icon className="hidden @max-[440px]:block" />
++              <span className="@max-[440px]:hidden">Undo files</span>
++            </>
++          )}
 +        </Button>
 +        {button("Keep", "reviewed", "outline")}
 +      </>
@@ -1491,7 +1551,7 @@ index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00
 +  readonly turn: number;
 +  readonly runId: string;
 +}) {
-+  const { changes, busy, want } = useChanges(
++  const { changes, busy, doing, want } = useChanges(
 +    { threadId: props.threadRef.threadId, turn: props.turn, where: "here" },
 +    props.runId,
 +  );
@@ -1507,6 +1567,7 @@ index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00
 +      )}
 +      <OpenPage
 +        plain
++        waits={busy}
 +        threadRef={props.threadRef}
 +        turn={props.turn}
 +        version={`${props.runId}:${changes.files.map((one) => one.now).join()}`}
@@ -1523,7 +1584,9 @@ index 0000000000000000000000000000000000000000..7696cb55e671b6e524021553735fac00
 +        }
 +        onClick={() => void want(isOut ? "after" : "before")}
 +      >
-+        {isOut ? "Bring back" : "Undo files"}
++        {isOut
++          ? saying(doing, "after", "Bring back")
++          : saying(doing, "before", "Undo files")}
 +      </Button>
 +    </>
 +  );

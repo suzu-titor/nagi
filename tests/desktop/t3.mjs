@@ -56,7 +56,10 @@ part("t3", async ({ run, ui, step }) => {
         attachments: [{ name: "gauge.md", mime: "text/markdown", text }],
       });
       await b.thread(id, (one) => one.state === "done");
-      assert.deepEqual(b.agent("read")[0].read, [text]);
+      const { read, paths } = b.agent("read")[0];
+      assert.deepEqual(read, [text]);
+      assert.deepEqual(paths, [], "a short one needs no reading, so nothing has to be asked");
+      assert.equal(b.agent("prompt")[0].told, true);
     },
   );
 

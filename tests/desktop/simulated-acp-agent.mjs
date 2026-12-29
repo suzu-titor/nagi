@@ -106,7 +106,9 @@ async function prompt(id, { sessionId, prompt: parts }) {
   const whole = said.join("\n");
   const asked = /<user_request>\n([\s\S]*?)\n<\/user_request>/.exec(whole)?.[1];
   const text = (asked ?? whole.replace(/<(\w+)>\n?[\s\S]*?<\/\1>\n*/g, "")).trim();
-  note("prompt", { text, cwd: session.cwd, parts: parts.map((part) => part.type) });
+  // Said once, with the first message.
+  const told = whole.includes("Nagi shows a page of the project to the person by itself");
+  note("prompt", { text, cwd: session.cwd, parts: parts.map((part) => part.type), told });
   const update = (body) => send({ method: "session/update", params: { sessionId, update: body } });
   const say = (words) =>
     update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: words } });
@@ -156,7 +158,12 @@ async function prompt(id, { sessionId, prompt: parts }) {
   }
   if (/\bread files\b/.test(text)) {
     const paths = [...text.matchAll(/[A-Z]:\\[^"'\n)\]]+?\.(?:md|txt)/g)].map(([path]) => path);
-    const read = [...new Set(paths)].map((path) => readFileSync(path, "utf8"));
+    // Short ones are in the message itself.
+    const within = [...whole.matchAll(/<attached_file>\n([\s\S]*?)\n<\/attached_file>/g)];
+    const read = [
+      ...within.map(([, words]) => words),
+      ...[...new Set(paths)].map((path) => readFileSync(path, "utf8")),
+    ];
     note("read", { paths, read });
     say(read.length ? `I read ${read.length} of them.` : "I found no files.");
   }
