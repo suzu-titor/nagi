@@ -157,9 +157,11 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "
               <span class="ui-hidden">Step </span>
               {stepIndex()} of {STEPS.length}
             </span>
-            <Button kind="quiet" disabled={busy()} onClick={() => void endWelcome()}>
-              Skip all
-            </Button>
+            <Show when={step() !== "done"}>
+              <Button kind="quiet" disabled={busy()} onClick={() => void endWelcome()}>
+                Skip all
+              </Button>
+            </Show>
           </div>
         </header>
 
@@ -284,9 +286,6 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "
             <Match when={step() === "modes"}>
               <Button kind="primary" onClick={next}>
                 Continue
-              </Button>
-              <Button kind="quiet" onClick={next}>
-                Skip
               </Button>
               <Back />
             </Match>
