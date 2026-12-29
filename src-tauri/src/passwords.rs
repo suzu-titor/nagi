@@ -247,7 +247,9 @@ pub fn follow(app: &AppHandle, keeper: Keeper) {
         let got = crx::fetch(&shelf, manager.id, known, &progress).await;
         match got {
             Ok(Some(version)) => {
-                if tell(&app, turn, Stage::Here { version }) {
+                // One that is in use already goes on until the next start: pages that are open
+                // would lose it.
+                if tell(&app, turn, Stage::Here { version }) && known.is_none() {
                     join(&app);
                 }
             }
@@ -287,6 +289,33 @@ fn join(app: &AppHandle) {
     }
     #[cfg(not(windows))]
     let _ = app;
+}
+
+/// Beside a manager's copies: which of them the browser was last given.
+#[cfg_attr(not(windows), allow(dead_code))]
+const IN_USE: &str = "in-use";
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_in(copy: &Path) -> bool {
+    let (Some(home), Some(version)) = (copy.parent(), copy.file_name()) else {
+        return false;
+    };
+    std::fs::read_to_string(home.join(IN_USE)).is_ok_and(|kept| version == kept.as_str())
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn put_in(copy: &Path) {
+    if let (Some(home), Some(version)) = (copy.parent(), copy.file_name()) {
+        let _ = std::fs::write(home.join(IN_USE), version.to_string_lossy().as_bytes());
+    }
+}
+
+/// The browser is given the chosen manager again, whatever it was given before.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn take_out(app: &AppHandle) {
+    if let Some((manager, _)) = folder(app) {
+        let _ = std::fs::remove_file(shelf(app).join(manager.id).join(IN_USE));
+    }
 }
 
 #[cfg(windows)]
@@ -414,6 +443,19 @@ mod tests {
         }
         // 2026.12.0 has no manifest, and the others are not versions.
         assert_eq!(newest(dir.path(), "a").unwrap().0, "2026.11.2");
+    }
+
+    #[test]
+    fn the_same_copy_is_put_in_once_and_a_newer_one_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("8.1"), dir.path().join("8.2"));
+        assert!(!is_in(&old));
+        put_in(&old);
+        assert!(is_in(&old));
+        assert!(!is_in(&new));
+        put_in(&new);
+        assert!(is_in(&new));
+        assert!(!is_in(&old));
     }
 
     #[test]

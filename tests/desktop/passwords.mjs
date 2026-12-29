@@ -262,6 +262,8 @@ part("passwords", async ({ run, ui, step }) => {
     await save("none");
     await until(async () => (await popups()) === 0, "no page without a manager");
     await save("onepassword");
+    await openSheet();
+    await closeSheet();
   });
 
   await step("after a restart", async () => {
@@ -273,6 +275,10 @@ part("passwords", async ({ run, ui, step }) => {
     await run.app.ui.locator(".pw-button").waitFor();
     await ui.go(web.at("login"));
     await sleep(800);
+    // The browser brings it along by itself. Put in once more, it would lose the open pages.
+    const background = await worker();
+    await sleep(3000);
+    assert.equal(await background.evaluate(() => chrome.runtime.id), ID, "it was started anew");
     sees(await seen("after restart"), "/login");
     const again = await openSheet();
     note("open after restart", { shown: again.shown, usable: again.usable });

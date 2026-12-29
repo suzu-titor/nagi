@@ -48,8 +48,10 @@ pub fn apply(core: &ICoreWebView2, app: &AppHandle) {
     }
 }
 
-/// Takes out managers that are no longer chosen and puts in the one that is. It is put in again
-/// at each start, which is how a newer copy replaces an older one; what it has saved stays.
+/// Takes out managers that are no longer chosen and puts in the one that is. The browser keeps it
+/// from then on. Putting the same copy in again would start the manager anew and cut it off from
+/// the pages that are open, which it could then not fill in, so that is only done for a newer one.
+/// What a manager has saved stays.
 unsafe fn settle(
     app: &AppHandle,
     profile: &ICoreWebView2Profile7,
@@ -57,6 +59,7 @@ unsafe fn settle(
 ) -> windows_core::Result<()> {
     let chosen = super::folder(app);
     let keeper = app.state::<Passwords>().lock().keeper.manager();
+    let mut there = false;
     let mut count = 0;
     list.Count(&mut count)?;
     for i in 0..count {
@@ -69,12 +72,25 @@ unsafe fn settle(
             extension.Remove(&BrowserExtensionRemoveCompletedHandler::create(Box::new(
                 |_| Ok(()),
             )))?;
+        } else if ours {
+            let mut on = BOOL::default();
+            extension.IsEnabled(&mut on)?;
+            there = on.as_bool();
         }
     }
     if let Some((_, folder)) = chosen {
+        if there && super::is_in(&folder) {
+            return Ok(());
+        }
+        let copy = folder.clone();
         profile.AddBrowserExtension(
             &HSTRING::from(folder.as_path()),
-            &ProfileAddBrowserExtensionCompletedHandler::create(Box::new(|_, _| Ok(()))),
+            &ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |status, _| {
+                if status.is_ok() {
+                    super::put_in(&copy);
+                }
+                Ok(())
+            })),
         )?;
     }
     Ok(())
@@ -216,6 +232,7 @@ fn make(window: &Window, manager: &PasswordManager, place: Place) -> Result<taur
     let page = window.add_child(builder, bounds.position, bounds.size)?;
     page.hide()?;
     let ready = page.clone();
+    let own_app = app.clone();
     page.with_webview(move |platform| unsafe {
         let controller = platform.controller();
         let Ok(core) = controller.CoreWebView2() else {
@@ -241,6 +258,11 @@ fn make(window: &Window, manager: &PasswordManager, place: Place) -> Result<taur
             // The browser may still be putting the manager in, and blocks its pages until then.
             if !arrived.as_bool() && tries > 0 {
                 tries -= 1;
+                // It is not merely on its way. The browser may have lost it.
+                if tries == TRIES / 2 {
+                    super::take_out(&own_app);
+                    apply(&core, &own_app);
+                }
                 ask_again(again.clone(), target.clone());
                 return Ok(());
             }
