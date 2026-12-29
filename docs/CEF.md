@@ -179,8 +179,9 @@ for Chromium, and the window hangs.
    `CEF_PATH` is then that folder.
 3. Put CMake and Ninja on `PATH`.
 4. `node src-cef/setup.mjs` fetches `tauri-runtime-cef`, checks it and applies `src-cef/patches`.
-5. `pnpm build:ui`, then `node src-cef/build.mjs` for a release build with no path of the computer in
-   it. A plain `cargo build` needs `--config src-cef/build-flags.toml`.
+5. `node src-cef/build.mjs` builds the interface and then the program for release, with no path of the
+   computer in it. A plain `cargo build` needs `--config src-cef/build-flags.toml`, and takes the
+   interface that `pnpm build:ui` left.
 6. `node src-cef/package.mjs` makes the installers.
 
 This edition cannot be released by CI as it is: GitHub's computers have neither our CEF nor the room

@@ -27,6 +27,9 @@ export const quiet = {
 };
 
 if (import.meta.main) {
+  // The library has the interface in it. One that is older than the rest would go unnoticed.
+  const vite = join(root, "node_modules/vite/bin/vite.js");
+  execFileSync("node", [vite, "build"], { cwd: root, stdio: "inherit" });
   const settings = ["--config", join(here, "build-flags.toml")];
   const project = ["--manifest-path", join(here, "Cargo.toml")];
   execFileSync("cargo", [...settings, "build", "--release", "--lib", "--locked", ...project], {

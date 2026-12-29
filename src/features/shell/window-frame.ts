@@ -71,28 +71,61 @@ export function windowCombo(combo: string): boolean {
 /** How far a press moves before it is a drag, in pixels. */
 const DRAG = 4;
 
+/** Moves the window with the pointer once a press has moved far enough to be a drag. */
+function carry(from: PointerEvent): void {
+  if (from.button !== 0 || from.pointerType === "touch") return;
+  const over = new AbortController();
+  const { signal } = over;
+  const move = (e: PointerEvent) => {
+    const held = (e.buttons & 1) === 1;
+    if (held && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) < DRAG) return;
+    over.abort();
+    if (held) quietly(call("frame_drag"));
+  };
+  window.addEventListener("pointermove", move, { signal });
+  window.addEventListener("pointerup", () => over.abort(), { signal });
+  window.addEventListener("pointercancel", () => over.abort(), { signal });
+}
+const maximize = () => quietly(call("frame_action", { action: "maximize" }));
+
 /**
  * Lets the empty part of an element move the window and maximize it with a double click. A
  * draggable region would do so too, but keeps the right click from the interface.
  */
 export function movesWindow(element: HTMLElement): void {
   element.addEventListener("pointerdown", (from) => {
-    if (from.target !== element || from.button !== 0 || from.pointerType === "touch") return;
-    const over = new AbortController();
-    const { signal } = over;
-    const move = (e: PointerEvent) => {
-      const held = (e.buttons & 1) === 1;
-      if (held && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) < DRAG) return;
-      over.abort();
-      if (held) quietly(call("frame_drag"));
-    };
-    window.addEventListener("pointermove", move, { signal });
-    window.addEventListener("pointerup", () => over.abort(), { signal });
-    window.addEventListener("pointercancel", () => over.abort(), { signal });
+    if (from.target === element) carry(from);
   });
   element.addEventListener("dblclick", (e) => {
-    if (e.target === element) quietly(call("frame_action", { action: "maximize" }));
+    if (e.target === element) maximize();
   });
+}
+
+/** Whether something lies in a draggable region, which the nearest element with a say decides. */
+function inRegion(target: EventTarget | null): boolean {
+  for (let at = target instanceof Element ? target : null; at; at = at.parentElement) {
+    const says = getComputedStyle(at).getPropertyValue("app-region");
+    if (says === "drag" || says === "no-drag") return says === "drag";
+  }
+  return false;
+}
+
+/**
+ * Does what a draggable region is for. WebView2 does it by itself and keeps these events from the
+ * page. Nagi's own Chromium knows the regions and leaves them to the page.
+ */
+function heedRegions(signal: AbortSignal): void {
+  const within = (act: (e: MouseEvent) => void) => (e: MouseEvent) => {
+    if (!e.defaultPrevented && inRegion(e.target)) act(e);
+  };
+  const menu = (e: MouseEvent) => {
+    e.preventDefault();
+    const [x, y] = [e.clientX, e.clientY].map((at) => Math.round(at * devicePixelRatio));
+    quietly(call("frame_menu", { x, y }));
+  };
+  document.addEventListener("pointerdown", (e) => inRegion(e.target) && carry(e), { signal });
+  document.addEventListener("dblclick", within(maximize), { signal });
+  document.addEventListener("contextmenu", within(menu), { signal });
 }
 
 /** Follows the window for as long as the app is on screen. */
@@ -112,7 +145,10 @@ export function useWindowFrame(): void {
       if (combo && windowCombo(combo)) e.preventDefault();
     };
     addEventListener("keydown", key, true);
+    const regions = new AbortController();
+    heedRegions(regions.signal);
     onCleanup(() => {
+      regions.abort();
       removeEventListener("keydown", key, true);
       for (const stop of stops) void stop.then((off) => off());
     });

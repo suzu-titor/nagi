@@ -191,16 +191,8 @@ pub unsafe extern "C" fn RunWinMain(
         eprintln!("Nagi does not run without its sandbox.");
         return 1;
     }
-    match std::env::args().nth(1).as_deref() {
-        Some(crate::agent::approval::FLAG) => {
-            crate::agent::approval::run_bridge();
-            return 0;
-        }
-        Some(crate::browser::pdf::FLAG) => {
-            crate::browser::pdf::run_reader();
-            return 0;
-        }
-        _ => {}
+    if crate::side_job() {
+        return 0;
     }
     let Some(sandbox) = NonNull::new(sandbox) else {
         return 1;

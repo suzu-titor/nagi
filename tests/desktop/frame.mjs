@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { launch, pathWithoutAgents, repo, sleep, until } from "./app.mjs";
+import { CHROMIUM } from "./engine.mjs";
 
 /** What WM_NCHITTEST answers. */
 const HT = {
@@ -156,7 +157,9 @@ for (const scale of [1, 1.25, 1.5, 2]) {
     });
 
     await t.test("the bar drags the window where it is empty, and only there", async () => {
-      assert.deepEqual(w.hits([[w.size()[0] / 2, 30 * scale]]), [HT.caption], "greeting");
+      // Nagi's own Chromium leaves the bar to the interface, which moves the window itself.
+      const bar = CHROMIUM ? HT.client : HT.caption;
+      assert.deepEqual(w.hits([[w.size()[0] / 2, 30 * scale]]), [bar], "greeting");
       await w.app.openSample();
       await w.app.ui.waitForSelector(".sh-toolbar");
       await sleep(600);
@@ -164,7 +167,18 @@ for (const scale of [1, 1.25, 1.5, 2]) {
       const points = [...buttons, empty].map(([x, y]) => [x * scale, y * scale]);
       // Back, forward and reload are off on an empty tab; a narrow bar is left with More.
       assert.ok(buttons.length >= 1, `${buttons.length} buttons`);
-      assert.deepEqual(w.hits(points), [...buttons.map(() => HT.client), HT.caption]);
+      assert.deepEqual(w.hits(points), [...buttons.map(() => HT.client), bar]);
+      if (CHROMIUM) {
+        await w.app.ui.mouse.dblclick(...empty);
+        await until(() => w.info().maximized, "a double click on the bar to maximize");
+        await w.app.ui.getByRole("button", { name: "Restore" }).press("Enter");
+        await until(() => !w.info().maximized, "the window to be restored");
+        await sleep(600);
+        await w.app.ui.mouse.dblclick(...buttons[0]);
+        await sleep(600);
+        assert.equal(w.info().maximized, false, "a button is no bar");
+        await w.app.ui.keyboard.press("Escape");
+      }
       await w.app.ui.screenshot({ path: join(output, `bar-${scale * 100}.png`) });
     });
 

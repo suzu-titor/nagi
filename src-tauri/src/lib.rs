@@ -219,6 +219,18 @@ fn prepare_interface(app: &AppHandle, ui: &tauri::Webview) -> tauri::Result<()> 
     menu::watch_interface(ui)
 }
 
+/// What Nagi's program does for a Nagi that runs, or for an agent of it, without a window. Says
+/// whether this start was for such a thing.
+pub fn side_job() -> bool {
+    match std::env::args().nth(1).as_deref() {
+        Some(agent::approval::FLAG) => agent::approval::run_bridge(),
+        Some(findings::FLAG) => findings::run_bridge(),
+        Some(browser::pdf::FLAG) => browser::pdf::run_reader(),
+        _ => return false,
+    }
+    true
+}
+
 pub fn run() {
     LazyLock::force(&STARTED);
     let mut builder = engine::builder().manage(users::Links::new());
