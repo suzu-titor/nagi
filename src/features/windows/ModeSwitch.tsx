@@ -10,6 +10,7 @@ import { IconButton, type MenuItem, openMenu, Segmented } from "../../ui";
 import { LAYOUTS, layoutOf } from "../shell/layouts";
 import { goToLayout } from "../shell/navigate";
 import { waitingModes } from "../shell/rail";
+import { getReady } from "../t3";
 import { type Carry, canLeave, carry, openAside, over } from "./carry";
 import { bringBack } from "./home";
 import { modePicture } from "./picture";
@@ -140,6 +141,16 @@ export function ModeSwitch() {
     addEventListener("keydown", key, true);
   };
 
+  /** Passing over Build is no wish for it. Resting there, or coming to it with the keyboard, is. */
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(resting));
+  const near = (e: Event) => {
+    clearTimeout(resting);
+    const button = e.type !== "pointerleave" && (e.target as Element).closest("button, label");
+    const isBuild = button && button.textContent?.trim() === layoutOf("build").label;
+    if (isBuild) resting = setTimeout(getReady, 120);
+  };
+
   const choose = (mode: Layout) => {
     if (used) {
       used = false;
@@ -155,6 +166,9 @@ export function ModeSwitch() {
   return (
     <div
       ref={root}
+      onPointerOver={near}
+      onPointerLeave={near}
+      onFocusIn={near}
       class="wn-switch"
       data-modes
       data-own={own() ? "" : undefined}

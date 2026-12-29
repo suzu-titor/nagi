@@ -256,7 +256,9 @@ export default function App(props: {
     useBuild({
       openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
       openPage: async (workspaceId, url) => {
-        const target = (await call("workspace_list")).find((one) => one.id === workspaceId);
+        const all = await call("workspace_list");
+        setWorkspaces(all);
+        const target = all.find((one) => one.id === workspaceId);
         if (target && workspace()?.id !== workspaceId) await actions.openWorkspace(target);
         const known = tabs.find((tab) => isAt(tab, url));
         await showPage(known ? null : url, known?.id ?? null, actions);

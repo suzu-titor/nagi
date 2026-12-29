@@ -12,7 +12,7 @@ import { runCombo } from "../shell/shortcuts";
 import { nagiInFront } from "../windows/sight";
 import { followLook } from "./look";
 import { newsOf, wording } from "./news";
-import { attachT3, listThreads, newBuild, openThread } from "./state";
+import { attachT3, isNewTo, listThreads, newBuild, openPagesWith, openThread } from "./state";
 
 const inSight = () => session.layout === "build" && !settingsOpen() && !!workspace();
 
@@ -43,12 +43,16 @@ const opened = new Map<string, string>();
 async function showPageOf(asked: { threadId: string; path: string }, options: Options) {
   const { workspaceId, url } = await call("t3_page", asked);
   opened.set(asked.threadId, new URL(url).origin);
+  // The way back leads to this conversation, not to a new one.
+  isNewTo(workspaceId);
   await options.openPage(workspaceId, url);
 }
 
 /** Call once, in the main window, which is the one with Build's page. */
 export function useBuild(options: Options): void {
   followLook();
+  openPagesWith((asked) => showPageOf(asked, options));
+  onCleanup(() => openPagesWith(null));
   createEffect(
     on(listThreads, (now, before) => {
       const worked = new Set(before?.filter((one) => one.state === "working").map((one) => one.id));

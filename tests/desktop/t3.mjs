@@ -213,6 +213,8 @@ part("t3", async ({ run, ui, step }) => {
       return ![null, pid].includes(listener(port()));
     }, "the service to be back");
     await b.thread(id);
+    // The link before opened in Browse.
+    await ui.layout("Build").click();
     const page = await b.shown();
     await until(
       () =>

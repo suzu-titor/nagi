@@ -12,10 +12,12 @@ export {
   askWhetherHere,
   attachT3,
   ensureRunning,
+  getReady,
   isWaiting,
   listThreads,
   newBuild,
   newThread,
+  openPageOf,
   openThread,
   projectFor,
   type StartThread,
@@ -24,5 +26,4 @@ export {
   stopThread,
   threadsOf,
   viewReady,
-  warmUp,
 } from "./state";

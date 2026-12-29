@@ -10,7 +10,7 @@ import { chosenProvider, emptyDraft } from "../conversation/state";
 import { isSource, nextTurn } from "../conversation/turn";
 import { firstLine } from "../conversation/words";
 import { SiteMark } from "../shell/SiteDialog";
-import { newBuild, warmUp } from "../t3";
+import { newBuild, getReady } from "../t3";
 import { promptFor } from "./build";
 import { type Looking, looking, setLooking } from "./looking";
 import { planPrompt } from "./plan";
@@ -103,7 +103,7 @@ const asIs = (item: ContextAttachment): ContextAttachment =>
 
 function Sheet(props: { from: Looking }) {
   const building = props.from.kind === "build";
-  if (building) warmUp();
+  if (building) getReady();
   const [items, setItems] = createStore(
     structuredClone(props.from.items.map((i) => unwrap(i))).map((item) => ({ item, out: false })),
   );

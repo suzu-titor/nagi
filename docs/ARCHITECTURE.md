@@ -379,7 +379,25 @@ Following a marker finds the text in the open page, or shows the saved passage
 when the page has changed. In a notebook the marker becomes `[^id]`, and the
 passage, its address and the date are kept with the page.
 
-## Building
+## Build, the service
+
+Build is the open source T3 Code, built from a pinned commit with the patches in `vendor/t3code`
+(its README says how). `src-tauri/src/t3` runs it and `src/features/t3` is the interface's half.
+
+- `server.rs` starts it when it is needed, keeps it in a job object, starts it again when it ends,
+  and follows its state with one held request. `sync.rs` decides how projects stay the same on both
+  sides. `ahead.rs` prepares the database once in a quiet minute.
+- `view.rs` shows its page in a webview of its own, placed like a tab. The core calls four functions
+  in that page (`window.__nagi`), and the page asks back through `/nagi/…` addresses.
+- `page.rs` opens what a conversation made in a tab, through the static server of `preview.rs`.
+- `older.rs` brings conversations of the earlier Build in, once each.
+- What a turn changed is kept as checkpoints. For a folder without Git they are in a repository in
+  Nagi's data, never in the folder.
+
+A copy of Nagi made without the service has the earlier Build, which the next part describes. An
+empty file `old-build` in the data folder brings it back in any copy.
+
+## Building, the earlier way
 
 1. A trusted project can build in the project folder (the default), in a new
    worktree on a branch beside the project, or in Nagi's copy. A build handed

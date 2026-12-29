@@ -23,7 +23,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - run: node --test scripts/release.test.mjs
+      - run: node --test scripts/release.test.mjs vendor/t3code/names.test.mjs
       - run: pnpm build:ui
       - run: pnpm build:site
 

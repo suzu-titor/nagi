@@ -1,7 +1,7 @@
 import { createEffect, Show } from "solid-js";
 import { Icon, openMenu } from "../../ui";
 import { goesOnIn } from "../handoff/start";
-import { warmUp } from "../t3";
+import { getReady } from "../t3";
 import {
   builder,
   buildsIn,
@@ -61,7 +61,7 @@ export function HandLine(props: { onDone: () => void; onLook: () => void }) {
   };
 
   createEffect(() => {
-    if (handing()?.kind === "build") warmUp();
+    if (handing()?.kind === "build") getReady();
   });
 
   return (

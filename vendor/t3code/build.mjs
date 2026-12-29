@@ -4,10 +4,12 @@
  *
  *   node vendor/t3code/build.mjs [--work <folder>] [--out <folder>] [--from <step>] [--only <step>]
  *
- * Needs git, and the Node and pnpm versions of source.json: `--node <node.exe>` and
- * `--pnpm <pnpm.mjs>`, or NAGI_NODE and NAGI_PNPM. See README.md.
+ * Needs git. The Node and pnpm of source.json are fetched next to the work folder and checked,
+ * unless `--node <node.exe>` and `--pnpm <pnpm.mjs>`, or NAGI_NODE and NAGI_PNPM, say where they
+ * are. See README.md.
  */
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -33,8 +35,9 @@ const given = (name, otherwise) => {
 };
 const work = resolve(given("work", join(root, ".local/t3code")));
 const out = resolve(given("out", join(root, "src-tauri/t3code")));
-const node = resolve(given("node", process.env.NAGI_NODE ?? process.execPath));
-const pnpm = given("pnpm", process.env.NAGI_PNPM);
+const tools = `${work}-tools`;
+const node = resolve(given("node", process.env.NAGI_NODE ?? join(tools, "node.exe")));
+const pnpm = given("pnpm", process.env.NAGI_PNPM ?? join(tools, "package/bin/pnpm.mjs"));
 const memory = "--max-old-space-size=3072";
 
 /*
@@ -69,7 +72,37 @@ function run(program, args, cwd, env = {}) {
 const git = (...args) =>
   execFileSync("git", ["-C", work, ...args], { encoding: "utf8", maxBuffer: 1 << 28 }).trim();
 
+async function fetched(url, kind, expected) {
+  console.log(`get ${url}`);
+  const answer = await fetch(url);
+  if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
+  const bytes = Buffer.from(await answer.arrayBuffer());
+  const [name, encoding] = kind;
+  if (createHash(name).update(bytes).digest(encoding) !== expected) {
+    throw new Error(`${url} is not what source.json expects`);
+  }
+  return bytes;
+}
+
 const steps = {
+  /** The Node that also ships, and the pnpm upstream is installed with. */
+  async tools() {
+    mkdirSync(tools, { recursive: true });
+    if (!existsSync(node)) {
+      const { version, sha256 } = source.node;
+      const url = `https://nodejs.org/dist/v${version}/win-x64/node.exe`;
+      writeFileSync(node, await fetched(url, ["sha256", "hex"], sha256));
+    }
+    if (!existsSync(pnpm)) {
+      const { version, integrity } = source.pnpm;
+      const url = `https://registry.npmjs.org/pnpm/-/pnpm-${version}.tgz`;
+      const packed = join(tools, "pnpm.tgz");
+      const expected = integrity.replace("sha512-", "");
+      writeFileSync(packed, await fetched(url, ["sha512", "base64"], expected));
+      execFileSync("tar", ["-xzf", "pnpm.tgz"], { cwd: tools });
+    }
+  },
+
   /** The pinned commit and nothing else, so what we build is what was read. */
   get() {
     if (!existsSync(join(work, ".git"))) {
@@ -103,7 +136,6 @@ const steps = {
     if (version !== `v${source.node.version}`) {
       throw new Error(`needs Node ${source.node.version}, this is ${version}`);
     }
-    if (!pnpm) throw new Error("say where pnpm is with --pnpm or NAGI_PNPM");
     const wanted = ["t3...", "@t3tools/web...", "@t3tools/monorepo", "@t3tools/scripts..."];
     const args = ["install", "--frozen-lockfile", "--ignore-scripts", "--os=win32", "--cpu=x64"];
     run(node, [pnpm, ...args, ...wanted.flatMap((name) => ["--filter", name])], work);
@@ -224,6 +256,6 @@ const first = given("from", order[0]);
 for (const step of only ? [only] : order.slice(order.indexOf(first))) {
   const began = Date.now();
   console.log(`\n== ${step}`);
-  steps[step]();
+  await steps[step]();
   console.log(`== ${step}: ${Math.round((Date.now() - began) / 1000)} s`);
 }
