@@ -669,6 +669,7 @@ pub fn run() {
             findings::start(app.handle())?;
             app.manage(t3::Server::default());
             app.manage(t3::View::default());
+            t3::prepare_ahead(app.handle());
             shield::start(app.handle().clone());
             agent::timed::follow(app.handle().clone());
             app.manage(passwords::Passwords::default());

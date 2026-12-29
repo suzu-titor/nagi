@@ -1,6 +1,7 @@
 //! Build: the open source T3 Code (MIT, by T3 Tools Inc.), changed by the patches in
 //! `vendor/t3code`. Its server runs beside Nagi and its page is shown in a view of its own, which
 //! has no capability and reaches nothing of Nagi. `src/features/t3` is the other half.
+mod ahead;
 mod native;
 mod server;
 mod sync;
@@ -15,6 +16,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use tauri::AppHandle;
 
+pub(crate) use ahead::begin as prepare_ahead;
 pub(crate) use server::{close, projects_changed, Server};
 pub(crate) use view::{hide_now, View, VIEW};
 
@@ -87,6 +89,8 @@ pub struct Look {
     dark: bool,
     tokens: BTreeMap<String, String>,
     modes: Vec<Mode>,
+    /// Projects of another mode of Nagi than the one the person is in, by workspace.
+    aside: Vec<String>,
 }
 
 /// Another mode of Nagi, for the switch in the page.

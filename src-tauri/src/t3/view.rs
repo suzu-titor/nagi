@@ -104,7 +104,7 @@ fn first_look(look: &Look) -> String {
 }
 
 fn create(app: &AppHandle, live: &Live) -> Result<Webview> {
-    let look = lock(&app.state::<View>().inner).look.clone();
+    let look = look(app);
     let main = app
         .get_window(MAIN_WINDOW)
         .ok_or_else(|| AppError::NotFound("Nagi's window is gone.".into()))?;
@@ -195,8 +195,22 @@ fn arrive(app: &AppHandle) {
     });
 }
 
+/// For the page, which knows its projects by its own ids.
+fn look(app: &AppHandle) -> Look {
+    let mut look = lock(&app.state::<View>().inner).look.clone();
+    look.aside = server::projects_of(app, &look.aside);
+    look
+}
+
+/// Which projects stand aside is said in the page's own ids, and those are new.
+pub fn pairs_changed(app: &AppHandle) {
+    if lock(&app.state::<View>().inner).ready {
+        put_on(app);
+    }
+}
+
 fn put_on(app: &AppHandle) {
-    let look = lock(&app.state::<View>().inner).look.clone();
+    let look = look(app);
     if let Some(w) = page(app) {
         let _ = w.eval(format!("window.__nagi?.look({})", json!(look)));
     }
@@ -393,6 +407,7 @@ mod tests {
             dark: true,
             tokens: [("accent".into(), "\"; alert(1); //</script>".into())].into(),
             modes: Vec::new(),
+            aside: Vec::new(),
         };
         let script = first_look(&look);
         assert!(script.contains(r#"\"; alert(1)"#), "{script}");

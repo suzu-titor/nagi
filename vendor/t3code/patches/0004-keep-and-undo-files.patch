@@ -1,0 +1,1196 @@
+diff --git a/apps/server/src/checkpointing/CheckpointStore.ts b/apps/server/src/checkpointing/CheckpointStore.ts
+index b14d6fbed51918752598ddb3b5398a8933d2af3b..a94135d3ffde8a033a88810ca5e3a60897748246 100644
+--- a/apps/server/src/checkpointing/CheckpointStore.ts
++++ b/apps/server/src/checkpointing/CheckpointStore.ts
+@@ -80,6 +80,9 @@ export class CheckpointStore extends Context.Service<
+   {
+     readonly isGitRepository: (cwd: string) => Effect.Effect<boolean, CheckpointStoreError>;
+ 
++    /** Also true for a folder without Git whose checkpoints Nagi keeps elsewhere. */
++    readonly keepsCheckpoints?: (cwd: string) => Effect.Effect<boolean, CheckpointStoreError>;
++
+     readonly prepareProjectCheckpoint: (
+       cwd: string,
+     ) => Effect.Effect<void, never, ProjectStore.ProjectStoreV2>;
+@@ -160,6 +163,10 @@ export const make = Effect.gen(function* () {
+   const resolveCheckpoints = Effect.fn("CheckpointStore.resolveCheckpoints")(function* (
+     cwd: string,
+   ) {
++    if ((yield* vcsRegistry.detect({ cwd })) === null) {
++      const apart = yield* vcsRegistry.apart?.(cwd) ?? Effect.succeed(null);
++      if (apart !== null) return apart.checkpoints;
++    }
+     const handle = yield* vcsRegistry.resolve({ cwd });
+     return handle.driver.checkpoints satisfies VcsCheckpointOps;
+   });
+@@ -173,6 +180,15 @@ export const make = Effect.gen(function* () {
+     return (yield* git.detectRepository(cwd)) !== null;
+   });
+ 
++  const keepsCheckpoints: NonNullable<
++    CheckpointStore["Service"]["keepsCheckpoints"]
++  > = Effect.fn(
++    "CheckpointStore.keepsCheckpoints",
++  )(function* (cwd) {
++    if (yield* isGitRepository(cwd)) return true;
++    return (yield* vcsRegistry.apart?.(cwd) ?? Effect.succeed(null)) !== null;
++  });
++
+   const captureCheckpoint: CheckpointStore["Service"]["captureCheckpoint"] = Effect.fn(
+     "captureCheckpoint",
+   )(function* (input) {
+@@ -264,6 +280,7 @@ export const make = Effect.gen(function* () {
+ 
+   return CheckpointStore.of({
+     isGitRepository,
++    keepsCheckpoints,
+     prepareProjectCheckpoint,
+     captureCheckpoint,
+     resolveCleanHead,
+diff --git a/apps/server/src/nagi/apart.test.ts b/apps/server/src/nagi/apart.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ffee391bb9141af7ff9e73234dd4a02d84b42d7c
+--- /dev/null
++++ b/apps/server/src/nagi/apart.test.ts
+@@ -0,0 +1,89 @@
++import * as NodeFS from "node:fs";
++import * as NodeOS from "node:os";
++import * as NodePath from "node:path";
++
++import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
++import * as NodeServices from "@effect/platform-node/NodeServices";
++import { it } from "@effect/vitest";
++import { CheckpointRef } from "@t3tools/contracts/baseSchemas";
++import * as Effect from "effect/Effect";
++import * as Layer from "effect/Layer";
++import { describe, expect } from "vite-plus/test";
++
++import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
++import * as ServerConfig from "../config.ts";
++import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
++import * as VcsProcess from "../vcs/VcsProcess.ts";
++import { forget, placeOf } from "./apart.ts";
++import { carry, look } from "./carry.ts";
++import { between } from "./changes.ts";
++
++const layerNode = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
++const layerTest = CheckpointStore.layer.pipe(
++  Layer.provideMerge(VcsDriverRegistry.layer),
++  Layer.provideMerge(VcsProcess.layer),
++  Layer.provideMerge(ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "nagi-apart-" })),
++  Layer.provideMerge(layerNode),
++);
++
++const folder = Effect.acquireRelease(
++  Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "nagi-apart-"))),
++  (path) => Effect.sync(() => NodeFS.rmSync(path, { recursive: true, force: true })),
++);
++const ref = (name: string) => CheckpointRef.make(`refs/t3/checkpoints/${name}`);
++
++it.layer(layerTest)("checkpoints of a folder without Git", (it) => {
++  describe("a folder without Git", () => {
++    it.effect("has true numbers, goes back and stays without Git", () =>
++      Effect.gen(function* () {
++        const cwd = yield* folder;
++        const scratch = yield* folder;
++        const at = (name: string) => NodePath.join(cwd, name);
++        const store = yield* CheckpointStore.CheckpointStore;
++        const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
++        const { stateDir } = yield* ServerConfig.ServerConfig;
++
++        NodeFS.writeFileSync(at("page.html"), "<p>one</p>\n<p>two</p>\n");
++        NodeFS.writeFileSync(at(".env"), "KEY=secret\n");
++        yield* store.captureCheckpoint({ cwd, checkpointRef: ref("a") });
++        NodeFS.writeFileSync(at("page.html"), "<p>one</p>\n<p>TWO</p>\n<p>three</p>\n");
++        NodeFS.writeFileSync(at("new page.css"), "p {}\n");
++        NodeFS.writeFileSync(at(".env"), "KEY=other\n");
++        yield* store.captureCheckpoint({ cwd, checkpointRef: ref("b") });
++
++        const found = yield* between(cwd, ref("a"), ref("b"), scratch);
++        expect(found.numbers.map((one) => [one.path, one.additions, one.deletions])).toEqual([
++          ["new page.css", 1, 0],
++          ["page.html", 2, 1],
++        ]);
++        expect(found.turn.paths).toEqual(["new page.css", "page.html"]);
++
++        const done = yield* Effect.promise(() => carry(found.turn, found.root, "before", scratch));
++        expect(done.stayed).toEqual([]);
++        expect(NodeFS.readFileSync(at("page.html"), "utf8")).toBe("<p>one</p>\n<p>two</p>\n");
++        expect(NodeFS.existsSync(at("new page.css"))).toBe(false);
++        expect(NodeFS.readFileSync(at(".env"), "utf8")).toBe("KEY=other\n");
++        const now = yield* Effect.promise(() => look(found.turn, found.root));
++        expect([...now.values()]).toEqual(["before", "before"]);
++
++        expect(NodeFS.readdirSync(cwd).toSorted()).toEqual([".env", "page.html"]);
++        expect(yield* registry.detect({ cwd })).toBeNull();
++        const place = placeOf(stateDir, cwd);
++        expect(NodeFS.existsSync(place)).toBe(true);
++        yield* forget(stateDir, cwd);
++        expect(NodeFS.existsSync(place)).toBe(false);
++      }),
++    );
++
++    it.effect("is left to its own Git when it has one", () =>
++      Effect.gen(function* () {
++        const cwd = yield* folder;
++        const { stateDir } = yield* ServerConfig.ServerConfig;
++        const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
++        NodeFS.mkdirSync(NodePath.join(cwd, ".git"));
++        expect(yield* registry.apart!(cwd)).toBeNull();
++        expect(NodeFS.existsSync(placeOf(stateDir, cwd))).toBe(false);
++      }),
++    );
++  });
++});
+diff --git a/apps/server/src/nagi/apart.ts b/apps/server/src/nagi/apart.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..966d12cf3f0150d2dd330e13055aefd0c9a3b19a
+--- /dev/null
++++ b/apps/server/src/nagi/apart.ts
+@@ -0,0 +1,155 @@
++/**
++ * Checkpoints for a project without Git. Its folder stays as it is: the copies are kept in a
++ * repository of ours in Nagi's data, which only checkpoints use. So a turn has true numbers and its
++ * files can be put back, while everything that is about Git still says that there is none.
++ */
++import * as NodeCrypto from "node:crypto";
++import * as NodeFS from "node:fs";
++import * as NodeFSP from "node:fs/promises";
++import * as NodePath from "node:path";
++
++import * as Effect from "effect/Effect";
++import * as Option from "effect/Option";
++import * as Semaphore from "effect/Semaphore";
++
++import * as ServerConfig from "../config.ts";
++import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
++import * as VcsProcess from "../vcs/VcsProcess.ts";
++
++/** More than this is hardly a project, and copying it before each turn would take minutes. */
++const MOST_FILES = 20_000;
++const MOST_BYTES = 512 * 1024 * 1024;
++
++/** Made again by a tool, not worth keeping, or a secret that must not be copied anywhere. */
++const LEFT_OUT = [
++  "node_modules/",
++  ".venv/",
++  "venv/",
++  "__pycache__/",
++  ".next/",
++  ".nuxt/",
++  ".svelte-kit/",
++  ".turbo/",
++  ".cache/",
++  ".gradle/",
++  "target/debug/",
++  "target/release/",
++  ".DS_Store",
++  "Thumbs.db",
++  "desktop.ini",
++  ".env",
++  ".env.*",
++  "!.env.example",
++  "*.pem",
++  "*.key",
++  "*.pfx",
++];
++const SKIPPED = new Set(
++  LEFT_OUT.filter((one) => /^[^/!*]+\/$/.test(one)).map((one) => one.slice(0, -1)),
++);
++
++const realOf = (folder: string) => {
++  try {
++    return NodeFS.realpathSync.native(folder);
++  } catch {
++    return NodePath.resolve(folder);
++  }
++};
++
++/** Where the copies of a folder are. The same folder written differently has one place. */
++export const placeOf = (stateDir: string, folder: string) =>
++  NodePath.join(
++    stateDir,
++    "apart",
++    NodeCrypto.createHash("sha256").update(realOf(folder).toLowerCase()).digest("hex").slice(0, 32),
++  );
++
++/** Git's own, in the folder or above it, also one that Git can't read. */
++function hasGit(folder: string): boolean {
++  for (let at = realOf(folder); ; at = NodePath.dirname(at)) {
++    if (NodeFS.existsSync(NodePath.join(at, ".git"))) return true;
++    if (at === NodePath.dirname(at)) return false;
++  }
++}
++
++/** Whether a folder is small enough to be copied before every turn. */
++export async function isSmall(folder: string): Promise<boolean> {
++  let files = 0;
++  let bytes = 0;
++  const waiting = [folder];
++  for (let at = waiting.pop(); at !== undefined; at = waiting.pop()) {
++    for (const entry of await NodeFSP.readdir(at, { withFileTypes: true }).catch(() => [])) {
++      if (entry.isDirectory()) {
++        if (!SKIPPED.has(entry.name)) waiting.push(NodePath.join(at, entry.name));
++      } else if (entry.isFile()) {
++        files += 1;
++        bytes += await NodeFSP.stat(NodePath.join(at, entry.name)).then(
++          ({ size }) => size,
++          () => 0,
++        );
++        if (files > MOST_FILES || bytes > MOST_BYTES) return false;
++      }
++    }
++  }
++  return true;
++}
++
++/** What `VcsDriverRegistry` asks for a folder's own checkpoints when it finds no repository. */
++export const make = Effect.gen(function* () {
++  const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
++  if (Option.isNone(config)) return () => Effect.succeed(null);
++  const { stateDir } = config.value;
++  const vcsProcess = yield* VcsProcess.VcsProcess;
++  const run: VcsProcess.VcsProcess["Service"]["run"] = (input) =>
++    vcsProcess.run({
++      ...input,
++      env: { ...input.env, GIT_DIR: placeOf(stateDir, input.cwd), GIT_WORK_TREE: input.cwd },
++    });
++  const driver = yield* GitVcsDriver.makeVcsDriver.pipe(
++    Effect.provideService(VcsProcess.VcsProcess, VcsProcess.VcsProcess.of({ run })),
++  );
++  const one = yield* Semaphore.make(1);
++  /** Folders looked at since the start. One that is too large is not measured before each turn. */
++  const known = new Map<string, boolean>();
++
++  const prepare = Effect.fn("nagi.apart.prepare")(function* (cwd: string) {
++    const place = placeOf(stateDir, cwd);
++    if (NodeFS.existsSync(NodePath.join(place, "info", "exclude.nagi"))) return true;
++    if (!NodeFS.existsSync(cwd) || !(yield* Effect.promise(() => isSmall(cwd)))) return false;
++    const git = (...args: ReadonlyArray<string>) =>
++      run({ operation: "nagi.apart.prepare", command: "git", args, cwd });
++    yield* Effect.promise(() => NodeFSP.mkdir(place, { recursive: true }));
++    yield* git("init", "-q");
++    yield* git("config", "core.autocrlf", "false");
++    yield* git("config", "core.longpaths", "true");
++    yield* Effect.promise(async () => {
++      const info = NodePath.join(place, "info");
++      await NodeFSP.mkdir(info, { recursive: true });
++      await NodeFSP.writeFile(NodePath.join(info, "exclude"), `${LEFT_OUT.join("\n")}\n`);
++      // Written last, so a start that was cut short is made again.
++      await NodeFSP.writeFile(NodePath.join(info, "exclude.nagi"), "");
++    });
++    return true;
++  });
++
++  return (cwd: string) =>
++    Effect.gen(function* () {
++      if (hasGit(cwd)) return null;
++      const place = placeOf(stateDir, cwd);
++      const ready = known.get(place) ?? (yield* prepare(cwd));
++      known.set(place, ready);
++      return ready ? driver : null;
++    }).pipe(
++      one.withPermits(1),
++      // No Git on this computer, say. The agent works all the same, only without numbers.
++      Effect.catch((cause) =>
++        Effect.logWarning("nagi keeps no copies of this folder", { cause }).pipe(Effect.as(null)),
++      ),
++    );
++});
++
++/** For a project that was removed from Nagi. */
++export const forget = (stateDir: string, folder: string) =>
++  Effect.promise(() =>
++    NodeFSP.rm(placeOf(stateDir, folder), { recursive: true, force: true }).catch(() => {}),
++  );
+diff --git a/apps/server/src/nagi/carry.test.ts b/apps/server/src/nagi/carry.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..471ce613f0c45ec1db40c6922bb94be263770e79
+--- /dev/null
++++ b/apps/server/src/nagi/carry.test.ts
+@@ -0,0 +1,96 @@
++import * as NodeFS from "node:fs";
++import * as NodeOS from "node:os";
++import * as NodePath from "node:path";
++
++import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
++
++import { carry, look } from "./carry.ts";
++
++let folder: string;
++const at = (...path: ReadonlyArray<string>) => NodePath.join(folder, ...path);
++const put = (path: string, text: string) => {
++  NodeFS.mkdirSync(NodePath.dirname(at(path)), { recursive: true });
++  NodeFS.writeFileSync(at(path), text);
++};
++const has = (path: string) =>
++  NodeFS.existsSync(at(path)) ? NodeFS.readFileSync(at(path), "utf8") : null;
++const turn = (...paths: ReadonlyArray<string>) => ({
++  before: at("before"),
++  after: at("after"),
++  paths,
++});
++
++beforeEach(() => {
++  folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "nagi-carry-"));
++  for (const one of ["before", "after", "here", "scratch"]) NodeFS.mkdirSync(at(one));
++});
++afterEach(() => NodeFS.rmSync(folder, { recursive: true, force: true }));
++
++const LINES = ["one", "two", "three", "four", "five", "six", "seven", "eight"];
++const text = (change: Record<number, string> = {}) =>
++  LINES.map((line, index) => `${change[index] ?? line}\n`).join("");
++
++describe("carrying files of a turn", () => {
++  it("puts new, changed and removed files back, and brings them in again", async () => {
++    put("after/new/page.html", "<p>");
++    put("here/new/page.html", "<p>");
++    put("before/kept.txt", text());
++    put("after/kept.txt", text({ 0: "ONE" }));
++    put("here/kept.txt", text({ 0: "ONE" }));
++    put("before/gone.txt", "was here");
++    const all = turn("new/page.html", "kept.txt", "gone.txt");
++    expect([...(await look(all, at("here"))).values()]).toEqual(["after", "after", "after"]);
++    expect((await carry(all, at("here"), "before", at("scratch"))).stayed).toEqual([]);
++    expect(has("here/new/page.html")).toBeNull();
++    expect(NodeFS.existsSync(at("here/new"))).toBe(false);
++    expect(has("here/kept.txt")).toBe(text());
++    expect(has("here/gone.txt")).toBe("was here");
++    expect([...(await look(all, at("here"))).values()]).toEqual(["before", "before", "before"]);
++    await carry(all, at("here"), "after", at("scratch"));
++    expect(has("here/new/page.html")).toBe("<p>");
++    expect(has("here/gone.txt")).toBeNull();
++  });
++
++  it("keeps what the person wrote elsewhere in the same file", async () => {
++    put("before/a.txt", text());
++    put("after/a.txt", text({ 0: "ONE" }));
++    put("here/a.txt", text({ 0: "ONE", 7: "mine" }));
++    expect((await look(turn("a.txt"), at("here"))).get("a.txt")).toBe("edited");
++    const done = await carry(turn("a.txt"), at("here"), "before", at("scratch"));
++    expect(done).toEqual({ moved: ["a.txt"], stayed: [] });
++    expect(has("here/a.txt")).toBe(text({ 7: "mine" }));
++  });
++
++  it("leaves a file alone whose same lines, or whose whole, the person changed", async () => {
++    put("before/a.txt", text());
++    put("after/a.txt", text({ 0: "ONE" }));
++    put("here/a.txt", text({ 0: "mine" }));
++    put("after/new.txt", "agent");
++    put("here/new.txt", "agent and me");
++    const done = await carry(turn("a.txt", "new.txt"), at("here"), "before", at("scratch"));
++    expect(done).toEqual({ moved: [], stayed: ["a.txt", "new.txt"] });
++    expect(has("here/a.txt")).toBe(text({ 0: "mine" }));
++    expect(has("here/new.txt")).toBe("agent and me");
++  });
++
++  it("takes other line ends for no change, and keeps the ones the file has", async () => {
++    const windows = (value: string) => value.replaceAll("\n", "\r\n");
++    put("before/a.txt", text());
++    put("after/a.txt", text({ 0: "ONE" }));
++    put("here/a.txt", windows(text({ 0: "ONE" })));
++    await carry(turn("a.txt"), at("here"), "before", at("scratch"));
++    expect(has("here/a.txt")).toBe(windows(text()));
++  });
++
++  it("never writes through a link that leads out of the project, nor above it", async () => {
++    NodeFS.mkdirSync(at("outside"));
++    NodeFS.symlinkSync(at("outside"), at("here/link"), "junction");
++    put("after/link/a.txt", "x");
++    put("outside/a.txt", "x");
++    put("before/link/a.txt", "old");
++    const all = turn("link/a.txt", "../outside/a.txt");
++    const done = await carry(all, at("here"), "before", at("scratch"));
++    expect(done.moved).toEqual([]);
++    expect(has("outside/a.txt")).toBe("x");
++  });
++});
+diff --git a/apps/server/src/nagi/carry.ts b/apps/server/src/nagi/carry.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7bd4d49eac7dea09b31a5f5ec55cedef4279c0b6
+--- /dev/null
++++ b/apps/server/src/nagi/carry.ts
+@@ -0,0 +1,166 @@
++/**
++ * Moves files between how they were before an agent's turn and after it, without losing what the
++ * person has changed since. A file that is as the agent left it is replaced. One that was edited
++ * afterwards is merged. Where both changed the same lines it stays as it is, and is named.
++ */
++import { execFile } from "node:child_process";
++import * as NodeFS from "node:fs/promises";
++import * as NodePath from "node:path";
++
++export interface Carried {
++  readonly moved: ReadonlyArray<string>;
++  /** Edited since in the same place, so nothing was done to them. */
++  readonly stayed: ReadonlyArray<string>;
++}
++
++/** Where a file stands: as after the turn, as before it, or like neither. */
++export type Now = "after" | "before" | "edited";
++
++const read = (path: string) =>
++  NodeFS.readFile(path).catch((error: NodeJS.ErrnoException) => {
++    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
++    throw error;
++  });
++
++const isBinary = (bytes: Buffer) => bytes.subarray(0, 8_000).includes(0);
++/** Git may write other line ends than the agent did. That is no change of the person's. */
++const plain = (bytes: Buffer) =>
++  isBinary(bytes) ? bytes : Buffer.from(bytes.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
++const same = (left: Buffer | null, right: Buffer | null) =>
++  left === null || right === null ? left === right : plain(left).equals(plain(right));
++
++/** With the line ends the file has now. */
++const like = (now: Buffer | null, next: Buffer) => {
++  if (now === null || isBinary(next)) return next;
++  const text = plain(next).toString("latin1");
++  return Buffer.from(now.includes("\r\n") ? text.replaceAll("\n", "\r\n") : text, "latin1");
++};
++
++/** The place of a file under a root. Null when a link on the way leads out of it. */
++async function inside(root: string, path: string): Promise<string | null> {
++  const real = await NodeFS.realpath(root);
++  const target = NodePath.resolve(real, path);
++  const isIn = (one: string) => {
++    const relative = NodePath.relative(real, one);
++    return relative !== "" && !relative.startsWith("..") && !NodePath.isAbsolute(relative);
++  };
++  if (!isIn(target)) return null;
++  const own = await NodeFS.lstat(target).catch(() => null);
++  if (own?.isSymbolicLink() || own?.isDirectory()) return null;
++  for (let at = NodePath.dirname(target); at !== real; at = NodePath.dirname(at)) {
++    const there = await NodeFS.realpath(at).catch(() => null);
++    if (there !== null) return isIn(there) ? target : null;
++  }
++  return target;
++}
++
++/** Null when the two sides changed the same lines. */
++async function merged(
++  scratch: string,
++  now: Buffer,
++  base: Buffer,
++  next: Buffer,
++): Promise<Buffer | null> {
++  if ([now, base, next].some(isBinary)) return null;
++  const names = ["now", "base", "next"].map((name) => NodePath.join(scratch, name));
++  await Promise.all(
++    [now, base, next].map((bytes, index) => NodeFS.writeFile(names[index]!, plain(bytes))),
++  );
++  return new Promise((done, fail) => {
++    execFile(
++      "git",
++      ["merge-file", "-p", ...names],
++      { cwd: scratch, encoding: "buffer", maxBuffer: 64 * 1024 * 1024, windowsHide: true },
++      (error, stdout) => {
++        if (error === null) done(stdout);
++        // Its exit code is the number of conflicts.
++        else if (typeof error.code === "number" && error.code > 0 && error.code < 128) done(null);
++        else fail(error);
++      },
++    );
++  });
++}
++
++/** Takes away the folders a removed file leaves empty. */
++async function tidy(root: string, path: string) {
++  const top = await NodeFS.realpath(root);
++  for (let at = NodePath.dirname(path); at.length > top.length; at = NodePath.dirname(at)) {
++    try {
++      await NodeFS.rmdir(at);
++    } catch {
++      return;
++    }
++  }
++}
++
++/** `before` and `after` are folders that hold the two versions of the files. */
++export interface Turn {
++  readonly before: string;
++  readonly after: string;
++  readonly paths: ReadonlyArray<string>;
++}
++
++export async function look(turn: Turn, root: string): Promise<ReadonlyMap<string, Now>> {
++  const all = new Map<string, Now>();
++  for (const path of turn.paths) {
++    const target = await inside(root, path);
++    const [now, before, after] = await Promise.all([
++      target === null ? null : read(target),
++      read(NodePath.join(turn.before, path)),
++      read(NodePath.join(turn.after, path)),
++    ]);
++    all.set(
++      path,
++      target === null ? "edited" : same(now, after) ? "after" : same(now, before) ? "before" : "edited",
++    );
++  }
++  return all;
++}
++
++export async function carry(
++  turn: Turn,
++  root: string,
++  to: "before" | "after",
++  scratch: string,
++): Promise<Carried> {
++  const moved: Array<string> = [];
++  const stayed: Array<string> = [];
++  for (const path of turn.paths) {
++    const target = await inside(root, path);
++    if (target === null) {
++      stayed.push(path);
++      continue;
++    }
++    const [now, before, after] = await Promise.all([
++      read(target),
++      read(NodePath.join(turn.before, path)),
++      read(NodePath.join(turn.after, path)),
++    ]);
++    const [base, next] = to === "before" ? [after, before] : [before, after];
++    if (same(now, next)) {
++      moved.push(path);
++      continue;
++    }
++    let result: Buffer | null = next;
++    if (!same(now, base)) {
++      const both =
++        now === null || base === null || next === null
++          ? null
++          : await merged(scratch, now, base, next);
++      if (both === null) {
++        stayed.push(path);
++        continue;
++      }
++      result = both;
++    }
++    if (result === null) {
++      await NodeFS.rm(target);
++      await tidy(root, target);
++    } else {
++      await NodeFS.mkdir(NodePath.dirname(target), { recursive: true });
++      await NodeFS.writeFile(target, like(now, result));
++    }
++    moved.push(path);
++  }
++  return { moved, stayed };
++}
+diff --git a/apps/server/src/nagi/changes.ts b/apps/server/src/nagi/changes.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff54948fc6d0a3f6242b11ebdca046ea1ec0b737
+--- /dev/null
++++ b/apps/server/src/nagi/changes.ts
+@@ -0,0 +1,250 @@
++/**
++ * Reviewing what a turn did to the files: look at where they stand, put them back, bring them in
++ * again, or bring the work of a thread with a copy of its own into the project. The conversation
++ * stays as it is. Only the page of Build asks for this, with its own session.
++ */
++import * as NodeFS from "node:fs/promises";
++import * as NodeOS from "node:os";
++import * as NodePath from "node:path";
++
++import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
++import { type CheckpointRef, ThreadId } from "@t3tools/contracts/baseSchemas";
++import * as Effect from "effect/Effect";
++import * as Option from "effect/Option";
++import * as Schema from "effect/Schema";
++import * as HttpRouter from "effect/http/HttpRouter";
++import * as HttpServerRequest from "effect/http/HttpServerRequest";
++import * as HttpServerResponse from "effect/http/HttpServerResponse";
++
++import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
++import * as ServerConfig from "../config.ts";
++import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
++import { parseTurnDiffFilesFromNumstat } from "../checkpointing/Diffs.ts";
++import { checkpointRefForScopeOrdinal } from "../orchestration-v2/CheckpointService.ts";
++import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
++import * as ProjectService from "../project/ProjectService.ts";
++import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
++import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
++import { carry, look, type Now, type Turn } from "./carry.ts";
++import * as Host from "./host.ts";
++
++const Asked = Schema.Struct({
++  threadId: ThreadId,
++  /** Which turn. Null for all of the thread's turns together. */
++  turn: Schema.NullOr(Schema.Int),
++  /** The folder the thread works in, or the project that its own copy was made from. */
++  where: Schema.Literals(["here", "project"]),
++  /** How the files should be. Null only looks, and "reviewed" remembers that it was looked at. */
++  want: Schema.NullOr(Schema.Literals(["before", "after", "reviewed"])),
++});
++
++class ChangesError extends Schema.TaggedError<ChangesError>()("NagiChangesError", {
++  message: Schema.String,
++}) {}
++
++const fail = (message: string) => new ChangesError({ message });
++
++const promise = <A>(work: () => Promise<A>) =>
++  Effect.tryPromise({ try: work, catch: (cause) => fail(String(cause)) });
++
++/** The versions of two checkpoints, written out by Git, so that every file is as it would be. */
++export const between = Effect.fn("nagi.changes.between")(function* (
++  cwd: string,
++  before: CheckpointRef,
++  after: CheckpointRef,
++  scratch: string,
++) {
++  const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
++  const checkpoints = yield* CheckpointStore.CheckpointStore;
++  const found = yield* registry.detect({ cwd });
++  const driver = found?.driver ?? (yield* registry.apart?.(cwd) ?? Effect.succeed(null));
++  if (driver === null) return yield* fail("Nothing was kept of this folder.");
++  const git = (args: ReadonlyArray<string>, index?: string, stdin?: string) =>
++    driver
++      .execute({
++        operation: "nagi.changes",
++        cwd,
++        args,
++        maxOutputBytes: 16 * 1024 * 1024,
++        ...(index === undefined ? {} : { env: { GIT_INDEX_FILE: index } }),
++        ...(stdin === undefined ? {} : { stdin }),
++      })
++      .pipe(Effect.map(({ stdout }) => stdout));
++
++  const raw = yield* git(["diff-tree", "-r", "-z", "--no-renames", "--raw", before, after]);
++  const authored = yield* checkpoints
++    .listAuthoredPaths({ cwd, fromCheckpointRef: before, toCheckpointRef: after })
++    .pipe(Effect.orElseSucceed(() => null));
++  const versions = { before: new Array<string>(), after: new Array<string>() };
++  const paths: Array<string> = [];
++  const parts = raw.split("\0");
++  for (let at = 0; at + 1 < parts.length; at += 2) {
++    const [, was, is] = /^:(\d+) (\d+) /.exec(parts[at]!) ?? [];
++    const path = parts[at + 1]!;
++    // Links and repositories inside this one are not files to write.
++    if (![was, is].every((mode) => mode === "000000" || mode?.startsWith("100"))) continue;
++    // What came with a pull is not the agent's.
++    if (authored !== null && !authored.has(path)) continue;
++    paths.push(path);
++    if (was !== "000000") versions.before.push(path);
++    if (is !== "000000") versions.after.push(path);
++  }
++  const written = Effect.fnUntraced(function* (which: "before" | "after", ref: CheckpointRef) {
++    const folder = NodePath.join(scratch, which);
++    yield* promise(() => NodeFS.mkdir(folder));
++    if (versions[which].length === 0) return folder;
++    const index = NodePath.join(scratch, `${which}.index`);
++    yield* git(["read-tree", ref], index);
++    const prefix = `--prefix=${folder.replaceAll("\\", "/")}/`;
++    const list = `${versions[which].join("\0")}\0`;
++    yield* git(["checkout-index", "-f", "-z", "--stdin", prefix], index, list);
++    return folder;
++  });
++  const numbers = yield* checkpoints.diffCheckpoints({
++    cwd,
++    fromCheckpointRef: before,
++    toCheckpointRef: after,
++    ignoreWhitespace: false,
++    format: "numstat",
++  });
++  const turn: Turn = {
++    before: yield* written("before", before),
++    after: yield* written("after", after),
++    paths,
++  };
++  const root = yield* git(["rev-parse", "--show-toplevel"]);
++  return { turn, root: root.replace(/\r?\n$/, ""), numbers: parseTurnDiffFilesFromNumstat(numbers) };
++});
++
++/** Which turns were looked at and kept, by thread. All up to that one are. */
++const reviewedPath = (stateDir: string) => NodePath.join(stateDir, "nagi-reviewed.json");
++const readReviewed = (stateDir: string) =>
++  Effect.promise(
++    async (): Promise<Record<string, number>> =>
++      NodeFS.readFile(reviewedPath(stateDir), "utf8").then(
++        (text) => JSON.parse(text) as Record<string, number>,
++        () => ({}),
++      ),
++  );
++
++const WORKING: ReadonlySet<string> = new Set([
++  "preparing",
++  "queued",
++  "starting",
++  "running",
++  "waiting",
++]);
++
++const changes = Effect.fn("nagi.changes")(function* (asked: typeof Asked.Type) {
++  const threads = yield* ThreadManagementService.ThreadManagementService;
++  const projects = yield* ProjectService.ProjectService;
++  const { stateDir } = yield* ServerConfig.ServerConfig;
++  const { stage: thread, context } = yield* Effect.all({
++    stage: Effect.map(
++      yield* threads.readShellSnapshot({ location: "active" }),
++      (shell) => shell.threads.find((one) => one.id === asked.threadId),
++    ),
++    context: threads.getCheckpointContext(asked.threadId),
++  });
++  if (thread === undefined) return yield* fail("That conversation is no longer here.");
++  const kept = context.checkpoints
++    .filter((one) => one.status === "ready" && one.runId !== null && one.appRunOrdinal !== null)
++    .toSorted((left, right) => left.appRunOrdinal! - right.appRunOrdinal!);
++  const last = asked.turn === null ? kept.at(-1) : kept.find((one) => one.appRunOrdinal === asked.turn);
++  const scope = context.checkpointScopes.find((one) => one.id === last?.scopeId);
++  if (last === undefined || scope === undefined) {
++    return yield* fail("Nothing was kept of the files of this turn.");
++  }
++  if (asked.want === "reviewed") {
++    const all = yield* readReviewed(stateDir);
++    const next = { ...all, [asked.threadId]: Math.max(all[asked.threadId] ?? 0, last.appRunOrdinal!) };
++    yield* promise(() => NodeFS.writeFile(reviewedPath(stateDir), JSON.stringify(next)));
++  } else if (asked.want !== null) {
++    if (Host.untrusted.has(thread.projectId)) return yield* new Host.NagiUntrustedError();
++    if (WORKING.has(thread.status)) {
++      return yield* fail("The agent is still working. Stop it first, or wait until it is done.");
++    }
++  }
++  const before = yield* checkpointRefForScopeOrdinal({
++    scopeId: scope.id,
++    ordinalWithinScope: asked.turn === null ? 0 : last.ordinalWithinScope - 1,
++  });
++  return yield* Effect.acquireUseRelease(
++    promise(() => NodeFS.mkdtemp(NodePath.join(NodeOS.tmpdir(), "nagi-changes-"))),
++    (scratch) =>
++      Effect.gen(function* () {
++        const { turn, root, numbers } = yield* between(scope.cwd, before, last.ref, scratch);
++        let target = root;
++        if (asked.where === "project") {
++          const project = yield* projects.getById(thread.projectId);
++          if (thread.worktreePath === null || Option.isNone(project)) {
++            return yield* fail("This conversation has no copy of its own.");
++          }
++          const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
++          const own = project.value.workspaceRoot;
++          target = (yield* registry.detect({ cwd: own }))?.repository.rootPath ?? own;
++        }
++        const { want } = asked;
++        const done =
++          want === "before" || want === "after"
++            ? yield* promise(() => carry(turn, target, want, scratch))
++            : null;
++        if (done !== null) {
++          const status = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
++          yield* status.refreshStatus(target).pipe(Effect.ignore);
++        }
++        const now: ReadonlyMap<string, Now> = yield* promise(() => look(turn, target));
++        const count = new Map(numbers.map((one) => [one.path, one]));
++        return {
++          turn: last.appRunOrdinal!,
++          copy: thread.worktreePath !== null,
++          reviewed: ((yield* readReviewed(stateDir))[asked.threadId] ?? 0) >= last.appRunOrdinal!,
++          stayed: done?.stayed ?? [],
++          files: turn.paths.map((path) => ({
++            path,
++            added: count.get(path)?.additions ?? 0,
++            removed: count.get(path)?.deletions ?? 0,
++            now: now.get(path)!,
++          })),
++        };
++      }),
++    (scratch) =>
++      Effect.promise(() => NodeFS.rm(scratch, { recursive: true, force: true }).catch(() => {})),
++  );
++});
++
++/** Every page of this server's own may ask, and it says who it is with its session. */
++export const layer = HttpRouter.add(
++  "POST",
++  "/api/nagi/changes",
++  Effect.gen(function* () {
++    const request = yield* HttpServerRequest.HttpServerRequest;
++    const auth = yield* EnvironmentAuth.EnvironmentAuth;
++    const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
++    if (
++      Option.isNone(session) ||
++      !session.value.scopes.includes(AuthOrchestrationOperateScope) ||
++      !request.headers["content-type"]?.startsWith("application/json")
++    ) {
++      return HttpServerResponse.empty({ status: 404 });
++    }
++    const asked = yield* Schema.decodeUnknownEffect(Asked)(yield* request.json);
++    return HttpServerResponse.jsonUnsafe(yield* changes(asked));
++  }).pipe(
++    Effect.catch((cause: { readonly message: string }) =>
++      Effect.logWarning("nagi could not carry files", { cause }).pipe(
++        Effect.as(
++          HttpServerResponse.jsonUnsafe(
++            {
++              error:
++                cause instanceof ChangesError || cause instanceof Host.NagiUntrustedError
++                  ? cause.message
++                  : "The files could not be changed. Try again.",
++            },
++            { status: 422 },
++          ),
++        ),
++      ),
++    ),
++  ),
++);
+diff --git a/apps/server/src/orchestration-v2/CheckpointService.ts b/apps/server/src/orchestration-v2/CheckpointService.ts
+index 85b4fbbc3ff0a1c3bb407d5094c252a489d1b30e..1f2e8c3438ca81920dcea36e1410956c0f0372dd 100644
+--- a/apps/server/src/orchestration-v2/CheckpointService.ts
++++ b/apps/server/src/orchestration-v2/CheckpointService.ts
+@@ -392,6 +392,7 @@ export const layer: Layer.Layer<
+   CheckpointServiceV2,
+   Effect.gen(function* () {
+     const checkpointStore = yield* CheckpointStore.CheckpointStore;
++    const keepsCheckpoints = checkpointStore.keepsCheckpoints ?? checkpointStore.isGitRepository;
+     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+     const fileSystem = yield* FileSystem.FileSystem;
+     const path = yield* Path.Path;
+@@ -499,7 +500,7 @@ export const layer: Layer.Layer<
+ 
+     // A failed probe is an operational error, not proof that the workspace has no repository.
+     const probeRepository = (scope: OrchestrationV2CheckpointScope) =>
+-      checkpointStore.isGitRepository(scope.cwd).pipe(
++      keepsCheckpoints(scope.cwd).pipe(
+         Effect.map((isRepository) =>
+           isRepository ? ("repository" as const) : ("missing" as const),
+         ),
+@@ -554,7 +555,7 @@ export const layer: Layer.Layer<
+       withWorkspaceLock(
+         input.scope.cwd,
+         Effect.gen(function* () {
+-          if (!(yield* checkpointStore.isGitRepository(input.scope.cwd))) {
++          if (!(yield* keepsCheckpoints(input.scope.cwd))) {
+             return;
+           }
+ 
+diff --git a/apps/server/src/vcs/VcsDriverRegistry.ts b/apps/server/src/vcs/VcsDriverRegistry.ts
+index 34a7930e7140d4054f881c0d4225f02131798624..2d8cfb802a7c113f9536c7df40ab878cc9055dd2 100644
+--- a/apps/server/src/vcs/VcsDriverRegistry.ts
++++ b/apps/server/src/vcs/VcsDriverRegistry.ts
+@@ -17,6 +17,7 @@ import * as GitVcsDriver from "./GitVcsDriver.ts";
+ import * as VcsProjectConfig from "./VcsProjectConfig.ts";
+ import * as VcsDriver from "./VcsDriver.ts";
+ import * as VcsProcess from "./VcsProcess.ts";
++import * as Apart from "../nagi/apart.ts";
+ 
+ const DETECTION_CACHE_CAPACITY = 2_048;
+ // Cached hits still stat disk, so the TTL bounds only undetectable changes.
+@@ -41,6 +42,8 @@ export class VcsDriverRegistry extends Context.Service<
+       input: VcsDriverResolveInput,
+     ) => Effect.Effect<VcsDriverHandle | null, VcsError>;
+     readonly resolve: (input: VcsDriverResolveInput) => Effect.Effect<VcsDriverHandle, VcsError>;
++    /** Keeps the checkpoints of a folder that has no repository. Null where that can't be done. */
++    readonly apart?: (cwd: string) => Effect.Effect<VcsDriver.VcsDriver["Service"] | null>;
+   }
+ >()("t3/vcs/VcsDriverRegistry") {}
+ 
+@@ -212,6 +215,7 @@ const make = Effect.gen(function* () {
+     get,
+     detect: detectOrNone,
+     resolve,
++    apart: yield* Apart.make,
+   });
+ });
+ 
+diff --git a/apps/web/src/components/DiffPanel.tsx b/apps/web/src/components/DiffPanel.tsx
+index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..f18879ebe350b6450277dfa588830eddc3edb456 100644
+--- a/apps/web/src/components/DiffPanel.tsx
++++ b/apps/web/src/components/DiffPanel.tsx
+@@ -96,6 +96,7 @@ import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
+ import { DiffPanelLoadingState, DiffPanelShell, type DiffPanelMode } from "./DiffPanelShell";
+ import { useDiffWorkerPool, useDiffWorkerPoolReady } from "./DiffWorkerPoolProvider";
+ import { DiffStatLabel } from "./chat/DiffStatLabel";
++import { UndoTurn } from "../nagi/review";
+ import { AnnotatableCodeView, type AnnotatableCodeViewHandle } from "./diffs/AnnotatableCodeView";
+ import { DiffFileTree } from "./diffs/DiffFileTree";
+ import { FileExplorerPane } from "./files/FileExplorerPane";
+@@ -454,7 +455,8 @@ export default function DiffPanel({
+   });
+   const latestTurn = orderedTurnDiffSummaries[0];
+   const hasRepositoryChanges = turnDiffSummaries.some(
+-    (summary) => summary.repositories !== undefined,
++    (summary) =>
++      summary.repositories !== undefined || (!isGitRepo && summary.status === "ready"),
+   );
+   // A plain folder holding tracked repositories has no branch or working tree of its own; every
+   // way into the panel lands on its latest turn.
+@@ -1817,6 +1819,13 @@ export default function DiffPanel({
+             />
+           </span>
+         ) : null}
++        {selectedTurn !== undefined && threadRef && !toolCallSelection ? (
++          <UndoTurn
++            threadRef={threadRef}
++            turn={selectedTurn.checkpointTurnCount}
++            runId={selectedTurn.runId}
++          />
++        ) : null}
+         {canRefreshGitDiff && (
+           <SharedTooltipTrigger
+             render={
+diff --git a/apps/web/src/nagi/review.tsx b/apps/web/src/nagi/review.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..36c0fa1b893f4cf0bfa331338f4cdb5c68cad077
+--- /dev/null
++++ b/apps/web/src/nagi/review.tsx
+@@ -0,0 +1,260 @@
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import { FileDiffIcon, Undo2Icon } from "lucide-react";
++import { useCallback, useEffect, useRef, useState } from "react";
++
++import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
++import { DiffStatLabel } from "~/components/chat/DiffStatLabel";
++import { Button } from "~/components/ui/button";
++import { stackedThreadToast, toastManager } from "~/components/ui/toast";
++import { useDiffPanelStore } from "~/diffPanelStore";
++import { useThreadCheckpointSummaries } from "~/state/entities";
++
++/**
++ * What an agent did to the files is one thing, and the conversation about it another. Here the
++ * files of a turn are kept, put back or brought in again; the conversation always stays. The
++ * server does it (`nagi/changes.ts`) and never writes over what the person changed since.
++ */
++interface Changes {
++  readonly turn: number;
++  /** The thread works in a copy of the project, so nothing is in the project yet. */
++  readonly copy: boolean;
++  readonly reviewed: boolean;
++  /** Changed since in the same place, so they were left alone. */
++  readonly stayed: ReadonlyArray<string>;
++  readonly files: ReadonlyArray<{
++    readonly path: string;
++    readonly added: number;
++    readonly removed: number;
++    readonly now: "after" | "before" | "edited";
++  }>;
++}
++
++interface Asked {
++  readonly threadId: string;
++  /** Null for all turns together. */
++  readonly turn: number | null;
++  readonly where: "here" | "project";
++}
++
++type Want = "before" | "after" | "reviewed";
++
++async function ask(asked: Asked, want: Want | null, signal?: AbortSignal): Promise<Changes> {
++  const answer = await fetch("/api/nagi/changes", {
++    method: "POST",
++    headers: { "content-type": "application/json" },
++    body: JSON.stringify({ ...asked, want }),
++    ...(signal ? { signal } : {}),
++  });
++  const said = (await answer.json().catch(() => null)) as (Changes & { error?: string }) | null;
++  if (!answer.ok || said === null) {
++    throw new Error(said?.error ?? "The files could not be changed. Try again.");
++  }
++  return said;
++}
++
++/** Where the files of a turn stand. `version` is new whenever they may have changed. */
++function useChanges(asked: Asked | null, version: string) {
++  const key = asked === null ? null : JSON.stringify([asked, version]);
++  const [seen, setSeen] = useState<{ readonly key: string; readonly changes: Changes } | null>(null);
++  const [busy, setBusy] = useState(false);
++  const latest = useRef(key);
++  latest.current = key;
++
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the answer comes from the server
++  useEffect(() => {
++    if (key === null) return;
++    const [what] = JSON.parse(key) as [Asked];
++    const stop = new AbortController();
++    const read = () =>
++      ask(what, null, stop.signal).then(
++        (changes) => setSeen({ key, changes }),
++        // Nothing was kept of this turn, so there is nothing to offer.
++        () => {},
++      );
++    void read();
++    // The person may have worked on the files elsewhere.
++    window.addEventListener("focus", read);
++    return () => {
++      stop.abort();
++      window.removeEventListener("focus", read);
++    };
++  }, [key]);
++
++  const want = useCallback(
++    async (next: Want) => {
++      if (key === null) return;
++      const [what] = JSON.parse(key) as [Asked];
++      setBusy(true);
++      try {
++        const changes = await ask(what, next);
++        if (latest.current === key) setSeen({ key, changes });
++      } catch (cause) {
++        toastManager.add(
++          stackedThreadToast({
++            type: "error",
++            title: "The files are as they were",
++            description: cause instanceof Error ? cause.message : String(cause),
++          }),
++        );
++      } finally {
++        setBusy(false);
++      }
++    },
++    [key],
++  );
++  return { changes: seen !== null && seen.key === key ? seen.changes : null, busy, want };
++}
++
++const count = (files: number) => (files === 1 ? "1 file" : `${files} files`);
++
++function stayedText(paths: ReadonlyArray<string>): string | null {
++  const [first, ...others] = paths;
++  if (first === undefined) return null;
++  return others.length === 0
++    ? `${first} was changed since, so it stays as it is.`
++    : `${first} and ${others.length} more were changed since, so they stay as they are.`;
++}
++
++/** The bar above the message box after a turn that changed files. */
++export function useReviewBanner(input: {
++  readonly threadRef: ScopedThreadRef | null;
++  readonly working: boolean;
++  readonly copy: boolean;
++}): ComposerBannerStackItem | null {
++  const { threadRef, working, copy } = input;
++  const summaries = useThreadCheckpointSummaries(threadRef);
++  const last = summaries
++    .filter((one) => one.status === "ready" && one.files.length > 0)
++    .reduce<(typeof summaries)[number] | null>(
++      (newest, one) =>
++        newest === null || one.checkpointTurnCount > newest.checkpointTurnCount ? one : newest,
++      null,
++    );
++  const { changes, busy, want } = useChanges(
++    threadRef === null || last === null || working
++      ? null
++      : {
++          threadId: threadRef.threadId,
++          turn: copy ? null : last.checkpointTurnCount,
++          where: copy ? "project" : "here",
++        },
++    last?.runId ?? "",
++  );
++  if (threadRef === null || last === null || changes === null) return null;
++  if (changes.reviewed || changes.files.length === 0) return null;
++
++  const { files } = changes;
++  const out = files.filter((one) => one.now === "before").length;
++  const isOut = out === files.length;
++  const stayed = stayedText(changes.stayed);
++  const seeChanges = (
++    <Button
++      size="xs"
++      variant="ghost"
++      onClick={() => useDiffPanelStore.getState().selectTurn(threadRef, last.runId)}
++    >
++      See changes
++    </Button>
++  );
++  const button = (label: string, next: Want, variant: "ghost" | "outline") => (
++    <Button size="xs" variant={variant} disabled={busy} onClick={() => void want(next)}>
++      {label}
++    </Button>
++  );
++  const numbers = (
++    <DiffStatLabel
++      additions={files.reduce((sum, one) => sum + one.added, 0)}
++      deletions={files.reduce((sum, one) => sum + one.removed, 0)}
++    />
++  );
++  const base = { id: `nagi-review:${threadRef.threadId}:${last.runId}`, variant: "default" } as const;
++
++  if (copy) {
++    return {
++      ...base,
++      icon: <FileDiffIcon />,
++      title: isOut
++        ? `${count(files.length)} changed in a copy of the project`
++        : `${count(files.length - out)} added to the project`,
++      description: stayed ?? numbers,
++      actions: (
++        <>
++          {seeChanges}
++          {isOut ? (
++            <>
++              {button("Discard", "reviewed", "ghost")}
++              {button("Add to project", "after", "outline")}
++            </>
++          ) : (
++            <>
++              {button("Take out again", "before", "ghost")}
++              {button("Done", "reviewed", "outline")}
++            </>
++          )}
++        </>
++      ),
++    };
++  }
++  if (isOut) {
++    return {
++      ...base,
++      icon: <Undo2Icon />,
++      title: files.length === 1 ? "1 file is back as it was" : `${files.length} files are back as they were`,
++      description: "The conversation stays.",
++      actions: button("Bring back", "after", "outline"),
++      dismissLabel: "Close",
++      onDismiss: () => void want("reviewed"),
++    };
++  }
++  return {
++    ...base,
++    icon: <FileDiffIcon />,
++    title: `${count(files.length)} changed`,
++    description: stayed ?? numbers,
++    actions: (
++      <>
++        {seeChanges}
++        {button("Undo files", "before", "ghost")}
++        {button("Keep", "reviewed", "outline")}
++      </>
++    ),
++  };
++}
++
++/** The same for the turn that the panel with the changes shows, also an earlier one. */
++export function UndoTurn(props: {
++  readonly threadRef: ScopedThreadRef;
++  readonly turn: number;
++  readonly runId: string;
++}) {
++  const { changes, busy, want } = useChanges(
++    { threadId: props.threadRef.threadId, turn: props.turn, where: "here" },
++    props.runId,
++  );
++  if (changes === null || changes.files.length === 0) return null;
++  const isOut = changes.files.every((one) => one.now === "before");
++  const stayed = stayedText(changes.stayed);
++  return (
++    <>
++      {stayed === null ? null : (
++        <span className="min-w-0 truncate text-xs text-muted-foreground" title={stayed}>
++          {stayed}
++        </span>
++      )}
++      <Button
++        size="xs"
++        variant="ghost"
++        className="shrink-0"
++        disabled={busy}
++        title={
++          isOut
++            ? "Bring the files of this turn in again"
++            : "Put the files of this turn back. The conversation stays."
++        }
++        onClick={() => void want(isOut ? "after" : "before")}
++      >
++        {isOut ? "Bring back" : "Undo files"}
++      </Button>
++    </>
++  );
++}

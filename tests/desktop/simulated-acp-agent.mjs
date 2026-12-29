@@ -68,8 +68,10 @@ function callTool({ command, args = [], env = [] }, cwd, name, input) {
 async function prompt(id, { sessionId, prompt: parts }) {
   const session = sessions.get(sessionId);
   const said = parts.map((part) => part.text ?? part.resource?.text ?? "");
-  // The service sends instructions of its own beside what the person said.
-  const text = said.filter((part) => !part.includes("<t3_code_instructions>")).join("\n");
+  // The service puts instructions of its own around what the person said, each in a block.
+  const whole = said.join("\n");
+  const asked = /<user_request>\n([\s\S]*?)\n<\/user_request>/.exec(whole)?.[1];
+  const text = (asked ?? whole.replace(/<(\w+)>\n?[\s\S]*?<\/\1>\n*/g, "")).trim();
   note("prompt", { text, cwd: session.cwd, parts: parts.map((part) => part.type) });
   const update = (body) => send({ method: "session/update", params: { sessionId, update: body } });
   const say = (words) =>
@@ -172,4 +174,4 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   }
 });
 process.stdin.on("end", () => process.exit(0));
-note("started");
+note("started", { pid: process.pid });

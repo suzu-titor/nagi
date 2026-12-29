@@ -8,6 +8,7 @@ import { showToast } from "../../ui";
 import { conversation, refreshList, threadId } from "../conversation";
 import { setProjectDefaults } from "../conversation/project-defaults";
 import { takeIn } from "../spaces/state";
+import { isWaiting, listThreads, newBuild } from "../t3/state";
 import { attempt } from "./data";
 import { needsYou, threadState } from "./threads";
 import { isBrowsing } from "./workspaces";
@@ -344,7 +345,11 @@ export function waitingModes(): Partial<Record<Layout, string>> {
   const waiting: Partial<Record<Layout, string>> = {};
   for (const t of conversation.list) {
     if (!t.origin || t.origin === session.layout || t.id === threadId()) continue;
+    if (t.origin === "build" && newBuild()) continue;
     if (needsYou(threadState(t, conversation.open))) waiting[t.origin] = "Needs you";
+  }
+  if (newBuild() && session.layout !== "build" && listThreads().some(isWaiting)) {
+    waiting.build = "Needs you";
   }
   return waiting;
 }

@@ -76,6 +76,8 @@ export interface T3Look {
   tokens: Record<string, string>;
   /** The other modes its switch offers, and whether something there waits. */
   modes: { name: "browse" | "research"; waits: boolean }[];
+  /** Projects of Nagi's other modes and archived ones, by workspace. They are listed last. */
+  aside: string[];
 }
 
 export interface T3Commands {
