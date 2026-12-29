@@ -16,7 +16,7 @@ and `NAGI_SHEETS_LOOK` choose one scale, a share of the arrangements and a theme
 
 All parts, two at a time (use 1 when memory is short):
 
-    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,ending,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,modes-places,modes-projects,modes-work}.mjs
+    node --test --test-concurrency=2 --test-reporter=spec tests/desktop/{journey,modes,layout,reading,research,home,newtab,apps,delegation,review,restart,ending,upgrade,keyboard,failures,settings,settings-looks,everyday,page-tools,sky,shield,threads,handover,linked,all-pages,dictation,users,smartscreen,groups,sticky,permissions,incognito,browsing,sessions,modes-places,modes-projects,modes-work,t3-busy,t3-no-copy,passwords}.mjs
 
 Pictures and logs go to `.local/desktop/<part>`.
 
@@ -43,6 +43,7 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `page-tools.mjs`     | Finding words on a page, in a split and in a PDF; a size per site, after a restart, by default and cleared             | no runs           |
 | `sky.mjs`            | The start screen at every hour and in every weather, less motion, the Christmas themes, and its choice in Settings     | no runs           |
 | `shield.mjs`         | Ads and trackers stopped, the report on them, a listed host as the page, per-site off, and the switch after a save     | no runs           |
+| `passwords.mjs`      | A made-up manager: which page its background is told is in front, and how quickly its sheet opens                      | no runs           |
 | `threads.mjs`        | threads from a made-up T3 Code: chosen in Settings, read in Build, carried on with, and not brought twice              | simulated         |
 | `handover.mjs`       | A research and a build started by a message in Browse: searches and pages read without sign-in, a report, a restart    | yes               |
 | `users.mjs`          | Users with projects, sign-ins and notes of their own: switching, a damaged list, who is here, links, deleting          | no runs           |

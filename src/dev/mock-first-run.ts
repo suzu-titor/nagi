@@ -131,6 +131,8 @@ export function firstRunHandlers(
     passwords_open: () => "passwords-1",
     passwords_place: () => null,
     passwords_close: () => null,
+    passwords_prepare: () => null,
+    passwords_wake: () => null,
     passwords_forget: () => null,
   };
 }
