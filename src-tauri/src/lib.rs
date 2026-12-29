@@ -637,6 +637,7 @@ pub fn run() {
             let (users, data) = users::Users::open(data)?;
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));
+            app.manage(agent::known::Known::new(&data));
             app.manage(calendar::Calendars::new(&data));
             windowing::incognito::discard_old(&data);
             let store = Store::open(&data.join("nagi.db"))?;

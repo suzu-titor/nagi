@@ -1309,6 +1309,8 @@ export interface Events
   "provider-setup:url": { sessionId: string; url: string };
   "provider-setup:exit": { sessionId: string; code: number | null; ok: boolean };
   /** An agent that builds in this project wants something looked up. */
+  /** An assistant was signed in or out since the last look, or has other models. */
+  "agent:providers": null;
   "research:asked": { id: string; workspaceId: string; question: string };
   /** A run or helper was added, or a review was decided. Load the thread again. */
   "thread:changed": { workspaceId: string; threadId: string };

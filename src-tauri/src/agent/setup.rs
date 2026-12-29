@@ -361,11 +361,16 @@ pub fn parse_gemini_auth(ok: bool, output: &str) -> AuthCheck {
     if ok || low.contains("logged in") || low.contains("signed in") {
         return AuthCheck::Connected(extract_email(trimmed));
     }
+    // Offline it says "timed out waiting for available models", which is no word about the sign-in.
+    if low.contains("timed out") {
+        return AuthCheck::TimedOut;
+    }
     AuthCheck::SignedOut
 }
 
 /// Runs the official status command of an installed CLI without reading any secret files.
-pub fn check_auth(provider: Provider, program: &Path, timeout: Duration) -> AuthCheck {
+/// Its words come along.
+pub fn look(provider: Provider, program: &Path, timeout: Duration) -> (AuthCheck, String) {
     let args: &[&str] = match provider {
         Provider::Claude => &["auth", "status", "--json"],
         Provider::Codex => &["login", "status"],
@@ -373,21 +378,20 @@ pub fn check_auth(provider: Provider, program: &Path, timeout: Duration) -> Auth
         // "auth status" would open one with these words as its first message.
         Provider::Grok | Provider::Gemini => &["models"],
     };
-    // Listing models asks their servers, which takes seconds even on a quiet PC.
-    let timeout = match provider {
-        Provider::Grok | Provider::Gemini => timeout.max(Duration::from_secs(20)),
-        _ => timeout,
-    };
-    let (ok, output) = match probe_both(program, args, timeout) {
-        Ok(res) => res,
-        Err(ProbeError::TimedOut) => return AuthCheck::TimedOut,
-        Err(ProbeError::Failed) => return AuthCheck::Unknown,
-    };
+    match probe_both(program, args, timeout) {
+        Ok((ok, output)) => (read_auth(provider, ok, &output), output),
+        Err(ProbeError::TimedOut) => (AuthCheck::TimedOut, String::new()),
+        Err(ProbeError::Failed) => (AuthCheck::Unknown, String::new()),
+    }
+}
+
+/// What those words say about the sign-in.
+pub fn read_auth(provider: Provider, ok: bool, output: &str) -> AuthCheck {
     match provider {
-        Provider::Claude => parse_claude_auth(ok, &output),
-        Provider::Codex => parse_codex_auth(ok, &output),
-        Provider::Grok => parse_grok_auth(ok, &output),
-        Provider::Gemini => parse_gemini_auth(ok, &output),
+        Provider::Claude => parse_claude_auth(ok, output),
+        Provider::Codex => parse_codex_auth(ok, output),
+        Provider::Grok => parse_grok_auth(ok, output),
+        Provider::Gemini => parse_gemini_auth(ok, output),
     }
 }
 
@@ -734,6 +738,14 @@ mod tests {
             parse_gemini_auth(false, "Not signed in. Run agy auth login."),
             AuthCheck::SignedOut
         );
+        // As they said it on 30 December 2026: grok 1.0.116 and agy, signed out and offline.
+        let out = "You are not authenticated.\n\nDefault model: grok-4.6\n";
+        assert_eq!(parse_grok_auth(true, out), AuthCheck::SignedOut);
+        let models = "Fetching available models...\nError: ";
+        let out = format!("{models}Please sign in to view available models.");
+        assert_eq!(parse_gemini_auth(false, &out), AuthCheck::SignedOut);
+        let offline = format!("{models}timed out waiting for available models");
+        assert_eq!(parse_gemini_auth(false, &offline), AuthCheck::TimedOut);
     }
 
     #[test]

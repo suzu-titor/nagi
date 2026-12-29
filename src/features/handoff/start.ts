@@ -24,7 +24,9 @@ import {
   conversation,
   draft,
   filed,
+  loadProviders,
   patchDraft,
+  providers,
   refreshList,
   returnMessage,
   runs,
@@ -296,6 +298,8 @@ const whoAsks = (): Handoff["detail"]["who"] | null => {
  * false when it did not start, and throws for the sheet. The message is back in its box then.
  */
 export async function handOver(changed?: Chosen): Promise<boolean> {
+  // The sheet can be sent while Nagi still looks who is here.
+  if (!providers()) await loadProviders().catch(() => {});
   if (!handing() || !workspace()) return false;
   const asks = whoAsks();
   const talk = talkNow();

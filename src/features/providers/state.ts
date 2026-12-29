@@ -5,7 +5,7 @@
 import { createSignal } from "solid-js";
 import { setSettings, settings } from "../../lib/app-state";
 import type { AgentProvider, ProviderConnectionState } from "../../lib/contracts";
-import { AppError, call } from "../../lib/ipc";
+import { AppError, call, on } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
 
 export const [providers, setProviders] = createSignal<AgentProvider[] | null>(null);
@@ -50,6 +50,10 @@ export async function loadProviders(): Promise<AgentProvider[]> {
   inflight = work;
   return work;
 }
+
+/** The core answers with what it knew of slow assistants, and says when that has changed. */
+export const followProviders = () =>
+  on("agent:providers", () => void loadProviders().catch(() => {}));
 
 /** Normalized connection state, compatible with older test doubles that omit `state`. */
 export function providerState(provider: AgentProvider): ProviderConnectionState {

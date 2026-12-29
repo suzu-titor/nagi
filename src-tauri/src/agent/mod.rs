@@ -13,6 +13,7 @@ pub mod grok;
 pub mod groups;
 mod handshake;
 pub mod history;
+pub mod known;
 pub mod limits;
 pub mod place;
 pub(crate) mod process;
@@ -49,6 +50,7 @@ use serde_json::json;
 #[cfg(test)]
 use std::sync::Arc;
 use std::{
+    cell::RefCell,
     ffi::OsString,
     io::Read,
     path::{Path, PathBuf},
@@ -400,15 +402,21 @@ pub(crate) fn probe_both(
 }
 
 #[tauri::command(async)]
-pub fn agent_providers() -> Vec<ProviderInfo> {
+pub fn agent_providers(app: AppHandle) -> Vec<ProviderInfo> {
     let check = |p: Provider| {
+        // What it said about its models, when that was asked for the sign-in already.
+        let said = RefCell::new(None::<String>);
         let info = |installed: bool,
                     state: &'static str,
                     account: Option<String>,
                     version: Option<String>,
                     reason: Option<String>| {
             let mut models = match (locate(p), &version, state) {
-                (Some(program), Some(version), "connected") => models_of(p, &program, version),
+                (Some(program), Some(version), "connected") => match (p, &*said.borrow()) {
+                    (Provider::Grok, Some(said)) => ask::grok_models(said),
+                    (Provider::Gemini, Some(said)) => ask::gemini_models(said),
+                    _ => models_of(p, &program, version),
+                },
                 _ if p == Provider::Claude => ask::claude_models(),
                 _ => Vec::new(),
             };
@@ -467,7 +475,15 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
                 );
             }
         };
-        match setup::check_auth(p, &program, PROBE_TIMEOUT) {
+        let auth = match p {
+            Provider::Grok | Provider::Gemini => {
+                let (auth, words) = known::ask(&app, p, &program, &version);
+                said.replace(Some(words));
+                auth
+            }
+            _ => setup::look(p, &program, PROBE_TIMEOUT).0,
+        };
+        match auth {
             setup::AuthCheck::Connected(account) => {
                 info(true, "connected", account, Some(version), None)
             }
