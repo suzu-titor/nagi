@@ -19,6 +19,9 @@ struct State {
     failed: Option<i32>,
     /// Something has been there. Until then the view's own empty page is all there is.
     begun: bool,
+    /// The page that is there has the size of its site, and the one before it had.
+    sized: bool,
+    was_sized: bool,
 }
 
 #[derive(Default)]
@@ -30,12 +33,23 @@ impl Course {
     }
     pub fn begins(&self) {
         let mut state = self.state();
+        if !state.under_way {
+            state.was_sized = state.sized;
+        }
+        state.sized = false;
         state.under_way = true;
         state.there = false;
         state.failed = None;
     }
     pub fn arrives(&self) {
-        self.state().there = true;
+        let mut state = self.state();
+        state.there = true;
+        state.sized = true;
+    }
+    /// Whether a change of the page's size can be the person's. A page that is on its way in still
+    /// has another size than its site's, and so does the engine's own page about an error.
+    pub fn is_sized(&self) -> bool {
+        self.state().sized
     }
     /// Whether the page is now at the address that failed.
     pub fn fails(&self, code: i32) -> bool {
@@ -56,7 +70,10 @@ impl Course {
         Some(match state.failed.take() {
             Some(code) => End::Failed(trouble(code)),
             None if state.there => End::Loaded,
-            None => End::Stayed,
+            None => {
+                state.sized = state.was_sized;
+                End::Stayed
+            }
         })
     }
     /// True once, when the first page is there. The empty one before it must then be dropped
@@ -120,6 +137,31 @@ mod tests {
         course.begins();
         course.arrives();
         assert_eq!(course.ends(), Some(End::Loaded), "old trouble is forgotten");
+    }
+
+    #[test]
+    fn a_size_is_the_persons_only_on_a_page_that_is_there() {
+        let course = Course::default();
+        assert!(!course.is_sized(), "the empty page of a new view");
+        course.begins();
+        assert!(
+            !course.is_sized(),
+            "on its way, with the size of the last one"
+        );
+        course.arrives();
+        assert!(course.is_sized());
+        course.ends();
+        course.begins();
+        course.begins();
+        course.ends();
+        assert!(course.is_sized(), "a download leaves the page as it was");
+        course.begins();
+        course.fails(-105);
+        course.ends();
+        assert!(!course.is_sized(), "the engine's page about an error");
+        course.begins();
+        course.ends();
+        assert!(!course.is_sized(), "a download from there");
     }
 
     #[test]

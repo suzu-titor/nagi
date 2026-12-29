@@ -63,11 +63,18 @@ export async function connect(folder) {
   // Without `noDefaults` Playwright takes downloads for itself, away from Nagi.
   const options = { timeout: 10_000, ...(CHROMIUM ? { noDefaults: true } : {}) };
   // Read again each time: a browser that restarts gets a new port.
-  return until(
+  const browser = await until(
     () => chromium.connectOverCDP(`http://127.0.0.1:${portOf(folder)}`, options),
     "a debugging connection",
     30_000,
   );
+  // Here every connection sees every page, and Playwright waves away a question of a page that
+  // nobody on its own connection listens for. So whoever does listen gets the time to answer.
+  if (CHROMIUM) {
+    for (const context of browser.contexts())
+      context.on("dialog", (one) => setTimeout(() => one.dismiss().catch(() => {}), 5_000).unref());
+  }
+  return browser;
 }
 
 /** Whether a browser is there to be connected to. */

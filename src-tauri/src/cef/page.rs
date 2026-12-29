@@ -328,7 +328,7 @@ struct Page {
     id: String,
     instance: u64,
     sound: (i64, bool),
-    course: Course,
+    course: Arc<Course>,
 }
 
 impl Page {
@@ -408,6 +408,7 @@ impl Page {
 impl PageClient for Page {
     fn created(&self, browser: &cef::Browser) {
         let (app, id, instance) = (self.app.clone(), self.id.clone(), self.instance);
+        let course = self.course.clone();
         frames::follow(browser, move |browser, session, event, params| {
             if event == "Page.lifecycleEvent" {
                 // Said once. The empty page that every view opens with has nothing to paint.
@@ -421,7 +422,9 @@ impl PageClient for Page {
                 return sound::heard(browser, session, event, params);
             }
             if session.is_empty() && params["payload"] == "\"zoom\"" {
-                heard_zoom(&app, &id, instance, zoom_now(browser));
+                if course.is_sized() {
+                    heard_zoom(&app, &id, instance, zoom_now(browser));
+                }
             } else if session.is_empty() {
                 heard_scroll(&app, &id, instance, params);
             }
@@ -588,7 +591,7 @@ impl PageClient for Page {
         let page = Self {
             app: self.app.clone(),
             id: self.id.clone(),
-            course: Course::default(),
+            course: Arc::default(),
             ..*self
         };
         Some(RightClick::new(Arc::new(page)))
@@ -683,7 +686,7 @@ pub(super) fn prepare(
             id: t.id.clone(),
             instance,
             sound: (t.volume, t.muted),
-            course: Course::default(),
+            course: Arc::default(),
         }))
 }
 
