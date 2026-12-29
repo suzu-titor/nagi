@@ -188,7 +188,7 @@ export function Agents() {
   };
 
   return (
-    <List title="Coding agents" items={agents()} empty={<p>Nothing is working or waiting.</p>}>
+    <List title="Builds" items={agents()} empty={<p>Nothing is working or waiting.</p>}>
       {(agent) => (
         <Row
           name={agent.thread.title}

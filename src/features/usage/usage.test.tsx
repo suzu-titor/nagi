@@ -93,7 +93,7 @@ describe("the page", () => {
     expect(screen.getByText("No time given")).toBeTruthy();
     expect(screen.getByText("Grok doesn't tell.")).toBeTruthy();
     expect(screen.getByText(/^No message was sent/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Ask again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(calls).toContainEqual(["usage_limits", { again: true }]));
   });
 

@@ -35,12 +35,26 @@
   font-size: var(--text-s);
 }
 .tool-more summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   width: fit-content;
   margin-top: 3px;
   border-radius: var(--radius-s);
   color: var(--ink-3);
   font-size: var(--text-s);
+  list-style: none;
   cursor: default;
+}
+.tool-more summary::-webkit-details-marker {
+  display: none;
+}
+.tool-more summary > .ui-icon {
+  flex: none;
+  transition: rotate var(--t-hover) var(--ease);
+}
+.tool-more[open] > summary > .ui-icon {
+  rotate: 90deg;
 }
 .tool-more summary:hover {
   color: var(--ink);
