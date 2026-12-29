@@ -47,7 +47,7 @@ part("modes-places", async ({ run, docs, ui, step }) => {
   });
 
   await step("one is made from the sidebar, and says whose sign-ins it uses", async () => {
-    await page().locator(".md-more").click();
+    await page().locator(".mo-more").click();
     await ui.menu("New mode…").click();
     const dialog = page().getByRole("dialog", { name: "New mode" });
     await dialog.getByText("You stay signed in to the same sites in every mode").waitFor();

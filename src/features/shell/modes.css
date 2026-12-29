@@ -1,12 +1,12 @@
 /* Modes along the top of the sidebar ----------------------------------- */
-.md {
+.mo {
   flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
   height: 32px;
 }
-.md-mark {
+.mo-mark {
   position: relative;
   flex: none;
   display: flex;
@@ -21,12 +21,12 @@
     background var(--t-hover) var(--ease),
     color var(--t-hover) var(--ease);
 }
-.md-mark:hover {
+.mo-mark:hover {
   background: color-mix(in oklab, var(--tint) 20%, transparent);
   color: var(--ink);
 }
 /* The open one spells itself out, and its colour goes on in the projects below. */
-.md-mark[aria-current] {
+.mo-mark[aria-current] {
   flex: 0 1 auto;
   justify-content: flex-start;
   width: auto;
@@ -36,32 +36,32 @@
   background: color-mix(in oklab, var(--tint) 34%, transparent);
   color: var(--ink);
 }
-.md-mark[aria-current]:hover {
+.mo-mark[aria-current]:hover {
   background: color-mix(in oklab, var(--tint) 44%, transparent);
 }
-.md-mark .ui-icon {
+.mo-mark .ui-icon {
   flex: none;
 }
-.md-mark[data-over] {
+.mo-mark[data-over] {
   background: color-mix(in oklab, var(--tint) 46%, transparent);
   color: var(--ink);
   box-shadow: 0 0 0 2px var(--focus);
 }
-.md-name {
+.mo-name {
   min-width: 0;
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.md-more {
+.mo-more {
   flex: none;
   width: 28px;
   height: 28px;
   margin-left: auto;
 }
 /* Who is at work there, small enough to be left alone. */
-.md-dot {
+.mo-dot {
   position: absolute;
   top: 3px;
   right: 3px;
@@ -71,14 +71,14 @@
   border-radius: 50%;
   background: var(--chrome);
 }
-.md-dot[data-kind="needs"] {
+.mo-dot[data-kind="needs"] {
   border-color: var(--marked-edge);
   background: var(--marked-edge);
 }
-.md-dot[data-kind="finished"] {
+.mo-dot[data-kind="finished"] {
   background: var(--ink-3);
 }
-.md-dot[data-kind="stopped"] {
+.mo-dot[data-kind="stopped"] {
   border-color: var(--danger);
   background: var(--danger);
 }
@@ -333,13 +333,13 @@
 }
 
 @media (forced-colors: active) {
-  .md-mark[aria-current],
+  .mo-mark[aria-current],
   .pj[data-active][data-tint],
   .pj[data-over],
   .pj-chip {
     border: 1px solid CanvasText;
   }
-  .md-dot {
+  .mo-dot {
     border-color: CanvasText;
   }
 }

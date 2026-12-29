@@ -38,6 +38,8 @@ part("modes", async ({ run, docs, ui, step }) => {
     project = await ui.openSample();
     await ui.go(docs.guide);
     await ui.showConversation();
+    // The sample project comes with a conversation of its own.
+    await ui.newConversation();
     await ui.addPage();
     await ui.say(ASKED);
     const done = await ui.lastRun(project.id);

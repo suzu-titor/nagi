@@ -115,7 +115,7 @@ export function ModeStrip(props: { actions: ShellActions }) {
   };
 
   return (
-    <nav ref={root} class="md" aria-label="Modes">
+    <nav ref={root} class="mo" aria-label="Modes">
       <For each={shown().map((s) => s.id)}>
         {(id) => {
           const space = () => spaces().find((s) => s.id === id);
@@ -141,7 +141,7 @@ export function ModeStrip(props: { actions: ShellActions }) {
       <IconButton
         icon={rest().length ? "more" : "plus"}
         size={15}
-        class="md-more"
+        class="mo-more"
         label={rest().length ? "More modes" : "Add a mode or project"}
         aria-haspopup="menu"
         onClick={more}
@@ -171,7 +171,7 @@ function Mark(props: {
   return (
     <button
       type="button"
-      class="md-mark"
+      class="mo-mark"
       data-tint={props.space.tint}
       data-mode={props.space.id === INTERNET ? undefined : props.space.id}
       data-mode-name={props.space.name}
@@ -191,12 +191,12 @@ function Mark(props: {
     >
       <Icon name={iconOf(props.space)} size={15} />
       <Show when={props.open}>
-        <span class="md-name" dir="auto">
+        <span class="mo-name" dir="auto">
           {props.space.name}
         </span>
         <Icon name="down" size={12} />
       </Show>
-      <Show when={pressing()}>{(key) => <span class="md-dot" data-kind={key()} />}</Show>
+      <Show when={pressing()}>{(key) => <span class="mo-dot" data-kind={key()} />}</Show>
     </button>
   );
 }
