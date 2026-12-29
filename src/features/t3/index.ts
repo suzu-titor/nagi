@@ -24,4 +24,5 @@ export {
   stopThread,
   threadsOf,
   viewReady,
+  warmUp,
 } from "./state";

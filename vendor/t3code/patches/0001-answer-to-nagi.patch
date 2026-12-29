@@ -209,10 +209,10 @@ index 0000000000000000000000000000000000000000..7cce0393c83fa8d53d6f99e3c5539470
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..b454eebb4a7c3e857fbfb9577da4a71134faec62
+index 0000000000000000000000000000000000000000..a955198ebfcc41595d39ea14bf16878dd4036871
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,497 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -575,6 +575,7 @@ index 0000000000000000000000000000000000000000..b454eebb4a7c3e857fbfb9577da4a711
 +
 +const OnThread = Schema.Union([
 +  Schema.Struct({ type: Schema.Literal("stop"), threadId: ThreadId }),
++  Schema.Struct({ type: Schema.Literal("folder"), threadId: ThreadId }),
 +  Schema.Struct({
 +    type: Schema.Literal("add"),
 +    threadId: ThreadId,
@@ -589,6 +590,7 @@ index 0000000000000000000000000000000000000000..b454eebb4a7c3e857fbfb9577da4a711
 +  const shell = yield* yield* threads.readShellSnapshot({ location: "active" });
 +  const thread = shell.threads.find((one) => one.id === input.threadId);
 +  if (thread === undefined) return { problem: "gone" as const };
++  if (input.type === "folder") return { projectId: thread.projectId, copy: thread.worktreePath };
 +  const about = {
 +    projectId: thread.projectId,
 +    threadId: thread.id,
@@ -708,6 +710,135 @@ index 0000000000000000000000000000000000000000..b454eebb4a7c3e857fbfb9577da4a711
 +  post("/api/nagi/thread", OnThread, onThread),
 +  post("/api/nagi/import", Import, bringIn),
 +);
+diff --git a/apps/server/src/nagi/pages.test.ts b/apps/server/src/nagi/pages.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e79518879cd772207985f6a253cbe0a7a9d145bb
+--- /dev/null
++++ b/apps/server/src/nagi/pages.test.ts
+@@ -0,0 +1,48 @@
++import * as NodeFS from "node:fs/promises";
++import * as NodeOS from "node:os";
++import * as NodePath from "node:path";
++
++import { afterEach, beforeEach, expect, it } from "vite-plus/test";
++
++import { findPages } from "./pages.ts";
++
++let folder: string;
++const write = async (path: string, text = "<h1>Herbs</h1>", at?: number) => {
++  const file = NodePath.join(folder, path);
++  await NodeFS.mkdir(NodePath.dirname(file), { recursive: true });
++  await NodeFS.writeFile(file, text);
++  if (at !== undefined) await NodeFS.utimes(file, at, at);
++};
++beforeEach(async () => {
++  folder = await NodeFS.mkdtemp(NodePath.join(NodeOS.tmpdir(), "nagi-pages-"));
++});
++afterEach(() => NodeFS.rm(folder, { recursive: true, force: true }));
++
++it("opens what was written last, and the project's own page after it", async () => {
++  await write("index.html", "<h1>Home</h1>", 300);
++  await write("site/old.html", "old", 100);
++  await write("site/new.html", "new", 200);
++  const written = ["site/old.html", "site/new.html", "notes.md", "gone.html"];
++  expect(await findPages(folder, folder, written)).toEqual({
++    pages: ["site/new.html", "site/old.html", "index.html"],
++    needs: null,
++  });
++});
++
++it("never leads out of the project or to a hidden file", async () => {
++  await write("app/page.html");
++  await write("app/.cache/page.html");
++  await write("other.html");
++  const app = NodePath.join(folder, "app");
++  const written = ["app/page.html", "app/.cache/page.html", "other.html", "../x.html"];
++  expect((await findPages(app, folder, written)).pages).toEqual(["page.html"]);
++});
++
++it("says which command a page needs that is built from source", async () => {
++  await write("index.html", '<script type="module" src="/src/main.tsx"></script>');
++  await write("package.json", '{"scripts":{"start":"vite"}}');
++  expect(await findPages(folder, folder, [])).toEqual({
++    pages: ["index.html"],
++    needs: "npm run start",
++  });
++});
+diff --git a/apps/server/src/nagi/pages.ts b/apps/server/src/nagi/pages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..31897184eebef3ab91e503049afe9f7ab1872b3d
+--- /dev/null
++++ b/apps/server/src/nagi/pages.ts
+@@ -0,0 +1,69 @@
++/**
++ * Which pages a conversation has to show: the ones its turns wrote, newest first, and the
++ * project's own `index.html`. Nagi opens them in a tab, from a small server of its own that only
++ * reads. Some projects need a server of theirs to show anything, and then this says which command
++ * starts it; nothing is started here.
++ */
++import * as NodeFS from "node:fs/promises";
++import * as NodePath from "node:path";
++
++const PAGE = /\.html?$/i;
++const MOST_PAGES = 12;
++/** A page that loads its source files only works through the tool that builds them. */
++const FROM_SOURCE = /<script[^>]+src=["'][^"']+\.(?:tsx?|jsx|vue|svelte)["']|%PUBLIC_URL%/i;
++
++export interface Pages {
++  /** Paths in the folder, with forward slashes. The first is the one to open. */
++  readonly pages: ReadonlyArray<string>;
++  /** The command that starts the project's own server, if a page needs one. */
++  readonly needs: string | null;
++}
++
++const readText = (path: string) => NodeFS.readFile(path, "utf8").catch(() => null);
++
++async function commandIn(folder: string): Promise<string> {
++  const scripts = await readText(NodePath.join(folder, "package.json")).then((text) => {
++    try {
++      return (JSON.parse(text ?? "{}") as { scripts?: Record<string, unknown> }).scripts ?? {};
++    } catch {
++      return {};
++    }
++  });
++  return `npm run ${["dev", "start", "serve"].find((name) => name in scripts) ?? "dev"}`;
++}
++
++/** `root` is what the written paths begin at: the repository, which can be above the folder. */
++export async function findPages(
++  folder: string,
++  root: string,
++  written: ReadonlyArray<string>,
++): Promise<Pages> {
++  const inFolder = [...new Set(written)]
++    .filter((path) => PAGE.test(path))
++    .map((path) => NodePath.relative(folder, NodePath.resolve(root, path)))
++    .filter((path) => !NodePath.isAbsolute(path))
++    .map((path) => path.replaceAll("\\", "/"))
++    // The one that shows them has no hidden files, and nothing outside.
++    .filter((path) => !path.split("/").some((part) => part.startsWith(".")));
++  const there = await Promise.all(
++    [...inFolder, "index.html"].map(async (path, index) => {
++      const about = await NodeFS.stat(NodePath.join(folder, path)).catch(() => null);
++      if (!about?.isFile()) return null;
++      return { path, at: index < inFolder.length ? about.mtimeMs : -1 };
++    }),
++  );
++  const pages = [
++    ...new Set(
++      there
++        .filter((one) => one !== null)
++        .toSorted((left, right) => right.at - left.at)
++        .map((one) => one.path),
++    ),
++  ].slice(0, MOST_PAGES);
++  const [first] = pages;
++  const text = first === undefined ? null : await readText(NodePath.join(folder, first));
++  return {
++    pages,
++    needs: text !== null && FROM_SOURCE.test(text) ? await commandIn(folder) : null,
++  };
++}
 diff --git a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
 index 291010d9bc3583dc3c0a550163a6d940ed81a83c..d3be6dd1cc8a60cc497391341da9d228544eaebf 100644
 --- a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts

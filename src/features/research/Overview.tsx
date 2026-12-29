@@ -15,7 +15,7 @@ import {
   openPage,
   pages,
 } from "../notebook/pages";
-import { rail } from "../shell/rail";
+import { atWork } from "../shell/at-work";
 import { openPanels, showPanel } from "../shell/view";
 import { isBrowsing } from "../shell/workspaces";
 import { askAcross, turnIntoTask } from "./ask";
@@ -73,7 +73,7 @@ export function Overview(props: { research: Research }) {
   createEffect(() => {
     const threadId = lastFor(r().id)?.state === "working" ? null : lastFor(r().id)?.threadId;
     if (session.layout !== "research" || !threadId) return;
-    if (!rail.threads.some((t) => t.id === threadId && t.unread)) return;
+    if (!atWork().some((t) => t.id === threadId && t.unread)) return;
     void call("thread_mark", { threadId, mark: "seen" }).catch(() => {});
   });
   /** What was written last about the question. It is read here, so the list leaves it out. */

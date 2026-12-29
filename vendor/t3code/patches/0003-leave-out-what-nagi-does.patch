@@ -66,6 +66,43 @@ index 1a4a0e5f780a9d679cf5b0c129f30d43a067f678..a1f8d5a110d92393a6af43bce2de3d56
            <div id="boot-shell-progress" hidden>
              <p id="boot-shell-progress-title">Finishing update</p>
              <div id="boot-shell-progress-track" aria-hidden="true">
+diff --git a/apps/web/src/browser/openFileInPreview.ts b/apps/web/src/browser/openFileInPreview.ts
+index a5334f641944fabaa1ef182dec16c435df945a03..8f2437200b062e923149c7759a82323614cc3f85 100644
+--- a/apps/web/src/browser/openFileInPreview.ts
++++ b/apps/web/src/browser/openFileInPreview.ts
+@@ -27,8 +27,10 @@ import {
+   useRightPanelStore,
+ } from "~/rightPanelStore";
+ 
++import { toNagiPage } from "~/nagi/toNagi";
++
+ import { resolveBrowserDefaults } from "./browserDefaults";
+-import { getMessages, msg } from "gt-react";
++import { msg } from "gt-react";
+ import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
+ 
+ export const isBrowserPreviewFile = (path: string): boolean => /\.(?:html?|pdf)$/i.test(path);
+@@ -130,13 +132,17 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
+     AssetError | PreviewError | BrowserPreviewUnavailableError | BrowserSettingsReadError
+   >
+ > {
++  // Nagi is a browser: a page of the project opens in a tab of it.
++  const own = mediaFileReference(input.filePath, input.workspaceRoot).relativePath;
++  if (own !== undefined) {
++    toNagiPage(input.threadRef.threadId, own);
++    return AsyncResult.success(undefined);
++  }
+   if (!isPreviewAvailableFor(input.threadRef.environmentId)) {
+     return AsyncResult.failure(
+       Cause.fail(
+         new BrowserPreviewUnavailableError({
+-          message: (await getMessages())(
+-            msg("The integrated browser is unavailable in this runtime."),
+-          ),
++          message: "This file is outside the project, so it can't be opened here.",
+         }),
+       ),
+     );
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
 index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d5709540f 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
@@ -173,7 +210,7 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
    );
  }
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..11cd1aff5ec11663a514a3f3df939902614bf654 100644
+index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..2e2e7d8e3c77f794ce6079055350eef295407865 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -264,6 +264,7 @@ import {
@@ -195,7 +232,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..11cd1aff5ec11663a514a3f3df939902
    // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
    const showProviderSubagentBar = isProviderSubagent;
    const composerMounted = !showProviderSubagentBar;
-@@ -3211,8 +3214,15 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3211,8 +3214,16 @@ export default function ChatView(props: ChatViewProps) {
      messages,
    );
    const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
@@ -203,6 +240,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..11cd1aff5ec11663a514a3f3df939902
 +    threadRef: isServerThread ? activeThreadRef : null,
 +    working: isWorking,
 +    copy: activeThreadWorktreePath !== null,
++    onOpenChanges: openChangesFromThreadPanelStable,
 +  });
    const composerBannerItems = (() => {
 -    const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
@@ -212,6 +250,14 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..11cd1aff5ec11663a514a3f3df939902
      const fallbackSelection = draftFallback?.selection;
      const defaultSelection =
        draftDefaultModelSelection ??
+@@ -4253,6 +4264,7 @@ export default function ChatView(props: ChatViewProps) {
+               originThreadEnvironmentId={originRef?.environmentId}
+               originThreadId={originRef?.threadId}
+               rightPanelOpen={inlineRightPanelOwnsTitleBar}
++              reviewing={reviewBannerItem !== null}
+               // A pop-out is pinned to its thread, so its project is a label there.
+               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
+               {...(activeDraftLogicalProjectKey
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
 index 176267c239a9329c67f58084a113a23511113a96..3a568861c3ffd726040c4f7d0657ba95baa50254 100644
 --- a/apps/web/src/components/CommandPalette.tsx
@@ -293,6 +339,19 @@ index 176267c239a9329c67f58084a113a23511113a96..3a568861c3ffd726040c4f7d0657ba95
    for (const direction of [1, -1] as const) {
      const title =
        direction === 1 ? gt`Focus Next Workspace Area` : gt`Focus Previous Workspace Area`;
+diff --git a/apps/web/src/components/ProjectFavicon.tsx b/apps/web/src/components/ProjectFavicon.tsx
+index dd80b5277e19d63e26755e35909f1eaeecf09d5d..52e7bab4095893bb2aa95c27684b00c6642efb9f 100644
+--- a/apps/web/src/components/ProjectFavicon.tsx
++++ b/apps/web/src/components/ProjectFavicon.tsx
+@@ -233,7 +233,7 @@ function ProjectFaviconFallback({
+   if (projectName && projectName.trim().length > 0) {
+     const identity = deriveProjectIdentity(projectName);
+     return (
+-      <ProjectMonogram text={identity.monogram} color={identity.color} className={className} />
++      <ProjectMonogram text={identity.monogram} color="gray" className={className} />
+     );
+   }
+ 
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
 index 51e109708f545aa6c362b861cf95a3241b1f0706..ae651f56eba0642696ccaa7a974dc7bbce8b4892 100644
 --- a/apps/web/src/components/Sidebar.tsx
@@ -382,6 +441,43 @@ index b70b60826ea8083a05d0b3c3af53f259b7f5b042..cb172975c5c7ce32bf038d6e83f815fd
      </svg>
    );
  }
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index 5bbb6fe4c3de12067f7be94c3ea3aa0f804546db..789da31e5cd9cb70a77a99174bf54c002cc42ad2 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -52,6 +52,7 @@ import { cn } from "~/lib/utils";
+ import { textDirection } from "~/textDirection";
+ import { useClientSettings } from "../../hooks/useSettings";
+ import { GuestShareIndicator } from "./GuestShareControls";
++import { OpenPageOfThread } from "../../nagi/OpenPage";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ 
+ interface ChatHeaderProps {
+@@ -74,6 +75,8 @@ interface ChatHeaderProps {
+   onNewThreadInProject?: (() => void) | undefined;
+   onOpenProjectSettings?: (() => void) | undefined;
+   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
++  /** The review of the last turn offers its page already. */
++  reviewing?: boolean;
+ }
+ 
+ function resolveRenameCommit(input: {
+@@ -102,6 +105,7 @@ export const ChatHeader = memo(function ChatHeader({
+   onNewThreadInProject,
+   onOpenProjectSettings,
+   onFindInThread,
++  reviewing = false,
+ }: ChatHeaderProps) {
+   const gt = useGT();
+   const m = useMessages();
+@@ -486,6 +490,7 @@ export const ChatHeader = memo(function ChatHeader({
+           ) : null}
+         </WorkspaceBreadcrumbItem>
+       </WorkspaceBreadcrumb>
++      {isServerThread && !reviewing ? <OpenPageOfThread threadRef={activeThreadRef} /> : null}
+       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+     </div>
+   );
 diff --git a/apps/web/src/components/chat/threadDetailsItems.ts b/apps/web/src/components/chat/threadDetailsItems.ts
 index 60c2b6d19a3fad78c0aaf1411b9fd2a205e17f4f..c5b4f69ab59a335e7d70ae0d0bf3c0846ae678e0 100644
 --- a/apps/web/src/components/chat/threadDetailsItems.ts
@@ -421,6 +517,19 @@ index c5ed19bce0f0c20dfd506c2cfc9f68d2f7cb2b54..04fc879aab704ebf04a4a131a6628c35
          ...(secretAvailable
            ? ([
                {
+diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
+index d231164a8ae9c4f69138adad79f132d2591e6dc3..e6ca1bdc64b2c27ea614cf9b2ddbc6b71fb00f9c 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.tsx
+@@ -1883,7 +1883,7 @@ function FilePreviewPanelContent({
+     previewPath !== null &&
+     attachment === undefined &&
+     !isVideo &&
+-    previewAvailable &&
++    (previewAvailable || !isHostFile) &&
+     isBrowserPreviewFile(previewPath);
+   // Navigating up preserves the file tab; retain the trail's path spelling to find its folder tab.
+   const navigateToFolder = (crumbPath: string) => {
 diff --git a/apps/web/src/components/preview/openDiscoveredPort.ts b/apps/web/src/components/preview/openDiscoveredPort.ts
 index 2928601fd5c47a75e7da9cdd26c9fb89b8b075a4..5bc70abe669ab2db6d19026ebe769d4f1c040dad 100644
 --- a/apps/web/src/components/preview/openDiscoveredPort.ts
@@ -1325,17 +1434,128 @@ index 0000000000000000000000000000000000000000..90725275b1462aa4bb163e2f564a83fe
 +    </svg>
 +  );
 +}
+diff --git a/apps/web/src/nagi/OpenPage.tsx b/apps/web/src/nagi/OpenPage.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf99bac26d14d4543371fcb3b1a1b1622ec2bdce
+--- /dev/null
++++ b/apps/web/src/nagi/OpenPage.tsx
+@@ -0,0 +1,105 @@
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import { AppWindowIcon, ChevronDownIcon } from "lucide-react";
++import { useEffect, useState } from "react";
++
++import { Button } from "~/components/ui/button";
++import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
++import { stackedThreadToast, toastManager } from "~/components/ui/toast";
++import { useThreadDiscoveredPorts } from "~/portDiscoveryState";
++import { useThreadCheckpointSummaries } from "~/state/entities";
++
++import { toNagiPage } from "./toNagi";
++
++interface Pages {
++  readonly pages: ReadonlyArray<string>;
++  readonly needs: string | null;
++}
++
++/** Shows what was made, in a tab of Nagi. Nothing where a project has no page. */
++export function OpenPage(props: {
++  readonly threadRef: ScopedThreadRef;
++  /** Null for all turns. */
++  readonly turn: number | null;
++  /** New whenever the pages may be other ones. */
++  readonly version: string;
++}) {
++  const { environmentId, threadId } = props.threadRef;
++  const [server] = useThreadDiscoveredPorts({ environmentId, threadId });
++  const written = useThreadCheckpointSummaries(props.threadRef)
++    .filter((one) => props.turn === null || one.checkpointTurnCount === props.turn)
++    .flatMap((one) => one.files.map((file) => file.path))
++    .filter((path) => /\.html?$/i.test(path));
++  const key = JSON.stringify([
++    { threadId, written: [...new Set(written)].slice(-200) },
++    props.version,
++  ]);
++  const [seen, setSeen] = useState<Pages | null>(null);
++
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the answer comes from the server
++  useEffect(() => {
++    const stop = new AbortController();
++    const [asked] = JSON.parse(key) as [object];
++    const read = () =>
++      fetch("/api/nagi/pages", {
++        method: "POST",
++        headers: { "content-type": "application/json" },
++        body: JSON.stringify(asked),
++        signal: stop.signal,
++      })
++        .then(async (answer) => setSeen(answer.ok ? ((await answer.json()) as Pages) : null))
++        .catch(() => {});
++    void read();
++    window.addEventListener("focus", read);
++    return () => {
++      stop.abort();
++      window.removeEventListener("focus", read);
++    };
++  }, [key]);
++
++  const [first, ...others] = seen?.pages ?? [];
++  if (server === undefined && first === undefined) return null;
++  const open = () => {
++    // Started by the agent or in a terminal: that is the project as it is meant to be seen.
++    if (server !== undefined) return void window.open(server.url);
++    if (first === undefined) return;
++    if (seen?.needs == null) return toNagiPage(threadId, first);
++    toastManager.add(
++      stackedThreadToast({
++        type: "info",
++        title: "This page needs its own server",
++        description: `Ask the agent to run ${seen.needs}, or run it in the terminal. Then press Open page again.`,
++      }),
++    );
++  };
++  return (
++    <span className="flex shrink-0 items-center">
++      <Button size="xs" variant="ghost" title={server?.url ?? first} onClick={open}>
++        <AppWindowIcon />
++        Open page
++      </Button>
++      {server === undefined && others.length > 0 ? (
++        <Menu>
++          <MenuTrigger
++            render={<Button size="icon-xs" variant="ghost" aria-label="Open another page" />}
++          >
++            <ChevronDownIcon />
++          </MenuTrigger>
++          <MenuPopup align="end">
++            {others.map((path) => (
++              <MenuItem key={path} onClick={() => toNagiPage(threadId, path)}>
++                {path}
++              </MenuItem>
++            ))}
++          </MenuPopup>
++        </Menu>
++      ) : null}
++    </span>
++  );
++}
++
++/** In the bar over the conversation, for as long as the review does not offer it. */
++export function OpenPageOfThread(props: { readonly threadRef: ScopedThreadRef }) {
++  const turns = useThreadCheckpointSummaries(props.threadRef);
++  const version = turns.map((one) => `${one.runId}${one.status}`).join();
++  return <OpenPage threadRef={props.threadRef} turn={null} version={version} />;
++}
 diff --git a/apps/web/src/nagi/elsewhere.ts b/apps/web/src/nagi/elsewhere.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..ac2e89b486ad8e54ef74617d4602feb002d93f9c
+index 0000000000000000000000000000000000000000..ad6f736f56d305756b1759c8228202edb7f6e208
 --- /dev/null
 +++ b/apps/web/src/nagi/elsewhere.ts
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,53 @@
 +import type { SettingsPath } from "../components/settings/settingsSearch";
 +
 +/**
 + * Settings of things Nagi does itself or that are not part of it: other machines and who may reach
-+ * this one, captures of the desktop, phones, voice models that are not shipped, and trials of
++ * this one, scheduled tasks, captures of the desktop, phones, voice models that are not shipped, and trials of
 + * upstream's own services.
 + */
 +const PAGES: ReadonlySet<SettingsPath> = new Set([
@@ -1345,6 +1565,8 @@ index 0000000000000000000000000000000000000000..ac2e89b486ad8e54ef74617d4602feb0
 +  "/settings/devices",
 +  "/settings/voice",
 +  "/settings/labs",
++  // Nagi starts tasks at their time itself, also when nothing of Build runs yet.
++  "/settings/scheduled-tasks",
 +]);
 +
 +/** Single settings of the same kind on pages that stay. */
@@ -1382,6 +1604,30 @@ index 0000000000000000000000000000000000000000..ac2e89b486ad8e54ef74617d4602feb0
 +
 +export const isElsewhere = (path: SettingsPath, id?: string): boolean =>
 +  PAGES.has(path) || (id !== undefined && SETTINGS.has(id));
+diff --git a/apps/web/src/nagi/toNagi.ts b/apps/web/src/nagi/toNagi.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3314aa171d13b8890b74e7c97cf815d693b36d95
+--- /dev/null
++++ b/apps/web/src/nagi/toNagi.ts
+@@ -0,0 +1,5 @@
++/** Nagi takes this address for what it is, and shows the page in a tab. It opens no window. */
++export function toNagiPage(threadId: string, path: string): void {
++  const asked = new URLSearchParams({ thread: threadId, path: path.replaceAll("\\", "/") });
++  window.open(`/nagi/page?${asked}`);
++}
+diff --git a/apps/web/src/projectIconColors.ts b/apps/web/src/projectIconColors.ts
+index c5e93c90b186138566dd411bf19ba2bf399c1723..96814abbe1e09ba338161f40137b27b3f7fb1370 100644
+--- a/apps/web/src/projectIconColors.ts
++++ b/apps/web/src/projectIconColors.ts
+@@ -11,7 +11,7 @@ export const PROJECT_ICON_COLORS: ReadonlyArray<{
+   {
+     value: "gray",
+     label: msg({ context: "colour name, project icon colour" })`Gray`,
+-    className: "text-gray-600 dark:text-gray-400",
++    className: "text-muted-foreground",
+     swatchClassName: "bg-gray-500",
+     tintClassName: "before:bg-gray-500/8 dark:before:bg-gray-400/10",
+   },
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
 index ba416ab79af48d99df9d43ead32acf3d2030ff5d..943f598bb39b2da51e16b00241320c73be379f2f 100644
 --- a/apps/web/src/routes/__root.tsx

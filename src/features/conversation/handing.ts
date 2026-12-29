@@ -5,6 +5,7 @@
 import { createEffect, createMemo, createRoot, createSignal, on } from "solid-js";
 import { session, workspace, workspaces } from "../../lib/app-state";
 import type { AgentProvider, Workspace } from "../../lib/contracts";
+import { writtenFor } from "../handoff/written";
 import { canUse, chosenProvider, conversation, draft, providers, runs, usual } from "./state";
 import { replyText } from "./turn";
 import { nameOfBuild, type Wish, wishIn } from "./wish";
@@ -54,9 +55,11 @@ export const handing = createRoot(() => {
 export const justAsk = () => setDeclined(true);
 
 /** Something was said here that can go along. */
-export const hasTalk = () => runs().some((r) => replyText(r));
+const hasWritten = () => writtenFor(conversation.open?.thread.id).length > 0;
+export const hasTalk = () => runs().some((r) => replyText(r)) || hasWritten();
 export const usesPage = () => pageChoice() ?? handing()?.page ?? false;
-export const usesTalk = () => hasTalk() && (talkChoice() ?? handing()?.talk ?? false);
+/** What was just looked up here is what a build here is about, also when nobody says so. */
+export const usesTalk = () => hasTalk() && (talkChoice() ?? (handing()?.talk || hasWritten()));
 
 /** What to build once the research is there, in the person's words, or null. */
 export const buildsNext = (): string | null => {

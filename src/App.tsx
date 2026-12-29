@@ -253,8 +253,22 @@ export default function App(props: {
     useApps({
       openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
     });
+    const isAt = (tab: { id: string; url: string }, place: string) =>
+      (runtime[tab.id]?.url ?? tab.url).startsWith(place);
     useBuild({
       openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
+      openPage: async (workspaceId, url) => {
+        const target = (await call("workspace_list")).find((one) => one.id === workspaceId);
+        if (target && workspace()?.id !== workspaceId) await actions.openWorkspace(target);
+        const known = tabs.find((tab) => isAt(tab, url));
+        await showPage(known ? null : url, known?.id ?? null, actions);
+        if (known) await actions.reload(known.id);
+      },
+      refreshPages: (origin) => {
+        for (const tab of tabs) {
+          if (isAt(tab, `${origin}/`)) void Promise.resolve(actions.reload(tab.id)).catch(() => {});
+        }
+      },
     });
   }
   createEffect(() => {

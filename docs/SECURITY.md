@@ -35,7 +35,9 @@ agent. This page says what keeps them apart, and what does not.
   address at Hugging Face, without cookies, and it is used only if its SHA-256 is the one in the
   code. A model is data, but whisper.cpp is C++ code that reads it, inside Nagi's process.
 - **Pages are read only when you ask.** A message about "this page" reads the page
-  beside it. If you choose to add pages to every question, for all sites or one,
+  beside it. For any other question in Ask, Nagi looks on your PC whether the question
+  uses the words of the page beside it. If it does, the page goes along and the line
+  above the message box says so. If not, nothing of the page is sent or kept. If you choose to add pages to every question, for all sites or one,
   the page beside the conversation is read as you write. Banks, mail, messages,
   health and sign-in pages stay out of that unless you choose them, but Nagi knows
   them only by their address, so check the line above the message box, which shows

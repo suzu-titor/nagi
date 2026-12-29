@@ -10,7 +10,7 @@ import { chosenProvider, emptyDraft } from "../conversation/state";
 import { isSource, nextTurn } from "../conversation/turn";
 import { firstLine } from "../conversation/words";
 import { SiteMark } from "../shell/SiteDialog";
-import { newBuild } from "../t3";
+import { newBuild, warmUp } from "../t3";
 import { promptFor } from "./build";
 import { type Looking, looking, setLooking } from "./looking";
 import { planPrompt } from "./plan";
@@ -103,6 +103,7 @@ const asIs = (item: ContextAttachment): ContextAttachment =>
 
 function Sheet(props: { from: Looking }) {
   const building = props.from.kind === "build";
+  if (building) warmUp();
   const [items, setItems] = createStore(
     structuredClone(props.from.items.map((i) => unwrap(i))).map((item) => ({ item, out: false })),
   );
@@ -197,7 +198,7 @@ function Sheet(props: { from: Looking }) {
             Cancel
           </Button>
           <Button kind="primary" type="submit" form={form} disabled={!ready()}>
-            {building && !both() ? "Start building" : "Start research"}
+            {busy() ? "Starting…" : building && !both() ? "Start building" : "Start research"}
           </Button>
         </>
       }

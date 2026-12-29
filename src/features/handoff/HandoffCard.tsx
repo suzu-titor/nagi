@@ -5,9 +5,11 @@ import { AppError } from "../../lib/ipc";
 import { Button, showToast } from "../../ui";
 import { Glyph } from "../conversation/Helpers";
 import { shell } from "../conversation/page";
+import { Reply } from "../conversation/Reply";
 import { SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
 import { many, saying } from "./words";
+import { writtenIn } from "./written";
 import "./handoff.css";
 
 const glyph = (h: Handoff) => {
@@ -143,7 +145,7 @@ export function Actions(props: { item: Handoff; inPlace?: boolean }) {
 }
 
 /** In the conversation it was asked for in: what was asked, and how far it is. */
-export function HandoffCard(props: { item: Handoff }) {
+export function HandoffCard(props: { item: Handoff; onOpenUrl: (url: string) => void }) {
   const h = () => props.item;
   const nameOf = (id: string) => workspaces().find((w) => w.id === id)?.name;
   const project = () => h().kind === "build" && nameOf(h().workspaceId);
@@ -175,6 +177,18 @@ export function HandoffCard(props: { item: Handoff }) {
         </header>
         <Show when={h().kind === "research" && h().state === "working"}>
           <Trail item={h()} />
+        </Show>
+        <Show when={writtenIn(h())?.answer}>
+          {(answer) => (
+            <div class="ho-answer">
+              <Reply run={answer()} onOpenUrl={props.onOpenUrl} />
+              <Show when={writtenIn(h())?.more}>
+                <button type="button" class="ho-more" onClick={() => shell().openHandoff(h())}>
+                  Read all of it
+                </button>
+              </Show>
+            </div>
+          )}
         </Show>
         <Actions item={h()} />
       </section>

@@ -579,10 +579,10 @@ index 0000000000000000000000000000000000000000..7bd4d49eac7dea09b31a5f5ec55cedef
 +}
 diff --git a/apps/server/src/nagi/changes.ts b/apps/server/src/nagi/changes.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..ff54948fc6d0a3f6242b11ebdca046ea1ec0b737
+index 0000000000000000000000000000000000000000..1ff31d3184c97954a013e9367ca98c2ff0f9aeb4
 --- /dev/null
 +++ b/apps/server/src/nagi/changes.ts
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,282 @@
 +/**
 + * Reviewing what a turn did to the files: look at where they stand, put them back, bring them in
 + * again, or bring the work of a thread with a copy of its own into the project. The conversation
@@ -595,6 +595,7 @@ index 0000000000000000000000000000000000000000..ff54948fc6d0a3f6242b11ebdca046ea
 +import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 +import { type CheckpointRef, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import * as Effect from "effect/Effect";
++import * as Layer from "effect/Layer";
 +import * as Option from "effect/Option";
 +import * as Schema from "effect/Schema";
 +import * as HttpRouter from "effect/http/HttpRouter";
@@ -612,6 +613,7 @@ index 0000000000000000000000000000000000000000..ff54948fc6d0a3f6242b11ebdca046ea
 +import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 +import { carry, look, type Now, type Turn } from "./carry.ts";
 +import * as Host from "./host.ts";
++import { findPages } from "./pages.ts";
 +
 +const Asked = Schema.Struct({
 +  threadId: ThreadId,
@@ -798,10 +800,35 @@ index 0000000000000000000000000000000000000000..ff54948fc6d0a3f6242b11ebdca046ea
 +  );
 +});
 +
++const AskedPages = Schema.Struct({
++  threadId: ThreadId,
++  /** The pages its turns wrote, as the page of Build knows them. Only ones that are there count. */
++  written: Schema.Array(Schema.String).check(Schema.isMaxLength(200)),
++});
++
++const pages = Effect.fn("nagi.pages")(function* (asked: typeof AskedPages.Type) {
++  const threads = yield* ThreadManagementService.ThreadManagementService;
++  const projects = yield* ProjectService.ProjectService;
++  const shell = yield* yield* threads.readShellSnapshot({ location: "active" });
++  const thread = shell.threads.find((one) => one.id === asked.threadId);
++  if (thread === undefined) return { pages: [], needs: null };
++  const project = yield* projects.getById(thread.projectId);
++  const folder = thread.worktreePath ?? Option.getOrUndefined(project)?.workspaceRoot;
++  if (folder === undefined) return { pages: [], needs: null };
++  const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
++  const found = yield* registry.detect({ cwd: folder }).pipe(Effect.orElseSucceed(() => null));
++  const root = found?.repository.rootPath ?? folder;
++  return yield* promise(() => findPages(folder, root, asked.written));
++});
++
 +/** Every page of this server's own may ask, and it says who it is with its session. */
-+export const layer = HttpRouter.add(
++const route = <A, B, E extends { readonly message: string }, R>(
++  path: `/${string}`,
++  schema: Schema.Codec<A, unknown>,
++  work: (asked: A) => Effect.Effect<B, E, R>,
++) => HttpRouter.add(
 +  "POST",
-+  "/api/nagi/changes",
++  path,
 +  Effect.gen(function* () {
 +    const request = yield* HttpServerRequest.HttpServerRequest;
 +    const auth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -813,8 +840,8 @@ index 0000000000000000000000000000000000000000..ff54948fc6d0a3f6242b11ebdca046ea
 +    ) {
 +      return HttpServerResponse.empty({ status: 404 });
 +    }
-+    const asked = yield* Schema.decodeUnknownEffect(Asked)(yield* request.json);
-+    return HttpServerResponse.jsonUnsafe(yield* changes(asked));
++    const asked = yield* Schema.decodeUnknownEffect(schema)(yield* request.json);
++    return HttpServerResponse.jsonUnsafe(yield* work(asked));
 +  }).pipe(
 +    Effect.catch((cause: { readonly message: string }) =>
 +      Effect.logWarning("nagi could not carry files", { cause }).pipe(
@@ -832,6 +859,11 @@ index 0000000000000000000000000000000000000000..ff54948fc6d0a3f6242b11ebdca046ea
 +      ),
 +    ),
 +  ),
++);
++
++export const layer = Layer.mergeAll(
++  route("/api/nagi/changes", Asked, changes),
++  route("/api/nagi/pages", AskedPages, pages),
 +);
 diff --git a/apps/server/src/orchestration-v2/CheckpointService.ts b/apps/server/src/orchestration-v2/CheckpointService.ts
 index 85b4fbbc3ff0a1c3bb407d5094c252a489d1b30e..1f2e8c3438ca81920dcea36e1410956c0f0372dd 100644
@@ -930,10 +962,10 @@ index 5f25600e271bbcd622b5bd6a7e49f68e8aa14ca6..f18879ebe350b6450277dfa588830edd
              render={
 diff --git a/apps/web/src/nagi/review.tsx b/apps/web/src/nagi/review.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..36c0fa1b893f4cf0bfa331338f4cdb5c68cad077
+index 0000000000000000000000000000000000000000..200b91c5092c7f97f1817f10c21bca968b93068a
 --- /dev/null
 +++ b/apps/web/src/nagi/review.tsx
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,281 @@
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { FileDiffIcon, Undo2Icon } from "lucide-react";
 +import { useCallback, useEffect, useRef, useState } from "react";
@@ -944,6 +976,8 @@ index 0000000000000000000000000000000000000000..36c0fa1b893f4cf0bfa331338f4cdb5c
 +import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 +import { useDiffPanelStore } from "~/diffPanelStore";
 +import { useThreadCheckpointSummaries } from "~/state/entities";
++
++import { OpenPage } from "./OpenPage";
 +
 +/**
 + * What an agent did to the files is one thing, and the conversation about it another. Here the
@@ -1056,8 +1090,10 @@ index 0000000000000000000000000000000000000000..36c0fa1b893f4cf0bfa331338f4cdb5c
 +  readonly threadRef: ScopedThreadRef | null;
 +  readonly working: boolean;
 +  readonly copy: boolean;
++  /** Opens the panel with the changes. */
++  readonly onOpenChanges: () => void;
 +}): ComposerBannerStackItem | null {
-+  const { threadRef, working, copy } = input;
++  const { threadRef, working, copy, onOpenChanges } = input;
 +  const summaries = useThreadCheckpointSummaries(threadRef);
 +  const last = summaries
 +    .filter((one) => one.status === "ready" && one.files.length > 0)
@@ -1087,10 +1123,20 @@ index 0000000000000000000000000000000000000000..36c0fa1b893f4cf0bfa331338f4cdb5c
 +    <Button
 +      size="xs"
 +      variant="ghost"
-+      onClick={() => useDiffPanelStore.getState().selectTurn(threadRef, last.runId)}
++      onClick={() => {
++        onOpenChanges();
++        useDiffPanelStore.getState().selectTurn(threadRef, last.runId);
++      }}
 +    >
 +      See changes
 +    </Button>
++  );
++  const openPage = (
++    <OpenPage
++      threadRef={threadRef}
++      turn={last.checkpointTurnCount}
++      version={`${last.runId}:${files.map((one) => one.now).join()}`}
++    />
 +  );
 +  const button = (label: string, next: Want, variant: "ghost" | "outline") => (
 +    <Button size="xs" variant={variant} disabled={busy} onClick={() => void want(next)}>
@@ -1116,6 +1162,7 @@ index 0000000000000000000000000000000000000000..36c0fa1b893f4cf0bfa331338f4cdb5c
 +      actions: (
 +        <>
 +          {seeChanges}
++          {openPage}
 +          {isOut ? (
 +            <>
 +              {button("Discard", "reviewed", "ghost")}
@@ -1150,6 +1197,7 @@ index 0000000000000000000000000000000000000000..36c0fa1b893f4cf0bfa331338f4cdb5c
 +    actions: (
 +      <>
 +        {seeChanges}
++        {openPage}
 +        {button("Undo files", "before", "ghost")}
 +        {button("Keep", "reviewed", "outline")}
 +      </>
@@ -1177,6 +1225,11 @@ index 0000000000000000000000000000000000000000..36c0fa1b893f4cf0bfa331338f4cdb5c
 +          {stayed}
 +        </span>
 +      )}
++      <OpenPage
++        threadRef={props.threadRef}
++        turn={props.turn}
++        version={`${props.runId}:${changes.files.map((one) => one.now).join()}`}
++      />
 +      <Button
 +        size="xs"
 +        variant="ghost"

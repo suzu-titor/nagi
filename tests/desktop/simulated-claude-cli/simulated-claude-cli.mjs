@@ -376,6 +376,12 @@ async function turn() {
     }
     if (await commonPaths()) return;
     if (request.includes("only plan the searches")) {
+      if (/herb/i.test(request)) {
+        say("**Keeping kitchen herbs alive**\n\nCover: green, leaf");
+        say("- Search: how often to water basil\n- Search: light for herbs on a windowsill");
+        record({ event: "answered", cited: [] });
+        return finish("done");
+      }
       say("**Crossing the sill in a storm**\n\nCover: teal, wave");
       say("I look for what moves the water besides the moon.");
       say("- Search: harbour sill low water\n- Search: storm surge harbour");

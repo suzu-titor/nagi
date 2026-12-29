@@ -17,6 +17,7 @@ import { look, mode, WindowPreview } from "../themes";
 import { chooseTheme } from "../themes/library";
 import { Picker } from "../themes/Picker";
 import { allThemes, themeFor } from "../themes/presets";
+import { BrowserMark } from "./BrowserMark";
 import type { Bring } from "./bring";
 import { bookmarksOf } from "./model";
 import { T3Dialog } from "./T3Dialog";
@@ -42,16 +43,7 @@ export function BringSheet(props: { bring: Bring; hideFileButton?: boolean }) {
             {(source) => (
               <li>
                 <label class="wl-choice">
-                  <Show
-                    when={source.icon}
-                    fallback={
-                      <span class="wl-letter" aria-hidden="true">
-                        {source.browser.slice(0, 1)}
-                      </span>
-                    }
-                  >
-                    {(icon) => <img class="wl-icon" src={icon()} alt="" draggable={false} />}
-                  </Show>
+                  <BrowserMark source={source} />
                   <span class="wl-what">
                     <span>
                       {source.browser}
