@@ -16,6 +16,7 @@ import { openFile } from "../build/editor-state";
 import { showRunDiff } from "../build/review-state";
 import { HandoffCard } from "../handoff/HandoffCard";
 import { from as handedFrom } from "../handoff/state";
+import { loadWritten } from "../handoff/written";
 import { bindShortcuts } from "../shell/shortcuts";
 import { openTool } from "../shell/view";
 import { Activity } from "./Activity";
@@ -281,6 +282,13 @@ export function Conversation(props: ConversationProps) {
 
   /** What was started from here, each after the message it came after. */
   const handed = createMemo(() => handedFrom(conversation.open?.thread.id));
+  // What they wrote is part of this conversation from then on.
+  createEffect(() => {
+    for (const h of handed()) {
+      if (h.state !== "done" || !h.detail.noteId) continue;
+      untrack(() => void loadWritten(h).catch(() => {}));
+    }
+  });
   const handedAfter = (at: number): Handoff[] => {
     const since = at < 0 ? 0 : (runs()[at]?.queuedAt ?? 0);
     const until = runs()[at + 1]?.queuedAt ?? Number.POSITIVE_INFINITY;
@@ -410,7 +418,9 @@ export function Conversation(props: ConversationProps) {
             <CopiedFrom />
           </Show>
           <Show when={startIdx() === 0}>
-            <For each={handedAfter(-1)}>{(h) => <HandoffCard item={h} />}</For>
+            <For each={handedAfter(-1)}>
+              {(h) => <HandoffCard item={h} onOpenUrl={props.onOpenUrl} />}
+            </For>
           </Show>
           <Show when={topPad() > 0}>
             <div class="wk-spacer" style={{ height: `${topPad()}px` }} aria-hidden="true" />
@@ -433,7 +443,9 @@ export function Conversation(props: ConversationProps) {
                   <Show when={lastCopied() === run.id}>
                     <CopiedFrom />
                   </Show>
-                  <For each={handedAfter(at())}>{(h) => <HandoffCard item={h} />}</For>
+                  <For each={handedAfter(at())}>
+                    {(h) => <HandoffCard item={h} onOpenUrl={props.onOpenUrl} />}
+                  </For>
                 </>
               );
             }}

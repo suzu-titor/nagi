@@ -494,7 +494,7 @@ packages above.
 | Name | Version | Licence | Project |
 | --- | --- | --- | --- |
 | Newsreader letterforms, redrawn as the nagi wordmark and icon |  | OFL-1.1 | <https://github.com/productiontype/Newsreader> |
-| App marks from Simple Icons (15.22.0), copied as paths; the marks belong to their owners |  | CC0-1.0 | <https://github.com/simple-icons/simple-icons> |
+| App marks from Simple Icons (15.22.0 and 16.42.0), copied as paths; the marks belong to their owners |  | CC0-1.0 | <https://github.com/simple-icons/simple-icons> |
 | Logos of AI assistants from Lobe Icons (1.107.0), copied as paths; the logos belong to their owners |  | MIT | <https://github.com/lobehub/lobe-icons> |
 | T3 Code (0.1.18) by T3 Tools Inc., changed by the patches in vendor/t3code, which Build is made from |  | MIT | <https://github.com/pingdotgg/t3code> |
 | Node.js (26.15.1), which runs Build's service, with what it contains |  | MIT | <https://github.com/nodejs/node> |
@@ -13122,7 +13122,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 226
 
-Used by: App marks from Simple Icons (15.22.0), copied as paths; the marks belong to their owners
+Used by: App marks from Simple Icons (15.22.0 and 16.42.0), copied as paths; the marks belong to their owners
 
 ```text
 # CC0 1.0 Universal

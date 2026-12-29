@@ -44,7 +44,10 @@ export async function ensureRunning(): Promise<void> {
   if (now.state !== "ready") throw new Error(now.message ?? "Build could not start. Try again.");
 }
 
-/** Build is about to be opened, it seems, so the seconds it needs begin now. */
+/**
+ * Build is about to be opened or asked for something, it seems, so the seconds it needs begin
+ * now. What goes wrong is said when it really is.
+ */
 export function getReady(): void {
   if (here() && status().state === "off") void ensureRunning().catch(() => {});
 }

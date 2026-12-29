@@ -288,6 +288,45 @@ describe("a message in Browse", () => {
     await screen.findByRole("region", { name: /^Research: / });
   });
 
+  it("is answered in the conversation, which knows it from then on", async () => {
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    const box = await say("research storm surges");
+    await screen.findByText("Send starts a research");
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    core.answer(talk(), PLAN);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    core.answer(
+      talk(),
+      "The wind holds the water up [S1.p1].\n\n## The sill dries later\n\nAt length.",
+    );
+    const card = await screen.findByRole("region", { name: "Research: The sill in a storm" });
+    await within(card).findByText(/The wind holds the water up/);
+    // The case it makes is for Research. The card has the answer and the way there.
+    expect(within(card).queryByText("At length.")).toBeNull();
+    expect(within(card).getByRole("button", { name: "Read all of it" })).toBeTruthy();
+    // It is on screen, so nothing says that it is finished, and it counts as read.
+    await waitFor(() =>
+      expect(core.named("thread_mark")).toContainEqual({ threadId: talk(), mark: "seen" }),
+    );
+    await new Promise((done) => setTimeout(done, 400));
+    expect(screen.queryByText(/^Finished: /)).toBeNull();
+    // A build that is asked for now goes by it, and so does the next question.
+    await say("build me a tide clock app");
+    fireEvent.click(await button("See what goes along"));
+    const sheet = await screen.findByRole("dialog", { name: "Start a build" });
+    expect(within(sheet).getAllByText("The sill in a storm").length).toBeGreaterThan(0);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    await say("So when is it dry?");
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]?.prompt).toContain("The wind holds the water up");
+    expect(sent()[2]?.prompt).toContain("At length.");
+  });
+
   it("takes only what was in the draft when Send was pressed", async () => {
     const { patchDraft, draft, takeMessage } = await import("../conversation/state");
     await open("browse");

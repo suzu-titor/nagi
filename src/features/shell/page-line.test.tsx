@@ -144,6 +144,30 @@ describe("a question that was typed", () => {
     type("How many people live in Oslo?");
     await settle();
     await send();
+    const request = await sent();
+    expect(request.context).toEqual([]);
+    // The page was looked at here to tell, once, and none of it went out.
+    expect(reads()).toEqual([["tides", "page"]]);
+    expect(request.prompt).not.toContain("sum of waves");
+  });
+
+  it("takes the page along for a question in the words of the page itself", async () => {
+    core.pages[TIDES] = {
+      title: "Growing things in a kitchen",
+      text: ["Basil wants water every two days.", "Give basil its water in the morning."],
+    };
+    await open();
+    type("How often does basil want water?");
+    await send();
+    expect((await sent()).prompt).toContain("Basil wants water every two days.");
+  });
+
+  it("does not look at mail or a bank to tell", async () => {
+    await open();
+    core.load("tides", "https://mail.google.com/mail/u/0");
+    type("How often does basil want water?");
+    await settle();
+    await send();
     expect((await sent()).context).toEqual([]);
     expect(reads()).toEqual([]);
   });
