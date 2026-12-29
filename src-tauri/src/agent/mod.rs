@@ -26,6 +26,7 @@ mod runs;
 pub mod schedule;
 mod sending;
 pub mod session;
+pub mod setup;
 pub mod threads;
 pub mod timed;
 mod timeline;
@@ -67,7 +68,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_PROBE_OUTPUT: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
-enum ProbeError {
+pub(crate) enum ProbeError {
     TimedOut,
     Failed,
 }
@@ -107,7 +108,7 @@ fn find_program(name: &str, path: Option<OsString>) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-fn locate(provider: Provider) -> Option<PathBuf> {
+pub(crate) fn locate(provider: Provider) -> Option<PathBuf> {
     find_program(provider.program(), std::env::var_os("PATH"))
 }
 
@@ -312,12 +313,102 @@ fn probe(
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Runs a short probe command and captures both stdout and stderr, returning `(success, combined)`.
+pub(crate) fn probe_both(
+    program: &Path,
+    about: &[&str],
+    timeout: Duration,
+) -> std::result::Result<(bool, String), ProbeError> {
+    let mut child = quiet(program)
+        .args(about)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| ProbeError::Failed)?;
+    crate::job::tie(&child);
+    let pid = child.id();
+    let (out_tx, out_rx) = mpsc::channel();
+    let (err_tx, err_rx) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let mut stdout = stdout;
+            let _ = stdout
+                .by_ref()
+                .take(MAX_PROBE_OUTPUT)
+                .read_to_end(&mut said);
+            let _ = out_tx.send(said);
+            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        });
+    }
+    if let Some(stderr) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let mut stderr = stderr;
+            let _ = stderr
+                .by_ref()
+                .take(MAX_PROBE_OUTPUT)
+                .read_to_end(&mut said);
+            let _ = err_tx.send(said);
+            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        });
+    }
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break None;
+                }
+                std::thread::sleep(left.min(Duration::from_millis(25)));
+            }
+            Err(_) => {
+                kill_tree(pid);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ProbeError::Failed);
+            }
+        }
+    };
+    let Some(status) = status else {
+        kill_tree(pid);
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(ProbeError::TimedOut);
+    };
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_millis(500));
+    let mut combined =
+        String::from_utf8_lossy(&out_rx.recv_timeout(wait).unwrap_or_default()).into_owned();
+    let err = String::from_utf8_lossy(
+        &err_rx
+            .recv_timeout(Duration::from_millis(200))
+            .unwrap_or_default(),
+    )
+    .into_owned();
+    if !err.is_empty() {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str(&err);
+    }
+    Ok((status.success(), combined))
+}
+
 #[tauri::command(async)]
 pub fn agent_providers() -> Vec<ProviderInfo> {
     let check = |p: Provider| {
-        let info = |version: Option<String>, reason: Option<String>| {
-            let mut models = match (locate(p), &version) {
-                (Some(program), Some(version)) => models_of(p, &program, version),
+        let info = |installed: bool,
+                    state: &'static str,
+                    account: Option<String>,
+                    version: Option<String>,
+                    reason: Option<String>| {
+            let mut models = match (locate(p), &version, state) {
+                (Some(program), Some(version), "connected") => models_of(p, &program, version),
                 _ if p == Provider::Claude => ask::claude_models(),
                 _ => Vec::new(),
             };
@@ -335,7 +426,7 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
             ProviderInfo {
                 id: p.id(),
                 name: p.name(),
-                available: reason.is_none(),
+                available: state == "connected" && reason.is_none(),
                 version,
                 reason,
                 reading_reason,
@@ -343,18 +434,58 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
                 asks_edits: true,
                 efforts: ask::efforts(p, None),
                 models,
+                state,
+                account,
+                installed,
+                install_command: setup::install_command(p),
+                login_command: setup::login_command(p),
+                billing_note: Some(setup::billing_note(p)),
             }
         };
         let Some(program) = locate(p) else {
             let reason = format!("{} is not installed on this computer.", p.name());
-            return info(None, Some(reason));
+            return info(false, "setup_required", None, None, Some(reason));
         };
-        match probe_version(&program, PROBE_TIMEOUT) {
-            Ok(text) => info(Some(text), None),
+        let version = match probe_version(&program, PROBE_TIMEOUT) {
+            Ok(text) => text,
             Err(ProbeError::TimedOut) => {
-                info(None, Some(format!("{} did not respond in time.", p.name())))
+                return info(
+                    true,
+                    "unavailable",
+                    None,
+                    None,
+                    Some(format!("{} did not respond in time.", p.name())),
+                );
             }
-            Err(ProbeError::Failed) => info(None, Some(format!("{} could not start.", p.name()))),
+            Err(ProbeError::Failed) => {
+                return info(
+                    true,
+                    "unavailable",
+                    None,
+                    None,
+                    Some(format!("{} could not start.", p.name())),
+                );
+            }
+        };
+        match setup::check_auth(p, &program, PROBE_TIMEOUT) {
+            setup::AuthCheck::Connected(account) => {
+                info(true, "connected", account, Some(version), None)
+            }
+            setup::AuthCheck::Unknown => info(true, "connected", None, Some(version), None),
+            setup::AuthCheck::SignedOut => info(
+                true,
+                "connect",
+                None,
+                Some(version),
+                Some(format!("{} is installed, but not signed in yet.", p.name())),
+            ),
+            setup::AuthCheck::TimedOut => info(
+                true,
+                "unavailable",
+                None,
+                Some(version),
+                Some(format!("{} did not respond in time.", p.name())),
+            ),
         }
     };
     let mut found: Vec<ProviderInfo> = std::thread::scope(|s| {
@@ -433,6 +564,12 @@ fn kimi(installed: bool) -> ProviderInfo {
         asks_edits: false,
         efforts: &[],
         models: Vec::new(),
+        state: "unavailable",
+        account: None,
+        installed,
+        install_command: None,
+        login_command: None,
+        billing_note: None,
     }
 }
 

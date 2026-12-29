@@ -154,12 +154,37 @@ pub fn workspace_forget(
     crate::agent::forget(&store, &agents, &id)?;
     terminals.close_where(|project| project == id);
     crate::browser::forget(&app, &id)?;
-    let conn = store.conn();
-    // Asked again with the database held, so that no run slips in.
-    crate::agent::require_idle(&agents, &id)?;
-    conn.execute("DELETE FROM workspaces WHERE id=?", [id])?;
-    crate::notes::sweep(&store, &conn);
+    let path: Option<String> = {
+        let conn = store.conn();
+        // Asked again with the database held, so that no run slips in.
+        crate::agent::require_idle(&agents, &id)?;
+        let path = conn
+            .query_row("SELECT path FROM workspaces WHERE id=?", [&id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .flatten();
+        conn.execute("DELETE FROM workspaces WHERE id=?", [&id])?;
+        crate::notes::sweep(&store, &conn);
+        path
+    };
+    if let Some(path) = path {
+        remove_sample_dir(&store.1, Path::new(&path));
+    }
     Ok(())
+}
+
+/// Removes a sample project's own directory if and only if it lives strictly inside `samples/`.
+fn remove_sample_dir(data_dir: &Path, path: &Path) {
+    let Ok(samples) = fs::canonicalize(data_dir.join("samples")) else {
+        return;
+    };
+    let Ok(target) = fs::canonicalize(path) else {
+        return;
+    };
+    if target.parent() == Some(samples.as_path()) && target.is_dir() {
+        let _ = fs::remove_dir_all(&target);
+    }
 }
 #[tauri::command(async)]
 pub fn workspace_create_sample(store: State<'_, Store>) -> Result<Workspace> {
@@ -182,21 +207,7 @@ const SAMPLE: [(&str, &str); 5] = [
         include_str!("../../scripts/sample/docs/guide.html"),
     ),
 ];
-fn sample(store: &Store) -> Result<Workspace> {
-    let base = store.1.join("samples");
-    fs::create_dir_all(&base)?;
-    // An earlier sample may hold someone's changes, so it is never reused.
-    let dir = (1..)
-        .map(|n| match n {
-            1 => base.join("Harbour tides"),
-            n => base.join(format!("Harbour tides {n}")),
-        })
-        .find(|d| !d.exists())
-        .expect("a free name");
-    fs::create_dir_all(dir.join("docs"))?;
-    for (name, text) in SAMPLE {
-        fs::write(dir.join(name), text)?;
-    }
+fn try_git_init(dir: &Path) {
     for args in [
         &["init", "-q", "-b", "main"][..],
         &["config", "--local", "user.name", "Nagi sample"],
@@ -214,27 +225,284 @@ fn sample(store: &Store) -> Result<Workspace> {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            c.creation_flags(0x08000000);
+            c.creation_flags(0x0800_0000);
         }
         for (k, _) in std::env::vars_os() {
             if k.to_string_lossy().starts_with("GIT_") {
                 c.env_remove(k);
             }
         }
-        if !c
-            .current_dir(&dir)
+        let ok = c
+            .current_dir(dir)
             .args(["-c", "core.hooksPath=/dev/null"])
             .args(args)
-            .output()?
-            .status
-            .success()
-        {
-            return Err(AppError::Unavailable(
-                "Git could not create the sample project.".into(),
-            ));
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            return;
         }
     }
-    open(store, &dir, true)
+}
+
+fn sample_block(
+    id: &str,
+    kind: crate::browser::BlockKind,
+    level: Option<u8>,
+    text: &str,
+) -> crate::browser::PageBlock {
+    crate::browser::PageBlock {
+        id: id.into(),
+        kind,
+        level,
+        text: text.into(),
+    }
+}
+
+fn seed_sample(store: &Store, ws: &Workspace) -> Result<()> {
+    let now = now_ms();
+    let title = "Wrenmouth Harbour sill rules";
+    let question = "When can a boat drawing 1.5 m cross the Wrenmouth Harbour sill?";
+    let research = crate::research::create(
+        store,
+        &ws.id,
+        title,
+        question,
+        crate::notes::Cover::cloth("teal", "wave"),
+    )?;
+    let _ = crate::research::update(
+        store,
+        &ws.id,
+        &research.id,
+        title,
+        question,
+        crate::research::ResearchStatus::Done,
+        false,
+    )?;
+
+    let omitted = crate::browser::PageOmitted {
+        truncated: false,
+        frames: 0,
+        fields: 0,
+        scans: None,
+        transcript: None,
+    };
+    let guide = crate::research::add_source(
+        store,
+        &ws.id,
+        &research.id,
+        crate::research::NewSource {
+            kind: crate::research::SourceKind::File,
+            url: None,
+            path: Some("docs/guide.html".into()),
+            note_id: None,
+            title: "Wrenmouth Harbour guide".into(),
+            text: crate::research::SourceText {
+                captured_at: now,
+                blocks: vec![
+                    sample_block("p1", crate::browser::BlockKind::Heading, Some(2), "Arriving"),
+                    sample_block(
+                        "p2",
+                        crate::browser::BlockKind::Paragraph,
+                        None,
+                        "Call the harbour office on VHF channel 12 when you pass the Kittiwake buoy. Approach with the white beacon just open of the chapel roof, and keep the green posts to starboard.",
+                    ),
+                    sample_block(
+                        "p3",
+                        crate::browser::BlockKind::Heading,
+                        Some(2),
+                        "Crossing the sill",
+                    ),
+                    sample_block(
+                        "p4",
+                        crate::browser::BlockKind::Paragraph,
+                        None,
+                        "A stone sill lies across the harbour mouth and holds water in the inner basin. A boat drawing 1.5 m or more may cross it only around high water: 4.6 m or higher gives 1 hour 30 minutes before to 1 hour 30 minutes after high water; 4.0 m to 4.5 m gives 45 minutes before to 45 minutes after; below 4.0 m, do not cross on that tide.",
+                    ),
+                    sample_block(
+                        "p5",
+                        crate::browser::BlockKind::Paragraph,
+                        None,
+                        "Harbour notices give each window as two clock times, such as 09:15 to 12:15, and say \"Sill closed\" for a high water that is too low. The gauge on the north pier shows the live depth over the sill; if it disagrees with the timetable, believe the gauge.",
+                    ),
+                    sample_block(
+                        "p6",
+                        crate::browser::BlockKind::Heading,
+                        Some(2),
+                        "Moorings and supplies",
+                    ),
+                    sample_block(
+                        "p7",
+                        crate::browser::BlockKind::Paragraph,
+                        None,
+                        "Visitors lie against the east wall, rafted no more than three deep. Fresh water is on the quay, diesel comes by can from the chandlery, and the harbour office is the small blue hut at the head of the east wall.",
+                    ),
+                ],
+                omitted: omitted.clone(),
+            },
+        },
+    )?;
+    let readme = crate::research::add_source(
+        store,
+        &ws.id,
+        &research.id,
+        crate::research::NewSource {
+            kind: crate::research::SourceKind::File,
+            url: None,
+            path: Some("README.md".into()),
+            note_id: None,
+            title: "Harbour timetable project notes".into(),
+            text: crate::research::SourceText {
+                captured_at: now,
+                blocks: vec![
+                    sample_block(
+                        "p1",
+                        crate::browser::BlockKind::Heading,
+                        Some(1),
+                        "Wrenmouth Harbour tides",
+                    ),
+                    sample_block(
+                        "p2",
+                        crate::browser::BlockKind::Paragraph,
+                        None,
+                        "A week of tides for an invented harbour. Plain HTML, CSS and JavaScript with no dependencies and no build step: open index.html, or serve the folder.",
+                    ),
+                    sample_block(
+                        "p3",
+                        crate::browser::BlockKind::Paragraph,
+                        None,
+                        "Next change: show the sill crossing window beside every high water on the timetable, following Crossing the sill in the harbour guide.",
+                    ),
+                ],
+                omitted,
+            },
+        },
+    )?;
+
+    let _ = crate::research::add_highlight(
+        store,
+        &ws.id,
+        &guide.source.id,
+        &crate::research::Place {
+            block_id: "p4".into(),
+            start: 151,
+            end_block_id: "p4".into(),
+            end: 318,
+        },
+        "amber",
+        "Core crossing windows to show on the timetable.",
+    );
+
+    let guide_url = format!("nagi:source/{}", guide.source.id);
+    let readme_url = format!("nagi:source/{}", readme.source.id);
+    let note = crate::notes::create(
+        store,
+        &ws.id,
+        research.notebook_id.as_deref(),
+        "Sill crossing windows",
+        "Boats drawing 1.5 m or more can cross the Wrenmouth Harbour sill only around high water [^sill01]:\n\n\
+         - **4.6 m or higher:** 1 hour 30 minutes before to 1 hour 30 minutes after high water\n\
+         - **4.0 m to 4.5 m:** 45 minutes before to 45 minutes after high water\n\
+         - **Below 4.0 m:** Sill closed\n\n\
+         Notices show each window as two clock times (for example `09:15 to 12:15`), and the north pier gauge overrides the timetable [^gauge01].\n\n\
+         Next step for Build: display each crossing window beside every high water in the timetable [^next01].",
+        vec![
+            crate::notes::PageSource {
+                id: "sill01".into(),
+                url: guide_url.clone(),
+                title: "Wrenmouth Harbour guide".into(),
+                captured_at: now,
+                excerpt: Some(
+                    "4.6 m or higher gives 1 hour 30 minutes before to 1 hour 30 minutes after high water; 4.0 m to 4.5 m gives 45 minutes before to 45 minutes after; below 4.0 m, do not cross on that tide."
+                        .into(),
+                ),
+            },
+            crate::notes::PageSource {
+                id: "gauge01".into(),
+                url: guide_url,
+                title: "Wrenmouth Harbour guide".into(),
+                captured_at: now,
+                excerpt: Some(
+                    "The gauge on the north pier shows the live depth over the sill; if it disagrees with the timetable, believe the gauge."
+                        .into(),
+                ),
+            },
+            crate::notes::PageSource {
+                id: "next01".into(),
+                url: readme_url,
+                title: "Harbour timetable project notes".into(),
+                captured_at: now,
+                excerpt: Some(
+                    "Show the sill crossing window beside every high water on the timetable."
+                        .into(),
+                ),
+            },
+        ],
+    )?;
+
+    let thread =
+        crate::agent::threads::create_thread(store, &ws.id, crate::agent::threads::Origin::Browse)?;
+    let _ = crate::agent::threads::rename_thread(store, &thread.id, "Try asking about the harbour");
+    let mut draft = crate::agent::threads::ThreadDraft::empty("ask");
+    draft.text = "Summarize when a boat drawing 1.5 m can cross the sill on this page.".into();
+    let _ = crate::agent::threads::save_draft(store, &thread.id, &draft);
+    let _ = crate::research::set_thread(store, &ws.id, &research.id, &thread.id);
+
+    let panels = json!({
+        "browse": { "rail": 220, "railOpen": true, "right": 380, "left": 380, "rightPanel": null, "otherPanel": null, "bottom": 240, "bottomOpen": false, "split": 0.5 },
+        "research": { "rail": 220, "railOpen": true, "right": 380, "left": 380, "rightPanel": "notebook", "otherPanel": null, "bottom": 240, "bottomOpen": false, "split": 0.5 },
+        "build": { "rail": 240, "railOpen": true, "right": 540, "left": 380, "rightPanel": null, "otherPanel": null, "bottom": 260, "bottomOpen": false, "split": 0.5 }
+    });
+    let talk = |tid: Option<&str>| json!({ "threadId": tid, "filter": "mode", "provider": null, "model": null, "effort": null });
+    let initial = json!({
+        "version": 1,
+        "layout": "browse",
+        "activeTabId": null,
+        "splitTabId": null,
+        "talks": { "browse": talk(Some(&thread.id)), "research": talk(Some(&thread.id)), "build": talk(None) },
+        "openNotebookId": research.notebook_id,
+        "openNoteId": note.id,
+        "notebookFull": false,
+        "research": { "id": research.id, "view": "desk", "sourceId": guide.source.id, "beside": [], "list": "sources" },
+        "openFiles": ["index.html"],
+        "activeFile": "index.html",
+        "previewUrl": null,
+        "drafts": {},
+        "aside": [],
+        "buildTool": "preview",
+        "buildFrames": {},
+        "youTime": null,
+        "panels": panels
+    });
+    let _ = keep_session(store, &ws.id, &initial);
+    Ok(())
+}
+
+fn sample(store: &Store) -> Result<Workspace> {
+    sample_with_git(store, true)
+}
+
+fn sample_with_git(store: &Store, init_git: bool) -> Result<Workspace> {
+    let base = store.1.join("samples");
+    fs::create_dir_all(&base)?;
+    // An earlier sample may hold someone's changes, so it is never reused.
+    let dir = (1..)
+        .map(|n| match n {
+            1 => base.join("Harbour tides"),
+            n => base.join(format!("Harbour tides {n}")),
+        })
+        .find(|d| !d.exists())
+        .expect("a free name");
+    fs::create_dir_all(dir.join("docs"))?;
+    for (name, text) in SAMPLE {
+        fs::write(dir.join(name), text)?;
+    }
+    // Git is optional so someone without Git installed can still try the sample project.
+    if init_git {
+        try_git_init(&dir);
+    }
+    let ws = open(store, &dir, true)?;
+    seed_sample(store, &ws)?;
+    Ok(ws)
 }
 
 fn strings(v: &Value, names: &[&str]) -> bool {
@@ -394,7 +662,7 @@ pub fn preferences(store: &Store) -> Result<Value> {
             .conn()
             .query_row("SELECT EXISTS(SELECT 1 FROM workspaces)", [], |r| r.get(0))?;
     Ok(
-        json!({"theme":"system","greeting":"sky","reduceTransparency":false,"showClock":true,"searchUrl":"https://duckduckgo.com/?q=%s","shortcuts":[],"pinnedSites":[],"suspendAfterMinutes":30,"welcomed":known}),
+        json!({"theme":"system","greeting":"sky","reduceTransparency":false,"showClock":true,"searchUrl":"https://duckduckgo.com/?q=%s","shortcuts":[],"pinnedSites":[],"suspendAfterMinutes":30,"welcomed":known,"general":{"askHintSeen":known}}),
     )
 }
 #[tauri::command(async)]
@@ -423,6 +691,7 @@ pub fn settings_save(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     #[test]
     fn aliases_and_bad_records() {
         let dir = tempfile::tempdir().unwrap();
@@ -462,14 +731,33 @@ mod tests {
         );
     }
     #[test]
-    fn sample_is_committed() {
+    fn sample_is_committed_and_seeded_and_works_without_git() {
         let dir = tempfile::tempdir().unwrap();
         let s = Store::open(&dir.path().join("nagi.db")).unwrap();
         let w = sample(&s).unwrap();
         assert!(w.trusted);
-        let status = crate::git::status(Path::new(&w.path.unwrap())).unwrap();
+        let ws_path = PathBuf::from(w.path.as_ref().unwrap());
+        let status = crate::git::status(&ws_path).unwrap();
         assert!(status.repository && status.files.is_empty());
-        assert_ne!(sample(&s).unwrap().id, w.id);
+
+        let research = crate::research::list(&s, &w.id).unwrap();
+        assert_eq!(research.len(), 1);
+        assert_eq!(research[0].status, crate::research::ResearchStatus::Done);
+        assert_eq!(research[0].sources, 2);
+        let sources = crate::research::sources(&s, &w.id, Some(&research[0].id)).unwrap();
+        assert!(sources.iter().all(|src| src.characters > 100));
+        let notes = crate::notes::list(&s, &w.id, None).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert!(!notes[0].sources.is_empty());
+
+        let no_git = sample_with_git(&s, false).unwrap();
+        assert_ne!(no_git.id, w.id);
+        let no_git_path = PathBuf::from(no_git.path.as_ref().unwrap());
+        assert!(no_git_path.join("index.html").is_file());
+        assert!(!no_git_path.join(".git").exists());
+
+        remove_sample_dir(&s.1, &no_git_path);
+        assert!(!no_git_path.exists());
     }
     #[test]
     fn accepts_old_and_new_session_shapes_and_browsing_workspace() {

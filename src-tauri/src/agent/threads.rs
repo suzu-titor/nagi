@@ -430,6 +430,18 @@ pub struct ProviderInfo {
     /// How hard it can think when no model is chosen.
     pub efforts: &'static [&'static str],
     pub models: Vec<ModelInfo>,
+    /// "connected" | "connect" | "setup_required" | "unavailable"
+    pub state: &'static str,
+    /// Account or plan reported by the tool's own status command.
+    pub account: Option<String>,
+    /// Whether the tool's program was found on this computer.
+    pub installed: bool,
+    /// Official user-level installer command shown before running.
+    pub install_command: Option<&'static str>,
+    /// Official sign-in command run in Nagi's setup terminal.
+    pub login_command: Option<&'static str>,
+    /// Note on subscription vs separate API key billing.
+    pub billing_note: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
