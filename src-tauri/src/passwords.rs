@@ -174,6 +174,13 @@ pub fn folder(app: &AppHandle) -> Option<(&'static PasswordManager, PathBuf)> {
     newest(&shelf(app), manager.id).map(|(_, path)| (manager, path))
 }
 
+/// Whether another password manager than Nagi itself is chosen.
+pub fn has_manager(app: &AppHandle) -> bool {
+    let passwords = app.state::<Passwords>();
+    let chosen = passwords.lock().keeper.manager();
+    chosen.is_some()
+}
+
 fn tell(app: &AppHandle, turn: u32, stage: Stage) -> bool {
     let passwords = app.state::<Passwords>();
     {

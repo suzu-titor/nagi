@@ -1010,6 +1010,11 @@ pub(crate) fn take_front(app: &AppHandle, window: &Window, page: &Webview) {
     if let Some(id) = page.label().strip_prefix("tab-") {
         *FRONT_TAB.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.to_owned());
     }
+    // Only a password manager asks which page that is. Without one nothing takes the keyboard,
+    // not even for a moment.
+    if !crate::passwords::has_manager(app) {
+        return;
+    }
     let ui_typed = keyboard_in_ui(app, window);
     let _ = page.set_focus();
     if ui_typed {
