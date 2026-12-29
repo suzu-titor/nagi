@@ -16,8 +16,9 @@ export const spaces = createRoot(() =>
   createMemo(() => allSpaces().filter((s) => s.archivedAt === null && s.removedAt === null)),
 );
 
-/** What a dialog is open for: a mode, a project, or a mode that is yet to be made. */
-export type Editing = { mode: Space } | { project: Workspace } | "new";
+/** What a dialog is open for: a mode, a project, a new mode, or a new project. */
+export type Editing =
+  { mode: Space } | { project: Workspace } | { newProject: Space | null } | "new";
 export const [editing, setEditing] = createSignal<Editing | null>(null);
 export const [erasing, setErasing] = createSignal<Space | null>(null);
 /** The dialog with all modes, for their order and to bring some back. */

@@ -6,6 +6,7 @@ import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu, showToast } from "../../ui";
 import { Offer, Sky, Sprig, underSky, useSky, wearSky } from "../sky";
 import {
+  addProject,
   isInternet,
   lastIn,
   lookOf,
@@ -18,7 +19,7 @@ import {
 import { UserMark } from "../users/Users";
 import { Wordmark } from "./Brand";
 import { FullscreenNotice } from "./CaptionButtons";
-import { attempt, isSampleWorkspace, openSample, pickFolder, setTrusted } from "./data";
+import { attempt, isSampleWorkspace, openSample, setTrusted } from "./data";
 import { SiteMark } from "./SiteDialog";
 import { hello, siteName, when } from "./sites";
 import type { ShellActions } from "./types";
@@ -217,8 +218,8 @@ export function Greeting(props: {
                   >
                     Try a sample project
                   </Button>
-                  <Button disabled={busy()} onClick={() => void enter(() => pickFolder())}>
-                    Open folder
+                  <Button disabled={busy()} onClick={() => addProject(undefined)}>
+                    New project
                   </Button>
                 </div>
               </>
@@ -235,8 +236,8 @@ export function Greeting(props: {
                   <Button kind="primary" disabled={busy()} onClick={() => void enter(project)}>
                     {isInternet(project()) ? "Go on browsing" : `Resume ${project().name}`}
                   </Button>
-                  <Button disabled={busy()} onClick={() => void enter(() => pickFolder())}>
-                    Open folder
+                  <Button disabled={busy()} onClick={() => addProject(undefined)}>
+                    New project
                   </Button>
                   <Show when={projects().length === 0}>
                     <Button

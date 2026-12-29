@@ -146,6 +146,9 @@
   margin-bottom: 8px;
   color: var(--ink-2);
 }
+.sp-start {
+  margin: 0 auto 0 0;
+}
 .sp-picks {
   display: flex;
   flex-wrap: wrap;

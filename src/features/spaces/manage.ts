@@ -4,8 +4,8 @@ import { workspace } from "../../lib/app-state";
 import type { Space } from "../../lib/commands/spaces";
 import type { Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { type MenuItem, showToast } from "../../ui";
-import { attempt, pickFolder } from "../shell/data";
+import { dismissKey, type MenuItem, showToast } from "../../ui";
+import { attempt } from "../shell/data";
 import type { ShellActions } from "../shell/types";
 import {
   archivedIn,
@@ -26,6 +26,13 @@ import {
 
 export type Opens = Pick<ShellActions, "openWorkspace">;
 
+const modeToast = (id: string) => `space-gone:${id}`;
+const projectToast = (id: string) => `project-archived:${id}`;
+
+export const dismissArchivedProject = (id: string): void => {
+  dismissKey(projectToast(id));
+};
+
 /** Browsing as usual is always there, and Work is where projects without a place go. */
 export const stays = (space: Space) => space.id === INTERNET || space.id === WORK;
 
@@ -39,6 +46,7 @@ export const bringBack = (space: Space) =>
   attempt(`Couldn't bring ${space.name} back`, async () => {
     await call("space_restore", { id: space.id });
     await reload();
+    dismissKey(modeToast(space.id));
   });
 
 export const archiveMode = (space: Space, actions: Opens) =>
@@ -47,6 +55,7 @@ export const archiveMode = (space: Space, actions: Opens) =>
     await call("space_archive", { id: space.id });
     await reload();
     showToast(`Archived ${space.name}`, {
+      key: modeToast(space.id),
       action: { label: "Undo", run: () => void bringBack(space) },
     });
   });
@@ -61,6 +70,7 @@ export const removeMode = (space: Space, actions: Opens) =>
     const work = spaces().find((s) => s.id === WORK)?.name ?? "Work";
     const moved = count === 1 ? ` Its project is in ${work}.` : ` Its projects are in ${work}.`;
     showToast(`Removed ${space.name}.${count ? moved : ""}`, {
+      key: modeToast(space.id),
       action: { label: "Undo", run: () => void bringBack(space) },
     });
   });
@@ -75,16 +85,17 @@ export const archiveProject = (project: Workspace, actions: Opens) =>
     const save = async (archived: boolean) => {
       await call("space_project_archive", { id: project.id, archived });
       await reload();
+      if (!archived) dismissKey(projectToast(project.id));
     };
     await save(true);
     showToast(`Archived ${project.name}`, {
+      key: projectToast(project.id),
       action: { label: "Undo", run: () => void attempt("Couldn't undo that", () => save(false)) },
     });
   });
 
-export const addProject = async (space: Space | undefined, actions: Opens): Promise<void> => {
-  const picked = await pickFolder(space?.id === INTERNET ? undefined : space);
-  if (picked) await attempt(`Couldn't open ${picked.name}`, () => actions.openWorkspace(picked));
+export const addProject = (space: Space | undefined, _actions?: Opens): void => {
+  setEditing({ newProject: space && space.id !== INTERNET ? space : null });
 };
 
 /** What can be done to a mode, wherever its menu is. */
@@ -97,7 +108,7 @@ export function changeItems(space: Space, actions: Opens): MenuItem[] {
           {
             label: "Add a project…",
             icon: "folderPlus" as const,
-            onSelect: () => void addProject(space, actions),
+            onSelect: () => addProject(space, actions),
           },
         ]
       : []),
@@ -110,7 +121,10 @@ export function changeItems(space: Space, actions: Opens): MenuItem[] {
               label: project.name,
               icon: "folder" as const,
               onSelect: () =>
-                void attempt(`Couldn't open ${project.name}`, () => actions.openWorkspace(project)),
+                void attempt(`Couldn't open ${project.name}`, async () => {
+                  await actions.openWorkspace(project);
+                  dismissArchivedProject(project.id);
+                }),
             })),
           },
         ]

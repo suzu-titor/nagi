@@ -71,7 +71,7 @@ import { keepPlace } from "./features/shell/places";
 import { attachSiteIcons } from "./features/shell/site-icons";
 import { leaving } from "./features/shell/way-back";
 import { prepareSky } from "./features/sky";
-import { loadSpaces, SpaceDialogs } from "./features/spaces";
+import { dismissArchivedProject, loadSpaces, SpaceDialogs } from "./features/spaces";
 import { unkeptNotes } from "./features/sticky";
 import { askWhetherHere } from "./features/t3";
 import { useBuild } from "./features/t3/follow";
@@ -168,6 +168,7 @@ const actions: ShellActions = {
     keepPlace();
     leaving(target);
     await openWorkspace(target, { at });
+    dismissArchivedProject(target.id);
     await freshStart(actions);
     // Modes come back with what was open in them last, which is this now.
     void loadSpaces().catch(() => {});

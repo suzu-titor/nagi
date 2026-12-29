@@ -14,6 +14,8 @@ import { attempt, createSample, openSample, pickFolder } from "../shell/data";
 import { hello } from "../shell/sites";
 import type { ShellActions } from "../shell/types";
 import { Sky, underSky, useSky, wearSky } from "../sky";
+import { look, shownTheme, solidly } from "../themes/appearance";
+import { themeVars } from "../themes/vars";
 import { createBring } from "./bring";
 import { STEPS, type Step, SUNS, sayBrought } from "./model";
 import { BringAllSheet, LookSheet, ModesSheet } from "./Sheets";
@@ -134,6 +136,24 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "
   );
 
   const stepIndex = () => STEPS.indexOf(step()) + 1;
+  /**
+   * Step 5 previews the user's chosen light or dark themes, so its paper wears that theme
+   * rather than the night sky's dark override.
+   */
+  const sheetStyle = (): Record<string, string> | undefined => {
+    if ((step() !== "done" && hour() !== "done") || !live.vars()) return undefined;
+    const theme = shownTheme();
+    return {
+      ...Object.fromEntries(
+        Object.entries(themeVars(theme, look(), solidly())).map(([name, value]) => [
+          `--${name}`,
+          value,
+        ]),
+      ),
+      "--wl-ink": theme.colors.ink,
+      "color-scheme": theme.base,
+    };
+  };
 
   return (
     <main
@@ -225,7 +245,7 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "
           </Switch>
         </div>
 
-        <div ref={(el) => (sheet = el)} class="wl-sheet">
+        <div ref={(el) => (sheet = el)} class="wl-sheet" style={sheetStyle()}>
           <div class="wl-sheet-scroll">
             <Switch>
               <Match when={step() === "hello"}>
