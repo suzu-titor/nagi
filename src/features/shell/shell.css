@@ -15,7 +15,8 @@
   position: absolute;
   inset: 0 0 auto;
   display: grid;
-  grid-template-columns: minmax(var(--side), 1fr) minmax(200px, 560px) minmax(var(--side), 1fr);
+  /* The end also never gets less than it holds, since what is said there has no fixed length. */
+  grid-template-columns: minmax(var(--side), 1fr) minmax(200px, 560px) minmax(max-content, 1fr);
   align-items: center;
   gap: 12px;
   height: var(--toolbar);
