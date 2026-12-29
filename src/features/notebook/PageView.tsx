@@ -3,13 +3,7 @@ import { session } from "../../lib/app-state";
 import type { ContextAttachment, Note, Notebook, PageCard, PageSource } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, type MenuItem, openMenu, showToast } from "../../ui";
-import {
-  hasAttachmentDrag,
-  noteToAttachment,
-  prepareBuild,
-  reveal,
-  stopReveal,
-} from "../conversation";
+import { hasAttachmentDrag, noteToAttachment, reveal, stopReveal } from "../conversation";
 import { isSafeOpenUrl, MarkdownText } from "../markdown";
 import { openNotebookSwitcher } from "../research/NotebookSwitcher";
 import { openBag } from "../research/place";
@@ -53,7 +47,6 @@ export interface PageViewProps {
   onFull: (full: boolean) => void;
   onClose?: () => void;
   onOpenUrl: (url: string) => void;
-  onBuild: () => void;
 }
 
 export function PageView(props: PageViewProps) {
@@ -295,8 +288,7 @@ function Sheet(
     }
   };
   const build = (item: ContextAttachment) => {
-    prepareBuild([item]);
-    props.onBuild();
+    void import("../handoff/start").then((s) => s.buildFrom([item], null));
   };
   const text = () => scroller.querySelector<HTMLElement>(".cm-content");
   const write = () => {

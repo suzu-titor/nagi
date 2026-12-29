@@ -11,6 +11,7 @@ import {
 } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Handlers } from "../../dev/mock-tools";
+import { looking, setLooking } from "../handoff/looking";
 import { core, fillWindow, harbour, layOut, SILL, TIDES } from "../shell/fake-core";
 
 const store = vi.hoisted(() => ({ handlers: {} as Record<string, (args: never) => unknown> }));
@@ -435,17 +436,17 @@ describe("working with chosen sources", () => {
     expect(session.openNoteId).toBe(page?.id);
   });
 
-  it("becomes a brief in Build that is not sent", async () => {
+  it("becomes a brief to build from that is not sent", async () => {
     await openSample();
     await press(/^Turn into a Build task/);
-    await waitFor(() => expect(session.layout).toBe("build"));
-    await waitFor(() => expect(draft().attachments).toHaveLength(1));
-    const [brief] = draft().attachments as { content: string; sources: unknown[] }[];
+    await waitFor(() => expect(looking()?.items).toHaveLength(1));
+    const [brief] = (looking()?.items ?? []) as unknown as { content: string }[];
     expect(brief?.content).toContain("# Why tides differ");
     expect(brief?.content).toContain("> The sea at any harbour rises");
     expect(brief?.content).toContain("The whole idea in one line.");
     expect(brief?.content).toContain("docs/rounding.md in this project");
     expect(core.named("agent_start")).toHaveLength(0);
+    setLooking(null);
   });
 });
 

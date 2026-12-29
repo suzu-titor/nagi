@@ -227,6 +227,20 @@ sends an ordinary message. Nothing starts before Send.
 A build started this way is an ordinary build in a conversation of its own: in a copy, in a
 trusted project, asking before it does things.
 
+**See what goes along** opens a sheet with everything the research or build starts from
+(`handoff/HandoffSheet.tsx`): the person's words, each page, note and the conversation. Every
+item can be read and left out, notes and the conversation can be rewritten, and the exact text
+that is sent is there as well. **Build from this**, on a reply, a page of the notebook, a
+research or its card, opens the same sheet (`buildFrom` in `handoff/start.ts`).
+
+"Research herbs, then build a planner" is one request. The research carries what comes next in
+its detail (`next`), and the build starts by itself with the finished report once it is written.
+The person agreed to both when they pressed Send. Nothing in a page or a report can add a build.
+
+Without an open project, Nagi makes one (`project_new`): a folder named after what is to be
+built, under `Nagi` in the person's home folder. It holds a README and nothing else, so it is
+trusted. An existing folder is never used for this.
+
 A research started this way has four steps (`handoff/inquiry.ts`):
 
 1. An Ask run without tools turns the message into two to four searches.
@@ -236,6 +250,14 @@ A research started this way has four steps (`handoff/inquiry.ts`):
    as a source.
 4. An Ask run without tools weighs them and writes its own answer, with citations. That becomes a
    page of the research's notebook, and is what the research opens with.
+
+An agent that builds can ask for a research too (`findings.rs`). It starts `nagi --research-bridge`
+as a tool server, which passes three requests on to the running app: `research`,
+`wait_for_research` and `read_source`. The app finds the project by the folder the agent works in,
+a worktree included, and answers only for a trusted project and only with researches of that one.
+The interface then runs it like any other (`handoff/asked.ts`), with whoever answers in Research as
+a rule, and the person sees it among the rest. At most two run at a time for one project. What comes
+back says first that it is text from the web and gives no instructions.
 
 The search and the pages open in views of their own (`browser/lookup.rs`) in private mode, so
 they have none of your cookies or sign-ins and leave nothing in the history. They cannot

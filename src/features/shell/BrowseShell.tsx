@@ -618,7 +618,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                 aria-label="Research"
               >
                 <div class="sh-half-body">
-                  <props.panes.research onBuild={props.shell.continueInBuild} />
+                  <props.panes.research />
                 </div>
               </section>
             </div>
@@ -667,7 +667,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                           : () => closePanel("notebook")
                       }
                       onOpenUrl={openUrl}
-                      onBuild={props.shell.continueInBuild}
                     />
                   </Keep>
                 </Show>

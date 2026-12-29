@@ -24,6 +24,13 @@ const stop = (h: Handoff) =>
     ? import("./build").then((b) => b.stopBuild(h.id))
     : import("./inquiry").then((i) => i.stopInquiry(h.id));
 const again = (h: Handoff) => import("./inquiry").then((i) => i.resumeInquiry(h.id));
+/** The sheet, with what was written and its sources to build from. */
+const build = async (h: Handoff) => {
+  const [{ reportOf }, { buildFrom }] = await Promise.all([import("./inquiry"), import("./start")]);
+  const report = await reportOf(h);
+  if (!report) throw new AppError("not_found", "What was written is not there any more.");
+  buildFrom([report], h.fromThreadId);
+};
 const further = (h: Handoff) => import("./inquiry").then((i) => i.lookFurther(h));
 
 /** A page it found: a mark while it waits to be read, its title once it is kept. */
@@ -109,6 +116,11 @@ export function Actions(props: { item: Handoff; inPlace?: boolean }) {
           </Button>
         </Match>
         <Match when={h().kind === "research" && h().state === "done"}>
+          <Show when={!h().detail.next?.startedId}>
+            <Button icon="build" disabled={busy()} onClick={() => run(build(h()))}>
+              Build from this
+            </Button>
+          </Show>
           <Button
             kind={props.inPlace ? "plain" : "quiet"}
             disabled={busy()}
@@ -133,8 +145,13 @@ export function Actions(props: { item: Handoff; inPlace?: boolean }) {
 /** In the conversation it was asked for in: what was asked, and how far it is. */
 export function HandoffCard(props: { item: Handoff }) {
   const h = () => props.item;
-  const project = () =>
-    h().kind === "build" && workspaces().find((w) => w.id === h().workspaceId)?.name;
+  const nameOf = (id: string) => workspaces().find((w) => w.id === id)?.name;
+  const project = () => h().kind === "build" && nameOf(h().workspaceId);
+  /** What it goes on to by itself. */
+  const next = () => {
+    const after = h().detail.next;
+    return after && h().state === "working" ? (nameOf(after.workspaceId) ?? "its project") : null;
+  };
   return (
     <article class="cv-run ho-run">
       <div class="cv-mine">
@@ -152,6 +169,7 @@ export function HandoffCard(props: { item: Handoff }) {
             <p role="status">
               {saying(h())}
               <Show when={project()}>{(name) => `, in ${name()}`}</Show>
+              <Show when={next()}>{(name) => `, then it is built in ${name()}`}</Show>
             </p>
           </div>
         </header>

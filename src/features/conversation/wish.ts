@@ -10,6 +10,8 @@ export interface Wish {
   talk: boolean;
   /** What is left when the request itself is taken away: "how tides work". */
   topic: string;
+  /** For a research: what to build from it afterwards, in the person's words. */
+  next: string | null;
 }
 
 /** As people type it in a hurry. */
@@ -59,6 +61,28 @@ const BUILDS = [
   ),
 ];
 
+/** What a program is called. Only these make "build me a …" a wish by itself. */
+const PROGRAM =
+  "(?:(?:web|mobile|phone|desktop)[- ]?)?(?:apps?|applications?|websites?|web ?pages?|sites?|homepages?|landing pages?|tools?|games?|dashboards?|extensions?|programs?|bots?|prototypes?|widgets?|calculators?|simulators?|generators?|trackers?|planners?|timers?)";
+/** These are as often something to write, so they count only after "build". */
+const BUILT = `(?:${PROGRAM}|pages?|checklists?|quiz(?:zes)?|scripts?|blogs?|shops?|portfolios?|calendars?|clocks?|forms?|lists?|libraries|library|cli)`;
+/** The thing itself, and not "a website logo". */
+const THING_ENDS =
+  "(?=\\s*(?:$|[.,;:!?()]|(?:that|which|where|for|to|with|about|like|from|using|in|on|and|or|based|so|out|of|showing|called|named|please|pls)\\b))";
+const SOME =
+  "(?:me |us )?(?:a|an|my|our|some|the)\\s+(?:(?!(?:of|for|about|on|with|that|to|from|like|and)\\b)[\\w'’-]+\\s+){0,6}?";
+const MAKES = `(?:(?:build|code|develop|program) ${SOME}${BUILT}|(?:make|create|design) ${SOME}${PROGRAM})${THING_ENDS}`;
+BUILDS.push(re(`${AT}${MAKES}`));
+const MADE = re(MAKES);
+/** What comes after a research: "…, then build a planner", "… and make a website for it". */
+const THEN =
+  "(?:[,;.]?\\s+(?:and )?(?:then|after (?:that|this)|afterwards|use (?:it|that|this|(?:the|your) (?:findings|results)) to),?\\s+(?:please )?)";
+const NEXT = [
+  re(`${THEN}((?:build|code|develop|program)\\s+\\S[\\s\\S]*)$`),
+  re(`(?:${THEN}|[,;.]\\s+(?:and )?|\\s+and\\s+)(${MAKES}[\\s\\S]*)$`),
+  re("(?:[,;.]\\s+(?:and )?|\\s+and\\s+)(build (?:this|that|it)\\b[\\s\\S]*)$"),
+];
+
 const PAGE =
   /\b(?:(?:this|the|that|my|current|open) (?:[\w-]+ ){0,2}?(?:pages?|sites?|websites?|webpages?|articles?|tab|post|paper|pdf|video|docs?|documentation|document|repo|repository|blog|recipe|tutorial|guide|listing)|(?:page|site|website|webpage|article|tab) (?:i'?m|i am|we'?re|that'?s)|(?:off|on|from|of|with|using) (?:website|webpage|page|article|site)|what i'?m (?:reading|looking at)|what'?s (?:open|on (?:the )?screen)|(?:convo|conversation|chat) (?:and|or|\+|&) (?:website|webpage|page|article|site)|(?:website|webpage|page|article|site) (?:and|or|\+|&) (?:convo|conversation|chat))\b/i;
 const TALK =
@@ -78,9 +102,21 @@ const unquoted = (text: string) =>
     .replace(/`[^`\n]*`|"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/g, (words) => " ".repeat(words.length))
     .replace(/[’‘]/g, "'");
 
-export function wishIn(message: string): Wish | null {
+export function wishIn(whole: string): Wish | null {
   // The same length as the message, so that the topic can be cut out of what was typed.
-  const text = unquoted(message);
+  const said = unquoted(whole);
+  const start = RESEARCHES.map((r) => r.exec(said)).find((m) => m !== null);
+  const after = start
+    ? NEXT.map((r) => r.exec(said)).find((m) => m && m.index > start.index)
+    : null;
+  const until = after ? after.index : whole.length;
+  const wish = simple(whole.slice(0, until), said.slice(0, until));
+  const next = after?.[1];
+  if (!wish || !next || wish.kind !== "research") return wish;
+  return { ...wish, next: whole.slice(whole.length - next.length).trim() };
+}
+
+function simple(message: string, text: string): Wish | null {
   const find = (all: RegExp[]) => all.map((r) => r.exec(text)).filter((m) => m !== null)[0] ?? null;
   const research = find(RESEARCHES);
   const build = find(BUILDS);
@@ -100,17 +136,46 @@ export function wishIn(message: string): Wish | null {
   const all = ALL.test(said);
   const page = PAGE.test(text) || all;
   const talk = TALK.test(about) || all || TALK.test(text.slice(0, asked.index));
-  const bare = !page && !talk && (pointed || !/[\p{L}\p{N}]/u.test(rest));
+  const names = kind === "build" && MADE.test(asked[0]);
+  const bare = !page && !talk && !names && (pointed || !/[\p{L}\p{N}]/u.test(rest));
   const pointer = page || talk || bare;
   const topic = pointer
     ? (/\b(?:about|on|into|how|why|what|whether|which) (?!(?:this|that|it|the|these|we|my|our|website|convo)\b).{4,}/i
         .exec(rest)?.[0]
         .replace(/^(?:about|on|into) /i, "") ?? "")
-    : rest;
+    : names
+      ? thingIn(message.slice(asked.index))
+      : rest;
   return {
     kind,
     page: page || bare,
     talk: talk || bare,
     topic: topic.replace(/[\s.!?]+$/, "").trim(),
+    next: null,
   };
+}
+
+/** "Please build me a herb planner that waters" without how it is asked for. */
+const thingIn = (words: string) =>
+  words
+    .replace(/^[\s.,;:!?]+/, "")
+    .replace(new RegExp(`^(?:(?:and|then|also) )?${POLITE}`, "i"), "")
+    .replace(/^(?:build|code|develop|program|make|create|design|start|open)\s+/i, "")
+    .replace(/^(?:me|us)\s+/i, "")
+    .replace(/^(?:a|an|my|our|some|the)\s+/i, "");
+
+/** A short name for what is to be built: "a herb planner like this one" is "Herb planner". */
+export function nameOfBuild(words: string): string {
+  const thing = thingIn(unquoted(words))
+    .split(
+      /[.,;:!?()\n]|\s(?:that|which|where|for|with|about|like|from|using|based|so|out|showing|and|to|in|on)\s/i,
+    )[0]
+    ?.replace(/[\\/*?"<>|]/g, "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 5)
+    .join(" ")
+    .slice(0, 40);
+  if (!thing || /^(?:this|that|it|these|build|building|coding|new)\b/i.test(thing)) return "";
+  return thing.charAt(0).toUpperCase() + thing.slice(1);
 }

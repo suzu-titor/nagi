@@ -8,10 +8,10 @@ import {
   focusComposer,
   focusSend,
   nextSourceLabel,
-  prepareBuild,
   prepareCaptures,
   setNotice,
 } from "../conversation";
+import { lastFor } from "../handoff/state";
 import { startSummary } from "../notebook/asks";
 import { createPage, openPage } from "../notebook/pages";
 import { showPanel } from "../shell/view";
@@ -153,14 +153,26 @@ export const quotes = (list: Highlight[]): { body: string; sources: PageSource[]
     }),
   );
 
-/** Prepares a new Build conversation: the question, written report, highlights, and cited source text. */
+/** Something to build from it: the question, written report, highlights, and cited source text. */
 export async function turnIntoTask(
   chosen: ResearchSource[],
   report?: BriefReport | null,
-): Promise<boolean> {
+): Promise<void> {
   const research = current();
-  if (!research) return false;
+  if (!research) return;
+  let resolvedReport: BriefReport | null | undefined = report;
+  if (!resolvedReport) {
+    const done = lastFor(research.id);
+    if (done?.detail.noteId) {
+      const { reportOf } = await import("../handoff/inquiry");
+      const att = await reportOf(done).catch(() => null);
+      if (att?.kind === "note") {
+        resolvedReport = { title: att.title, body: att.content, sources: att.sources };
+      }
+    }
+  }
   const texts = await loadSourceTexts(research.workspaceId, chosen);
-  prepareBuild([briefOf(research, chosen, highlights, { report, texts })], { fresh: true });
-  return true;
+  const brief = briefOf(research, chosen, highlights, { report: resolvedReport, texts });
+  const { buildFrom } = await import("../handoff/start");
+  buildFrom([brief], research.threadId);
 }

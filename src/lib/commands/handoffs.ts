@@ -2,7 +2,7 @@
  * Work that a conversation handed on, and the pages a research looks up by itself.
  * Command name -> [arguments, result], as in `../contracts.ts`, which includes these.
  */
-import type { AgentProvider, PageCapture } from "../contracts";
+import type { AgentProvider, ContextAttachment, PageCapture } from "../contracts";
 
 export type HandoffKind = "research" | "build";
 export type HandoffState = "working" | "done" | "failed" | "stopped";
@@ -33,8 +33,21 @@ export interface HandoffDetail {
   noteId: string | null;
   /** Why it stopped, or what it had to do without. */
   problem: string | null;
+  /** What a research goes on to once it is written: a build with what was found. */
+  next?: NextBuild | null;
   /** When the last of the work stopped. Missing while it goes on, and after Nagi was closed. */
   endedAt?: number | null;
+}
+export interface NextBuild {
+  /** What to build, as the person said it. */
+  text: string;
+  workspaceId: string;
+  who: HandoffDetail["who"];
+  helpers: boolean;
+  /** What else goes along: what was said, and the person's notes. */
+  items: ContextAttachment[];
+  /** The build, once it was started. */
+  startedId: string | null;
 }
 export interface Handoff {
   id: string;
@@ -55,6 +68,8 @@ export interface HandoffCommands {
   handoff_save: [{ item: Handoff }, null];
   /** Oldest first. */
   handoff_list: [undefined, Handoff[]];
+  /** Tells an agent that asked for a research that it is under way, or why it is not. */
+  research_asked: [{ id: string; handoffId: string | null; problem: string | null }, null];
   /** Asks a search engine, whose address already has the words in it, without any sign-in. */
   lookup_search: [{ address: string }, { url: string; title: string }[]];
   /** Reads one page of the web in a view of its own, without any sign-in. */

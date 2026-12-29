@@ -9,12 +9,13 @@ import { AppError, call } from "../../lib/ipc";
 import { askMain, isMain } from "../../lib/windows";
 import { emptyDraft, setNotice } from "../conversation/state";
 import { nextTurn } from "../conversation/turn";
+import { nameOfBuild } from "../conversation/wish";
 import { firstLine } from "../conversation/words";
 import { ended } from "./run";
 import { addHandoff, handoffOf, update } from "./state";
 
 export interface Request {
-  from: string;
+  from: string | null;
   /** The project it is built in. */
   workspaceId: string;
   text: string;
@@ -24,7 +25,7 @@ export interface Request {
   helpers: boolean;
 }
 
-const promptFor = (text: string, more: boolean) =>
+export const promptFor = (text: string, more: boolean) =>
   more
     ? `${text}
 
@@ -41,7 +42,7 @@ export async function startBuild(r: Request): Promise<string> {
   });
   if (next.problem) throw new AppError("invalid", next.problem);
   const about = r.items[0]?.title.replace(/^Conversation: /, "");
-  const title = firstLine(r.topic) || about || firstLine(r.text);
+  const title = firstLine(r.topic) || nameOfBuild(r.text) || about || firstLine(r.text);
   const thread = await call("thread_create", { workspaceId, origin: "build" });
   try {
     await call("thread_set_place", { threadId: thread.id, place: { kind: "copy" } });

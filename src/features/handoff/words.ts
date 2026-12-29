@@ -21,6 +21,7 @@ export function saying(h: Handoff): string {
     return problem ? `Stopped. ${problem}` : "Stopped";
   }
   if (h.state === "done") {
+    if (problem) return problem;
     const failed = failedPages(h);
     const base = read(h) ? `Written from ${many(read(h), "source")}` : "Written from what was here";
     return failed ? `${base} (${many(failed, "page")} could not be read)` : base;

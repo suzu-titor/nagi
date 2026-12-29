@@ -657,6 +657,80 @@ pub fn create_project(store: &Store, parent_path: &str, name: &str) -> Result<Wo
     workspace::open(store, &dir, false)
 }
 
+/// A project for something that is about to be built, so that nobody has to make a folder first.
+/// It gets a free name in Nagi's own folder. Nothing but a README is in it, so it is trusted.
+pub fn new_project(store: &Store, base: &Path, name: &str) -> Result<Workspace> {
+    let clean: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .take(60)
+        .collect();
+    let words = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = words.trim_matches(['.', ' ']);
+    // Windows keeps these names for devices, whatever follows the first dot.
+    let stem = words.split('.').next().unwrap_or("").trim().to_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.ends_with(|c: char| c.is_ascii_digit()));
+    let name = match words {
+        "" => "New project".to_string(),
+        w if device => format!("{w} project"),
+        w => w.to_string(),
+    };
+    fs::create_dir_all(base)?;
+    let mut dir = base.join(&name);
+    let mut n = 2;
+    while let Err(e) = fs::create_dir(&dir) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists || n > 999 {
+            return Err(e.into());
+        }
+        dir = base.join(format!("{name} {n}"));
+        n += 1;
+    }
+    let title = dir.file_name().unwrap_or_default().to_string_lossy();
+    fs::write(dir.join("README.md"), format!("# {title}\n"))?;
+    // With Git its changes can be told apart. Without Git it can be built in all the same.
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["add", "README.md"],
+        &[
+            "-c",
+            "user.name=Nagi",
+            "-c",
+            "user.email=nagi@local.invalid",
+            "commit",
+            "--no-gpg-sign",
+            "-qm",
+            "Initial commit",
+        ],
+    ] {
+        let done = safe_git()
+            .current_dir(&dir)
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .output();
+        if !done.is_ok_and(|o| o.status.success()) {
+            break;
+        }
+    }
+    workspace::open(store, &dir, true)
+}
+
+/// Where those projects are: a folder that is easy to find, or beside the data of a test.
+fn own_folder(store: &Store) -> Result<PathBuf> {
+    if std::env::var_os("NAGI_DATA_DIR").is_some() {
+        return Ok(store.1.join("projects"));
+    }
+    std::env::home_dir()
+        .map(|home| home.join("Nagi"))
+        .ok_or_else(|| AppError::Unavailable("Nagi could not find your home folder.".into()))
+}
+
 /// Clones an HTTPS or SSH Git repository into `parent_path` without running hooks or trusting it.
 pub fn clone_project(
     store: &Store,
@@ -791,6 +865,11 @@ pub fn project_create(
     name: String,
 ) -> Result<Workspace> {
     create_project(&store, &parent_path, &name)
+}
+
+#[tauri::command(async)]
+pub fn project_new(store: State<'_, Store>, name: String) -> Result<Workspace> {
+    new_project(&store, &own_folder(&store)?, &name)
 }
 
 #[tauri::command(async)]
