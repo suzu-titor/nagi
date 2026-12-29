@@ -1,0 +1,27 @@
+diff --git a/apps/server/src/persistence/Migrations.test.ts b/apps/server/src/persistence/Migrations.test.ts
+index 723459c96c29bb72cccb417ed332c3342d6abbe6..7ac4fe20af6891d603abc874b8e136647fce8506 100644
+--- a/apps/server/src/persistence/Migrations.test.ts
++++ b/apps/server/src/persistence/Migrations.test.ts
+@@ -41,2 +41,10 @@ const v2TableCount = Effect.gen(function* () {
+ describe("runMigrations", () => {
++  it.effect("creates the complete schema once on the first start", () =>
++    Effect.gen(function* () {
++      assert.deepStrictEqual(yield* runMigrations(), migrationManifest);
++      assert.deepStrictEqual(yield* history, migrationManifest);
++      assert.deepStrictEqual(yield* runMigrations(), []);
++    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
++  );
++
+   it.effect("refuses to start when another migration took a V2 id", () =>
+diff --git a/apps/server/src/persistence/Migrations.ts b/apps/server/src/persistence/Migrations.ts
+index 6231de0420ccf3b55d113d094d14b44bcbdc6988..406c4a012103d97a6ac90df255067955c5277e80 100644
+--- a/apps/server/src/persistence/Migrations.ts
++++ b/apps/server/src/persistence/Migrations.ts
+@@ -725,2 +725,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
+   yield* Effect.gen(function* () {
++    // A new database has no work to resume. Commit the whole schema once.
++    if (latestRecordedId === 0 && !preview && pending.length > 0) {
++      executedMigrations.push(...(yield* run({ loader: makeMigrationLoader(toMigrationInclusive) })));
++      return;
++    }
+     const prefetch =
