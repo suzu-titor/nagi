@@ -23,6 +23,7 @@ import type { SettingsCommands } from "./commands/settings";
 import type { SpaceCommands } from "./commands/spaces";
 import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
+import type { T3Commands, T3Events } from "./commands/t3";
 import type { TaskCommands, TaskEvents } from "./commands/tasks";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
@@ -854,6 +855,7 @@ export interface Commands
     PageToolCommands,
     WindowCommands,
     BuildCommands,
+    T3Commands,
     DictationCommands,
     SpaceCommands,
     StickyCommands {
@@ -1237,6 +1239,7 @@ export interface Events
     ResearchEvents,
     ThreadEvents,
     BuildEvents,
+    T3Events,
     NewTabEvents,
     SystemEvents,
     UpdateEvents,
