@@ -47,6 +47,7 @@ const { closeWorkspace, openWorkspace, saveSession, session, setSession } = awai
   "../../lib/app-state"
 );
 const { draft } = await import("../conversation/state");
+const { clearAll } = await import("./state");
 const { dismissToast } = await import("../../ui");
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -108,6 +109,8 @@ afterEach(async () => {
   dismissToast();
   cleanup();
   await closeWorkspace();
+  // The next test starts the app anew, and must not find this one's list in it.
+  clearAll();
 });
 
 describe("starting", () => {
