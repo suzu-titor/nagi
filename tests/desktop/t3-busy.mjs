@@ -2,7 +2,7 @@
 // none in the end, the turn says so. It needs the
 // service (`vendor/t3code/build.mjs`), or its folder in NAGI_BUILD_DIR.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "./app.mjs";
 import { build, needsBuild } from "./build.mjs";
@@ -27,13 +27,15 @@ part("t3-busy", async ({ run, ui, step }) => {
   await step("the agent begins only once there is a copy of the files", async () => {
     await b.start({ env: { NAGI_HOLD_COPIES: "9000" } });
     await run.app.openSample();
-    path = run.folder("Busy", { "notes.md": "one\n" });
-    await ui.layout("Build").click();
+    // Started from Browse, in the project that is open there. Build is not on screen until the
+    // turn is over, and then shows this conversation by itself.
+    path = (await run.app.invoke("workspace_list")).find((one) => one.path).path;
+    writeFileSync(join(path, "notes.md"), "one\n");
     const { id, began } = await write("write notes.md");
     await until(() => b.agent("prompt").length === 1, "the agent to begin", 60_000);
     assert.ok(Date.now() - began >= 9_000, "it began before the copy was there");
     await b.thread(id, (one) => one.state === "done");
-    await run.app.invoke("t3_go", { threadId: id });
+    await ui.layout("Build").click();
     const page = await b.shown();
     await page.getByText("1 file changed").first().waitFor();
     await page.getByRole("button", { name: "Undo files", exact: true }).first().click();
