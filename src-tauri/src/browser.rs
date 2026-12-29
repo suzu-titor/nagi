@@ -299,7 +299,7 @@ pub(super) enum SuspendAction {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Runtime {
-    id: String,
+    pub(crate) id: String,
     url: String,
     title: String,
     favicon: Option<String>,

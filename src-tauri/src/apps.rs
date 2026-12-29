@@ -725,7 +725,8 @@ pub(crate) fn move_to(app: &AppHandle, page: &Webview, window: &tauri::Window) -
     app.run_on_main_thread(move || {
         let _ = tx.send(page.reparent(&window));
     })?;
-    rx.recv_timeout(Duration::from_secs(10))
+    // Without it the page is lost with all that is in it, so a busy computer gets its time.
+    rx.recv_timeout(Duration::from_secs(30))
         .map_err(|_| AppError::Unavailable("The app's page did not move.".into()))??;
     Ok(())
 }

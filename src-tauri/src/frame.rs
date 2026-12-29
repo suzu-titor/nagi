@@ -180,19 +180,18 @@ pub fn install(window: &Window) -> tauri::Result<()> {
     Ok(())
 }
 
-/// How long the window waits for its interface before it is seen without one.
-const UNSEEN: std::time::Duration = std::time::Duration::from_secs(6);
-
 /// Opens a window that is not seen until `reveal`, so that nobody meets it empty and white.
 /// To Windows and to WebView2 it is an open window meanwhile, and the interface is drawn.
-pub fn open_unseen(window: &Window) -> tauri::Result<()> {
+/// `longest` is how long it waits for that before it is seen without.
+pub fn open_unseen(window: &Window, longest: std::time::Duration) -> tauri::Result<()> {
     #[cfg(windows)]
     native::cloak(windows::Win32::Foundation::HWND(window.hwnd()?.0), true);
     window.show()?;
     let window = window.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(UNSEEN);
+        std::thread::sleep(longest);
         reveal(&window);
+        windowing::uncover(&window);
     });
     Ok(())
 }
@@ -205,12 +204,17 @@ pub fn reveal(window: &Window) {
     }
 }
 
-/// The window that a tab's page or an app's page is in.
+/// The window that a page is in now. A tab that was carried away belongs to another window a
+/// moment before its page gets there, and until then it must not lie over the old one.
 fn window_with(app: &AppHandle, page: &str) -> Option<Window> {
-    if let Some(sheet) = keeper_page(app, page) {
-        return Some(sheet.window());
-    }
-    app.get_window(&windowing::window_of(app, page))
+    native_page(app, page).map(|page| page.window())
+}
+
+/// Whether a window has one of these pages over its interface.
+pub(crate) fn has_page_up(app: &AppHandle, window: &str, pages: &[String]) -> bool {
+    let up = |id: &String| sheets().shown.contains(id);
+    let here = |id: &String| window_with(app, id).is_some_and(|w| w.label() == window);
+    pages.iter().any(|id| up(id) && here(id))
 }
 
 /// Runs on the window's own thread with its handle.
