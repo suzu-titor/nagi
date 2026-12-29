@@ -1,6 +1,7 @@
 /** What the window does with what comes from Build: links, keys, projects and news. */
 import { createEffect, createSignal, on, onCleanup } from "solid-js";
 import { session, settings, setWorkspace, setWorkspaces, workspace } from "../../lib/app-state";
+import type { T3Thread } from "../../lib/commands/t3";
 import { call, on as listen } from "../../lib/ipc";
 import { dismissKey, showToast } from "../../ui";
 import { conversationInSight } from "../conversation/seen";
@@ -8,6 +9,7 @@ import { handoffs } from "../handoff/state";
 import { settingsOpen } from "../settings/state";
 import { attempt } from "../shell/data";
 import { goToLayout } from "../shell/navigate";
+import { comesToCorner } from "../shell/requests";
 import { runCombo } from "../shell/shortcuts";
 import { nagiInFront } from "../windows/sight";
 import { followLook } from "./look";
@@ -79,7 +81,9 @@ export function useBuild(options: Options): void {
         void attempt("Couldn't open that conversation", () =>
           show((news.find((one) => !cardInSight(one.id)) ?? first).id),
         );
-      const unseen = news.filter((one) => !cardInSight(one.id));
+      // What asks comes to the corner by itself, and can be answered there.
+      const cornered = (one: T3Thread) => (one.asks?.length ?? 0) > 0 && comesToCorner();
+      const unseen = news.filter((one) => !cardInSight(one.id) && !cornered(one));
       if (!inSight() && unseen.length) {
         showToast(wording(unseen), { key: "build", action: { label: "Open", run: open } });
         setSpoken(unseen.map((one) => one.id));
