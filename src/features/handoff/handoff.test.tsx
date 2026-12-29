@@ -315,6 +315,8 @@ describe("a message in Browse", () => {
     expect(screen.queryByText(/^Finished: /)).toBeNull();
     // A build that is asked for now goes by it, and so does the next question.
     await say("build me a tide clock app");
+    // The line names what comes along beside the words, also when nobody looks at the sheet.
+    await button("This conversation and 1 research");
     fireEvent.click(await button("See what goes along"));
     const sheet = await screen.findByRole("dialog", { name: "Start a build" });
     expect(within(sheet).getAllByText("The sill in a storm").length).toBeGreaterThan(0);

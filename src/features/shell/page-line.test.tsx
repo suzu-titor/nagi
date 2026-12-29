@@ -172,6 +172,18 @@ describe("a question that was typed", () => {
     expect(reads()).toEqual([]);
   });
 
+  it("does not hand mail or a bank to a research unless it is added", async () => {
+    await open();
+    core.load("tides", "https://mail.google.com/mail/u/0");
+    type("research this");
+    await screen.findByText("Send starts a research");
+    await settle();
+    expect(reads()).toEqual([]);
+    expect(draft().attachments).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Add it" }));
+    await waitFor(() => expect(reads()).toHaveLength(1));
+  });
+
   // Sent as those two words alone, and answered with "no page came through".
   it("takes the page along for a question typed in a hurry", async () => {
     await open();

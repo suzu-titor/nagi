@@ -38,6 +38,16 @@
 .ho-card > .ho-do {
   margin-top: 12px;
 }
+.ho-card > .ho-do .ui-button {
+  height: 28px;
+  gap: 5px;
+  padding: 0 10px;
+  border-radius: var(--radius-s);
+  font-size: var(--text-s);
+}
+.ho-card > .ho-do .ui-button:has(> .ui-icon:first-child) {
+  padding-left: 8px;
+}
 .ho-answer {
   margin-top: 12px;
 }
@@ -178,9 +188,13 @@ button.ho-page:active {
   font-weight: 500;
 }
 .ho-ask textarea {
+  min-height: 76px;
+  max-height: 30vh;
   color: var(--ink);
   font-size: var(--text-m);
   font-weight: 400;
+  field-sizing: content;
+  resize: none;
 }
 .ho-both {
   display: flex;
@@ -275,11 +289,27 @@ button.ho-page:active {
   overflow-wrap: anywhere;
 }
 .ho-exact summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   width: fit-content;
+  min-height: 26px;
+  margin-left: -4px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius-s);
   color: var(--ink-3);
   font-size: var(--text-s);
+  list-style: none;
+  cursor: pointer;
+}
+.ho-exact summary::-webkit-details-marker {
+  display: none;
+}
+.ho-exact[open] > summary > .ui-icon {
+  rotate: 90deg;
 }
 .ho-exact summary:hover {
+  background: var(--hover);
   color: var(--ink);
 }
 .ho-exact pre {
@@ -287,7 +317,7 @@ button.ho-page:active {
 }
 .ho-problem {
   margin: 0;
-  color: var(--ink);
+  color: var(--danger);
 }
 .ho-who {
   margin: auto auto auto 4px;
