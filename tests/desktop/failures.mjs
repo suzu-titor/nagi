@@ -42,7 +42,8 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
     if (await ui().locator(".gr").isVisible()) {
       const [project] = await run.app.invoke("workspace_list");
       const last = project?.name === "Internet" ? "Go on browsing" : `Resume ${project?.name}`;
-      await button(project ? last : "Try a sample project").click();
+      if (project) await button(last).click();
+      else await run.app.openSample();
       await ui().waitForSelector(".sh");
     }
     return (await run.app.invoke("workspace_list"))[0];

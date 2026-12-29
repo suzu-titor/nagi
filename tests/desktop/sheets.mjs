@@ -310,7 +310,7 @@ for (const scale of scales) {
       });
     };
 
-    await ui.getByRole("button", { name: "Try a sample project" }).click();
+    await started.openSample();
     await ui.locator("#nagi-address").fill(url);
     await ui.locator("#nagi-address").press("Enter");
     await until(() => ui.locator(".browser-pane").count(), "the page");
