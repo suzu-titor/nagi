@@ -145,7 +145,7 @@ part("handover", async ({ run, docs, ui, step }) => {
 
   await step("asking for a research in Research starts it, whatever the words", async () => {
     await ui.button("Bag").click();
-    await ui.button("Ask").click();
+    await page().locator(".bag").getByRole("button", { name: "Ask", exact: true }).click();
     const field = page().getByRole("textbox", { name: "Your question" });
     await field.fill(
       "start a research into the sill, what makes it dry and what people say about it",
