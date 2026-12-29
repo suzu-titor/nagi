@@ -78,10 +78,12 @@ pub fn workspace_touch(
     let shown = app.state::<crate::browser::Browser>().gate().shown();
     let terminals = terminals.inner().clone();
     std::thread::spawn(move || terminals.close_where(|project| !shown.contains(project)));
+    crate::t3::projects_changed(&app);
     Ok(w)
 }
 #[tauri::command(async)]
 pub fn workspace_set_trusted(
+    app: AppHandle,
     store: State<'_, Store>,
     agents: State<'_, Agents>,
     terminals: State<'_, Terminals>,
@@ -92,6 +94,7 @@ pub fn workspace_set_trusted(
     if !trusted {
         terminals.close_where(|project| project == id);
     }
+    crate::t3::projects_changed(&app);
     Ok(changed)
 }
 pub fn set_trusted(store: &Store, agents: &Agents, id: &str, trusted: bool) -> Result<Workspace> {
@@ -159,6 +162,8 @@ pub fn workspace_forget(
     crate::agent::require_idle(&agents, &id)?;
     conn.execute("DELETE FROM workspaces WHERE id=?", [id])?;
     crate::notes::sweep(&store, &conn);
+    drop(conn);
+    crate::t3::projects_changed(&app);
     Ok(())
 }
 #[tauri::command(async)]

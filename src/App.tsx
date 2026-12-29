@@ -65,6 +65,8 @@ import { attachSiteIcons } from "./features/shell/site-icons";
 import { prepareSky } from "./features/sky";
 import { isInternet, loadSpaces, SpaceDialogs } from "./features/spaces";
 import { unkeptNotes } from "./features/sticky";
+import { askWhetherHere } from "./features/t3";
+import { useBuild } from "./features/t3/follow";
 import { useAppearance } from "./features/themes/appearance";
 import { askedAgain, Welcome, welcoming } from "./features/welcome";
 import { useWindows } from "./features/windows/follow";
@@ -240,6 +242,9 @@ export default function App(props: {
     useApps({
       openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
     });
+    useBuild({
+      openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
+    });
   }
   createEffect(() => {
     const theme = settings()?.theme;
@@ -297,6 +302,7 @@ export default function App(props: {
         call("workspace_list"),
         call("storage_recovery"),
         loadSpaces(),
+        isMain() ? askWhetherHere() : undefined,
       ]);
       setSettings(normalizeSettings(loaded));
       setWorkspaces(projects);
