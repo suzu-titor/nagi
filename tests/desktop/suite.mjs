@@ -15,7 +15,7 @@ import {
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
-import { launch, pathWithoutAgents } from "./app.mjs";
+import { launch, pathWithoutAgents, until } from "./app.mjs";
 
 const simulatedCli = join(import.meta.dirname, "simulated-claude-cli");
 
@@ -131,7 +131,16 @@ export function suite(name) {
       await app?.kill().catch((error) => console.log(error.message));
       app = null;
       if (existsSync(agentLog)) copyFileSync(agentLog, join(output, "simulated-agent.jsonl"));
-      rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 });
+      // Windows can take a while to put a process away that has ended, and its files with it.
+      const free = () => {
+        try {
+          rmSync(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      await until(free, "the test's folder to be free", 90_000);
     },
     /** Folders the app holds working copies in. */
     workingCopies() {
