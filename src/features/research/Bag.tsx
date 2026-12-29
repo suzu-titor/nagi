@@ -12,8 +12,8 @@ import { session, workspace } from "../../lib/app-state";
 import type { Research, ResearchSource } from "../../lib/commands/research";
 import type { Note, Notebook } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { Button, Icon, IconButton, openMenu, Segmented } from "../../ui";
-import { writeNotebookDrag } from "../conversation";
+import { Button, Icon, IconButton, type MenuItem, openMenu, Segmented } from "../../ui";
+import { writeNotebookDrag, writeSourceDrag } from "../conversation";
 import { handoffs } from "../handoff/state";
 import { saying } from "../handoff/words";
 import {
@@ -42,18 +42,21 @@ import {
   reorderNotebooks,
 } from "../notebook/pages";
 import { showPanel, uncoverPage } from "../shell/view";
-import { many } from "./collect";
+import { askAcross } from "./ask";
+import { many, openLive } from "./collect";
 import { bagChosen, openResearch } from "./place";
 import { focusQuestion, QuestionBox } from "./QuestionBox";
-import { question } from "./question";
+import { question, useQuestion } from "./question";
 import { openNotebook } from "./Recent";
-import { all, saved } from "./state";
+import { all, attempt, saved } from "./state";
 import "./bag.css";
 
-type BagView = "bag" | "list";
+type BagView = "bag" | "list" | "sources";
 const VIEW_KEY = "nagi.bag.view";
 const BAG_DRAG = "application/x-nagi-bag-order";
 const SEARCH_DELAY = 140;
+/** As many saved sources as the native side sends for the whole project. */
+const NEWEST_SOURCES = 60;
 
 function savedView(): BagView {
   try {
@@ -63,6 +66,7 @@ function savedView(): BagView {
   }
 }
 function keepView(v: BagView): void {
+  if (v === "sources") return;
   try {
     localStorage.setItem(VIEW_KEY, v);
   } catch {
@@ -130,6 +134,8 @@ function importMenu(workspaceId: string, onDone: () => void) {
  */
 export function Bag(props: { onReload?: () => void }) {
   const wsId = () => workspace()?.id ?? "";
+  // Restore any unsent question for this project even when the box starts collapsed.
+  useQuestion();
   const [view, setView] = createSignal<BagView>(savedView());
   const [query, setQuery] = createSignal("");
   const [settled, setSettled] = createSignal("");
@@ -411,7 +417,7 @@ export function Bag(props: { onReload?: () => void }) {
           onClick={() => openNotebook(b().id)}
           onContextMenu={(e) => openMenu(e, nameOf(b()), menuFor(b()))}
         >
-          <span class="bag-art" aria-hidden="true">
+          <span class="bag-art" data-blank={hasContent() ? undefined : ""} aria-hidden="true">
             <Show when={hasContent()} fallback={<NotebookCover book={b()} />}>
               <PageOut book={b()} preview={preview()} />
             </Show>
@@ -427,7 +433,7 @@ export function Bag(props: { onReload?: () => void }) {
             </strong>
             <Show when={written()}>{(line) => <span class="bag-excerpt">{line()}</span>}</Show>
             <small class="bag-counts">
-              {bookCounts(b())}, edited {ago(b().updatedAt)}
+              {bookCounts(b())} · {ago(b().updatedAt)}
             </small>
           </span>
         </button>
@@ -667,6 +673,7 @@ export function Bag(props: { onReload?: () => void }) {
               options={[
                 { value: "bag", label: "Notebooks" },
                 { value: "list", label: "List" },
+                { value: "sources", label: "Sources" },
               ]}
               onChange={chooseView}
             />
@@ -795,43 +802,175 @@ export function Bag(props: { onReload?: () => void }) {
             </section>
           }
         >
-          <section class="bag-well" aria-label="Notebooks in this bag">
-            <Show when={pinned().length > 0}>
-              <section class="bag-section" aria-label="Pinned notebooks">
-                <h2 class="bag-section-title">Pinned</h2>
-                <Show
-                  when={view() === "bag"}
-                  fallback={
-                    <ul class="bag-list">
-                      <For each={pinned()}>{(book) => <BookRow book={book} />}</For>
+          <section
+            class="bag-well"
+            aria-label={view() === "sources" ? "Sources in this bag" : "Notebooks in this bag"}
+          >
+            <Show
+              when={view() !== "sources"}
+              fallback={
+                <section class="bag-section" aria-label="All sources">
+                  <Show
+                    when={saved.length > 0}
+                    fallback={
+                      <p class="rs-hint">
+                        Pages, files and notes that you add to a research are kept here.
+                      </p>
+                    }
+                  >
+                    <ul class="bag-hits">
+                      <For each={saved}>
+                        {(s) => {
+                          const from = () => all.find((r) => r.id === s.researchId);
+                          const book = () => {
+                            const id = from()?.notebookId;
+                            return id ? notebooks.find((b) => b.id === id) : undefined;
+                          };
+                          const menu = (): MenuItem[] => [
+                            {
+                              label: "Open",
+                              icon: s.url ? "browse" : s.path ? "file" : "notebook",
+                              onSelect: () =>
+                                void openResearch(s.researchId, { view: "reader", sourceId: s.id }),
+                            },
+                            {
+                              label: "Add to conversation",
+                              icon: "agent",
+                              hint: "A",
+                              disabled: !s.characters,
+                              onSelect: () => void askAcross([s]),
+                            },
+                            ...(s.url
+                              ? [
+                                  {
+                                    label: "Open the live page",
+                                    icon: "browse" as const,
+                                    onSelect: () =>
+                                      void attempt("The page could not be opened.", () =>
+                                        openLive(s.url ?? ""),
+                                      ),
+                                  },
+                                ]
+                              : []),
+                          ];
+                          return (
+                            <li class="bag-row-item">
+                              <button
+                                type="button"
+                                class="bag-hit"
+                                draggable={s.characters > 0}
+                                aria-keyshortcuts={s.characters > 0 ? "Enter A" : "Enter"}
+                                onDragStart={(e) => {
+                                  const id = wsId();
+                                  if (id && s.characters > 0) {
+                                    writeSourceDrag(e, {
+                                      workspaceId: id,
+                                      sourceId: s.id,
+                                      title: s.title,
+                                    });
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if (
+                                    (e.key === "a" || e.key === "A") &&
+                                    !e.ctrlKey &&
+                                    !e.altKey &&
+                                    !e.metaKey &&
+                                    s.characters > 0
+                                  ) {
+                                    e.preventDefault();
+                                    void askAcross([s]);
+                                  }
+                                }}
+                                onClick={() =>
+                                  void openResearch(s.researchId, {
+                                    view: "reader",
+                                    sourceId: s.id,
+                                  })
+                                }
+                                onContextMenu={(e) => openMenu(e, s.title, menu())}
+                              >
+                                <span class="bag-hit-main">
+                                  <strong>{s.title}</strong>
+                                  <Show when={s.url ?? s.path}>
+                                    {(loc) => <span class="bag-hit-line">{loc()}</span>}
+                                  </Show>
+                                </span>
+                                <span class="bag-hit-from">
+                                  <Show
+                                    when={book()}
+                                    fallback={
+                                      <Icon
+                                        name={s.url ? "browse" : s.path ? "file" : "notebook"}
+                                        size={14}
+                                      />
+                                    }
+                                  >
+                                    {(b) => <MiniCover notebook={b()} width={16} />}
+                                  </Show>
+                                  <span>{from()?.title ?? "Source"}</span>
+                                </span>
+                              </button>
+                              <IconButton
+                                icon="more"
+                                size={14}
+                                class="bag-more"
+                                label={`More for ${s.title}`}
+                                aria-haspopup="menu"
+                                onClick={(e) => openMenu(e.currentTarget, s.title, menu(), "end")}
+                              />
+                            </li>
+                          );
+                        }}
+                      </For>
                     </ul>
-                  }
-                >
-                  <ul class="bag-books bag-books-pinned">
-                    <For each={pinned()}>{(book) => <BookCard book={book} featured />}</For>
-                  </ul>
-                </Show>
-              </section>
-            </Show>
+                    <Show when={saved.length >= NEWEST_SOURCES}>
+                      <p class="rs-hint">
+                        Showing the {NEWEST_SOURCES} newest sources. Older ones are in their
+                        notebook.
+                      </p>
+                    </Show>
+                  </Show>
+                </section>
+              }
+            >
+              <Show when={pinned().length > 0}>
+                <section class="bag-section" aria-label="Pinned notebooks">
+                  <h2 class="bag-section-title">Pinned</h2>
+                  <Show
+                    when={view() === "bag"}
+                    fallback={
+                      <ul class="bag-list">
+                        <For each={pinned()}>{(book) => <BookRow book={book} />}</For>
+                      </ul>
+                    }
+                  >
+                    <ul class="bag-books bag-books-pinned">
+                      <For each={pinned()}>{(book) => <BookCard book={book} featured />}</For>
+                    </ul>
+                  </Show>
+                </section>
+              </Show>
 
-            <Show when={rest().length > 0}>
-              <section class="bag-section" aria-label="All notebooks">
-                <Show when={pinned().length > 0}>
-                  <h2 class="bag-section-title">In the bag</h2>
-                </Show>
-                <Show
-                  when={view() === "bag"}
-                  fallback={
-                    <ul class="bag-list">
-                      <For each={rest()}>{(book) => <BookRow book={book} />}</For>
+              <Show when={rest().length > 0}>
+                <section class="bag-section" aria-label="All notebooks">
+                  <Show when={pinned().length > 0}>
+                    <h2 class="bag-section-title">In the bag</h2>
+                  </Show>
+                  <Show
+                    when={view() === "bag"}
+                    fallback={
+                      <ul class="bag-list">
+                        <For each={rest()}>{(book) => <BookRow book={book} />}</For>
+                      </ul>
+                    }
+                  >
+                    <ul class="bag-books">
+                      <For each={rest()}>{(book) => <BookCard book={book} />}</For>
                     </ul>
-                  }
-                >
-                  <ul class="bag-books">
-                    <For each={rest()}>{(book) => <BookCard book={book} />}</For>
-                  </ul>
-                </Show>
-              </section>
+                  </Show>
+                </section>
+              </Show>
             </Show>
           </section>
         </Show>

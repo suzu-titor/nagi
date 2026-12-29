@@ -269,4 +269,13 @@ describe("the Bag", () => {
     expect(screen.queryByRole("button", { name: "Start reading" })).toBeNull();
     expect(screen.queryByText(/not read yet/i)).toBeNull();
   });
+
+  it("shows every saved source of the project from the Bag Sources view", async () => {
+    await openProject("many");
+    const switcher = await screen.findByRole("radiogroup", { name: "Show the bag as" });
+    fireEvent.click(within(switcher).getByRole("radio", { name: "Sources" }));
+    const region = within(await screen.findByRole("region", { name: "Sources in this bag" }));
+    await region.findByRole("button", { name: /^How tide predictions work/ });
+    await region.findByRole("button", { name: /^rounding\.md/ });
+  });
 });
