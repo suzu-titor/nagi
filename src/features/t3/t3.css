@@ -1,28 +1,48 @@
-/* Build: its own page fills the space under the bar, on Nagi's chrome. */
-.t3-name {
-  margin: 0;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 550;
-}
+/* Build: its own page fills the space under the bar, out to the window's edge: it has a desk of
+   its own around its sheet. */
 .t3-page {
   position: relative;
   flex: 1;
   display: flex;
   min-height: 0;
+  margin: 0 0 calc(-1 * var(--desk)) calc(-1 * var(--desk));
   outline: none;
 }
 .t3-page > * {
   flex: 1;
 }
-.t3-wait {
+/* As wide as the page's own sidebar and with its margins, see `look.css` in the patches. */
+.t3-frame {
   position: absolute;
   inset: 0;
   display: flex;
+  background: var(--chrome);
+}
+.t3-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 256px;
+  padding: 8px;
+}
+.t3-sheet {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  margin-bottom: 8px;
+  border-radius: var(--radius-sheet);
+  corner-shape: superellipse(1.4);
+  background: var(--surface);
+  box-shadow: var(--lift-small);
+}
+.t3-wait {
+  display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 12px;
+  padding: 24px;
   color: var(--ink-2);
   text-align: center;
 }

@@ -35,7 +35,9 @@ agent. This page says what keeps them apart, and what does not.
   address at Hugging Face, without cookies, and it is used only if its SHA-256 is the one in the
   code. A model is data, but whisper.cpp is C++ code that reads it, inside Nagi's process.
 - **Pages are read only when you ask.** A message about "this page" reads the page
-  beside it. If you choose to add pages to every question, for all sites or one,
+  beside it. For any other question in Ask, Nagi looks on your PC whether the question
+  uses the words of the page beside it. If it does, the page goes along and the line
+  above the message box says so. If not, nothing of the page is sent or kept. If you choose to add pages to every question, for all sites or one,
   the page beside the conversation is read as you write. Banks, mail, messages,
   health and sign-in pages stay out of that unless you choose them, but Nagi knows
   them only by their address, so check the line above the message box, which shows
@@ -220,6 +222,18 @@ wants a token that is made at each start and handed on in the environment of the
 web page cannot know it, and a request without it gets no reply. An agent reaches the web through it
 only as a search and as pages read without any sign-in. Its question becomes a web search, so an
 agent could put words of the project in it, as it could with any command that reaches the network.
+
+**Build.** Build's service (T3 Code, changed by the patches in `vendor/t3code`) runs as a child of
+Nagi on 127.0.0.1 and ends with it. Its secrets are made at each start and handed over on its
+standard input or in an environment that is emptied before anything else runs, so no agent, terminal
+or script can read them. A request with a foreign `Host`, `Origin` or `Sec-Fetch-Site` is refused,
+also for sockets, so a website in a tab gets nothing. The page of Build has a profile of its own and
+no access to Nagi's commands. It can ask for two things only, as addresses that Nagi catches:
+another mode, and a page that a conversation made. For such a page the core finds the folder itself,
+which is the project's own or a copy that Build made, and serves it read-only without hidden files.
+Agents in Build run as your own programs do. A new conversation there starts with full access, as in
+T3 Code, and you can choose less. What Nagi itself sends to Build with words from the web in it
+always asks first.
 
 ## What Nagi does not protect against
 

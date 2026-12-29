@@ -268,7 +268,7 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
     await ui().locator(".ui-toast").waitFor();
     await run.shot("damaged database");
     // The running program keeps the lock to itself.
-    const busy = ["nagi.db", "users.lock"];
+    const busy = ["nagi.db", "users.lock", "chromium.lock"];
     const kept = readdirSync(run.data, { withFileTypes: true })
       .filter((entry) => entry.isFile() && !busy.includes(entry.name))
       .filter((entry) => readFileSync(join(run.data, entry.name)).includes("not a database"));

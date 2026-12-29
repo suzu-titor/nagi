@@ -1,8 +1,10 @@
 /** What the window does with what comes from Build: links, keys, projects and news. */
-import { createEffect, on, onCleanup } from "solid-js";
+import { createEffect, createSignal, on, onCleanup } from "solid-js";
 import { session, settings, setWorkspace, setWorkspaces, workspace } from "../../lib/app-state";
 import { call, on as listen } from "../../lib/ipc";
-import { showToast } from "../../ui";
+import { dismissKey, showToast } from "../../ui";
+import { conversationInSight } from "../conversation/seen";
+import { handoffs } from "../handoff/state";
 import { settingsOpen } from "../settings/state";
 import { attempt } from "../shell/data";
 import { goToLayout } from "../shell/navigate";
@@ -10,26 +12,76 @@ import { runCombo } from "../shell/shortcuts";
 import { nagiInFront } from "../windows/sight";
 import { followLook } from "./look";
 import { newsOf, wording } from "./news";
-import { attachT3, listThreads, newBuild, openThread } from "./state";
+import { attachT3, isNewTo, listThreads, newBuild, openPagesWith, openThread } from "./state";
 
 const inSight = () => session.layout === "build" && !settingsOpen() && !!workspace();
+
+/** The card in the conversation that asked for it says how it stands. */
+const cardInSight = (threadId: string) =>
+  !settingsOpen() &&
+  handoffs.some(
+    (h) =>
+      h.detail.serviceId === threadId && !!h.fromThreadId && conversationInSight(h.fromThreadId),
+  );
 
 async function show(threadId: string) {
   if (!goToLayout("build")) return;
   await openThread(threadId);
 }
 
+interface Options {
+  openTab: (url: string) => unknown;
+  /** Opens it in its project, or shows the tab that has it already, as it is now. */
+  openPage: (workspaceId: string, url: string) => unknown;
+  /** Loads the tabs with pages of this address again. */
+  refreshPages: (origin: string) => unknown;
+}
+
+/** Where the pages come from that were opened out of a conversation. */
+const opened = new Map<string, string>();
+
+async function showPageOf(asked: { threadId: string; path: string }, options: Options) {
+  const { workspaceId, url } = await call("t3_page", asked);
+  opened.set(asked.threadId, new URL(url).origin);
+  // The way back leads to this conversation, not to a new one.
+  isNewTo(workspaceId);
+  await options.openPage(workspaceId, url);
+}
+
 /** Call once, in the main window, which is the one with Build's page. */
-export function useBuild(options: { openTab: (url: string) => unknown }): void {
+export function useBuild(options: Options): void {
   followLook();
+  openPagesWith((asked) => showPageOf(asked, options));
+  onCleanup(() => openPagesWith(null));
+  createEffect(
+    on(listThreads, (now, before) => {
+      const worked = new Set(before?.filter((one) => one.state === "working").map((one) => one.id));
+      for (const { id, state } of now) {
+        const origin = state !== "working" && worked.has(id) && opened.get(id);
+        if (origin) options.refreshPages(origin);
+      }
+    }),
+  );
+  // Someone who went there without the button has no use for it any more.
+  const [spoken, setSpoken] = createSignal<string[]>([]);
+  createEffect(() => {
+    if (!spoken().length || !(inSight() || spoken().every(cardInSight))) return;
+    setSpoken([]);
+    dismissKey("build");
+  });
   createEffect(
     on(listThreads, (now, before) => {
       const news = newsOf(before ?? [], now);
       const [first] = news;
       if (!first || !newBuild() || !settings()?.ai.notices) return;
-      const open = () => void attempt("Couldn't open that conversation", () => show(first.id));
-      if (!inSight()) {
-        showToast(wording(news), { key: "build", action: { label: "Open", run: open } });
+      const open = () =>
+        void attempt("Couldn't open that conversation", () =>
+          show((news.find((one) => !cardInSight(one.id)) ?? first).id),
+        );
+      const unseen = news.filter((one) => !cardInSight(one.id));
+      if (!inSight() && unseen.length) {
+        showToast(wording(unseen), { key: "build", action: { label: "Open", run: open } });
+        setSpoken(unseen.map((one) => one.id));
       }
       if (!nagiInFront()) void sayThroughWindows(wording(news), open);
     }),
@@ -38,6 +90,10 @@ export function useBuild(options: { openTab: (url: string) => unknown }): void {
     attachT3(),
     listen("t3:mode", ({ mode }) => void goToLayout(mode)),
     listen("t3:link", ({ url }) => void options.openTab(url)),
+    listen(
+      "t3:page",
+      (asked) => void attempt("Couldn't open that page", () => showPageOf(asked, options)),
+    ),
     listen("t3:shortcut", ({ combo }) => void runCombo(combo)),
     listen("t3:projects", () => {
       void attempt("Couldn't load your projects", async () => {

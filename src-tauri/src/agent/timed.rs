@@ -7,7 +7,7 @@ use super::{
     protocol::Provider,
     queue,
     runs::Core,
-    schedule::{Agents, Permission},
+    schedule::{Agents, Choices, Permission, UsualPlace},
     threads::{self, Origin, ThreadDraft},
     StoreRef,
 };
@@ -16,6 +16,7 @@ use crate::{
     error::{AppError, Result},
     files::require_trusted,
     store::{new_id, now_ms, Store},
+    t3,
 };
 use chrono::{DateTime, Datelike, Days, Local, NaiveTime, TimeDelta, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -534,7 +535,66 @@ fn tell(app: &AppHandle) {
     crate::windowing::tell(app, "tasks:changed", json!(null));
 }
 
+/// As `begin`, in the Build that is a service of its own.
+fn begin_in_build(app: &AppHandle, task: &Task, id: &str) -> Result<Began> {
+    let store = app.state::<Store>();
+    let plan = with_project_defaults(&store, &task.plan)?;
+    let last = t3::task_thread(app, id).flatten();
+    if last
+        .as_ref()
+        .is_some_and(|l| matches!(l.state, "running" | "waiting"))
+    {
+        return Ok(Began::Busy);
+    }
+    require_trusted(&store, &plan.workspace_id)?;
+    // Build finds the assistants by itself. Nagi only knows whether this one is used up.
+    if let Ok((provider, program)) = installed(&plan.provider) {
+        if let Some(until) = limits::full_until(&store, provider, &program) {
+            return Ok(Began::Full(until));
+        }
+    }
+    let usual = Choices::from(&crate::workspace::preferences(&store)?);
+    let permissions = match plan.permission.unwrap_or(usual.permission) {
+        Permission::All => t3::Permissions::Ask,
+        Permission::Edits => t3::Permissions::Edits,
+        Permission::Auto => t3::Permissions::Full,
+    };
+    let place = match (&plan.place, usual.place) {
+        (Some(WorkPlace::Project), _) | (None, UsualPlace::Project) => t3::Place::Project,
+        // A copy of its own is a worktree there.
+        _ => t3::Place::Worktree,
+    };
+    let thread = last
+        .filter(|l| plan.same_thread && l.workspace_id.as_ref() == Some(&plan.workspace_id))
+        .map(|l| l.id);
+    let start = t3::TaskStart {
+        workspace_id: plan.workspace_id,
+        title: plan.title,
+        text: plan.text.clone(),
+        provider: plan.provider,
+        model: plan.model,
+        permissions,
+        place,
+        thread,
+    };
+    t3::start_task(app, id, start)?;
+    store.conn().execute(
+        "UPDATE scheduled_tasks SET thread_id = NULL, last_at = ?2, last_text = ?3,
+           problem = NULL, waits_until = NULL, missed_at = NULL WHERE id = ?1",
+        params![id, now_ms(), plan.text],
+    )?;
+    Ok(Began::Yes)
+}
+
 fn start(app: &AppHandle, id: &str) -> Result<Began> {
+    if t3::is_here(app) {
+        let store = app.state::<Store>();
+        let task = get(&store, id)?;
+        let began = begin_in_build(app, &task, id);
+        note(&store, id, now_ms(), &began)?;
+        tell(app);
+        return began;
+    }
     let core = core_of(app);
     let began = run(&core, id);
     let task = get(&app.state::<Store>(), id);
@@ -563,9 +623,30 @@ pub fn follow(app: AppHandle) {
     });
 }
 
+/// How it stands with one that worked in Build. A start that failed has no conversation.
+fn as_in_build(app: &AppHandle, task: &mut Task) {
+    let (Some(id), Some(last)) = (&task.plan.id, &mut task.last) else {
+        return;
+    };
+    if last.state != "gone" || !t3::is_here(app) {
+        return;
+    }
+    if let Some(Some(thread)) = t3::task_thread(app, id) {
+        last.state = thread.state.into();
+        last.thread_id = Some(thread.id);
+    }
+}
+
 #[tauri::command(async)]
-pub fn task_list(store: State<'_, Store>, agents: State<'_, Agents>) -> Result<Vec<Task>> {
+pub fn task_list(
+    app: AppHandle,
+    store: State<'_, Store>,
+    agents: State<'_, Agents>,
+) -> Result<Vec<Task>> {
     let mut tasks = list(&store)?;
+    for task in &mut tasks {
+        as_in_build(&app, task);
+    }
     for last in tasks.iter_mut().filter_map(|t| t.last.as_mut()) {
         // Whether it waits for the person is only known while it is at work.
         let now = last.run_id.as_deref().and_then(|id| agents.state_of(id));

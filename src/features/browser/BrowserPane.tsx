@@ -171,7 +171,8 @@ export function BrowserPane(props: {
     const waiting = setTimeout(() => {
       if (!isUp(id) && own.page(id)?.url) setOpening(true);
     }, 500);
-    let retryUntil = 0;
+    let retryUntil = 0,
+      tries = 0;
     const size = `${pane.clientWidth}x${pane.clientHeight}`;
     setSnapshot(own.keepsake ? lastLook(id, size) : null);
     let come = () => {};
@@ -306,6 +307,7 @@ export function BrowserPane(props: {
             clearTimeout(waiting);
             setOpening(false);
             retryUntil = 0;
+            tries = 0;
             seen = `${pane.clientWidth}x${pane.clientHeight}`;
             // Windows takes a moment to bring the page up. Until then its picture is still seen.
             drop = setTimeout(() => setSnapshot(null), 300);
@@ -317,8 +319,9 @@ export function BrowserPane(props: {
         .catch(async (e) => {
           // A live tab can still belong to the window it is leaving.
           if (!disposed && show && !isUp(id) && !own.page(id)?.error) {
+            // Another window that starts can hold up a single try for seconds.
             retryUntil ||= Date.now() + 4000;
-            if (Date.now() < retryUntil) {
+            if (tries++ < 3 || Date.now() < retryUntil) {
               await pause(200);
               return;
             }

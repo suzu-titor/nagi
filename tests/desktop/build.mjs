@@ -1,0 +1,103 @@
+// What the tests of Build share: the service with an agent that costs nothing, and its page.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { connect, until } from "./app.mjs";
+
+/** The Build service, made by `vendor/t3code/build.mjs`. */
+export const made =
+  process.env.NAGI_BUILD_DIR ?? join(import.meta.dirname, "../../src-tauri/t3code");
+
+/** Ends a test file that needs the service where there is none. */
+export function needsBuild() {
+  if (existsSync(join(made, "node.exe"))) return;
+  console.log("Skipped: the Build service has not been made here (vendor/t3code/build.mjs).");
+  process.exit(0);
+}
+
+/** Build of one suite, with `simulated-acp-agent.mjs` as its only agent. */
+export function build(run) {
+  const log = join(run.root, "build-agent.jsonl");
+  const home = join(run.root, "person");
+  let browser;
+  const self = {
+    /** Starts Nagi with the service. Nothing in it reaches this person's own agents. */
+    async start(options = {}) {
+      const settings = join(run.data, "build", "userdata", "settings.json");
+      if (!existsSync(settings)) {
+        mkdirSync(join(run.data, "build", "userdata"), { recursive: true });
+        const config = {
+          source: "local",
+          agentId: "simulated",
+          commandPath: process.execPath,
+          commandArgs: [join(import.meta.dirname, "simulated-acp-agent.mjs"), log],
+        };
+        const simulated = {
+          driver: "acpRegistry",
+          displayName: "Simulated",
+          enabled: true,
+          config,
+        };
+        // The simulated Claude of the other tests does not speak what the service speaks to it.
+        const claudeAgent = { driver: "claudeAgent", enabled: false, config: {} };
+        writeFileSync(settings, JSON.stringify({ providerInstances: { simulated, claudeAgent } }));
+      }
+      // WebView2 does not start for a person without these.
+      for (const part of ["Local/Temp", "Roaming", "LocalLow"]) {
+        mkdirSync(join(home, "AppData", part), { recursive: true });
+      }
+      mkdirSync(join(home, ".codex"), { recursive: true });
+      return run.start({
+        ...options,
+        env: {
+          NAGI_BUILD_DIR: made,
+          USERPROFILE: home,
+          HOME: home,
+          CODEX_HOME: join(home, ".codex"),
+          ...options.env,
+        },
+      });
+    },
+    /** What the simulated agent recorded, oldest first. */
+    agent(event) {
+      if (!existsSync(log)) return [];
+      const all = readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
+      return event ? all.filter((one) => one.event === event) : all;
+    },
+    /** The page of Build, once it is there. */
+    async page() {
+      if (!browser?.isConnected()) {
+        browser = await connect(join(run.data, "build-view"));
+        run.app.keep(browser);
+      }
+      const page = await until(
+        () => browser.contexts()[0]?.pages()[0],
+        "the page of Build",
+        60_000,
+      );
+      page.setDefaultTimeout(20_000);
+      return page;
+    },
+    /** As `page`, once it is on screen. One that draws nothing says how it stands. */
+    async shown() {
+      const page = await self.page();
+      const drew = () => new Promise((done) => requestAnimationFrame(() => done(true)));
+      const soon = new Promise((done) => setTimeout(done, 40_000, false));
+      if (await Promise.race([page.evaluate(drew), soon])) return page;
+      const state = await page.evaluate(() => [document.visibilityState, innerWidth, innerHeight]);
+      const ui = await run.app.ui.evaluate(() => [
+        document.visibilityState,
+        document.querySelector(".t3-page")?.innerHTML.slice(0, 400),
+      ]);
+      throw new Error(`Build draws nothing: ${JSON.stringify({ state, ui })}`);
+    },
+    threads: () => run.app.invoke("t3_threads"),
+    /** The conversation with this id, once `ready` says it is as expected. */
+    thread: (id, ready = () => true, ms = 60_000) =>
+      until(
+        async () => (await self.threads()).find((one) => one.id === id && ready(one)),
+        "the conversation in Build",
+        ms,
+      ),
+  };
+  return self;
+}

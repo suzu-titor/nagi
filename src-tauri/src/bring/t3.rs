@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tauri::State;
+use tauri::{AppHandle, State};
 
 const MAX_TITLE: usize = 200;
 /// Fewer than a conversation can hold, so there is room to carry on with it.
@@ -516,8 +516,25 @@ pub fn bring_t3_look(store: State<'_, Store>) -> Result<Vec<T3Project>> {
 }
 
 #[tauri::command(async)]
-pub fn bring_t3_take(store: State<'_, Store>, threads: Vec<String>) -> Result<T3Brought> {
-    take(&store, &data(&home().ok_or_else(strange)?), &threads)
+pub fn bring_t3_take(
+    app: AppHandle,
+    store: State<'_, Store>,
+    threads: Vec<String>,
+) -> Result<T3Brought> {
+    let done = take(&store, &data(&home().ok_or_else(strange)?), &threads)?;
+    if crate::t3::is_here(&app) {
+        // Agents worked in these projects in T3 Code, and the person has just chosen them for Build.
+        store.conn().execute(
+            "UPDATE workspaces SET trusted = 1 WHERE path IS NOT NULL AND id IN
+             (SELECT workspace_id FROM threads WHERE brought_from IN (SELECT value FROM json_each(?1)))",
+            [serde_json::to_string(
+                &threads.iter().map(|id| mark(id)).collect::<Vec<_>>(),
+            )?],
+        )?;
+        crate::t3::projects_changed(&app);
+        crate::t3::bring_older(&app);
+    }
+    Ok(done)
 }
 
 #[cfg(test)]

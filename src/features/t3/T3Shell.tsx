@@ -14,8 +14,8 @@ import { goToLayout } from "../shell/navigate";
 import { keysOf } from "../shell/shortcuts";
 import { isBrowsing } from "../shell/workspaces";
 import { userMenu } from "../users/state";
-import { modeItems } from "../windows/ModeSwitch";
-import { ensureRunning, newThread, status, viewReady } from "./state";
+import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
+import { ensureRunning, isNewTo, newThread, status, viewReady } from "./state";
 import "./t3.css";
 
 /** The name the core and the window's frame know the page of Build by. */
@@ -29,9 +29,6 @@ const PAGE: Surface = {
   reload: () => call("t3_reload"),
   page: () => ({ url: "", ready: viewReady(), drawn: viewReady() }),
 };
-
-/** The project Build was last sent to, so that a look into Browse changes nothing there. */
-let sentTo: string | null = null;
 
 /** Build: the page of the service in `src-tauri/src/t3`, under a bar of Nagi's own. */
 export function T3Shell(props: { shell: ShellController; shown: boolean }) {
@@ -47,8 +44,7 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
   createEffect(() => {
     const here = workspace();
     if (!props.shown || status().state !== "ready" || !here?.path || !here.trusted) return;
-    if (sentTo === here.id) return;
-    sentTo = here.id;
+    if (!isNewTo(here.id)) return;
     void newThread(here.id).catch(() => {});
   });
 
@@ -154,23 +150,27 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
   );
 }
 
+/** The frame of the page, before it is there: the switch of modes is where it is going to be. */
 function Waiting(props: { onRetry: () => void }) {
+  const failed = () => status().state === "failed";
   return (
-    <Show
-      when={status().state === "failed"}
-      fallback={
-        <div class="t3-wait" role="status">
-          <span class="sb-loading" aria-hidden="true" />
-          <p>{status().message ?? "Starting Build"}</p>
-        </div>
-      }
-    >
-      <div class="t3-wait" role="alert">
-        <p>{status().message ?? "Build could not start."}</p>
-        <Button kind="primary" onClick={props.onRetry}>
-          Try again
-        </Button>
+    <div class="t3-frame">
+      <div class="t3-side">
+        <ModeSwitch />
       </div>
-    </Show>
+      <div class="t3-sheet">
+        <div class="t3-wait" role={failed() ? "alert" : "status"}>
+          <Show when={!failed()}>
+            <span class="sb-loading" aria-hidden="true" />
+          </Show>
+          <p>{status().message ?? (failed() ? "Build could not start." : "Getting Build ready")}</p>
+          <Show when={failed()}>
+            <Button kind="primary" onClick={props.onRetry}>
+              Try again
+            </Button>
+          </Show>
+        </div>
+      </div>
+    </div>
   );
 }

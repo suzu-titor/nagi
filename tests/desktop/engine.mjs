@@ -142,7 +142,9 @@ export const loaded = (page) =>
 
 /** The engine holds a lock on its folder until its last process has gone. */
 export function released(data) {
-  const folders = CHROMIUM ? ["chromium"] : ["ui/EBWebView", "pages/EBWebView"];
+  const folders = CHROMIUM
+    ? ["chromium"]
+    : ["ui/EBWebView", "pages/EBWebView", "build-view/EBWebView"];
   return folders.every((folder) => {
     try {
       rmSync(join(data, folder, "lockfile"), { force: true });
@@ -155,5 +157,6 @@ export function released(data) {
 
 /** An old port would be taken for the next one. */
 export function forgetPort(data) {
-  for (const profile of ["ui", "pages"]) rmSync(portFile(join(data, profile)), { force: true });
+  for (const profile of ["ui", "pages", "build-view"])
+    rmSync(portFile(join(data, profile)), { force: true });
 }

@@ -31,6 +31,7 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { say } from "../../lib/windows";
+import { writerOf, writtenFor } from "../handoff/written";
 import { loadProviders, providers, providersError, setProviders } from "../providers/state";
 import { withAttachment } from "./attachments";
 import { applyBuild, endBuild } from "./build-events";
@@ -144,9 +145,10 @@ export const runById = (id: string): AgentRun | undefined => everyRun().find((r)
 let place = 0;
 export const currentPlace = () => place;
 
-/** What helpers reported after their lead had already finished. */
-const reports = (): ContextAttachment[] =>
-  (conversation.open?.helpers ?? []).flatMap((h) => {
+/** What helpers reported after their lead had already finished, and what researches wrote. */
+const reports = (): ContextAttachment[] => [
+  ...writtenFor(conversation.open?.thread.id),
+  ...(conversation.open?.helpers ?? []).flatMap((h) => {
     const last = h.runs.at(-1);
     const said = withoutCover(
       last?.transcript.findLast((i) => i.kind === "text")?.text ?? "",
@@ -154,7 +156,8 @@ const reports = (): ContextAttachment[] =>
     if (!last || !said || isActive(last.state) || last.reported) return [];
     const content = said.length > MAX_REPORT ? `${said.slice(0, MAX_REPORT)}\n[…]` : said;
     return [{ kind: "result" as const, id: last.id, title: h.thread.title, content }];
-  });
+  }),
+];
 
 /** The run whose undecided changes the next build carries on from. */
 export function undecidedRun(): AgentRun | undefined {
@@ -767,6 +770,10 @@ export const unready = (mode: RunMode) =>
 const [agreed, setAgreed] = createSignal<ReadonlySet<string>>(new Set());
 const agreement = (provider: string, key: string) => `${threadId()}|${provider}|${key}`;
 
+/** Who wrote a report, and so knows it. */
+const writtenBy = (item: ContextAttachment) =>
+  writerOf(conversation.open?.thread.id, item.id) ?? runById(item.id)?.provider;
+
 /** Someone who would now get a part of this conversation that only others have seen. */
 export function newRecipient(): { provider: AgentProvider; keys: string[] } | undefined {
   const using = chosenProvider();
@@ -777,7 +784,7 @@ export function newRecipient(): { provider: AgentProvider; keys: string[] } | un
   const keys = [
     ...earlier.map((r) => r.id),
     ...carried.map(contextKey),
-    ...reported.filter((r) => runById(r.id)?.provider !== using.id).map(contextKey),
+    ...reported.filter((r) => writtenBy(r) !== using.id).map(contextKey),
   ].filter((key) => !known.has(key) && !agreed().has(agreement(using.id, key)));
   return keys.length ? { provider: using, keys } : undefined;
 }

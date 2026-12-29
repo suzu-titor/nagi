@@ -162,6 +162,40 @@ export function namesPage(message: string, title: string): boolean {
   return telling(text).some((word) => called.has(root(word)));
 }
 
+/** How often each telling word stands in a text. */
+export type Vocabulary = ReadonlyMap<string, number>;
+export function vocabulary(text: string): Vocabulary {
+  const counts = new Map<string, number>();
+  for (const word of telling(text)) counts.set(root(word), (counts.get(root(word)) ?? 0) + 1);
+  return counts;
+}
+
+/** The telling words of a question, or none when it is not one that a page could answer. */
+function askedFor(message: string): string[] {
+  const text = unquoted(message).trim();
+  if (!text || NEW_WORK.test(text) || bringsOwnText(text)) return [];
+  return [...new Set(telling(text).map(root))];
+}
+/** Whether it is worth looking at the page's own words to tell. */
+export const couldBeAbout = (message: string) => askedFor(message).length > 0;
+
+/** A word that a page is about comes back in it. One on its own has to come back more often. */
+const COMES_BACK = 2;
+const IS_THE_SUBJECT = 4;
+/**
+ * Whether a question is asked in the words of the page itself: "how often does basil want
+ * water?" beside an article on growing herbs. Most of what it speaks of has to be there, more
+ * than in passing, so a long page is not about everything.
+ */
+export function speaksOf(message: string, page: Vocabulary): boolean {
+  const asked = askedFor(message);
+  const times = asked.map((word) => page.get(word) ?? 0);
+  const [only] = times;
+  if (times.length === 1 && only !== undefined) return only >= IS_THE_SUBJECT;
+  const found = times.filter((n) => n >= COMES_BACK).length;
+  return found >= 2 && found * 2 >= times.length;
+}
+
 export function aboutPage(message: string, building = false): About | null {
   const text = unquoted(message).trim();
   if (!text) return null;

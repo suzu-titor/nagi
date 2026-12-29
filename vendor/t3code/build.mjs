@@ -4,10 +4,12 @@
  *
  *   node vendor/t3code/build.mjs [--work <folder>] [--out <folder>] [--from <step>] [--only <step>]
  *
- * Needs git, and the Node and pnpm versions of source.json: `--node <node.exe>` and
- * `--pnpm <pnpm.mjs>`, or NAGI_NODE and NAGI_PNPM. See README.md.
+ * Needs git. The Node and pnpm of source.json are fetched next to the work folder and checked,
+ * unless `--node <node.exe>` and `--pnpm <pnpm.mjs>`, or NAGI_NODE and NAGI_PNPM, say where they
+ * are. See README.md.
  */
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -33,8 +35,9 @@ const given = (name, otherwise) => {
 };
 const work = resolve(given("work", join(root, ".local/t3code")));
 const out = resolve(given("out", join(root, "src-tauri/t3code")));
-const node = resolve(given("node", process.env.NAGI_NODE ?? process.execPath));
-const pnpm = given("pnpm", process.env.NAGI_PNPM);
+const tools = `${work}-tools`;
+const node = resolve(given("node", process.env.NAGI_NODE ?? join(tools, "node.exe")));
+const pnpm = given("pnpm", process.env.NAGI_PNPM ?? join(tools, "package/bin/pnpm.mjs"));
 const memory = "--max-old-space-size=3072";
 
 /*
@@ -69,7 +72,37 @@ function run(program, args, cwd, env = {}) {
 const git = (...args) =>
   execFileSync("git", ["-C", work, ...args], { encoding: "utf8", maxBuffer: 1 << 28 }).trim();
 
+async function fetched(url, kind, expected) {
+  console.log(`get ${url}`);
+  const answer = await fetch(url);
+  if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
+  const bytes = Buffer.from(await answer.arrayBuffer());
+  const [name, encoding] = kind;
+  if (createHash(name).update(bytes).digest(encoding) !== expected) {
+    throw new Error(`${url} is not what source.json expects`);
+  }
+  return bytes;
+}
+
 const steps = {
+  /** The Node that also ships, and the pnpm upstream is installed with. */
+  async tools() {
+    mkdirSync(tools, { recursive: true });
+    if (!existsSync(node)) {
+      const { version, sha256 } = source.node;
+      const url = `https://nodejs.org/dist/v${version}/win-x64/node.exe`;
+      writeFileSync(node, await fetched(url, ["sha256", "hex"], sha256));
+    }
+    if (!existsSync(pnpm)) {
+      const { version, integrity } = source.pnpm;
+      const url = `https://registry.npmjs.org/pnpm/-/pnpm-${version}.tgz`;
+      const packed = join(tools, "pnpm.tgz");
+      const expected = integrity.replace("sha512-", "");
+      writeFileSync(packed, await fetched(url, ["sha512", "base64"], expected));
+      execFileSync("tar", ["-xzf", "pnpm.tgz"], { cwd: tools });
+    }
+  },
+
   /** The pinned commit and nothing else, so what we build is what was read. */
   get() {
     if (!existsSync(join(work, ".git"))) {
@@ -103,13 +136,13 @@ const steps = {
     if (version !== `v${source.node.version}`) {
       throw new Error(`needs Node ${source.node.version}, this is ${version}`);
     }
-    if (!pnpm) throw new Error("say where pnpm is with --pnpm or NAGI_PNPM");
     const wanted = ["t3...", "@t3tools/web...", "@t3tools/monorepo", "@t3tools/scripts..."];
     const args = ["install", "--frozen-lockfile", "--ignore-scripts", "--os=win32", "--cpu=x64"];
     run(node, [pnpm, ...args, ...wanted.flatMap((name) => ["--filter", name])], work);
   },
 
   web() {
+    wearIcon();
     // Not through pnpm, which would first install everything again if its store has moved.
     run(node, ["--run", "build"], join(work, "apps/web"), { T3CODE_WEB_SOURCEMAP: "0" });
   },
@@ -138,6 +171,31 @@ const steps = {
     console.log(`${packages.size} packages, ${Math.round(size(out) / 1e6)} MB in ${out}`);
   },
 };
+
+/** Nagi's icon in place of upstream's, whose name and logo are their makers' own. */
+function wearIcon() {
+  const ico = readFileSync(join(root, "src-tauri/icons/icon.ico"));
+  // Its pictures are listed at the start: their length is 8 bytes into an entry, the place 12.
+  const pictures = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => {
+    const entry = 6 + i * 16;
+    const start = ico.readUInt32LE(entry + 12);
+    return ico.subarray(start, start + ico.readUInt32LE(entry + 8));
+  }).filter((picture) => picture.subarray(1, 4).toString("latin1") === "PNG");
+  const [largest] = pictures.sort((a, b) => b.length - a.length);
+  if (!largest) throw new Error("icon.ico has no PNG in it");
+  const folder = join(work, "apps/web/public");
+  for (const name of readdirSync(folder)) {
+    if (name.endsWith(".ico")) writeFileSync(join(folder, name), ico);
+    else if (name.endsWith(".png")) writeFileSync(join(folder, name), largest);
+    else if (name.endsWith(".webmanifest")) {
+      const manifest = JSON.parse(readFileSync(join(folder, name), "utf8"));
+      writeFileSync(
+        join(folder, name),
+        JSON.stringify({ ...manifest, name: "Nagi", short_name: "Nagi" }),
+      );
+    }
+  }
+}
 
 const own = (name) => LEFT_OUT.some((left) => name === left || name.startsWith(`@${left}/`));
 
@@ -198,6 +256,6 @@ const first = given("from", order[0]);
 for (const step of only ? [only] : order.slice(order.indexOf(first))) {
   const began = Date.now();
   console.log(`\n== ${step}`);
-  steps[step]();
+  await steps[step]();
   console.log(`== ${step}: ${Math.round((Date.now() - began) / 1000)} s`);
 }

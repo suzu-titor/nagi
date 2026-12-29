@@ -632,6 +632,7 @@ pub fn run() {
             t3::t3_add,
             t3::t3_threads,
             t3::t3_go,
+            t3::t3_page,
             t3::t3_show,
             t3::t3_bounds,
             t3::t3_hide,
@@ -691,6 +692,7 @@ pub fn run() {
             findings::start(app.handle())?;
             app.manage(t3::Server::default());
             app.manage(t3::View::default());
+            t3::prepare_ahead(app.handle());
             shield::start(app.handle().clone());
             agent::timed::follow(app.handle().clone());
             app.manage(passwords::Passwords::default());
@@ -704,7 +706,7 @@ pub fn run() {
                 .min_inner_size(520.0, 420.0)
                 .visible(false)
                 .build()?;
-            frame::open_unseen(&window)?;
+            frame::open_unseen(&window, std::time::Duration::from_secs(6))?;
             app.manage(Closing::default());
             app.manage(update::Updates::default());
             let app_handle = app.handle().clone();

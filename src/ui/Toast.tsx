@@ -30,6 +30,10 @@ export function showToast(
   setToasts((all) => [...all.filter((t) => t.key && t.key !== next.key), next]);
   return () => toasts().includes(next);
 }
+/** Takes back the one with this key, if it is still there. */
+export const dismissKey = (key: string) => {
+  setToasts((all) => all.filter((t) => t.key !== key));
+};
 export const dismissToast = () => {
   setToasts((all) => all.slice(0, -1));
 };

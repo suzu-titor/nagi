@@ -138,6 +138,8 @@ export async function launch({
   const log = openSync(join(output, "app.log"), "a");
   const child = spawn(exe, args, {
     env: environment(path, {
+      // The other tests are about Nagi's own Build. Those of the service say where it is.
+      ...(env.NAGI_BUILD_DIR ? {} : { NAGI_OLD_BUILD: "1" }),
       ...env,
       NAGI_DATA_DIR: data,
       ...steer,
@@ -200,6 +202,8 @@ export async function launch({
       child,
       ui,
       errors,
+      /** Closes this connection with the app. One left open keeps the page's processes alive. */
+      keep: (browser) => browsers.push(browser),
       pages,
       /** The same, without waiting for a first one. */
       pagesNow: async () => ((await answers(join(data, "pages"))) ? pages() : []),

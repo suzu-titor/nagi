@@ -15,6 +15,13 @@ sentence that stands for the rest.
 - Put a mode or a project away, and bring it back. Removing a mode never deletes a project, and can be undone for 30 days.
 - You Time is now part of modes. Its tabs and notes are in Internet.
 
+### 🧵 From reading to building
+
+- Just ask. When your question is about the page beside it, the page goes along by itself, and the line above the message says so.
+- Ask for research and read the answer right there, with its sources. The conversation knows it from then on.
+- Then say "build me…". What you read, asked and found goes along, and you can look at it and change it first.
+- See what was built. Open page shows it in a tab, and it follows when you ask for a change.
+
 ### 🎵 Play and keep at hand
 
 - A player in the sidebar. It shows what plays in a tab you are not looking at: pause it, skip, move along, change the volume, or let the video float over everything.

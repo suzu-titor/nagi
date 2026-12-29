@@ -41,7 +41,8 @@ export async function startBuild(r: Request): Promise<string> {
   if (!isMain()) return askMain("startBuild", r);
   const { workspaceId } = r;
   const about = r.items[0]?.title.replace(/^Conversation: /, "");
-  const title = firstLine(r.topic) || nameOfBuild(r.text) || about || firstLine(r.text);
+  const named = firstLine(r.topic) || nameOfBuild(r.text) || about || firstLine(r.text);
+  const title = named.charAt(0).toUpperCase() + named.slice(1);
   if (newBuild()) return startInService(r, title);
   const next = nextTurn([], {
     ...{ ...emptyDraft(), mode: "build", withReading: true, attachments: r.items },

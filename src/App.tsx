@@ -17,6 +17,7 @@ import {
   closeTab,
   navigateInput,
   newTab,
+  pageThere,
   reopenTab,
   selectTab,
 } from "./features/browser";
@@ -84,6 +85,7 @@ import {
   openWorkspace,
   previewTabId,
   runtime,
+  session,
   setSession,
   setSettings,
   setTabs,
@@ -251,8 +253,24 @@ export default function App(props: {
     useApps({
       openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
     });
+    const isAt = (tab: { id: string; url: string }, place: string) =>
+      (runtime[tab.id]?.url ?? tab.url).startsWith(place);
     useBuild({
       openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
+      openPage: async (workspaceId, url) => {
+        const all = await call("workspace_list");
+        setWorkspaces(all);
+        const target = all.find((one) => one.id === workspaceId);
+        if (target && workspace()?.id !== workspaceId) await actions.openWorkspace(target);
+        const known = tabs.find((tab) => isAt(tab, url));
+        await showPage(known ? null : url, known?.id ?? null, actions);
+        if (known) await actions.reload(known.id);
+      },
+      refreshPages: (origin) => {
+        for (const tab of tabs) {
+          if (isAt(tab, `${origin}/`)) void Promise.resolve(actions.reload(tab.id)).catch(() => {});
+        }
+      },
     });
   }
   createEffect(() => {
@@ -332,8 +350,11 @@ export default function App(props: {
     setReady(true);
     if (!begin) void loadProviders().catch(() => {});
     if (!props.panes) void tellNews();
-    // The window opens on this picture.
-    onFirstPicture(() => void call("app_ready").catch(() => {}));
+    // The window opens on this picture. One made for a tab has the tab's page in it.
+    onFirstPicture(() => {
+      const shown = tabsOnly() ? pageThere(session.activeTabId) : Promise.resolve();
+      void shown.then(() => call("app_ready")).catch(() => {});
+    });
     requestAnimationFrame(() => {
       requestIdleCallback(() => {
         void Conversation.preload();

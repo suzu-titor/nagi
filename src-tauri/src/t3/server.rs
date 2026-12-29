@@ -16,11 +16,12 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
-    process::{Child, Stdio},
+    process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         Condvar, Mutex, MutexGuard,
@@ -81,6 +82,15 @@ struct Saved {
     pairs: Vec<Pair>,
     #[serde(default)]
     threads: Vec<Thread>,
+    /// The version of the service whose database this one's is.
+    #[serde(default)]
+    prepared: Option<String>,
+    /// The conversation each scheduled task of Nagi last worked in, by the task's id.
+    #[serde(default)]
+    tasks: BTreeMap<String, String>,
+    /// Conversations from before this Build that are in it now, by their id in Nagi.
+    #[serde(default)]
+    carried: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -97,7 +107,11 @@ struct Inner {
 pub struct Server {
     inner: Mutex<Inner>,
     turned: Condvar,
-    ending: AtomicBool,
+    pub(super) ending: AtomicBool,
+    /// Held by what may change the database, until its process runs or has ended.
+    pub(super) database: Mutex<()>,
+    /// Held while older conversations come in.
+    pub(super) bringing: Mutex<()>,
     /// Held while projects are compared, so that two never act on the same difference.
     matching: Mutex<()>,
 }
@@ -175,6 +189,24 @@ fn save(app: &AppHandle, inner: &Inner) {
 
 pub fn threads(app: &AppHandle) -> Vec<Thread> {
     recall(app).saved.threads.clone()
+}
+
+/// The conversation a scheduled task last worked in, while Build still has it.
+pub fn thread_of_task(app: &AppHandle, task: &str) -> Option<Thread> {
+    let inner = recall(app);
+    let id = inner.saved.tasks.get(task)?;
+    inner.saved.threads.iter().find(|t| t.id == *id).cloned()
+}
+
+/// Whether a scheduled task has ever worked here.
+pub fn knows_task(app: &AppHandle, task: &str) -> bool {
+    recall(app).saved.tasks.contains_key(task)
+}
+
+pub fn remember_task(app: &AppHandle, task: &str, thread: &str) {
+    let mut inner = recall(app);
+    inner.saved.tasks.insert(task.into(), thread.into());
+    save(app, &inner);
 }
 
 /// Comes back once the server answers or has failed. Any number may ask at the same time.
@@ -255,7 +287,66 @@ fn foreign(name: &str) -> bool {
         || matches!(&*name, "NODE_OPTIONS" | "NODE_ENV" | "NODE_PATH")
 }
 
+/// Node with one of the service's own files, for the data that Nagi keeps for it.
+fn node(bundle: &Path, home: &Path) -> Command {
+    let mut command = crate::agent::quiet(&bundle.join("node.exe"));
+    for (name, _) in std::env::vars_os() {
+        if foreign(&name.to_string_lossy()) {
+            command.env_remove(&name);
+        }
+    }
+    command
+        .arg(bundle.join("dist/bin.mjs"))
+        .current_dir(home)
+        .env("T3CODE_HOME", home)
+        .env("T3CODE_TELEMETRY_ENABLED", "false")
+        .env("T3CODE_TELEMETRY_TIER", "off")
+        .env("DO_NOT_TRACK", "1");
+    command
+}
+
+/// The upstream commit the service was made from.
+fn version(app: &AppHandle) -> Option<String> {
+    let text = fs::read(bundle(app)?.join("source.json")).ok()?;
+    let source: Value = serde_json::from_slice(&text).ok()?;
+    source["commit"].as_str().map(str::to_owned)
+}
+
+/// Whether the next start would have to make or change the database first.
+pub(super) fn wants_preparing(app: &AppHandle) -> bool {
+    let state = server(app);
+    is_here(app)
+        && !state.ending.load(Ordering::Relaxed)
+        && state.status().state == State::Off
+        && version(app).is_some_and(|v| recall(app).saved.prepared.as_ref() != Some(&v))
+}
+
+/// One of the service's own commands that opens its database, asks it something and ends.
+pub(super) fn database_command(app: &AppHandle) -> Result<Child> {
+    let home = data(app);
+    fs::create_dir_all(&home)?;
+    let bundle = bundle(app).ok_or_else(silent)?;
+    let mut command = node(&bundle, &home);
+    command
+        .args(["auth", "session", "list"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    Ok(command.spawn()?)
+}
+
+pub(super) fn prepared(app: &AppHandle) {
+    let version = version(app);
+    let mut inner = recall(app);
+    if inner.saved.prepared != version {
+        inner.saved.prepared = version;
+        save(app, &inner);
+    }
+}
+
 fn start(app: &AppHandle, bundle: &Path) -> Result<(Child, job::Tied, Live)> {
+    let state = server(app);
+    let _one = state.database.lock().unwrap_or_else(|e| e.into_inner());
     let home = data(app);
     fs::create_dir_all(&home)?;
     let live = {
@@ -271,21 +362,10 @@ fn start(app: &AppHandle, bundle: &Path) -> Result<(Child, job::Tied, Live)> {
             token: secret(),
         }
     };
-    let mut command = crate::agent::quiet(&bundle.join("node.exe"));
-    for (name, _) in std::env::vars_os() {
-        if foreign(&name.to_string_lossy()) {
-            command.env_remove(&name);
-        }
-    }
+    let mut command = node(bundle, &home);
     let log = fs::File::create(home.join("server.log"))?;
     command
-        .arg(bundle.join("dist/bin.mjs"))
         .args(["--bootstrap-fd", "0"])
-        .current_dir(&home)
-        .env("T3CODE_HOME", &home)
-        .env("T3CODE_TELEMETRY_ENABLED", "false")
-        .env("T3CODE_TELEMETRY_TIER", "off")
-        .env("DO_NOT_TRACK", "1")
         .env("NAGI_BUILD_SECRET", &live.secret)
         .envs(app.state::<Findings>().env())
         .stdin(Stdio::piped())
@@ -374,8 +454,10 @@ fn run(app: &AppHandle, bundle: &Path) -> bool {
     if let Some(first) = first {
         state.lock().live = Some(live.clone());
         let mut knows = first.digest.clone();
+        prepared(app);
         heard(app, first);
         view::server_started(app, &live);
+        super::older::bring(app);
         state.turn(
             app,
             Status {
@@ -433,6 +515,8 @@ struct ThreadThere {
     project_id: Option<String>,
     title: String,
     state: ThreadState,
+    #[serde(default)]
+    page: Option<String>,
     unread: bool,
     settled: bool,
     created_at: i64,
@@ -530,6 +614,7 @@ fn heard(app: &AppHandle, answer: Answer) {
                 id: t.id,
                 title: t.title,
                 state: t.state,
+                page: t.page,
                 unread: t.unread,
                 settled: t.settled,
                 created_at: t.created_at,
@@ -672,11 +757,15 @@ pub fn match_projects(app: &AppHandle) -> Result<()> {
         }
     }
     let mut inner = recall(app);
-    if inner.saved.pairs != pairs {
+    let pairs_changed = inner.saved.pairs != pairs;
+    if pairs_changed {
         inner.saved.pairs = pairs;
         save(app, &inner);
     }
     drop(inner);
+    if pairs_changed {
+        view::pairs_changed(app);
+    }
     if ours_changed {
         let _ = app.emit("t3:projects", ());
     }
@@ -693,6 +782,44 @@ pub fn projects_changed(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || match_projects(&app));
+}
+
+/// The ids in Build of those of these workspaces that are there.
+pub fn projects_of(app: &AppHandle, workspaces: &[String]) -> Vec<String> {
+    let inner = recall(app);
+    let pairs = inner.saved.pairs.iter();
+    pairs
+        .filter(|p| workspaces.contains(&p.workspace))
+        .map(|p| p.project.clone())
+        .collect()
+}
+
+pub(super) fn carried(app: &AppHandle) -> BTreeSet<String> {
+    recall(app).saved.carried.clone()
+}
+
+pub(super) fn remember_carried(app: &AppHandle, thread: String) {
+    let mut inner = recall(app);
+    inner.saved.carried.insert(thread);
+    save(app, &inner);
+}
+
+/// The other way round.
+pub fn workspace_of(app: &AppHandle, project: &str) -> Option<String> {
+    let inner = recall(app);
+    let pair = inner.saved.pairs.iter().find(|p| p.project == project);
+    pair.map(|p| p.workspace.clone())
+}
+
+/// Where Build makes the copies that conversations work in, which its settings can change.
+pub fn copies(app: &AppHandle) -> PathBuf {
+    let home = data(app);
+    let chosen = fs::read(home.join("userdata/settings.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|all| Some(all["worktreesDirectory"].as_str()?.trim().to_owned()))
+        .filter(|folder| Path::new(folder).is_absolute());
+    chosen.map_or_else(|| home.join("worktrees"), PathBuf::from)
 }
 
 /// The project's id in Build, where it is afterwards. The server has to run.

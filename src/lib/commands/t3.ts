@@ -27,6 +27,11 @@ export interface T3Thread {
   workspaceId: string | null;
   title: string;
   state: T3ThreadState;
+  /**
+   * The page its last turn wrote, or the project's `index.html`, for `openPageOf`. Null when there
+   * is none, and while it only works through a server of the project's own.
+   */
+  page: string | null;
   /** Something came that the person has not looked at. */
   unread: boolean;
   settled: boolean;
@@ -76,6 +81,8 @@ export interface T3Look {
   tokens: Record<string, string>;
   /** The other modes its switch offers, and whether something there waits. */
   modes: { name: "browse" | "research"; waits: boolean }[];
+  /** Projects of Nagi's other modes and archived ones, by workspace. They are listed last. */
+  aside: string[];
 }
 
 export interface T3Commands {
@@ -96,6 +103,8 @@ export interface T3Commands {
   t3_threads: [undefined, T3Thread[]];
   /** Where the view goes: a conversation, a new one in a project, or where it was. */
   t3_go: [{ threadId?: string; workspaceId?: string; draft?: T3Draft }, null];
+  /** The address of a page that a conversation made. The core finds its folder itself. */
+  t3_page: [{ threadId: string; path: string }, { workspaceId: string; url: string }];
   t3_show: [{ bounds: Bounds; under: boolean }, boolean];
   t3_bounds: [{ bounds: Bounds }, null];
   t3_hide: [undefined, null];
@@ -117,6 +126,8 @@ export interface T3Events {
   "t3:mode": { mode: "browse" | "research" };
   /** A link out of Build, for a tab. */
   "t3:link": { url: string };
+  /** A page that a conversation made, for a tab. */
+  "t3:page": { threadId: string; path: string };
   /** A key of Nagi's that was pressed in the page. */
   "t3:shortcut": { combo: string };
 }
