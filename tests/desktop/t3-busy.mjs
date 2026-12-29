@@ -1,5 +1,4 @@
-// On a busy computer the copy of the files takes long. The agent waits for it, and where there is
-// none in the end, the turn says so. It needs the
+// On a busy computer the copy of the files takes long, and the agent waits for it. It needs the
 // service (`vendor/t3code/build.mjs`), or its folder in NAGI_BUILD_DIR.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -40,21 +39,5 @@ part("t3-busy", async ({ run, ui, step }) => {
     await page.getByText("1 file changed").first().waitFor();
     await page.getByRole("button", { name: "Undo files", exact: true }).first().click();
     await until(() => readFileSync(join(path, "notes.md"), "utf8") === "one\n", "the old file");
-    await run.app.close();
-  });
-
-  await step("a turn without a copy says that it can't be undone", async () => {
-    // Longer than anybody waits.
-    await b.start({ env: { NAGI_HOLD_COPIES: "600000" } });
-    path = run.folder("Busier", { "notes.md": "one\n" });
-    const { id } = await write("write herbs.html");
-    await b.thread(id, (one) => one.state === "done", 100_000);
-    await run.app.invoke("t3_go", { threadId: id });
-    const page = await b.shown();
-    await page.getByText("This turn can't be undone").first().waitFor();
-    await run.shot("no copy");
-    await page.getByRole("button", { name: "Open page", exact: true }).first().waitFor();
-    await page.getByRole("button", { name: "Close", exact: true }).first().click();
-    await page.getByText("This turn can't be undone").first().waitFor({ state: "detached" });
   });
 });

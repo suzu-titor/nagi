@@ -74,7 +74,8 @@ export function build(run) {
         "the page of Build",
         60_000,
       );
-      page.setDefaultTimeout(20_000);
+      // On a busy PC what the service does takes long, and that is no fault.
+      page.setDefaultTimeout(60_000);
       return page;
     },
     /** As `page`, once it is on screen. One that draws nothing says how it stands. */
