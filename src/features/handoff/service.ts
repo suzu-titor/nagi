@@ -122,8 +122,9 @@ export async function startInService(r: Starting, title: string): Promise<string
       ...{ workspaceId, title, message: messageOf(r.text, r.items) },
       attachments: [...filesOf(r.items), ...(await uploadsOf(r.items))],
       model: agentOf(r.who),
-      // Words from the web go along, so nothing runs before the person has seen it.
-      permissions: r.items.length > 0 ? "ask" : undefined,
+      // The files of its project it may change, since every change can be undone there. Words from
+      // the web may go along, so nothing runs before the person has seen it.
+      permissions: "edits",
       send: true,
     });
     setHandoffs((h) => h.id === id, "detail", "serviceId", threadId);

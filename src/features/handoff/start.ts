@@ -4,6 +4,7 @@ import { session, setWorkspaces, workspace, workspaces } from "../../lib/app-sta
 import type { Handoff } from "../../lib/commands/handoffs";
 import type { AgentRun, ContextAttachment, PageSource, ThreadDraft } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
+import { showToast } from "../../ui";
 import { toNote } from "../conversation/citations";
 import {
   builder,
@@ -317,8 +318,16 @@ export async function handOver(changed?: Chosen): Promise<boolean> {
   } catch (cause) {
     returnMessage(threadId, message);
     // The sheet is still open with what was changed in it, and says it there.
+    const why = saidOf(cause, "That could not be started. Try again.");
+    // They have gone on to something else since. The conversation on screen is not the one it was.
+    if (conversation.open?.thread.id !== threadId) {
+      showToast(`${why} Your message is back in the conversation you wrote it in.`, {
+        error: true,
+      });
+      return false;
+    }
     if (changed) throw cause;
-    setNotice(saidOf(cause, "That could not be started. Try again."));
+    setNotice(why);
     return false;
   }
 }

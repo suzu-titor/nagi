@@ -3,6 +3,7 @@
 //
 // Words in a message choose what it does, in this order:
 //   ask first    asks whether it may, before it writes
+//   ask to run   asks whether it may run a command, before it writes
 //   write <file> writes a line to the file, and reports the change. A file ending in .html becomes
 //                a small page that works, and gets one more herb each time
 //   env          says which of Nagi's and Build's names it can see in its environment
@@ -119,14 +120,22 @@ async function prompt(id, { sessionId, prompt: parts }) {
     const after = written(file, before);
     const toolCallId = `write-${Date.now()}`;
     const call = { toolCallId, title: `Write ${file}`, kind: "edit", locations: [{ path }] };
-    if (text.includes("ask first")) {
+    const runs = text.includes("ask to run");
+    if (runs || text.includes("ask first")) {
       const options = [
         { optionId: "yes", name: "Allow", kind: "allow_once" },
         { optionId: "no", name: "Reject", kind: "reject_once" },
       ];
       const { outcome } = await ask("session/request_permission", {
         ...{ sessionId, options },
-        toolCall: { ...call, status: "pending" },
+        toolCall: runs
+          ? {
+              toolCallId: `run-${Date.now()}`,
+              title: "npm install",
+              kind: "execute",
+              status: "pending",
+            }
+          : { ...call, status: "pending" },
       });
       note("answer", { outcome });
       if (outcome?.optionId !== "yes") {

@@ -263,7 +263,7 @@ part(
       );
       await ui.showConversation();
       await ui.newConversation();
-      await write("a wish", ui.box(), "build me a herb list, ask first, write herbs.md");
+      await write("a wish", ui.box(), "build me a herb list, ask to run something, write herbs.md");
       await press("See what goes along", named("See what goes along"), () =>
         shows(page().getByRole("dialog", { name: "Start a build" })),
       );

@@ -47,16 +47,28 @@ export function sheetAround(pane: Element): Sheet | null {
 
 /** What the core was last told of each page. It keeps that while the page is away. */
 const told = new Map<string, string>();
+/** What it is to be told, of pages that are being told something. One at a time and in order. */
+const next = new Map<string, Sheet | null>();
 
 /** Tells the core how a page's sheet is rounded, when that has changed. */
 export async function roundPage(id: string, sheet: Sheet | null): Promise<void> {
-  const said = JSON.stringify(sheet);
-  if ((told.get(id) ?? "null") === said) return;
+  const busy = next.has(id);
+  if (!busy && (told.get(id) ?? "null") === JSON.stringify(sheet)) return;
+  next.set(id, sheet);
+  if (busy) return;
   try {
-    await call("frame_corners", { id, sheet });
-    if (sheet === null) told.delete(id);
-    else told.set(id, said);
+    for (let said = ""; ; ) {
+      const now = next.get(id) ?? null;
+      const saying = JSON.stringify(now);
+      if (saying === said) break;
+      await call("frame_corners", { id, sheet: now });
+      if (now === null) told.delete(id);
+      else told.set(id, saying);
+      said = saying;
+    }
   } catch {
-    // Keep the previous record so the next layout tick retries.
+    // The record stays as it was, so the next layout tick tries again.
+  } finally {
+    next.delete(id);
   }
 }
