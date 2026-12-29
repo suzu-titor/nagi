@@ -42,7 +42,9 @@ async function began(id: string): Promise<void> {
     const page = audible.get(id);
     if (!page) return;
     const media = await ask(id);
-    if (media?.playing) return take(audible.get(id) ?? page, media);
+    const current = audible.get(id);
+    if (!current) return;
+    if (media?.playing) return take(current, media);
   }
 }
 
@@ -57,8 +59,12 @@ export async function refresh(): Promise<void> {
   // Something else was put there, or a button was pressed, while the page was asked.
   if (!after || after.page.id !== before.page.id || after.heardAt !== before.heardAt) return;
   if (media) return take(after.page, media);
+  replaceCard(before.page.id);
+}
+
+function replaceCard(previous: string): void {
   setNow(null);
-  const other = [...audible.keys()].findLast((id) => id !== before.page.id);
+  const other = [...audible.keys()].findLast((id) => id !== previous);
   if (other) void began(other);
 }
 
@@ -136,7 +142,7 @@ function heard(page: TabRuntime): void {
   else audible.delete(id);
   const card = now();
   if (card?.page.id === id) {
-    if (!page.live) return void setNow(null);
+    if (!page.live) return replaceCard(id);
     setNow({ ...card, page: about });
     if (was !== page.audible) void refresh();
   } else if (page.audible && !was) void began(id);
