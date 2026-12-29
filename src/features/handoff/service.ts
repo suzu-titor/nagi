@@ -11,7 +11,7 @@ import { showToast } from "../../ui";
 import { exactText } from "../conversation/exact";
 import { isUpload } from "../conversation/uploads";
 import { listThreads, newBuild, startThread } from "../t3";
-import type { Request } from "./build";
+import type { Request, Starting } from "./build";
 import { handoffs, save, setHandoffs, update } from "./state";
 
 /** Above the words of each file. An agent reads the file by itself, away from the message. */
@@ -89,11 +89,17 @@ export const wholeOf = (text: string, items: ContextAttachment[]): string =>
   ].join("\n\n");
 
 /** Starts it there, and keeps it among what was handed on. */
-export async function startInService(r: Request, title: string): Promise<string> {
+export async function startInService(r: Starting, title: string): Promise<string> {
   const id = crypto.randomUUID();
   // Keep the card local until there is a real conversation to restore.
   setHandoffs(handoffs.length, {
-    ...{ id, kind: "build", fromThreadId: r.from, workspaceId: r.workspaceId, threadId: null },
+    ...{
+      id,
+      kind: "build",
+      fromThreadId: r.from,
+      workspaceId: typeof r.workspaceId === "string" ? r.workspaceId : "",
+      threadId: null,
+    },
     ...{ researchId: null, text: r.text, state: "working", createdAt: Date.now() },
     detail: {
       ...{ title, step: "work", runId: null, who: r.who, searches: [], engine: null },
@@ -101,8 +107,10 @@ export async function startInService(r: Request, title: string): Promise<string>
     },
   });
   try {
+    const workspaceId = await r.workspaceId;
+    setHandoffs((h) => h.id === id, "workspaceId", workspaceId);
     const threadId = await startThread({
-      ...{ workspaceId: r.workspaceId, title, message: messageOf(r.text, r.items) },
+      ...{ workspaceId, title, message: messageOf(r.text, r.items) },
       attachments: [...filesOf(r.items), ...(await uploadsOf(r.items))],
       model: agentOf(r.who),
       // Words from the web go along, so nothing runs before the person has seen it.

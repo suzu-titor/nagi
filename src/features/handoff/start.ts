@@ -175,8 +175,8 @@ async function begin(
   const { kind, text, topic, items, next } = chosen;
   const builds = kind === "build" || next !== null ? whoBuilds() : null;
   if (kind === "build") {
-    const workspaceId = await placeFor(chosen);
     const { startBuild } = await import("./build");
+    const workspaceId = placeFor(chosen);
     const who = builds as Handoff["detail"]["who"];
     return startBuild({ from, workspaceId, text, topic, items, who, helpers });
   }

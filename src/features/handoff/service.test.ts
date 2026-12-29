@@ -74,6 +74,20 @@ describe("what goes along to the Build service", () => {
     expect(calls.some((c) => c.command === "handoff_save")).toBe(false);
   });
 
+  it("shows the request while its new project is being made", async () => {
+    let ready!: (id: string) => void;
+    const project = new Promise<string>((resolve) => {
+      ready = resolve;
+    });
+    const sent = startInService({ ...request, workspaceId: project, items: [] }, "Herbs");
+    expect(handoffs[0]?.text).toBe(request.text);
+    expect(calls).toHaveLength(0);
+    ready("garden");
+    await sent;
+    expect(calls.find((c) => c.command === "t3_start")?.args.workspaceId).toBe("garden");
+    expect(handoffs[0]?.workspaceId).toBe("garden");
+  });
+
   it("asks before it does things when words from elsewhere go along", async () => {
     await startInService({ ...request, items: [page, picture] }, "Herb checklist");
     const start = calls.find((c) => c.command === "t3_start")?.args;

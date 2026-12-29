@@ -37,13 +37,16 @@ export const promptFor = (text: string, more: boolean) =>
 The user wrote this while browsing in Nagi, and it started this build. What it refers to, such as a page or a conversation, is in the blocks below. Work out from them what to build, and build it in this project. If they leave open what is wanted, say what you need to know instead of guessing.`
     : text;
 
-export async function startBuild(r: Request): Promise<string> {
-  if (!isMain()) return askMain("startBuild", r);
-  const { workspaceId } = r;
+/** A new project may still be preparing its first commit. Only its id crosses windows. */
+export type Starting = Omit<Request, "workspaceId"> & { workspaceId: string | Promise<string> };
+
+export async function startBuild(r: Starting): Promise<string> {
+  if (!isMain()) return askMain("startBuild", { ...r, workspaceId: await r.workspaceId });
   const about = r.items[0]?.title.replace(/^Conversation: /, "");
   const named = firstLine(r.topic) || nameOfBuild(r.text) || about || firstLine(r.text);
   const title = named.charAt(0).toUpperCase() + named.slice(1);
   if (newBuild()) return startInService(r, title);
+  const workspaceId = await r.workspaceId;
   const next = nextTurn([], {
     ...{ ...emptyDraft(), mode: "build", withReading: true, attachments: r.items },
     text: promptFor(r.text, r.items.length > 0),
