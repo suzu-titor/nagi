@@ -175,7 +175,9 @@ export function ContextList(props: {
                   turn().carried.includes(item)
                     ? "sent before"
                     : turn().reports.includes(item)
-                      ? "helper's report"
+                      ? item.kind === "note"
+                        ? "research"
+                        : "helper's report"
                       : extent(item)
                 }
                 open={props.open === contextKey(item)}

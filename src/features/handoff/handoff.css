@@ -38,6 +38,12 @@
 .ho-card > .ho-do {
   margin-top: 12px;
 }
+.ho-answer {
+  margin-top: 12px;
+}
+.ho-answer > .ho-more {
+  margin-top: 8px;
+}
 .ho-searches,
 .ho-pages {
   margin: 12px 0 0;

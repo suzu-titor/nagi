@@ -38,7 +38,8 @@ import { aimOf } from "../research/aim";
 import { current } from "../research/state";
 import { takeIn } from "../spaces/state";
 import { setLooking } from "./looking";
-import { handoffOf } from "./state";
+import { from, handoffOf } from "./state";
+import { loadWritten, writtenFor } from "./written";
 
 /** Newest first counts: the end of a long conversation is what it is about by now. */
 const MOST_TALK = 40_000;
@@ -72,14 +73,14 @@ export const goesOnIn = () => {
   return session.layout === "research" && open && open.threadId === here ? open : undefined;
 };
 
-/** The conversation, and the pages it was given, each once and as it was read last. */
+/** The conversation, what was looked up from it, and the pages it was given, each once and as it was read last. */
 function cameBefore(
   threadId: string,
   title: string,
   said: AgentRun[],
   own: ContextAttachment[],
   left: Iterable<string>,
-): { note: ContextAttachment | null; pages: ContextAttachment[] } {
+): { talk: ContextAttachment[]; pages: ContextAttachment[] } {
   const known = new Set([...left, ...own.map(contextKey)]);
   const urls = new Set(own.filter(isSource).map((a) => a.source.url));
   const pages = said
@@ -87,7 +88,12 @@ function cameBefore(
     .filter(isSource)
     .reverse()
     .filter((a) => !known.has(contextKey(a)) && !urls.has(a.source.url) && urls.add(a.source.url));
-  return { note: talkNote(threadId, title, said), pages };
+  const note = talkNote(threadId, title, said);
+  const found = structuredClone(writtenFor(threadId).map((a) => unwrap(a)));
+  return {
+    talk: [...(note ? [note] : []), ...found.filter((a) => !known.has(contextKey(a)))],
+    pages,
+  };
 }
 
 /** Looks up on the web what a reply could only answer from what it had. */
@@ -100,13 +106,13 @@ export async function researchThis(run: AgentRun): Promise<void> {
   if (why) return void setNotice(why);
   const into = goesOnIn();
   const said = runs().map((r) => structuredClone(unwrap(r)));
-  const { note, pages } = cameBefore(open.id, open.title, said, [], []);
+  const { talk, pages } = cameBefore(open.id, open.title, said, [], []);
   const text = run.text.trim();
   try {
     const { startInquiry } = await import("./inquiry");
     await startInquiry({
       ...{ from: open.id, workspaceId: here.id, text, topic: aimOf(text) },
-      items: [...(note ? [note] : []), ...(into ? [] : pages)].slice(0, MAX_ATTACHMENTS),
+      items: [...talk, ...(into ? [] : pages)].slice(0, MAX_ATTACHMENTS),
       who: { provider: using.id, model: chosenModel(), effort: chosenEffort() },
       ...(into ? { into: { ...into } } : {}),
     });
@@ -191,22 +197,27 @@ async function begin(
 }
 
 /** What goes along with the message in the box: the conversation, and what is attached. */
-function along(threadId: string, title: string, draft: ThreadDraft, talk: AgentRun[], on: boolean) {
+function along(
+  threadId: string,
+  title: string,
+  draft: ThreadDraft,
+  said: AgentRun[] | null,
+  on: boolean,
+) {
+  if (!said) return draft.attachments.slice(0, MAX_ATTACHMENTS);
   const left = new Set(draft.left);
-  const included = talk.filter((r) => !left.has(r.id));
-  const { note, pages } = cameBefore(threadId, title, included, draft.attachments, left);
-  return [...(note ? [note] : []), ...draft.attachments, ...(on ? [] : pages)].slice(
-    0,
-    MAX_ATTACHMENTS,
-  );
+  const included = said.filter((r) => !left.has(r.id));
+  const { talk, pages } = cameBefore(threadId, title, included, draft.attachments, left);
+  return [...talk, ...draft.attachments, ...(on ? [] : pages)].slice(0, MAX_ATTACHMENTS);
 }
-const talkNow = () =>
+/** Null when the conversation stays out of it. */
+const talkNow = (): AgentRun[] | null =>
   usesTalk() || (handing()?.kind === "research" && goesOnIn())
     ? runs().map((r) => structuredClone(unwrap(r)))
-    : [];
+    : null;
 
 /** What Send would start now. */
-function chosenNow(threadId: string, sent: ThreadDraft, talk: AgentRun[]): Chosen | null {
+function chosenNow(threadId: string, sent: ThreadDraft, talk: AgentRun[] | null): Chosen | null {
   const wish = handing();
   if (!wish) return null;
   const title = conversation.open?.thread.title ?? "";
@@ -255,14 +266,10 @@ export async function buildFromTalk(talk: { id: string; workspaceId: string }): 
   const here = conversation.open?.thread.id === talk.id ? conversation.open : null;
   const { thread, runs: said } =
     here ?? (await call("thread_open", { workspaceId: talk.workspaceId, threadId: talk.id }));
-  const { note, pages } = cameBefore(
-    thread.id,
-    thread.title,
-    structuredClone(unwrap(said)),
-    [],
-    [],
-  );
-  buildFrom([...(note ? [note] : []), ...pages], thread.id);
+  const all = structuredClone(unwrap(said));
+  await Promise.all(from(thread.id).map((h) => loadWritten(h).catch(() => {})));
+  const { talk: along, pages } = cameBefore(thread.id, thread.title, all, [], []);
+  buildFrom([...along, ...pages], thread.id);
 }
 const whoAsks = (): Handoff["detail"]["who"] | null => {
   const using = chosenProvider();

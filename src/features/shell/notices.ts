@@ -2,12 +2,12 @@
  * Says so when a conversation that is not on screen finishes, fails or needs the person:
  * quietly in the toolbar, and through Windows as well while Nagi is behind other windows.
  */
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import { session, settings, workspace, workspaces } from "../../lib/app-state";
 import type { AgentEvent, Layout, ThreadSummary } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { elsewhere } from "../../lib/windows";
-import { showToast } from "../../ui";
+import { dismissKey, showToast } from "../../ui";
 import { conversationInSight, focusComposer, openThread } from "../conversation";
 import { shell } from "../conversation/page";
 import { handoffs } from "../handoff/state";
@@ -106,8 +106,21 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
     if (layout !== "research" || research.view !== "desk" || !research.id) return false;
     return lookupIn(id)?.researchId === research.id;
   };
+  /** The card in the conversation it was asked for in shows what it found. */
+  const cardInSight = (id: string) => {
+    const asked = lookupIn(id)?.fromThreadId;
+    return !!asked && conversationInSight(asked);
+  };
   const inSight = (id: string) =>
-    seenElsewhere(id) || (!settingsOpen() && (conversationInSight(id) || researchInSight(id)));
+    seenElsewhere(id) ||
+    (!settingsOpen() && (conversationInSight(id) || researchInSight(id) || cardInSight(id)));
+  // Someone who went there without the button has no use for it any more.
+  const [spoken, setSpoken] = createSignal<string[]>([]);
+  createEffect(() => {
+    if (!spoken().length || !spoken().every(inSight) || !nagiInFront()) return;
+    setSpoken([]);
+    if (still()) dismissKey("conversations");
+  });
 
   const open = ({ thread }: Notice) =>
     attempt("Couldn't open that conversation", async () => {
@@ -143,6 +156,7 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
       action: { label: "Open", run: openFirst },
       hold: () => !nagiInFront(),
     });
+    setSpoken([...said.keys()]);
   };
 
   const sayThroughWindows = async (news: readonly Notice[]) => {
