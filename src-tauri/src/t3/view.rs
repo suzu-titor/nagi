@@ -206,6 +206,7 @@ fn arrive(app: &AppHandle) {
 fn look(app: &AppHandle) -> Look {
     let mut look = lock(&app.state::<View>().inner).look.clone();
     look.aside = server::projects_of(app, &look.aside);
+    look.usual = look.usual.map(|name| super::agent_named(&name).to_owned());
     look
 }
 
@@ -415,6 +416,7 @@ mod tests {
             tokens: [("accent".into(), "\"; alert(1); //</script>".into())].into(),
             modes: Vec::new(),
             aside: Vec::new(),
+            usual: None,
         };
         let script = first_look(&look);
         assert!(script.contains(r#"\"; alert(1)"#), "{script}");

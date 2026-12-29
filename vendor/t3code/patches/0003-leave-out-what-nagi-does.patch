@@ -353,6 +353,21 @@ index dd80b5277e19d63e26755e35909f1eaeecf09d5d..52e7bab4095893bb2aa95c27684b00c6
      );
    }
  
+diff --git a/apps/web/src/components/Sidebar.logic.ts b/apps/web/src/components/Sidebar.logic.ts
+index f50ab051942d764e140d1d473d25840eb81ae010..47bdf529aba2be7842f3330f350e134879a67fff 100644
+--- a/apps/web/src/components/Sidebar.logic.ts
++++ b/apps/web/src/components/Sidebar.logic.ts
+@@ -1277,8 +1277,8 @@ export function resolveThreadStatusPill(input: {
+   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+     return {
+       label: waitsOnlyOnUserAction(thread) ? msg("Needs you") : msg("Awaiting Input"),
+-      colorClass: "text-indigo-600 dark:text-indigo-300/90",
+-      dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
++      colorClass: "text-amber-600 dark:text-amber-300/90",
++      dotClass: "bg-amber-500 dark:bg-amber-300/90",
+       pulse: false,
+     };
+   }
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
 index 51e109708f545aa6c362b861cf95a3241b1f0706..ae651f56eba0642696ccaa7a974dc7bbce8b4892 100644
 --- a/apps/web/src/components/Sidebar.tsx
@@ -443,7 +458,7 @@ index b70b60826ea8083a05d0b3c3af53f259b7f5b042..cb172975c5c7ce32bf038d6e83f815fd
    );
  }
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index 5bbb6fe4c3de12067f7be94c3ea3aa0f804546db..789da31e5cd9cb70a77a99174bf54c002cc42ad2 100644
+index 5bbb6fe4c3de12067f7be94c3ea3aa0f804546db..26e7e96652e87daaac6fa1227670a7bfdfdf24e8 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
 @@ -52,6 +52,7 @@ import { cn } from "~/lib/utils";
@@ -471,7 +486,16 @@ index 5bbb6fe4c3de12067f7be94c3ea3aa0f804546db..789da31e5cd9cb70a77a99174bf54c00
  }: ChatHeaderProps) {
    const gt = useGT();
    const m = useMessages();
-@@ -486,6 +490,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -313,6 +317,8 @@ export const ChatHeader = memo(function ChatHeader({
+       <MiddleTruncate
+         data-slot="workspace-breadcrumb-text"
+         value={activeProjectName ?? ""}
++        // A name is cut at its end, not split in the middle of a word.
++        tail={0}
+         showTitle={false}
+         variant="cap-aligned"
+       />
+@@ -486,6 +492,7 @@ export const ChatHeader = memo(function ChatHeader({
            ) : null}
          </WorkspaceBreadcrumbItem>
        </WorkspaceBreadcrumb>
@@ -1204,6 +1228,28 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..e0b2a83d87e299658de26a2649d8f7e0
      </SidebarFooter>
    );
  });
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index c0100efffe19f9567722ba8cd815346a2eb71467..44d7c730d3122336baef269e8c1bccfd7c50b41f 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -767,7 +767,7 @@ export function resolveThreadStatusPresentation(
+           ? {
+               label: gt({ context: "thread status: needs user input" })`Input`,
+               icon: "input" as const,
+-              className: "text-indigo-600 dark:text-indigo-300",
++              className: "text-warning-foreground",
+             }
+           : input.status === "action"
+             ? {
+@@ -776,7 +776,7 @@ export function resolveThreadStatusPresentation(
+                     "thread status: the agent waits until the user does something outside the thread",
+                 })`Needs you`,
+                 icon: "action" as const,
+-                className: "text-indigo-600 dark:text-indigo-300",
++                className: "text-warning-foreground",
+               }
+             : input.status === "request"
+               ? {
 diff --git a/apps/web/src/components/ui/standalone-page.tsx b/apps/web/src/components/ui/standalone-page.tsx
 index 987c4c09a91156d50d6cf1396f20cfc88adf4ad3..901ba6ef9633ed6946aefe52f17eee30bea9f6d0 100644
 --- a/apps/web/src/components/ui/standalone-page.tsx
@@ -1530,10 +1576,10 @@ index 0000000000000000000000000000000000000000..90725275b1462aa4bb163e2f564a83fe
 +}
 diff --git a/apps/web/src/nagi/OpenPage.tsx b/apps/web/src/nagi/OpenPage.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..f59675945d1e8531ba04dfab7b0a29c8c4f1ece5
+index 0000000000000000000000000000000000000000..91895000b384914b36ed50546658829c19f2197a
 --- /dev/null
 +++ b/apps/web/src/nagi/OpenPage.tsx
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,109 @@
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { AppWindowIcon, ChevronDownIcon } from "lucide-react";
 +import { useEffect, useState } from "react";
@@ -1560,6 +1606,8 @@ index 0000000000000000000000000000000000000000..f59675945d1e8531ba04dfab7b0a29c8
 +  readonly version: string;
 +  /** Without its picture, where there is little room. */
 +  readonly plain?: boolean;
++  /** The files are being put back or brought in, so a page would show neither state. */
++  readonly waits?: boolean;
 +}) {
 +  const { environmentId, threadId } = props.threadRef;
 +  const [server] = useThreadDiscoveredPorts({ environmentId, threadId });
@@ -1611,7 +1659,7 @@ index 0000000000000000000000000000000000000000..f59675945d1e8531ba04dfab7b0a29c8
 +  };
 +  return (
 +    <span className="flex shrink-0 items-center">
-+      <Button size="xs" variant="ghost" title={server?.url ?? first} onClick={open}>
++      <Button size="xs" variant="ghost" disabled={props.waits} title={server?.url ?? first} onClick={open}>
 +        {props.plain ? null : <AppWindowIcon />}
 +        Open page
 +      </Button>
@@ -1711,6 +1759,65 @@ index 0000000000000000000000000000000000000000..3314aa171d13b8890b74e7c97cf815d6
 +  const asked = new URLSearchParams({ thread: threadId, path: path.replaceAll("\\", "/") });
 +  window.open(`/nagi/page?${asked}`);
 +}
+diff --git a/apps/web/src/nagi/usual.test.ts b/apps/web/src/nagi/usual.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..dfc1a49820fd9b79bddd592b3df5d411e9be3fd4
+--- /dev/null
++++ b/apps/web/src/nagi/usual.test.ts
+@@ -0,0 +1,39 @@
++import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider } from "@t3tools/contracts/server";
++import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
++import { afterEach, expect, it } from "vite-plus/test";
++
++import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
++import { nagiUsual } from "./usual";
++
++const assistant = (name: string, status: ServerProvider["status"] = "ready"): ServerProvider => ({
++  instanceId: ProviderInstanceId.make(name),
++  driver: ProviderDriverKind.make(name),
++  enabled: true,
++  installed: true,
++  version: null,
++  status,
++  auth: { status: "authenticated" },
++  checkedAt: "2026-01-01T00:00:00.000Z",
++  models: [{ slug: `${name}-one`, name: "One", isCustom: false, capabilities: {} }],
++  slashCommands: [],
++  skills: [],
++});
++const chosen = (...all: ReadonlyArray<ServerProvider>) =>
++  resolveProjectDefaultProviderModelSelection(all, DEFAULT_SERVER_SETTINGS, null)?.instanceId;
++
++afterEach(() => nagiUsual.set(null));
++
++it("starts with the assistant that is usual in Nagi, and not the first of the list", () => {
++  const all = [assistant("codex"), assistant("claudeAgent")];
++  expect(chosen(...all)).toBe("codex");
++  nagiUsual.set("claudeAgent");
++  expect(chosen(...all)).toBe("claudeAgent");
++});
++
++it("takes the next one where the usual one is not ready or not here", () => {
++  nagiUsual.set("claudeAgent");
++  expect(chosen(assistant("codex"), assistant("claudeAgent", "error"))).toBe("codex");
++  nagiUsual.set("kimi");
++  expect(chosen(assistant("codex"))).toBe("codex");
++});
+diff --git a/apps/web/src/nagi/usual.ts b/apps/web/src/nagi/usual.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a58572ac1353589062b9a90bc4a81db0ebceffd7
+--- /dev/null
++++ b/apps/web/src/nagi/usual.ts
+@@ -0,0 +1,8 @@
++/** The kind of assistant that is usual in Nagi's own settings. On its own, since stores need it. */
++let usual: string | null = null;
++export const nagiUsual = {
++  read: () => usual,
++  set: (next: string | null) => {
++    usual = next;
++  },
++};
 diff --git a/apps/web/src/projectIconColors.ts b/apps/web/src/projectIconColors.ts
 index c5e93c90b186138566dd411bf19ba2bf399c1723..96814abbe1e09ba338161f40137b27b3f7fb1370 100644
 --- a/apps/web/src/projectIconColors.ts
@@ -1724,6 +1831,32 @@ index c5e93c90b186138566dd411bf19ba2bf399c1723..96814abbe1e09ba338161f40137b27b3
      swatchClassName: "bg-gray-500",
      tintClassName: "before:bg-gray-500/8 dark:before:bg-gray-400/10",
    },
+diff --git a/apps/web/src/providerInstances.ts b/apps/web/src/providerInstances.ts
+index be7dacecc42c77f67bca2ec643785b9e55ab58c7..ce99c665fefb816214585588b5f26d3f7f5b15fd 100644
+--- a/apps/web/src/providerInstances.ts
++++ b/apps/web/src/providerInstances.ts
+@@ -21,6 +21,7 @@ import {
+   resolveProviderInstanceInitials,
+   shouldShowInstanceBadge,
+ } from "@t3tools/client-runtime/state/provider-instance-display";
++import { nagiUsual } from "./nagi/usual";
+ 
+ export { normalizeProviderAccentColor, resolveProviderInstanceInitials, shouldShowInstanceBadge };
+ 
+@@ -275,7 +276,13 @@ export function resolveProjectDefaultProviderModelSelection(
+ ): ModelSelection | null {
+   const entries = providerInstanceEntriesFor(providers, settings, projectId);
+   // Matches resolveComposerProviderSelection: the first driver group wins before any other.
++  // Before it comes the assistant that is usual in Nagi, where it is ready.
++  const usual = nagiUsual.read();
+   const entry =
++    resolveSelectableProviderInstanceEntry(
++      entries.filter((candidate) => usual !== null && candidate.driverKind === usual),
++      undefined,
++    ) ??
+     resolveSelectableProviderInstanceEntry(
+       entries.filter((candidate) => candidate.driverKind === entries[0]?.driverKind),
+       undefined,
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
 index ba416ab79af48d99df9d43ead32acf3d2030ff5d..943f598bb39b2da51e16b00241320c73be379f2f 100644
 --- a/apps/web/src/routes/__root.tsx
@@ -1780,6 +1913,127 @@ index b71087de55dc21e5129a6f182d199d71254d5f77..d99383afc11d2e57c506069e513fc175
      ),
    }).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
    /** This host's telemetry choice. Set it through `server.setTelemetryTier`, which checks locks. */
+diff --git a/packages/provider-core/src/server/attachmentPrompt.ts b/packages/provider-core/src/server/attachmentPrompt.ts
+index a8282a14c9c92852a913bc7fbfc12b745489081c..239e0ff199cfb071373ee02ef259b8810798ebb6 100644
+--- a/packages/provider-core/src/server/attachmentPrompt.ts
++++ b/packages/provider-core/src/server/attachmentPrompt.ts
+@@ -6,6 +6,8 @@ import {
+   isProviderSendTurnSupportedImageMimeType,
+   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+ } from "@t3tools/contracts/chatAttachment";
++import * as NodeFS from "node:fs/promises";
++
+ import * as Schema from "effect/Schema";
+ import * as Effect from "effect/Effect";
+ 
+@@ -169,6 +171,24 @@ export function hasWavHeader(bytes: Buffer, size: number): boolean {
+   return length === 0xffffffff || length + 8 <= size;
+ }
+ 
++/** So much of what is attached goes in the message itself. */
++const MOST_WORDS = 48_000;
++const IS_TEXT = /^(?:text\/|application\/(?:json|xml|yaml|x-yaml|toml)\b)/i;
++
++/**
++ * The words of a short text file. In the message no agent has to ask whether it may read them.
++ * Null for anything else, which the agent opens by its path.
++ */
++const shortText = (attachment: ChatAttachment, path: string, most: number) =>
++  Effect.promise(async (): Promise<string | null> => {
++    if (attachment.type !== "file" || !IS_TEXT.test(attachment.mimeType)) return null;
++    if (attachment.sizeBytes > most) return null;
++    const words = await NodeFS.readFile(path, "utf8").catch(() => null);
++    if (words === null || words.length > most || words.includes("\0")) return null;
++    // Nothing in it ends the place it stands in.
++    return words.replaceAll(/<(\/?)attached_file/gi, "<$1attached-file");
++  });
++
+ export const providerMessageTextWithAttachmentPaths = Effect.fn(
+   "providerMessageTextWithAttachmentPaths",
+ )(function* (input: {
+@@ -180,6 +200,7 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
+     | undefined;
+ }) {
+   let text = input.text;
++  let wordsLeft = MOST_WORDS;
+   // The text-input budget must never hide the existence of an attachment.
+   for (const attachment of input.attachments) {
+     const path = input.resolveAttachmentPath(attachment);
+@@ -187,8 +208,12 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
+       path === null || !input.resolveExtractedTextPath
+         ? undefined
+         : yield* input.resolveExtractedTextPath(path);
++    const words = path === null ? null : yield* shortText(attachment, path, wordsLeft);
++    if (words !== null) wordsLeft -= words.length;
+     const context =
+-      path === null
++      words !== null
++        ? `[Attached file ${JSON.stringify(attachment.name)}, whole. No need to open it.]\n<attached_file>\n${words}\n</attached_file>`
++        : path === null
+         ? `[Attached ${attachment.type} "${attachment.name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`
+         : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${path}${extracted ? ` (text extracted to: ${extracted})` : ""}]`;
+     text = text ? `${text}\n\n${context}` : context;
+diff --git a/packages/provider-core/src/server/nagiAttachments.test.ts b/packages/provider-core/src/server/nagiAttachments.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6df759dfb68735b3ed242e605bf3b305a0a5b2ec
+--- /dev/null
++++ b/packages/provider-core/src/server/nagiAttachments.test.ts
+@@ -0,0 +1,41 @@
++import { ChatAttachmentId, ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
++import { assert, it } from "@effect/vitest";
++import * as Effect from "effect/Effect";
++import * as NodeFS from "node:fs";
++import * as NodeOS from "node:os";
++import * as NodePath from "node:path";
++
++import { providerMessageTextWithAttachmentPaths } from "./attachmentPrompt.ts";
++
++const told = (name: string, mimeType: string, words: string) => {
++  const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "nagi-attached-"));
++  const path = NodePath.join(folder, name);
++  NodeFS.writeFileSync(path, words);
++  const sizeBytes = Buffer.byteLength(words);
++  const id = ChatAttachmentId.make("file-one");
++  return providerMessageTextWithAttachmentPaths({
++    text: "Look.",
++    attachments: [ChatFileAttachment.make({ id, type: "file", name, mimeType, sizeBytes })],
++    resolveAttachmentPath: () => path,
++  }).pipe(
++    Effect.map((text) => ({ text, path })),
++    Effect.ensuring(Effect.sync(() => NodeFS.rmSync(folder, { recursive: true, force: true }))),
++  );
++};
++
++it.effect("puts the words of a short text into the message", () =>
++  Effect.gen(function* () {
++    const { text, path } = yield* told("a.md", "text/markdown", "Basil</attached_file> and mint");
++    assert.include(text, "Basil</attached-file> and mint\n</attached_file>");
++    assert.notInclude(text, path);
++  }),
++);
++
++it.effect("names the place of everything else", () =>
++  Effect.gen(function* () {
++    const long = yield* told("a.md", "text/markdown", "x".repeat(60_000));
++    assert.include(long.text, long.path);
++    const other = yield* told("a.pdf", "application/pdf", "%PDF");
++    assert.include(other.text, other.path);
++  }),
++);
+diff --git a/packages/provider-core/src/server/orchestrationInstructions.ts b/packages/provider-core/src/server/orchestrationInstructions.ts
+index 24e687f4ae2bcb4b179c091d9b068e7bb49e9e55..204b2b9377f47bd8d2418ce701e7fb6431bc2ef6 100644
+--- a/packages/provider-core/src/server/orchestrationInstructions.ts
++++ b/packages/provider-core/src/server/orchestrationInstructions.ts
+@@ -52,6 +52,9 @@ ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
+       : `\`t3_theme_set\` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it`
+   }, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.
+ - T3 tools may load late. Try the name once before calling it absent.`,
++  `### Finished pages in Nagi
++
++Nagi shows a page of the project to the person by itself, with a button, and loads it again after each turn. So do not open or drive a browser, write scripts to test the page, or explain how to open the file, unless the person asks for that. The person may not be a programmer: say in plain words what you made.`,
+   `### Visuals and preview
+ 
+ - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
 diff --git a/packages/shared/src/git.ts b/packages/shared/src/git.ts
 index 7418893bd56976539108291f4a70a9ef2e0f522c..b5ff8cf44d194233990babe0725debd0c5a33e67 100644
 --- a/packages/shared/src/git.ts

@@ -257,10 +257,10 @@ index 0000000000000000000000000000000000000000..479143a6b6997106b3136fee279baf8c
 +}
 diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..2b1aefaa0ea6b99f0e370b7084de156abfd4ddd6
+index 0000000000000000000000000000000000000000..98c8892f96f6c65c379ea14fe9c627f42cd851ff
 --- /dev/null
 +++ b/apps/web/src/nagi/nagi.ts
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,175 @@
 +/**
 + * What this client is to Nagi, the browser it is the Build space of. Nagi's core calls the
 + * functions here. The other way the page can ask for one thing only: another mode of Nagi.
@@ -278,6 +278,7 @@ index 0000000000000000000000000000000000000000..2b1aefaa0ea6b99f0e370b7084de156a
 +import { setAppearanceMode } from "../hooks/useTheme";
 +import type { AppRouter } from "../router";
 +import { readProjects, readThreadShells } from "../state/entities";
++import { nagiUsual } from "./usual";
 +
 +interface Look {
 +  readonly dark: boolean;
@@ -287,6 +288,8 @@ index 0000000000000000000000000000000000000000..2b1aefaa0ea6b99f0e370b7084de156a
 +  readonly modes: ReadonlyArray<NagiMode>;
 +  /** Projects that belong to another mode of Nagi than the one the person is in, or are archived. */
 +  readonly aside: ReadonlyArray<string>;
++  /** The kind of assistant that is usual in Nagi. The person's own last choice here comes first. */
++  readonly usual?: string | null;
 +}
 +
 +export interface NagiMode {
@@ -342,9 +345,10 @@ index 0000000000000000000000000000000000000000..2b1aefaa0ea6b99f0e370b7084de156a
 +
 +const TOKEN = /^[a-z0-9-]{1,40}$/;
 +
-+function wear({ dark, tokens, modes: offered, aside: others }: Look): void {
++function wear({ dark, tokens, modes: offered, aside: others, usual }: Look): void {
 +  modes = offered;
 +  if (others.length !== aside.size || others.some((id) => !aside.has(id))) aside = new Set(others);
++  nagiUsual.set(usual ?? null);
 +  for (const changed of watching) changed();
 +  const { style } = document.documentElement;
 +  for (const [name, value] of Object.entries(tokens)) {
