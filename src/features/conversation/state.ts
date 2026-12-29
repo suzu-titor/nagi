@@ -31,7 +31,7 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { say } from "../../lib/windows";
-import { loadProviders, providers, setProviders } from "../providers/state";
+import { loadProviders, providers, providersError, setProviders } from "../providers/state";
 import { withAttachment } from "./attachments";
 import { applyBuild, endBuild } from "./build-events";
 import { withoutCover } from "./cover-line";
@@ -91,7 +91,7 @@ export const [conversation, setConversation] = createStore<{
   aside: AgentRun[];
 }>({ mode: session.layout, open: null, loose: eachMode(emptyDraft), list: [], aside: [] });
 
-export { loadProviders, providers, setProviders };
+export { loadProviders, providers, providersError, setProviders };
 export const [sending, setSending] = createSignal(false);
 
 export interface NoticeAction {

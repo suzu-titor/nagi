@@ -12,6 +12,17 @@ export const [providers, setProviders] = createSignal<AgentProvider[] | null>(nu
 export const [providersLoading, setProvidersLoading] = createSignal(false);
 export const [providersError, setProvidersError] = createSignal<string | null>(null);
 
+const LOOK_WITHIN = 20_000;
+/** A look that never ends would keep every message waiting. */
+function inTime<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, fail) => {
+    const why = "Finding your assistants took too long. Try again.";
+    timer = setTimeout(() => fail(new AppError("timeout", why)), LOOK_WITHIN);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 let inflight: Promise<AgentProvider[]> | null = null;
 
 /** Probes installed assistants through their own official CLI status commands. */
@@ -19,7 +30,7 @@ export async function loadProviders(): Promise<AgentProvider[]> {
   if (inflight) return inflight;
   setProvidersLoading(true);
   setProvidersError(null);
-  const work = call("agent_providers")
+  const work = inTime(call("agent_providers"))
     .then((list) => {
       setProviders(list);
       return list;

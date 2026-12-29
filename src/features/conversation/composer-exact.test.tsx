@@ -6,6 +6,7 @@ import { draft, page, run } from "./fixtures";
 
 const core = vi.hoisted(() => ({
   calls: [] as [string, Record<string, unknown>][],
+  discovery: undefined as Promise<AgentProvider[]> | undefined,
   threads: new Map<string, unknown>(),
 }));
 vi.mock("../../lib/ipc", async (original) => ({
@@ -13,6 +14,7 @@ vi.mock("../../lib/ipc", async (original) => ({
   on: async () => () => {},
   call: async (name: string, args: Record<string, unknown>) => {
     core.calls.push([name, structuredClone(args)]);
+    if (name === "agent_providers") return core.discovery;
     if (name === "thread_open") return structuredClone(core.threads.get(args.threadId as string));
     if (name === "thread_list") return [];
     if (name === "run_rules") return "Nagi's rules.";
@@ -60,6 +62,24 @@ beforeEach(async () => {
   core.calls.length = 0;
 });
 afterEach(cleanup);
+
+it("shares discovery and keeps a cancelled question in its draft", async () => {
+  await open({ draft: draft({ mode: "ask", text: "How deep?" }) });
+  state.setProviders(null);
+  let finish!: (found: AgentProvider[]) => void;
+  core.discovery = new Promise((done) => {
+    finish = done;
+  });
+  const atStart = state.loadProviders();
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Don’t send" }));
+  finish([provider("claude")]);
+  await atStart;
+  expect(sent("agent_providers")).toHaveLength(1);
+  expect(sent("agent_start")).toHaveLength(0);
+  expect(state.draft().text).toBe("How deep?");
+});
 
 describe("what will be sent", () => {
   it("shows the same text Send would use, including a page that goes along", async () => {

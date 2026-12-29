@@ -42,12 +42,13 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe("a message that only needs a look", () => {
-  it("puts the keyboard on Send as soon as it can be pressed", async () => {
+  it("lets Send take focus while assistants are still being found", async () => {
     state.setProviders(null);
     show();
     ready();
     state.focusSend();
-    await waitFor(() => expect(document.activeElement).toBe(box()));
+    await waitFor(() => expect(document.activeElement).toBe(send()));
+    expect(send().disabled).toBe(false);
     state.setProviders([claude]);
     await waitFor(() => expect(document.activeElement).toBe(send()));
   });

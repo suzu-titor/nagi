@@ -127,6 +127,28 @@ describe("work in another mode", () => {
     expect(workspace()?.id).toBe(desk.id);
   });
 
+  it("counts what Build's own service does, and leads there", async () => {
+    const one = { workspaceId: harbour.id, settled: false, createdAt: 1, updatedAt: 2 };
+    core.answers.t3_here = true;
+    core.answers.t3_threads = [
+      { ...one, id: "a", title: "Add the sill times", state: "working", unread: false },
+      { ...one, id: "b", title: "Move the chart", state: "question", unread: false },
+      { ...one, id: "c", title: "Fix the axis", state: "failed", unread: true },
+      { ...one, id: "d", title: "Read long ago", state: "done", unread: false },
+    ];
+    await open(desk);
+    await screen.findByRole("button", { name: "Work, 1 needs you" });
+    fireEvent.click(await screen.findByRole("button", { name: "In the background: 1 needs you" }));
+    expect(list().getByText("Harbour tides: Has a question")).toBeTruthy();
+    expect(list().getByText("Harbour tides: Working")).toBeTruthy();
+    expect(list().getByText("Harbour tides: Failed")).toBeTruthy();
+    expect(list().queryByText("Read long ago")).toBeNull();
+    fireEvent.click(list().getByRole("button", { name: /Move the chart/ }));
+    await waitFor(() => expect(workspace()?.id).toBe(harbour.id));
+    await waitFor(() => expect(session.layout).toBe("build"));
+    await waitFor(() => expect(core.named("t3_go")).toContainEqual({ threadId: "b" }));
+  });
+
   it("says in the corner, and not over the page, that something ended", async () => {
     const id = atWork("Why tides differ", "research");
     await open(browsing);
