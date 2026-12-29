@@ -253,7 +253,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     <div
       ref={root}
       class="sh"
-      data-layout={session.layout}
+      data-layout={shell.building() && newBuild() ? "build-page" : session.layout}
       data-narrow={narrow() ? "" : undefined}
       data-sidebar={sidebarSide(arrangement())}
       data-compact-tabs={arrangement().compactTabs ? "" : undefined}

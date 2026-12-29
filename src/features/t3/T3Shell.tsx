@@ -118,6 +118,12 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
     <div class="bw t3">
       <Show when={props.shown}>
         <header class="bw-head" data-region="toolbar">
+          <IconButton
+            icon="rail"
+            label="Show or hide sidebar"
+            hidden={!viewReady()}
+            onClick={() => void call("t3_sidebar").catch(() => {})}
+          />
           <BackgroundButton actions={props.shell.actions} />
           <h1 class="t3-name">Build</h1>
           <div class="bw-end">

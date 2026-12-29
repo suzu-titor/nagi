@@ -36,6 +36,7 @@ export function useBuild(options: { openTab: (url: string) => unknown }): void {
   );
   const stops = [
     attachT3(),
+    listen("t3:mode", ({ mode }) => void goToLayout(mode)),
     listen("t3:link", ({ url }) => void options.openTab(url)),
     listen("t3:shortcut", ({ combo }) => void runCombo(combo)),
     listen("t3:projects", () => {

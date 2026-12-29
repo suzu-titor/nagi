@@ -1,3 +1,130 @@
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d5709540f 100644
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -23,7 +23,6 @@ import {
+   isRichTextBoldShortcut,
+   isSidebarToggleShortcut,
+   resolveShortcutCommand,
+-  shortcutLabelForCommand,
+ } from "../keybindings";
+ import { isEditableFocused } from "../lib/editableFocus";
+ import { isPreviewFocused } from "../lib/previewFocus";
+@@ -34,7 +33,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
+ import { cn, isMacPlatform } from "../lib/utils";
+ import { readPagePanelRef } from "../state/pagePanel";
+ import { primaryServerKeybindingsAtom } from "../state/server";
+-import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
++import { useClientSettings } from "../hooks/useSettings";
+ import {
+   PanelAnimationSuppressionProvider,
+   usePanelAnimationSettings,
+@@ -47,7 +46,6 @@ import ThreadSidebar from "./Sidebar";
+ import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+ import { isAppModalPage } from "./sidebar/mainAppLocation";
+ import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+-import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+ import {
+   clampThreadSidebarWidth,
+   resolveInitialThreadSidebarWidth,
+@@ -60,15 +58,13 @@ import {
+   Sidebar,
+   SidebarProvider,
+   SidebarRail,
+-  SidebarTrigger,
+   useMobileSidebarSheetMounted,
+   useSidebar,
+-  useSidebarVisibility,
+ } from "./ui/sidebar";
++import { NAGI_SIDEBAR } from "../nagi/nagi";
+ import { appAtomRegistry } from "../rpc/atomRegistry";
+ import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
+ import { resolveThreadRouteRef } from "../threadRoutes";
+-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+ 
+ const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+ 
+@@ -323,7 +319,6 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+ }
+ 
+ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+-  const gt = useGT();
+   const router = useRouter();
+   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
+   // Wrapped fills the window under the dialogs, where this control would sit on top of it.
+@@ -331,12 +326,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+   const { toggleSidebar } = useSidebar();
+   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
+-  const isSidebarVisible = useSidebarVisibility();
+-  const environmentIdentificationMode = useEnvironmentIdentificationMode();
+-  const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
+-  const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
+-    context: { usagePageOpen },
+-  });
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
+   useEffect(() => {
+@@ -380,8 +369,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+     const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
+       if (action === "sidebar.toggle") toggleSidebar();
+     });
++    // The button for it is in Nagi's own bar, above this page.
++    window.addEventListener(NAGI_SIDEBAR, toggleSidebar);
+     return () => {
+       window.removeEventListener("keydown", onKeyDown, true);
++      window.removeEventListener(NAGI_SIDEBAR, toggleSidebar);
+       unsubscribe?.();
+     };
+   }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
+@@ -402,26 +394,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+       )}
+       data-sidebar-control=""
+     >
+-      {showSidebar ? (
+-        <SharedTooltipTrigger
+-          render={
+-            <SidebarTrigger
+-              variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
+-              className={cn(
+-                "pointer-events-auto",
+-                isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
+-              )}
+-              aria-label={gt`Toggle main sidebar`}
+-            />
+-          }
+-          label={
+-            shortcutLabel
+-              ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
+-              : gt`Toggle main sidebar`
+-          }
+-          side="bottom"
+-        />
+-      ) : null}
+     </div>
+   );
+ }
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 51e109708f545aa6c362b861cf95a3241b1f0706..48fbaa26f052768f96e17a8069d0ac90f1dac1b6 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -272,7 +272,7 @@ import {
+   SidebarThreadGroup,
+   useSidebarOutlines,
+ } from "./sidebar/SidebarThreadGroup";
+-import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
++import { SidebarChromeFooter } from "./sidebar/SidebarChrome";
+ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+ import { onNavigationBlocked } from "../lib/navigationBlockers";
+ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+@@ -3783,7 +3783,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+   return (
+     <SidebarFolderDrop>
+-      <SidebarChromeHeader isElectron={isElectron} />
+       <SidebarContent
+         ref={sidebarContentRef}
+         className={cn(
 diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
 index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..88c163047f4e825b413c2a1cd0585502e1797de8 100644
 --- a/apps/web/src/components/settings/SettingsPanels.tsx
@@ -162,7 +289,7 @@ index a00f440cc9a659b4c2a72018a9041e0d98541dce..51ee077987fb574b79b131bcff256e04
        (!item.environmentOnly || availability.hasEnvironment) &&
        (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..c065ba687410abeb35ffbbf6e973f1b519560a58 100644
+index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..e0b2a83d87e299658de26a2649d8f7e01f272936 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -3,7 +3,6 @@ import {
@@ -173,18 +300,19 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..c065ba687410abeb35ffbbf6e973f1b5
  } from "lucide-react";
  import type { ReactNode } from "react";
  import { T, useGT } from "gt-react";
-@@ -22,10 +21,8 @@ import {
+@@ -22,10 +21,9 @@ import {
  } from "../../navigationHistory";
  import { hasMcpFailuresAtom } from "../../state/presentation";
  import { primaryServerKeybindingsAtom } from "../../state/server";
 -import { useWrappedUnopened } from "../../state/wrappedNotice";
++import { NagiModes } from "../../nagi/NagiModes";
  import { cn } from "../../lib/utils";
  import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 -import { T3Wordmark } from "../T3Wordmark";
  import {
    resolveEnvironmentIdentificationPillLabel,
    resolveSidebarStageBackdropVariant,
-@@ -49,7 +46,6 @@ import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+@@ -49,7 +47,6 @@ import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
  import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
  import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
  import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -192,7 +320,7 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..c065ba687410abeb35ffbbf6e973f1b5
  import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
  import { observeResize } from "~/lib/observeResize";
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-@@ -184,7 +180,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+@@ -184,7 +181,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
    const router = useRouter();
    return (
      <Link
@@ -201,7 +329,7 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..c065ba687410abeb35ffbbf6e973f1b5
        className={cn(
          "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
          onBackdrop ? "text-white" : "text-foreground",
-@@ -205,15 +201,14 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+@@ -205,15 +202,14 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
  function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
    return (
      <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
@@ -219,7 +347,7 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..c065ba687410abeb35ffbbf6e973f1b5
        </span>
      </span>
    );
-@@ -252,7 +247,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+@@ -252,7 +248,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
      select: (location) => isSidebarUtilityPage(location.pathname),
    });
    const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
@@ -227,7 +355,7 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..c065ba687410abeb35ffbbf6e973f1b5
    const pullRequestsSupported = usePullRequestsSupported();
    const issuesSupported = useIssuesSupported();
    const [hiddenEntries] = useHiddenNavigationEntries();
-@@ -284,11 +278,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+@@ -284,11 +279,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
      void navigate({ to: "/usage" });
    };
  
@@ -239,7 +367,7 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..c065ba687410abeb35ffbbf6e973f1b5
    const handleBackClick = () => {
      closeMobileSidebar();
      void navigateToMainApp();
-@@ -344,26 +333,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+@@ -344,26 +334,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
                onClick={handleUsageClick}
              />
            ) : null}
@@ -266,7 +394,7 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..c065ba687410abeb35ffbbf6e973f1b5
      </SidebarMenu>
    );
  });
-@@ -378,7 +351,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
+@@ -378,11 +352,11 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
        {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
        <div className="-mb-1 flex flex-col gap-2 empty:hidden">
          <SidebarProviderUpdatePill />
@@ -274,6 +402,11 @@ index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..c065ba687410abeb35ffbbf6e973f1b5
        </div>
        <div className={cn(isElectron && "drag-region")}>
          <SidebarUtilityMenu />
+       </div>
++      <NagiModes />
+     </SidebarFooter>
+   );
+ });
 diff --git a/apps/web/src/nagi/AboutBuild.tsx b/apps/web/src/nagi/AboutBuild.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..587c706167a0f05815033109a05c645198e4d44e
@@ -304,6 +437,43 @@ index 0000000000000000000000000000000000000000..587c706167a0f05815033109a05c6451
 +        />
 +      </SettingsSection>
 +    </SettingsPageContainer>
++  );
++}
+diff --git a/apps/web/src/nagi/NagiModes.tsx b/apps/web/src/nagi/NagiModes.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2dbf2098e139e6d236fe195c24fa5709eb48fcc
+--- /dev/null
++++ b/apps/web/src/nagi/NagiModes.tsx
+@@ -0,0 +1,31 @@
++import { useSyncExternalStore } from "react";
++
++import { nagiModes, toNagiMode } from "./nagi";
++
++const NAMES = { browse: "Browse", research: "Research" } as const;
++
++/** Nagi's switch between its modes, in the corner where it is in all of them. */
++export function NagiModes() {
++  const modes = useSyncExternalStore(nagiModes.watch, nagiModes.read);
++  if (modes.length === 0) return null;
++  return (
++    <div className="nagi-modes" role="radiogroup" aria-label="Layout">
++      {modes.map(({ name, waits }) => (
++        <button
++          key={name}
++          type="button"
++          role="radio"
++          aria-checked={false}
++          aria-label={waits ? `${NAMES[name]}, needs you` : NAMES[name]}
++          onClick={() => toNagiMode(name)}
++        >
++          {NAMES[name]}
++          {waits ? <span aria-hidden="true" /> : null}
++        </button>
++      ))}
++      <button type="button" role="radio" aria-checked={true}>
++        Build
++      </button>
++    </div>
 +  );
 +}
 diff --git a/apps/web/src/nagi/elsewhere.ts b/apps/web/src/nagi/elsewhere.ts

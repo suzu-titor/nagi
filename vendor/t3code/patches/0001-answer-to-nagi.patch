@@ -209,10 +209,10 @@ index 0000000000000000000000000000000000000000..7cce0393c83fa8d53d6f99e3c5539470
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..feea715ebfaff89b4e61a900f54969a55a18170e
+index 0000000000000000000000000000000000000000..8c3831d31a195b532a8f4abdb08d864ecf2b421e
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,458 @@
+@@ -0,0 +1,472 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -430,37 +430,51 @@ index 0000000000000000000000000000000000000000..feea715ebfaff89b4e61a900f54969a5
 +  title: Schema.NullOr(Schema.String),
 +  message: Schema.String,
 +  attachments: Schema.Array(Attachment),
-+  model: Schema.NullOr(Schema.Struct({ provider: Schema.String, model: Schema.String })),
++  model: Schema.NullOr(
++    Schema.Struct({ provider: Schema.String, model: Schema.NullOr(Schema.String) }),
++  ),
 +  permissions: Schema.NullOr(Schema.Literals(["ask", "edits", "full"])),
 +  place: Schema.NullOr(Schema.Literals(["project", "worktree"])),
 +});
 +
-+/** No model named, by the caller or the project: the first agent that is ready, as it comes. */
++/**
++ * The agent the caller asks for, with its default model if none is named. When it is not there or
++ * not signed in, or none was asked for: the project's own, then the first one that is ready.
++ */
 +const chooseModel = Effect.fn("nagi.chooseModel")(function* (
-+  asked: { readonly provider: string; readonly model: string } | null,
++  asked: { readonly provider: string; readonly model: string | null } | null,
 +  projectId: ProjectId,
 +) {
++  const registry = yield* ProviderRegistry.ProviderRegistry;
++  const usable = (yield* registry.getProviders)
++    .filter(
++      (provider) =>
++        provider.enabled &&
++        provider.installed &&
++        provider.auth.status !== "unauthenticated" &&
++        provider.models.length > 0,
++    )
++    .toSorted((left, right) => Number(right.status === "ready") - Number(left.status === "ready"));
++  const usual = (provider: (typeof usable)[number]): ModelSelection => ({
++    instanceId: provider.instanceId,
++    model: (provider.models.find((model) => model.isDefault) ?? provider.models[0]!).slug,
++  });
 +  if (asked !== null) {
-+    return { instanceId: ProviderInstanceId.make(asked.provider), model: asked.model };
++    const provider =
++      usable.find((one) => one.instanceId === asked.provider) ??
++      usable.find((one) => one.driver === asked.provider);
++    if (provider !== undefined) {
++      return asked.model === null
++        ? usual(provider)
++        : { instanceId: provider.instanceId, model: asked.model };
++    }
 +  }
 +  const projects = yield* ProjectService.ProjectService;
 +  const project = yield* projects.getById(projectId);
 +  if (Option.isSome(project) && project.value.defaultModelSelection !== null) {
 +    return project.value.defaultModelSelection;
 +  }
-+  const registry = yield* ProviderRegistry.ProviderRegistry;
-+  const ready = (yield* registry.getProviders).filter(
-+    (provider) =>
-+      provider.enabled &&
-+      provider.installed &&
-+      provider.auth.status !== "unauthenticated" &&
-+      provider.models.length > 0,
-+  );
-+  const first = ready.find((provider) => provider.status === "ready") ?? ready[0];
-+  const model = first?.models.find((candidate) => candidate.isDefault) ?? first?.models[0];
-+  return first === undefined || model === undefined
-+    ? null
-+    : ({ instanceId: first.instanceId, model: model.slug } satisfies ModelSelection);
++  return usable[0] === undefined ? null : usual(usable[0]);
 +});
 +
 +const storeAttachments = Effect.fn("nagi.storeAttachments")(function* (
