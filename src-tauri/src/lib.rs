@@ -683,7 +683,7 @@ pub fn run() {
                 .min_inner_size(520.0, 420.0)
                 .visible(false)
                 .build()?;
-            frame::open_unseen(&window)?;
+            frame::open_unseen(&window, std::time::Duration::from_secs(6))?;
             app.manage(Closing::default());
             app.manage(update::Updates::default());
             let app_handle = app.handle().clone();

@@ -33,8 +33,10 @@ use windows::{
 /// How long the growing takes, and the last fading that uncovers the window.
 const GROW: Duration = Duration::from_millis(340);
 const FADE: Duration = Duration::from_millis(140);
-/// A window that has not drawn itself by then is seen as it is.
-const PATIENCE: Duration = Duration::from_secs(6);
+/// Grown and still waiting for the window after this long, it shows again what is coming.
+const SIGN: Duration = Duration::from_millis(400);
+/// The window uncovers itself in the end. This is for one that never came to be.
+const PATIENCE: Duration = Duration::from_secs(60);
 /// The rounding that Windows gives its windows, at 100% scale.
 const WINDOW_CORNER: f64 = 8.0;
 
@@ -147,7 +149,8 @@ fn stuff(picture: &Picture) -> Option<[u8; 3]> {
 
 /// Draws the growing card: it turns from what the picture is made of into the paper of the
 /// window, with round corners, and the picture on it leaves.
-/// `out` has `stride` pixels to a row and is written from its top left.
+/// `out` has `stride` pixels to a row and is written from its top left. `left` is how much of
+/// the card's own colour and of the picture there still is.
 fn draw(
     out: &mut [[u8; 4]],
     stride: usize,
@@ -155,13 +158,13 @@ fn draw(
     radius: i32,
     goal: &Goal,
     picture: &Picture,
-    left: f64,
+    (tint, left): (f64, f64),
 ) {
     let (width, height) = (size.0 as usize, size.1 as usize);
     let made = stuff(picture).unwrap_or(goal.color);
     let mix = |i: usize| {
         let (from, to) = (f64::from(made[i]), f64::from(goal.color[i]));
-        (to + (from - to) * left).round() as u8
+        (to + (from - to) * tint).round() as u8
     };
     let (r, g, b) = (mix(0), mix(1), mix(2));
     for row in out.chunks_mut(stride).take(height) {
@@ -450,7 +453,7 @@ fn grow(window: HWND, rx: &Receiver<Say>, picture: &Picture, pointer: (i32, i32)
             radius,
             goal,
             picture,
-            strength(time),
+            (strength(time), strength(time)),
         );
         canvas.show(window, (now.left, now.top), size(now), 255);
         if time >= 1.0 {
@@ -458,17 +461,37 @@ fn grow(window: HWND, rx: &Receiver<Say>, picture: &Picture, pointer: (i32, i32)
         }
         next_frame();
     }
-    let until = Instant::now() + PATIENCE;
+    let (at, size) = ((goal.area.left, goal.area.top), last);
+    let waits = Instant::now();
+    let middle = Goal {
+        middle: true,
+        ..goal.clone()
+    };
+    let mut sign = 0.0;
     loop {
         pump();
         match rx.recv_timeout(Duration::from_millis(30)) {
             Ok(Say::Uncover(window)) if window == goal.window => break,
             Ok(Say::Gone) | Err(RecvTimeoutError::Disconnected) => return,
-            _ if Instant::now() >= until => break,
+            _ if waits.elapsed() >= PATIENCE => break,
             _ => {}
         }
+        // Nobody looks at an empty sheet and wonders: what was carried comes back, in the middle.
+        if waits.elapsed() >= SIGN && sign < 1.0 {
+            sign = if goal.moves { sign + 0.125 } else { 1.0 };
+            let look = (0.0, sign);
+            draw(
+                canvas.pixels(),
+                stride,
+                size,
+                end_radius,
+                &middle,
+                picture,
+                look,
+            );
+            canvas.show(window, at, size, 255);
+        }
     }
-    let (at, size) = ((goal.area.left, goal.area.top), last);
     let began = Instant::now();
     while goal.moves && began.elapsed() < FADE {
         let left = 1.0 - began.elapsed().as_secs_f64() / FADE.as_secs_f64();
@@ -520,12 +543,20 @@ mod tests {
             moves: true,
         };
         let mut out = vec![[9; 4]; 32 * 20];
-        draw(&mut out, 32, (20, 20), 4, &goal, &picture, 1.0);
+        draw(&mut out, 32, (20, 20), 4, &goal, &picture, (1.0, 1.0));
         assert_eq!(out[10 * 32 + 10], [0, 0, 255, 255], "red in the middle");
         assert_eq!(out[10 * 32 + 2], [0, 0, 255, 255], "of the same stuff");
         assert_eq!(out[0], [0; 4], "nothing in the corner");
         assert_eq!(out[20], [9; 4], "nothing beside it");
-        draw(&mut out, 32, (20, 20), 4, &goal, &picture, strength(0.5));
+        draw(
+            &mut out,
+            32,
+            (20, 20),
+            4,
+            &goal,
+            &picture,
+            (strength(0.5), strength(0.5)),
+        );
         assert_eq!(out[10 * 32 + 10], [30, 20, 10, 255], "gone half way");
         assert_eq!(out[10 * 32 + 2], [30, 20, 10, 255], "and paper everywhere");
     }
