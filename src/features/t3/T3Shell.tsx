@@ -85,7 +85,7 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
       },
       noteItem(),
       "separator",
-      { heading: "Layout" },
+      { heading: "Spaces" },
       ...LAYOUTS.map((l) => ({
         label: l.label,
         icon: l.icon,
