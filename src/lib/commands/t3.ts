@@ -66,7 +66,16 @@ export interface T3Draft {
   attachments: T3Attachment[];
 }
 
+/** Nagi's look for the page to wear: its tokens without the dashes, as computed values. */
+export interface T3Look {
+  dark: boolean;
+  tokens: Record<string, string>;
+}
+
 export interface T3Commands {
+  /** False when this Nagi has only its earlier Build, or was told to keep to it. */
+  t3_here: [undefined, boolean];
+  t3_look: [{ look: T3Look }, null];
   t3_status: [undefined, T3Status];
   /** Starts it if need be and comes back once it answers. */
   t3_ensure: [undefined, T3Status];
@@ -74,6 +83,10 @@ export interface T3Commands {
   t3_project: [{ workspaceId: string }, string];
   /** Sends the message in a new conversation. Returns its id. */
   t3_start: [T3Start, string];
+  /** Stops what runs in a conversation. One that has ended already is left as it is. */
+  t3_stop: [{ threadId: string }, null];
+  /** Sends a message in a conversation that is there. */
+  t3_add: [{ threadId: string; message: string; attachments: T3Attachment[] }, null];
   t3_threads: [undefined, T3Thread[]];
   /** Where the view goes: a conversation, a new one in a project, or where it was. */
   t3_go: [{ threadId?: string; workspaceId?: string; draft?: T3Draft }, null];
@@ -90,4 +103,10 @@ export interface T3Events {
   "t3:threads": T3Thread[];
   /** The view has drawn, or has gone. */
   "t3:view": { ready: boolean };
+  /** Projects came or were renamed there. */
+  "t3:projects": null;
+  /** A link out of Build, for a tab. */
+  "t3:link": { url: string };
+  /** A key of Nagi's that was pressed in the page. */
+  "t3:shortcut": { combo: string };
 }

@@ -5,17 +5,22 @@ export type {
   T3Thread,
   T3ThreadState,
 } from "../../lib/commands/t3";
+export { followLook } from "./look";
 export {
+  addToThread,
+  askWhetherHere,
   attachT3,
   ensureRunning,
   isWaiting,
   listThreads,
+  newBuild,
   newThread,
   openThread,
   projectFor,
   type StartThread,
   startThread,
   status,
+  stopThread,
   threadsOf,
   viewReady,
 } from "./state";

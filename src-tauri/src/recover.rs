@@ -77,6 +77,7 @@ fn bring_back(app: &AppHandle) {
     // They would lie over an interface that does not know of them yet.
     let _ = browser::activate(app, MAIN_WINDOW, None);
     apps::hide_panels(app);
+    crate::t3::hide_now(app);
     if again {
         if let Some(ui) = app.get_webview(UI_WEBVIEW) {
             let _ = ui.reload();

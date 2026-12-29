@@ -5,9 +5,15 @@ import { call, on } from "../../lib/ipc";
 const [status, setStatus] = createSignal<T3Status>({ state: "off", message: null });
 const [threads, setThreads] = createSignal<T3Thread[]>([]);
 const [viewReady, setViewReady] = createSignal(false);
+const [here, setHere] = createSignal(false);
 
 /** Live: change by themselves, also while Build is not on screen. */
 export { status, viewReady };
+/** Whether Build is this one. Nagi's earlier Build stays for copies made without it. */
+export const newBuild = here;
+export const askWhetherHere = async (): Promise<void> => {
+  setHere((await call("t3_here").catch(() => false)) === true);
+};
 export const listThreads = threads;
 export const threadsOf = (workspaceId: string) =>
   threads().filter((thread) => thread.workspaceId === workspaceId);
@@ -70,6 +76,25 @@ export async function startThread(start: StartThread): Promise<string | null> {
     permissions: start.permissions ?? null,
     place: start.place ?? null,
   });
+}
+
+/** Stops the agent there. What it has done so far stays, to go on from or to undo. */
+export const stopThread = (threadId: string): Promise<null> => call("t3_stop", { threadId });
+
+/**
+ * Adds a message to a conversation. While its agent works the message reaches it as one the
+ * person sends there would. With `send` false it only goes into the message box, after what
+ * the person has begun to write.
+ */
+export async function addToThread(add: {
+  threadId: string;
+  message: string;
+  attachments?: T3Attachment[];
+  send: boolean;
+}): Promise<void> {
+  const { threadId, message, attachments = [] } = add;
+  if (add.send) await call("t3_add", { threadId, message, attachments });
+  else await call("t3_go", { threadId, draft: { message, attachments } });
 }
 
 /** Has Build show a conversation. Bringing Build itself on screen is the caller's. */
