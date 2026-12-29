@@ -2,7 +2,10 @@ import { createEffect, on } from "solid-js";
 import { settings, workspaces } from "../../lib/app-state";
 import type { T3Look } from "../../lib/commands/t3";
 import { call } from "../../lib/ipc";
+import { AI } from "../../lib/prefs/ai";
 import { isAway } from "../../lib/windows";
+import { projectDefaults } from "../conversation/project-defaults";
+import { providers } from "../providers/state";
 import { waitingModes } from "../shell/rail";
 import { INTERNET, lookOf, spaceHere, spaceOf } from "../spaces/state";
 import { painted } from "../themes";
@@ -74,14 +77,24 @@ function aside(): string[] {
     .map((w) => w.id);
 }
 
-/** The assistant of the settings for builds, or else the one for questions. */
-const usual = () => settings()?.ai?.buildProvider ?? settings()?.ai?.askProvider ?? null;
+/**
+ * The assistant of the settings for builds, or else the one for questions. Where none is chosen, it
+ * is the one that the settings show as the default: the first that is ready.
+ */
+const usual = () =>
+  settings()?.ai?.buildProvider ??
+  settings()?.ai?.askProvider ??
+  providers()?.find((p) => p.available)?.id ??
+  "claude";
+/** "Wait for you before" in the settings, or as the project has it. */
+const waits = () =>
+  projectDefaults()?.defaultPermission ?? settings()?.ai?.approvals ?? AI.approvals;
 
 /** Has Build wear Nagi's theme, from its first picture on and with every change. */
 export function followLook(): void {
   createEffect(
-    on([painted, modes, aside, usual], ([, offered, others, first]) => {
-      const look = { ...lookNow(), modes: offered, aside: others, usual: first };
+    on([painted, modes, aside, usual, waits], ([, offered, others, first, before]) => {
+      const look = { ...lookNow(), modes: offered, aside: others, usual: first, waits: before };
       void call("t3_look", { look }).catch(() => {});
     }),
   );

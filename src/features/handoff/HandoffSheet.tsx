@@ -15,7 +15,7 @@ import { getReady, newBuild } from "../t3";
 import { promptFor } from "./build";
 import { type Looking, looking, setLooking } from "./looking";
 import { labeled, pageMeant, planPrompt } from "./plan";
-import { wholeOf } from "./service";
+import { isNotReady, showAssistant, wholeOf } from "./service";
 import type { Chosen } from "./start";
 import "./handoff.css";
 
@@ -116,6 +116,8 @@ function Sheet(props: { from: Looking }) {
   const [name, setName] = createSignal(props.from.name);
   const [busy, setBusy] = createSignal(false);
   const [problem, setProblem] = createSignal<string | null>(null);
+  /** The problem is an assistant that has to be set up in Build first. */
+  const [unready, setUnready] = createSignal(false);
   const form = createUniqueId();
 
   const chosen = (): Chosen => {
@@ -175,6 +177,7 @@ function Sheet(props: { from: Looking }) {
     if (!ready()) return;
     setBusy(true);
     setProblem(null);
+    setUnready(false);
     const now = structuredClone(chosen());
     try {
       await props.from.start(now);
@@ -190,6 +193,7 @@ function Sheet(props: { from: Looking }) {
       }
       // The project it made is there, so the next try goes on in it.
       setInto(now.into);
+      setUnready(isNotReady(cause));
       setProblem(
         cause instanceof AppError ? cause.message : "That could not be started. Try again.",
       );
@@ -310,6 +314,19 @@ function Sheet(props: { from: Looking }) {
           {(said) => (
             <p class="ho-problem" role="alert">
               {said()}
+              <Show when={unready() && builder()}>
+                {(who) => (
+                  <Button
+                    onClick={() => {
+                      // What was written is back in the message box behind this.
+                      setLooking(null);
+                      void showAssistant(who().id);
+                    }}
+                  >
+                    Open in Build
+                  </Button>
+                )}
+              </Show>
             </p>
           )}
         </Show>

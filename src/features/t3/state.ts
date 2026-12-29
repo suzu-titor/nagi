@@ -133,5 +133,15 @@ export function isNewTo(workspaceId: string): boolean {
   return isNew;
 }
 
+/**
+ * Has Build show where an assistant is signed in to. Bringing Build on screen is the caller's, who
+ * does it first.
+ */
+export async function openAssistant(provider: string, workspaceId?: string): Promise<void> {
+  // Coming to Build must not lead on to a new conversation instead.
+  if (workspaceId) isNewTo(workspaceId);
+  await call("t3_assistant", { provider });
+}
+
 /** Has Build show a new conversation in a project. */
 export const newThread = (workspaceId: string): Promise<null> => call("t3_go", { workspaceId });

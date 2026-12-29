@@ -2,7 +2,7 @@
 //! and ended with Nagi. It keeps its data inside Nagi's and is asked with a secret made anew at
 //! every start, which no page ever sees.
 use super::{
-    asks,
+    asks, assistants,
     sync::{self, Here, Pair, Step, There},
     view, Thread, ThreadState,
 };
@@ -89,6 +89,9 @@ struct Saved {
     /// The conversation each scheduled task of Nagi last worked in, by the task's id.
     #[serde(default)]
     tasks: BTreeMap<String, String>,
+    /// Assistants that Nagi has added to Build at some time.
+    #[serde(default)]
+    assistants: BTreeSet<String>,
     /// Conversations from before this Build that are in it now, by their id in Nagi.
     #[serde(default)]
     carried: BTreeSet<String>,
@@ -380,6 +383,14 @@ fn start(app: &AppHandle, bundle: &Path) -> Result<(Child, job::Tied, Live)> {
             token: secret(),
         }
     };
+    {
+        let mut inner = recall(app);
+        let before = inner.saved.assistants.clone();
+        assistants::add(&home, &mut inner.saved.assistants);
+        if inner.saved.assistants != before {
+            save(app, &inner);
+        }
+    }
     let mut command = node(bundle, &home);
     let log = fs::File::create(home.join("server.log"))?;
     command

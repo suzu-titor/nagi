@@ -27,6 +27,9 @@ pub enum AppError {
     CannotRead(Unread),
     #[error("{0}")]
     Unavailable(String),
+    /// The assistant that was asked for can't take a message yet. No other one took its place.
+    #[error("{0}")]
+    AssistantNotReady(String),
     #[error("Nagi could not read or write its saved data: {0}")]
     Database(#[from] rusqlite::Error),
     #[error("{0}")]
@@ -48,6 +51,7 @@ impl AppError {
             Self::NotAllowed => "not_allowed",
             Self::CannotRead(why) => why.code(),
             Self::Unavailable(_) => "unavailable",
+            Self::AssistantNotReady(_) => "assistant_not_ready",
             Self::Database(_) => "database",
             Self::Io(_) => "io",
             Self::Internal(_) => "internal",

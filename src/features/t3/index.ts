@@ -17,6 +17,7 @@ export {
   listThreads,
   newBuild,
   newThread,
+  openAssistant,
   openPageOf,
   openThread,
   projectFor,

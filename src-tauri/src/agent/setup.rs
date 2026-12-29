@@ -64,8 +64,8 @@ pub fn login_command(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Claude => Some("claude auth login"),
         Provider::Codex => Some("codex login"),
-        Provider::Grok => Some("grok auth login"),
-        Provider::Gemini => Some("agy auth login"),
+        Provider::Grok => Some("grok login"),
+        Provider::Gemini => Some("agy login"),
     }
 }
 
@@ -369,8 +369,14 @@ pub fn check_auth(provider: Provider, program: &Path, timeout: Duration) -> Auth
     let args: &[&str] = match provider {
         Provider::Claude => &["auth", "status", "--json"],
         Provider::Codex => &["login", "status"],
-        Provider::Grok => &["auth", "status"],
-        Provider::Gemini => &["auth", "status", "--json"],
+        // They have no command for the sign-in alone. This one says it, and starts no conversation:
+        // "auth status" would open one with these words as its first message.
+        Provider::Grok | Provider::Gemini => &["models"],
+    };
+    // Listing models asks their servers, which takes seconds even on a quiet PC.
+    let timeout = match provider {
+        Provider::Grok | Provider::Gemini => timeout.max(Duration::from_secs(20)),
+        _ => timeout,
     };
     let (ok, output) = match probe_both(program, args, timeout) {
         Ok(res) => res,
@@ -471,11 +477,9 @@ fn build_setup_command(
                 Provider::Codex => {
                     c.arg("login");
                 }
-                Provider::Grok => {
-                    c.args(["auth", "login"]);
-                }
-                Provider::Gemini => {
-                    c.args(["auth", "login"]);
+                // Words that are no command of theirs are a first message to them.
+                Provider::Grok | Provider::Gemini => {
+                    c.arg("login");
                 }
             }
             (c, shown)
