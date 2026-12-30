@@ -7,6 +7,7 @@ mod import;
 mod linked;
 mod previews;
 mod sticky;
+mod unpack;
 pub(crate) mod unseen;
 mod url;
 

@@ -604,6 +604,7 @@ pub fn run() {
             bring::bring_sources,
             bring::bring_take,
             bring::bring_file,
+            bring::vaults::bring_vaults,
             bring::t3::bring_t3_here,
             bring::t3::bring_t3_look,
             bring::t3::bring_t3_take,
