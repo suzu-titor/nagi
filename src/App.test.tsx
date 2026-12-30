@@ -128,6 +128,11 @@ describe("closing the window", () => {
     await screen.findByText(/An answer is still being written\./);
     expect(commands).toContain("app_stay");
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    setRail("threads", [{ ...running, state: "waiting" } as unknown as ThreadSummary]);
+    close();
+    await screen.findByText(/A conversation waits for you\./);
+    expect(screen.queryByText(/still being written/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
     setRail("threads", []);
     await loadsAre([{ id: "d", state: "paused" }]);
     close();

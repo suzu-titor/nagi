@@ -20,17 +20,22 @@ export function atWork(): string[] {
     ...listThreads().map((t) => t.id),
     ...working.map((h) => h.threadId),
   ]);
-  const answers = new Set(
+  // By id, since one can be in more than one list.
+  const talks = new Map(
     conversations()
-      .filter((t) => !named.has(t.id) && isWorking(threadState(t, null)))
-      .map((t) => t.id),
-  ).size;
+      .filter((t) => !named.has(t.id))
+      .map((t) => [t.id, threadState(t, null)]),
+  );
+  const states = [...talks.values()].filter(isWorking);
+  const waits = states.filter((state) => state === "approval").length;
+  const answers = states.length - waits;
   // One that was paused cannot go on after a restart either.
   const loads = downloads().filter((d) => ["in_progress", "paused"].includes(d.state)).length;
   return [
     builds && `${count(builds, "A build is", "builds are")} still at work.`,
     researches && `${count(researches, "A research is", "researches are")} still at work.`,
     answers && `${count(answers, "An answer is", "answers are")} still being written.`,
+    waits && `${count(waits, "A conversation waits", "conversations wait")} for you.`,
     loads && `${count(loads, "A download is", "downloads are")} not finished.`,
   ].filter((said) => typeof said === "string");
 }

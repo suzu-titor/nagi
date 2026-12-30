@@ -10,7 +10,7 @@ import {
 } from "../../lib/app-state";
 import type { Shortcut, Tab, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { elsewhere } from "../../lib/windows";
+import { elsewhere, isAway } from "../../lib/windows";
 import { modalOpen, movedOn } from "../../ui";
 import { closePanel } from "../apps/state";
 import { covered } from "../browser/on-screen";
@@ -198,7 +198,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     });
   };
   const navigate = async (text: string, id?: string | null, aside = false) => {
-    revealBrowser();
+    // With Browse in a window of its own the address goes there, and brings it forward.
+    if (!building() || !isAway("browse")) revealBrowser();
     if (aside) {
       setFocusedSide("main");
       return void attempt("Couldn't open that address", () =>
